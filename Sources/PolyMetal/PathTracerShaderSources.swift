@@ -355,6 +355,8 @@ inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent
 constant uint kPTBlend = 1u << 2;
 constant uint kPTRayPortal = 1u << 3;
 constant uint kPTMaxPortalCrossings = 8u;
+// Light inside a clear object may go on this far past the chosen number of bounces. Cut short, thick glass and water turn black.
+constant uint kPTMaxClearBounces = 16u;
 struct PTMaterial {
     float4 baseColor;                // rgb = linear base color, a = alpha
     float4 emissiveAndCutoff;        // rgb = linear emissive, w = alphaCutoff
@@ -730,6 +732,15 @@ inline float ptDistributionCharlie(float NdotH, float roughness) {
     float cos2h = NdotH * NdotH;
     float sin2h = max(1.0f - cos2h, 0.0078125f);
     return (2.0f + invR) * pow(sin2h, invR * 0.5f) / (2.0f * kPTPi);
+}
+
+// Light that skin and wax pass on to the side away from a lamp. `nl` is at most 0 there.
+inline float3 ptSkinGlow(float3 N, float3 V, float3 L, float nl, float amount, float3 inner, float3 color) {
+    float3 Hback = ptSafeNormalize(L + N * 0.35f, L);
+    float back = pow(saturate(dot(V, -Hback)), 2.5f) * amount * 0.65f;
+    float wrap = amount * 0.65f;
+    float edge = pow(saturate(1.0f - abs(nl)), 2.0f) * saturate((nl + wrap) / (1.0f + wrap)) * 0.30f;
+    return (inner * back + inner * color * edge) / kPTPi;
 }
 
 inline float ptVisibilityAshikhmin(float NdotV, float NdotL) {
@@ -3375,6 +3386,8 @@ kernel void pathtrace_rows_kernel(
     float survival = 1.0f;
     float minAlpha = 0.0f;
     uint transmissionMask = 0u;
+    // Whether the last step went into, through or out of a clear object.
+    bool clearStep = false;
     // The last refraction still needs one visibility query. It cannot shade
     // an additional surface or collect an extra environment bounce.
     uint crossings = 0u;
@@ -3387,7 +3400,7 @@ kernel void pathtrace_rows_kernel(
     float smokeDistance = 0.0f;
     float3 smokePlace = float3(0.0f), smokeWay = float3(0.0f), smokeWeight = float3(0.0f);
 #endif
-    for (uint bounce = 0u; bounce < maxBounces || transmissionMask != 0u;) {
+    for (uint bounce = 0u; bounce < maxBounces || transmissionMask != 0u || clearStep;) {
         bool didHit = false;
         intersector<triangle_data, instancing>::result_type hit;
         PTInstanceMeta inst;
@@ -3491,7 +3504,7 @@ kernel void pathtrace_rows_kernel(
                 layers.directTransmission += value;
             }
             transmissionMask = 0u;
-            if (bounce == maxBounces) break;
+            if (bounce >= maxBounces && !clearStep) break;
         }
 
         // Portal crossings use a separate transparent-ray budget. Replay
@@ -3557,6 +3570,7 @@ kernel void pathtrace_rows_kernel(
             rayDir = smokeTurn(smokeWay, smokes.volumes[smokeIndex].hot.w, turn); \
             rayOrigin = smokePlace; \
             smokeIndex = -1; \
+            clearStep = false; \
             ++bounce; \
             continue; \
         }
@@ -3994,12 +4008,7 @@ kernel void pathtrace_rows_kernel(
 
                 // V4.1 Backlit Subsurface Scattering NEE (thin rim & translucent volume direct glow)
                 if (NdotL <= 1e-4f && sssFactor > 1e-3f) {
-                    float3 Hback = ptSafeNormalize(L + N * 0.35f, L);
-                    float backGlow = pow(saturate(dot(V, -Hback)), 2.5f) * sssFactor * 0.65f;
-                    float wrap = sssFactor * 0.65f;
-                    float wrapDiff = saturate((NdotL + wrap) / (1.0f + wrap));
-                    float termGlow = pow(saturate(1.0f - abs(NdotL)), 2.0f) * wrapDiff * 0.30f;
-                    float3 sssContrib = (sssColor * backGlow + sssColor * baseColor * termGlow) / kPTPi;
+                    float3 sssContrib = ptSkinGlow(N, V, L, NdotL, sssFactor, sssColor, baseColor);
                     float3 subsurface = throughput * sssContrib * lightColor * (intensity * attenuation);
 #if MACPOLY_VOLUMES
                     if (light.spotParams.z > 0.5f)
@@ -4130,6 +4139,13 @@ kernel void pathtrace_rows_kernel(
                         sheenColor, sheenRoughness,
                         iridFactor, iridThicknessNM, T, mat.maps.closure.x, calibrated, energy, diffuseBRDF
                     );
+                    // The glow just past the edge of the light fades in before the edge, or a dark line stays between them.
+                    if (calibrated && sssFactor > 1e-3f) {
+                        float edge = 1.0f - saturate(NdotL);
+                        float3 glow = ptSkinGlow(N, V, L, 0.0f, sssFactor, sssColor, baseColor) * (edge * edge);
+                        brdfNdotL += glow;
+                        diffuseBRDF += glow;
+                    }
                     if (glossyRay) {
                         float3 H = ptSafeNormalize(V + L, N);
                         float nv = max(dot(V,N),1e-4f);
@@ -4176,6 +4192,7 @@ kernel void pathtrace_rows_kernel(
 
         float3 nextDir;
         float3 nextOrigin = shadowOrigin;
+        clearStep = false;
 
         if (uLobe < pCoat) {
             if (bounce == 0u) layers.lobe = 1u;
@@ -4271,6 +4288,8 @@ kernel void pathtrace_rows_kernel(
                 }
                 if (calibrated && roughness >= 0.04f)
                     throughput *= ptGGXG2OverG1(NdotV, abs(dot(N, nextDir)), alphaG);
+                // A mirror image on the outside is an ordinary bounce.
+                clearStep = calibrated && bounce + 1u < kPTMaxClearBounces && (!frontFace || dot(Ng, nextDir) < 0.0f);
             } else {
                 // 3. Opaque base layer: GGX VNDF specular vs Cosine-weighted diffuse + sheen
                 float pOpaque = max(1.0f - transmission, 1e-4f);

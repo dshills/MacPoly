@@ -79,4 +79,30 @@ final class CPUPathTracerTests: XCTestCase {
             }
         }
     }
+
+    /// Clear glass under an even sky all but vanishes, however few bounces are chosen. Light that is cut short inside it would leave it black.
+    func testGlassStaysClearWithFewBounces() throws {
+        var scene = DocumentSnapshot.makeEmpty(name: "Glass")
+        scene.realisticSurfaces = true
+        scene.environment.backgroundColor = [0.5, 0.5, 0.5]
+        scene.environment.ambientIntensity = 1
+        let glass = MaterialResource(name: "Glass", baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0, transmissionFactor: 1, ior: 1.5)
+        let mesh = MeshID()
+        scene.materials[glass.id] = glass
+        scene.meshes[mesh] = .uvSphere(id: mesh, radius: 1, segments: 48, rings: 24)
+        let ball = SceneObject(name: "Ball", collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: mesh, materialSlots: [glass.id])))
+        scene.objects[ball.id] = ball
+        scene.objectOrder.append(ball.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(ball.id)
+        let packet = SceneEvaluator().evaluate(snapshot: scene, quality: .full, cameraOverride: .lookAt(eye: SIMD3(0, 0, 6), target: .zero, aspectRatio: 1))
+        for bounces in [1, 2, 16] {
+            var seen: [Float] = []
+            try CPUPathTracer().renderTiles(packet: packet, settings: .init(samplesPerPixel: 64, maxBounces: bounces, enableDenoiser: false),
+                                            plan: .init(width: 32, height: 32, tileSize: 64)) { tile in
+                for y in 14..<18 { for x in 14..<18 { seen.append(tile.beauty[y * tile.width + x].y) } }
+                XCTAssertEqual(tile.beauty[0].y, 0.5, accuracy: 0.01, "the sky")
+            }
+            XCTAssertEqual(seen.reduce(0, +) / Float(seen.count), 0.5, accuracy: 0.03, "\(bounces) bounces")
+        }
+    }
 }

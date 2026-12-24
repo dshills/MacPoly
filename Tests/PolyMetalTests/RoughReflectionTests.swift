@@ -111,9 +111,9 @@ final class RoughReflectionTests: XCTestCase {
             .write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
     }
 
-    private func trace(_ tracer: MetalPathTracer, _ packet: RenderPacket, samples: Int = 512) throws -> [UInt8] {
+    private func trace(_ tracer: MetalPathTracer, _ packet: RenderPacket, samples: Int = 512, bounces: Int = 4) throws -> [UInt8] {
         try tracer.renderFrame(packet: packet, width: Self.tile, height: Self.tile,
-                               settings: PathTracerSettings(samplesPerPixel: samples, maxBounces: 4, enableDenoiser: false)).rgba8SRGBBytes
+                               settings: PathTracerSettings(samplesPerPixel: samples, maxBounces: bounces, enableDenoiser: false)).rgba8SRGBBytes
     }
 
     /// Mean of a square of 6 pixels, `x` and `y` ball radii right of and above the middle.
@@ -192,6 +192,32 @@ final class RoughReflectionTests: XCTestCase {
             XCTAssertLessThan(a, b + 10, "refraction \(ior)")
             XCTAssertGreaterThan(a, b * 0.5, "refraction \(ior)")
         }
+    }
+
+    /// Clear glass under an even sky all but vanishes, even when hardly any bounces are chosen.
+    @MainActor
+    func testGlassStaysClearWithFewBounces() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), even = sky { _ in SIMD3(repeating: 0.5) }
+        let glass: Look = { var m = $0; m.baseColorFactor = [1, 1, 1, 1]; m.metallicFactor = 0; m.roughnessFactor = $1; m.transmissionFactor = 1; m.ior = 1.5; return m }
+        for calibrated in [true, false] { for bounces in [1, 2, 16] {
+            let picture = try trace(tracer, ball(glass, 0, under: even, calibrated: calibrated, surfaces: true), bounces: bounces)
+            let sky = (0..<3).map { Double(picture[$0]) }.reduce(0, +) / 3
+            for x in [0, 0.5, 0.8] { XCTAssertEqual(level(picture, x), sky, accuracy: 6, "\(bounces) bounces, \(x) from the middle") }
+        } }
+    }
+
+    /// Skin glows softly past the edge of the light. No dark line may stay between the lit side and the glow.
+    @MainActor
+    func testSkinHasNoDarkLineAtTheEdgeOfTheLight() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), dark = sky { _ in SIMD3(repeating: 1e-6) }
+        let skin: Look = { var m = $0; m.baseColorFactor = [0.6, 0.4, 0.3, 1]; m.metallicFactor = 0; m.roughnessFactor = $1; m.subsurfaceFactor = 0.6; m.subsurfaceColor = [0.8, 0.3, 0.2]; return m }
+        let shot = ball(skin, 0.6, under: dark, lamp: LightData(kind: .directional, intensity: 2), from: [1, 0, 0], calibrated: false, surfaces: true)
+        let picture = try trace(tracer, shot, samples: 1024)
+        let row = stride(from: -0.3, through: 0.3, by: 0.06).map { level(picture, $0) }
+        print("ROUGH skin across the edge of the light:", row.map { Int($0.rounded()) })
+        for (dim, bright) in zip(row, row.dropFirst()) { XCTAssertGreaterThan(bright, dim - 3) }
     }
 
     /// White cloth and a white metal under an even sky send back what they get and never more, so they all but vanish against the sky.
