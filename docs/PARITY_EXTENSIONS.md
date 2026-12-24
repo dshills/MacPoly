@@ -83,7 +83,16 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `modifier.add` | `id`, `modifierID`, `kind`, [`name`, `enabled`, `index`, `settings`] |
 | `modifier.set` | `id`, `modifierID`, [`name`, `enabled`, `settings`] |
 | `modifier.move` | `id`, `modifierID`, `index` |
+| `objects.set` | `ids`, [`visible`, `renderVisible`, `locked`], and [`part`: `place`, `light` or `camera`, with `settings`]. Gives back the `ids` that changed and those `skipped`. |
+| `objects.material` | `ids`, [`slot`], and `materialID` to assign or `settings` to change the materials they have |
+| `objects.modifier` | `ids`, `kind`, [`index` among those of this kind, `enabled`, `settings`] |
+| `scene.arrange` | [`ids`, `collectionIDs`], `place` (`inside`, `before`, `after`), and `toObjectID` or `toCollectionID` |
 | `modifier.remove`, `modifier.apply` | `id`, `modifierID`. Apply also bakes every modifier above it. |
+| `volume.add` | `id`, `name`, `kind` (`smoke`, `fire`, `fog`), [`translation`, `settings`] |
+| `volume.set` | `id`, [`kind`, `settings`], and [`keep`] with a new size: sides of the box that stay in place |
+| `volume.emitter` | `id`, `sourceID`, [`enabled`, `settings`] |
+| `volume.obstacle` | `id`, `sourceID`, [`enabled`] |
+| `volume.removeSource` | `id`, `sourceID` |
 | `key.move`, `key.scale`, `key.handle`, `key.remove` | Keys by [`clipID`, `ownerID`, `curves`, `keys`, `fromFrame`, `toFrame`], and [`frames`, `value`, `axes`] to move, `pivotFrame` and `factor` to scale, or `side`, `slope`, [`axis`, `weight`, `aligned`] to turn a handle |
 | `curve.edit` | `operation`: `insert`, `interpolation`, `ease`, `copy`, `cut`, `duplicate`, `extrapolation`, `addModifier` or `clearModifiers`, with keys chosen the same way |
 | `marker.edit` | `operation` (`add`, `update`, `remove`), `markerID`, [`clipID`, `name`, `frame`, `cameraID`, `clearCamera`] |
@@ -94,6 +103,8 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `composite.set` | `nodeID`, [`name`, `settings`, `objectIDs`, `materialIDs`, `x`, `y`] |
 | `composite.source` | `nodeID`, [`name`, `sceneID`, `viewLayerID`, `cameraID`, `imageID`] |
 | `composite.edit` | `operation`: `connect`, `disconnect`, `output`, `remove`, `duplicate`, `mute`, `unmute`, `tidy`, `useInRenders`, `skipInRenders` or `clear`, with [`nodeID`, `fromID`, `input`, `newNodeID`] |
+| `mesh.paintColors` | `id`, `positions` (three numbers for each place in the world), `radius`, [`strength`, `hardness`, `color` (linear), `mode`: `paint`, `erase` or `smooth`, `wholeFaces`, `mirror`, `faces`] |
+| `mesh.fillColors` | `id`, `color` (linear), [`faces`] |
 | `document.export` | `stem`, `format`, [`ids`, `frame`, `sidecars`] |
 
 Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and `emissive`.
@@ -111,6 +122,8 @@ Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and
 `translate`, `rotate` and `scale` also accept a `pivot`, which defaults to the object origin. Their offsets, axes and pivots are in world space. Distances, widths and positions elsewhere are in the object's own space.
 
 Material settings are `baseColor` (RGBA), `metallic`, `roughness`, `normalScale`, `occlusionStrength`, `emissive`, `doubleSided`, `clearcoat`, `clearcoatRoughness`, `sheenColor`, `sheenRoughness`, `transmission`, `ior`, `dispersion`, `iridescence`, `iridescenceThicknessNM`, `surfacePattern`, `patternScale`, `subsurface`, `subsurfaceColor`, `alphaMode` (`opaque`, `mask`, `blend`) and `alphaCutoff` (mask only).
+
+Settings of smoke, fire and fog have the names of the MCP `scene_volume` tool, and the app checks both in the same place. An emitter takes `smoke`, `heat`, `fuel`, `speed`, `inheritsMotion`, `startFrame` and `endFrame`. Smoke and fire show after a bake, which only the tool `volume_bake` makes.
 
 Modifier kinds and settings use the names of the MCP `modifier_add` tool.
 

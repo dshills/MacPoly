@@ -100,7 +100,7 @@ extension DocumentSnapshot {
     }
 }
 
-private extension [String] {
+extension [String] {
     /// Names up to eight items.
     var quotedList: String {
         let shown = prefix(8).map { "‘\($0)’" }.joined(separator: ", ")

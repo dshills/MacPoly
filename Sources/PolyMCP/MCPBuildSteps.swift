@@ -67,7 +67,7 @@ struct BuildSteps {
             } else if field.type == "id", let text = step[field.name]?.stringValue {
                 step[field.name] = .string(try id(of: text, as: field.name))
             } else if field.type == "ids", let list = step[field.name]?.arrayValue {
-                step[field.name] = .array(try list.map { item in try item.stringValue.map { .string(try id(of: $0, as: field.name == "materialIDs" ? "materialID" : "id")) } ?? item })
+                step[field.name] = .array(try list.map { item in try item.stringValue.map { .string(try id(of: $0, as: ["materialIDs": "materialID", "collectionIDs": "collectionID"][field.name] ?? "id")) } ?? item })
             }
         }
         let known = fields.map(\.name), missing = fields.filter { $0.required && step[$0.name] == nil }.map(\.name)
@@ -139,7 +139,7 @@ struct BuildSteps {
 
     private func id(of text: String, as field: String) throws -> String {
         if UUID(uuidString: text) != nil { return text }
-        let kind = ["parentID": "id", "parentCollectionID": "collectionID", "parentBoneID": "boneID", "cameraID": "id", "toObjectID": "id", "toClipID": "clipID",
+        let kind = ["parentID": "id", "parentCollectionID": "collectionID", "parentBoneID": "boneID", "cameraID": "id", "toObjectID": "id", "toCollectionID": "collectionID", "toClipID": "clipID",
                     "afterID": "nodeID", "fromID": "nodeID"][field] ?? field
         if let id = made[kind]?[text] { return id }
         let (word, found): (String, [String]) = switch kind {
@@ -261,8 +261,13 @@ extension MCPToolRegistry {
         }
         if names.contains("composite.add") || names.contains("composite.set") { reply["compositeOperations"] = BuildSteps.description["compositeOperations"] }
         if names.contains("curve.edit") { reply["curveModifiers"] = BuildSteps.description["curveModifiers"] }
-        if names.contains(where: { $0.hasPrefix("material.") }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
+        if names.contains(where: { $0.hasPrefix("material.") || $0 == "objects.material" }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
+        if names.contains("textures.combine") { reply["combineSettings"] = BuildSteps.description["combineSettings"] }
+        if names.contains("textures.bake") { reply["bakeSettings"] = BuildSteps.description["bakeSettings"] }
         if names.contains("material.texture") { reply["textureSettings"] = BuildSteps.description["textureSettings"] }
+        if names.contains("volume.add") || names.contains("volume.set") { reply["volumeSettings"] = BuildSteps.description["volumeSettings"] }
+        if names.contains("volume.emitter") { reply["emitterSettings"] = BuildSteps.description["emitterSettings"] }
+        if names.contains("objects.set") { for name in ["placeSettings", "lightSettings", "cameraSettings"] { reply[name] = BuildSteps.description[name] } }
         reply["types"] = BuildSteps.description["types"]
         if names.contains(where: { ["mesh.add", "mesh.replace", "mesh.positions"].contains($0) }) { reply["plainLists"] = .string(BuildSteps.listHelp) }
         return .json(.object(reply))

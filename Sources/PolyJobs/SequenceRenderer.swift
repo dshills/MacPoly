@@ -139,7 +139,9 @@ public actor SequenceRenderer {
             let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: doc.renderSettings.activeClipID,
                 frame: sample + asset.firstFrame, quality: .full, aspectRatio: Double(canvas.width)/Double(canvas.height))
             var result = [Pixel](repeating: .zero, count: canvas.width*canvas.height)
-            let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 2, enableDenoiser: false)
+            // One sample either meets smoke or misses it, so scenes with smoke or fog take more.
+            let smoky = packet.volumes.contains(where: \.renderVisible)
+            let settings = PathTracerSettings(samplesPerPixel: smoky ? 16 : 1, maxBounces: smoky ? 3 : 2, enableDenoiser: false)
             let plan = PathTraceTilePlan(width: canvas.width, height: canvas.height, transparentBackground: true)
             try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan,
                 isCancelled: { Task.isCancelled }) { tile in

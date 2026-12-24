@@ -589,6 +589,7 @@ public enum OBJExchange {
 
         let evaluator = options.evaluator ?? SceneEvaluator()
         let packet = evaluator.evaluate(snapshot: snapshot, clipID: options.clipID, frame: options.currentPoseFrame ?? 0, quality: .full)
+        warnings += packet.missingTargetWarnings
         if packet.hasBlockingErrors {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
         }
@@ -624,7 +625,7 @@ public enum OBJExchange {
         for oid in allOrderedIDs where scopeIDs.contains(oid) {
             guard let obj = snapshot.objects[oid] else { continue }
             let renderVis = snapshot.effectiveRenderVisible(objectID: oid)
-            let viewportVis = snapshot.effectiveViewportVisible(objectID: oid)
+            let viewportVis = snapshot.viewportVisibleIgnoringIsolation(objectID: oid)
 
             switch obj.kind {
             case .light:

@@ -25,14 +25,16 @@ public final class WeightStroke {
     private let mirrorGrid: PointGrid?
     private let locked: Set<UInt16>
     private let jointCount: Int
+    private let rest: UInt16?
     private let opposite: [UInt16?]
     private let center: Double
     private var nodes: [VertexSkinInfluence?]
     private var touched = Set<Int32>()
 
     /// `posed` holds the deformed positions in object space, so the brush meets the skin where the artist sees it.
+    /// `rest` places the mesh beside the bones at rest, for finding the other side, when a figure has been moved since.
     public init(binding: MeshSkinBinding, mesh: MeshHandle, world: simd_double4x4, skeleton: SkeletonResource,
-                posed: [SIMD3<Double>]? = nil) throws {
+                posed: [SIMD3<Double>]? = nil, rest place: simd_double4x4? = nil) throws {
         guard binding.skeletonID == skeleton.id else { throw PolyCoreError.invalidOperation("The mesh is bound to another armature.") }
         self.binding = binding
         graph = try WeightGraph(mesh: mesh, world: world, posed: posed)
@@ -40,6 +42,7 @@ public final class WeightStroke {
         grid = PointGrid(graph.positions, cell: max(graph.size / 48, 1e-6))
         locked = skeleton.lockedWeightIndices
         jointCount = skeleton.joints.count
+        rest = skeleton.weightRest
         let (plane, pairs) = skeleton.mirrorSides()
         center = plane
         let lookup = Dictionary(uniqueKeysWithValues: skeleton.joints.enumerated().map { ($1.id, UInt16($0)) })
@@ -49,8 +52,8 @@ public final class WeightStroke {
             values[Int(graph.nodeOfVertex[i])] = binding.vertexWeights[id]
         }
         nodes = values
-        if posed != nil {
-            let rest = try WeightGraph(mesh: mesh, world: world)
+        if posed != nil || place.map({ $0 != world }) ?? false {
+            let rest = try WeightGraph(mesh: mesh, world: place ?? world)
             restPositions = rest.positions
             mirrorGrid = PointGrid(rest.positions, cell: max(rest.size / 48, 1e-6))
         } else {
@@ -118,7 +121,7 @@ public final class WeightStroke {
                 guard count > 0 else { continue }
                 wanted = old + (sum / count - old) * hit.share
             }
-            guard let value = MeshSkinBinding.painted(nodes[hit.node], joint: joint, to: wanted, jointCount: jointCount, locked: locked),
+            guard let value = MeshSkinBinding.painted(nodes[hit.node], joint: joint, to: wanted, jointCount: jointCount, locked: locked, rest: rest),
                   value != nodes[hit.node] else { continue }
             next.append((hit.node, value))
         }

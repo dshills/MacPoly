@@ -239,6 +239,7 @@ public final class SceneEvaluator: Sendable {
         let binding: MeshSkinBinding?
         let joints: [JointNode]?
         let jointMatrices: [JointID: simd_double4x4]?
+        let rigPlace: simd_double4x4?
         let world: simd_double4x4?
     }
 
@@ -435,7 +436,7 @@ public final class SceneEvaluator: Sendable {
             sceneBounds: packet.sceneBounds, hasBlockingErrors: packet.hasBlockingErrors,
             diagnostics: packet.diagnostics, stats: stats, evaluatedPose: packet.evaluatedPose,
             worldMatrices: packet.worldMatrices, skeletons: packet.skeletons, instanceBatches: batches,
-            realizedSources: packet.realizedSources)
+            realizedSources: packet.realizedSources, volumes: packet.volumes)
         result.sceneIdentity = packet.sceneIdentity
         return result
     }
@@ -490,7 +491,11 @@ public final class SceneEvaluator: Sendable {
         )
         let pose = animResult.pose
         let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clipID, tick: tick, reference: reference)
-        let snapshot = moved.snapshot
+        // Meshes that a simulation moves, as they were modelled.
+        let authored = Dictionary(uniqueKeysWithValues: snapshot.meshMotions.keys.compactMap { id in
+            snapshot.objects[id]?.kind.meshData.flatMap { snapshot.meshes[$0.meshID] }.map { (id, $0) }
+        })
+        let snapshot = moved.snapshot.showingModifiers(quality: quality, selection: selection)
         let plan: TransformPlan
         let worldMatrices: [ObjectID: simd_double4x4]
         let timeSeconds = TimeClock.ticksToSeconds(tick)
@@ -515,6 +520,7 @@ public final class SceneEvaluator: Sendable {
                 evaluatedSkeletons.append(result)
                 evaluatedSkeletonsByID[id] = result
             }
+            diagnostics += plan.missing + evaluatedSkeletons.flatMap(\.missing)
         } catch {
             let diagnostic = (error as? WorldEvaluationError)?.diagnostic ?? DiagnosticItem(
                 code: "EVAL_INVALID_CONSTRAINT", severity: .error, message: error.localizedDescription)
@@ -616,7 +622,7 @@ public final class SceneEvaluator: Sendable {
             prepareBranch(oid: oid, snapshot: snapshot, pose: pose, quality: quality,
                           worldMatrices: worldMatrices, evaluatedSkeletonsByID: skeletons,
                           timeSeconds: timeSeconds, frame: frame, scope: scope, motionKeys: moved.keys,
-                          maxTriangles: maxTriangles, epoch: epoch, reference: reference)
+                          maxTriangles: maxTriangles, epoch: epoch, reference: reference, authored: authored)
         }
         let branches: [ObjectID: Branch]
         let wait: Double
@@ -650,7 +656,7 @@ public final class SceneEvaluator: Sendable {
                              snapshot.collectionChainLocked(collection))
                     collections[collection] = flags
                 }
-                viewportVisible = obj.viewportVisible && flags.viewport
+                viewportVisible = obj.viewportVisible && flags.viewport && snapshot.isolatedObjectIDs?.contains(oid) != false
                 renderVisible = obj.renderVisible && flags.render
                 locked = obj.locked || flags.locked
             }
@@ -692,6 +698,7 @@ public final class SceneEvaluator: Sendable {
                 meshEvaluations += 1
             }
 
+            diagnostics += meshData.missingTargetNotes(on: obj, in: snapshot)
             if !stackResult.allDiagnostics.isEmpty {
                 diagnostics.append(contentsOf: stackResult.allDiagnostics)
             }
@@ -960,6 +967,12 @@ public final class SceneEvaluator: Sendable {
             ))
         }
 
+        // Smoke, fire and fog count for framing and shadows like the objects of this quality.
+        let volumes = EvaluatedVolume.all(in: snapshot, worlds: worldMatrices, clipID: clipID, tick: tick)
+        for volume in volumes where quality == .full ? volume.renderVisible : volume.viewportVisible {
+            sceneBounds = sceneBounds.union(volume.worldBounds)
+        }
+
         guard cancellation?.isCancelled != true else { return nil }
         // 5. Evict unreferenced derived cache entries if budget exceeded and snapshot residency stats
         let finalProtectedStackKeys = protectedStackKeys
@@ -1033,7 +1046,8 @@ public final class SceneEvaluator: Sendable {
             stats: stats,
             evaluatedPose: pose,
             worldMatrices: worldMatrices,
-            skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources
+            skeletons: evaluatedSkeletons, instanceBatches: instanceBatches, realizedSources: realizedSources,
+            volumes: volumes
         )
     }
 
@@ -1111,6 +1125,16 @@ public final class SceneEvaluator: Sendable {
     // mesh whose canonical digest is already needed for deformation reuse. Hash
     // only the ordered ID/position records in fixed-size, padding-free chunks.
     // This key has a disjoint namespace from canonical hexadecimal mesh digests.
+    /// The base mesh of an object after shape keys and bones, before its modifiers.
+    static func posedMesh(_ id: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
+                                  matrices: [ObjectID: simd_double4x4], skeletons: [SkeletonID: EvaluatedSkeleton]) -> MeshHandle? {
+        guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID], let world = matrices[id] else { return nil }
+        return SkinningEvaluator.deformForEvaluation(
+            baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+            evaluatedSkeleton: data.skinBinding.flatMap { skeletons[$0.skeletonID] }, pose: pose,
+            skeleton: data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }).mesh
+    }
+
     private static func positionKey(source: String, mesh: MeshHandle) -> String {
         var hash = SHA256()
         hash.update(data: Data(source.utf8))
@@ -1134,9 +1158,10 @@ public final class SceneEvaluator: Sendable {
         oid: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
         worldMatrices: [ObjectID: simd_double4x4], evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton],
         timeSeconds: Double, frame: Int, scope: String, motionKeys: [ObjectID: String], maxTriangles: Int, epoch: UInt64, reference: Bool,
+        authored: [ObjectID: MeshHandle] = [:],
         sources: SourceBranches = SourceBranches()
     ) -> Branch? {
-        guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData,
+        guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData?.skippingMissingTargets(in: snapshot),
               let cage = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
         let sculpt = snapshot.sculpts[meshData.meshID]
         let baseMesh = (quality == .full ? sculpt?.surface : sculpt?.visibleSurface) ?? cage
@@ -1159,7 +1184,7 @@ public final class SceneEvaluator: Sendable {
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
                 shapeKeys: meshData.shapeKeys,
                 weights: weights,
-                binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices,
+                binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices, rigPlace: evalSkeleton?.place,
                 world: hasActiveSkinning ? worldMatrix : nil)
             let lease = "deform:" + oid.uuidString
             if !reference { acquire(lease) }
@@ -1177,7 +1202,7 @@ public final class SceneEvaluator: Sendable {
                 deformation = .computed
                 let deformed = SkinningEvaluator.deformForEvaluation(
                     baseMesh: baseMesh, meshWorldMatrix: worldMatrix, shapeKeys: meshData.shapeKeys,
-                    skinBinding: meshData.skinBinding, evaluatedSkeleton: evalSkeleton, pose: pose,
+                    skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton)
                 effectiveBaseMesh = deformed.mesh
                 if input.directDisplay, let source = deformed.source {
@@ -1218,7 +1243,7 @@ public final class SceneEvaluator: Sendable {
                     sources.branch(source) {
                         prepareBranch(oid: source, snapshot: snapshot, pose: pose, quality: quality, worldMatrices: worldMatrices,
                                       evaluatedSkeletonsByID: evaluatedSkeletonsByID, timeSeconds: timeSeconds, frame: frame, scope: scope, motionKeys: motionKeys,
-                                      maxTriangles: maxTriangles, epoch: epoch, reference: reference, sources: sources)
+                                      maxTriangles: maxTriangles, epoch: epoch, reference: reference, authored: authored, sources: sources)
                     }
                 }
                 nodeScene = resolved
@@ -1233,7 +1258,10 @@ public final class SceneEvaluator: Sendable {
         }
         // V9.0/V9.3 Build live ModifierSceneContext if any enabled Boolean or ParticleEmitter modifier needs live targets/time
         let modSceneCtx = ModifierStackEvaluator.sceneContext(snapshot: snapshot, host: oid, data: meshData,
-            world: worldMatrix, matrices: worldMatrices, seconds: timeSeconds)
+            world: worldMatrix, matrices: worldMatrices, seconds: timeSeconds,
+            poses: PosedMeshes(rest: { authored[$0] }, posed: { [quality] target in
+                Self.posedMesh(target, snapshot: snapshot, pose: pose, quality: quality, matrices: worldMatrices, skeletons: evaluatedSkeletonsByID)
+            }))
 
         let contentKey = ModifierStackEvaluator.contentKey(
             baseMeshHash: stackKeyBaseHash,
@@ -1310,6 +1338,14 @@ public final class SceneEvaluator: Sendable {
                     evaluated.instanceSets = geoResult.instanceSets
                     evaluated.realizedSources = geoResult.realizedSources
                     if case .success(let scene) = nodeScene { evaluated.materialSlots = scene.materialSlots }
+                case .failure(let problem) where geoGraph.readsMissingSource(in: snapshot):
+                    // The nodes do nothing. The modifiers below them still run.
+                    evaluated = ModifierStackEvaluator.evaluateStages(
+                        baseMesh: effectiveBaseMesh, modifiers: meshData.modifiers, quality: quality, maxTriangles: maxTriangles,
+                        sceneContext: modSceneCtx, resourceBroker: resourceBroker, priority: priority,
+                        documentID: snapshot.documentID, prefixes: prefixes
+                    ).noting(MissingTargets.note("The nodes on ‘\(obj.name)’ have no effect. \(problem.localizedDescription)", on: oid,
+                                                 advice: "Choose another source on the node, or remove the node."), contentKey: stackKey)
                 case .failure(let geoErr):
                     let failDiag = DiagnosticItem(
                         code: "GEONODE_EVAL_FAILED",
@@ -1447,8 +1483,9 @@ public final class SceneEvaluator: Sendable {
         let projected = moved.snapshot
         let matrices = try ConstraintEvaluator.resolve(snapshot: projected, pose: pose, previous: nil).matrices
         var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
+        let curves = projected.rigCurves
         for (id, skeleton) in projected.skeletons {
-            skeletons[id] = try SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices)
+            skeletons[id] = try SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices, curves: curves)
         }
         let epoch = state.withLock { $0.epoch }
         let scope = snapshot.documentID.uuidString + ":"
@@ -1875,7 +1912,8 @@ public final class SceneEvaluator: Sendable {
                 areaWidth: areaW,
                 areaHeight: areaH,
                 castsShadows: lightData.castsShadows,
-                viewportVisible: snapshot.effectiveViewportVisible(objectID: oid),
+                // The lights of the scene keep shining on isolated objects.
+                viewportVisible: snapshot.viewportVisibleIgnoringIsolation(objectID: oid),
                 renderVisible: snapshot.effectiveRenderVisible(objectID: oid)
             ))
         }
@@ -1901,6 +1939,7 @@ public extension RenderPacket {
         if materials != reference.materials || images != reference.images { failures.append("materials or images") }
         if realizedSources != reference.realizedSources || instances != reference.instances || instanceBatches != reference.instanceBatches || sceneBounds != reference.sceneBounds ||
             pickIDToObjectID != reference.pickIDToObjectID { failures.append("instances") }
+        if volumes != reference.volumes { failures.append("volumes") }
         if hasBlockingErrors != reference.hasBlockingErrors ||
             !diagnostics.elementsEqual(reference.diagnostics, by: {
                 $0.code == $1.code && $0.severity == $1.severity && $0.message == $1.message &&

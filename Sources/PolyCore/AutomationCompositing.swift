@@ -58,14 +58,16 @@ enum AutomationCompositing {
             request.on = !["unmute", "skipInRenders"].contains(a.operation)
         }
         request.name = try a.name.map { try AutomationRegistry.name($0) }
-        request.settings = (a.settings ?? [:]).mapValues { value in
-            switch value {
+        request.settings = try Dictionary(uniqueKeysWithValues: (a.settings ?? [:]).map { key, value in
+            let input: CompositeSettingInput = switch value {
             case .flag(let on): .value(.bool(on))
             case .number(let number): .value(.float(number))
             case .text(let text): .value(.string(text))
             case .numbers(let numbers): .numbers(numbers)
+            case .texts: throw CompositeError("'\(key)' takes one value, not a list of texts. Name objects in 'objectIDs' and materials in 'materialIDs'.")
             }
-        }
+            return (key, input)
+        })
         (request.objects, request.materials, request.x, request.y) = (a.objectIDs, a.materialIDs, a.x, a.y)
         return request
     }

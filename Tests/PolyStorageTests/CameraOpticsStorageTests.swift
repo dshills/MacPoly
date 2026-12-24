@@ -24,7 +24,7 @@ final class CameraOpticsStorageTests: XCTestCase {
     func testTwoCamerasKeepTheirOwnFocusAfterReopening() throws {
         var scene = DocumentSnapshot.makeDefault()
         let target = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
-        let near = CameraOptics(sensorWidthMM: 23.5, sensorHeightMM: 15.6, fit: .automatic, shiftX: 0.2, shiftY: -0.1,
+        let near = CameraOptics(sensorWidthMM: 23.5, sensorHeightMM: 15.6, fit: .automatic, shiftX: 0.2, shiftY: -0.1, squeeze: 1.33,
                                 focus: CameraFocus(distance: 1.25, localPoint: SIMD3(0.1, -2, 3.5), fStop: 1.4, blades: 6, bladeRotationDegrees: 15))
         let far = CameraOptics(focus: CameraFocus(isEnabled: false, distance: 40, objectID: target, fStop: 11))
         let a = camera("Near", near, in: &scene), b = camera("Far", far, in: &scene)
@@ -90,6 +90,8 @@ final class CameraOpticsStorageTests: XCTestCase {
         XCTAssertEqual(try decode { _ in }, CameraOptics(focus: CameraFocus()))
         XCTAssertThrowsError(try decode { $0["fit"] = .string("round") })
         XCTAssertThrowsError(try decode { $0["shiftX"] = .double(99) })
+        XCTAssertThrowsError(try decode { $0["squeeze"] = .double(0) })
+        XCTAssertThrowsError(try decode { $0["squeeze"] = .string("wide") })
         XCTAssertThrowsError(try decode { $0["sensorHeightMM"] = .double(0) })
         XCTAssertThrowsError(try decode { $0["focus"] = .object(["enabled": .bool(true)]) })
         // A sensor width without a lens record was never used by older versions.

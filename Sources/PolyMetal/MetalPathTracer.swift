@@ -296,6 +296,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let hdriTexture: any MTLTexture
         let maps: SurfaceMaps
         let baseColorSampler: any MTLSamplerState
+        /// Nil without visible smoke, fire or fog. The unchanged kernel then runs.
+        var volumes: VolumeBinding?
 
         init(
             tlas: any MTLAccelerationStructure,
@@ -340,7 +342,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         var aovDepth: (any MTLTexture)?
         var width: Int = 0
         var height: Int = 0
+        /// Passes given to the graphics processor. `completed` counts those that came back complete.
         var sampleCount: Int = 0
+        var completed = 0
+        private(set) var accumulation = LiveAccumulation()
+        /// How much of a picture with smoke goes into one band. Follows the measured time, unless a test sets it.
+        var bandPixels = 256 * 1024
+        var adaptsBands = true
 
         var lastPacketIdentity: UUID?
         var lastCameraSignature: UInt64 = 0
@@ -349,12 +357,14 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         func resetAccumulation() {
             sampleCount = 0
+            completed = 0
+            accumulation = LiveAccumulation()
         }
 
         func invalidateScene() {
             preparedScene = nil
             lastPacketIdentity = nil
-            sampleCount = 0
+            resetAccumulation()
         }
 
         func releaseTextures() {
@@ -366,7 +376,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             aovDepth = nil
             width = 0
             height = 0
-            sampleCount = 0
+            resetAccumulation()
         }
     }
 
@@ -515,7 +525,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v6" : "v2")-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v6" : "v2")-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -733,6 +743,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Keep at most two batches in flight. When cancelled, drain the
         // outstanding write before releasing the buffers and their leases.
         let pixelCount = max(width * height, 1)
+        // Smoke takes many more steps per ray, so each command buffer covers fewer pixels.
+        let pixelBudget = prepared.volumes.map { max(min(1024, pixelBudget), pixelBudget / $0.work(lights: Int(prepared.lightCount))) } ?? pixelBudget
         let maxBatch = 4
         // A successful command buffer can still have lost primary hits. Pass
         // exports record up to 32 accepted-surface bits per pixel and check
@@ -979,7 +991,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         height: Int,
         depthTarget: any MTLTexture,
         forRender: Bool = false,
-        maxBounces: Int = 5
+        maxBounces: Int = 5,
+        submitBand: ((any MTLCommandBuffer) -> Void)? = nil
     ) throws -> (linearTexture: any MTLTexture, sampleCount: Int) {
         let camSig = Self.cameraSignature(packet.activeCamera)
         let lens = PathTracerSettings().focused(by: packet.activeCamera)
@@ -997,7 +1010,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             state.aovDepth = try makeTexture(pixelFormat: .r32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.PT.VP.Depth")
             state.width = width
             state.height = height
-            state.sampleCount = 0
+            state.resetAccumulation()
         }
 
         if sceneChanged || cameraChanged {
@@ -1006,7 +1019,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             state.lastPacketIdentity = packet.packetIdentity
             state.lastForRender = forRender
             state.lastCameraSignature = camSig
-            state.sampleCount = 0
+            state.resetAccumulation()
         }
 
         guard let prepared = state.preparedScene,
@@ -1024,7 +1037,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             prepared: prepared,
             width: width,
             height: height,
-            maxBounces: maxBounces,
+            maxBounces: prepared.volumes == nil ? maxBounces : min(maxBounces, 3),
             apertureFStop: lens.apertureFStop,
             focusDistance: lens.focusDistance,
             transparentBackground: forRender && packet.environment.preset == .transparent,
@@ -1032,15 +1045,31 @@ public final class MetalPathTracer: @unchecked Sendable {
         )
         frameUniforms.sampleIndex = UInt32(state.sampleCount)
 
-        try encodePathTraceSample(
-            commandBuffer: commandBuffer,
-            prepared: prepared,
-            frameUniforms: frameUniforms,
-            accumBeauty: accumBeauty,
-            aovAlbedo: aovAlbedo,
-            aovNormal: aovNormal,
-            aovDepth: aovDepth
-        )
+        // Bands give the GPU a place to pause for other work while smoke is traced. With `submitBand` each one is a command buffer
+        // of its own, committed before `commandBuffer` on the same queue, so the order stays the same.
+        let band = prepared.volumes == nil ? height : state.rowsPerBand(width: width, height: height)
+        for row in stride(from: 0, to: height, by: band) {
+            var target = commandBuffer
+            if submitBand != nil, prepared.volumes != nil {
+                guard let own = commandBuffer.commandQueue.makeCommandBuffer() else {
+                    throw PolyMetalError.commandExecutionFailed("Failed to create a command buffer for a band.")
+                }
+                own.label = "MacPoly.ViewportBand"
+                target = own
+            }
+            try encodePathTraceSample(
+                commandBuffer: target,
+                prepared: prepared,
+                frameUniforms: frameUniforms,
+                accumBeauty: accumBeauty,
+                aovAlbedo: aovAlbedo,
+                aovNormal: aovNormal,
+                aovDepth: aovDepth,
+                rowRange: prepared.volumes == nil ? nil : row..<min(height, row + band),
+                interactive: true
+            )
+            if target !== commandBuffer { submitBand?(target) }
+        }
 
         // 3-pass fast À-Trous denoiser (step sizes 1, 2, 4) for clean live viewport preview
         let denoised = encodeAtrousDenoiser(
@@ -1462,7 +1491,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         )
         let baseColorSampler = resourceCache.sampler(for: nil)
 
-        return PreparedScene(
+        let scene = PreparedScene(
             tlas: tlas,
             referencedBLASes: boundBLASes,
             vertexBuffer: vertexBuffer,
@@ -1478,6 +1507,10 @@ public final class MetalPathTracer: @unchecked Sendable {
             maps: maps,
             baseColorSampler: baseColorSampler
         )
+        if !packet.volumes.isEmpty {
+            scene.volumes = VolumeBinding(packet: packet, forRender: forRender, cache: resourceCache) { transport.volumeMask($0, packet: packet) }
+        }
+        return scene
     }
 
     private static func packMaterial(
@@ -1793,8 +1826,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         aovNormal: any MTLTexture,
         aovDepth: any MTLTexture,
         rowRange: Range<Int>? = nil, passes: PTTransportPasses? = nil,
-        audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0
+        audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false
     ) throws {
+        let pathTracePipeline = try prepared.volumes == nil ? self.pathTracePipeline : SharedShaders.volumeTracer(device: device)
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw PolyMetalError.commandExecutionFailed("Could not create a path trace sample encoder.")
         }
@@ -1847,6 +1881,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         }
         encoder.setSamplerState(resourceCache.hdriSampler, index: 0)
         encoder.setSamplerState(prepared.baseColorSampler, index: 1)
+        if let volumes = prepared.volumes {
+            var set = volumes.set(interactive: interactive, lights: Int(prepared.lightCount))
+            encoder.setBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 26)
+            encoder.setTextures(volumes.density, range: 13..<29)
+            encoder.setTextures(volumes.heat, range: 29..<45)
+        }
 
         let tg = Self.tileThreadgroupSize(for: pathTracePipeline)
         let grid = MTLSize(width: Int(frameUniforms.width), height: rowRange?.count ?? Int(frameUniforms.height), depth: max(1, verifySamples))

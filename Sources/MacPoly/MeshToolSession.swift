@@ -8,7 +8,7 @@ extension DocumentEditorState {
     public func beginMeshTool(_ tool: MeshTool, values: MeshToolValues? = nil) {
         guard !hasActivePreview else { reportTransientError("Apply or cancel the active preview first."); return }
         if let reason = tool.refusal(selection) { reportTransientError(reason); return }
-        guard case .success = history.beginPreview(label: tool.title) else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: tool.title) else { return }
         var values = values ?? snapshot.startingValues(tool, for: selection)
         if tool == .rip, let pointer = hoverPoint {
             prepareRipSides()
@@ -26,8 +26,8 @@ extension DocumentEditorState {
     }
 
     public func setMeshToolValue(_ parameter: MeshToolParameter, _ value: Double) {
-        guard case .tool(_, var values, _) = modalSession else { return }
-        values[parameter] = value
+        guard case .tool(let tool, var values, _) = modalSession else { return }
+        values[parameter] = isRipDistance(tool, parameter) ? ripDistance(value, side: values[parameter] < 0 ? -1 : 1) : value
         updateMeshTool(values)
     }
 
@@ -76,6 +76,8 @@ extension DocumentEditorState {
         if isDelete { text = String(text.dropLast()) }
         else if let next = characters.first, "0123456789.-cm".contains(next), text.count < 32 { text.append(next) }
         else { return true }
+        // The side stays the same from the first key on, also after a minus sign.
+        if bevelInput.isEmpty { typingSide = values[parameter] < 0 ? -1 : 1 }
         let typed: Double?
         if case .length = parameter.kind { typed = LengthUnit.parse(text, defaultUnit: snapshot.displayUnit) } else { typed = Double(text) }
         guard let typed, typed.isFinite, parameter.clamped(typed) == typed else {
@@ -86,7 +88,11 @@ extension DocumentEditorState {
             reevaluateScene()
             return true
         }
-        setMeshToolValue(parameter, typed)
+        if isRipDistance(tool, parameter) {
+            var next = values
+            next[parameter] = ripDistance(typed, side: typingSide)
+            updateMeshTool(next)
+        } else { setMeshToolValue(parameter, typed) }
         bevelInput = text
         return true
     }
@@ -94,10 +100,20 @@ extension DocumentEditorState {
     func meshToolSummary(_ tool: MeshTool, _ values: MeshToolValues) -> String {
         let shown = shownParameters(tool).filter { $0.kind != .flag }.map { parameter in
             let typing = parameter == meshToolField && !bevelInput.isEmpty
-            return "\(parameter.title) \(typing ? bevelInput : parameter.text(values[parameter], unit: snapshot.displayUnit))"
+            return "\(parameter.title) \(typing ? bevelInput : parameter.text(shownValue(tool, parameter, values), unit: snapshot.displayUnit))"
         }
         return shown.isEmpty ? tool.summary : shown.joined(separator: " · ")
     }
+
+    /// A rip can open to either side. The sign only says which, so people see the plain distance.
+    func shownValue(_ tool: MeshTool, _ parameter: MeshToolParameter, _ values: MeshToolValues) -> Double {
+        isRipDistance(tool, parameter) ? abs(values[parameter]) : values[parameter]
+    }
+
+    private func isRipDistance(_ tool: MeshTool, _ parameter: MeshToolParameter) -> Bool { tool == .rip && parameter.id == "distance" }
+
+    /// A distance on the side the rip is on, or on the other one below zero. It is never quite zero, which would forget the side.
+    private func ripDistance(_ value: Double, side: Double) -> Double { side * (value < 0 ? min(value, -1e-6) : max(value, 1e-6)) }
 
     /// The values that change something for this selection. A line of edges can only open one way.
     func shownParameters(_ tool: MeshTool) -> [MeshToolParameter] {
@@ -183,7 +199,7 @@ struct MeshToolControls: View {
     }
 
     private func binding(_ parameter: MeshToolParameter) -> Binding<Double> {
-        Binding(get: { values[parameter] }, set: { editor.setMeshToolValue(parameter, $0) })
+        Binding(get: { editor.shownValue(tool, parameter, values) }, set: { editor.setMeshToolValue(parameter, $0) })
     }
 
     @ViewBuilder
@@ -194,7 +210,7 @@ struct MeshToolControls: View {
             let unit = editor.snapshot.displayUnit, reach = max(0.5, abs(values[parameter]))
             slider("\(parameter.title) (\(unit.symbol))",
                    Binding(get: { unit.fromMeters(value.wrappedValue) }, set: { value.wrappedValue = unit.toMeters($0) }),
-                   in: unit.fromMeters(max(range.lowerBound, -reach))...unit.fromMeters(reach), id: parameter.id)
+                   in: unit.fromMeters(tool == .rip ? 0 : max(range.lowerBound, -reach))...unit.fromMeters(reach), id: parameter.id)
         case .degrees(let range): slider("\(parameter.title) (°)", value, in: range, id: parameter.id)
         case .fraction: slider(parameter.title, value, in: 0...1, id: parameter.id)
         case .count(let range):
@@ -225,7 +241,7 @@ extension DocumentEditorState {
     /// The one value that the drag changes, or nil to show them all.
     func pointerReadout(_ session: ModalToolSession) -> String? {
         switch session {
-        case .tool(_, let values, _): return meshToolField.map { "\($0.title) \($0.text(values[$0], unit: snapshot.displayUnit))" }
+        case .tool(let tool, let values, _): return meshToolField.map { "\($0.title) \($0.text(shownValue(tool, $0, values), unit: snapshot.displayUnit))" }
         case .bevel(_, _, let width, _): return "Width \(snapshot.displayUnit.format(width))"
         default: return nil
         }

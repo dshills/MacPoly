@@ -516,6 +516,16 @@ public final class MockFrameRenderBackend: FrameRenderBackend {
             }
         }
 
+        // Smoke, fire and fog. Scenes without them keep their hashes.
+        for volume in packet.volumes where volume.renderVisible {
+            feedString(volume.objectID.uuidString)
+            feedMat4(volume.world)
+            feedString("\(volume.volume)")
+            feedString(volume.bake?.digest ?? "none")
+            feedDouble(volume.frame)
+            feedDouble(volume.seconds)
+        }
+
         return Array(hasher.finalize())
     }
 

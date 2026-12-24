@@ -103,7 +103,7 @@ private struct ToolRail: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            tool("Select", "cursorarrow", .select, help: "Click objects to select them")
+            tool("Select", "cursorarrow", .select, help: "Click, or drag a box, lasso or brush (V, L, B)")
             tool("Move", "arrow.up.and.down.and.arrow.left.and.right", .translate, help: "Drag arrows to move (W)")
             tool("Rotate", "arrow.triangle.2.circlepath", .rotate, help: editor.selection.mode == .object ? "Drag rings to turn (E)" : "Drag rings to turn")
             tool("Scale", "arrow.up.left.and.arrow.down.right", .scale, help: editor.selection.mode == .object ? "Drag handles to resize (R)" : "Drag handles to resize")

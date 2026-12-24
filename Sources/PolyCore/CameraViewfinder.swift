@@ -132,6 +132,7 @@ public extension CameraOptics {
         var optics = self
         optics.fit = .horizontal
         optics.sensorWidthMM = span * zoom
+        optics.squeeze = 1
         optics.shiftX = shift.x / zoom
         optics.shiftY = shift.y / picture / zoom
         return (optics, zoom)

@@ -6,16 +6,22 @@ import XCTest
 
 /// Stands in for the editor of the app, which this bundle does not have. It holds the part that `MaterialNodeSession`
 /// uses, on the real history, so edits, undo and closing can be tested without a window.
-@MainActor final class DocumentEditorState {
+@MainActor @Observable final class DocumentEditorState {
     enum Shading { case solid, wireframe, materialPreview }
     let history: TransactionHistory
     let materialNodes = MaterialNodeSession()
-    var preview = false, shadingMode = Shading.solid, errors: [String] = [], scenes = 0
-    var statusBannerMessage: String?, activePaintStroke: Int?, activeNodeShaderMaterialID: MaterialID?
+    var preview = false
+    var shadingMode = Shading.solid
+    var errors: [String] = []
+    var scenes = 0
+    var statusBannerMessage: String?
+    var activePaintStroke: Int?
+    var activeNodeShaderMaterialID: MaterialID?
     init(_ s: DocumentSnapshot) { history = TransactionHistory(initialSnapshot: s); materialNodes.editor = self }
     var hasActivePreview: Bool { preview }
     var committedSnapshot: DocumentSnapshot { history.committedSnapshot }
-    var snapshot: DocumentSnapshot { history.committedSnapshot }
+    /// Tells its readers about a change when the scene is made again, as in the app.
+    var snapshot: DocumentSnapshot { _ = scenes; return history.committedSnapshot }
     func reportTransientError(_ t: String) { errors.append(t) }
     func reevaluateScene() { scenes += 1 }
     func setShaderGraph(_ g: ShaderNodeGraph?, for id: MaterialID) { _ = commit(.setShaderGraph(materialID: id, graph: g)) }

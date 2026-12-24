@@ -80,6 +80,7 @@ final class AutomationCompositingTests: XCTestCase {
             (["op": "composite.add", "nodeID": id, "operation": "glare"], "Another node has the ID"), (["op": "composite.add", "nodeID": UUID().uuidString, "operation": "shine"], "There is no operation"),
             (["op": "composite.add", "nodeID": UUID().uuidString, "operation": "glare", "settings": ["strength": 99]], "goes from 0 to 10"),
             (["op": "composite.add", "nodeID": UUID().uuidString, "operation": "colorRamp", "settings": ["ramp": [0, 1, 1]]], "A ramp has"),
+            (["op": "composite.set", "nodeID": id, "settings": ["strength": ["Cube", "Lamp"]]], "not a list of texts"),
             (["op": "composite.add", "nodeID": UUID().uuidString, "operation": "objectMask", "objectIDs": [UUID().uuidString]], "There is no object"),
             (["op": "composite.set", "nodeID": id], "Give 'name'"), (["op": "composite.set", "nodeID": id, "x": 3], "x and y"), (["op": "composite.set", "nodeID": id, "x": 1e300, "y": 0], "x and y"),
             (["op": "composite.set", "nodeID": UUID().uuidString, "name": "A"], "There is no node"), (["op": "composite.look", "look": "shiny"], "Looks are"),
