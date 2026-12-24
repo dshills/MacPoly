@@ -197,6 +197,29 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertEqual(original.semanticHash(), source.semanticHash())
     }
 
+    func testInsetGivesEachFaceItsOwnBorderAndUndoes() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let server = MacPolyMCPServer(host: host)
+        let source = await host.readSnapshot()
+        let cube = try XCTUnwrap(source.defaultInitialSelection.activeObjectID)
+        var args: [String: JSONValue] = ["object": .string(cube.uuidString), "faceDirection": .string("all"), "thickness": .double(0.1)]
+        let shared = try await callTool(server: server, name: "mesh_inset", arguments: args)
+        XCTAssertTrue(shared.isError, "The faces of a cube share no plane.")
+        args["individual"] = .string("yes")
+        let unclear = try await callTool(server: server, name: "mesh_inset", arguments: args)
+        XCTAssertTrue(unclear.isError)
+        args["individual"] = .bool(true)
+        let edit = try await callTool(server: server, name: "mesh_inset", arguments: args)
+        XCTAssertFalse(edit.isError, "\(edit.parsedText ?? .null)")
+        XCTAssertEqual(edit.parsedText?["faceCount"]?.intValue, 30)
+        XCTAssertEqual(edit.parsedText?["individual"]?.boolValue, true)
+        XCTAssertEqual(edit.parsedText?["selectedResultFaceIDs"]?.arrayValue?.count, 6)
+        let undo = try await callTool(server: server, name: "scene_undo")
+        XCTAssertFalse(undo.isError)
+        let original = await host.readSnapshot()
+        XCTAssertEqual(original.semanticHash(), source.semanticHash())
+    }
+
     func testMeshCutTakesExplicitPoints() async throws {
         let host = InMemoryMCPDocumentHost()
         let server = MacPolyMCPServer(host: host)

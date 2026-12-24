@@ -717,7 +717,7 @@ public final class CommandRegistry: @unchecked Sendable {
             id: "model.inset",
             title: "Inset Faces",
             category: "Modeling",
-            tooltip: "Inset selected planar faces inward by a uniform thickness.",
+            tooltip: "Make smaller faces inside the selected ones, with one shared border or one for each face.",
             scope: .editMode,
             defaultShortcut: KeyShortcut(key: "i")
         )) { ctx in

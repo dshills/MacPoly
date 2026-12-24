@@ -2932,6 +2932,7 @@ typedef struct {
     mp_number depth; /* Optional depth offset along face normal (default 0). */
     const char *face_direction; /* AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
     mp_integers face_i_ds; /* Explicit face IDs to inset. */
+    mp_flag individual; /* Give each face its own border, so the faces need not lie in one plane. Default false. */
 } mp_tool_mesh_inset_settings;
 /* Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
 static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_inset_settings settings) {
@@ -2942,6 +2943,7 @@ static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_ins
     mp_set_number(&w, "depth", settings.depth);
     mp_set_text(&w, "faceDirection", settings.face_direction);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_flag(&w, "individual", settings.individual);
     return mp_tool(scene, "mesh_inset", mp_end(&w));
 }
 

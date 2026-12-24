@@ -4041,6 +4041,8 @@ pub struct MeshInsetTool<'a> {
     pub face_direction: Option<&'a str>,
     /// Explicit face IDs to inset.
     pub face_i_ds: Option<&'a [usize]>,
+    /// Give each face its own border, so the faces need not lie in one plane. Default false.
+    pub individual: Option<bool>,
 }
 impl Fields for MeshInsetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -4050,6 +4052,7 @@ impl Fields for MeshInsetTool<'_> {
         out.optional("depth", &self.depth);
         out.optional("faceDirection", &self.face_direction);
         out.optional("faceIDs", &self.face_i_ds);
+        out.optional("individual", &self.individual);
     }
 }
 

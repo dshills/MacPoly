@@ -357,7 +357,8 @@ internal struct MCPToolRegistry: Sendable {
                     "faceDirection": MCPSchemaBuilder.string("AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all)."),
                     "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
                     "thickness": MCPSchemaBuilder.number("Inset border thickness in meters."),
-                    "depth": MCPSchemaBuilder.number("Optional depth offset along face normal (default 0).")
+                    "depth": MCPSchemaBuilder.number("Optional depth offset along face normal (default 0)."),
+                    "individual": MCPSchemaBuilder.boolean("Give each face its own border, so the faces need not lie in one plane. Default false.")
                 ],
                 required: ["object", "thickness"]
             )
@@ -6000,7 +6001,12 @@ internal struct MCPToolRegistry: Sendable {
         let depth = args["depth"]?.doubleValue ?? 0.0
         let faceIDs = try resolveTargetFaces(args: args, objectID: obj.id, mesh: mesh, selection: selection)
 
-        let editResult = try mesh.insetFaces(faceIDs: faceIDs, thickness: thickness, depth: depth).get()
+        var individual = false
+        if let option = args["individual"] {
+            guard let value = option.boolValue else { throw MCPToolError(code: "INVALID_PARAM", message: "individual must be a boolean.") }
+            individual = value
+        }
+        let editResult = try mesh.insetFaces(faceIDs: faceIDs, thickness: thickness, depth: depth, individual: individual).get()
         var nextSelection = selection
         nextSelection.mode = .edit
         nextSelection.domain = .face
@@ -6019,6 +6025,7 @@ internal struct MCPToolRegistry: Sendable {
             "objectID": .string(obj.id.uuidString),
             "meshID": .string(meshID.uuidString),
             "insetInputFaceCount": .int(Int64(faceIDs.count)),
+            "individual": .bool(individual),
             "thickness": .double(thickness),
             "depth": .double(depth),
             "vertexCount": .int(Int64(editResult.mesh.vertexCount)),

@@ -8331,6 +8331,10 @@
             },
             "type" : "array"
           },
+          "individual" : {
+            "description" : "Give each face its own border, so the faces need not lie in one plane. Default false.",
+            "type" : "boolean"
+          },
           "object" : {
             "description" : "Mesh object name or UUID.",
             "type" : "string"
