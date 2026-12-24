@@ -3882,6 +3882,108 @@
     },
     {
       "changes" : true,
+      "name" : "move_transfer",
+      "settings" : {
+        "properties" : {
+          "clip" : {
+            "description" : "Name or UUID of the move. Needed when the source has more than one.",
+            "type" : "string"
+          },
+          "dryRun" : {
+            "description" : "Only tell how the bones match and what the result would be. Default false.",
+            "type" : "boolean"
+          },
+          "endFrame" : {
+            "description" : "Last frame of the source to use. Default its last.",
+            "type" : "integer"
+          },
+          "facesForward" : {
+            "description" : "Turn the move so that it begins the way the character faces. Default true.",
+            "type" : "boolean"
+          },
+          "fps" : {
+            "description" : "Frames per second of the new clip. Default as in the source, up to 60.",
+            "type" : "integer"
+          },
+          "from" : {
+            "description" : "Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'.",
+            "type" : "string"
+          },
+          "loops" : {
+            "description" : "Whether the move starts again. By default the clip or its poses tell.",
+            "type" : "boolean"
+          },
+          "matches" : {
+            "description" : "Corrections. All other bones are matched by name and by the shape of the skeleton.",
+            "items" : {
+              "properties" : {
+                "bone" : {
+                  "description" : "Bone of the armature that gets the move.",
+                  "type" : "string"
+                },
+                "follows" : {
+                  "description" : "Bone of the source that drives it. Leave out so that the bone stays still.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "bone"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "Name of the new clip. Default the character and the move, such as 'Friend Walk'.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.",
+            "type" : "string"
+          },
+          "plantFeet" : {
+            "description" : "Hold standing feet to the floor. Default true.",
+            "type" : "boolean"
+          },
+          "replace" : {
+            "description" : "Make a clip anew that already has this name. Default false.",
+            "type" : "boolean"
+          },
+          "startFrame" : {
+            "description" : "First frame of the source to use. Default its first.",
+            "type" : "integer"
+          },
+          "tempo" : {
+            "description" : "natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural.",
+            "enum" : [
+              "natural",
+              "recorded"
+            ],
+            "type" : "string"
+          },
+          "to" : {
+            "description" : "Name or UUID of the armature that gets the move, or of the mesh that follows it.",
+            "type" : "string"
+          },
+          "travel" : {
+            "description" : "keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep.",
+            "enum" : [
+              "keep",
+              "onTheSpot",
+              "overGround"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "to"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything."
+    },
+    {
+      "changes" : true,
       "name" : "rig_animate",
       "settings" : {
         "properties" : {
@@ -5745,6 +5847,58 @@
     },
     {
       "changes" : true,
+      "name" : "object_attach_to_bone",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step.",
+            "enum" : [
+              "attach",
+              "detach",
+              "pick_up",
+              "let_go",
+              "list"
+            ],
+            "type" : "string"
+          },
+          "bone" : {
+            "description" : "attach and pick_up: name or ID of the bone, such as Hand.R.",
+            "type" : "string"
+          },
+          "character" : {
+            "description" : "Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one.",
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Name or ID of the object to attach. Required except for list.",
+            "type" : "string"
+          },
+          "place" : {
+            "description" : "attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.",
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold."
+    },
+    {
+      "changes" : true,
       "name" : "game_asset_set",
       "settings" : {
         "properties" : {
@@ -6910,6 +7064,48 @@
       "summary" : "List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex."
     },
     {
+      "changes" : true,
+      "name" : "mesh_budget",
+      "settings" : {
+        "properties" : {
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "onlyTell" : {
+            "description" : "Answer with the counts and change nothing (default false).",
+            "type" : "boolean"
+          },
+          "protect" : {
+            "description" : "Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask.",
+            "items" : {
+              "description" : "A vertex group or bone.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "protection" : {
+            "description" : "From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are.",
+            "type" : "number"
+          },
+          "symmetric" : {
+            "description" : "Keep left and right alike when they are (default true).",
+            "type" : "boolean"
+          },
+          "triangles" : {
+            "description" : "Triangles to end with. The result has this many or up to a few fewer.",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "object",
+          "triangles"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot."
+    },
+    {
       "changes" : false,
       "name" : "collection_export_all",
       "settings" : {
@@ -7451,6 +7647,14 @@
       "name" : "object_duplicate",
       "settings" : {
         "properties" : {
+          "alongside" : {
+            "description" : "List what belongs to it, such as a held sword or a horse, so the copies stay together.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "linked" : {
             "description" : "Share base mesh data with source object (default false).",
             "type" : "boolean"
@@ -7478,7 +7682,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own."
+      "summary" : "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands."
     },
     {
       "changes" : true,
@@ -21191,6 +21395,10 @@
           "speedDegreesPerSecond" : {
             "description" : "Angular velocity in deg/s for orbitAround (default 45.0).",
             "type" : "number"
+          },
+          "targetBone" : {
+            "description" : "Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.",
+            "type" : "string"
           },
           "targetObject" : {
             "description" : "Target name or UUID, required for a new Child Of.",

@@ -108,6 +108,10 @@ public enum AutomationRegistry {
         let fps: Int?
         let replace: Bool?
         let clipID: ClipID?
+        let sourceSkeletonID: SkeletonID?
+        let tempo, travel: String?
+        let facesForward, plantFeet, loops: Bool?
+        let bones, sourceBones, stillBones: [JointID]?
         let layer: String?
         let layerID: Int?
         let active, render: Bool?
@@ -140,6 +144,11 @@ public enum AutomationRegistry {
         let pairs: [AutomationTextures.Pair]?
         let maps: [String]?
         let slot, index: Int?
+        // Triangle budget
+        let triangles: Int?
+        let protect: [String]?
+        let protection: Double?
+        let symmetric: Bool?
         let enabled: Bool?
         let settings: [String:AutomationValue]?
     }
@@ -372,7 +381,9 @@ public enum AutomationRegistry {
                 output["id"] = id.uuidString
                 output["meshID"] = mid.uuidString
             case "object.rename": command = .renameObject(objectID: try object().id, newName: try name(a.name))
-            case "object.remove": command = .deleteObjects(objectIDs: try selectionIDs(), keepChildren: true)
+            case "object.remove":
+                let removal = DocumentCommand.deleteObjects(objectIDs: try selectionIDs(), keepChildren: true)
+                command = services.settle?(removal, scene) ?? removal
             case "object.visibility":
                 guard let visible = a.visible else { throw invalid }
                 command = .setVisibility(objectIDs: try selectionIDs(), viewportVisible: visible)

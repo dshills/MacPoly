@@ -14,10 +14,10 @@ enum ConfinedTools {
         geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add keyframe_insert material_assign material_create
         material_list_patterns material_nodes_apply_ready material_nodes_catalog material_nodes_edit material_nodes_get
         material_nodes_remove material_nodes_set material_nodes_update material_ray_portal mesh_auto_repair mesh_bevel mesh_bisect
-        mesh_boolean mesh_cut mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
+        mesh_boolean mesh_cut mesh_budget mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
         mesh_poke_faces mesh_proportional_transform mesh_quad_remesh mesh_sculpt_filter mesh_sculpt_mask mesh_sculpt_stroke
         mesh_sculpt_trim mesh_select_faces mesh_shrink_fatten mesh_smooth_vertices mesh_subdivide_faces mesh_symmetrize mesh_to_sphere
-        mesh_voxel_remesh modifier_add modifier_apply_through modifier_copy modifier_limit modifier_remove modifier_shape motion_cache motion_check motion_trails node_graph_validate object_add_3d_text
+        mesh_voxel_remesh modifier_add modifier_apply_through modifier_copy modifier_limit modifier_remove modifier_shape motion_cache motion_check motion_trails move_transfer node_graph_validate object_add_3d_text
         object_add_airship object_add_alloy_wheel object_add_alpine_cable_car object_add_antique_globe object_add_arched_bridge
         object_add_archway object_add_art_deco_skyscraper object_add_astral_portal object_add_atlantis_temple object_add_baroque_carriage
         object_add_battlement_wall object_add_bell_campanile object_add_biplane object_add_boat_hull object_add_bookshelf
@@ -43,7 +43,7 @@ enum ConfinedTools {
         object_add_terrain object_add_tiffany_lamp object_add_torii_gate object_add_triumphal_arch object_add_tulip_bed
         object_add_venetian_palazzo object_add_victorian_carousel object_add_victorian_conservatory object_add_viking_longship
         object_add_vintage_camera object_add_vintage_motorcycle object_add_violin object_add_violin_bow object_add_wine_glass
-        object_apply_transform object_delete object_duplicate object_make_unique object_paint object_physics object_rename object_reparent
+        object_apply_transform object_attach_to_bone object_delete object_duplicate object_make_unique object_paint object_physics object_rename object_reparent
         object_transform object_wear objects_edit physics_joint physics_scene physics_simulate physics_simulate_cloth physics_simulate_rigid_bodies
         pose_evaluate render_frame render_multiview_contact_sheet render_pathtraced_contact_sheet rig_add_articulated_character
         rig_add_human rig_add_ik rig_animate rig_bind_automatic_weights rig_bone_relation rig_create_skeleton rig_extrude_bone rig_paint_weights

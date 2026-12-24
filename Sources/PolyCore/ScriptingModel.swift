@@ -161,7 +161,9 @@ enum ScriptingModel {
         ]),
         Concept(name: "mesh", summary: "The shape of an object.", owner: "object", hasID: false, methods: [
             Method("read", "mesh.read", "Its points and faces.", "id=owner", returns: .value("geometry")),
-            Method("replace", "mesh.replace", "Gives it other points and faces.", "id=owner +geometry")
+            Method("replace", "mesh.replace", "Gives it other points and faces.", "id=owner +geometry"),
+            Method("reduce", "mesh.reduce", "Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail.",
+                   "id=owner triangles! protect protection symmetric")
         ]),
         Concept(name: "modifier", summary: "A live change to an object's shape.", owner: "object", hasID: true, methods: [
             Method("rename", "modifier.set", "Changes its name.", "id=owner modifierID=self name!"),
@@ -201,7 +203,8 @@ enum ScriptingModel {
                                      "graph.get", "graph.mute", "graph.clear",
                                      "mesh.layers", "mesh.addLayer", "mesh.setLayer", "mesh.removeLayer", "mesh.paintColors", "mesh.fillColors", "physics.refine", "textures.combine", "textures.bake", "rigs.list", "rig.get",
                                      "rig.remove", "rig.lockBone", "rig.parentBone", "rig.mirrorBone", "rig.removePose", "rig.matchIK", "rig.removeIK",
-                                     "rig.driveShape", "character.add", "character.moves", "motion.check",
+                                     "rig.driveShape", "character.add", "character.moves", "motion.check", "motion.transfer",
+                                     "object.attachToBone", "object.pickUp", "object.letGo", "object.detachFromBone",
                                      "key.move", "key.scale", "key.handle", "key.remove", "curve.edit", "marker.edit", "clip.set",
                                      "volume.add", "volume.set", "volume.emitter", "volume.obstacle", "volume.removeSource",
                                      "objects.set", "objects.material", "objects.modifier", "scene.arrange"]

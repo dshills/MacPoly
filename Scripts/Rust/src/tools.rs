@@ -1807,6 +1807,63 @@ impl Fields for MotionCheckTool<'_> {
     }
 }
 
+/// The settings of `Tools::move_transfer`.
+#[derive(Clone, Copy, Default)]
+pub struct MoveTransferTool<'a> {
+    /// Name or UUID of the armature that gets the move, or of the mesh that follows it.
+    pub to: &'a str,
+    /// Name or UUID of the move. Needed when the source has more than one.
+    pub clip: Option<&'a str>,
+    /// Only tell how the bones match and what the result would be. Default false.
+    pub dry_run: Option<bool>,
+    /// Last frame of the source to use. Default its last.
+    pub end_frame: Option<i64>,
+    /// Turn the move so that it begins the way the character faces. Default true.
+    pub faces_forward: Option<bool>,
+    /// Frames per second of the new clip. Default as in the source, up to 60.
+    pub fps: Option<i64>,
+    /// Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'.
+    pub from_: Option<&'a str>,
+    /// Whether the move starts again. By default the clip or its poses tell.
+    pub loops: Option<bool>,
+    /// Corrections. All other bones are matched by name and by the shape of the skeleton.
+    pub matches: Option<&'a Json>,
+    /// Name of the new clip. Default the character and the move, such as 'Friend Walk'.
+    pub name: Option<&'a str>,
+    /// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+    pub path: Option<&'a str>,
+    /// Hold standing feet to the floor. Default true.
+    pub plant_feet: Option<bool>,
+    /// Make a clip anew that already has this name. Default false.
+    pub replace: Option<bool>,
+    /// First frame of the source to use. Default its first.
+    pub start_frame: Option<i64>,
+    /// natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded.
+    pub tempo: Option<&'a str>,
+    /// keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. One of: keep, onTheSpot, overGround.
+    pub travel: Option<&'a str>,
+}
+impl Fields for MoveTransferTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("to", &self.to);
+        out.optional("clip", &self.clip);
+        out.optional("dryRun", &self.dry_run);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("facesForward", &self.faces_forward);
+        out.optional("fps", &self.fps);
+        out.optional("from", &self.from_);
+        out.optional("loops", &self.loops);
+        out.optional("matches", &self.matches);
+        out.optional("name", &self.name);
+        out.optional("path", &self.path);
+        out.optional("plantFeet", &self.plant_feet);
+        out.optional("replace", &self.replace);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("tempo", &self.tempo);
+        out.optional("travel", &self.travel);
+    }
+}
+
 /// The settings of `Tools::rig_animate`.
 #[derive(Clone, Copy)]
 pub struct RigAnimateTool<'a> {
@@ -2683,6 +2740,36 @@ impl Fields for AssetLibraryTool<'_> {
     }
 }
 
+/// The settings of `Tools::object_attach_to_bone`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectAttachToBoneTool<'a> {
+    /// attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. One of: attach, detach, pick_up, let_go, list.
+    pub action: &'a str,
+    /// attach and pick_up: name or ID of the bone, such as Hand.R.
+    pub bone: Option<&'a str>,
+    /// Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one.
+    pub character: Option<&'a str>,
+    /// Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
+    pub clip: Option<&'a str>,
+    /// pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
+    pub frame: Option<i64>,
+    /// Name or ID of the object to attach. Required except for list.
+    pub object: Option<&'a str>,
+    /// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+    pub place: Option<&'a str>,
+}
+impl Fields for ObjectAttachToBoneTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("bone", &self.bone);
+        out.optional("character", &self.character);
+        out.optional("clip", &self.clip);
+        out.optional("frame", &self.frame);
+        out.optional("object", &self.object);
+        out.optional("place", &self.place);
+    }
+}
+
 /// The settings of `Tools::game_asset_set`.
 #[derive(Clone, Copy, Default)]
 pub struct GameAssetSetTool<'a> {
@@ -3280,6 +3367,33 @@ impl Fields for GroupEditTool<'_> {
     }
 }
 
+/// The settings of `Tools::mesh_budget`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshBudgetTool<'a> {
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Triangles to end with. The result has this many or up to a few fewer.
+    pub triangles: i64,
+    /// Answer with the counts and change nothing (default false).
+    pub only_tell: Option<bool>,
+    /// Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask.
+    pub protect: Option<&'a [&'a str]>,
+    /// From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are.
+    pub protection: Option<f64>,
+    /// Keep left and right alike when they are (default true).
+    pub symmetric: Option<bool>,
+}
+impl Fields for MeshBudgetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.field("triangles", &self.triangles);
+        out.optional("onlyTell", &self.only_tell);
+        out.optional("protect", &self.protect);
+        out.optional("protection", &self.protection);
+        out.optional("symmetric", &self.symmetric);
+    }
+}
+
 /// The settings of `Tools::collection_export_all`.
 #[derive(Clone, Copy)]
 pub struct CollectionExportAllTool<'a> {
@@ -3536,6 +3650,8 @@ impl Fields for ObjectTransformTool<'_> {
 pub struct ObjectDuplicateTool<'a> {
     /// Object name or UUID to duplicate.
     pub object: &'a str,
+    /// List what belongs to it, such as a held sword or a horse, so the copies stay together.
+    pub alongside: Option<&'a [&'a str]>,
     /// Share base mesh data with source object (default false).
     pub linked: Option<bool>,
     /// Optional name for the duplicated object.
@@ -3546,6 +3662,7 @@ pub struct ObjectDuplicateTool<'a> {
 impl Fields for ObjectDuplicateTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("object", &self.object);
+        out.optional("alongside", &self.alongside);
         out.optional("linked", &self.linked);
         out.optional("newName", &self.new_name);
         out.optional("offset", &self.offset);
@@ -11409,6 +11526,8 @@ pub struct ConstraintAddTool<'a> {
     pub radius: Option<f64>,
     /// Angular velocity in deg/s for orbitAround (default 45.0).
     pub speed_degrees_per_second: Option<f64>,
+    /// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+    pub target_bone: Option<&'a str>,
     /// Target name or UUID, required for a new Child Of.
     pub target_object: Option<&'a str>,
     /// Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y.
@@ -11437,6 +11556,7 @@ impl Fields for ConstraintAddTool<'_> {
         out.optional("phaseDegrees", &self.phase_degrees);
         out.optional("radius", &self.radius);
         out.optional("speedDegreesPerSecond", &self.speed_degrees_per_second);
+        out.optional("targetBone", &self.target_bone);
         out.optional("targetObject", &self.target_object);
         out.optional("trackAxis", &self.track_axis);
         out.optional("upAxis", &self.up_axis);
@@ -12049,6 +12169,11 @@ impl Tools<'_> {
         self.0.tool("motion_check", &settings)
     }
 
+    /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+    pub fn move_transfer(&self, settings: MoveTransferTool) -> Result<ToolReply> {
+        self.0.tool("move_transfer", &settings)
+    }
+
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: \[{"frame":0,"moves":\[{"bone":"Thigh.L","axis":\[1,0,0\],"degrees":-25},{"bone":"Thigh.R","axis":\[1,0,0\],"degrees":25}\]},{"frame":12,"mirrorOf":0}\] with loopFrame 24.
     pub fn rig_animate(&self, settings: RigAnimateTool) -> Result<ToolReply> {
         self.0.tool("rig_animate", &settings)
@@ -12139,6 +12264,11 @@ impl Tools<'_> {
         self.0.tool("asset_library", &settings)
     }
 
+    /// Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
+    pub fn object_attach_to_bone(&self, settings: ObjectAttachToBoneTool) -> Result<ToolReply> {
+        self.0.tool("object_attach_to_bone", &settings)
+    }
+
     /// Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
     pub fn game_asset_set(&self, settings: GameAssetSetTool) -> Result<ToolReply> {
         self.0.tool("game_asset_set", &settings)
@@ -12219,6 +12349,11 @@ impl Tools<'_> {
         self.0.tool("group_edit", &settings)
     }
 
+    /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
+    pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
+        self.0.tool("mesh_budget", &settings)
+    }
+
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     pub fn collection_export_all(&self, settings: CollectionExportAllTool) -> Result<ToolReply> {
         self.0.tool("collection_export_all", &settings)
@@ -12264,7 +12399,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }
