@@ -1,3 +1,4 @@
+import ImageIO
 import Metal
 import MetalKit
 import PolyCore
@@ -251,5 +252,33 @@ final class RealSizeRenderTests: XCTestCase {
         XCTAssertLessThan(try differs(large, picture(.cube(size: .one), [3, 2, 1])), 200)
         XCTAssertGreaterThan(try differs(large, picture(.cube(size: [3, 2, 1]), .one) { $0.realSize?.meters = 0.9 }), 4_000)
         XCTAssertGreaterThan(try differs(large, picture(.cube(size: [3, 2, 1]), .one) { $0.realSize = nil }), 4_000)
+    }
+
+    /// Lava keeps glowing under a black glow image, because the image colors only the material's own glow. Final pictures always did this.
+    func testAGlowImageLeavesTheGlowOfAPatternAlone() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let raster = try OffscreenRenderer(device: device)
+        let pixels = try XCTUnwrap(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        pixels.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        pixels.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+        let bytes = NSMutableData(), file = try XCTUnwrap(CGImageDestinationCreateWithData(bytes, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(file, try XCTUnwrap(pixels.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(file))
+        let black = PolyCore.ImageResource(name: "Black", format: .png, width: 4, height: 4, encodedBytes: bytes as Data)
+        func picture(_ pattern: ProceduralSurfacePattern, own: Double = 0, image: Bool) throws -> [UInt8] {
+            var lava = MaterialResource(name: "Lava", baseColorFactor: [0.1, 0.1, 0.1, 1], roughnessFactor: 0.6, emissiveFactor: .init(repeating: own))
+            lava.surfacePattern = pattern
+            if image { lava.emissiveTexture = TextureBinding(imageID: black.id) }
+            let shot = packet(scene([(.cube(size: [2, 2, 2]), at(0, 1, 0, turn: 20))], (lava, [black]), lit: false), from: [0, 1.6, 5], to: [0, 1, 0], lens: 50)
+            return try raster.renderFrame(packet: shot, settings: RenderSettings(width: 128, height: 128)).rgba8SRGBBytes
+        }
+        func differs(_ a: [UInt8], _ b: [UInt8]) -> Int { zip(a, b).filter { abs(Int($0) - Int($1)) > 2 }.count }
+        let glowing = try picture(.obsidianLava, image: false)
+        XCTAssertGreaterThan(try differs(glowing, picture(.none, image: false)), 2_000)
+        XCTAssertEqual(try differs(glowing, picture(.obsidianLava, image: true)), 0)
+        // The material's own glow does follow the image.
+        XCTAssertEqual(try differs(glowing, picture(.obsidianLava, own: 1, image: true)), 0)
+        XCTAssertGreaterThan(try differs(glowing, picture(.obsidianLava, own: 1, image: false)), 2_000)
     }
 }
