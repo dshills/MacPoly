@@ -150,6 +150,27 @@ struct VolumeOfferText: Equatable {
     }
 }
 
+/// Work on smoke and fire that is not in the project yet, and that closing it would throw away.
+struct VolumeLoss: Equatable {
+    /// `agent` is nil for a bake of the person.
+    struct Finished { let agent: String?, kind: SceneVolume.Kind }
+    let title: String, text: String
+
+    init?(finished: [Finished], running: SceneVolume.Kind?) {
+        var sentences = [String]()
+        if finished.count > 1 {
+            sentences.append("\(finished.count) finished bakes are not in the project yet. Closing now loses them.")
+        } else if let one = finished.first {
+            let what = one.kind == .fire ? "a fire" : "smoke"
+            sentences.append((one.agent.map { "\($0) finished \(what) that" } ?? "The finished \(one.kind.title.lowercased())") + " is not in the project yet. Closing now loses it.")
+        }
+        if let running { sentences.append("The \(running.title.lowercased()) is still being worked out. Closing now stops it.") }
+        guard !sentences.isEmpty else { return nil }
+        title = finished.isEmpty ? "A bake is still running" : "A finished bake is not in the project yet"
+        text = sentences.joined(separator: "\n\n")
+    }
+}
+
 extension VolumeBake {
     var cellText: String { "\(dimensions.x) × \(dimensions.y) × \(dimensions.z) cells, \(frameCount.formatted()) \(frameCount == 1 ? "frame" : "frames")" }
 }

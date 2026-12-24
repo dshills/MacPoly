@@ -7,11 +7,11 @@ public struct VolumeService: Sendable {
     public var status: @Sendable (ObjectID, DocumentSnapshot) -> VolumeRun.Status
     public var problems: @Sendable (ObjectID, DocumentSnapshot) -> [PhysicsProblem]
     public var bake: Bake
-    /// How much of the gas is at the open sides of its box, one number from 0 to 1 per baked frame. Empty when it is not known.
-    /// The solver does not measure it yet, so `live` never says that a box is too small.
-    public var atEdge: @Sendable (VolumeBake) -> [Double] = { _ in [] }
+    /// How dense the gas is at these open sides of its box, compared with the densest gas of the frame. One number from 0 to 1 per
+    /// baked frame, empty when a frame is damaged. It reads every frame, so the answer should be kept.
+    public var atEdge: @Sendable (VolumeBake, Set<GasSettings.Side>) -> [Double] = { $0.gasAtEdge(openSides: $1) }
     /// From here on it shows that the box cuts the gas off.
-    public static let mostAtEdge = 0.02
+    public static let mostAtEdge = 0.05
 
     public init(status: @escaping @Sendable (ObjectID, DocumentSnapshot) -> VolumeRun.Status,
                 problems: @escaping @Sendable (ObjectID, DocumentSnapshot) -> [PhysicsProblem], bake: @escaping Bake) {

@@ -115,10 +115,10 @@ public enum VolumeResize {
         return .batch(commands: commands, label: label)
     }
 
-    /// Gives the gas a quarter more room where it can leave the box. Smoke stands on its floor, so the floor stays.
+    /// Gives the gas a quarter more room where it can leave the box. Smoke stands on its floor, so a closed floor stays.
     /// Nil when nothing can grow: every side is closed, or the box is as large as it may be.
     public static func larger(_ id: ObjectID, in snapshot: DocumentSnapshot) -> DocumentCommand? {
-        guard let volume = snapshot.objects[id]?.volume, let open = volume.simulation?.openSides.subtracting([.bottom]), !open.isEmpty else { return nil }
+        guard let volume = snapshot.objects[id]?.volume, let open = volume.simulation?.openSides, !open.isEmpty else { return nil }
         var size = volume.size
         for axis in Set(open.map(\.axis)) { size[axis] *= 1.25 }
         let next = volume.resized(to: size)
