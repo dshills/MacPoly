@@ -97,6 +97,7 @@ final class StageTests: XCTestCase {
         let renderer = MetalViewportRenderer(device: device)
         let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
         renderer.attach(to: view)
+        fix(view)
         renderer.shadingMode = .materialPreview
         renderer.stage = stage
         let scene = DocumentSnapshot.makeDefault()
@@ -120,6 +121,45 @@ final class StageTests: XCTestCase {
         XCTAssertLessThan(simd_length(shifts.reduce(.zero, +)) / Float(shifts.count), 0.05, "The picture does not drift")
     }
 
+    /// On an M1, leftover memory showed as magenta squares that stayed for the whole refinement.
+    @MainActor
+    func testRefinementStartsCleanWhateverTheMemoryHeld() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("No Metal device") }
+        let refiner = try StageRefiner(cache: GPUResourceCache(device: device)), side = 64
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: side, height: side, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        let frame = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+        func fill(_ texture: any MTLTexture, _ value: Double, _ commands: any MTLCommandBuffer) throws {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = texture
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: value, green: value, blue: value, alpha: 1)
+            pass.colorAttachments[0].storeAction = .store
+            try XCTUnwrap(commands.makeRenderCommandEncoder(descriptor: pass)).endEncoding()
+        }
+        func begin() {
+            refiner.begin(.init(packet: UUID(), stage: ViewStage(look: .goldenHour, isDark: false), generation: 0, width: side, height: side))
+        }
+        let commands = try XCTUnwrap(queue.makeCommandBuffer())
+        try fill(frame, 0.5, commands)
+        begin()
+        let sum = refiner.add(frame, commandBuffer: commands)
+        XCTAssertFalse(sum === frame, "Averaging works on this Mac")
+        try fill(sum, .nan, commands)
+        begin()
+        for _ in 0..<3 { XCTAssertTrue(refiner.add(frame, commandBuffer: commands) === sum) }
+        let row = side * 8, buffer = try XCTUnwrap(device.makeBuffer(length: row * side, options: .storageModeShared))
+        let copy = try XCTUnwrap(commands.makeBlitCommandEncoder())
+        copy.copy(from: sum, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: side, height: side, depth: 1),
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * side)
+        copy.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        let values = UnsafeBufferPointer(start: buffer.contents().bindMemory(to: Float16.self, capacity: side * side * 4), count: side * side * 4)
+        XCTAssertTrue(values.enumerated().allSatisfy { $0.offset % 4 == 3 || abs($0.element - 0.5) < 0.01 })
+    }
+
     /// Draws one scene again and again, as a view that stands still does.
     @MainActor
     func testStillViewSettlesAndThenStaysTheSame() throws {
@@ -127,6 +167,7 @@ final class StageTests: XCTestCase {
         let renderer = MetalViewportRenderer(device: device)
         let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
         renderer.attach(to: view)
+        fix(view)
         renderer.shadingMode = .materialPreview
         renderer.stage = ViewStage(look: .goldenHour, isDark: false)
         renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
@@ -147,6 +188,14 @@ final class StageTests: XCTestCase {
         XCTAssertLessThan(mean, 4, "Refining does not change the look")
         renderer.currentPacket = packet { $0.environment.exposureStops = 1 }
         XCTAssertNotEqual(try settle(1), settled, "A change shows at once")
+    }
+
+    /// One pixel per point on every screen. Attaching turns automatic sizes on, and a Retina screen then asks for twice
+    /// the size while the first drawable still has the old one, so the canvas skips that frame.
+    @MainActor
+    private func fix(_ view: MTKView) {
+        view.autoResizeDrawable = false
+        view.drawableSize = view.bounds.size
     }
 
     @MainActor
@@ -179,9 +228,8 @@ final class StageTests: XCTestCase {
             for (label, stage) in [("plain", nil), ("golden hour", ViewStage(look: .goldenHour, isDark: false))] {
                 let renderer = MetalViewportRenderer(device: device)
                 let view = MTKView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), device: device)
-                view.autoResizeDrawable = false
-                view.drawableSize = CGSize(width: 2560, height: 1440)
                 renderer.attach(to: view)
+                fix(view)
                 renderer.shadingMode = .materialPreview
                 renderer.stage = stage
                 renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)

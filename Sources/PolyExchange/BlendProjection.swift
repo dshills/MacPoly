@@ -18,6 +18,7 @@ struct BlendSamples {
         self.owners = owners
         let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
         try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
+        let curves = doc.rigCurves
         for frame in start...stop {
             try Task.checkCancellation()
             let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:doc,clipID:clip?.id,frame:frame)
@@ -36,7 +37,7 @@ struct BlendSamples {
                     objects[id,default:[]].append(local)
                 case .rig(let id):
                     guard let rig = doc.skeletons[id] else { continue }
-                    let solved = SkinningEvaluator.evaluateSkeleton(rig,pose:result.pose,objectWorldMatrices:worlds)
+                    let solved = SkinningEvaluator.evaluateSkeleton(rig,pose:result.pose,objectWorldMatrices:worlds,curves:curves)
                     if let failure = solved.failure { throw ExchangeError.unsupportedFeature(failure.message) }
                     let matrices = solved.jointWorldMatrices
                     try rigs[id,default:[]].append(rig.joints.map { joint in
@@ -47,7 +48,7 @@ struct BlendSamples {
                 case .shapes(let id):
                     guard let mesh = doc.objects[id]?.kind.meshData else { continue }
                     let rig = mesh.skinBinding.flatMap { doc.skeletons[$0.skeletonID] }
-                    let solved = rig.map { SkinningEvaluator.evaluateSkeleton($0,pose:result.pose,objectWorldMatrices:worlds) }
+                    let solved = rig.map { SkinningEvaluator.evaluateSkeleton($0,pose:result.pose,objectWorldMatrices:worlds,curves:curves) }
                     if let failure = solved?.failure { throw ExchangeError.unsupportedFeature(failure.message) }
                     shapes[id,default:[]].append(SkinningEvaluator.correctedWeights(
                         shapeKeys:mesh.shapeKeys,skeleton:rig,evaluated:solved,pose:result.pose)
@@ -166,6 +167,15 @@ struct BlendProjection {
             losses.formUnion(rig.losses)
             armatures.append(rig)
             if skeleton.ikConstraints.contains(where: { $0.weight > 0 }) { forced[.rig(id)] = "inverse kinematics" }
+            let relations = skeleton.relations
+            if relations.contains(where: \.isActive) {
+                forced[.rig(id)] = skeleton.ikConstraints.contains { $0.weight > 0 } ? "inverse kinematics and bone constraints" : "bone constraints"
+            }
+            for item in relations {
+                let bone = skeleton.joints.first { $0.id == item.jointID }?.name ?? ""
+                losses.insert("Armature \(skeleton.name): the \(item.kind.title) constraint \(item.name) on bone \(bone) is not saved."
+                    + (item.isActive ? " Its result is part of the sampled motion." : ""))
+            }
         }
     }
 
@@ -311,7 +321,7 @@ struct BlendProjection {
                 }
                 let pole = try item.poleTargetPosition.map { try empty(item.name+" pole",spot($0)) }
                 let goal = item.targetObjectID.flatMap { worlds[$0]?.columns.3 }.map { SIMD3($0.x,$0.y,$0.z) } ?? item.targetWorldPosition
-                let posed = SkinningEvaluator.evaluateSkeleton(rig.skeleton,pose:sample.pose,objectWorldMatrices:worlds)
+                let posed = SkinningEvaluator.evaluateSkeleton(rig.skeleton,pose:sample.pose,objectWorldMatrices:worlds,curves:source.rigCurves)
                 let angle = item.poleTargetPosition.map {
                     rig.poleAngle(tip:i,chain:item.chainLength,goal:goal,pole:$0,pose:posed.jointWorldMatrices)
                 } ?? 0

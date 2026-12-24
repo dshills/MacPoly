@@ -54,7 +54,7 @@ struct TextStudioView: View {
                             Text("Python").tag(TextBlock.Language.python)
                         }.frame(width:178)
                     }
-                    TextStudioBuffer(text:$draft.body,python:python,commands:commands,help:sourceHelp)
+                    TextStudioBuffer(text:$draft.body,language:python ? .python : nil,commands:commands,help:sourceHelp)
                         .id(draft.id)
                         .border(.separator)
                         .frame(minHeight:250)

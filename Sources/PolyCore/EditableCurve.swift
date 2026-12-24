@@ -218,8 +218,7 @@ public struct CurveSource: Codable, Sendable, Hashable {
                 distance = prior.distance + ds
                 normal = simd_quatd(from: prior.tangent, to: tangent).act(prior.normal)
             } else {
-                let up = abs(tangent.y) < 0.99 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
-                normal = simd_normalize(up - tangent * simd_dot(up, tangent))
+                normal = Self.startNormal(tangent)
             }
             let radius = bevelRadius * value.radius * (taperStart * (1 - t) + taperEnd * t)
             guard radius.isFinite, radius > 1e-9, simd_length_squared(tangent).isFinite,
@@ -239,6 +238,118 @@ public struct CurveSource: Codable, Sendable, Hashable {
             return Frame(position: frame.position, tangent: frame.tangent, normal: rotation.act(frame.normal),
                          radius: frame.radius, distance: frame.distance)
         }
+    }
+
+    /// Where the curve is at even or chosen places along its length. The table
+    /// holds curve parameters, so every sample lies on the exact curve.
+    private func arcTable() throws -> [(t: Double, distance: Double)] {
+        try validate()
+        let density = basis == .poly ? 1 : max(resolution, min(64, 65_536 / max(1, segmentCount)))
+        let intervals = segmentCount * density
+        var times = [trimStart]
+        for i in 1..<max(2, intervals) {
+            let t = Double(i) / Double(intervals)
+            if t > trimStart && t < trimEnd { times.append(t) }
+        }
+        times.append(trimEnd)
+        var table: [(t: Double, distance: Double)] = []
+        table.reserveCapacity(times.count)
+        var prior = SIMD3<Double>.zero, distance = 0.0
+        for t in times {
+            let position = value(at: t).position
+            if !table.isEmpty { distance += simd_distance(prior, position) }
+            prior = position
+            table.append((t, distance))
+        }
+        guard distance.isFinite, distance > 1e-9 else {
+            throw PolyCoreError.invalidOperation("The curve is too short to follow. Move its points apart.")
+        }
+        return table
+    }
+
+    public func measuredLength() throws -> Double { try arcTable().last!.distance }
+
+    /// A copy made of straight sides through points on this curve. Thickness is
+    /// stored in meters on the points. `places` are parts of the length, 0...1.
+    public func polyline(at places: [Double], cyclic: Bool = false) throws -> CurveSource {
+        let table = try arcTable()
+        let length = table.last!.distance
+        var row = 1, last = -1.0
+        let points = try places.map { place -> CurvePoint in
+            guard place.isFinite, (0...1).contains(place), place > last else {
+                throw PolyCoreError.invalidOperation("Curve places must increase from 0 through 1.")
+            }
+            last = place
+            let distance = place * length
+            while row < table.count - 1, table[row].distance < distance { row += 1 }
+            let a = table[row - 1], b = table[row], span = b.distance - a.distance
+            let t = a.t + (b.t - a.t) * (span > 0 ? min(1, max(0, (distance - a.distance) / span)) : 0)
+            let value = value(at: t)
+            return CurvePoint(value.position, radius: bevelRadius * value.radius * (taperStart * (1 - t) + taperEnd * t), tilt: value.tilt)
+        }
+        let result = CurveSource(points: points, cyclic: cyclic, bevelRadius: 1, profileSides: profileSides, capEnds: capEnds)
+        try result.validate()
+        return result
+    }
+
+    /// The part between two places along the length, with this curve's own detail.
+    public func trimmed(from start: Double, to end: Double) throws -> CurveSource {
+        guard start.isFinite, end.isFinite, start >= 0, end <= 1, end - start > 1e-9 else {
+            throw PolyCoreError.invalidOperation("The end of a trimmed curve must come after its start.")
+        }
+        if start == 0, end == 1 { return self }
+        let table = try arcTable()
+        let length = table.last!.distance
+        let stride = basis == .poly ? 1 : max(1, table.count / max(1, segmentCount * resolution), (table.count + 4000) / 4000)
+        var places = [start]
+        for i in Swift.stride(from: 0, to: table.count, by: stride) {
+            let place = table[i].distance / length
+            if place > places.last! + 1e-7, place < end - 1e-7 { places.append(place) }
+        }
+        places.append(end)
+        return try polyline(at: places)
+    }
+
+    /// The same curve with straight sides at its display resolution.
+    public func flattened() throws -> CurveSource {
+        if basis == .poly, trimStart == 0, trimEnd == 1, taperStart == 1, taperEnd == 1 { return self }
+        let rings = try frames()
+        let length = rings.last!.distance
+        guard rings.count <= 4097 else { throw PolyCoreError.invalidOperation("Resample this curve to at most 4096 points first.") }
+        return try polyline(at: (closed ? rings.dropLast() : rings[...]).map { min(1, $0.distance / length) }, cyclic: closed)
+    }
+
+    /// The curve as its own tube looks after `matrix`. Thickness follows the scale, or its geometric mean
+    /// when the axes differ, because a round sweep cannot be stretched to one side. Without `keepingTurn`
+    /// the profile starts from the default direction of the new curve.
+    public func transformed(by matrix: simd_double4x4, keepingTurn: Bool = true) throws -> CurveSource {
+        let linear = matrix.upperLeft3x3, determinant = simd_determinant(linear)
+        guard matrix.isFinite, determinant.isFinite, abs(determinant) > 1e-18 else {
+            throw PolyCoreError.invalidOperation("The curve or this object has a zero or invalid scale.")
+        }
+        var result = self
+        for i in points.indices {
+            result.points[i].position = matrix.transformPoint(points[i].position)
+            result.points[i].incoming = points[i].incoming.map(matrix.transformPoint)
+            result.points[i].outgoing = points[i].outgoing.map(matrix.transformPoint)
+            if determinant < 0 { result.points[i].tilt = -points[i].tilt }
+        }
+        let scale = cbrt(abs(determinant))
+        if abs(scale - 1) > 1e-12 { result.bevelRadius *= scale }
+        guard keepingTurn, (try? validate()) != nil else { return result }
+        // Frames start from a fixed direction, which does not turn with the curve. Tilt makes up the difference.
+        let tangent = result.tangent(at: trimStart), start = Self.startNormal(tangent)
+        let carried = linear * Self.startNormal(self.tangent(at: trimStart))
+        let turn = atan2(simd_dot(tangent, simd_cross(start, carried)), simd_dot(start, carried))
+        if turn.isFinite, abs(turn) > 1e-7 {
+            for i in result.points.indices { result.points[i].tilt += turn }
+        }
+        return result
+    }
+
+    private static func startNormal(_ tangent: SIMD3<Double>) -> SIMD3<Double> {
+        let up = abs(tangent.y) < 0.99 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(1, 0, 0)
+        return simd_normalize(up - tangent * simd_dot(up, tangent))
     }
 
     public var closed: Bool { cyclic && trimStart == 0 && trimEnd == 1 }

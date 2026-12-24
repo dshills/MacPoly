@@ -32,6 +32,8 @@ bool sameChart(const PGMeshOpaque& mesh, uint32_t i, uint32_t j) {
     if (a.flags != b.flags || a.uv.x != b.uv.x || a.uv.y != b.uv.y) return false;
     if (a.flags & (PG_CORNER_UV_PINNED | PG_CORNER_HAS_SPLIT_NORMAL)) return false;
     if (mesh.faces[mesh.cornerFace[i]].materialSlot != mesh.faces[mesh.cornerFace[j]].materialSlot) return false;
+    // Contracting across the border of a face set would fray it.
+    if ((mesh.faces[mesh.cornerFace[i]].flags ^ mesh.faces[mesh.cornerFace[j]].flags) & PG_FACE_SET_BITS) return false;
     if (!mesh.layers) return true;
     for (const auto& layer : mesh.layers->uv.maps) if (layer.data) {
         const auto& d = *layer.data;
@@ -116,6 +118,7 @@ PGStatus pass(const PGMeshOpaque& m, PGVec3d center, double radius, double detai
     std::vector<Candidate> choices;
     for (const auto& f : m.faces) {
         const auto c = f.cornerStart;
+        if (f.flags & PG_FACE_SCULPT_HIDDEN) continue;
         const auto& a = m.vertices[m.cornerVert[c]].position;
         const auto& b = m.vertices[m.cornerVert[c+1]].position;
         const auto& p = m.vertices[m.cornerVert[c+2]].position;
@@ -124,6 +127,8 @@ PGStatus pass(const PGMeshOpaque& m, PGVec3d center, double radius, double detai
             const auto& x = m.vertices[m.cornerVert[i]];
             const auto& y = m.vertices[m.cornerVert[m.cornerNext[i]]];
             if (x.mask >= 1 && y.mask >= 1) continue;
+            const uint32_t twin = m.cornerTwin[i];
+            if (twin != kInvalidIdx && (m.faces[m.cornerFace[twin]].flags & PG_FACE_SCULPT_HIDDEN)) continue;
             const double d = lengthSq(sub(x.position, y.position));
             if (collapse ? d >= 0.36*detail*detail : d <= (16.0/9.0)*detail*detail) continue;
             if (collapse) {

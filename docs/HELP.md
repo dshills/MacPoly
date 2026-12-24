@@ -117,9 +117,33 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 
 **Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).
 
+### Build shapes from nodes
+
+Geometry nodes can follow curves, read other objects and show their settings in the Inspector. Select an object, open **Procedural Shape** and pick a ready graph. See [Geometry nodes](GEOMETRY_NODES.md).
+
+### Edit UVs on the map
+
+Select, drag, relax, stitch, straighten and pack UVs directly on the map in **UV & Materials**. See [Editing UVs](UV_EDITING.md).
+
+### Paint in layers
+
+Open **UV & Materials → Paint** and drag on the object to paint color, roughness, metal and height in layers. **Remove All** brings the original back. See [Texture painting](TEXTURE_PAINTING.md).
+
+### Sculpt with stamps and face sets
+
+Sculpting has stamps, face sets, automatic protection, mask outlines and trimming. With **Mirror left and right** and **Only the side facing me** both on, a stroke shapes both halves alike, even when you look from the side. See [Sculpt tools](SCULPT_TOOLS.md).
+
+### Rig and pose a character
+
+Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
+
 ### Build materials from nodes
 
 Combine patterns, pictures and colors in the node editor, and the material changes while you work. See [Material nodes](MATERIAL_NODES.md).
+
+### Scripts
+
+Build and change scenes with Python, Go or any other language. See [Scripts](SCRIPTING.md).
 
 ### Make things fall, hang and drape
 
