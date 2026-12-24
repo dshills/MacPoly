@@ -962,8 +962,9 @@ struct InterfacePicture {
         InterfacePicture("import-alembic", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("alembic/motion.abc")]) },
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
-        InterfacePicture("export-colors", example: "LowPolyIsland", settle: 6000) { $0.exportGLBAction(nil) },
-        InterfacePicture("export-colors-light", example: "LowPolyIsland", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 6000) { $0.exchangeProfilesAction(nil) },
+        InterfacePicture("export-colors", example: "AlpineLandscape", settle: 9000) { $0.exportGLBAction(nil) },
+        InterfacePicture("export-colors-on", example: "HighlandCastleKeep", settle: 9000, prepare: joinColors),
+        InterfacePicture("export-colors-light", example: "AlpineLandscape", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.exchangeProfilesAction(nil) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
     ] + beautiful
 }

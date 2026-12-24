@@ -33,13 +33,14 @@ public struct ExchangeSheetContainerView: View {
 
     @State private var errorMessage: String?
 
-    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, files: [URL] = [],
+    public init(editorState: DocumentEditorState, kind: DocumentEditorState.ExchangeSheetKind, files: [URL] = [], joinsColors: Bool = false,
                 dismiss: @escaping () -> Void) {
         self.dismiss = dismiss
         self.editorState = editorState
         self.kind = kind
         self.files = files
         self._currentPoseFrame = State(initialValue: editorState.currentFrame)
+        self._joinsColors = State(initialValue: joinsColors)
     }
 
     public var body: some View {

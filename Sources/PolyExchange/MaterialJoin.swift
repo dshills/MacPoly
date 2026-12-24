@@ -19,9 +19,8 @@ public struct MaterialJoinReport: Sendable, Hashable, Codable {
 
     public var sentence: String {
         guard saves else { return isJoined ? "There are no plain colors to join here." : "" }
-        let one = joinedMaterials == 1 ? "1" : "\(joinedMaterials)"
-        let counts = "\(materials) material\(materials == 1 ? "" : "s") \(isJoined ? "became" : "could become") \(one)"
-        return counts + (joinedDraws < draws ? ", and \(draws) draw calls \(isJoined ? "became" : "could become") \(joinedDraws)." : ".")
+        let counts = "\(materials) material\(materials == 1 ? "" : "s") \(isJoined ? (materials == 1 ? "becomes" : "become") : "could become") \(joinedMaterials)"
+        return counts + (joinedDraws < draws ? ", and \(draws.formatted()) draw calls \(isJoined ? "become" : "could become") \(joinedDraws.formatted())." : ".")
     }
 }
 

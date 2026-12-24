@@ -1,3 +1,4 @@
+import AppKit
 import PolyExchange
 import SwiftUI
 
@@ -22,8 +23,22 @@ struct JoinColorsOption: View {
                     }
                 }
                 .font(.caption).fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 21) // Below the switch's text.
                 .accessibilityIdentifier("macpoly.exchange.joinColors.saves")
             }
         }
     }
 }
+
+#if DEBUG
+extension InterfacePicture {
+    /// The GLB sheet with the switch on. A sheet off screen does not answer a press.
+    static func joinColors(_ controller: StudioWindowController) {
+        let sheet = NSWindow()
+        sheet.styleMask = [.titled]
+        sheet.contentViewController = NSHostingController(rootView: ExchangeSheetContainerView(editorState: controller.macPolyDocument.editorState, kind: .exportGLB(currentPose: false),
+                                                                                              joinsColors: true, dismiss: {}))
+        controller.window?.beginSheet(sheet)
+    }
+}
+#endif

@@ -114,7 +114,7 @@ final class MaterialJoinTests: XCTestCase {
         for format in [ExchangeFormat.glb, .gltf, .fbx] {
             let made = try same(format, doc)
             XCTAssertEqual([made.joined.join.materials, made.joined.join.joinedMaterials, made.joined.join.draws, made.joined.join.joinedDraws], [9, 1, 9, 1], format.rawValue)
-            XCTAssertEqual(made.joined.join.sentence, "9 materials became 1, and 9 draw calls became 1.")
+            XCTAssertEqual(made.joined.join.sentence, "9 materials become 1, and 9 draw calls become 1.")
             XCTAssertEqual(made.apart.join.sentence, "9 materials could become 1, and 9 draw calls could become 1.")
             XCTAssertEqual(made.joined.doc.images.count, 1, "equal roughness needs no second picture")
         }
