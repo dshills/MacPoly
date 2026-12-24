@@ -65,18 +65,24 @@ final class FaceExpressionTests: XCTestCase {
     /// Lids that meet hide the ball: seen from the front, nothing of the eye is nearer than the skin.
     func testClosedLidsHideTheEye() throws {
         for detail in [CharacterBody.Detail.medium, .high] {
-            let body = CharacterBody(detail: detail), made = try body.make(name: "Test"), u = body.height * body.head
+            let body = CharacterBody(detail: detail), made = try body.make(name: "Test"), u = body.height * body.head, eyeAt = SIMD2(0.142 * u, body.height * (1 - body.head) + 0.5 * u), rest = places(made, [:])
+            // Only the faces around this eye count, which keeps the test quick.
+            let near = made.mesh.faces.filter { made.mesh.corners[Int($0.cornerStart)..<Int($0.cornerStart + $0.cornerCount)].contains { let p = rest[$0.vertexID]!; return p.z > 0 && simd_distance(SIMD2(p.x, p.y), eyeAt) < 0.11 * u } }
             func visible(_ look: Look) -> Int {
-                let at = places(made, look), middle = SIMD2(0.142 * u, body.height * (1 - body.head) + 0.5 * u), n = 60, step = 0.13 * u / Double(n)
+                let at = places(made, look), middle = eyeAt, n = 60, step = 0.13 * u / Double(n)
                 var depth = [Double](repeating: -.infinity, count: n * n), eye = [Bool](repeating: false, count: n * n)
                 let parts: Set<CharacterBody.Part> = [.eyes, .eyeWhites, .pupils]
-                for face in made.mesh.faces {
+                for face in near {
                     let p = made.mesh.corners[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map { at[$0.vertexID]! }
-                    guard p.contains(where: { abs($0.x - middle.x) < 0.1 * u && abs($0.y - middle.y) < 0.1 * u && $0.z > 0 }) else { continue }
                     for k in 1..<(p.count - 1) {
                         let a = p[0], b = p[k], c = p[k + 1], area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
                         guard abs(area) > 1e-14 else { continue }
-                        for i in 0..<n { for j in 0..<n {
+                        func span(_ low: Double, _ high: Double, _ center: Double) -> ClosedRange<Int>? {
+                            let a = max(0, Int(((low - center) / step + Double(n) / 2).rounded(.down)) - 1), b = min(n - 1, Int(((high - center) / step + Double(n) / 2).rounded(.up)) + 1)
+                            return a <= b ? a...b : nil
+                        }
+                        guard let columns = span(min(a.x, b.x, c.x), max(a.x, b.x, c.x), middle.x), let rows = span(min(a.y, b.y, c.y), max(a.y, b.y, c.y), middle.y) else { continue }
+                        for i in columns { for j in rows {
                             let x = middle.x + (Double(i) - Double(n) / 2 + 0.5) * step, y = middle.y + (Double(j) - Double(n) / 2 + 0.5) * step
                             let v = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / area, w = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / area
                             guard v >= 0, w >= 0, v + w <= 1 else { continue }

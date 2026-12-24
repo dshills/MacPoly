@@ -72,15 +72,17 @@ struct FaceExpressions {
         let ball = V(side * 0.142, 0.5, 0.262), d = q - ball, wide = 0.0545, across = d.x / wide
         guard abs(across) < 1.6, abs(d.y) < 0.12, d.z > 0 else { return .zero }
         let open = max(0, 1 - across * across).squareRoot(), top = 0.0275 * open + 0.002, bottom = -0.0235 * open - 0.002, meet = -0.013 * open
+        // The upper lid laps over the lower one a little, so that no line of the eye is left between their points.
+        let over = meet - 0.0035
         let y: Double
         if d.y >= meet {
-            y = d.y <= top ? meet + (d.y - meet) * 0.04 : d.y + (meet - top) * (1 - ease(0, 0.068, d.y - top))
+            y = d.y <= top ? over + (d.y - top) * 0.04 : d.y + (over - top) * (1 - ease(0, 0.068, d.y - top))
         } else {
-            y = d.y >= bottom ? meet + (d.y - meet) * 0.04 : d.y + (meet - bottom) * (1 - ease(0, 0.03, bottom - d.y))
+            y = d.y >= bottom ? meet + (d.y - bottom) * 0.04 : d.y + (meet - bottom) * (1 - ease(0, 0.03, bottom - d.y))
         }
         guard abs(y - d.y) > 1e-5 else { return .zero }
         // Around the middle of the ball, with a little room for the bend of the lid.
-        let around = (d.y * d.y + d.z * d.z).squareRoot(), room = min(1, abs(y - d.y) / 0.02) * 0.0055
+        let around = (d.y * d.y + d.z * d.z).squareRoot(), room = min(1, abs(y - d.y) / 0.02) * 0.0035
         return V(0, y - d.y, max(0, (around + room) * (around + room) - y * y).squareRoot() - d.z)
     }
 
