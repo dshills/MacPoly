@@ -149,7 +149,8 @@ final class ScriptDesk {
             import { run } from "macpoly";
 
             await run("Add a sphere", ["document.edit"], async (scene) => {
-              await scene.add("Sphere", "sphere", { position: [0, 1, 0] });
+              const ball = await scene.add("Sphere", "sphere");
+              await ball.place({ position: [0, 1, 0] });
               console.log("Added a sphere");
             });
 

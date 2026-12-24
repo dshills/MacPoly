@@ -73,7 +73,8 @@ Scripts use the Node on your Mac, version 22.18 or later. You can get it from [n
 import { run } from "macpoly";
 
 await run("Make a table", ["document.edit"], async (scene) => {
-  await scene.add("Top", "cube", { position: [0, 0.75, 0], scale: [1.2, 0.04, 0.7] });
+  const top = await scene.add("Top", "cube");
+  await top.place({ position: [0, 0.75, 0], scale: [1.2, 0.04, 0.7] });
 });
 ```
 
