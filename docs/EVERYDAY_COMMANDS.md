@@ -37,6 +37,29 @@ The card works for every tool in the Mesh menu that has values, the modeling too
 
 All keys on this page can be changed in Settings.
 
+## Change many objects at once
+
+Select several objects and change a value in the inspector. Every selected object that has this value gets it, as one undo step. This works for position, rotation and size, for lights and cameras, for materials, and for modifiers of the same kind.
+
+- The line below the name says how many objects change. Turn its switch off to change only the active object.
+- **Mixed** marks a value that differs. Click it to give all the value of the active object, or set a new one.
+- Values you leave alone stay different.
+- Locked objects stay as they are.
+- The eye, camera and lock of a selected row in the scene list also count for the whole selection.
+
+## Tidy the scene list
+
+Drag a row to a new place. A selected row takes the whole selection along. A line at the bottom of the list says what letting go does.
+
+| Let go | What happens |
+| --- | --- |
+| Between two rows | The rows go there |
+| On an object | It becomes the parent |
+| On a collection | The rows go into it. A closed one opens after a moment |
+| On the New Collection button | The rows go into a new collection, and you can type its name |
+
+Nothing moves in the scene itself. **Arrange** in the menu of a row does the same without dragging.
+
 ## Snapping
 
 Click **Snap** in the tools, or press `⇧Tab` to turn snapping on or off.

@@ -302,6 +302,8 @@ public final class DocumentEditorState {
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
     let cameraView = CameraViewTool()
+    let sharing = SharedEditing()
+    let sceneDrag = SceneListDrag()
     let knife = KnifeTool()
     let uv = UVTool()
     let sculptTool = SculptTool()

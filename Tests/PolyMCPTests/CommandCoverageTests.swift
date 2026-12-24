@@ -22,7 +22,7 @@ final class CommandCoverageTests: XCTestCase {
     enum Edit: String, CaseIterable {
         case addGeometry, reviseGeometry, convertGeometry, addObject, addPrimitive, renameObject, deleteObjects, duplicateObjects, setTransform, setIsolation
         case transformObjects, reparentObject, setOrigin, applyObjectTransform, makeMeshUnique, setVisibility, setRenderIncluded, setLocked
-        case createCollection, moveObjectToCollection, setSceneLayout, setTextBlocks, setReferencePictures, setDrawing, setShaderAOVs, setFilmColor
+        case createCollection, moveObjectToCollection, arrangeScene, setSceneLayout, setTextBlocks, setReferencePictures, setDrawing, setShaderAOVs, setFilmColor
         case setCalibratedLighting, setCompositeGraph, setPropertyAnimation, setTracking, setGroom, reparentCollection, renameCollection
         case setCollectionFlags, setDisplayUnit, createMaterial, updateMaterial, renameMaterial, duplicateMaterial, deleteMaterial, assignMaterial
         case addImage, relinkImage, paintTiles, applyMaterialTexture, removeUnusedResources, setImageLinks, addModifier, updateModifier
@@ -65,6 +65,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setLocked: .setLocked
             case .createCollection: .createCollection
             case .moveObjectToCollection: .moveObjectToCollection
+            case .arrangeScene: .arrangeScene
             case .setSceneLayout: .setSceneLayout
             case .setTextBlocks: .setTextBlocks
             case .setReferencePictures: .setReferencePictures
@@ -164,6 +165,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setLocked: .shared("object.lock")
             case .createCollection: .shared("collection.add")
             case .moveObjectToCollection: .shared("object.collection")
+            case .arrangeScene: .shared("scene.arrange")
             case .setReferencePictures: .toolOnly("scene_reference_picture")
             case .setShaderAOVs: .toolOnly("scene_shader_aovs")
             case .setActiveCamera: .toolOnly("scene_focus_camera_on_object")
@@ -229,18 +231,18 @@ final class CommandCoverageTests: XCTestCase {
             case .selectObjects: .shared("selection.set")
             case .requireRevision: .inside("Guards other edits against an older project.")
             case .batch: .inside("Holds other edits.")
-            // Only a few tools touch a light, and none takes exact values.
+            case .updateLight, .setRenderIncluded: .shared("objects.set")
             case .reviseGeometry, .convertGeometry, .setOrigin, .setSceneLayout, .setTextBlocks,
                  .setDrawing, .setFilmColor, .setCalibratedLighting, .setCompositeGraph, .setPropertyAnimation,
                  .setTracking, .setDisplayUnit, .renameMaterial, .relinkImage, .duplicateModifier,
-                 .updateLight, .setSequenceTimeline, .updateRenderSettings, .deleteClip,
-                 .removeShapeKey, .setRenderIncluded, .applyLibrary: .missing
+                 .setSequenceTimeline, .updateRenderSettings, .deleteClip,
+                 .removeShapeKey, .applyLibrary: .missing
             }
         }
     }
 
     /// Edits that nobody can reach. Lower this when a gap closes. Never raise it.
-    private let mayBeMissing = 22
+    private let mayBeMissing = 20
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
     /// It rose from 37 to 38 with the cameras: `updateCamera` was missing, and `camera_edit` sets a camera's lens, focus and guides.
     /// Isolating objects adds one to that, and `visibility_change` does it.
