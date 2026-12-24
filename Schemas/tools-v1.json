@@ -3937,6 +3937,10 @@
                 "description" : "Color of the bottom, such as #c98a5e.",
                 "type" : "string"
               },
+              "brows" : {
+                "description" : "Color of the brows, such as #c98a5e.",
+                "type" : "string"
+              },
               "eyeWhites" : {
                 "description" : "Color of the eye whites, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
@@ -3950,7 +3954,11 @@
                 "type" : "string"
               },
               "lips" : {
-                "description" : "Color of the lips, such as #c98a5e. Not for lowPoly.",
+                "description" : "Color of the lips, such as #c98a5e.",
+                "type" : "string"
+              },
+              "mouth" : {
+                "description" : "Color of the mouth, such as #c98a5e.",
                 "type" : "string"
               },
               "pupils" : {
@@ -3973,7 +3981,7 @@
             "type" : "object"
           },
           "detail" : {
-            "description" : "lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.",
+            "description" : "lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.",
             "enum" : [
               "lowPoly",
               "medium",
@@ -3981,6 +3989,10 @@
               "highest"
             ],
             "type" : "string"
+          },
+          "expressions" : {
+            "description" : "Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.",
+            "type" : "boolean"
           },
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",

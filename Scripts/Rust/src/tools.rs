@@ -1870,8 +1870,10 @@ pub struct CharacterAddTool<'a> {
     /// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
     pub build: Option<&'a str>,
     pub colors: Option<&'a Json>,
-    /// lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
+    /// lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
     pub detail: Option<&'a str>,
+    /// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
+    pub expressions: Option<bool>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1899,6 +1901,7 @@ impl Fields for CharacterAddTool<'_> {
         out.optional("build", &self.build);
         out.optional("colors", &self.colors);
         out.optional("detail", &self.detail);
+        out.optional("expressions", &self.expressions);
         out.optional("fps", &self.fps);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
