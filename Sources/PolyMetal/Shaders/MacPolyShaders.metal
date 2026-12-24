@@ -73,7 +73,13 @@ struct InstanceUniforms {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
+    uint4 pointColor; // x = offset of the corner colors, two entries each
 };
+
+inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    return float4(coordinates[binding.x + 2u * vid], coordinates[binding.x + 2u * vid + 1u]);
+}
 
 inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
@@ -403,6 +409,7 @@ inline float interleavedGradientNoise(float2 pos) {
 
 // True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
 constant bool kStage [[function_constant(1)]];
+constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
 
 // 16-tap Vogel-disk rotated soft PCF with slope-scaled bias
 inline float sampleShadowPCF(
@@ -2598,6 +2605,7 @@ struct MeshVaryings {
     uint vertexIDLo [[flat]];
     uint faceIDLo [[flat]];
     uint instanceIndex [[flat]];
+    float4 pointColor [[function_constant(kPointColors)]];
 };
 
 vertex MeshVaryings mesh_vertex_instanced(
@@ -2637,6 +2645,7 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.worldNormal = N;
     out.worldTangent = T;
     out.tangentParity = rawParity * detSign;
+    if (kPointColors) out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
     out.normalUV = mapUV(maps.normal, vid, float2(v.uv), coordinates);
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
@@ -2740,6 +2749,7 @@ fragment float4 pbr_fragment_instanced(
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor * placementColor(inst);
+    if (kPointColors) baseColor *= in.pointColor;
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
         baseColor.rgb = fallbackCheckerLinear(in.uv);
     } else if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
@@ -2828,7 +2838,9 @@ fragment float4 pbr_fragment_instanced(
 
     // 5. Solid Shading Mode (clean studio MatCap/headlamp shading)
     if (frame.shadingMode == 1u) {
-        float3 solidColor = studioLighting(frame, N, placementColor(inst).rgb, in.mask, inst.selectionTint);
+        float3 clay = placementColor(inst).rgb;
+        if (kPointColors) clay *= in.pointColor.rgb;
+        float3 solidColor = studioLighting(frame, N, clay, in.mask, inst.selectionTint);
         float alphaOut = ((inst.flags & kInstFlagXRay) != 0u) ? 0.45f : opacity;
         return float4(solidColor * alphaOut, alphaOut);
     }

@@ -50,3 +50,7 @@ Animated materials are drawn with the values they have at rest.
 
 * MCP: `texture_set` and `detail_bake`. The older `bake_maps` bakes one map for one pair. It no longer puts curvature or height into the color unless `assignToMaterial` is true.
 * Scripts and `build_steps`: `textures.combine` with `ids`, and `textures.bake` with `pairs` such as `{"low": id, "high": [id]}`. Both accept `name` and `settings`.
+
+## Painted point colors
+
+A set leaves colors painted on points and faces on their objects, and they go on tinting the shared material. From Detail draws the painted colors of the detailed model into the image. If the low-poly object has painted colors too, they turn white, so that no color counts twice.

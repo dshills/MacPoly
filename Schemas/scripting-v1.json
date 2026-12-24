@@ -63,6 +63,11 @@
       "type" : "number"
     },
     {
+      "name" : "squeeze",
+      "required" : false,
+      "type" : "number"
+    },
+    {
       "name" : "blur",
       "required" : false,
       "type" : "flag"
@@ -3081,6 +3086,17 @@
           "type" : "number"
         },
         {
+          "name" : "detail",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "lowPoly",
+            "medium",
+            "high",
+            "highest"
+          ]
+        },
+        {
           "name" : "skin",
           "required" : false,
           "type" : "color"
@@ -3107,6 +3123,26 @@
         },
         {
           "name" : "eyes",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "lips",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "belt",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "eyeWhites",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "pupils",
           "required" : false,
           "type" : "color"
         },
@@ -3149,6 +3185,14 @@
       "input" : {
         "additionalProperties" : false,
         "properties" : {
+          "belt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "bottom" : {
             "items" : {
               "type" : "number"
@@ -3167,7 +3211,24 @@
             ],
             "type" : "string"
           },
+          "detail" : {
+            "enum" : [
+              "lowPoly",
+              "medium",
+              "high",
+              "highest"
+            ],
+            "type" : "string"
+          },
           "eyes" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "eyeWhites" : {
             "items" : {
               "type" : "number"
             },
@@ -3199,6 +3260,14 @@
           "legs" : {
             "type" : "number"
           },
+          "lips" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "moves" : {
             "items" : {
               "type" : "string"
@@ -3207,6 +3276,14 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "pupils" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
           },
           "shoes" : {
             "items" : {
@@ -3293,7 +3370,7 @@
           "type" : "record"
         }
       ],
-      "summary" : "Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."
+      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear."
     },
     {
       "changes" : true,
@@ -3392,7 +3469,7 @@
           "type" : "record"
         }
       ],
-      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
+      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
     },
     {
       "changes" : false,

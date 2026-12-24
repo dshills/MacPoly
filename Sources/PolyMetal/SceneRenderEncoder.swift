@@ -827,7 +827,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             return metrics
         }
 
-        let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting
+        let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting && maps.pointColors.isEmpty
         // Near smoke, surfaces also look up its shadow.
         let surface = stage == nil
             ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
@@ -850,7 +850,16 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache,
                                     shadow: (texture: boundShadow, sampler: pipelines.shadowCompareSampler))
         binder.finish = stage.map { ($0.finish, packet.instances.count) }
-        if !xRay && !studio { binder.pipelines = (surface.opaque, surface.cutout) }
+        // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
+        let painted = maps.pointColors.isEmpty ? nil
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil)
+        if !xRay && !studio {
+            binder.pipelines = (surface.opaque, surface.cutout)
+            binder.painted = painted.map { ($0.opaque, $0.cutout) }
+        } else if let painted {
+            binder.pipelines = (surface.blended, surface.blended)
+            binder.painted = (painted.blended, painted.blended)
+        }
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], blendOnly: Bool) {
             var cursor = 0
@@ -907,7 +916,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if maps.hasBlend {
             // Premultiplied source-over after opaque depth, with ordinary
             // objects sorted back to front. Placement batches stay compact.
-            binder.pipelines = nil
+            binder.pipelines = painted == nil ? nil : (surface.blended, surface.blended)
+            binder.painted = painted.map { ($0.blended, $0.blended) }
             encoder.setRenderPipelineState(surface.blended)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             Self.bindOrdinary(encoder, fragment: true)
@@ -1187,6 +1197,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     selection: overlayContext.selection,
                     cameraPos: camPos,
                     cage: stage?.finish.cage(on: activeInst, in: packet) ?? .plain,
+                    showsFaceDots: !overlayContext.hidesFaceDots,
                     triangles: &editTriangles,
                     lines: &editLines,
                     points: &editPoints
@@ -1248,6 +1259,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 lines: &topLines,
                 points: &topPoints,
                 skeletons: packet.skeletons,
+                quiet: overlayContext.quietSkeletons,
                 cameraPos: camPos
             )
         }
@@ -1675,6 +1687,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         selection: SelectionState,
         cameraPos: SIMD3<Double>,
         cage: CageColors,
+        showsFaceDots: Bool,
         triangles: inout [OverlayVertex],
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex]
@@ -1769,7 +1782,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                         }
                     }
                 }
-                if selection.domain == .face {
+                if showsFaceDots, selection.domain == .face {
                     let fc = mesh.faceCenter(faceID: face.id)
                     let wp = instance.worldMatrix.transformPoint(fc)
                     let ptCol = isAct ? activeColor : selectedColor
@@ -2078,6 +2091,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         lines: inout [OverlayVertex],
         points: inout [OverlayVertex],
         skeletons: [EvaluatedSkeleton],
+        quiet: Set<SkeletonID>,
         cameraPos: SIMD3<Double>
     ) {
         // Normal bone: bright cyan (#38BDF8); End-effector bone: warm gold (#FBBF24)
@@ -2089,6 +2103,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let effectorCore  = SIMD4<Float>(1.0, 0.97, 0.80, 1.0)
 
         for skeleton in skeletons {
+            if quiet.contains(skeleton.id) {
+                // One thin, pale line for each bone.
+                for bone in skeleton.bones {
+                    for end in [bone.headWorld, bone.tailWorld] { lines.append(OverlayVertex(position: relPos(end, cameraPos), color: SIMD4(boneCyanCore.x, boneCyanCore.y, boneCyanCore.z, 0.3))) }
+                }
+                continue
+            }
             for bone in skeleton.bones {
                 let lineCol = bone.isEndEffector ? effectorGold : boneCyan
                 let glowCol = bone.isEndEffector ? effectorGlow : boneCyanGlow

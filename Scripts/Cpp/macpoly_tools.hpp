@@ -41,6 +41,18 @@ public:
     mp_tool_reply geo_nodes_share(mp_tool_geo_nodes_share_settings settings) const { auto reply = mp_tool_geo_nodes_share(raw, settings); check(raw); return reply; }
     /// Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key.
     mp_tool_reply geo_nodes_key_input(mp_tool_geo_nodes_key_input_settings settings) const { auto reply = mp_tool_geo_nodes_key_input(raw, settings); check(raw); return reply; }
+    /// List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.
+    mp_tool_reply geo_group_list() const { auto reply = mp_tool_geo_group_list(raw); check(raw); return reply; }
+    /// Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out.
+    mp_tool_reply geo_group_get(mp_tool_geo_group_get_settings settings) const { auto reply = mp_tool_geo_group_get(raw, settings); check(raw); return reply; }
+    /// Turn nodes of an object's geometry graph into one reusable group. The result stays the same, and shown, keyed or driven settings become settings of the group.
+    mp_tool_reply geo_group_create(mp_tool_geo_group_create_settings settings) const { auto reply = mp_tool_geo_group_create(raw, settings); check(raw); return reply; }
+    /// Change a geometry node group once for every object that uses it, as one undoable edit. Each object keeps its own values that still fit.
+    mp_tool_reply geo_group_edit(mp_tool_geo_group_edit_settings settings) const { auto reply = mp_tool_geo_group_edit(raw, settings); check(raw); return reply; }
+    /// Put a geometry node group on one or more objects, each with its own values, as one undoable edit. Ready groups work too, and a roof takes the size of its object.
+    mp_tool_reply geo_group_use(mp_tool_geo_group_use_settings settings) const { auto reply = mp_tool_geo_group_use(raw, settings); check(raw); return reply; }
+    /// Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
+    mp_tool_reply geo_group_ungroup(mp_tool_geo_group_ungroup_settings settings) const { auto reply = mp_tool_geo_group_ungroup(raw, settings); check(raw); return reply; }
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
     mp_tool_reply mesh_groom(mp_tool_mesh_groom_settings settings) const { auto reply = mp_tool_mesh_groom(raw, settings); check(raw); return reply; }
     /// Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.
@@ -113,7 +125,7 @@ public:
     mp_tool_reply rig_add_human(mp_tool_rig_add_human_settings settings) const { auto reply = mp_tool_rig_add_human(raw, settings); check(raw); return reply; }
     /// Report the path of objects and bones through a clip with key positions. Nothing is added to the document.
     mp_tool_reply motion_trails(mp_tool_motion_trails_settings settings = {}) const { auto reply = mp_tool_motion_trails(raw, settings); check(raw); return reply; }
-    /// Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
     mp_tool_reply character_add(mp_tool_character_add_settings settings) const { auto reply = mp_tool_character_add(raw, settings); check(raw); return reply; }
     /// Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
     mp_tool_reply character_moves(mp_tool_character_moves_settings settings) const { auto reply = mp_tool_character_moves(raw, settings); check(raw); return reply; }
@@ -203,7 +215,7 @@ public:
     mp_tool_reply object_add_empty(mp_tool_object_add_empty_settings settings = {}) const { auto reply = mp_tool_object_add_empty(raw, settings); check(raw); return reply; }
     /// Set or offset an object's translation, rotationDegrees, and/or scale.
     mp_tool_reply object_transform(mp_tool_object_transform_settings settings) const { auto reply = mp_tool_object_transform(raw, settings); check(raw); return reply; }
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).
+    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
     mp_tool_reply object_duplicate(mp_tool_object_duplicate_settings settings) const { auto reply = mp_tool_object_duplicate(raw, settings); check(raw); return reply; }
     /// Reparent an object under another object (or null for scene root) while optionally preserving world transform.
     mp_tool_reply object_reparent(mp_tool_object_reparent_settings settings) const { auto reply = mp_tool_object_reparent(raw, settings); check(raw); return reply; }

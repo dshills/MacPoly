@@ -64,7 +64,7 @@ public enum BlendSave {
         let active = snapshot.renderSettings.activeCameraID.flatMap { snapshot.objects[$0]?.name }
         try BlendLimits.check(active == check.renderSettings.activeCameraID.flatMap { check.objects[$0]?.name },
                               "The active Blender camera changed during verification.")
-        try plan.verifyCharacters(source:snapshot,reopened:check)
+        try plan.verifyCharacters(source:snapshot.withoutCompanions().settlingRigs(),reopened:check)
         try ExchangeFiles(url).publish(bytes,overwrite:false)
         return report
     }
@@ -135,7 +135,9 @@ struct BlendSavePlan {
         }
     }
 
-    init(_ source: DocumentSnapshot) {
+    init(_ original: DocumentSnapshot) {
+        var source = original
+        do { source = try original.withoutCompanions().settlingRigs() } catch { errors.insert(error.localizedDescription) }
         doc = source
         guard !doc.isReadOnly, doc.repairIssues.isEmpty, doc.unknownOptionalJSON.isEmpty else {
             errors.insert("Resolve repair issues and unsupported document data before saving.")

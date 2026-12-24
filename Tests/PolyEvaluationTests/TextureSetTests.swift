@@ -528,6 +528,40 @@ final class TextureSetTests: XCTestCase {
         XCTAssertLessThan(difference(try look(scene.doc, high), try look(after, low), within: 0.05), 0.05)
     }
 
+    /// The view multiplies materials by painted point colors, so they have to count exactly once.
+    func testPaintedPointColorsCountOnce() throws {
+        let paint = SIMD4<Float>(0.8, 0.2, 0.1, 1), white = MaterialResource(name: "White", baseColorFactor: .one)
+        func painted() throws -> MeshHandle {
+            let mesh = try fresh(cube())
+            return try mesh.addingColorLayer(name: "Paint", colors: [SIMD4<Float>](repeating: paint, count: mesh.cornerCount))
+        }
+        func colors(_ doc: DocumentSnapshot, _ id: ObjectID) throws -> [SIMD4<Float>]? {
+            try XCTUnwrap(doc.meshes[XCTUnwrap(doc.objects[id]?.kind.meshData).meshID]).cornerColors()
+        }
+        // An ordinary set leaves them on the objects, and its image stays white.
+        var scene = Scene()
+        let mesh = try painted()
+        let props = [scene.add("Painted", mesh, [white]), scene.add("Plain", try fresh(cube()), [white], at: Transform(translation: [2, 0, 0]))]
+        let set = try apply(TextureSetMaker.combine(props, settings: settings(), in: scene.doc).command, scene.doc)
+        XCTAssertEqual(try colors(set, props[0]), [SIMD4<Float>](repeating: paint, count: mesh.cornerCount))
+        XCTAssertNil(try colors(set, props[1]))
+        for value in try look(set, props[0]).values { XCTAssertEqual(value.color.y, 1, accuracy: 0.02) }
+
+        // A bake from detail draws them into the image, also when the simple model was reduced from the painted one.
+        for packs in [true, false] {
+            var scene = Scene()
+            let high = scene.add("Box_high", try painted(), [white]), low = scene.add("Box_low", try painted(), [white])
+            var bake = DetailBakeSettings()
+            (bake.size, bake.maps, bake.packs) = (256, [.color], packs)
+            let result = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc), after = try apply(result.command, scene.doc)
+            let seen = try look(after, low).values.map(\.color).reduce(.zero, +) / Double(look(after, low).values.count)
+            XCTAssertLessThan(simd_distance(seen, SIMD3(0.8, 0.2, 0.1)), 0.04, "\(seen)")
+            XCTAssertEqual(try colors(after, low)?.allSatisfy { $0 == .one }, true)
+            XCTAssertEqual(try colors(after, high)?.first, paint, "The detailed model keeps its paint.")
+            XCTAssertTrue(result.notes.contains { $0.contains("turned white") }, "\(result.notes)")
+        }
+    }
+
     /// The processor has to draw patterns with the very code of the shader.
     func testPatternsUseTheShadersOwnCode() throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

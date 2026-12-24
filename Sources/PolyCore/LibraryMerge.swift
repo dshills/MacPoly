@@ -299,7 +299,7 @@ public enum LibraryService {
         target.volumeBakes = objects.compactMapValues(\.bake)
         try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
             .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),
-            .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring)
+            .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring),.init("carrier",\.carrier)
         ],name:{ $0.name }) { value,_ in try ns.remap(value) }
         try merge.merge(.action,remote:source.clips,local:&target.clips,fields:[
             .init("name",\.name),.init("FPS",\.fps),.init("start",\.startFrame),.init("end",\.endFrame),
@@ -622,6 +622,7 @@ private func validateSkinOrders(local: DocumentSnapshot, source: DocumentSnapsho
 private func graphNodes<Value>(_ resource: Value) -> Set<[String]> {
     var ids = Set<[String]>()
     if let graph = (resource as? ObjectBundle)?.object.kind.meshData?.geometryGraph {
+        for group in graph.groups { for node in group.nodes { ids.insert(["group", group.id.uuidString, node.id.uuidString]) } }
         for node in graph.nodes {
             let key = node.id.uuidString
             ids.insert([key])

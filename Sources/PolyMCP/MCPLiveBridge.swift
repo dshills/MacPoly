@@ -404,14 +404,19 @@ public final class MCPLiveBridgeClient: Sendable {
     }
 
     public static func isServerReachable(socketPath: String = MCPLiveBridgeServer.defaultSocketPath) -> Bool {
-        guard FileManager.default.fileExists(atPath: socketPath) else { return false }
+        server(at: socketPath) != nil
+    }
+
+    /// The process that answers at this socket.
+    private static func server(at socketPath: String) -> Int32? {
+        guard FileManager.default.fileExists(atPath: socketPath) else { return nil }
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
+        guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
         UnixSocketHelpers.disableSigPipe(fd: fd)
 
         guard let sockAddr = try? UnixSocketHelpers.makeSockAddr(path: socketPath) else {
-            return false
+            return nil
         }
         var addr = sockAddr.addr
         let addrLen = sockAddr.length
@@ -420,7 +425,7 @@ public final class MCPLiveBridgeClient: Sendable {
                 Darwin.connect(fd, sockPtr, addrLen)
             }
         }
-        return status == 0
+        return status == 0 ? UnixSocketHelpers.sameUserProcess(fd: fd) : nil
     }
 
     public func sendRequest(_ jsonLine: String) throws -> String? {
@@ -463,6 +468,8 @@ public final class MCPLiveBridgeClient: Sendable {
         let helper = MacPolyMCPServer(host: InMemoryMCPDocumentHost(), listsAllTools: listsAllTools)
         let reader = POSIXLineReader(fd: STDIN_FILENO)
         var greeting: String?, greeted = false
+        // The app that has the agent's project. Another start of MacPoly knows nothing of it.
+        var home: Int32?
         while let line = await reader.readNextLine() {
             let message = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !message.isEmpty else { continue }
@@ -474,13 +481,29 @@ public final class MCPLiveBridgeClient: Sendable {
                 continue
             }
             do {
-                if !Self.isServerReachable(socketPath: socketPath) {
+                var now = Self.server(at: socketPath)
+                if let known = home, known != now {
+                    let tool = Self.tool(in: parsed)
+                    if tool == "tools_find" || tool == "build_commands" {
+                        if let reply = await helper.handleJSONRPCMessage(message) { MacPolyMCPServer.writeLineToStdout(reply) }
+                        continue
+                    }
+                    // The agent hears that its project is gone, and picks the next one itself.
+                    guard tool == "scene_new" || tool == "scene_open" else {
+                        if let reply = Self.closedReply(to: parsed) { MacPolyMCPServer.writeLineToStdout(reply) }
+                        continue
+                    }
+                    greeted = false
+                }
+                if now == nil {
                     try await openApp(app)
+                    now = Self.server(at: socketPath)
                     greeted = false
                 }
                 // The app learns the agent's name before its first call.
                 if !greeted, let greeting { _ = try sendRequest(greeting) }
                 greeted = true
+                home = now
                 guard let reply = try sendRequest(message) else {
                     throw MCPLiveBridgeError.ioFailed("MacPoly closed before it answered. Look at the scene before you repeat this call.")
                 }
@@ -492,6 +515,21 @@ public final class MCPLiveBridgeClient: Sendable {
             }
         }
         return 0
+    }
+
+    private static func tool(in message: JSONValue?) -> String? {
+        let call = message?["params"], name = call?["name"]?.stringValue
+        return name == "tools_run" ? call?["arguments"]?["tool"]?.stringValue : name
+    }
+
+    /// The answer to every call after MacPoly closed, until the agent starts or opens a project.
+    static func closedReply(to message: JSONValue?) -> String? {
+        guard let message, let id = message["id"] else { return nil }
+        let text = "MacPoly was closed, so the project you were working in is no longer open. Nothing was changed."
+        guard message["method"]?.stringValue == "tools/call" else { return errorReply(to: message.toCompactJSONString(), message: text) }
+        let result = MCPToolCallResult.error(code: "APP_CLOSED", message: text,
+            suggestedAction: "Ask the person before you go on. scene_open opens a saved project and scene_new starts one, and both open MacPoly again if needed. Work that was not saved may be offered to the person when MacPoly opens.")
+        return JSONValue.object(["jsonrpc": .string("2.0"), "id": id, "result": result.jsonValue]).toCompactJSONString()
     }
 
     /// Opens MacPoly behind the program the person is using.

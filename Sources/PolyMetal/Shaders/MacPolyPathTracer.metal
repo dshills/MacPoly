@@ -49,7 +49,13 @@ inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
+    uint4 pointColor; // x = offset of the corner colors, two entries each
 };
+
+inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    return float4(coordinates[binding.x + 2u * vid], coordinates[binding.x + 2u * vid + 1u]);
+}
 
 inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
@@ -707,6 +713,15 @@ inline float2 ptInterpolateHitUV(
     float2 uv1 = mapUV(binding, i1, float2(v1.positionAndU.w, v1.normalAndV.w), coordinates);
     float2 uv2 = mapUV(binding, i2, float2(v2.positionAndU.w, v2.normalAndV.w), coordinates);
     return uv0 * w0 + uv1 * w1 + uv2 * w2;
+}
+
+inline float4 ptPointColor(uint4 binding, device const float2* coordinates, PTSubmeshMeta sm, uint primitiveID,
+                           float2 bary, device const uint* indices) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    uint base = sm.indexOffset + primitiveID * 3u;
+    return pointColorAt(binding, indices[base], coordinates) * max(0.0f, 1.0f - bary.x - bary.y)
+         + pointColorAt(binding, indices[base + 1u], coordinates) * bary.x
+         + pointColorAt(binding, indices[base + 2u], coordinates) * bary.y;
 }
 
 // V3.8 Built-in 3D procedural surface patterns (exact parity with real-time Metal shader)
@@ -2808,7 +2823,8 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                     PTInstanceMeta inst = instances[hit.instance_id];
                     PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u)];
                     PTMaterial mat = materials[sm.materialIndex];
-                    float4 base = mat.baseColor * ptInstanceColor(inst);
+                    float4 base = mat.baseColor * ptInstanceColor(inst)
+                        * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
                     if (mat.baseColorTexIndex >= 0) {
                         base *= sampleSurfaceMap(baseColorArray, texSampler, ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id,
                             hit.triangle_barycentric_coord, vertices, indices), mat.maps.base, tiles);
@@ -3044,7 +3060,8 @@ kernel void pathtrace_rows_kernel(
                 uint geomIdx = min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u);
                 sm = submeshes[inst.submeshBaseIndex + geomIdx];
                 mat = materials[sm.materialIndex];
-                mat.baseColor *= ptInstanceColor(inst);
+                mat.baseColor *= ptInstanceColor(inst)
+                    * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
 
                 if ((mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                     float2 mUV = ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, vertices, indices);
@@ -3591,7 +3608,8 @@ kernel void pathtrace_rows_kernel(
                             uint sGeomIdx = min(sHit.geometry_id, max(sInst.submeshCount, 1u) - 1u);
                             PTSubmeshMeta sSm = submeshes[sInst.submeshBaseIndex + sGeomIdx];
                             PTMaterial sMat = materials[sSm.materialIndex];
-                            sMat.baseColor *= ptInstanceColor(sInst);
+                            sMat.baseColor *= ptInstanceColor(sInst)
+                                * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
                             if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                                 float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
                                 float texAlpha = (sMat.baseColorTexIndex >= 0)

@@ -583,6 +583,7 @@ public enum GLBImporter {
             isBlocked: false
         )
 
+        snapshot.addMaterialUnderPointColors()
         return ExchangeImportResult(
             snapshot: snapshot,
             bounds: worldBounds,
@@ -2009,16 +2010,48 @@ public enum GLBImporter {
         }
 
         let meshID = MeshID()
-        let buildResult = MeshHandle.buildFromRaw(
-            id: meshID,
-            positions: combinedPositions,
-            faceCornerCounts: faceCornerCounts,
-            faceVertexIndices: faceVertexIndices,
-            cornerUVs: hasAnyUVs ? cornerUVs : nil,
-            cornerNormals: hasAnyNormals ? cornerNormals : nil,
-            faceMaterialSlots: faceMaterialSlots,
-            allowReadOnlyFallback: allowPartialPreview
-        )
+        func build(partial: Bool) -> Result<(mesh: MeshHandle, status: MeshStatus, diagnostics: [DiagnosticItem]), PolyCoreError> {
+            MeshHandle.buildFromRaw(
+                id: meshID,
+                positions: combinedPositions,
+                faceCornerCounts: faceCornerCounts,
+                faceVertexIndices: faceVertexIndices,
+                cornerUVs: hasAnyUVs ? cornerUVs : nil,
+                cornerNormals: hasAnyNormals ? cornerNormals : nil,
+                faceMaterialSlots: faceMaterialSlots,
+                allowReadOnlyFallback: partial
+            )
+        }
+        var buildResult = build(partial: false)
+        if case .failure = buildResult {
+            // Files store a seam as separate points. Where it ends, two fans of faces can share one point, which the kernel cannot edit.
+            try Task.checkCancellation()
+            let repair = FaceRepair(corners: faceVertexIndices, pointCount: combinedPositions.count)
+            var faces = faceMaterialSlots.indices.map { [$0 * 3, $0 * 3 + 1, $0 * 3 + 2] }, owners = Array(faceMaterialSlots.indices)
+            let removed = repair.repairFaces(&faces, &owners, placed: combinedPositions)
+            if removed > 0 {
+                warnings.append(DiagnosticItem(code: "GLB_EMPTY_FACES", severity: .info,
+                                               message: "‘\(meshName)’ has \(removed) faces without any area. They were left out."))
+            }
+            guard !faces.isEmpty else { return nil }
+            var pointOf = [Int](), sources = [Int]()
+            _ = repair.separate(faces, &pointOf, &sources)
+            let order = faces.flatMap { $0 }
+            faceCornerCounts = faces.map { UInt32($0.count) }
+            faceVertexIndices = order.map { UInt32(pointOf[$0]) }
+            faceMaterialSlots = owners.map { faceMaterialSlots[$0] }
+            cornerUVs = order.map { cornerUVs[$0] }
+            cornerNormals = order.map { cornerNormals[$0] }
+            extraUVs = extraUVs.map { layer in order.map { layer[$0] } }
+            colorMaps = colorMaps.map { layer in order.map { layer[$0] } }
+            if hasAnySkinWeights, combinedJointIndices.count == combinedPositions.count, combinedSkinWeights.count == combinedPositions.count {
+                combinedJointIndices = sources.map { combinedJointIndices[$0] }
+                combinedSkinWeights = sources.map { combinedSkinWeights[$0] }
+            }
+            combinedMorphDeltas = combinedMorphDeltas.map { deltas in sources.map { $0 < deltas.count ? deltas[$0] : .zero } }
+            combinedPositions = sources.map { combinedPositions[$0] }
+            buildResult = build(partial: allowPartialPreview)
+        }
 
         switch buildResult {
         case .success(let built):

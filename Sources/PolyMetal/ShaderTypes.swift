@@ -361,9 +361,13 @@ public struct ViewportOverlayContext: Sendable {
     public var weights: WeightSurfaceOverlay?
     /// Edit mode works on curve points, so the tube shows no vertices or edges.
     public var hidesEditCage = false
+    /// While a tool shows its result, dots on the faces would cover the corners being shaped.
+    public var hidesFaceDots = false
     public var show3DCursor: Bool
     /// The stage hides bones until someone works on them.
     public var showsSkeletons = true
+    /// Armatures that only hint at their bones, so that the figure around them is seen.
+    public var quietSkeletons = Set<SkeletonID>()
     public var highContrast: Bool
 
     public init(
