@@ -146,7 +146,7 @@ final class VolumeLightTests: XCTestCase {
 
     /// The canvas with its backdrop. The plain backdrops are those of the app's light and dark looks. Without smoke only the backdrop is left.
     /// The canvas shows its smoke at rest unless `pictures` is 1, which is how it looks while it moves.
-    func draw(_ canvas: Canvas, side: Int, smoky: Bool, pictures: Int = VolumeRest.pictures, solved: (volume: SceneVolume, bake: VolumeBake)? = nil) throws -> [Double] {
+    func draw(_ canvas: Canvas, side: Int, smoky: Bool, pictures: Int = VolumeRest.pictures, number: Int? = nil, solved: (volume: SceneVolume, bake: VolumeBake)? = nil) throws -> [Double] {
         let golden = canvas.golden ? GoldenHour(dark: canvas.dark) : nil, packet = try scene(golden: golden, solved: solved)
         let offscreen = try OffscreenRenderer(), encoder = offscreen.sceneEncoder, device = encoder.cache.device
         func texture(_ format: MTLPixelFormat, _ size: Int) throws -> any MTLTexture {
@@ -162,17 +162,17 @@ final class VolumeLightTests: XCTestCase {
             ?? (canvas.dark ? ViewportBackdrop(top: [0.058, 0.066, 0.082], bottom: [0.014, 0.016, 0.019])
                 : ViewportBackdrop(top: [0.571, 0.576, 0.588], bottom: [0.368, 0.372, 0.379]))
         let rest = VolumeRest()
-        for picture in 0..<(smoky ? pictures : 1) {
+        for picture in 0..<(smoky && number == nil ? pictures : 1) {
             let command = try XCTUnwrap(offscreen.commandQueue.makeCommandBuffer())
             if setup.hasShadowLight { encoder.encodeShadowPass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, shadowMap: shadow, forRender: false) }
             rest.start()
             _ = encoder.encodeScenePass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, lights: setup.lights, colorTarget: linear, depthTarget: depth,
                                         shadowMap: setup.hasShadowLight ? shadow : nil, shadingMode: canvas.mode, xRay: false, forRender: false,
-                                        includeSelectionTint: false, backdrop: backdrop, showsVolumes: smoky, volumeRest: rest)
+                                        includeSelectionTint: false, backdrop: backdrop, showsVolumes: smoky, volumePicture: number, volumeRest: number == nil ? rest : nil)
             command.commit()
             command.waitUntilCompleted()
             XCTAssertEqual(command.status, .completed)
-            if smoky {
+            if smoky, number == nil {
                 XCTAssertEqual(rest.count, picture + 1, "The average starts again although nothing changed.")
                 XCTAssertEqual(rest.wantsMore, picture + 1 < VolumeRest.pictures)
             }
@@ -389,6 +389,16 @@ final class VolumeLightTests: XCTestCase {
         XCTAssertNotEqual(try map(packet(look: VolumeLook(density: 9), lights: [sun])), first, "density")
     }
 
+    /// Whoever averages whole pictures gives each one its number: another number moves the grain, and the same one repeats the picture.
+    func testNumberedPicturesMoveTheGrain() throws {
+        let canvas = Canvas(name: "numbered", mode: .sceneLit, dark: true)
+        let first = try draw(canvas, side: 96, smoky: true, number: 3), again = try draw(canvas, side: 96, smoky: true, number: 3)
+        let other = try draw(canvas, side: 96, smoky: true, number: 4)
+        XCTAssertEqual(first, again)
+        XCTAssertGreaterThan(zip(first, other).filter { $0 != $1 }.count, 200)
+        XCTAssertLessThan(zip(first, other).map { abs($0 - $1) }.max() ?? 0, 60, "Only the grain differs.")
+    }
+
     /// The average of a resting view belongs to one picture. Whatever changes that picture starts it again, and without smoke there is none.
     func testAnyChangeStartsTheRestAgain() throws {
         let offscreen = try OffscreenRenderer(), encoder = offscreen.sceneEncoder, rest = VolumeRest(), side = 48
@@ -421,6 +431,16 @@ final class VolumeLightTests: XCTestCase {
         // An evaluation is what an edit, another frame and a new bake have in common, even when nothing looks different.
         XCTAssertEqual(try draw(packet(lights: [sun], eye: [4, 3, 5]), mode: .solid, shot: true), 1, "another evaluation")
         XCTAssertNotNil(rest.average)
+
+        // A lost picture may have taken the average with it, and those that follow it on their way no longer count.
+        let lost = rest.send(), next = rest.send()
+        rest.done(lost, finished: false)
+        XCTAssertEqual(rest.count, 0)
+        XCTAssertTrue(rest.recovers)
+        rest.done(next, finished: true)
+        XCTAssertEqual(rest.count, 0)
+        XCTAssertEqual(try draw(moved), 1)
+        XCTAssertEqual(try draw(moved), 2)
 
         rest.reset()
         let empty = SceneEvaluator().evaluate(snapshot: .makeEmpty(), clipID: nil, tick: 0, quality: .full, aspectRatio: 1)
@@ -460,7 +480,7 @@ final class VolumeLightTests: XCTestCase {
         XCTAssertGreaterThan(renderer.volumeRest.count, 1)
         renderer.currentPacket = try packet(lights: [sun], eye: [4, 3, 5])
         view.draw()
-        XCTAssertEqual(renderer.volumeRest.count, 1, "The next picture already shows the moved camera.")
+        XCTAssertTrue(renderer.volumeRest.isFirst, "The next picture already shows the moved camera.")
         let smoky = try await run()
         XCTAssertEqual(renderer.volumeRest.count, VolumeRest.pictures)
         XCTAssertLessThanOrEqual(smoky, VolumeRest.pictures + 1)

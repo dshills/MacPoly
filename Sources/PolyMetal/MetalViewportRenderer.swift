@@ -504,6 +504,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     let volumeRest = VolumeRest()
+    /// The number of this picture when whole pictures of a resting view are averaged. The smoke then follows it and keeps no average of its own.
+    var averagedPicture: Int?
     private var volumeRefinement: Task<Void, Never>?
     private var refinedFrame = 0
 
@@ -515,11 +517,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         refinedFrame += 1
         guard shown else { return volumeRest.reset() }
         guard volumeRest.wantsMore else { return }
-        let frame = refinedFrame, waits = volumeRest.count == 1
+        let frame = refinedFrame, waits = volumeRest.isFirst
         command.addCompletedHandler { [weak self] buffer in
-            guard buffer.status == .completed else { return }
+            let finished = buffer.status == .completed
             Task { @MainActor [weak self] in
-                guard let self, self.refinedFrame == frame else { return }
+                guard let self, self.refinedFrame == frame, finished || self.volumeRest.recovers else { return }
                 self.volumeRefinement = Task { @MainActor [weak self] in
                     if waits { try? await Task.sleep(for: .milliseconds(120)) }
                     if !Task.isCancelled { self?.requestRedraw() }
@@ -600,7 +602,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             sem.signal()
             Task { @MainActor [weak self] in
                 // A discarded frame may have taken its shadow map with it.
-                if failed { self?.drawnShadow = nil; self?.volumeRest.reset() }
+                if failed { self?.drawnShadow = nil }
                 if let self, self.deferredDraw { self.requestRedraw() }
             }
         }
@@ -705,7 +707,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 backdrop: isShotPreview ? nil : overlayContext.backdrop,
                 viewportTable: drawing,
                 showsVolumes: volumesAreReady(packet, device: dev, traced: false),
-                volumeRest: volumeRest
+                volumePicture: averagedPicture,
+                volumeRest: averagedPicture == nil ? volumeRest : nil
             )
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
             let pp = packet.environment.postProcess
@@ -813,7 +816,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         if let shadowUpdate { drawnShadow = shadowUpdate }
         committed = true
-        refineVolumes(after: cmdBuf, shown: !usePathTracing && !packet.volumes.isEmpty)
+        refineVolumes(after: cmdBuf, shown: !usePathTracing && averagedPicture == nil && !packet.volumes.isEmpty)
         cmdBuf.present(drawable)
         cmdBuf.commit()
 

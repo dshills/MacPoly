@@ -113,44 +113,76 @@ struct VolumeOpenness: @unchecked Sendable {
 }
 
 /// The smoke of a live view that rests. One picture has grain, because each pixel starts its steps elsewhere. While nothing
-/// changes, each new picture adds to an average, and once that is smooth it is only laid over the scene.
+/// changes, each new picture adds to an average, and once that is smooth it is only laid over the scene. A picture counts when the
+/// graphics chip has finished it. If one gets lost, the average may have gone with it, so it starts again.
 final class VolumeRest: @unchecked Sendable {
     static let pictures = 12
-    private var key = Data()
-    fileprivate(set) var average: (any MTLTexture)?
-    private(set) var count = 0
+    private struct State {
+        var key = Data(), average: (any MTLTexture)?, sent = 0, count = 0, run = 0, grew = false, losses = 0
 
-    private var grew = false
+        /// Pictures on their way belong to the run before, so they no longer count.
+        mutating func restart() { (sent, count, run) = (0, 0, run + 1) }
+    }
+    private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
+    var average: (any MTLTexture)? { state.withLockUnchecked { $0.average } }
+    /// Pictures that the graphics chip has finished.
+    var count: Int { state.withLockUnchecked { $0.count } }
     /// Whether the picture since `start` added to the average, and it still has grain. Smoke out of sight adds nothing.
-    var wantsMore: Bool { grew && count < Self.pictures }
+    var wantsMore: Bool { state.withLockUnchecked { $0.grew && $0.sent < Self.pictures } }
+    /// Whether the picture since `start` is the first of a new average.
+    var isFirst: Bool { state.withLockUnchecked { $0.sent == 1 } }
+    /// Whether to draw again after a lost picture. A chip that loses one after another is left alone.
+    var recovers: Bool { state.withLockUnchecked { (1...2).contains($0.losses) } }
 
-    func start() { grew = false }
+    func start() { state.withLockUnchecked { $0.grew = false } }
 
     /// Forgets the average and frees its memory.
-    func reset() { (count, key, average, grew) = (0, Data(), nil, false) }
+    func reset() {
+        state.withLockUnchecked { state in
+            state.restart()
+            (state.key, state.average, state.grew) = (Data(), nil, false)
+        }
+    }
 
-    /// Starts again when anything that the smoke depends on is different. Returns how many pictures the average holds.
-    fileprivate func begin(_ packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform], sky: any MTLTexture, target: any MTLTexture, forRender: Bool) -> Int {
+    /// Starts again when anything that the smoke depends on is different. Returns the average and how many pictures went into it.
+    fileprivate func begin(_ packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform], sky: any MTLTexture, target: any MTLTexture,
+                           forRender: Bool) -> (average: any MTLTexture, sent: Int)? {
         // Every edit, every frame of the timeline and every bake makes a new packet. A shot hides objects without one.
         var now = withUnsafeBytes(of: packet.packetIdentity) { Data($0) }
         now.append(forRender ? 1 : 0)
         withUnsafeBytes(of: frame) { now.append(contentsOf: $0) }
         lights.withUnsafeBytes { now.append(contentsOf: $0) }
         withUnsafeBytes(of: UInt(bitPattern: ObjectIdentifier(sky))) { now.append(contentsOf: $0) }
-        if average?.width != target.width || average?.height != target.height {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: target.width, height: target.height, mipmapped: false)
-            descriptor.usage = [.renderTarget, .shaderRead]
-            descriptor.storageMode = .private
-            average = target.device.makeTexture(descriptor: descriptor)
-            average?.label = "MacPoly.Smoke.Rest"
-            count = 0
+        return state.withLockUnchecked { state in
+            if state.average?.width != target.width || state.average?.height != target.height {
+                let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: target.width, height: target.height, mipmapped: false)
+                descriptor.usage = [.renderTarget, .shaderRead]
+                descriptor.storageMode = .private
+                state.average = target.device.makeTexture(descriptor: descriptor)
+                state.average?.label = "MacPoly.Smoke.Rest"
+                state.restart()
+            }
+            if now != state.key { state.key = now; state.restart() }
+            return state.average.map { ($0, state.sent) }
         }
-        if now != key { (key, count) = (now, 0) }
-        return count
     }
 
-    fileprivate func added() { (count, grew) = (count + 1, true) }
+    /// Notes a picture on its way. `done` takes the result with what this returns.
+    func send() -> Int {
+        state.withLockUnchecked { state in
+            (state.sent, state.grew) = (state.sent + 1, true)
+            return state.run
+        }
+    }
+
+    func done(_ run: Int, finished: Bool) {
+        state.withLockUnchecked { state in
+            state.losses = finished ? 0 : state.losses + 1
+            guard run == state.run else { return }
+            if finished { state.count += 1 } else { state.restart() }
+        }
+    }
 }
 
 /// Draws smoke, fire and fog over a finished raster scene, front to back along each pixel's ray.
@@ -272,14 +304,16 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setFragmentTexture(scene.map, index: 7)
     }
 
+    /// `picture` counts the pictures of an average, which each start their steps elsewhere. With `rest` the pass keeps that average itself.
     /// `sky` lights the smoke from all around. `rows` limits the work of one command buffer. The depth of the surfaces is read as a texture.
     func encode(_ scene: VolumeScene, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform],
                 color: any MTLTexture, depth: any MTLTexture, sky: any MTLTexture, shadowMap: any MTLTexture, shadowSampler: any MTLSamplerState,
-                forRender: Bool, rest: VolumeRest? = nil, rows: Range<Int>? = nil) {
+                forRender: Bool, picture: Int? = nil, rest: VolumeRest? = nil, rows: Range<Int>? = nil) {
         let rows = rows ?? 0..<color.height
         guard let area = Self.area(scene.binding.volumes, camera: packet.activeCamera, width: color.width, rows: rows, height: color.height) else { return }
         let descriptor = MTLRenderPassDescriptor()
-        let drawn = rest?.begin(packet, frame: frame, lights: lights, sky: sky, target: color, forRender: forRender) ?? 0, average = rest?.average
+        let resting = rest?.begin(packet, frame: frame, lights: lights, sky: sky, target: color, forRender: forRender)
+        let average = resting?.average, drawn = resting?.sent ?? 0
         defer { if let average { lay(average, over: color, area: area, pipelines: scene.pipelines, commandBuffer: commandBuffer) } }
         if average != nil, drawn >= VolumeRest.pictures { return }
         descriptor.colorAttachments[0].texture = average ?? color
@@ -299,8 +333,9 @@ final class VolumeRasterPass: @unchecked Sendable {
         var frame = frame, shade = scene.shade
         // Uniform fog needs steps only to find where shadows fall into it.
         let jitter = SIMD2(frame.viewportParams.z * frame.viewportParams.x, frame.viewportParams.w * frame.viewportParams.y)
+        let shift = (resting?.sent ?? picture).map { Float($0) * 0.618034 } ?? simd_dot(jitter, SIMD2(0.75, 1.75))
         var pass = (info: SIMD4<UInt32>(Self.clear(lights, packet: packet, frame: frame, forRender: forRender), UInt32(steps), forRender ? 48 : 24, 0),
-                    shift: SIMD4<Float>(simd_dot(jitter, SIMD2(0.75, 1.75)) + Float(drawn) * 0.618034, 0, 0, 0))
+                    shift: SIMD4<Float>(shift - floor(shift), 0, 0, 0))
         encoder.setFragmentBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
         encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 2)
@@ -319,7 +354,10 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setVertexSamplerState(cache.hdriSampler, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
-        if average != nil { rest?.added() }
+        if average != nil, let rest {
+            let run = rest.send()
+            commandBuffer.addCompletedHandler { rest.done(run, finished: $0.status == .completed) }
+        }
     }
 
     private func lay(_ average: any MTLTexture, over color: any MTLTexture, area: MTLScissorRect, pipelines: VolumePipelines, commandBuffer: any MTLCommandBuffer) {
