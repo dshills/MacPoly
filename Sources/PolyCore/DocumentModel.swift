@@ -46,7 +46,11 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     /// Sliders beside a face that set several shape keys at once.
     public var faceControls: [FaceControl]
     /// Optional procedural geometry node graph (V1.6 / Track C).
-    public var geometryGraph: GeometryNodeGraph?
+    public var geometryGraph: GeometryNodeGraph? {
+        get { graphApart.value }
+        set { graphApart = Apart(newValue) }
+    }
+    private var graphApart: Apart<GeometryNodeGraph>
     /// Named areas that modifiers and other tools can work on.
     public var vertexGroups: [VertexGroup]
 
@@ -67,7 +71,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         self.skinBinding = skinBinding
         self.shapeKeys = shapeKeys
         self.faceControls = faceControls
-        self.geometryGraph = geometryGraph
+        self.graphApart = Apart(geometryGraph)
     }
 
     public static let maxMaterialSlots = 4096
@@ -94,7 +98,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         skinBinding = try c.decodeIfPresent(MeshSkinBinding.self, forKey: .skinBinding)
         shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
         faceControls = try c.decodeIfPresent([FaceControl].self, forKey: .faceControls) ?? []
-        geometryGraph = try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph)
+        graphApart = Apart(try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph))
         vertexGroups = try c.decodeIfPresent([VertexGroup].self, forKey: .vertexGroups) ?? []
     }
 
