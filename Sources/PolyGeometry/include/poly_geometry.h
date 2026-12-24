@@ -1431,6 +1431,11 @@ PGStatus pg_mesh_extrude_2d_polygons(
     PGDiagnosticList* outDiagnostics
 );
 
+// The closed surface around the share `keep`, between 0 and 1, of what fills a box of nx x ny x nz values, centred on the origin.
+// `detail` is the number of cells along its longest side, from 8 to 256, and `smoothing` softens the values first, up to 20 times.
+PGStatus pg_volume_surface(const float* values, int32_t nx, int32_t ny, int32_t nz, PGVec3d size, double keep, uint32_t detail,
+                           uint32_t smoothing, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
 // SDF Voxel Remesh (Surface Nets / Dual-Grid SDF remesher producing clean watertight manifold quads/tris).
 PGStatus pg_mesh_voxel_remesh(
     PGMeshRef mesh,
