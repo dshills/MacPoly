@@ -221,8 +221,13 @@ public struct LastAction: Sendable {
                 }, next))
             }
             return .init(label: label, work: .add(Self.changingAdd(command) {
-                guard case .addPrimitive(let name, let kind, let transform, let collection, let material, let object, let mesh) = $0 else { return $0 }
-                return .addPrimitive(name: name, kind: kind.settingActionField(id, value), transform: transform, collectionID: collection,
+                guard case .addPrimitive(let name, let kind, var transform, let collection, let material, let object, let mesh) = $0 else { return $0 }
+                let next = kind.settingActionField(id, value)
+                // A shape that stands on the ground stays standing when its size changes.
+                if transform.rotation == .identity, transform.scale == .one,
+                   let old = try? kind.makeMesh(id: mesh).bounds, abs(old.min.y + transform.translation.y) < 1e-6,
+                   let new = try? next.makeMesh(id: mesh).bounds { transform.translation.y = -new.min.y }
+                return .addPrimitive(name: name, kind: next, transform: transform, collectionID: collection,
                                      materialID: material, objectID: object, meshID: mesh)
             }, nil))
         }

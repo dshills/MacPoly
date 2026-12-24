@@ -96,6 +96,49 @@ final class LastActionTests: XCTestCase {
         XCTAssertEqual(history.stepLabels.redo.count, 1)
     }
 
+    func testAnAgentsStepStaysTheAgentsAndJoinedEditsCannotBeCorrected() throws {
+        let history = TransactionHistory(initialSnapshot: cube().0)
+        let first = DocumentCommand.addPrimitive(kind: .cube())
+        XCTAssertTrue(history.commit(command: first).isCommitted)
+        history.creditLastStep(to: "Claude", label: "Claude: Add Crate", joiningPrevious: false)
+        let step = try XCTUnwrap(history.newestStep)
+        let action = try adjust(try XCTUnwrap(LastAction(first)), history, ["positionX": 2])
+        XCTAssertEqual(history.undoAuthor, "Claude")
+        XCTAssertEqual(history.undoLabel, "Claude: Add Crate")
+        XCTAssertNotEqual(history.newestStep, step)
+
+        // A second edit of the same call joins the step, so the values of the first no longer describe it.
+        let single = try XCTUnwrap(history.newestStep)
+        XCTAssertTrue(history.commit(command: .addPrimitive(kind: .cone())).isCommitted)
+        history.creditLastStep(to: "Claude", label: "Claude: Build", joiningPrevious: true)
+        XCTAssertEqual(history.undoCount, 1)
+        XCTAssertFalse(history.replaceNewestStep(single) { try action.command(in: $0, selection: $1) }.isCommitted)
+
+        XCTAssertTrue(history.commit(command: .addPrimitive(kind: .torus())).isCommitted)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.stepAuthors.undo, ["Claude"])
+        XCTAssertEqual(history.stepAuthors.redo, [nil])
+    }
+
+    func testAStandingPrimitiveStaysOnTheGround() throws {
+        let history = TransactionHistory(initialSnapshot: cube().0)
+        let kind = PrimitiveKind.cylinder(), low = try kind.makeMesh(id: MeshID()).bounds.min.y
+        let command = DocumentCommand.addPrimitive(kind: kind, transform: Transform(translation: SIMD3(3, -low, 0)))
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        let id = try XCTUnwrap(history.currentSelection.activeObjectID)
+        func bottom() throws -> Double {
+            let object = try XCTUnwrap(history.currentSnapshot.objects[id])
+            return history.currentSnapshot.meshes[object.kind.meshData!.meshID]!.bounds.min.y + object.transform.translation.y
+        }
+        let taller = try adjust(try XCTUnwrap(LastAction(command)), history, ["height": 5])
+        XCTAssertEqual(try bottom(), 0, accuracy: 1e-9)
+        XCTAssertEqual(history.currentSnapshot.objects[id]?.transform.translation.x, 3)
+        // Lifted on purpose, it stays where it was put.
+        let lifted = try adjust(taller, history, ["positionY": 4])
+        _ = try adjust(lifted, history, ["height": 1])
+        XCTAssertEqual(history.currentSnapshot.objects[id]?.transform.translation.y, 4)
+    }
+
     func testAnAddedPrimitiveKeepsItsIdentityWhileItIsAdjusted() throws {
         let history = TransactionHistory(initialSnapshot: cube().0)
         let command = DocumentCommand.addPrimitive(kind: .cylinder())

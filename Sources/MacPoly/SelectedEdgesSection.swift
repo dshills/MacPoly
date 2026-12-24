@@ -75,7 +75,7 @@ struct TypedValueField: View {
         .onChange(of: focused) { if !focused { send() } }
     }
 
-    private var shown: String { value.map { $0.formatted(.number.precision(.fractionLength(0...4)).grouping(.never)) } ?? "" }
+    private var shown: String { value.map { (abs($0) < 0.00005 ? 0 : $0).formatted(.number.precision(.fractionLength(0...4)).grouping(.never)) } ?? "" }
 
     private func send() {
         guard text != shown else { return }

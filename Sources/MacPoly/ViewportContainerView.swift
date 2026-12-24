@@ -287,6 +287,7 @@ struct ViewportContainerView: View {
         .lineLimit(1)
         .fixedSize()
         .studioGlassPanel(cornerRadius: 11)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.viewport.modalHUD")
     }
 

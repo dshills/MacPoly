@@ -37,6 +37,9 @@ final class ModelingToolsUITests: XCTestCase {
     private func choose(_ tool: String) {
         element("macpoly.toolbar.gizmoPicker").buttons["More"].firstMatch.click()
         let tile = element("macpoly.meshTools." + tool)
+        // Tiles below the visible part of the panel are not made until it is scrolled.
+        XCTAssertTrue(element("macpoly.meshTools.knife").waitForExistence(timeout: 5))
+        for _ in 0..<6 where !tile.exists { element("macpoly.meshTools.knife").scroll(byDeltaX: 0, deltaY: -160) }
         XCTAssertTrue(tile.waitForExistence(timeout: 5), "More must offer \(tool).")
         // The last groups are below the visible part of the panel.
         for _ in 0..<4 where !tile.isHittable { element("macpoly.meshTools.knife").scroll(byDeltaX: 0, deltaY: -160) }
@@ -156,7 +159,7 @@ final class ModelingToolsUITests: XCTestCase {
         pick("1", 91)
         choose("rip")
         let before = abs(value("distance"))
-        dragAcrossCanvas(150, 40)
+        dragAcrossCanvas(50, 14) // Short: a gap wider than the faces beside it is refused.
         XCTAssertNotEqual(abs(value("distance")), before, accuracy: 1e-4, "The gap must follow the drag.")
         apply()
         waitForParts("1", 27, "The torn point must become two.")

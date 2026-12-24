@@ -16,6 +16,17 @@ extension InterfacePicture {
                 InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
                 InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) },
                 InterfacePicture("new-shapes" + suffix, size: size, appearance: look) { newShapes($0) },
+                InterfacePicture("new-in-look" + suffix, size: size, appearance: look, settle: 1500) {
+                    BeautifulView.shared.look = .goldenHour
+                    let state = $0.macPolyDocument.editorState
+                    state.startBeautiful()
+                    _ = state.addSurface(.patch) && state.addShape(.geoSphere()) && state.addShape(.cone(capEnds: false))
+                    state.frameNewScene()
+                },
+                InterfacePicture("new-beside" + suffix, size: size, appearance: look) {
+                    let state = $0.macPolyDocument.editorState
+                    _ = state.addSurface(.patch) && state.addShape(.geoSphere())
+                },
                 InterfacePicture("surface-editor" + suffix, size: size, appearance: look) { surfaceEditor($0) }
             ]
         }
@@ -33,7 +44,7 @@ extension InterfacePicture {
         _ = state.commit(.deleteObjects(objectIDs: state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id), keepChildren: true))
         for (index, start) in SurfaceSource.Start.allCases.enumerated() {
             guard state.addSurface(start), let id = state.snapshot.objectOrder.last, let made = state.snapshot.objects[id] else { return }
-            _ = state.commit(.setTransform(objectID: id, transform: Transform(translation: made.transform.translation + [Double(index) * 2.8 - 4.2, 0, 0])))
+            _ = state.commit(.setTransform(objectID: id, transform: Transform(translation: [Double(index) * 2.8 - 4.2, made.transform.translation.y, 0])))
             state.updateSelection { $0.selectedObjectIDs = [id]; $0.activeObjectID = id }
         }
         guard let ball = state.snapshot.objects.values.first(where: { $0.name == SurfaceSource.Start.sphere.title }), let mesh = ball.kind.meshData?.meshID,
@@ -47,7 +58,7 @@ extension InterfacePicture {
         _ = state.commit(.deleteObjects(objectIDs: state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id), keepChildren: true))
         for (index, kind) in [PrimitiveKind.plane(segX: 10, segZ: 10), .cone(capEnds: false), .circle(), .cylinder(capEnds: false), .geoSphere()].enumerated() {
             guard state.addShape(kind), let id = state.snapshot.objectOrder.last, let made = state.snapshot.objects[id] else { return }
-            _ = state.commit(.setTransform(objectID: id, transform: Transform(translation: made.transform.translation + [Double(index % 3) * 2.6 - 2.6, 0, Double(index / 3) * 2.6])))
+            _ = state.commit(.setTransform(objectID: id, transform: Transform(translation: [Double(index % 3) * 2.6 - 2.6, made.transform.translation.y, Double(index / 3) * 2.6])))
             state.updateSelection { $0.selectedObjectIDs = [id]; $0.activeObjectID = id }
         }
     }

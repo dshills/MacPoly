@@ -175,7 +175,7 @@ struct MeshToolControls: View {
 
     var body: some View {
         Text(tool.summary).font(.caption).foregroundStyle(.secondary)
-        ForEach(editor.shownParameters(tool)) { control($0).help($0.help).accessibilityIdentifier("macpoly.meshTool.\($0.id)") }
+        ForEach(editor.shownParameters(tool)) { control($0).help($0.help).accessibilityElement(children: .contain).accessibilityIdentifier("macpoly.meshTool.\($0.id)") }
         if tool.parameters.contains(where: \.isContinuous) {
             Text("Drag in the canvas or type a value. Tab moves to the next value.")
                 .font(.caption).foregroundStyle(.secondary)

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import PolyCore
+import PolyMCP
 import PolyMetal
 import SwiftUI
 import simd
@@ -247,8 +248,51 @@ extension InterfacePicture {
         try choose("Copy", controller)
         try choose("Paste", controller)
         try expect(state.snapshot.objects.count == count + 1, "a copied object is pasted")
+        try await checkAgent(state)
         try press("a", .command, view)
         try choose("Snapping", controller)
+    }
+
+    /// An agent corrects and steps over its own work, never the person's.
+    private static func checkAgent(_ state: DocumentEditorState) async throws {
+        let agent = LiveAgent(id: -1), history = state.history
+        defer { agent.disconnect() }
+        func ask(_ tool: String, _ settings: [String: JSONValue]) async -> (refused: Bool, text: String) {
+            let call = JSONValue.object(["jsonrpc": .string("2.0"), "id": .int(1), "method": .string("tools/call"),
+                                         "params": .object(["name": .string(tool), "arguments": .object(settings)])])
+            let text = await agent.answer(call.toCompactJSONString()) ?? "no answer"
+            return (text.contains("\"isError\":true") || text == "no answer", text)
+        }
+        let added = await ask("object_add_primitive", ["kind": .string("cube"), "name": .string("Crate")])
+        try expect(!added.refused && state.agent === agent, "an agent adds a crate here: \(added.text.prefix(300))")
+        try expect(state.lastAction.closedStep == history.newestStep, "its step does not open the card")
+        let count = history.undoCount, name = history.undoAuthor
+        guard let field = state.adjustableAction?.fields.first else { throw CheckFailure(description: "The crate has no values") }
+        let changed = await ask("action_adjust", ["action": .string("change"), "values": .object([field.id: .double(field.value + 0.5)])])
+        try expect(!changed.refused && history.undoCount == count && state.adjustableAction?.fields.first?.value == field.value + 0.5,
+                   "it corrects its own step: \(changed.text.prefix(300))")
+        try expect(name != nil && history.undoAuthor == name, "the step is still the agent's")
+        let again = await ask("action_adjust", ["action": .string("repeat")])
+        try expect(!again.refused && history.undoCount == count + 1 && history.undoAuthor == name, "it repeats it: \(again.text.prefix(300))")
+        let back = await ask("history_go", ["step": .int(Int64(count))])
+        try expect(!back.refused && history.undoCount == count, "it goes back over its own step: \(back.text.prefix(300))")
+        let far = await ask("history_go", ["step": .int(0)])
+        try expect(far.refused && history.undoCount == count, "but not over the person's")
+
+        state.addShape(.gear(), name: "Gear", title: "Gear")
+        let mine = history.undoCount
+        guard let teeth = state.adjustableAction?.fields.first else { throw CheckFailure(description: "The gear has no values") }
+        let meddled = await ask("action_adjust", ["action": .string("change"), "values": .object([teeth.id: .double(teeth.value + 1)])])
+        try expect(meddled.refused && state.adjustableAction?.fields.first?.value == teeth.value, "it leaves the person's gear alone")
+
+        agent.pause()
+        state.goToHistory(step: 0)
+        state.adjustLastAction(teeth.id, to: teeth.value + 1)
+        state.repeatLastAction()
+        try expect(history.undoCount == mine && state.adjustableAction?.fields.first?.value == teeth.value, "nothing changes while the person only watches")
+        agent.takeOver()
+        state.adjustLastAction(teeth.id, to: teeth.value + 1)
+        try expect(state.adjustableAction?.fields.first?.value == teeth.value + 1, "and the card works after Take Over")
     }
 }
 #endif

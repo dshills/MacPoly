@@ -4451,7 +4451,6 @@ internal struct MCPToolRegistry: Sendable {
     func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         do {
             try Self.checkSettings(of: name, in: arguments)
-            if let result = try await callMeshTool(name, arguments) { return result }
             switch name {
             // Document & History
             case "collection_export_all": return try await exportCollections(arguments)
@@ -4461,6 +4460,11 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_save": return try await handleSceneSave(arguments)
             case "session_status", "session_say", "session_wait": return try await handleSession(name, arguments)
             case "tools_find": return try MCPToolGuide.find(arguments)
+            case "mesh_bevel": return try await handleMeshBevel(arguments)
+            case "mesh_reshape", "mesh_open", "mesh_simplify": return try await handleMeshTools(name, arguments)
+            case "edge_set_values": return try await handleEdgeValues(arguments)
+            case "object_set_shape": return try await handleShape(arguments)
+            case "surface_edit": return try await handleSurface(arguments)
             case "build_steps": return try await runBuildSteps(arguments)
             case "build_commands": return try Self.describeBuildCommands(arguments)
             case "scene_inspect": return await handleSceneInspect(arguments)

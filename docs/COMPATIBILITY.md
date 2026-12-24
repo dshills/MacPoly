@@ -112,7 +112,7 @@ A motion cache holds the place of every point of a mesh for every frame, recorde
 
 ### 2.7 Modeling choices need reader 1.17.0
 
-A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. A project with only plain bevels is written as before and keeps its exact result. Exports carry the finished shape.
+A project where a Bevel modifier uses a profile, a corner shape, rounded corners or more than 8 segments, where edges have bevel weights, or with a [smooth surface](SMOOTH_SURFACES.md), has the required feature `modeling-tools.v1`, and earlier versions of MacPoly refuse to open it. Other projects, also those with plain bevels, are written as before and keep their exact result. Exports carry the finished shape.
 
 ---
 

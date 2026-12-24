@@ -289,8 +289,23 @@ extension MeshHandle {
         }
     }
 
+    /// What the mesh check says about faces that a too large value folded over or flattened.
+    private static let foldedFaces = ["Self-crossing face outline", "Face contains zero-area triangle", "Face area below tolerance",
+                                      "Face has zero area or degenerate normal"]
+
     /// `pivot` is in world space. An empty selection means the whole mesh.
     func apply(_ tool: MeshTool, _ values: MeshToolValues, domain: ComponentDomain, ids: [UInt64],
+               world: simd_double4x4, pivot: SIMD3<Double>) throws -> MeshToolOutput {
+        do {
+            return try perform(tool, values, domain: domain, ids: ids, world: world, pivot: pivot)
+        } catch let error as PolyCoreError {
+            guard case .geometryFailure(_, let message, _) = error, Self.foldedFaces.contains(where: message.contains),
+                  let size = tool.parameters.first(where: { if case .length = $0.kind { true } else if case .degrees = $0.kind { true } else { false } }) else { throw error }
+            throw PolyCoreError.invalidOperation("The surface would fold over itself. Bring \(size.title) closer to 0.")
+        }
+    }
+
+    private func perform(_ tool: MeshTool, _ values: MeshToolValues, domain: ComponentDomain, ids: [UInt64],
                world: simd_double4x4, pivot: SIMD3<Double>) throws -> MeshToolOutput {
         func value(_ id: String) -> Double { tool.parameter(id).map { values[$0] } ?? 0 }
         func flag(_ id: String) -> Bool { value(id) != 0 }

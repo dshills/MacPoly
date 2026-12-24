@@ -22,6 +22,8 @@ enum InterfaceSnapshots {
     static var cutout: NSRect?
     /// Some pictures arrive late in a Debug build. Waits up to two minutes for them.
     static var isReady: (@MainActor () -> Bool)?
+    /// What the app started with. A look that one picture chooses must not tint the next.
+    private static let firstLook = BeautifulView.shared.look
 
     private typealias CaptureWindows = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
     /// An app may read its own windows without the Screen Recording permission. The SDK only offers a
@@ -62,6 +64,7 @@ enum InterfaceSnapshots {
     private static func take(_ picture: InterfacePicture, in folder: URL) async throws {
         UserPreferences.shared.appearance = picture.appearance
         UserPreferences.shared.resetLayoutToDefaults()
+        BeautifulView.shared.look = firstLook
         let document = try picture.scene.map { MacPolyDocument(imported: try $0()) } ?? MacPolyDocument(template: .defaultScene)
         if let example = picture.example {
             let root = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_EXAMPLES"] ?? "Examples"
