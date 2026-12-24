@@ -840,6 +840,46 @@ export interface PhysicsSimulateTool {
   readonly sourceClip?: string;
 }
 
+export interface ImportSceneTool {
+  /** Files to read, at most 64. */
+  readonly paths: readonly string[];
+  /** Default import. inspect reads the files and changes nothing. */
+  readonly action?: "import" | "inspect";
+  /** What one unit of an Alembic file is (default meters). */
+  readonly alembicUnit?: "meters" | "centimeters" | "millimeters";
+  /** Replace the current document instead of adding to it (default false). */
+  readonly replaceScene?: boolean;
+  /** Folder that linked images and layers may be read from. */
+  readonly root?: string;
+  /** Leave out skeletons, shape keys and all motion (default false). */
+  readonly staticOnly?: boolean;
+  /** Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}. */
+  readonly versions?: Json;
+}
+
+export interface MotionCacheTool {
+  /** Operation */
+  readonly action: "record" | "open" | "save" | "set" | "remove" | "inspect";
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Seconds before the motion starts. */
+  readonly delay?: number;
+  /** Last frame to record or save. Default: end of the active clip. */
+  readonly endFrame?: number;
+  /** The .pc2 or .mdd file for open and save. save does not replace a file. */
+  readonly path?: string;
+  /** Whether the motion plays. */
+  readonly playing?: boolean;
+  /** Start again at the end. */
+  readonly repeats?: boolean;
+  /** 0.001 to 1000. */
+  readonly speed?: number;
+  /** First frame to record or save. Default: start of the active clip. */
+  readonly startFrame?: number;
+  /** Which way is up in the file (default automatic for open, y for save). */
+  readonly upAxis?: "automatic" | "y" | "z";
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -2027,6 +2067,8 @@ export interface ImportUsdzTool {
   readonly replaceScene?: boolean;
   /** Directory that linked layers and images may be read from. A .usdz file does not need it. */
   readonly root?: string;
+  /** Leave out skeletons, blend shapes and all motion (default false). */
+  readonly staticOnly?: boolean;
 }
 
 export interface ImportFbxTool {
@@ -5908,6 +5950,16 @@ export class Tools {
     return this.session.tool("physics_simulate", settings);
   }
 
+  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
+  importScene(settings: ImportSceneTool): Promise<ToolReply> {
+    return this.session.tool("import_scene", settings);
+  }
+
+  /** Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys. */
+  motionCache(settings: MotionCacheTool): Promise<ToolReply> {
+    return this.session.tool("motion_cache", settings);
+  }
+
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
   collectionExportAll(settings: CollectionExportAllTool): Promise<ToolReply> {
     return this.session.tool("collection_export_all", settings);
@@ -6258,7 +6310,7 @@ export class Tools {
     return this.session.tool("physics_simulate_cloth", settings);
   }
 
-  /** Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras and lights. Motion and skeletons are left out. Warnings name everything left out. */
+  /** Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. Warnings name everything left out. */
   importUsdz(settings: ImportUsdzTool): Promise<ToolReply> {
     return this.session.tool("import_usdz", settings);
   }

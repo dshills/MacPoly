@@ -195,8 +195,9 @@ final class ConfinedScriptTests: XCTestCase {
             guard let parts = value.objectValue else { return }
             for (name, setting) in parts["properties"]?.objectValue ?? [:] {
                 let word = name.lowercased(), kind = setting["type"]?.stringValue
+                let isText = kind == "string" || (kind == "array" && setting["items"]?["type"]?.stringValue == "string")
                 if ["path", "file", "folder", "directory"].contains(where: word.contains), !others.contains(name), kind != "array" || word != "path" {
-                    XCTAssertTrue(depth == 0 && kind == "string" && known.contains(name), "\(tool) has '\(name)', which MCPScriptTools does not check")
+                    XCTAssertTrue(depth == 0 && isText && known.contains(name), "\(tool) has '\(name)', which MCPScriptTools does not check")
                 }
                 check(setting, tool, depth: depth + 1)
             }

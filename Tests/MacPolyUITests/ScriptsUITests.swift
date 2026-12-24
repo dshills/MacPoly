@@ -10,7 +10,8 @@ final class ScriptsUITests: XCTestCase {
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 12))
         app.menuBars.menuBarItems["Edit"].click()
         app.menuBars.menuItems["Scripts…"].click()
-        let window = app.windows["Scripts"]
+        // A floating panel, which is not among the windows.
+        let window = app.descendants(matching: .any).matching(NSPredicate(format: "title == %@", "Scripts")).firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 5))
         return (app, window)
     }

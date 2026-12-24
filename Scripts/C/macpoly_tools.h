@@ -1052,6 +1052,56 @@ static inline mp_tool_reply mp_tool_physics_simulate(mp_scene *scene, mp_tool_ph
 }
 
 typedef struct {
+    mp_texts paths; /* Required. Files to read, at most 64. */
+    const char *action; /* Default import. inspect reads the files and changes nothing. One of: import, inspect. */
+    const char *alembic_unit; /* What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters. */
+    mp_flag replace_scene; /* Replace the current document instead of adding to it (default false). */
+    const char *root; /* Folder that linked images and layers may be read from. */
+    mp_flag static_only; /* Leave out skeletons, shape keys and all motion (default false). */
+    const char *versions; /* JSON. Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}. */
+} mp_tool_import_scene_settings;
+/* Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
+static inline mp_tool_reply mp_tool_import_scene(mp_scene *scene, mp_tool_import_scene_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "paths", settings.paths);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "alembicUnit", settings.alembic_unit);
+    mp_set_flag(&w, "replaceScene", settings.replace_scene);
+    mp_set_text(&w, "root", settings.root);
+    mp_set_flag(&w, "staticOnly", settings.static_only);
+    mp_set_json(&w, "versions", settings.versions);
+    return mp_tool(scene, "import_scene", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: record, open, save, set, remove, inspect. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number delay; /* Seconds before the motion starts. */
+    mp_integer end_frame; /* Last frame to record or save. Default: end of the active clip. */
+    const char *path; /* The .pc2 or .mdd file for open and save. save does not replace a file. */
+    mp_flag playing; /* Whether the motion plays. */
+    mp_flag repeats; /* Start again at the end. */
+    mp_number speed; /* 0.001 to 1000. */
+    mp_integer start_frame; /* First frame to record or save. Default: start of the active clip. */
+    const char *up_axis; /* Which way is up in the file (default automatic for open, y for save). One of: automatic, y, z. */
+} mp_tool_motion_cache_settings;
+/* Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys. */
+static inline mp_tool_reply mp_tool_motion_cache(mp_scene *scene, mp_tool_motion_cache_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "delay", settings.delay);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "playing", settings.playing);
+    mp_set_flag(&w, "repeats", settings.repeats);
+    mp_set_number(&w, "speed", settings.speed);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_text(&w, "upAxis", settings.up_axis);
+    return mp_tool(scene, "motion_cache", mp_end(&w));
+}
+
+typedef struct {
     const char *recipe; /* Required. JSON. */
     mp_texts allow_loss; /* Explicit approvals for this publish only. */
     const char *output_directory; /* New directory under an existing parent. Never overwrites. */
@@ -2588,13 +2638,15 @@ typedef struct {
     const char *path; /* Required. Path to a .usdz, .usda, .usdc or .usd file on disk. */
     mp_flag replace_scene; /* If true, replaces the current document (default true). If false, adds to the scene in one undo step. */
     const char *root; /* Directory that linked layers and images may be read from. A .usdz file does not need it. */
+    mp_flag static_only; /* Leave out skeletons, blend shapes and all motion (default false). */
 } mp_tool_import_usdz_settings;
-/* Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras and lights. Motion and skeletons are left out. Warnings name everything left out. */
+/* Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. Warnings name everything left out. */
 static inline mp_tool_reply mp_tool_import_usdz(mp_scene *scene, mp_tool_import_usdz_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "path", settings.path);
     mp_set_flag(&w, "replaceScene", settings.replace_scene);
     mp_set_text(&w, "root", settings.root);
+    mp_set_flag(&w, "staticOnly", settings.static_only);
     return mp_tool(scene, "import_usdz", mp_end(&w));
 }
 

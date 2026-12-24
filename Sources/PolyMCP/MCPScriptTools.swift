@@ -14,7 +14,7 @@ public final class MCPScriptTools: ScriptTools {
     private static let byName = Dictionary(schemas.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
 
     /// Settings that name a file, and settings that name a folder.
-    static let fileSettings: Set<String> = ["path", "outputPath", "inputPath", "stampPath"]
+    static let fileSettings: Set<String> = ["path", "paths", "outputPath", "inputPath", "stampPath"]
     static let folderSettings: Set<String> = ["outputDirectory", "aovDir", "root"]
     /// Settings that become part of a file name.
     static let nameSettings: Set<String> = ["baseName", "bundleName", "assetName", "usdzFilename"]
@@ -47,15 +47,18 @@ public final class MCPScriptTools: ScriptTools {
         var folders = [URL]()
         for (name, value) in given.sorted(by: { $0.key < $1.key }) {
             // Another tool may use the same word for a list of points.
-            guard known[name]?["type"]?.stringValue == "string", let text = value.stringValue, !text.isEmpty else { continue }
+            let kind = known[name]?["type"]?.stringValue, isList = kind == "array" && known[name]?["items"]?["type"]?.stringValue == "string"
+            guard kind == "string" || isList else { continue }
+            let texts = (isList ? value.arrayValue ?? [] : [value]).compactMap(\.stringValue).filter { !$0.isEmpty }
+            guard !texts.isEmpty else { continue }
             if Self.nameSettings.contains(name) {
-                guard !text.contains("/"), text != ".." else { throw ScriptError(.invalidCommand, "'\(name)' is a name, so it cannot hold '/'.") }
+                guard texts.allSatisfy({ !$0.contains("/") && $0 != ".." }) else { throw ScriptError(.invalidCommand, "'\(name)' is a name, so it cannot hold '/'.") }
             } else if Self.fileSettings.contains(name) || Self.folderSettings.contains(name) {
                 guard !isConfined else { throw ScriptError(.notPermitted, "A script in the sandbox cannot use files, so leave out '\(name)'.") }
-                let place = try self.place(text)
-                given[name] = .string(place.path)
+                let places = try texts.map(place)
+                given[name] = isList ? .array(places.map { .string($0.path) }) : .string(places[0].path)
                 // A link can lead to another folder.
-                folders.append(Self.folderSettings.contains(name) ? place : place.resolvingSymlinksInPath().deletingLastPathComponent())
+                folders += places.map { Self.folderSettings.contains(name) ? $0 : $0.resolvingSymlinksInPath().deletingLastPathComponent() }
             }
         }
         return (try JSONEncoder().encode(JSONValue.object(given)), folders)

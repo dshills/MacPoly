@@ -2729,6 +2729,130 @@
       "summary" : "Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes."
     },
     {
+      "changes" : true,
+      "name" : "import_scene",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Default import. inspect reads the files and changes nothing.",
+            "enum" : [
+              "import",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "alembicUnit" : {
+            "description" : "What one unit of an Alembic file is (default meters).",
+            "enum" : [
+              "meters",
+              "centimeters",
+              "millimeters"
+            ],
+            "type" : "string"
+          },
+          "paths" : {
+            "description" : "Files to read, at most 64.",
+            "items" : {
+              "description" : "Path to a file on disk.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replaceScene" : {
+            "description" : "Replace the current document instead of adding to it (default false).",
+            "type" : "boolean"
+          },
+          "root" : {
+            "description" : "Folder that linked images and layers may be read from.",
+            "type" : "string"
+          },
+          "staticOnly" : {
+            "description" : "Leave out skeletons, shape keys and all motion (default false).",
+            "type" : "boolean"
+          },
+          "versions" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "description" : "Versions to use, by the id that inspect reports, such as {\"/Car{color}\": \"red\"}.",
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "paths"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers."
+    },
+    {
+      "changes" : true,
+      "name" : "motion_cache",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "record",
+              "open",
+              "save",
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "delay" : {
+            "description" : "Seconds before the motion starts.",
+            "type" : "number"
+          },
+          "endFrame" : {
+            "description" : "Last frame to record or save. Default: end of the active clip.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "The .pc2 or .mdd file for open and save. save does not replace a file.",
+            "type" : "string"
+          },
+          "playing" : {
+            "description" : "Whether the motion plays.",
+            "type" : "boolean"
+          },
+          "repeats" : {
+            "description" : "Start again at the end.",
+            "type" : "boolean"
+          },
+          "speed" : {
+            "description" : "0.001 to 1000.",
+            "type" : "number"
+          },
+          "startFrame" : {
+            "description" : "First frame to record or save. Default: start of the active clip.",
+            "type" : "integer"
+          },
+          "upAxis" : {
+            "description" : "Which way is up in the file (default automatic for open, y for save).",
+            "enum" : [
+              "automatic",
+              "y",
+              "z"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys."
+    },
+    {
       "changes" : false,
       "name" : "collection_export_all",
       "settings" : {
@@ -6426,6 +6550,10 @@
           "root" : {
             "description" : "Directory that linked layers and images may be read from. A .usdz file does not need it.",
             "type" : "string"
+          },
+          "staticOnly" : {
+            "description" : "Leave out skeletons, blend shapes and all motion (default false).",
+            "type" : "boolean"
           }
         },
         "required" : [
@@ -6433,7 +6561,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras and lights. Motion and skeletons are left out. Warnings name everything left out."
+      "summary" : "Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. Warnings name everything left out."
     },
     {
       "changes" : true,
