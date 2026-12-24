@@ -9,6 +9,8 @@ struct HairLock: Sendable {
     var width: Double, thickness: Double
     /// 0 ends in a point, 1 is cut straight.
     var blunt = 0.0
+    /// How wide the root is, in shares of the width. Small roots make a hairline that looks grown.
+    var root = 0.72
     var part = Part.head
     enum Part: Sendable { case head, tail, band }
 }
@@ -41,7 +43,13 @@ struct HairGrowth {
         return line[line.count - 1].1
     }
 
+    /// Where this cut starts. A fringe falls over painted hair, so it starts higher and leaves the eyes free.
+    func low(_ turn: Double) -> Double { [.short, .curly, .bob, .long].contains(style.cut) ? Self.hairline(turn) : head.hairline(turn) }
+
     /// What a cut asks of each lock.
+    /// Fine hair grows from many more places than shaped locks.
+    private var isFine: Bool { style.finish == .strands }
+
     private struct Habit {
         var length = 0.3, width = 0.13, thickness = 0.05, steps = 5
         /// How strongly it hangs, stands off and keeps its direction.
@@ -85,8 +93,8 @@ struct HairGrowth {
             let height = Double(row) / Double(max(rows - 1, 1)), middle = -8 + 82 * height
             let count = max(3, Int((across * cos(middle * .pi / 180) * style.density.squareRoot()).rounded()))
             for k in 0..<count {
-                let turn = (Double(k) + (row % 2 == 0 ? 0 : 0.5) + next() * 0.15 * style.mess) / Double(count) * 2 * .pi
-                let low = Self.hairline(turn) + 3
+                let turn = (Double(k) + (row % 2 == 0 ? 0 : 0.5) + next() * (0.15 * style.mess + (isFine ? 0.3 : 0))) / Double(count) * 2 * .pi
+                let low = self.low(turn) + (isFine ? 0 : 2)
                 found.append((turn, low + (80 - low) * height + next() * 3 * style.mess, height))
             }
         }
@@ -114,8 +122,10 @@ struct HairGrowth {
 
     private mutating func grown() -> [HairLock] {
         let habit = habit, isHanging = style.cut == .bob || style.cut == .long
-        return roots(rows: habit.rows, across: habit.across).map { root in
+        return roots(rows: isFine ? habit.rows * 2 : habit.rows, across: habit.across * (isFine ? 1.7 : 1)).map { root in
             let way = HairHead.way(root.turn, root.tilt * .pi / 180)
+            // Bobbed and long hair has a fringe over the forehead, and the rest falls beside the face.
+            let isFringe = isHanging && root.height < 0.45 && cos(root.turn) > 0.74
             var length = habit.length * style.length * (1 + next() * 0.22 * style.mess)
             let gap = habit.gap * style.volume * (0.5 + root.height)
             var point = way * (head.radius(way) + gap * 0.4), course = simd_normalize(lie(way) + way * habit.lift * style.volume + jitter(0.35 * style.mess))
@@ -124,15 +134,16 @@ struct HairGrowth {
             let floor: Double? = style.cut == .bob ? -0.60 * style.length : style.cut == .long ? -1.55 * style.length : nil
             if let floor { length = max(0.25, point.y - floor + 0.25 * root.height) * (1 + next() * 0.06 * style.mess) }
             // A fringe ends above the eyes.
+            if isFringe { length = max(0.12, point.y + 0.085) * (1 + next() * 0.05 * style.mess) }
             if style.cut == .short || style.cut == .curly { length *= 1 - 0.45 * max(0, cos(root.turn)) * (1 - root.height) }
             let step = length / Double(habit.steps), phase = next(0...(2 * .pi))
             for i in 1...habit.steps {
                 let share = Double(i) / Double(habit.steps), out = simd_normalize(point)
                 var pull = course * habit.hold * 2 + SIMD3(0, -habit.fall * (0.4 + share * 1.8), 0) + out * habit.lift * style.volume * (1 - share)
-                if point.y > -0.25 { pull += lie(out) * (1 - share * 0.5) }
+                if isFringe { pull = [point.x * 0.25, -1, 0] + out * 0.1 } else if point.y > -0.25 { pull += lie(out) * (1 - share * 0.5) }
                 course = simd_normalize(pull)
                 point += course * step
-                if isHanging { point = beside(point, gap: gap) }
+                if isHanging, !isFringe { point = beside(point, gap: gap) }
                 point = head.clear(point, by: gap)
                 // What stands off too far is drawn back.
                 if point.y > -0.3 {
@@ -144,8 +155,8 @@ struct HairGrowth {
             }
             curl(&points, outs, phase: phase, turns: length * 4.5)
             // The ends of a bob turn in.
-            if style.cut == .bob, let last = points.last { points[points.count - 1] = head.clear(last * SIMD3(0.93, 1, 0.93), by: gap * 0.5) }
-            let wide = habit.width * (1 + next() * 0.15 * style.mess) / style.density.squareRoot().squareRoot()
+            if style.cut == .bob, !isFringe, let last = points.last { points[points.count - 1] = head.clear(last * SIMD3(0.93, 1, 0.93), by: gap * 0.5) }
+            let wide = (isFine ? 0.6 : 1) * habit.width * (1 + next() * 0.15 * style.mess) / style.density.squareRoot().squareRoot()
             return HairLock(points: points, outs: outs, width: wide, thickness: habit.thickness * style.volume.squareRoot(), blunt: habit.blunt)
         }
     }
@@ -188,19 +199,39 @@ struct HairGrowth {
 
     /// Smooth locks from the hairline to the knot.
     private mutating func gathered(to knot: SIMD3<Double>) -> [HairLock] {
-        let habit = habit, count = max(10, Int((20 * style.density.squareRoot()).rounded())), end = knot * (head.radius(knot) + 0.02)
-        return (0..<count).map { k in
-            let turn = (Double(k) + 0.5) / Double(count) * 2 * .pi, way = HairHead.way(turn, (Self.hairline(turn) + 2) * .pi / 180)
+        let habit = habit, count = max(10, Int(((isFine ? 46 : 20) * style.density.squareRoot()).rounded())), end = knot * (head.radius(knot) + 0.02)
+        return wisps() + (0..<count).map { k in
+            // Roots stand in two uneven rows and start inside the skin, so that no edge shows.
+            let turn = (Double(k) + 0.5) / Double(count) * 2 * .pi, way = HairHead.way(turn, (low(turn) + (k % 2 == 0 ? -1 : 3) + next() * 1.2) * .pi / 180)
             var points: [SIMD3<Double>] = [], outs: [SIMD3<Double>] = []
             for i in 0...habit.steps {
                 let share = Double(i) / Double(habit.steps), mixed = way * (1 - share) + knot * share + [0, style.cut == .braid ? 0.55 * sin(share * .pi) * max(0, cos(turn) + 0.3) : 0, 0]
                 let at = simd_length(mixed) > 0.05 ? simd_normalize(mixed) : HairHead.way(turn, .pi / 2)
-                let gap = (0.012 + 0.05 * sin(share * .pi) * style.volume) * (1 + next() * 0.3 * style.mess)
+                let gap = i == 0 ? -0.012 : (0.012 + 0.05 * sin(share * .pi) * style.volume) * (1 + next() * 0.3 * style.mess)
                 points.append(i == habit.steps ? end : at * (head.radius(at) + gap))
                 outs.append(at)
             }
-            return HairLock(points: points, outs: outs, width: 0.105 / style.density.squareRoot().squareRoot(), thickness: habit.thickness, blunt: 0.35)
+            return HairLock(points: points, outs: outs, width: 0.105 / style.density.squareRoot().squareRoot(), thickness: habit.thickness, blunt: 0.35, root: 0.3)
         }
+    }
+
+    /// Short loose hair at the temples, which a tie does not catch.
+    private mutating func wisps() -> [HairLock] {
+        var found: [HairLock] = []
+        for side in [-1.0, 1] {
+            for (place, long) in [(52.0, 0.34), (66, 0.24)] {
+                let turn = side * (place + next() * 3) * .pi / 180, way = HairHead.way(turn, (low(turn) + 2) * .pi / 180), length = long * (1 + next() * 0.15)
+                var point = way * (head.radius(way) - 0.008), course = simd_normalize(way * 0.55 + [side * 0.2, -0.35, 0.15]), points = [point], outs = [way]
+                for i in 1...4 {
+                    course = simd_normalize(course + [i > 2 ? side * 0.1 : 0, -0.6, i > 2 ? 0.12 : -0.05])
+                    point = head.clear(point + course * length / 4, by: 0.022)
+                    points.append(point)
+                    outs.append(way)
+                }
+                found.append(HairLock(points: points, outs: outs, width: 0.030, thickness: 0.018, root: 0.4))
+            }
+        }
+        return found
     }
 
     private func band(at place: SIMD3<Double>, along way: SIMD3<Double>, size: Double) -> HairLock {

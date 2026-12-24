@@ -2,7 +2,7 @@ import PolyCore
 import PolyEvaluation
 import SwiftUI
 
-/// Hair for a character: pictures of the styles, and the settings of the hair it has. Shown on the character and on its hair.
+/// The one place for hair. On a character: pictures of the styles, and the settings of the hair it has, and combing by hand. On any other mesh: hair and fur by hand.
 struct HairSection: View {
     let editor: DocumentEditorState
     let object: SceneObject
@@ -31,11 +31,18 @@ struct HairSection: View {
                         }
                     }
                     if let style { settings(style, pair) } else { StudioHint("The hair fits the head, moves with it and goes into game files with the character.") }
+                    DisclosureGroup(object.hair == nil ? "Fur on the Body" : "Comb by Hand") { GroomInspector(editor: editor, host: object.id).id(object.id).padding(.top, 6) }
+                        .accessibilityIdentifier("macpoly.hair.groom")
                 }
                 .disabled(object.locked)
             }
+        } else {
+            StudioSection("Hair and Fur", systemImage: "comb") { GroomInspector(editor: editor, host: object.id).id(object.id) }
         }
     }
+
+    /// A character finds its hair near the top. On other meshes hair is a detail further down.
+    var isOnCharacter: Bool { pair != nil }
 
     @ViewBuilder private func settings(_ style: HairStyle, _ pair: (wearer: ObjectID, hair: ObjectID?)) -> some View {
         StudioSegments(items: HairStyle.Finish.allCases.map { .init(value: $0, title: $0.title, systemImage: nil, help: $0.hint, identifier: "macpoly.hair.finish.\($0.rawValue)") },

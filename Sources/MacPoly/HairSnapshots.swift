@@ -80,10 +80,12 @@ extension InterfacePicture {
         try panel().choose(.ponytail)
         guard let hair = state.snapshot.hair(on: hero).first else { throw CheckFailure(description: "no hair") }
         try must(state.selection.selectedObjectIDs == [hero], "the character stays selected when it gets hair")
-        // One drag of a slider is one step back.
+        // Each is an action of its own. Undo joins what happens in one turn of the event loop.
+        try await Task.sleep(for: .milliseconds(300))
         state.sharing.drag(true, in: state)
         for length in [1.1, 1.4, 1.7] { try panel().change { $0.length = length } }
         state.sharing.drag(false, in: state)
+        try await Task.sleep(for: .milliseconds(300))
         try must(state.committedSnapshot.objects[hair]?.hair?.length == 1.7, "dragging Length changes the hair")
         state.performUndo()
         try must(state.snapshot.objects[hair]?.hair?.length == 1, "one undo takes back the whole drag")

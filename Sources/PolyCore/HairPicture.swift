@@ -19,12 +19,13 @@ public enum HairPicture {
             random ^= random << 13; random ^= random >> 7; random ^= random << 17
             return Float(random >> 40) / Float(1 << 24)
         }
-        func strand(from x0: Float, to x1: Float, sway: Float, thick: Float, end: Float, shade: Float, alone: Bool) {
+        func strand(from x0: Float, to x1: Float, sway: Float, thick: Float, begin: Float = 0, end: Float, shade: Float, alone: Bool) {
             let phase = next() * 6.28, waves = 1 + next() * 1.5
             for y in 0..<height {
                 let v = Float(y) / Float(height)
                 guard v < end else { break }
-                let x = x0 + (x1 - x0) * v + sin(phase + v * waves * 6.28) * sway * v, wide = thick * (alone ? 1 : min(1, (end - v) / 0.3 + 0.15))
+                guard v >= begin else { continue }
+                let x = x0 + (x1 - x0) * v + sin(phase + v * waves * 6.28) * sway * v, wide = thick * (alone ? 1 : min(1, (end - v) / 0.3 + 0.15, (v - begin) / 0.06 + 0.3))
                 for column in max(0, Int(x - wide - 1))...min(width - 1, max(0, Int(x + wide + 1))) {
                     let far = abs(Float(column) + 0.5 - x), in0 = max(0, min(1, wide - far + 0.5))
                     guard in0 > 0 else { continue }
@@ -47,7 +48,7 @@ public enum HairPicture {
             for k in 0..<count {
                 // Strands gather in the middle, and those at the edges end sooner.
                 let at = (Float(k) * 0.618).truncatingRemainder(dividingBy: 1), edge = abs(at - 0.5) * 2, x = left + wide * at
-                strand(from: x, to: left + wide * (0.5 + (at - 0.5) * (0.92 - 0.1 * Float(kind))), sway: 4 + 3 * Float(kind), thick: 1.5 + 2.2 * next(),
+                strand(from: x, to: left + wide * (0.5 + (at - 0.5) * (0.92 - 0.1 * Float(kind))), sway: 4 + 3 * Float(kind), thick: 1.5 + 2.2 * next(), begin: 0.09 * next() * next(),
                        end: (1 - 0.28 * edge * edge - 0.22 * next()), shade: 0.5 + 0.48 * next(), alone: false)
             }
         }

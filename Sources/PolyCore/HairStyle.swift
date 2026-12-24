@@ -66,12 +66,14 @@ public struct HairHead: Sendable {
     /// From that measure to the mesh.
     public let place: simd_double4x4
     private let radii: [Double]
+    /// How low hair starts around the head, in degrees. Where hair is painted on the forehead, it starts at the edge of the paint.
+    private let line: [Double]
     private static let turns = 48, tilts = 25
     private let body: MeshSurfaceIndex
     private let inverse: simd_double4x4
 
-    /// `isHead` picks the vertices that follow the head alone. The axes are those of the mesh.
-    public init(_ mesh: MeshHandle, isHead: (UInt64) -> Bool, side: SIMD3<Double>, up: SIMD3<Double>, forward: SIMD3<Double>) throws {
+    /// `isHead` picks the vertices that follow the head alone, and `isPainted` the material slots with the color of hair. The axes are those of the mesh.
+    public init(_ mesh: MeshHandle, isHead: (UInt64) -> Bool, isPainted: (UInt32) -> Bool = { _ in false }, side: SIMD3<Double>, up: SIMD3<Double>, forward: SIMD3<Double>) throws {
         let vertices = mesh.vertices, points = vertices.map { SIMD3<Double>(pgVec3d: $0.position) }, chosen = vertices.map { isHead($0.id) }
         var low = SIMD3<Double>(repeating: .infinity), high = -low
         for (point, isIn) in zip(points, chosen) where isIn {
@@ -95,17 +97,19 @@ public struct HairHead: Sendable {
         inverse = place.inverse
 
         let all = mesh.corners
-        var numbers = [UInt64: UInt32](), own = [SIMD3<Double>](), counts = [UInt32](), corners = [UInt32]()
+        var numbers = [UInt64: UInt32](), own = [SIMD3<Double>](), counts = [UInt32](), corners = [UInt32](), painted = [Bool]()
         for (i, vertex) in vertices.enumerated() where chosen[i] { numbers[vertex.id] = UInt32(own.count); own.append(points[i]) }
         for face in mesh.faces {
             let ids = all[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID)
             let mine = ids.compactMap { numbers[$0] }
             guard mine.count == ids.count else { continue }
             counts.append(UInt32(mine.count))
+            painted.append(isPainted(face.materialSlot))
             corners += mine
         }
         guard !counts.isEmpty else { throw PolyCoreError.invalidOperation("The head has no faces of its own.") }
-        let skull = try MeshHandle.buildFromRaw(positions: own, faceCornerCounts: counts, faceVertexIndices: corners).get().mesh.makeSurfaceIndex().get()
+        let shell = try MeshHandle.buildFromRaw(positions: own, faceCornerCounts: counts, faceVertexIndices: corners).get().mesh, skull = try shell.makeSurfaceIndex().get()
+        let marked = Set(zip(shell.faces, painted).filter(\.1).map(\.0.id))
         body = try mesh.makeSurfaceIndex().get()
         var table = [Double](repeating: 0, count: Self.turns * Self.tilts)
         for i in 0..<Self.turns {
@@ -118,6 +122,26 @@ public struct HairHead: Sendable {
             }
         }
         radii = table
+
+        let space = place
+        var edge = (0..<Self.turns).map { HairGrowth.hairline(Double($0) / Double(Self.turns) * 2 * .pi) }
+        for i in 0..<Self.turns where !marked.isEmpty {
+            let turn = Double(i) / Double(Self.turns) * 2 * .pi, off = abs(atan2(sin(turn), cos(turn))) * 180 / .pi
+            guard off < 62 else { continue }
+            func isMarked(_ tilt: Double) -> Bool {
+                let out = space.transformVector(Self.way(turn, tilt * .pi / 180))
+                return skull.raycast(origin: center + out * 3, direction: -simd_normalize(out)).map { marked.contains($0.faceID) } ?? false
+            }
+            guard isMarked(edge[i] + 8) else { continue }
+            // Down to the edge of the paint, but never over the eyes.
+            while edge[i] > -8, isMarked(edge[i] - 1) { edge[i] -= 1 }
+        }
+        line = edge
+    }
+
+    func hairline(_ turn: Double) -> Double {
+        let at = turn / (2 * .pi), a = (at - at.rounded(.down)) * Double(Self.turns), i = Int(a) % Self.turns
+        return line[i] + (line[(i + 1) % Self.turns] - line[i]) * (a - a.rounded(.down))
     }
 
     /// A direction from the middle of the head. `turn` starts at the face and goes to the left.

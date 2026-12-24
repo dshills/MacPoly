@@ -33,10 +33,11 @@ public extension DocumentSnapshot {
         let head = Set(rig.joints.indices.filter { all.contains(rig.joints[$0].id) })
         let back = world.inverse
         func axis(_ v: SIMD3<Double>) -> SIMD3<Double> { simd_normalize(back.transformDirection(v)) }
+        let painted = Set(data.materialSlots.indices.filter { data.materialSlots[$0].flatMap { materials[$0] }?.name.lowercased().hasSuffix("hair") == true }.map(UInt32.init))
         return try HairHead(mesh, isHead: { vertex in
             guard let pull = binding.vertexWeights[vertex] else { return false }
             return (0..<4).reduce(Float(0)) { head.contains(Int(pull.jointIndices[$1])) ? $0 + pull.weights[$1] : $0 } > 0.6
-        }, side: axis(bones.side), up: axis(bones.up), forward: axis(bones.forward))
+        }, isPainted: { painted.contains($0) }, side: axis(bones.side), up: axis(bones.up), forward: axis(bones.forward))
     }
 
     /// Gives a figure hair, or changes the hair it has, in one undo step.

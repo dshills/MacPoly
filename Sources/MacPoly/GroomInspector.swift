@@ -214,67 +214,65 @@ struct GroomInspector: View {
 
     var body: some View {
         @Bindable var tool = editor.groomTool
-        StudioSection("Hair and Fur", systemImage: "comb") {
-            VStack(alignment: .leading, spacing: 6) {
-                if let groom {
-                    Text("\(groom.guides.count) guides · \(groom.segmentCount) segments").font(.caption)
-                    if groom.guides.isEmpty {
-                        Text("Plant individual guides or add a batch to this surface.").font(.caption)
-                        newGuides(groom)
-                    } else {
-                        DisclosureGroup("Add guides") { newGuides(groom) }
-                    }
-                    Toggle("Brush in viewport", isOn: mode(false))
-                        .disabled(groom.guides.isEmpty)
-                    if tool.activeHost == host && !tool.planting && !groom.guides.isEmpty {
-                        Picker("Brush", selection: $tool.brush.kind) {
-                            ForEach(GroomBrushKind.allCases, id: \.self) { kind in Text(kind.title).tag(kind) }
-                        }
-                        TextField("Radius (m)", value: $tool.brush.radius, format: .number)
-                        Slider(value: $tool.brush.strength, in: 0...1) { Text("Strength") }
-                        HStack {
-                            Toggle("Invert", isOn: $tool.brush.invert)
-                            Toggle("Mirror X", isOn: $tool.brush.symmetryX)
-                        }
-                        StudioHint("\(tool.brush.kind.hint) Esc cancels a stroke.")
-                    }
-                    look(groom)
-                    if !groom.guides.isEmpty {
-                        TextField("Rebind limit (m)", value: $distance, format: .number)
-                    }
-                    HStack {
-                        Button("Rebind") {
-                            update { mesh in
-                                let value = try groom.rebound(to: mesh, maxDistance: distance)
-                                report = String(format: "Drift %.4f mm mean, %.4f mm max", value.meanDistance * 1000, value.maximumDistance * 1000)
-                                return value.groom
-                            }
-                        }
-                        .disabled(groom.guides.isEmpty)
-                        Button("Remove", role: .destructive) {
-                            tool.cancel()
-                            tool.activeHost = nil
-                            editor.commit(.setGroom(objectID: host, groom: nil))
-                        }
-                    }
-                    if !report.isEmpty { Text(report).font(.caption) }
+        VStack(alignment: .leading, spacing: 6) {
+            if let groom {
+                Text("\(groom.guides.count) guides · \(groom.segmentCount) segments").font(.caption)
+                if groom.guides.isEmpty {
+                    Text("Plant individual guides or add a batch to this surface.").font(.caption)
+                    newGuides(groom)
                 } else {
-                    Button("Create empty groom") {
-                        update { try GroomResource.empty(on: $0) }
+                    DisclosureGroup("Add guides") { newGuides(groom) }
+                }
+                Toggle("Brush in viewport", isOn: mode(false))
+                    .disabled(groom.guides.isEmpty)
+                if tool.activeHost == host && !tool.planting && !groom.guides.isEmpty {
+                    Picker("Brush", selection: $tool.brush.kind) {
+                        ForEach(GroomBrushKind.allCases, id: \.self) { kind in Text(kind.title).tag(kind) }
                     }
-                    .accessibilityIdentifier("macpoly.groom.createEmpty")
-                    newGuides(nil)
+                    TextField("Radius (m)", value: $tool.brush.radius, format: .number)
+                    Slider(value: $tool.brush.strength, in: 0...1) { Text("Strength") }
+                    HStack {
+                        Toggle("Invert", isOn: $tool.brush.invert)
+                        Toggle("Mirror X", isOn: $tool.brush.symmetryX)
+                    }
+                    StudioHint("\(tool.brush.kind.hint) Esc cancels a stroke.")
                 }
-            }
-            .controlSize(.small)
-            .disabled(editor.snapshot.effectiveLocked(objectID: host))
-            .onChange(of: groom?.contentHash, initial: true) {
-                if tool.activeHost == host && (groom == nil || (groom?.guides.isEmpty == true && !tool.planting)) {
-                    tool.cancel()
-                    tool.activeHost = nil
+                look(groom)
+                if !groom.guides.isEmpty {
+                    TextField("Rebind limit (m)", value: $distance, format: .number)
                 }
-                if groom?.guides.isEmpty != false { report = "" }
+                HStack {
+                    Button("Rebind") {
+                        update { mesh in
+                            let value = try groom.rebound(to: mesh, maxDistance: distance)
+                            report = String(format: "Drift %.4f mm mean, %.4f mm max", value.meanDistance * 1000, value.maximumDistance * 1000)
+                            return value.groom
+                        }
+                    }
+                    .disabled(groom.guides.isEmpty)
+                    Button("Remove", role: .destructive) {
+                        tool.cancel()
+                        tool.activeHost = nil
+                        editor.commit(.setGroom(objectID: host, groom: nil))
+                    }
+                }
+                if !report.isEmpty { Text(report).font(.caption) }
+            } else {
+                Button("Create empty groom") {
+                    update { try GroomResource.empty(on: $0) }
+                }
+                .accessibilityIdentifier("macpoly.groom.createEmpty")
+                newGuides(nil)
             }
+        }
+        .controlSize(.small)
+        .disabled(editor.snapshot.effectiveLocked(objectID: host))
+        .onChange(of: groom?.contentHash, initial: true) {
+            if tool.activeHost == host && (groom == nil || (groom?.guides.isEmpty == true && !tool.planting)) {
+                tool.cancel()
+                tool.activeHost = nil
+            }
+            if groom?.guides.isEmpty != false { report = "" }
         }
     }
 }

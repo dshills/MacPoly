@@ -24,7 +24,7 @@ Agents use `character_hair`, and scripts use `character.hair`. Leave out a setti
 
 ## Groomed hair and fur
 
-Bind guides to a mesh under **Hair and Fur**, turn on **Brush in viewport** and drag on the mesh. The finished hair shows while you brush. A stroke is one undo step, and Esc cancels it.
+Bind guides to a mesh under **Hair and Fur**, or on a character under **Hair**, in **Comb by Hand** or **Fur on the Body**. Then turn on **Brush in viewport** and drag on the mesh. The finished hair shows while you brush. A stroke is one undo step, and Esc cancels it.
 
 | Brush | What it does | Inverted |
 | --- | --- | --- |
