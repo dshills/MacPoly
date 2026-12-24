@@ -260,7 +260,11 @@ extension InterfacePicture {
         try expect(state.snapshot.clips.values.contains { !$0.tracks.isEmpty }, "Auto Key stored the goal")
         try expect(state.selection.selectedObjectIDs == [id] && state.selection.activeObjectID == id, "Auto Key keeps the selection")
         let far = try bone("Hand.R", state).headWorld, near = try bone("Hand.L", state).headWorld
+        // Paste has to redraw when something is copied, or it stays gray.
+        var redraws = 0
+        withObservationTracking { _ = state.rig.canPaste } onChange: { MainActor.assumeIsolated { redraws += 1 } }
         state.rig.copyPose(editor: state)
+        try expect(redraws == 1 && state.rig.canPaste, "Copy turns on Paste")
         state.rig.pastePose(mirrored: true, editor: state)
         try expect(simd_distance(try bone("Hand.R", state).headWorld, [-near.x, near.y, near.z]) < 0.02 && simd_distance(far, [-near.x, near.y, near.z]) > 0.05, "a mirrored pose moves the IK hand")
         try await undo(state)

@@ -39,7 +39,7 @@ private final class SnapshotDrag: NSObject, NSDraggingInfo {
 extension InterfacePicture {
     struct CheckFailure: Error, CustomStringConvertible { let description: String }
 
-    private static func check(_ condition: Bool, _ what: String) throws {
+    static func check(_ condition: Bool, _ what: String) throws {
         guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
     }
 
@@ -64,14 +64,14 @@ extension InterfacePicture {
         return url
     }
 
-    private static func canvas(_ controller: StudioWindowController) throws -> ViewportMTKView {
+    static func canvas(_ controller: StudioWindowController) throws -> ViewportMTKView {
         func find(_ view: NSView) -> ViewportMTKView? { (view as? ViewportMTKView) ?? view.subviews.lazy.compactMap(find).first }
         guard let view = controller.window?.contentView.flatMap(find) else { throw CheckFailure(description: "No canvas") }
         return view
     }
 
     /// The canvas and the window position over a point in the scene, once the canvas shows the current scene.
-    private static func aim(_ point: SIMD3<Double>, _ controller: StudioWindowController) async throws -> (ViewportMTKView, NSPoint) {
+    static func aim(_ point: SIMD3<Double>, _ controller: StudioWindowController) async throws -> (ViewportMTKView, NSPoint) {
         let view = try canvas(controller), state = controller.macPolyDocument.editorState
         try await Task.sleep(for: .milliseconds(150))
         view.renderer.treatCurrentFrameAsDisplayed()
@@ -81,7 +81,7 @@ extension InterfacePicture {
         return (view, view.convert(local, to: nil))
     }
 
-    private static func click(_ point: SIMD3<Double>, _ controller: StudioWindowController) async throws {
+    static func click(_ point: SIMD3<Double>, _ controller: StudioWindowController) async throws {
         let (view, place) = try await aim(point, controller)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: 0,

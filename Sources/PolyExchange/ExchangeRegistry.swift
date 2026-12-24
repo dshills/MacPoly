@@ -89,6 +89,7 @@ public enum ExchangeRegistry {
         if !snapshot.paintStacks.isEmpty { extras.append("Paint layers (their flattened maps are delivered)") }
         if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }
         if snapshot.meshes.values.contains(where: \.hasFaceSets) { extras.append("Sculpt face sets") }
+        if snapshot.usesPhysics { extras.append("Physics settings, joints and world (solved keys are ordinary animation)") }
         return extras
     }
 

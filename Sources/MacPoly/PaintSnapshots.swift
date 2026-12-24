@@ -165,7 +165,12 @@ extension InterfacePicture {
             try require(name == "levels" ? state.snapshot.sculpts[jar.meshID] != nil : state.snapshot.objects[id]?.kind.meshData?.modifiers.count == 1, "\(name) are set up")
             let front = withExtendedLifetime(mesh) { mesh.faces.map { (id: $0.id, middle: middle($0, mesh)) }.max { $0.middle.z < $1.middle.z } }
             guard let front else { throw CheckFailure(description: "No faces") }
-            state.updateSelection { $0.selectedFaceIDs = [front.id] }
+            // Picked in Edit mode, as people do. Leaving it clears the selection, and painting still knows the face.
+            state.setInteractionMode(.edit)
+            state.updateSelection { $0.domain = .face; $0.selectedFaceIDs = [front.id] }
+            state.setInteractionMode(.object)
+            await paint.settle()
+            try require(state.selection.mode == .object && state.selection.selectedFaceIDs.isEmpty && paint.selectedFaces == [front.id], "the face stays chosen, \(name)")
             for tool in [PaintTool.Tool.fill, .gradient] {
                 paint.tool = tool
                 paint.reach = .faces
@@ -174,12 +179,20 @@ extension InterfacePicture {
                 try await drag(tool == .fill ? [[0.5, 0.5]] : line([0.5, 0.35], [0.5, 0.65]), controller)
                 try require(state.snapshot.semanticHash() != before, "\(tool.rawValue) one face, \(name): \(paint.problem ?? state.statusBannerMessage ?? "no message")")
                 try await undo(state)
-                try require(state.snapshot.semanticHash() == before && state.selection.selectedFaceIDs == [front.id], "undo takes the \(tool.rawValue) only")
+                try require(state.snapshot.semanticHash() == before && paint.selectedFaces == [front.id], "undo takes the \(tool.rawValue) only")
             }
             try await undo(state)
             try require(state.snapshot.sculpts.isEmpty && state.snapshot.objects[id]?.kind.meshData?.modifiers.isEmpty == true, "\(name) are undone")
             await paint.settle()
         }
+        // Leaving Edit mode without faces forgets the old ones, and a fill then changes nothing.
+        state.setInteractionMode(.edit)
+        state.setInteractionMode(.object)
+        await paint.settle()
+        let before = state.snapshot.semanticHash()
+        paint.tool = .fill
+        try await drag([[0.5, 0.5]], controller)
+        try require(paint.selectedFaces.isEmpty && state.snapshot.semanticHash() == before, "no faces, no fill")
         paint.reach = .object
         paint.tool = .brush
     }

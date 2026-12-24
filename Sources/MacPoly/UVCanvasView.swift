@@ -148,41 +148,51 @@ public struct UVCanvasView: View {
 
     /// One row whose content follows the tool, always the same height.
     private var detail: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                if tool.usesBrush {
-                    StudioSlider(title: "Size", value: tool.brushSize, range: 8...400, labelWidth: 26) { "\(Int($0)) pt" } change: { tool.brushSize = $0 }
-                        .frame(width: 180).help("Radius of the brush. [ and ] change it too.")
-                    StudioSlider(title: "Strength", value: tool.brushStrength, range: 0.05...1, labelWidth: 54) { "\(Int(($0 * 100).rounded()))%" } change: { tool.brushStrength = $0 }
-                        .frame(width: 210)
-                } else if let box = tool.bounds {
-                    UVNumbers(low: box.min, high: box.max, editor: editorState)
-                } else {
-                    Text(tool.layout == nil ? "Select an object with a surface." : "Click or drag on the map to select. Shift adds, Command removes.")
-                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+        Group {
+            if tool.usesBrush || tool.bounds != nil {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        if tool.usesBrush {
+                            StudioSlider(title: "Size", value: tool.brushSize, range: 8...400, labelWidth: 26) { "\(Int($0)) pt" } change: { tool.brushSize = $0 }
+                                .frame(width: 180).help("Radius of the brush. [ and ] change it too.")
+                            StudioSlider(title: "Strength", value: tool.brushStrength, range: 0.05...1, labelWidth: 54) { "\(Int(($0 * 100).rounded()))%" } change: { tool.brushStrength = $0 }
+                                .frame(width: 210)
+                        } else if let box = tool.bounds {
+                            UVNumbers(low: box.min, high: box.max, editor: editorState)
+                        }
+                    }
+                    .controlSize(.small).padding(.horizontal, 12)
                 }
+            } else {
+                // Two short lines on a narrow map, instead of a sentence that is cut off.
+                Text(tool.layout == nil ? "Select an object with a surface." : "Click or drag on the map to select. Shift adds, Command removes.")
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
             }
-            .controlSize(.small).padding(.horizontal, 12)
         }
         .frame(height: 34)
     }
 
     @ViewBuilder private var report: some View {
         if let report = editorState.uvAnalysis {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
-                    Text(report.islandCount == 1 ? "1 piece" : "\(report.islandCount) pieces")
-                    Text("\(Int((report.coverage * 100).rounded()))% of the image used")
-                    if !report.overlappingFaces.isEmpty {
-                        Label("\(report.overlappingFaces.count) faces overlap", systemImage: "square.on.square").foregroundStyle(.orange)
-                    }
-                    if !report.flippedFaces.isEmpty {
-                        Label("\(report.flippedFaces.count) mirrored", systemImage: "arrow.left.and.right").foregroundStyle(.red)
-                    }
-                }
-                .font(.system(size: 11.5).monospacedDigit()).lineLimit(1).padding(.horizontal, 12)
+            let size = HStack(spacing: 14) {
+                Text(report.islandCount == 1 ? "1 piece" : "\(report.islandCount) pieces")
+                Text("\(Int((report.coverage * 100).rounded()))% of the image used")
             }
-            .frame(height: 28)
+            let faults = HStack(spacing: 14) {
+                if !report.overlappingFaces.isEmpty {
+                    Label("\(report.overlappingFaces.count) faces overlap", systemImage: "square.on.square").foregroundStyle(.orange)
+                }
+                if !report.flippedFaces.isEmpty {
+                    Label("\(report.flippedFaces.count) mirrored", systemImage: "arrow.left.and.right").foregroundStyle(.red)
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { size; faults }.frame(minHeight: 28)
+                VStack(alignment: .leading, spacing: 3) { size; faults }.padding(.vertical, 5)
+            }
+            .font(.system(size: 11.5).monospacedDigit()).lineLimit(1).padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

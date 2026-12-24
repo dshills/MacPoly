@@ -532,6 +532,7 @@ struct FBXExporter {
             let shaped = Set(paths.filter { $0.channel == .geometryInput }.map { ObjectID(rawValue: $0.owner) }).intersection(order)
             lose(.animation, "Keyed geometry node properties keep one shape.", shaped.compactMap { source.objects[$0]?.name }.sorted())
         }
+        MeshMotionExport.appendLoss(source, ids: Set(order), format: "FBX", frame: options.frame, to: &report.losses)
         let extras = ExchangeRegistry.authoringResources(source, carriesGameAssets: true)
         lose(.hierarchy, "These editing resources cannot be represented in this file.", extras)
         report.informationalNotes += notes

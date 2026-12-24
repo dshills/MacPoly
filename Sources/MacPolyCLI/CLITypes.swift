@@ -43,6 +43,7 @@ internal enum CLICommandName: String, Sendable, Codable {
     case exchange
     case export
     case render
+    case physics
 }
 
 internal enum CLIStatus: String, Sendable, Codable {
@@ -539,6 +540,7 @@ internal enum CLIResultPayload: Sendable, Equatable {
     case render(RenderResultPayload)
     case delivery(DeliveryResult)
     case tiles(TileResult)
+    case physics(PhysicsProjectJob.Report)
 }
 
 internal struct CLIEnvelope: Sendable, Encodable {
@@ -617,6 +619,8 @@ internal struct CLIEnvelope: Sendable, Encodable {
         case .tiles(let v):
             try container.encode(v, forKey: .result)
         case .render(let v):
+            try container.encode(v, forKey: .result)
+        case .physics(let v):
             try container.encode(v, forKey: .result)
         case nil:
             try container.encodeNil(forKey: .result)

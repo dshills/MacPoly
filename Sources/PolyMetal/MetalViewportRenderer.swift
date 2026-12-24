@@ -116,6 +116,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public private(set) var resourceCache: GPUResourceCache?
     public private(set) var sceneEncoder: SceneRenderEncoder?
     private var referenceRenderer: ReferencePictureRenderer?
+    private var physicsRenderer: PhysicsOverlayRenderer?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
         if tracer == nil, !tracerUnavailable, let device, let resourceCache {
@@ -388,6 +389,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         resourceCache = nil
         sceneEncoder = nil
         referenceRenderer = nil
+        physicsRenderer = nil
         tracer = nil
         SharedShaders.discard()
         isDeviceAvailable = false
@@ -744,7 +746,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 overlayContext: overlayContext,
                 xRay: xRay,
                 pixelsPerPoint: Float(viewportMetrics.backingScaleY),
-                viewportTable: drawing
+                viewportTable: drawing,
+                beforeHandles: physicsPass(packet: packet, color: drawable.texture)
             )
         }
 
@@ -810,6 +813,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         referenceRenderer?.onReady = { [weak self] in self?.requestRedraw() }
         referenceRenderer?.encode(references, camera: packet.activeCamera, commandBuffer: commandBuffer,
                                   color: color, depth: depth, xRay: xRay)
+    }
+
+    var visiblePhysics: PhysicsOverlayState? { isShotPreview || !overlayContext.options.showPhysics ? nil : overlayContext.physics }
+
+    /// Physics covers the outline of the selection, which often runs along the same edges, and stays under the handles.
+    private func physicsPass(packet: RenderPacket, color: any MTLTexture) -> ((any MTLRenderCommandEncoder) -> Void)? {
+        guard let physics = visiblePhysics, let cache = resourceCache else {
+            physicsRenderer?.releaseShapes()
+            return nil
+        }
+        let renderer = physicsRenderer.flatMap { $0.cache === cache ? $0 : nil } ?? PhysicsOverlayRenderer(cache: cache)
+        physicsRenderer = renderer
+        let size = SIMD2(Float(color.width), Float(color.height)), points = Float(viewportMetrics.backingScaleY)
+        let halo = PhysicsOverlayStyle(backdrop: overlayContext.backdrop).halo
+        return { renderer.encode(physics, camera: packet.activeCamera, in: $0, size: size, pixelsPerPoint: points, halo: halo) }
     }
 
     // MARK: - Picking API (Hybrid GPU ID Buffer + CPU BVH / Stale Rejection)
