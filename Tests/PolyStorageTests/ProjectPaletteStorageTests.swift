@@ -25,6 +25,10 @@ final class ProjectPaletteStorageTests: XCTestCase {
         palette.set(slot: grass, .init(color: [0.8, 0.9, 1]), look: winter)
         palette.link(material.id, to: grass)
         try run(scene.paletteCommand(palette, label: ""))
+        let house = try scene.addingBuilding()
+        try run(house.command)
+        try run(scene.followingPaletteColor(grass, input: "wallColor", of: house.id))
+        XCTAssertNotNil(try PackageCodec.encodeScene(from: scene).range(of: Data("inputColors".utf8)))
         try run(ColorPainting.fill([object.id], color: [0.1, 0.5, 0.05], faces: nil, paletteSlot: grass, in: scene))
 
         let saved = try PackageWriter().write(snapshot: scene, to: url)
@@ -34,11 +38,13 @@ final class ProjectPaletteStorageTests: XCTestCase {
         XCTAssertEqual(read.palettes, scene.palettes)
         XCTAssertEqual(read.semanticHash(), scene.semanticHash())
         XCTAssertEqual(read.meshes[mesh]?.followsPalette, true)
+        XCTAssertEqual(read.objects[house.id]?.kind.meshData?.geometryGraph?.inputColors, ["wallColor": grass])
 
         // The look can still be changed in the opened project.
         palette.choose(look: winter)
         let snow = try DocumentReducer.apply(command: read.paletteCommand(palette, label: ""), to: read, selection: .init()).get().snapshot
         XCTAssertEqual(Set(snow.meshes[mesh]?.cornerColors() ?? []), [[0.8, 0.9, 1, 1]])
+        XCTAssertEqual(snow.objects[house.id]?.kind.meshData?.geometryGraph?.inputValues["wallColor"], .color([0.8, 0.9, 1, 1]))
         XCTAssertEqual(snow.materials[material.id]?.baseColorFactor, [0.8, 0.9, 1, 1])
 
         var tampered = saved.manifest

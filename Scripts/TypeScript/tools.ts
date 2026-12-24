@@ -104,7 +104,7 @@ export interface GeoNodesEditGraphTool {
 export interface GeoNodesSetInputsTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Input ID or name to value. Null returns to the default. */
+  /** Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default. */
   readonly values: Json;
 }
 
@@ -1608,6 +1608,23 @@ export interface VolumeBakeTool {
   readonly wait?: boolean;
 }
 
+export interface VolumeConvertTool {
+  /** One smoke or fire object, or one or more meshes that become a single fog. */
+  readonly objects: readonly string[];
+  /** Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog. */
+  readonly detail?: number;
+  /** Scene frame to use. Default 0, or the last baked frame of smoke and fire. */
+  readonly frame?: number;
+  /** Hide the original (default true). */
+  readonly hideSource?: boolean;
+  /** Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps. */
+  readonly keep?: number;
+  /** Smoke and fire: how often it is softened first, 0 to 12. Default 2. */
+  readonly smoothing?: number;
+  /** Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3. */
+  readonly softness?: number;
+}
+
 export interface CameraEditTool {
   /** set changes the camera. inspect only reports it. */
   readonly action: "set" | "inspect";
@@ -1791,6 +1808,8 @@ export interface AssetLibraryTool {
   readonly normal?: Vector;
   /** use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
   readonly object?: string;
+  /** mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
+  readonly picture?: boolean;
   /** mark and unmark: name or ID of a saved pose of an armature. */
   readonly pose?: string;
   /** use: point in world meters that a model stands on. Default is the middle of the ground. */
@@ -7446,6 +7465,11 @@ export class Tools {
   /** Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes. */
   volumeBake(settings: VolumeBakeTool): Promise<ToolReply> {
     return this.session.tool("volume_bake", settings);
+  }
+
+  /** Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume. */
+  volumeConvert(settings: VolumeConvertTool): Promise<ToolReply> {
+    return this.session.tool("volume_convert", settings);
   }
 
   /** Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
