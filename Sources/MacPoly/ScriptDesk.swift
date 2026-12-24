@@ -436,9 +436,15 @@ final class ScriptDesk {
         set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: Place.key) }
     }
 
-    /// Beside the inspector, or where the person put it, and always on a screen.
-    static func frame(_ place: Place?, size: NSSize, project: NSRect, inspector: Double, screens: [NSRect]) -> NSRect {
-        let place = place ?? Place(x: -inspector - 24, y: -92, width: size.width, height: size.height)
+    static let smallest = NSSize(width: 480, height: 420)
+
+    /// At the lower left, or where the person put it, and always on a screen. The middle of the view, where new objects appear,
+    /// and the inspector stay free. `sidebar` and `inspector` are the widths at the left and right of the view.
+    static func frame(_ place: Place?, size: NSSize, project: NSRect, sidebar: Double, inspector: Double, screens: [NSRect]) -> NSRect {
+        let middle = (sidebar + project.width - inspector) / 2, margin = 16.0, room = middle - 160
+        let width = min(size.width, max(smallest.width, room - margin))
+        let right = max(margin + width, min(room, sidebar + margin + width))
+        let place = place ?? Place(x: right - project.width, y: size.height + 40 - project.height, width: width, height: size.height)
         var frame = NSRect(x: project.maxX + place.x - place.width, y: project.maxY + place.y - place.height, width: place.width, height: place.height)
         func shared(_ screen: NSRect, _ other: NSRect) -> Double {
             let part = screen.intersection(other)

@@ -291,16 +291,17 @@ final class ScriptWindow: NSPanel {
         hidesOnDeactivate = false
         collectionBehavior = [.fullScreenAuxiliary]
         contentViewController = NSHostingController(rootView: ScriptDeskView(desk: desk, editor: editor))
-        contentMinSize = NSSize(width: 480, height: 420)
+        contentMinSize = ScriptDesk.smallest
         setContentSize(NSSize(width: 560, height: 640))
     }
 
     private var opened: (at: ScriptDesk.Place, saved: ScriptDesk.Place?)?
 
-    /// Opens beside the inspector, or where the person left it.
-    func place(beside project: NSWindow, inspector: Double) {
+    /// Opens at the lower left, or where the person left it.
+    func place(over project: NSWindow, sidebar: Double, inspector: Double) {
         let saved = desk.place
-        setFrame(ScriptDesk.frame(saved, size: frame.size, project: project.frame, inspector: inspector, screens: NSScreen.screens.map(\.visibleFrame)), display: false)
+        setFrame(ScriptDesk.frame(saved, size: frame.size, project: project.frame, sidebar: sidebar, inspector: inspector,
+                                   screens: NSScreen.screens.map(\.visibleFrame)), display: false)
         opened = (offset(from: project), saved)
         for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification] {
             NotificationCenter.default.removeObserver(self, name: name, object: self)
@@ -347,7 +348,9 @@ extension StudioWindowController {
         scriptWindow = panel
         if panel.parent == nil {
             let editor = macPolyDocument.editorState
-            panel.place(beside: window, inspector: editor.showInspector && !editor.viewportOnly ? editor.preferences.inspectorWidth : 0)
+            let shows = !editor.viewportOnly
+            panel.place(over: window, sidebar: shows && editor.showLeftSidebar ? editor.preferences.leftSidebarWidth : 0,
+                        inspector: shows && editor.showInspector ? editor.preferences.inspectorWidth : 0)
             window.addChildWindow(panel, ordered: .above)
         }
         panel.makeKeyAndOrderFront(nil)

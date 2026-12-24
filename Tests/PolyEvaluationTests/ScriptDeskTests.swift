@@ -145,28 +145,33 @@ extension DocumentEditorState {
         XCTAssertTrue(window.firstResponder === field)
     }
 
-    func testTheWindowOpensBesideTheInspectorAndRemembersItsPlace() {
+    func testTheWindowLeavesTheViewFreeAndRemembersItsPlace() {
         let screen = NSRect(x: 0, y: 0, width: 1920, height: 1080), project = NSRect(x: 200, y: 100, width: 1440, height: 900)
         let size = NSSize(width: 560, height: 640)
-        let first = ScriptDesk.frame(nil, size: size, project: project, inspector: 280, screens: [screen])
-        XCTAssertEqual(first.size, size)
-        XCTAssertLessThan(first.maxX, project.maxX - 280, "The Position fields stay free.")
-        XCTAssertGreaterThan(first.minX, project.minX)
+        for wide in [1440.0, 1700, 1024] {
+            let project = NSRect(x: 200, y: 100, width: wide, height: 900)
+            let first = ScriptDesk.frame(nil, size: size, project: project, sidebar: 240, inspector: 280, screens: [screen])
+            XCTAssertEqual(first.height, size.height)
+            XCTAssertTrue(project.contains(first), "\(first)")
+            XCTAssertLessThan(first.maxX, project.maxX - 280, "The Position fields stay free.")
+            // The smallest project window has no room beside the middle.
+            if wide > 1024 { XCTAssertLessThanOrEqual(first.maxX, project.minX + (240 + wide - 280) / 2 - 160, "New objects appear in the middle of the view.") }
+        }
 
         let desk = desk()
         XCTAssertNil(desk.place)
         desk.place = .init(x: 100, y: -50, width: 600, height: 700)
         let place = self.desk().place
         XCTAssertEqual(place, desk.place)
-        XCTAssertEqual(ScriptDesk.frame(place, size: size, project: project, inspector: 280, screens: [screen]), NSRect(x: 1140, y: 250, width: 600, height: 700))
+        XCTAssertEqual(ScriptDesk.frame(place, size: size, project: project, sidebar: 240, inspector: 280, screens: [screen]), NSRect(x: 1140, y: 250, width: 600, height: 700))
         // The same corner of a project somewhere else.
-        XCTAssertEqual(ScriptDesk.frame(place, size: size, project: project.offsetBy(dx: -100, dy: 30), inspector: 0, screens: [screen]),
+        XCTAssertEqual(ScriptDesk.frame(place, size: size, project: project.offsetBy(dx: -100, dy: 30), sidebar: 240, inspector: 0, screens: [screen]),
                        NSRect(x: 1040, y: 280, width: 600, height: 700))
         // A second screen that is gone now, and a small screen.
         let far = ScriptDesk.Place(x: 3000, y: 0, width: 600, height: 700)
-        XCTAssertTrue(screen.contains(ScriptDesk.frame(far, size: size, project: project, inspector: 280, screens: [screen])))
+        XCTAssertTrue(screen.contains(ScriptDesk.frame(far, size: size, project: project, sidebar: 240, inspector: 280, screens: [screen])))
         let small = NSRect(x: 0, y: 0, width: 1024, height: 600)
-        XCTAssertTrue(small.contains(ScriptDesk.frame(nil, size: size, project: small, inspector: 280, screens: [small])))
+        XCTAssertTrue(small.contains(ScriptDesk.frame(nil, size: size, project: small, sidebar: 240, inspector: 280, screens: [small])))
     }
 
     func testEveryLanguageStartsWithAScriptThatRuns() async throws {
