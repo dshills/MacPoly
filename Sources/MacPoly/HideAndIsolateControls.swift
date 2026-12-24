@@ -63,7 +63,8 @@ extension DocumentEditorState {
         viewportAspectRatio = Double(size.width / size.height)
         if let old, old.width > 1, old.height > 1, workspace != .render, editorCamera.activeSceneCameraID == nil, !selection.selectedObjectIDs.isEmpty {
             let bounds = evaluatedBounds(selection.selectedObjectIDs)
-            if bounds.isValid, isInView(bounds, old) { stepBack(to: bounds, size) }
+            // The timeline often opens with a move that just began to play. Its highest pose has to fit too.
+            if bounds.isValid, isInView(bounds, old) { stepBack(to: boundsInMotion(selection.selectedObjectIDs), size) }
         }
         reevaluateScene()
     }
@@ -104,8 +105,8 @@ extension DocumentEditorState {
         reevaluateScene()
     }
 
-    func isInView(_ ids: [ObjectID]) -> Bool {
-        let bounds = evaluatedBounds(ids)
+    func isInView(_ ids: [ObjectID], inMotion: Bool = false) -> Bool {
+        let bounds = inMotion ? boundsInMotion(ids) : evaluatedBounds(ids)
         return bounds.isValid && viewportSizePoints.height > 1 && isInView(bounds, viewportSizePoints)
     }
 

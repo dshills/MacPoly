@@ -57,6 +57,14 @@ extension InterfacePicture {
         try expect(state.isPlaying, "and it plays")
         let still = state.evaluatedBounds([hero.id]), moving = state.boundsInMotion([hero.id])
         try expect(moving.max.y > still.max.y + 0.2 && moving.max.y < still.max.y * 2.5, "framing leaves room for the top of the flip: \(moving.max.y) over \(still.max.y)")
+        // Framed while it stood still. Then the move begins, and the timeline takes a part of the canvas.
+        state.stopPlayback()
+        state.frameSelection()
+        state.startPlayback()
+        let whole = state.viewportSizePoints, part = CGSize(width: whole.width, height: whole.height * 0.6)
+        state.resizeCanvas(to: part, from: whole)
+        try expect(state.isInView([hero.id], inMotion: true), "the top of the flip stays in view when the timeline opens")
+        state.resizeCanvas(to: whole, from: nil)
         state.performUndo()
         let now = state.snapshot
         try expect(now.clips == scene.clips && now.renderSettings == scene.renderSettings,
@@ -65,7 +73,7 @@ extension InterfacePicture {
         state.showClip(run.id)
         try expect(state.undoLabel == "Show \(run.name)", "undo names the clip that was shown")
         state.frameVisibleScene()
-        let shapes = state.evaluatedBounds(state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id))
+        let shapes = state.boundsInMotion(state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id))
         try expect(simd_distance(state.editorCamera.target, shapes.center) < 0.01, "Fit All frames the shapes, not the camera and the light")
         state.stopPlayback()
         state.frameSelection()
