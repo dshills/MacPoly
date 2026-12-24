@@ -149,17 +149,26 @@ enum WaitBenchmark {
         }
     }
 
-    /// Turns around the point the scene's own camera looks at, 15 degrees to either side.
+    /// Turns 15 degrees to either side, around the middle distance of what the scene's own camera sees.
+    /// The middle of the whole scene can lie far behind the subject when there is sea or sky around it.
     private static func orbit(_ packet: RenderPacket) -> (Double) -> CameraOverride {
-        let camera = packet.activeCamera, box = packet.sceneBounds
-        let depth = box.isValid ? simd_dot(box.center - camera.position, camera.forward) : 5
-        let pivot = camera.position + camera.forward * max(depth, 1)
+        let camera = packet.activeCamera
+        let depths = seen(packet, camera.viewProjMatrix, within: 0.6).sorted()
+        let pivot = camera.position + camera.forward * (depths.isEmpty ? 5 : depths[depths.count / 2])
         let offset = camera.position - pivot
         return { t in
             let a = sin(t * 2 * .pi) * .pi / 12
             let turned = SIMD3(offset.x * cos(a) + offset.z * sin(a), offset.y, offset.z * cos(a) - offset.x * sin(a))
             return .lookAt(eye: pivot + turned, target: pivot, projection: camera.projection, near: camera.near,
                            far: camera.far, aspectRatio: camera.aspectRatio)
+        }
+    }
+
+    /// Distances to the objects whose middle lies inside the given part of the picture.
+    private static func seen(_ packet: RenderPacket, _ matrix: simd_double4x4, within part: Double) -> [Double] {
+        packet.instances.filter { $0.viewportVisible && $0.worldBounds.isValid }.compactMap { instance in
+            let clip = matrix * SIMD4(instance.worldBounds.center, 1)
+            return clip.w > 0 && abs(clip.x) < part * clip.w && abs(clip.y) < part * clip.w ? clip.w : nil
         }
     }
 
@@ -195,6 +204,14 @@ enum WaitBenchmark {
             try save(opening, size, folder.appendingPathComponent("\(report.scene)-live.png"))
         }
 
+        // A turn that loses its subject would look fast.
+        let whole = seen(packet, packet.activeCamera.viewProjMatrix, within: 1).count
+        for t in [0.25, 0.75] {
+            let turned = evaluator.reproject(packet, cameraOverride: orbit(packet)(t))
+            let left = seen(turned, turned.activeCamera.viewProjMatrix, within: 1).count
+            guard left * 2 >= whole else { throw Failure("The turn loses sight of the scene: \(left) of \(whole) objects stay in view.") }
+            report.notes.append("\(left) of \(whole) objects in view at one end of the turn.")
+        }
         let count = quick ? 20 : 100
         /// Turns the view, and splits each frame into processor work and the wait for the graphics chip.
         func turn(_ name: String, _ canvas: Canvas, _ start: RenderPacket) throws {
@@ -214,6 +231,8 @@ enum WaitBenchmark {
             report.timings[name + "Processor"] = .init(samples: processor)
         }
         try turn("turn", canvas, packet)
+        try canvas.draw(evaluator.reproject(packet, cameraOverride: orbit(packet)(0.25)))
+        try save(canvas.pixels(), size, folder.appendingPathComponent("\(report.scene)-turned.png"))
 
         // Each change gets a new value every time, like dragging a slider.
         func change(_ name: String, _ edit: (inout DocumentSnapshot, Int) -> Void) throws {

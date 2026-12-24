@@ -4,7 +4,8 @@
     "Hazel": {"path": "docs/milestones/P08-Hazel.macpoly", "kind": "a person"},
     "Solstice": {"path": "docs/milestones/P10-Solstice.macpoly", "kind": "glass"},
     "CoastalLighthouseStorm": {"path": "Examples/CoastalLighthouseStorm.macpoly", "kind": "outdoors"},
-    "TajMahalAlpenglowPalace": {"path": "Examples/TajMahalAlpenglowPalace.macpoly", "kind": "heavy", "heavy": true}
+    "TajMahalAlpenglowPalace": {"path": "Examples/TajMahalAlpenglowPalace.macpoly", "kind": "heavy", "heavy": true},
+    "GoldenHour": {"path": "Scripts/Performance/scenes/GoldenHour.macpoly", "kind": "the starter scene"}
   },
   "targets": {
     "turn": {"label": "Turning the live view, 95 of 100 frames", "statistic": "p95", "M4 Pro": 16.7, "M1": 16.7, "M1 heavy": 33},

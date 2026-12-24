@@ -58,6 +58,15 @@ class SpeedTests(unittest.TestCase):
     def test_neighbours_leave_out_our_children(self):
         self.assertEqual(speed.others_cpu([(1, 0, 5.0), (10, 1, 50.0), (11, 10, 90.0), (12, 11, 90.0)], [10]), 5.0)
 
+    def test_costs_add_up_and_are_sorted(self):
+        row = live(40)
+        row["timings"].update(turnWithoutEffects=timing(30), turnQuarterPixels=timing(16), turnProcessor=timing(1),
+                              changeLight=timing(60), changeLightEvaluate=timing(15))
+        found = speed.costs([row])["Dayroom"]
+        self.assertEqual(found["turn"][0], ("other work per pixel", 22.0))
+        self.assertAlmostEqual(sum(v for _, v in found["turn"]), 40, places=1)
+        self.assertEqual(found["change"], [("drawing the view", 40), ("working out the scene again", 15), ("shadows and the rest", 5)])
+
     def test_only_harmless_settings_reach_the_tool(self):
         self.assertLessEqual(set(speed.environment()), {"HOME", "PATH", "TMPDIR"})
 

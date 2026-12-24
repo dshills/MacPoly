@@ -157,6 +157,36 @@ def summarize(rows, chip):
     return out
 
 
+def costs(rows):
+    """What a missed live target is made of, in milliseconds from the middle frame, largest first."""
+    out = {}
+    for scene in CONFIG["scenes"]:
+        runs = [r["timings"] for r in rows if r["scene"] == scene and r.get("part") == "live" and "error" not in r]
+
+        def middle(key):
+            found = [t[key]["median"] for t in runs if key in t]
+            return statistics.median(found) if found else 0
+        turn = middle("turn")
+        if not turn:
+            continue
+        effects = max(0, turn - middle("turnWithoutEffects"))
+        # Three quarters of the pixels went away, so all of them cost four thirds of what that saved.
+        pixels = min(turn, max(0, turn - middle("turnQuarterPixels")) * 4 / 3)
+        parts = {"screen effects": effects, "other work per pixel": max(0, pixels - effects),
+                 "processor": middle("turnProcessor")}
+        parts["shapes and the rest"] = max(0, turn - sum(parts.values()))
+        kinds = [k for k in ("changeMaterial", "changeLight", "changePosition") if middle(k)]
+        change = {}
+        if kinds:
+            worst = max(kinds, key=middle)
+            solve = middle(worst + "Evaluate")
+            change = {"drawing the view": turn, "working out the scene again": solve,
+                      "shadows and the rest": max(0, middle(worst) - solve - turn)}
+        out[scene] = {name: sorted(((k, round(v, 1)) for k, v in part.items() if v >= 0.1), key=lambda kv: -kv[1])
+                      for name, part in (("turn", parts), ("change", change)) if part}
+    return out
+
+
 def load_rows(folder):
     return [json.loads(p.read_text()) for p in sorted(Path(folder).glob("*.run*.json"))]
 
@@ -180,9 +210,15 @@ def report(folder):
         lines += [f"| {s['scene']} | {shown(s['milliseconds'])} | {shown(s['target'])} | {'pass' if s['pass'] else 'miss'} | "
                   f"{s['runs']} | {'yes' if s['quiet'] else 'no'} |" for s in found]
         lines.append("")
+    spent = costs(rows)
+    if spent:
+        lines += ["## Where the time goes in the live view", "", "| Scene | Turning | Changing something |", "| --- | --- | --- |"]
+        lines += [f"| {scene} | " + " | ".join(", ".join(f"{k} {v} ms" for k, v in parts.get(n, [])) for n in ("turn", "change")) + " |"
+                  for scene, parts in spent.items()]
+        lines.append("")
     failed = [r for r in rows if "error" in r]
     lines += [f"Failed: {r['scene']} {r['part']}: {r['error'].strip()}" for r in failed]
-    (folder / "summary.json").write_text(json.dumps({"machine": info, "results": summary}, indent=1))
+    (folder / "summary.json").write_text(json.dumps({"machine": info, "results": summary, "costs": spent}, indent=1))
     (folder / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return bool(failed)
