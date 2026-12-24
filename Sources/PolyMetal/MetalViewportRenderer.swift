@@ -780,7 +780,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     turn: refiner?.turn ?? 0
                 )
             }
-            if stageFrame != nil, let refiner { resolvedLinearSource = refiner.add(resolvedLinearSource, commandBuffer: cmdBuf) }
+            if stageFrame != nil, let refiner {
+                resolvedLinearSource = refiner.add(resolvedLinearSource, commandBuffer: cmdBuf)
+                let run = refiner.average.run, simulated = simulatedFrameFailure
+                cmdBuf.addCompletedHandler { [weak self] buffer in
+                    guard buffer.status != .completed || simulated?(buffer) == true else { return }
+                    Task { @MainActor [weak self] in self?.lostRefinedFrame(of: run) }
+                }
+            }
         }
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)
@@ -916,7 +923,27 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let refiner = stageRefiner.flatMap { $0.cache === cache ? $0 : nil } ?? StageRefiner(cache: cache)
         stageRefiner = refiner
         refiner.begin(.init(packet: packet.packetIdentity, stage: stage, generation: renderGeneration, width: width, height: height))
-        return refiner
+        return refiner.average.mayAverage(at: CACurrentMediaTime()) ? refiner : nil
+    }
+
+    var refinedPicture: (any MTLTexture)? { stageRefiner?.sum }
+    /// Tests report finished viewport frames as lost here.
+    var simulatedFrameFailure: (@Sendable (any MTLCommandBuffer) -> Bool)?
+
+    /// A frame that was added to the refined picture did not complete. Shows a new single frame at once and refines again after a pause.
+    private func lostRefinedFrame(of run: AverageGuard.Run) {
+        guard let refiner = stageRefiner, let loss = refiner.average.lost(run, at: CACurrentMediaTime()) else { return }
+        refiner.reset()
+        requestRedraw()
+        guard case .averageAgain(let pause) = loss else {
+            Self.log.error("The view is not refined any more, because too many frames were lost")
+            return
+        }
+        Self.log.warning("A refined frame was lost. Refining starts over in \(pause) s")
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(pause))
+            self?.requestRedraw()
+        }
     }
 
     /// The stage never enters a shot, a diagnostic picture, or a view other than Material.

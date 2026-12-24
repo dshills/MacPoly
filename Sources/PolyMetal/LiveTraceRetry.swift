@@ -29,6 +29,9 @@ struct LiveTraceRetry {
         return pause
     }
 
+    /// Forgets everything after a quiet minute.
+    mutating func pictureChanged(at now: Double) { if now - lastLoss >= Self.memory { self = Self() } }
+
     /// Another scene may do better, unless the graphics processor itself was the trouble.
     mutating func sceneChanged() { if !wasReset { self = Self() } }
 }
