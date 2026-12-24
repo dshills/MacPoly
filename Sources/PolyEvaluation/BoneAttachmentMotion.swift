@@ -345,26 +345,29 @@ public enum BoneAttachmentMotion {
             }
         }
         for id in stage.collections.keys { stage.collections[id]?.locked = false }
+        let shown = try Shown(scene, moment)
         // What is copied from below a character stands on its own. A held object is placed by the hand, whoever its parent is.
         let copied = scene.objectSubtrees(rootedAt: Set(ids)), leaving = scene.objectSubtrees(rootedAt: Set(characters))
         for id in copied.intersection(leaving) where scene.objects[id]?.parentID.map(copied.contains) != true {
             stage.objects[id]?.parentID = nil
             guard scene.objects[id]?.isAttachedToBone != true, scene.objects[id]?.parentID != nil else { continue }
-            stage.objects[id]?.transform = try transform(scene.worldMatrix(objectID: id)).value
+            stage.objects[id]?.transform = try transform(shown.world(id)).value
         }
         // Whoever reads a setting of the character is no reason to refuse a copy.
         stage.propertyAnimation?.drivers.removeAll { $0.variables.values.contains { leaving.subtracting(copied).contains(ObjectID(rawValue: $0.owner)) } }
-        let shown = try Shown(scene, moment)
         let release = releasing(.deleteObjects(objectIDs: characters, keepChildren: false), in: stage, at: moment)
         var free = try DocumentReducer.apply(command: release, to: stage, selection: SelectionState()).get().snapshot
+        var places = [ObjectID: simd_double4x4]()
         func depth(_ id: ObjectID) -> Int { copied.filter { free.objects[$0] != nil && free.isAncestor($0, of: id) }.count }
         for (id, rules) in lost.sorted(by: { (depth($0.key), $0.key) < (depth($1.key), $1.key) }) {
             guard let object = free.objects[id], !object.constraints.contains(where: \.enabled) else { continue }
             // Keys for picking up and letting go say where the hand was, which means nothing without it.
             let cued = scene.propertyAnimation?.curves.contains { $0.target.channel == .constraintInfluence && $0.target.element.map(rules.contains) == true } == true
             guard cued || !hasOwnMotion(id, in: scene) else { continue }
-            let parent = object.parentID.map { free.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
-            free.objects[id]?.transform = try transform(parent.inverse * shown.world(id)).value
+            // The parent may move too, so the object stands beside it as both are seen at this moment.
+            let place = try shown.world(id), parent = try object.parentID.map { try shown.world($0) } ?? matrix_identity_double4x4
+            free.objects[id]?.transform = try transform(parent.inverse * place).value
+            places[id] = place
             for (key, clip) in free.clips {
                 let gone = Set(clip.tracks.filter { $0.target.isTransformChannel && $0.target.objectID == id }.map(\.id))
                 guard !gone.isEmpty else { continue }
@@ -372,7 +375,7 @@ public enum BoneAttachmentMotion {
                 free.clips[key]?.action?.channels.removeAll { gone.contains($0.trackID) }
             }
         }
-        return try scene.copyObjects(ids, free: free)
+        return try scene.copyObjects(ids, free: free, places: places)
     }
 
     // MARK: - Helpers

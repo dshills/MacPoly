@@ -204,9 +204,11 @@ final class RigTool {
 
     // MARK: - Calculations
 
-    /// Runs one calculation away from the main thread. Its result is dropped when the document changed meanwhile.
+    /// Runs one calculation away from the main thread. Its result is dropped when the document changed meanwhile,
+    /// without a word when it is not `wanted` any more.
     func calculate<Result: Sendable>(_ title: String, editor: DocumentEditorState,
                                      _ body: @escaping @Sendable (WeightWork, @escaping @Sendable (Double) -> Void) throws -> Result,
+                                     wanted: @escaping @MainActor () -> Bool = { true },
                                      then finish: @escaping @MainActor (Result) -> Void) {
         guard job == nil else { editor.reportTransientError("“\(job?.title ?? "")” is still running."); return }
         guard !editor.hasActivePreview else { editor.reportTransientError("Apply or cancel the active preview first."); return }
@@ -221,7 +223,7 @@ final class RigTool {
                 guard let self, let editor, self.job?.id == id else { return }
                 self.job = nil
                 guard editor.committedSnapshot.revision == revision, !editor.hasActivePreview else {
-                    editor.reportTransientError("The scene changed, so “\(title)” was dropped. Run it again.")
+                    if wanted() { editor.reportTransientError("The scene changed, so “\(title)” was dropped. Run it again.") }
                     return
                 }
                 finish(result)
