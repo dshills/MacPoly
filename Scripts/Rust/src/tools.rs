@@ -1445,6 +1445,99 @@ impl Fields for PhysicsSimulateTool<'_> {
     }
 }
 
+/// The settings of `Tools::shape_key_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct ShapeKeyEditTool<'a> {
+    /// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove.
+    pub action: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Shape key name or UUID.
+    pub shape_key: &'a str,
+    /// Share to blend. Default 1.
+    pub amount: Option<f64>,
+    /// For move_points without points: middle of the area, in the object's space.
+    pub center: Option<Vector>,
+    /// Highest weight for range, up to 10. Default: as it is.
+    pub maximum: Option<f64>,
+    /// Lowest weight for range, from -10. Default: as it is.
+    pub minimum: Option<f64>,
+    /// New name for rename.
+    pub name: Option<&'a str>,
+    /// How far the middle of the area moves.
+    pub offset: Option<Vector>,
+    /// For mute and solo. Default true.
+    pub on: Option<bool>,
+    /// Other shape key for build_on and blend. Leave out for the base shape.
+    pub other: Option<&'a str>,
+    /// Position in the list for reorder, from 0.
+    pub place: Option<i64>,
+    /// For move_points: offsets by vertex ID, as {"12": \[0, 0.1, 0\]}.
+    pub points: Option<&'a Json>,
+    /// Size of that area. The move fades out toward its edge.
+    pub radius: Option<f64>,
+    /// Objects that get the key with copy. They need the same points.
+    pub targets: Option<&'a [&'a str]>,
+}
+impl Fields for ShapeKeyEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.field("shapeKey", &self.shape_key);
+        out.optional("amount", &self.amount);
+        out.optional("center", &self.center);
+        out.optional("maximum", &self.maximum);
+        out.optional("minimum", &self.minimum);
+        out.optional("name", &self.name);
+        out.optional("offset", &self.offset);
+        out.optional("on", &self.on);
+        out.optional("other", &self.other);
+        out.optional("place", &self.place);
+        out.optional("points", &self.points);
+        out.optional("radius", &self.radius);
+        out.optional("targets", &self.targets);
+    }
+}
+
+/// The settings of `Tools::face_slider_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct FaceSliderEditTool<'a> {
+    /// add makes sliders for keys that have none. One of: add, move, rename, place, remove.
+    pub action: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// With move: write a keyframe into this clip.
+    pub clip: Option<&'a str>,
+    /// Frame of the keyframe. Needs clip.
+    pub frame: Option<i64>,
+    /// New name for rename.
+    pub name: Option<&'a str>,
+    /// New place in the object's space for place.
+    pub position: Option<Vector>,
+    /// Shape keys for add. Default all. A left and a right key share one pad.
+    pub shape_keys: Option<&'a [&'a str]>,
+    /// Slider name or UUID. Needed for every action but add.
+    pub slider: Option<&'a str>,
+    /// Knob from -1 (left) to 1 (right) for move. Default: as it is.
+    pub x: Option<f64>,
+    /// Knob from -1 (down) to 1 (up) for move. Default: as it is.
+    pub y: Option<f64>,
+}
+impl Fields for FaceSliderEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("clip", &self.clip);
+        out.optional("frame", &self.frame);
+        out.optional("name", &self.name);
+        out.optional("position", &self.position);
+        out.optional("shapeKeys", &self.shape_keys);
+        out.optional("slider", &self.slider);
+        out.optional("x", &self.x);
+        out.optional("y", &self.y);
+    }
+}
+
 /// The settings of `Tools::import_scene`.
 #[derive(Clone, Copy, Default)]
 pub struct ImportSceneTool<'a> {
@@ -3307,7 +3400,7 @@ pub struct ShapeKeySetWeightTool<'a> {
     pub object: &'a str,
     /// Shape key name or UUID.
     pub shape_key: &'a str,
-    /// Target blend weight in \[0, 1\].
+    /// Weight inside the range of the key.
     pub weight: f64,
 }
 impl Fields for ShapeKeySetWeightTool<'_> {
@@ -10274,6 +10367,16 @@ impl Tools<'_> {
         self.0.tool("physics_simulate", &settings)
     }
 
+    /// Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
+    pub fn shape_key_edit(&self, settings: ShapeKeyEditTool) -> Result<ToolReply> {
+        self.0.tool("shape_key_edit", &settings)
+    }
+
+    /// Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    pub fn face_slider_edit(&self, settings: FaceSliderEditTool) -> Result<ToolReply> {
+        self.0.tool("face_slider_edit", &settings)
+    }
+
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
     pub fn import_scene(&self, settings: ImportSceneTool) -> Result<ToolReply> {
         self.0.tool("import_scene", &settings)
@@ -10574,7 +10677,7 @@ impl Tools<'_> {
         self.0.tool("shape_key_add", &settings)
     }
 
-    /// Set the blend weight \[0, 1\] on an existing shape key (morph target) of a mesh object.
+    /// Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
     pub fn shape_key_set_weight(&self, settings: ShapeKeySetWeightTool) -> Result<ToolReply> {
         self.0.tool("shape_key_set_weight", &settings)
     }

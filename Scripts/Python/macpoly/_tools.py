@@ -613,6 +613,43 @@ class Tools:
         """
         return self._run('physics_simulate', {"action": action, "sourceClip": source_clip})
 
+    def shape_key_edit(self, *, action: Literal["move_points", "rename", "reorder", "duplicate", "mute", "solo", "range", "mirror", "blend", "build_on", "copy", "clear", "remove"], object: str, shape_key: str, amount: float | None = None, center: Vector | None = None, maximum: float | None = None, minimum: float | None = None, name: str | None = None, offset: Vector | None = None, on: bool | None = None, other: str | None = None, place: int | None = None, points: Mapping[str, Any] | None = None, radius: float | None = None, targets: Sequence[str] | None = None) -> Any:
+        """Change one shape key of a mesh, such as a smile. The base shape stays as it is, except when you blend into it. Make keys with shape_key_add.
+
+        action: move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone.
+        object: Mesh object name or UUID.
+        shape_key: Shape key name or UUID.
+        amount: Share to blend. Default 1.
+        center: For move_points without points: middle of the area, in the object's space.
+        maximum: Highest weight for range, up to 10. Default: as it is.
+        minimum: Lowest weight for range, from -10. Default: as it is.
+        name: New name for rename.
+        offset: How far the middle of the area moves.
+        on: For mute and solo. Default true.
+        other: Other shape key for build_on and blend. Leave out for the base shape.
+        place: Position in the list for reorder, from 0.
+        points: For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}.
+        radius: Size of that area. The move fades out toward its edge.
+        targets: Objects that get the key with copy. They need the same points.
+        """
+        return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
+
+    def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove"], object: str, clip: str | None = None, frame: int | None = None, name: str | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
+        """Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+
+        action: add makes sliders for keys that have none.
+        object: Mesh object name or UUID.
+        clip: With move: write a keyframe into this clip.
+        frame: Frame of the keyframe. Needs clip.
+        name: New name for rename.
+        position: New place in the object's space for place.
+        shape_keys: Shape keys for add. Default all. A left and a right key share one pad.
+        slider: Slider name or UUID. Needed for every action but add.
+        x: Knob from -1 (left) to 1 (right) for move. Default: as it is.
+        y: Knob from -1 (down) to 1 (up) for move. Default: as it is.
+        """
+        return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "name": name, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
+
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
 
@@ -1414,11 +1451,11 @@ class Tools:
         return self._run('shape_key_add', {"name": name, "object": object, "inflateAmount": inflate_amount, "offsetDelta": offset_delta, "scaleDelta": scale_delta, "taperAmount": taper_amount, "vertexDeltas": vertex_deltas, "weight": weight})
 
     def shape_key_set_weight(self, *, object: str, shape_key: str, weight: float) -> Any:
-        """Set the blend weight [0, 1] on an existing shape key (morph target) of a mesh object.
+        """Set the weight of a shape key of a mesh object. It stays inside the range of the key, which is 0 to 1 unless shape_key_edit changed it.
 
         object: Mesh object name or UUID.
         shape_key: Shape key name or UUID.
-        weight: Target blend weight in [0, 1].
+        weight: Weight inside the range of the key.
         """
         return self._run('shape_key_set_weight', {"object": object, "shapeKey": shape_key, "weight": weight})
 
