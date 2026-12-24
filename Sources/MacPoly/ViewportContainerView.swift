@@ -109,8 +109,8 @@ struct ViewportContainerView: View {
                     if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                     }
-                    if let session = editorState.modalSession { modalHUDView(session) }
-                    if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState) }
+                    if let session = editorState.modalSession { modalHUDView(session).padding(.leading, besideTools(geo.size)) }
+                    if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState).padding(.leading, besideTools(geo.size)) }
                     if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
                     if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                     if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
@@ -138,6 +138,12 @@ struct ViewportContainerView: View {
         .frame(minWidth: 480, minHeight: 320)
         .background(colors.window)
         .onChange(of: editorState.preferences.appearance) { editorState.onRequestViewportRedraw?() }
+    }
+
+    /// The tool column starts right below the top row in a low window, so a card then stands beside it.
+    private func besideTools(_ size: CGSize) -> CGFloat {
+        guard !editorState.viewportOnly, editorState.selection.mode != .sculpt, size.height < 900 || editorState.lastAction.showsAll else { return 0 }
+        return size.width >= 800 && size.height >= 560 ? 70 : 52
     }
 
     @ViewBuilder

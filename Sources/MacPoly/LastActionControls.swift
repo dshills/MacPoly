@@ -21,7 +21,6 @@ final class LastActionTool {
     /// The mesh tool that is being tried out. It becomes the action when it is applied.
     @ObservationIgnored var preview: MeshEditOperation?
     @ObservationIgnored var objectPreview: (request: MeshEditTransform, ids: [ObjectID])?
-    @ObservationIgnored var isJumping = false
 
     func remember(_ action: LastAction?, step: UInt64?) {
         problem = nil
@@ -117,18 +116,9 @@ extension DocumentEditorState {
         guard !hasActivePreview else { reportTransientError("Apply or cancel the active preview first."); return }
         guard count != history.undoCount else { return }
         paint.finish()
-        lastAction.isJumping = true
-        while history.undoCount > count {
-            let before = history.undoCount
-            if let undoManager, undoManager.canUndo { undoManager.undo() } else { _ = history.undo() }
-            if history.undoCount == before { break }
-        }
-        while history.undoCount < count {
-            let before = history.undoCount
-            if let undoManager, undoManager.canRedo { undoManager.redo() } else { _ = history.redo() }
-            if history.undoCount == before { break }
-        }
-        lastAction.isJumping = false
+        while history.undoCount > count { guard case .success = history.undo() else { break } }
+        while history.undoCount < count { guard case .success = history.redo() else { break } }
+        rebuildUndoMenu()
         showCommittedScene()
     }
 

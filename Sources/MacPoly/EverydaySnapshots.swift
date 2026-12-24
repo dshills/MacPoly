@@ -152,6 +152,14 @@ extension InterfacePicture {
         state.goToHistory(step: moved + 1)
         try expect(near(transform().translation, start + SIMD3(2, 0, 0)), "and forward again")
         state.goToHistory(step: moved - 1)
+        // The menu goes on from there, one step at a time.
+        state.performRedo()
+        try expect(state.history.undoCount == moved, "Redo after a jump takes one step")
+        state.performUndo()
+        state.performUndo()
+        try expect(state.history.undoCount == moved - 2, "Undo after a jump takes one step")
+        state.performRedo()
+        try expect(near(transform().translation, start) && state.history.undoCount == moved - 1, "and Redo returns")
 
         // Anchor, directions and turning point.
         let eye = state.currentPacket?.activeCamera.position ?? .zero

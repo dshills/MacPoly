@@ -360,6 +360,7 @@ public final class DocumentEditorState {
 
     // Internal guard against re-entrant NSUndoManager callbacks
     private var isPerformingUndoRedo: Bool = false
+    @ObservationIgnored private var isRebuildingUndoMenu = false
 
     public enum ExchangeSheetKind: Identifiable, Sendable {
         case exportGLB(currentPose: Bool)
@@ -1079,8 +1080,34 @@ public final class DocumentEditorState {
         um.setActionName(label)
     }
 
+    /// Makes the undo menu match the history again after a jump. The menu can hold several edits of one moment as one step,
+    /// so going through it could overshoot.
+    func rebuildUndoMenu() {
+        guard let um = undoManager else { return }
+        while um.groupingLevel > 0 { um.endUndoGrouping() }
+        um.removeAllActions()
+        let steps = history.stepLabels, byEvent = um.groupsByEvent
+        um.groupsByEvent = false
+        defer { um.groupsByEvent = byEvent }
+        for label in steps.undo + steps.redo {
+            um.beginUndoGrouping()
+            registerNSUndoStep(label: label)
+            um.endUndoGrouping()
+        }
+        // The later steps move over to Redo without changing the project.
+        isRebuildingUndoMenu = true
+        defer { isRebuildingUndoMenu = false }
+        for _ in steps.redo { um.undo() }
+    }
+
     private func performUndoFromNSUndoManager() {
         guard !isPerformingUndoRedo else { return }
+        if isRebuildingUndoMenu {
+            let label = undoManager?.undoActionName ?? "Edit"
+            undoManager?.registerUndo(withTarget: self) { $0.performRedoFromNSUndoManager() }
+            undoManager?.setActionName(label)
+            return
+        }
         paint.finish()
         isPerformingUndoRedo = true
         defer { isPerformingUndoRedo = false }
@@ -1090,7 +1117,7 @@ public final class DocumentEditorState {
                 target.performRedoFromNSUndoManager()
             }
             undoManager?.setActionName(label)
-            if !lastAction.isJumping { showCommittedScene() }
+            showCommittedScene()
         }
     }
 
@@ -1104,7 +1131,7 @@ public final class DocumentEditorState {
                 target.performUndoFromNSUndoManager()
             }
             undoManager?.setActionName(label)
-            if !lastAction.isJumping { showCommittedScene() }
+            showCommittedScene()
         }
     }
 
