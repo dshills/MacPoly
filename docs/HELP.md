@@ -159,7 +159,18 @@ Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors
 - You get exactly the color you pick. The first stroke moves the plain color of the material into the paint and turns the material white, so the shape looks as before. Other shapes with the same material keep theirs. **Erase** brings back the color from before.
 - A material with a picture, a pattern or nodes goes on tinting the paint, and the panel says so.
 
-The colors show in every view except Wireframe, and in final pictures. While you paint, modifiers stay visible. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Sunny Low-Poly Island** in the Library is colored this way.
+The colors show in every view except Wireframe, and in final pictures. While you paint, modifiers stay visible. A texture and painted colors multiply, as in game engines. Models from other programs keep their point colors, also 3D scans in PLY files. **Low-Poly Island in Three Seasons** in the Library is colored this way, with a palette that has a spring, an autumn and a winter look.
+
+### Share a palette and change the whole look
+
+A palette holds a few named colors that materials, painted shapes and characters share. It can have several looks, such as Summer, Winter and Night. Find **Palette** in **UV & Materials**, both on **Materials** and on **Paint → On Points and Faces**.
+
+- **Collect from Project** makes a palette from the plain materials and painted colors you already have. Nothing changes its look.
+- Click a color to paint with it, or on **Materials** to put it on the selected shapes. Double-click a color to change it everywhere.
+- **New Look** starts as a copy of the look that shows. Change its colors, then click the looks to compare them. Each change is one undo step, and going back to a look brings the same colors back.
+- Soft edges between two palette colors change along with both. Colors painted from outside the palette stay as they are.
+- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette.
+- A material that follows the palette says so under **Color and Finish**. **Let Go** makes it independent again.
 
 ### Sculpt with stamps and face sets
 
@@ -168,6 +179,14 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 ### Rig and pose a character
 
 Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
+
+### Give a character hair
+
+Select a character and choose a hairstyle under **Hair** in the inspector. Length, volume, part, curl and color stay adjustable. See [Hair](HAIR.md).
+
+### Make and animate faces
+
+Add a shape under **Shape Keys**, move its points, mirror it to the other side and animate it with sliders beside the face. See [Shape keys and faces](SHAPE_KEYS.md).
 
 ### Build materials from nodes
 
@@ -190,6 +209,15 @@ Select a shape, open **Physics** in the Object tab and choose what it does: **Fa
 - **How things behave:** [Rigid bodies and joints](RIGID_BODIES.md), [Cloth and soft bodies](CLOTH.md) and [Collision shapes](COLLISION_SHAPES.md).
 - **Saving and exporting:** The motion is stored in the project. Other formats take what they can hold, and the export window lists the rest. See [Physics in files](PHYSICS_FILES.md).
 - **From tools:** Physics can also be set up and run through MCP or with `macpoly physics`. See [Physics from tools and the command line](PHYSICS_AUTOMATION.md).
+
+### Smoke, fire and fog
+
+Select a shape, choose **Add → Smoke** or **Fire**, then press **Bake**. MacPoly works out the motion and plays it. Fog needs no bake.
+
+- **The box:** Drag the dots to resize it. A new size needs a new bake. In Wireframe a bake shows only its box.
+- **The look:** Density, color and glow change at once and need no new bake.
+- **Flame Detail:** Adds fine tongues of flame when the fire is drawn. At 0 you see only the simulation.
+- **Brightness:** The Ray Traced view shows thick white smoke darker than a finished picture, because it follows light through fewer bounces. Use a finished picture to judge it.
 
 ### Find objects in a large scene
 
@@ -225,7 +253,17 @@ Sets are local to this Mac and shared by copies with the same document ID. You c
 
 ### Review object deletion
 
-The row menu deletes the object you clicked. The Delete key acts on the selection. MacPoly asks you to review groups, parent objects, hidden objects, the shot camera and objects with animation tracks. Children keep their world transforms unless you select **Also delete descendants**. Escape cancels the review. Removing the secondary mesh during a Boolean operation also keeps its children, and Undo reverses the entire operation.
+The row menu deletes the object you clicked. The Delete key acts on the selection. MacPoly asks you to review groups, parent objects, hidden objects, the shot camera, animated objects and objects that others follow or use. A character goes at once, with its bones and motion, unless it is hidden. Children keep their world transforms unless you select **Also delete descendants**. Escape cancels the review. Removing the secondary mesh during a Boolean operation also keeps its children, and Undo reverses the entire operation.
+
+When you delete an object that others follow or use, MacPoly also removes what no longer has a purpose: the Track To of a lamp, for example, or a Boolean that cut with the object. The review says what changes, such as “3 objects no longer follow ‘Crate’.” One Undo brings the object and all of this back.
+
+Sometimes MacPoly asks you to do something else first, and names the object and the step:
+
+- Something you keep is carried by the object, moves along it, or is held by one of its bones. Detach it or choose another object.
+- An animation strip or a driver still uses the object. Remove the strip or the driver.
+- Keys or a driver place a child you want to keep. Delete the child too, or remove those keys.
+
+A project from before may still point to an object that is gone. MacPoly leaves it as it is when you open it. In the inspector, an orange note at that spot says what is missing and what you can do. Smoke keeps its settings when you delete an object that emits or blocks it.
 
 ### Keyboard-Only & VoiceOver Accessibility
 
@@ -290,7 +328,7 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 | Shortcut | Action |
 | --- | --- |
 | `E` | Extrude a face region, or extend a selected open boundary in Edge mode |
-| `I` | **Inset** selected planar face region |
+| `I` | **Inset** the selected faces. Faces in one plane share a border, or turn on **Each Face** to give every face its own |
 | `⌘B` | **Bevel** selected manifold edges (width + 1–8 segments) |
 | `⌘R` | **Loop Cut and Slide** (1–32 cuts across quad strips) |
 | `M` | **Merge** vertices (to Active or Center) |

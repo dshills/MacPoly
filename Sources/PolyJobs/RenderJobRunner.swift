@@ -656,16 +656,32 @@ public enum RenderJobRunner {
                 ahead = FrameAhead { evaluate(next) }
             }
             let pngData: Data
+            let count = GraphicsResetCount(), rendering = makeProgress(state: .running, currentFrame: frame)
+            func noteResets() {
+                guard let summary = count.summary(of: "frame \(frame)") else { return }
+                diagnostics.append(DiagnosticItem(code: "RENDER_GRAPHICS_RESET", severity: .warning,
+                    message: summary, targetEntity: "frame:\(frame)"))
+            }
             do {
-                pngData = try backend.renderFrame(
-                    request: FrameFilmRequest(snapshot: request.snapshot, clip: preflight.resolvedClipID, tick: packet.evaluatedTick,
-                                              camera: shotCamera(for: request, frame: frame) ?? preflight.resolvedCameraID, width: settings.width, height: settings.height,
-                                              region: request.region, isTransparent: settings.transparentBackground),
-                    packet: packet,
-                    samplesPerPixel: settings.samplesPerPixel,
-                    cancellationToken: cancellationToken
-                )
+                pngData = try GraphicsResetReport.listening({ event in
+                    count.hear(event)
+                    var update = rendering
+                    update.isRepeatingLostWork = event == .repeating
+                    update.elapsedSeconds = max(0, CFAbsoluteTimeGetCurrent() - startTime)
+                    onProgress?(update)
+                }, {
+                    try backend.renderFrame(
+                        request: FrameFilmRequest(snapshot: request.snapshot, clip: preflight.resolvedClipID, tick: packet.evaluatedTick,
+                                                  camera: shotCamera(for: request, frame: frame) ?? preflight.resolvedCameraID, width: settings.width, height: settings.height,
+                                                  region: request.region, isTransparent: settings.transparentBackground),
+                        packet: packet,
+                        samplesPerPixel: settings.samplesPerPixel,
+                        cancellationToken: cancellationToken
+                    )
+                })
+                noteResets()
             } catch {
+                noteResets()
                 let jobError: RenderJobError
                 if let existing = error as? RenderJobError {
                     switch existing {

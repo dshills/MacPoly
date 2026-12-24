@@ -97,12 +97,14 @@ struct SceneTreeIndex {
                 }
             case .object(let oid):
                 guard let object = scene.objects[oid] else { continue }
-                objectCount += 1
+                // Without a search, a figure counts as one thing even while the points that its hands and feet follow are listed.
+                let counts = filter.isActive || helpers[oid] == nil
+                if counts { objectCount += 1 }
                 let rest = remaining.filter { !object.name.localizedStandardContains($0) }
                 matches = rest.isEmpty && filter.kind.matches(object.kind)
                     && (!filter.selectedOnly || selected.contains(oid))
                     && filter.visibility.matches(oid, in: scene)
-                if matches { matchCount += 1 }
+                if matches, counts { matchCount += 1 }
                 if let childIDs = children[oid] {
                     let sorted = childIDs.sorted { lhs, rhs in
                         let a = scene.objects[lhs]?.childOrder ?? 0
@@ -760,10 +762,10 @@ public struct SceneTreeView: View {
                 Button("Batch Rename…", action: editorState.beginBatchRename)
             }
             Button("Duplicate") {
-                _ = editorState.commit(.duplicateObjects(objectIDs: [object.id], linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
+                editorState.duplicate([object.id], linked: false)
             }
             Button("Duplicate Linked") {
-                _ = editorState.commit(.duplicateObjects(objectIDs: [object.id], linked: true, offset: SIMD3<Double>(0.5, 0, 0)))
+                editorState.duplicate([object.id], linked: true)
             }
             if instanceCount > 1 {
                 Button("Make Mesh Unique") {
@@ -953,6 +955,7 @@ public struct SceneTreeView: View {
 
     private func iconName(for object: SceneObject) -> String {
         if let volume = object.volume { return volume.kind.symbol }
+        if let force = object.forceField { return force.kind.symbol }
         switch object.kind {
         case .mesh: return "cube.fill"
         case .empty: return "plus.viewfinder"
@@ -972,6 +975,7 @@ public struct SceneTreeView: View {
 
     private func kindLabel(for object: SceneObject) -> String {
         if let volume = object.volume { return volume.kind.title }
+        if object.forceField != nil { return "Force" }
         switch object.kind {
         case .mesh: return "Mesh"
         case .empty: return "Empty"

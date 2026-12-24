@@ -318,7 +318,9 @@ final class BoneAttachmentEvaluationTests: XCTestCase {
                 s.doc.objects[s.hero]?.kind = .mesh(data)
             }
             let before = s.doc.semanticHash()
-            XCTAssertThrowsError(try s.apply(command), kind) { XCTAssertTrue($0.localizedDescription.contains("“Sword” is attached to a"), "\($0.localizedDescription)") }
+            // Whoever deletes the character hears about the sword first. The others leave the sword on a bone that is missing.
+            let words = ["character", "batch"].contains(kind) ? "Detach ‘Sword’ first" : "“Sword” is attached to a bone that is missing"
+            XCTAssertThrowsError(try s.apply(command), kind) { XCTAssertTrue($0.localizedDescription.contains(words), "\(kind): \($0.localizedDescription)") }
             let history = TransactionHistory(initialSnapshot: s.doc)
             XCTAssertTrue(history.commit(command: BoneAttachmentMotion.releasing(command, in: s.doc, at: s.still)).isCommitted, kind)
             s.doc = history.currentSnapshot

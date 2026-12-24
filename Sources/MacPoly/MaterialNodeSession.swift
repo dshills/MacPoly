@@ -65,7 +65,7 @@ final class MaterialNodeSession {
     @ObservationIgnored private var serial = 0
     @ObservationIgnored private var orders = 0
     @ObservationIgnored private var isClosed = false
-    @ObservationIgnored private let evaluator = SceneEvaluator()
+    @ObservationIgnored private let evaluator = SceneEvaluator(particles: .hidden)
     static let quickSize = 256
 
     /// The draft that is newer than everything in the document, which is what Undo takes back first.

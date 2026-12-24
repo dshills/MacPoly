@@ -121,6 +121,69 @@ extension InterfacePicture {
         }
     }
 
+    /// One moment of a real bake while it becomes a mesh, and the mesh afterwards.
+    private static func meshWindow(_ kind: SceneVolume.Kind, _ look: StudioAppearance, applied: Bool = false, size: NSSize = NSSize(width: 1500, height: 940)) -> InterfacePicture {
+        let name = "volumes-mesh-\(kind.rawValue)" + (applied ? "-applied" : "") + (size.width < 1100 ? "-small" : "") + (look == .light ? "-light" : "")
+        return InterfacePicture(name, size: size, appearance: look, settle: 2000) { controller in
+            endBakes()
+            let state = controller.macPolyDocument.editorState, id = try setUp(kind, state)
+            try store(state, id)
+            state.editorCamera.yaw = 0.6
+            state.editorCamera.pitch = 0.25
+            state.frameSelection()
+            state.currentFrame = 20
+            for _ in 0..<100 where state.currentPacket?.volumes.first?.frame != 20 { try await Task.sleep(for: .milliseconds(50)) }
+            state.runVolumeCommand("mesh")
+            guard case .volumeMesh(let session) = state.modalSession else { throw Trouble(description: "Volumes: no mesh panel") }
+            try require(session.frame == 20, "the frame on screen becomes the mesh")
+            for _ in 0..<200 {
+                guard case .volumeMesh(let now) = state.modalSession, now.isWorking else { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard case .volumeMesh(let done) = state.modalSession, let count = done.triangles, count > 200 else { throw Trouble(description: "Volumes: no mesh, \(state.editPreviewError ?? "")") }
+            guard applied else { return }
+            try require(state.commitModalSession(), "the mesh is applied")
+            try require(state.activeObject?.name.hasSuffix("Mesh") == true && state.snapshot.objects[id]?.viewportVisible == false, "the mesh is selected and the smoke hidden")
+        }
+    }
+
+    /// A character that turns into fog, in the panel and afterwards.
+    private static func fogShapeWindow(_ look: StudioAppearance, applied: Bool = false, pair: Bool = false) -> InterfacePicture {
+        InterfacePicture("volumes-fogshape" + (pair ? "-pair" : applied ? "-applied" : "") + (look == .light ? "-light" : ""), size: NSSize(width: 1500, height: 940), appearance: look, settle: 2500) { controller in
+            let state = controller.macPolyDocument.editorState
+            let made = try state.snapshot.characterCommand(CharacterBody(), name: "Hero", at: .zero, turn: 0, moves: .init())
+            let others = state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id)
+            try require(state.commit(.batch(commands: [.deleteObjects(objectIDs: others, keepChildren: false), made.command], label: "Set Up Picture")), "set up")
+            let body = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil && state.snapshot.effectiveViewportVisible(objectID: $0) }
+            state.updateSelection { $0.selectedObjectIDs = body; $0.activeObjectID = body.first }
+            state.frameSelection()
+            for _ in 0..<100 where state.evaluatedBounds(body).isValid == false { try await Task.sleep(for: .milliseconds(50)) }
+            if pair {
+                // Both side by side: the mesh stays, and its fog steps aside.
+                for _ in 0..<100 where state.currentPacket == nil { try await Task.sleep(for: .milliseconds(50)) }
+                guard let packet = state.currentPacket else { throw Trouble(description: "Volumes: no scene for the fog") }
+                let made = try state.snapshot.meshToFog(body, in: packet, MeshToFog(hidesSource: false))
+                try require(state.commit(made.command), "fog beside the mesh")
+                guard var place = state.snapshot.objects[made.objectID]?.transform else { throw Trouble(description: "Volumes: no fog") }
+                place.translation.x += 1.1
+                try require(state.commit(.setTransform(objectID: made.objectID, transform: place)), "it steps aside")
+                state.updateSelection { $0.selectedObjectIDs = body + [made.objectID]; $0.activeObjectID = made.objectID }
+                state.frameSelection()
+                state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
+                return
+            }
+            state.executeCommand(id: "volume.fromMesh")
+            for _ in 0..<300 {
+                guard case .volumeMesh(let now) = state.modalSession, now.isWorking else { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard case .volumeMesh(let done) = state.modalSession, state.editPreviewError == nil else { throw Trouble(description: "Volumes: no fog, \(state.editPreviewError ?? "no session")") }
+            guard applied else { return }
+            try require(state.commitModalSession(), "the fog is applied")
+            try require(state.activeVolume?.volume.fog?.isShaped == true && state.snapshot.volumeBakes[done.newObject] != nil, "the fog is selected and holds its shape")
+        }
+    }
+
     /// The Add panel over the smallest window, from the top or scrolled to smoke, fire and fog.
     private static func addPanel(_ name: String, _ look: StudioAppearance, scrolled: Bool = false) -> InterfacePicture {
         InterfacePicture("volumes-" + name + (look == .light ? "-light" : ""), size: NSSize(width: 1024, height: 700), appearance: look, settle: 5000) { controller in
@@ -161,15 +224,142 @@ extension InterfacePicture {
             },
             VolumeColumn(.smoke) { state, id in _ = state.commit(.setLocked(objectIDs: [id], locked: true)) }
         ]) + [StudioAppearance.dark, .light].flatMap { look in [
+            fogShapeWindow(look), fogShapeWindow(look, applied: true), fogShapeWindow(look, pair: true), meshWindow(.smoke, look), meshWindow(.fire, look), meshWindow(.smoke, look, applied: true), meshWindow(.smoke, look, size: NSSize(width: 1024, height: 700)),
             volumeWindow("window", look, .smoke) { state, id in try store(state, id); state.currentFrame = 20 },
             volumeWindow("fire", look, .fire) { state, id in try store(state, id, outOfDate: true); state.currentFrame = 20 },
             volumeWindow("offer", look, .fire) { state, id in
                 state.editVolume(id) { $0.simulation?.endFrame = 23 }
                 try state.volumes.leaveOffer(VolumeRun.bake(id, in: state.snapshot), of: id, by: "Claude", in: state)
             },
+            volumeWindow("edge", look, .fire) { state, id in
+                // This short bake does not get as far as the sides.
+                state.volumes.engine.atEdge = { _, _ in true }
+                try store(state, id)
+                state.currentFrame = 20
+            },
             volumeWindow("pick", look, .smoke) { state, id in state.volumeCanvas.startPicking(.obstacles, for: id) },
             addPanel("add", look), addPanel("add-smoke", look, scrolled: true)
-        ] } + styles + [InterfacePicture("volumes-check", size: NSSize(width: 1500, height: 940), settle: 600) { try await checkVolumes($0) }]
+        ] } + styles + [InterfacePicture("volumes-check", size: NSSize(width: 1500, height: 940), settle: 600) { try await checkVolumes($0) },
+                      InterfacePicture("volumes-close", size: NSSize(width: 1500, height: 940), settle: 600) { _ in try await checkClosing() }]
+    }
+
+    // MARK: - Closing a project with smoke that is not in it yet
+
+    /// Hears whether a document may close, as a window or a quitting app would.
+    private final class CloseListener: NSObject {
+        var answer: Bool?
+        @objc func document(_ document: NSDocument, shouldClose: Bool, contextInfo: UnsafeMutableRawPointer?) { answer = shouldClose }
+        @objc func controller(_ controller: NSDocumentController, didReviewAll: Bool, contextInfo: UnsafeMutableRawPointer?) { answer = didReviewAll }
+    }
+
+    /// Drives real documents through closing and quitting. The questions are answered here and never shown.
+    private static func checkClosing() async throws {
+        endBakes()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("macpoly-close-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func close(_ document: MacPolyDocument, _ answer: NSApplication.ModalResponse, quits: Bool = false) async throws -> (closes: Bool, asked: [NSAlert]) {
+            var asked = [NSAlert]()
+            document.ask = { asked.append($0); return answer }
+            let listener = CloseListener()
+            if quits {
+                let controller = NSDocumentController.shared
+                // With more than one, AppKit would show a question of its own.
+                try require(controller.hasEditedDocuments && controller.documents.filter(\.isDocumentEdited).count == 1, "quitting sees one unsaved project")
+                controller.reviewUnsavedDocuments(withAlertTitle: nil, cancellable: true, delegate: listener,
+                                                  didReviewAllSelector: #selector(CloseListener.controller(_:didReviewAll:contextInfo:)), contextInfo: nil)
+            } else {
+                document.canClose(withDelegate: listener, shouldClose: #selector(CloseListener.document(_:shouldClose:contextInfo:)), contextInfo: nil)
+            }
+            for _ in 0..<200 where listener.answer == nil { try await Task.sleep(for: .milliseconds(50)) }
+            guard let closes = listener.answer else { throw Trouble(description: "Closing: no answer") }
+            return (closes, asked)
+        }
+        /// A saved project with a pot and smoke or fire over it, without a window.
+        func project(_ kind: SceneVolume.Kind, _ name: String) async throws -> (MacPolyDocument, ObjectID, URL) {
+            let document = MacPolyDocument(template: .defaultScene), url = folder.appendingPathComponent(name + ".macpoly")
+            let id = try setUp(kind, document.editorState)
+            document.editorState.editVolume(id) { $0.simulation?.endFrame = 5 }
+            NSDocumentController.shared.addDocument(document)
+            volumeDocuments.append(document)
+            try await save(document, url)
+            try require(!document.isDocumentEdited, "a saved project is unchanged")
+            return (document, id, url)
+        }
+        func save(_ document: MacPolyDocument, _ url: URL) async throws {
+            var result: Result<Void, any Error>?
+            document.save(to: url, ofType: MacPolyDocument.sceneTypeIdentifier, for: .saveAsOperation) { result = $0.map(Result.failure) ?? .success(()) }
+            for _ in 0..<400 where result == nil { try await Task.sleep(for: .milliseconds(25)) }
+            guard let result else { throw Trouble(description: "Closing: the save did not end") }
+            try result.get()
+        }
+        func written(_ url: URL) throws -> [String: Date] {
+            var dates = [String: Date]()
+            for path in try FileManager.default.subpathsOfDirectory(atPath: url.path) + [""] {
+                dates[path] = try FileManager.default.attributesOfItem(atPath: url.appendingPathComponent(path).path)[.modificationDate] as? Date
+            }
+            return dates
+        }
+        func offer(_ document: MacPolyDocument, _ id: ObjectID) throws {
+            let state = document.editorState
+            try state.volumes.leaveOffer(VolumeRun.bake(id, in: state.snapshot), of: id, by: "Claude", in: state)
+        }
+
+        let (fire, fireID, url) = try await project(.fire, "Fire"), volumes = fire.editorState.volumes, before = try written(url)
+        try offer(fire, fireID)
+        try require(fire.isDocumentEdited && !fire.editorState.isDirty && !fire.hasUnautosavedChanges, "an offer counts for closing and not for saving")
+        var result = try await close(fire, .alertFirstButtonReturn)
+        try require(!result.closes && result.asked.count == 1 && result.asked[0].informativeText == "Claude finished a fire that is not in the project yet. Closing now loses it."
+            && result.asked[0].buttons.map(\.title) == ["Keep Open", "Close Without It"], "one question about the offer")
+        result = try await close(fire, .alertFirstButtonReturn, quits: true)
+        try require(!result.closes && result.asked.count == 1, "quitting asks the same once")
+        try require(volumes.offer(of: fireID, in: fire.editorState.snapshot) != nil, "Keep Open keeps the offer")
+        try await Task.sleep(for: .seconds(1))
+        try require(try written(url) == before, "an offer writes nothing")
+        volumes.discardOffer(of: fireID)
+        try require(!fire.isDocumentEdited, "Discard leaves the project unchanged")
+        try offer(fire, fireID)
+        volumes.useOffer(of: fireID, in: fire.editorState)
+        try require(fire.isDocumentEdited && fire.editorState.isDirty, "Use It is a change to save")
+        try await save(fire, url)
+        try require(!fire.isDocumentEdited, "and nothing is left after the save")
+
+        // Something else is unsaved as well.
+        try offer(fire, fireID)
+        fire.editorState.editVolume(fireID) { $0.look.density += 1 }
+        let revision = fire.editorState.committedSnapshot.revision
+        result = try await close(fire, .alertSecondButtonReturn)
+        try require(!result.closes && result.asked.count == 1 && fire.editorState.isDirty && volumes.offer(of: fireID, in: fire.editorState.snapshot) != nil, "one question for both, and Keep Open changes nothing")
+        result = try await close(fire, .alertFirstButtonReturn)
+        try require(result.closes && result.asked.count == 1 && !fire.isDocumentEdited && fire.editorState.committedSnapshot.revision == revision, "Save and Close saves and asks nothing more")
+        try offer(fire, fireID)
+        fire.editorState.editVolume(fireID) { $0.look.density += 1 }
+        result = try await close(fire, .alertThirdButtonReturn)
+        try require(result.closes && result.asked.count == 1 && volumes.offer(of: fireID, in: fire.editorState.snapshot) == nil, "Close Without Saving closes")
+        fire.updateChangeCount(.changeCleared)
+        fire.close()
+
+        // A bake of the person, too long to end by itself here.
+        let (smoke, smokeID, _) = try await project(.smoke, "Smoke"), state = smoke.editorState
+        state.editVolume(smokeID) { $0.simulation?.endFrame = 1_500; $0.simulation?.cells = VolumeDetail.finest.cells(for: $0.size) }
+        try await save(smoke, folder.appendingPathComponent("Smoke.macpoly"))
+        state.volumes.bake(smokeID, in: state)
+        result = try await close(smoke, .alertFirstButtonReturn)
+        try require(!result.closes && result.asked.count == 1 && result.asked[0].informativeText == "The smoke is still being worked out. Closing now stops it.", "one question about the running bake")
+        try require(state.volumes.isRunning, "Keep Open lets it go on")
+        result = try await close(smoke, .alertFirstButtonReturn, quits: true)
+        try require(!result.closes && result.asked.count == 1, "quitting asks about a running bake")
+        result = try await close(smoke, .alertSecondButtonReturn)
+        try require(result.closes && result.asked.count == 1 && !state.volumes.isRunning && !smoke.isDocumentEdited, "Close Without It stops the bake and closes")
+        smoke.close()
+
+        let (plain, plainID, _) = try await project(.fog, "Fog")
+        try require(plain.editorState.volumes.loss(in: plain.editorState.snapshot) == nil && plain.editorState.snapshot.objects[plainID] != nil, "fog has nothing to lose")
+        result = try await close(plain, .alertFirstButtonReturn)
+        try require(result.closes && result.asked.isEmpty, "nothing is asked without a bake")
+        plain.close()
+        volumeDocuments = []
+        print("VOLUME CLOSING PASSED")
     }
 
     // MARK: - Smoke, fire and fog together

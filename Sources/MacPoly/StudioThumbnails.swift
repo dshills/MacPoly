@@ -16,6 +16,8 @@ final class StudioThumbnails {
     enum Subject: Sendable {
         /// Clay in a deep tone stands out on a light tile, and in a pale tone on a dark one.
         case mesh(@Sendable () throws -> MeshHandle, deep: Bool = false)
+        /// One shape of a face, seen from the front and framed around the part that changes.
+        case shape(@Sendable () throws -> MeshHandle, around: BoundingBox3d, slots: [MaterialResource?], images: [ImageID: PolyCore.ImageResource])
         case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
         case sky(EnvironmentPreset)
         /// Two balls, one matte and one like a mirror, that show what light a world gives.
@@ -113,6 +115,7 @@ final class StudioThumbnails {
             var lens = 60.0
             var margin = 1.02
             var transparent = true
+            var part: BoundingBox3d?
 
             func add(_ mesh: MeshHandle, _ material: MaterialResource) {
                 let object = SceneObject(name: "Subject", collectionID: scene.rootCollectionID,
@@ -127,6 +130,20 @@ final class StudioThumbnails {
             case .mesh(let make, let deep):
                 add(try make(), MaterialResource(name: "Clay", baseColorFactor: deep ? SIMD4(0.075, 0.11, 0.18, 1) : SIMD4(0.62, 0.66, 0.74, 1),
                                                  metallicFactor: 0, roughnessFactor: 0.55))
+            case .shape(let make, let region, let slots, let images):
+                let mesh = try make()
+                // A mesh without a material gets a warm tone, so that the face still reads as a face.
+                let plain = MaterialResource(name: "Plain", baseColorFactor: SIMD4(0.86, 0.62, 0.50, 1), metallicFactor: 0, roughnessFactor: 0.5)
+                let worn = slots.isEmpty ? [plain] : slots.map { $0 ?? plain }
+                scene.images = images
+                for material in worn { scene.materials[material.id] = material }
+                let object = SceneObject(name: "Subject", collectionID: scene.rootCollectionID,
+                                         kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: worn.map { $0.id })))
+                scene.meshes[mesh.meshID] = mesh
+                scene.objects[object.id] = object
+                scene.objectOrder.append(object.id)
+                eye = SIMD3(0.16, 0.05, 1)
+                part = region
             case .material(let material, let images):
                 scene.images = images
                 add(MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32), material)
@@ -165,11 +182,16 @@ final class StudioThumbnails {
             }
             let aspect = Double(size.width) / Double(size.height)
             if case .sky = subject {} else {
-                let bounds = evaluator.evaluate(snapshot: scene, frame: 0).sceneBounds
+                let bounds = part ?? evaluator.evaluate(snapshot: scene, frame: 0).sceneBounds
                 guard bounds.isValid else { return nil }
                 target = bounds.center
                 let half = CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2
-                eye = target + simd_normalize(eye) * (max(simd_length(bounds.extents) / 2, 0.01) * margin / sin(half))
+                var reach = max(simd_length(bounds.extents) / 2, 0.01) * margin / sin(half)
+                if case .shape = subject {
+                    // Seen from the front, a face can fill the picture.
+                    reach = max(bounds.extents.y, bounds.extents.x / aspect, 0.01) / 2 * 1.12 / tan(half) + bounds.extents.z / 2
+                }
+                eye = target + simd_normalize(eye) * reach
             }
             let distance = simd_length(eye - target)
             let camera = CameraOverride.lookAt(eye: eye, target: target, projection: .perspective(focalLengthMM: lens),

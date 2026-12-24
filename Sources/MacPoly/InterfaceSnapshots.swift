@@ -104,6 +104,7 @@ enum InterfaceSnapshots {
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(700))
         (cutout, isReady, usesStandInScreen) = (nil, nil, false)
+        GraphicsResetNotice.staged = nil
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
         try await Task.sleep(for: .milliseconds(picture.settle))
@@ -844,7 +845,8 @@ struct InterfacePicture {
 
     private static func run(_ desk: ScriptDesk) async throws {
         desk.start()
-        while desk.isRunning {
+        // It asks before the script starts.
+        while desk.isRunning || desk.question != nil {
             if desk.question != nil { desk.answer(true) }
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -879,7 +881,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, meshTools, budgets, modifiers, scripts, [sculptDetail], references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, boneAttachments, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
+    static let all: [InterfacePicture] = [resetNotices, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, projectPalettes, hairPictures, deletions].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -970,6 +972,6 @@ struct InterfacePicture {
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ] + beautiful + compositing + [compositingMouse, compositingTiming]
+    ] + beautiful + effects + compositing + [compositingMouse, compositingTiming]
 }
 #endif

@@ -57,7 +57,7 @@ Metal splits work into portions, so that a large picture does not hold the graph
 
 ## Files
 
-A project whose graph uses any of this asks for the feature `composite-canvas.v1` and a reader of version 1.16.0. Projects with older graphs are written as before. Pictures that a graph uses stay in the project when unused ones are removed. Export to other formats does not carry the graph and says so.
+A project whose graph uses any of this asks for the feature `composite-canvas.v1` and a reader of version 1.17.0. Projects with older graphs are written as before. Pictures that a graph uses stay in the project when unused ones are removed. Export to other formats does not carry the graph and says so.
 
 ## Automation
 

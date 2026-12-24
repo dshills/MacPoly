@@ -51,8 +51,8 @@ enum AutomationVolumes {
                 return SIMD3(v[0], v[1], v[2])
             }
             let settings = try ScriptedVolumeSettings(a.settings, known: ScriptingAPI.volumeSettings, context: a.op)
-            let made = try SceneVolume(kind: kind).applying(settings).object(id: id, name: AutomationRegistry.name(a.name), at: place, in: scene)
-            return Outcome(output: ["id": id.uuidString], command: .batch(commands: [.addObject(object: made, mesh: nil)], label: "Add \(kind.title)"))
+            let made = try SceneVolume(kind: kind).applying(settings).object(id: id, name: freeName(AutomationRegistry.name(a.name), among: scene.objects.values.lazy.map(\.name)), at: place, in: scene)
+            return Outcome(output: ["id": id.uuidString, "name": made.name], command: .batch(commands: [.addObject(object: made, mesh: nil)], label: "Add \(kind.title)"))
 
         case "volume.set":
             let (id, now) = try volume(), kind = try kind()
@@ -93,8 +93,8 @@ enum AutomationVolumes {
     }
 }
 
-/// The settings of one script command. An unknown name is refused rather than dropped.
-private struct ScriptedVolumeSettings: VolumeSettingsSource {
+/// The settings of one script command, also of those for particles, forces and shattering. An unknown name is refused rather than dropped.
+struct ScriptedVolumeSettings: VolumeSettingsSource {
     private let values: [String: AutomationValue]
 
     init(_ values: [String: AutomationValue]?, known: [ScriptingAPI.Field], context: String) throws {
@@ -104,7 +104,7 @@ private struct ScriptedVolumeSettings: VolumeSettingsSource {
         throw AutomationError("\(context): unknown setting '\(extra.prefix(64))'. Supported: \(names.sorted().joined(separator: ", ")).")
     }
 
-    private func read<T>(_ key: String, _ what: String, _ get: (AutomationValue) -> T?) throws -> T? {
+    func read<T>(_ key: String, _ what: String, _ get: (AutomationValue) -> T?) throws -> T? {
         guard let value = values[key] else { return nil }
         guard let found = get(value) else { throw VolumeRefusal("Give '\(key)' as \(what).") }
         return found

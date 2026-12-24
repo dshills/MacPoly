@@ -27,24 +27,24 @@ func stool(scene *macpoly.Scene, legs int) error {
 	if err != nil {
 		return err
 	}
-	seat, err := scene.Add("Seat", "cylinder")
+	seat, err := scene.AddSized("Seat", "cylinder", macpoly.Vector{0.36, 0.04, 0.36})
 	if err != nil {
 		return err
 	}
-	if err := seat.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.46, front}, Scale: &macpoly.Vector{0.18, 0.02, 0.18}}); err != nil {
+	if err := seat.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.46, front}}); err != nil {
 		return err
 	}
 	shape, err := seat.Mesh().Read()
 	if err != nil {
 		return err
 	}
-	if err := seat.Mesh().Inset(macpoly.Faces(highest(shape)), macpoly.InsetSettings{Thickness: 0.15}); err != nil {
+	if err := seat.Mesh().Inset(macpoly.Faces(highest(shape)), macpoly.InsetSettings{Thickness: 0.027}); err != nil {
 		return err
 	}
-	if err := seat.Mesh().Extrude(macpoly.LastResult, macpoly.ExtrudeSettings{Distance: -0.4}); err != nil {
+	if err := seat.Mesh().Extrude(macpoly.LastResult, macpoly.ExtrudeSettings{Distance: -0.008}); err != nil {
 		return err
 	}
-	if _, err := seat.AddBevel(macpoly.BevelModifier{Width: macpoly.Set(0.05), Segments: macpoly.Set(3)}); err != nil {
+	if _, err := seat.AddBevel(macpoly.BevelModifier{Width: macpoly.Set(0.004), Segments: macpoly.Set(3)}); err != nil {
 		return err
 	}
 	if err := seat.SetMaterial(oak); err != nil {
@@ -55,14 +55,13 @@ func stool(scene *macpoly.Scene, legs int) error {
 	for number := range legs {
 		turn := 2 * math.Pi * float64(number) / float64(legs)
 		x, z := math.Cos(turn), math.Sin(turn)
-		lean := 8 * math.Pi / 180
-		leg, err := scene.Add(fmt.Sprintf("Leg %d", number+1), "cylinder")
+		lean := 8.0
+		leg, err := scene.AddSized(fmt.Sprintf("Leg %d", number+1), "cylinder", macpoly.Vector{0.028, 0.45, 0.028})
 		if err != nil {
 			return err
 		}
 		if err := leg.Place(macpoly.Place{
-			Position: &macpoly.Vector{0.14 * x, 0.22, front + 0.14*z}, Scale: &macpoly.Vector{0.014, 0.225, 0.014},
-			Rotation: &macpoly.Quaternion{z * math.Sin(lean/2), 0, -x * math.Sin(lean/2), math.Cos(lean / 2)}}); err != nil {
+			Position: &macpoly.Vector{0.14 * x, 0.22, front + 0.14*z}, Degrees: &macpoly.Vector{z * lean, 0, -x * lean}}); err != nil {
 			return err
 		}
 		if err := leg.SetMaterial(oak); err != nil {

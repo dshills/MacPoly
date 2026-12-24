@@ -92,6 +92,7 @@ final class PhysicsMeshCollider: PhysicsCollider, @unchecked Sendable {
             }
         }
         edges.sort { $0.key != $1.key ? $0.key < $1.key : $0.id < $1.id }
+        try Task.checkCancellation()
         var across = [Int32](repeating: -1, count: edgeCount), closed = corners.count >= 4
         var start = 0
         while start < edges.count {
@@ -140,6 +141,8 @@ final class PhysicsMeshCollider: PhysicsCollider, @unchecked Sendable {
         lower = low - middle
         upper = high - middle
 
+        // Not later: a stop would leave the memory behind.
+        try Task.checkCancellation()
         vertices = .allocate(capacity: welded.count)
         for (i, q) in welded.enumerated() { (vertices + i).initialize(to: q - middle) }
         vertexNormals = .allocate(capacity: welded.count)
@@ -167,7 +170,6 @@ final class PhysicsMeshCollider: PhysicsCollider, @unchecked Sendable {
                 cursor[v] += 2
             }
         }
-        try Task.checkCancellation()
 
         // Tree. Halving by count bounds its depth.
         let count = solid.count

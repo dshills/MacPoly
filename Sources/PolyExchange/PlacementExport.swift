@@ -86,7 +86,9 @@ enum PlacementExport {
             guard let mesh = packet.meshes[host.contentKey], mesh.displayMesh.indexCount > 0, !mesh.meshHandle.isReadOnlyPreview else {
                 return issue(host.objectID, "Missing or invalid prototype.", "Repair the prototype geometry.")
             }
-            if let data = snapshot.objects[host.objectID]?.kind.meshData, data.skinBinding != nil || !data.shapeKeys.isEmpty {
+            // Particles only leave from the deformed mesh. They do not deform themselves.
+            if let object = snapshot.objects[host.objectID], object.particles?.isEnabled != true, let data = object.kind.meshData,
+               data.skinBinding != nil || !data.shapeKeys.isEmpty {
                 return issue(host.objectID, "A skin or morph cannot be transferred to independent prototypes.",
                              "Bake the deformed emitter before scattering.")
             }

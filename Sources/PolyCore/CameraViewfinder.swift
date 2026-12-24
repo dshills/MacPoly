@@ -86,6 +86,16 @@ public struct CameraViewfinder: Sendable, Hashable, Codable {
         self.backdrops = backdrops
     }
 
+    private enum CodingKeys: String, CodingKey { case guides, surround, backdrops }
+
+    /// A set has no order of its own, so the guides are written in the order of their list. Equal cameras are then equal files.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(CameraGuide.allCases.filter(guides.contains), forKey: .guides)
+        try c.encode(surround, forKey: .surround)
+        try c.encode(backdrops, forKey: .backdrops)
+    }
+
     public func validate() throws {
         guard (0...1).contains(surround) else {
             throw PolyCoreError.invalidOperation("Choose a surround between 0 and 1.")

@@ -653,7 +653,7 @@ extension PackageCodec.DecodedScenePayload {
             }
             sculpts[id] = sculpt
         }
-        let snapshot = DocumentSnapshot(
+        var snapshot = DocumentSnapshot(
             documentID: documentID,
             generation: generation,
             revision: revision,
@@ -675,6 +675,7 @@ extension PackageCodec.DecodedScenePayload {
             paintStacks: paintStacks,
             physics: self.physics,
             meshMotions: Dictionary(uniqueKeysWithValues: motionDigests.keys.compactMap { id in motions[MotionMember.path(for: id)].map { (id, $0) } }),
+            shatterGroups: self.shatterGroups,
             volumeBakes: bakes,
             meshCaches: Dictionary(uniqueKeysWithValues: meshCacheRecords.compactMap { id, record in
                 motions[MotionMember.path(for: id, isCache: true)].map { (id, record.cache($0)) }
@@ -696,6 +697,7 @@ extension PackageCodec.DecodedScenePayload {
             isReadOnly: readOnly,
             repairIssues: repairIssues
         )
+        snapshot.palettes = palettes
 
         do {
             try snapshot.compositeGraph?.validateStructure()

@@ -164,11 +164,13 @@ actor CompositeFilmShelf {
         if let old, case .render = need.binding { request.passes.formUnion(entries[old].passes) }
         let base = shot.request(canvas, engine: engine, tracing: tracing, isDraft: isDraft)
         made += 1
-        let task = Task.detached(priority: .userInitiated) { [films, request] in
+        // Whoever waits for this film hears when a reset of the graphics chip holds it up.
+        let work = GraphicsResetReport.carried { [films, request] (_: Void) in
             let result = try CompositeFilms.gather([request], base: base, from: films, cancelled: { Task.isCancelled })
             guard let film = result.values.first else { throw CompositeError("The render of ‘\(request.source)’ did not finish.") }
             return film
         }
+        let task = Task.detached(priority: .userInitiated) { try work(()) }
         let entry = Entry(key: key, passes: request.passes, id: "\(made)", task: task, used: clock)
         if let old { entries[old] = entry } else { entries.append(entry) }
         return entry

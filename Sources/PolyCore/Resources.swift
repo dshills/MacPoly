@@ -234,9 +234,9 @@ public enum ModifierKind: Sendable, Hashable, Codable {
         case .decimate: return "Decimate"
         case .smooth: return "Smooth"
         case .wireframe: return "Wireframe"
-        case .screw: return "Screw"
+        case .screw: return "Spin"
         case .hairStrands: return "Hair / Fur / Grass"
-        case .particleEmitter(let preset, _, _, _, _, _, _, _, _): return "Particles (\(preset.displayName))"
+        case .particleEmitter(let preset, _, _, _, _, _, _, _, _): return "Particle Loop (\(preset.displayName))"
         }
     }
 }
@@ -553,7 +553,7 @@ public enum ProceduralSurfacePattern: String, CaseIterable, Codable, Sendable, H
 public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public private(set) var id: MaterialID
 
-    func copy(id: MaterialID, name: String) -> Self {
+    public func copy(id: MaterialID, name: String) -> Self {
         var clone = self
         clone.id = id
         clone.name = name

@@ -10,6 +10,13 @@ final class StudioInterfaceTests: XCTestCase {
         return StudioGuide(now).steps.map(\.text)
     }
 
+    func testForcesAndBreakingPointsSayWhatToDo() {
+        XCTAssertEqual(guide { $0.subject = .force(turns: true) }.first, "Drag the arrows to move the force")
+        XCTAssertEqual(guide { $0.subject = .force(turns: true); $0.tool = "Rotate" }.first, "Drag the rings to aim the force")
+        XCTAssertEqual(guide { $0.subject = .force(turns: false); $0.tool = "Rotate" }.first, "Choose Move on the left to place the force")
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.breaking = "Vase" }, ["Click Vase where it should break the most", "Cancel"])
+    }
+
     func testEverySituationHasSomethingToDoNext() {
         for workspace in WorkspaceKind.allCases {
             for mode in InteractionMode.allCases {
@@ -84,6 +91,8 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertEqual(StudioGuide.count(6, "edge"), "6 edges")
         XCTAssertTrue(StudioGuide.countText(objects: 1, faces: 1).hasSuffix("1 face"))
         XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 0).hasPrefix("2 objects"))
+        XCTAssertFalse(StudioGuide.countText(objects: 2, faces: 131, edited: 131).contains("modifiers"))
+        XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 400, edited: 131).hasSuffix("400 faces (131 before modifiers)"))
     }
 
     /// Chosen buttons are filled with the accent color, so its label has to be readable in every appearance.

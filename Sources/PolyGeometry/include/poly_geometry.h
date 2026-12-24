@@ -576,6 +576,10 @@ const PGDisplaySubmesh* pg_display_mesh_submeshes(PGDisplayMeshRef dm);
 size_t pg_display_mesh_wire_index_count(PGDisplayMeshRef dm);
 const uint32_t* pg_display_mesh_wire_indices(PGDisplayMeshRef dm);
 
+// `split` is a triangulated copy of `original` that stands in for it in one frame. The diagonals it adds
+// are left out of the display lines, also after pg_mesh_deform_positions. An edited copy draws every edge.
+void pg_mesh_hide_added_edges(PGMeshRef split, PGMeshRef original);
+
 // Commit triangulation into editable mesh (required for sculpting / explicit triangulate)
 PGStatus pg_mesh_commit_triangulate(
     PGMeshRef mesh,
@@ -707,6 +711,13 @@ PGStatus pg_mesh_inset_faces(
     PGMeshRef* outMesh,
     PGRemapTable* outRemap,
     PGDiagnosticList* outDiagnostics
+);
+
+// Inset every selected face on its own in one pass. Faces that touch get a
+// border each, need not lie in one plane, and may be slightly bent.
+PGStatus pg_mesh_inset_individual(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double thickness, double depth,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
 );
 
 PGStatus pg_mesh_loop_cut(
@@ -1431,6 +1442,16 @@ PGStatus pg_mesh_extrude_2d_polygons(
     PGDiagnosticList* outDiagnostics
 );
 
+// The closed surface around the share `keep`, between 0 and 1, of what fills a box of nx x ny x nz values, centred on the origin.
+// `detail` is the number of cells along its longest side, from 8 to 256, and `smoothing` softens the values first, up to 20 times.
+PGStatus pg_volume_surface(const float* values, int32_t nx, int32_t ny, int32_t nz, PGVec3d size, double keep, uint32_t detail,
+                           uint32_t smoothing, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// How full of a shape each of nx x ny x nz cells is, from 0 to 1. Points are in cells from the corner of the grid. `softness` says how often
+// the result is softened, up to 512 times: n times blurs it by about the root of n / 2 cells.
+PGStatus pg_volume_fill(const PGVec3d* points, size_t pointCount, const int32_t* triangles, size_t triangleCount,
+                        int32_t nx, int32_t ny, int32_t nz, uint32_t softness, float* values);
+
 // SDF Voxel Remesh (Surface Nets / Dual-Grid SDF remesher producing clean watertight manifold quads/tris).
 PGStatus pg_mesh_voxel_remesh(
     PGMeshRef mesh,
@@ -1753,6 +1774,31 @@ PGStatus pg_mesh_auto_repair(
     PGMeshRepairReport* outReport,
     PGDiagnosticList* outDiagnostics
 );
+
+typedef struct PGShatterBond {
+    uint32_t a, b; // Indices of two pieces.
+    double area;   // Of the face their pieces share, in the mesh's units.
+} PGShatterBond;
+
+typedef struct PGShatterBondList {
+    PGShatterBond* items;
+    size_t count;
+} PGShatterBondList;
+
+typedef struct PGShatterPieceList {
+    PGMeshRef* items;
+    size_t count;
+} PGShatterPieceList;
+
+// Cuts a closed mesh of up to 200,000 triangles into the Voronoi cells of 2 to 500 seeds. Broken faces get `insideSlot`.
+// A cell that misses the mesh gives no piece, and one that cuts off several loose parts gives several, up to 500 in all.
+// The pieces carry the UUID of the mesh. Retain those that outlive the list, and free it with pg_shatter_pieces_free.
+// `keepGoing` may be null. It is asked often on the calling thread. False ends the work with PG_ERR_CANCELLED.
+// On an error there are no pieces and no bonds. Free the bonds with pg_shatter_bonds_free.
+PGStatus pg_mesh_shatter(PGMeshRef mesh, const PGVec3d* seeds, size_t count, uint32_t insideSlot, bool (*keepGoing)(void* context),
+                         void* context, PGShatterPieceList* outPieces, PGShatterBondList* outBonds, PGDiagnosticList* outDiagnostics);
+void pg_shatter_pieces_free(PGShatterPieceList* pieces);
+void pg_shatter_bonds_free(PGShatterBondList* bonds);
 
 // Bounded Zstandard decoder. Sizing returns zero for unreadable, unknown,
 // empty or excessive expansions. Decode requires exactly that many bytes.

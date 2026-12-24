@@ -130,9 +130,18 @@ enum ScriptCommand {
             var refused = [String]()
             let program = try ScriptProgram(script: options.script, arguments: options.arguments,
                                             libraries: options.libraries ?? bundledLibraries, python: options.python)
+            // Asked for before the script does anything, so that nothing turns up one by one.
+            let needs = ScriptLanguage(rawValue: options.script.pathExtension.lowercased()).flatMap { language in
+                (try? String(contentsOf: options.script, encoding: .utf8)).map { ScriptNeeds(text: $0, language: language) }
+            }
+            if let needs, needs.isCertain, !Set(needs.permissions).isSubset(of: options.allowed) {
+                let lines = needs.list.filter { !options.allowed.contains($0.permission) }.map { "\($0.permission.rawValue) (line \($0.line))" }
+                return fail(.invalidInput, "The script is not allowed to use \(lines.joined(separator: ", ")). It was not run.",
+                            advice: "If you trust the script, allow this with: --allow \(needs.permissions.map(\.rawValue).joined(separator: ","))")
+            }
             let result = try ScriptRunner.run(program, snapshot: start, selection: history.effectiveSelection,
                 label: options.script.deletingPathExtension().lastPathComponent, services: .evaluated(),
-                tools: MCPScriptTools(folder: options.script.deletingLastPathComponent()),
+                tools: MCPScriptTools(folder: options.script.deletingLastPathComponent()), needs: needs,
                 approve: { request in
                     switch request {
                     case .permissions(let names):

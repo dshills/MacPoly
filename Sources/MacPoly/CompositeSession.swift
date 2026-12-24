@@ -39,6 +39,8 @@ import PolyMetal
     /// Chosen for sources that the project does not know. They are remembered until the project closes.
     var files: [CompositeInput: CompositeFile] = [:]
     private(set) var isSaving = false
+    /// Says when a reset of the graphics chip holds up the picture.
+    let resetNotice = GraphicsResetNotice()
     private(set) var picture: CompositeMade?
     private(set) var isSharp = false
     private(set) var isWorking = false
@@ -201,8 +203,14 @@ import PolyMetal
     func save(to url: URL) async throws {
         guard !isSaving, let shot = host?.compositeShot, let job = jobs(shot)?.picture else { throw CompositeError("There is no picture to save yet.") }
         isSaving = true
-        defer { isSaving = false }
-        try await Task.detached(priority: .userInitiated) { [worker] in try await worker.save(job, to: url) }.value
+        let listener = resetNotice.begin()
+        defer {
+            isSaving = false
+            resetNotice.end()
+        }
+        try await Task.detached(priority: .userInitiated) { [worker] in
+            try await GraphicsResetReport.listening(listener) { try await worker.save(job, to: url) }
+        }.value
     }
 
     func open() {
@@ -217,6 +225,7 @@ import PolyMetal
         for task in [quick, full, small, looking] { task?.cancel() }
         (quick, full, small, looking, pending, origin) = (nil, nil, nil, nil, nil, nil)
         (picture, pictures, isWorking) = (nil, [:], false)
+        resetNotice.end()
     }
 
     /// Makes the picture again after any change. A quick one follows the controls, the full one comes once they rest.
@@ -229,6 +238,7 @@ import PolyMetal
             for task in [quick, full, small, looking] { task?.cancel() }
             (quick, full, small, looking, pending, origin, problem) = (nil, nil, nil, nil, nil, nil, nil)
             (picture, pictures, isWorking) = (nil, [:], false)
+            resetNotice.end()
             return
         }
         if graph == nil {
@@ -269,8 +279,12 @@ import PolyMetal
 
     private func make(_ job: CompositeJob) async {
         let result: Result<CompositeMade, any Error>
-        do { result = .success(try await Task.detached(priority: .userInitiated) { [worker] in try await worker.render(job) }.cancellableValue) } catch { result = .failure(error) }
+        let listener = resetNotice.begin()
+        let task = Task.detached(priority: .userInitiated) { [worker] in try await GraphicsResetReport.listening(listener) { try await worker.render(job) } }
+        do { result = .success(try await task.cancellableValue) } catch { result = .failure(error) }
+        // A picture that was cancelled leaves the notice to the one after it.
         guard !Task.isCancelled else { return }
+        resetNotice.end()
         switch result {
         case .success(let made):
             (picture, problem, isSharp) = (made, nil, !job.isDraft)

@@ -77,6 +77,7 @@ public final class RenderJobManager {
     public private(set) var jobs: [RenderJobProgress] = []
     public private(set) var movieExports: [MovieExportJobState] = []
     public private(set) var lastSubmissionError: String?
+    private(set) var resetNotices: [RenderJobID: GraphicsResetNotice] = [:]
 
     private var streamTask: Task<Void, Never>?
     private var movieExportTasks: [UUID: Task<Void, Never>] = [:]
@@ -97,6 +98,7 @@ public final class RenderJobManager {
     }
 
     private func applyProgressUpdate(_ progress: RenderJobProgress) {
+        noteReset(in: progress)
         if let idx = jobs.firstIndex(where: { $0.id == progress.id }) {
             jobs[idx] = progress
         } else {
@@ -112,6 +114,16 @@ public final class RenderJobManager {
                 )
             }
         }
+    }
+
+    private func noteReset(in progress: RenderJobProgress) {
+        if progress.state.isTerminal {
+            resetNotices.removeValue(forKey: progress.id)?.end()
+        } else if progress.isRepeatingLostWork {
+            let notice = resetNotices[progress.id] ?? GraphicsResetNotice()
+            resetNotices[progress.id] = notice
+            notice.hear(.repeating)
+        } else { resetNotices[progress.id]?.hear(.caughtUp) }
     }
 
     public var activeJobs: [RenderJobProgress] {

@@ -537,7 +537,15 @@ struct CompositeResult: View {
         .clipped()
         .overlay(alignment: .topLeading) { heading.padding(10) }
         .overlay(alignment: .topTrailing) { HStack(spacing: 8) { view; if session.graph != nil { before }; save }.padding(10) }
-        .overlay(alignment: .bottomLeading) { status.padding(10) }
+        .overlay(alignment: .bottomLeading) {
+            VStack(alignment: .leading, spacing: 6) {
+                if session.resetNotice.isShown {
+                    GraphicsResetLine(notice: session.resetNotice).padding(.horizontal, 11).padding(.vertical, 6).studioGlassPanel(cornerRadius: 9)
+                }
+                status
+            }
+            .padding(10)
+        }
         .overlay { if let problem = session.problem { trouble(problem) } }
         .accessibilityElement(children: .contain).accessibilityLabel("Finished picture").accessibilityIdentifier("macpoly.compositing.picture")
     }

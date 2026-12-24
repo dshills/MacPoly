@@ -41,7 +41,7 @@ public struct GameAssetRealization: Sendable {
     /// - Parameter collisionBesideOwner: Place collision next to the owner instead of below it.
     ///   Unreal only matches collision that shares the render mesh's parent.
     public init(_ source: DocumentSnapshot, owners: Set<ObjectID>, collisionBesideOwner: Bool = false,
-                evaluator: SceneEvaluator = SceneEvaluator()) {
+                evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) {
         snapshot = source
         let hosts = source.objectOrder.filter { owners.contains($0) && source.objects[$0]?.gameAsset != nil }
         guard !hosts.isEmpty else { return }
@@ -142,7 +142,7 @@ public struct GameAssetRealization: Sendable {
     }
 
     /// Points of the evaluated mesh at rest, for fitting collision to it.
-    public static func restPoints(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator()) throws -> [SIMD3<Double>] {
+    public static func restPoints(of id: ObjectID, in source: DocumentSnapshot, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> [SIMD3<Double>] {
         guard let mesh = restMeshes([id], in: source, evaluator: evaluator)[id], mesh.vertexCount > 0 else {
             throw PolyCoreError.invalidOperation("The object has no evaluated mesh.")
         }
@@ -151,7 +151,7 @@ public struct GameAssetRealization: Sendable {
 
     /// Turns a generated level into a mesh object beside its owner that can be edited by hand.
     public static func editableLevel(_ levelID: UUID, of owner: ObjectID, in source: DocumentSnapshot,
-                                     evaluator: SceneEvaluator = SceneEvaluator()) throws -> DocumentCommand {
+                                     evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> DocumentCommand {
         guard let host = source.objects[owner], var spec = host.gameAsset, let index = spec.levels.firstIndex(where: { $0.id == levelID }),
               case .reduced = spec.levels[index].source else {
             throw PolyCoreError.invalidOperation("Choose a generated detail level.")
@@ -163,7 +163,7 @@ public struct GameAssetRealization: Sendable {
               let level = realized.snapshot.objects[made], var data = level.kind.meshData, let mesh = realized.snapshot.meshes[data.meshID] else {
             throw PolyCoreError.invalidOperation(realized.errors.first?.message ?? "The level could not be generated.")
         }
-        data.shapeKeys = data.shapeKeys.map { ShapeKey(name: $0.name, weight: $0.weight, vertexDeltas: $0.vertexDeltas) }
+        data.renewShapeKeys()
         var place = host.transform
         let world = source.worldMatrix(objectID: owner), bounds = mesh.bounds.transformed(by: world)
         let aside = SIMD3((bounds.max.x - bounds.min.x) * 1.25 * Double(index + 1), 0, 0)
@@ -238,7 +238,8 @@ public struct GameAssetRealization: Sendable {
             // Shapes pair by name so that the owner's animation drives both meshes.
             result.shapeKeys = otherData.shapeKeys.map { key in
                 guard let match = data.shapeKeys.first(where: { $0.name == key.name }) else { return key }
-                return ShapeKey(id: match.id, name: key.name, weight: match.weight, vertexDeltas: key.vertexDeltas)
+                return ShapeKey(id: match.id, name: key.name, weight: match.weight, vertexDeltas: key.vertexDeltas, range: match.range,
+                                isMuted: match.isMuted, isSolo: match.isSolo)
             }
             // Share the pivot, but honor scale that was never applied to the mesh.
             transform.scale = other.transform.scale / owner.transform.scale

@@ -43,6 +43,11 @@
       "type" : "number"
     },
     {
+      "name" : "orthographicWidth",
+      "required" : false,
+      "type" : "number"
+    },
+    {
       "name" : "sensorWidth",
       "required" : false,
       "type" : "number"
@@ -276,6 +281,11 @@
           "type" : "quaternion"
         },
         {
+          "name" : "degrees",
+          "required" : true,
+          "type" : "vector3"
+        },
+        {
           "name" : "scale",
           "required" : true,
           "type" : "vector3"
@@ -330,6 +340,11 @@
             "circle",
             "geoSphere"
           ]
+        },
+        {
+          "name" : "size",
+          "required" : false,
+          "type" : "vector3"
         }
       ],
       "input" : {
@@ -358,6 +373,14 @@
               "geoSphere"
             ],
             "type" : "string"
+          },
+          "size" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
           }
         },
         "required" : [
@@ -380,9 +403,14 @@
           "name" : "meshID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
-      "summary" : "Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."
+      "summary" : "Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."
     },
     {
       "changes" : true,
@@ -441,6 +469,11 @@
           "type" : "quaternion"
         },
         {
+          "name" : "degrees",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
           "name" : "scale",
           "required" : false,
           "type" : "vector3"
@@ -449,6 +482,14 @@
       "input" : {
         "additionalProperties" : false,
         "properties" : {
+          "degrees" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
           "id" : {
             "format" : "uuid",
             "type" : "string"
@@ -488,7 +529,7 @@
       "result" : [
 
       ],
-      "summary" : "Moves, turns or scales an object. Values replace the current ones."
+      "summary" : "Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them."
     },
     {
       "changes" : true,
@@ -1104,6 +1145,11 @@
           "name" : "collectionID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a collection, inside another one if you name it."
@@ -1560,6 +1606,11 @@
           "name" : "meshID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds an object with its own geometry."
@@ -2213,6 +2264,11 @@
           "name" : "faces",
           "required" : false,
           "type" : "integers"
+        },
+        {
+          "name" : "paletteColor",
+          "required" : false,
+          "type" : "text"
         }
       ],
       "input" : {
@@ -2252,6 +2308,9 @@
             ],
             "type" : "string"
           },
+          "paletteColor" : {
+            "type" : "string"
+          },
           "positions" : {
             "contentEncoding" : "base64",
             "type" : "string"
@@ -2282,7 +2341,7 @@
           "type" : "integer"
         }
       ],
-      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."
+      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color."
     },
     {
       "changes" : true,
@@ -2391,6 +2450,323 @@
           "required" : true,
           "type" : "choice",
           "values" : [
+            "directional",
+            "point",
+            "spot",
+            "area"
+          ]
+        },
+        {
+          "name" : "translation",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "lookAt",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [
+              "directional",
+              "point",
+              "spot",
+              "area"
+            ],
+            "type" : "string"
+          },
+          "lookAt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "translation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "name" : "light.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        }
+      ],
+      "summary" : "Adds a light. The strength of a directional light is in lux and starts at 5. A point light starts at 50 and a spot at 80, in candela. An area light starts at 18, and is 2 m by 1.5 m."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : true,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id",
+          "settings"
+        ],
+        "type" : "object"
+      },
+      "name" : "light.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes a light. Settings that are left out stay as they are."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "translation",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "lookAt",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "active",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "lookAt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "translation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "name" : "camera.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        }
+      ],
+      "summary" : "Adds a camera. Pictures use it from then on, unless active is false."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "active",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "camera.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes a camera, or makes it the one that pictures use. Settings that are left out stay as they are."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "lookAt",
+          "required" : true,
+          "type" : "vector3"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "lookAt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "id",
+          "lookAt"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.lookAt",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Points a light or a camera at a place. Other objects turn the side to it that faces away from you in the front view."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "kind",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
             "smoke",
             "fire",
             "fog"
@@ -2451,6 +2827,11 @@
           "name" : "id",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."
@@ -2661,6 +3042,379 @@
 
       ],
       "summary" : "Takes a mesh out of the emitters and obstacles of smoke or fire."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "starter",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "sparks",
+            "droplets",
+            "snow",
+            "bubbles",
+            "embers",
+            "burst"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "starter" : {
+            "enum" : [
+              "sparks",
+              "droplets",
+              "snow",
+              "bubbles",
+              "embers",
+              "burst"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "particles.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "particles.remove",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Stops a mesh from giving off particles."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "kind",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "wind",
+            "vortex",
+            "attraction",
+            "turbulence"
+          ]
+        },
+        {
+          "name" : "nearID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [
+              "wind",
+              "vortex",
+              "attraction",
+              "turbulence"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nearID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "name" : "force.add",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "summary" : "Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "kind",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "wind",
+            "vortex",
+            "attraction",
+            "turbulence"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [
+              "wind",
+              "vortex",
+              "attraction",
+              "turbulence"
+            ],
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "force.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes a force, or turns an empty object into one."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "force.remove",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Makes a force a plain empty object again."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "shatter.break",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "pieces",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "mass",
+          "required" : true,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Breaks a closed mesh into solid pieces that are ready for physics, and hides the original."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : true,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "id",
+          "settings"
+        ],
+        "type" : "object"
+      },
+      "name" : "shatter.set",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "shatter.restore",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "summary" : "Deletes the pieces and brings the original back as it was."
     },
     {
       "changes" : false,
@@ -3529,6 +4283,26 @@
           "type" : "color"
         },
         {
+          "name" : "brows",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "mouth",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "expressions",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "blinks",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
           "name" : "translation",
           "required" : false,
           "type" : "vector3"
@@ -3575,7 +4349,18 @@
             "minItems" : 4,
             "type" : "array"
           },
+          "blinks" : {
+            "type" : "boolean"
+          },
           "bottom" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "brows" : {
             "items" : {
               "type" : "number"
             },
@@ -3601,6 +4386,9 @@
               "highest"
             ],
             "type" : "string"
+          },
+          "expressions" : {
+            "type" : "boolean"
           },
           "eyes" : {
             "items" : {
@@ -3643,6 +4431,14 @@
             "type" : "number"
           },
           "lips" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "mouth" : {
             "items" : {
               "type" : "number"
             },
@@ -3737,6 +4533,11 @@
           "type" : "id"
         },
         {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
           "name" : "skeletonID",
           "required" : true,
           "type" : "id"
@@ -3747,12 +4548,187 @@
           "type" : "records"
         },
         {
+          "name" : "expressions",
+          "required" : true,
+          "type" : "texts"
+        },
+        {
           "name" : "grip",
           "required" : false,
           "type" : "record"
+        },
+        {
+          "name" : "gunGrip",
+          "required" : false,
+          "type" : "records"
         }
       ],
-      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear."
+      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "short",
+            "swept",
+            "spiky",
+            "curly",
+            "bob",
+            "long",
+            "ponytail",
+            "bun",
+            "braid"
+          ]
+        },
+        {
+          "name" : "finish",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "locks",
+            "cards",
+            "strands"
+          ]
+        },
+        {
+          "name" : "length",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "volume",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "parting",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "curl",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "mess",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "density",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "seed",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "color",
+          "required" : false,
+          "type" : "color"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "curl" : {
+            "type" : "number"
+          },
+          "density" : {
+            "type" : "number"
+          },
+          "finish" : {
+            "enum" : [
+              "locks",
+              "cards",
+              "strands"
+            ],
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "length" : {
+            "type" : "number"
+          },
+          "mess" : {
+            "type" : "number"
+          },
+          "parting" : {
+            "type" : "number"
+          },
+          "seed" : {
+            "type" : "integer"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "style" : {
+            "enum" : [
+              "short",
+              "swept",
+              "spiky",
+              "curly",
+              "bob",
+              "long",
+              "ponytail",
+              "bun",
+              "braid"
+            ],
+            "type" : "string"
+          },
+          "volume" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "id",
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.hair",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."
     },
     {
       "changes" : true,
@@ -3849,9 +4825,156 @@
           "name" : "grip",
           "required" : false,
           "type" : "record"
+        },
+        {
+          "name" : "gunGrip",
+          "required" : false,
+          "type" : "records"
         }
       ],
-      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
+      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "gun",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "rifle",
+            "pistol"
+          ]
+        },
+        {
+          "name" : "moves",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "style",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "natural",
+            "bouncy",
+            "heavy"
+          ]
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fps",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "replace",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "fps" : {
+            "type" : "integer"
+          },
+          "gun" : {
+            "enum" : [
+              "rifle",
+              "pistol"
+            ],
+            "type" : "string"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "moves" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "speed" : {
+            "type" : "number"
+          },
+          "style" : {
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "ids",
+          "gun"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.gun",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "gunID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boltID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "magazineID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "isNew",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "hidden",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clips",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden."
     },
     {
       "changes" : false,
@@ -4649,6 +5772,8 @@
             "jointZ",
             "jointAngle",
             "shapeWeight",
+            "faceControlX",
+            "faceControlY",
             "bevelWidth",
             "thickness",
             "deformFactor",
@@ -4800,6 +5925,8 @@
               "jointZ",
               "jointAngle",
               "shapeWeight",
+              "faceControlX",
+              "faceControlY",
               "bevelWidth",
               "thickness",
               "deformFactor",
@@ -5266,6 +6393,11 @@
           "name" : "materialID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a material."
@@ -5362,6 +6494,11 @@
           "name" : "materialID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Makes a copy of a material."
@@ -5626,6 +6763,144 @@
 
       ],
       "summary" : "Removes a texture from a material."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "palette.get",
+      "permission" : "material.read",
+      "result" : [
+        {
+          "name" : "hasPalette",
+          "required" : true,
+          "type" : "flag"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "looks",
+          "required" : true,
+          "type" : "texts"
+        },
+        {
+          "name" : "colors",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "paintedObjects",
+          "required" : false,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Reads the palette of the project: its colors, its looks and what follows them."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "collect",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "swatches",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "looks",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "look",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "links",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "fills",
+          "required" : false,
+          "type" : "records"
+        },
+        {
+          "name" : "remove",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collect" : {
+            "type" : "boolean"
+          },
+          "fills" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "links" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "look" : {
+            "type" : "string"
+          },
+          "looks" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "remove" : {
+            "type" : "boolean"
+          },
+          "swatches" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "palette.edit",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away."
     },
     {
       "changes" : true,
@@ -6331,6 +7606,38 @@
     "limit_exceeded",
     "project_changed",
     "cancelled"
+  ],
+  "forceSettings" : [
+    {
+      "name" : "strength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "radius",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "falloff",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "swirlSize",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "seed",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "affects",
+      "required" : false,
+      "type" : "texts"
+    }
   ],
   "lightSettings" : [
     {
@@ -7329,7 +8636,42 @@
               "kind" : "new",
               "type" : "object"
             },
-            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m."
+            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "field" : "meshID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "shape",
+                "field" : "primitive",
+                "from" : "argument"
+              },
+              {
+                "argument" : "size",
+                "field" : "size",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "object.add",
+            "name" : "addSized",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a basic shape with this width, height and depth in meters. A plane and a circle have the height 0."
           },
           {
             "bindings" : [
@@ -7384,6 +8726,64 @@
               "type" : "material"
             },
             "summary" : "Adds a material."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "kind",
+                "field" : "kind",
+                "from" : "argument",
+                "required" : true
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "lightSettings"
+              }
+            ],
+            "command" : "light.add",
+            "name" : "addLight",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a light: directional, point, spot or area. It looks at the middle of the scene."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "cameraSettings"
+              }
+            ],
+            "command" : "camera.add",
+            "name" : "addCamera",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a camera that pictures use from then on. It looks at the middle of the scene."
           },
           {
             "bindings" : [
@@ -7553,6 +8953,58 @@
             "command" : "object.transform",
             "name" : "place",
             "summary" : "Moves, turns or scales it. Parts that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "point",
+                "field" : "lookAt",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.lookAt",
+            "name" : "lookAt",
+            "summary" : "Points it at a place. Lights and cameras shine and look there."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "required" : true,
+                "type" : "lightSettings"
+              }
+            ],
+            "command" : "light.set",
+            "name" : "changeLight",
+            "summary" : "Changes a light. Settings that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "required" : true,
+                "type" : "cameraSettings"
+              }
+            ],
+            "command" : "camera.set",
+            "name" : "changeCamera",
+            "summary" : "Changes a camera. Settings that are left out stay as they are."
           },
           {
             "bindings" : [
@@ -8078,9 +9530,14 @@
     "plain" : [
       "capabilities",
       "character.add",
+      "character.gun",
+      "character.hair",
       "character.moves",
       "clip.set",
       "curve.edit",
+      "force.add",
+      "force.remove",
+      "force.set",
       "graph.clear",
       "graph.get",
       "graph.mute",
@@ -8107,6 +9564,10 @@
       "objects.material",
       "objects.modifier",
       "objects.set",
+      "palette.edit",
+      "palette.get",
+      "particles.remove",
+      "particles.set",
       "physics.refine",
       "property.get",
       "property.set",
@@ -8121,6 +9582,9 @@
       "rig.removePose",
       "rigs.list",
       "scene.arrange",
+      "shatter.break",
+      "shatter.restore",
+      "shatter.set",
       "textures.bake",
       "textures.combine",
       "volume.add",
@@ -8135,6 +9599,7 @@
         "points" : "positions"
       },
       "place" : {
+        "degrees" : "degrees",
         "position" : "translation",
         "rotation" : "rotation",
         "scale" : "scale"
@@ -9032,6 +10497,164 @@
       "summary" : "Turns edges into thin bars."
     }
   ],
+  "particleSettings" : [
+    {
+      "name" : "enabled",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "showEmitter",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "origin",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "faces",
+        "points",
+        "volume"
+      ]
+    },
+    {
+      "name" : "look",
+      "required" : false,
+      "type" : "text"
+    },
+    {
+      "name" : "lookObjects",
+      "required" : false,
+      "type" : "texts"
+    },
+    {
+      "name" : "lookCollection",
+      "required" : false,
+      "type" : "text"
+    },
+    {
+      "name" : "startFrame",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "endFrame",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "rate",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "burst",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "speed",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "speedVariation",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "life",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "lifeVariation",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sizeVariation",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "turn",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "turnVariation",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "spreadDegrees",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "inherit",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "gravity",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "drag",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "hit",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "ignore",
+        "bounce",
+        "stick",
+        "die"
+      ]
+    },
+    {
+      "name" : "bounce",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "friction",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sizeOverLife",
+      "required" : false,
+      "type" : "sizeCurve"
+    },
+    {
+      "name" : "colorOverLife",
+      "required" : false,
+      "type" : "colorCurve"
+    },
+    {
+      "name" : "seed",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "substeps",
+      "required" : false,
+      "type" : "integer"
+    }
+  ],
   "permissions" : [
     "document.read",
     "document.edit",
@@ -9096,6 +10719,48 @@
     }
   ],
   "protocol" : 1,
+  "shatterSettings" : [
+    {
+      "name" : "pieces",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "seed",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "focus",
+      "required" : false,
+      "type" : "vector3"
+    },
+    {
+      "name" : "focusStrength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "insideMaterial",
+      "required" : false,
+      "type" : "text"
+    },
+    {
+      "name" : "hold",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "strength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "mass",
+      "required" : false,
+      "type" : "number"
+    }
+  ],
   "textureSettings" : [
     {
       "name" : "wrap",
@@ -9120,6 +10785,7 @@
   "types" : {
     "choice" : "One of the listed values.",
     "color" : "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
+    "colorCurve" : "One flat list of numbers: life from 0 to 1, red, green, blue, opacity, and so on. An empty list keeps the material.",
     "f32x2" : "Base64 of little-endian 32-bit floats, two for each corner.",
     "f32x4" : "Base64 of little-endian 32-bit floats, four for each corner.",
     "f64x3" : "Base64 of little-endian 64-bit floats, three for each point.",
@@ -9133,7 +10799,8 @@
     "quaternion" : "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
+    "sizeCurve" : "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

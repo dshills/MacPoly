@@ -49,15 +49,20 @@ def shape(package, named=True):
     objects, listed_materials = ask(package, {"op": "objects.list", "count": 4096}, {"op": "materials.list", "count": 4096})
     listed = [o for o in objects["objects"] if o["id"] not in old_objects()]
     materials = {m["id"]: (m["name"], m["settings"]) for m in listed_materials["materials"]}
-    questions = [q for o in listed for q in ({"op": "object.get", "id": o["id"]}, {"op": "mesh.read", "id": o["id"], "include": ["uvs", "materials"]},
-                                             {"op": "material.slots", "id": o["id"]}, {"op": "modifiers.list", "id": o["id"]})]
-    replies = [reply for i in range(0, len(questions), 512) for reply in ask(package, *questions[i:i + 512])]
+    def replies(questions):
+        return [reply for i in range(0, len(questions), 512) for reply in ask(package, *questions[i:i + 512])]
+
     found = []
-    for i, item in enumerate(listed):
-        get, mesh, slots, modifiers = replies[4 * i:4 * i + 4]
-        found.append((item["name"], {"place": [[round(x, 12) for x in get[k]] for k in ("translation", "rotation", "scale")],
-                                     "mesh": {k: mesh[k] for k in BUFFERS}, "materials": [materials[s] for s in slots["slots"] if s],
-                                     "modifiers": [(m["kind"], m["settings"]) for m in modifiers["modifiers"]]}))
+    for item, get in zip(listed, replies([{"op": "object.get", "id": o["id"]} for o in listed])):
+        found.append((item["name"], {"place": [[round(x, 12) for x in get[k]] for k in ("translation", "rotation", "scale")], "hasMesh": "meshID" in get}))
+    # Lights and cameras are objects too, and have only a place.
+    solid = [(o["id"], made) for o, (_, made) in zip(listed, found) if made["hasMesh"]]
+    details = replies([q for i, _ in solid for q in ({"op": "mesh.read", "id": i, "include": ["uvs", "materials"]}, {"op": "material.slots", "id": i},
+                                                     {"op": "modifiers.list", "id": i})])
+    for i, (_, made) in enumerate(solid):
+        mesh, slots, modifiers = details[3 * i:3 * i + 3]
+        made.update({"mesh": {k: mesh[k] for k in BUFFERS}, "materials": [materials[s] for s in slots["slots"] if s],
+                     "modifiers": [(m["kind"], m["settings"]) for m in modifiers["modifiers"]]})
     return dict(found) if named else found
 
 
@@ -117,7 +122,10 @@ def main():
             for kind in ("py", "ts"):
                 made = done[f"{name}.{kind}"]
                 assert made.returncode == 0 and words in made.stderr + made.stdout, (name, kind, made.stdout, made.stderr)
-        assert "not allowed" in done["refused"].stderr and "stop here" in done["crash"].stderr
+        # What a script needs is read from its text, so a refused one never starts and only MacPoly speaks.
+        refused = json.loads(done["refused"].stdout)["errors"][0]["message"]
+        assert "not allowed to use mesh.read" in refused and "It was not run." in refused, refused
+        assert "stop here" in done["crash"].stderr, done["crash"]
         for name in ("refused", "crash", "no tools"):
             assert done[name].returncode == 3 and not (place / f"{name}.macpoly").exists(), done[name]
     assert digest(PROJECT) == before, "The project changed"

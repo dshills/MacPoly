@@ -436,12 +436,12 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func duplicateObjectsAction(_ sender: Any?) {
         if state.references.duplicateSelected(in: state) { return }
         guard !state.selection.selectedObjectIDs.isEmpty else { return }
-        _ = state.commit(.duplicateObjects(objectIDs: state.selection.selectedObjectIDs, linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
+        state.duplicate(state.selection.selectedObjectIDs, linked: false)
     }
 
     @objc public func duplicateLinkedObjectsAction(_ sender: Any?) {
         guard !state.selection.selectedObjectIDs.isEmpty else { return }
-        _ = state.commit(.duplicateObjects(objectIDs: state.selection.selectedObjectIDs, linked: true, offset: SIMD3<Double>(0.5, 0, 0)))
+        state.duplicate(state.selection.selectedObjectIDs, linked: true)
     }
 
     @objc public func deleteSelectionAction(_ sender: Any?) { state.deleteSelection() }

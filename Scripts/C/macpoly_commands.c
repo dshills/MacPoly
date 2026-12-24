@@ -44,6 +44,7 @@ mp_object_get_result mp_cmd_object_get(mp_scene *scene, mp_object_get_fields fie
     result.name = mp_text(mp_get(reply, "name"));
     result.translation = mp_take_vector(mp_get(reply, "translation"));
     result.rotation = mp_take_quaternion(mp_get(reply, "rotation"));
+    result.degrees = mp_take_vector(mp_get(reply, "degrees"));
     result.scale = mp_take_vector(mp_get(reply, "scale"));
     result.visible = mp_get(reply, "visible") && mp_get(reply, "visible")->flag;
     result.mesh_id = mp_text(mp_get(reply, "meshID"));
@@ -59,10 +60,12 @@ mp_object_add_result mp_cmd_object_add(mp_scene *scene, mp_object_add_fields fie
     mp_put_text(&w, "meshID", fields.mesh_id, true);
     mp_put_text(&w, "name", fields.name, true);
     mp_put_text(&w, "primitive", fields.primitive, true);
+    if (fields.size.set) mp_put_numbers(&w, "size", (double[]){fields.size.x, fields.size.y, fields.size.z}, 3);
     const mp_json *reply = mp_command(scene, "object.add", mp_end(&w));
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
     result.mesh_id = mp_text(mp_get(reply, "meshID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -80,6 +83,7 @@ void mp_cmd_object_transform(mp_scene *scene, mp_object_transform_fields fields)
     mp_put_text(&w, "id", fields.id, true);
     if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
     if (fields.rotation.set) mp_put_numbers(&w, "rotation", (double[]){fields.rotation.x, fields.rotation.y, fields.rotation.z, fields.rotation.w}, 4);
+    if (fields.degrees.set) mp_put_numbers(&w, "degrees", (double[]){fields.degrees.x, fields.degrees.y, fields.degrees.z}, 3);
     if (fields.scale.set) mp_put_numbers(&w, "scale", (double[]){fields.scale.x, fields.scale.y, fields.scale.z}, 3);
     mp_command(scene, "object.transform", mp_end(&w));
 }
@@ -206,6 +210,7 @@ mp_collection_add_result mp_cmd_collection_add(mp_scene *scene, mp_collection_ad
     const mp_json *reply = mp_command(scene, "collection.add", mp_end(&w));
     if (!reply) return result;
     result.collection_id = mp_text(mp_get(reply, "collectionID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -304,6 +309,7 @@ mp_mesh_add_result mp_cmd_mesh_add(mp_scene *scene, mp_mesh_add_fields fields) {
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
     result.mesh_id = mp_text(mp_get(reply, "meshID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -435,6 +441,7 @@ mp_mesh_paint_colors_result mp_cmd_mesh_paint_colors(mp_scene *scene, mp_mesh_pa
     if (fields.whole_faces.set) mp_put_bool(&w, "wholeFaces", fields.whole_faces.value);
     if (fields.mirror.set) mp_put_bool(&w, "mirror", fields.mirror.value);
     mp_put_integers(&w, "faces", fields.faces, false);
+    mp_put_text(&w, "paletteColor", fields.palette_color, false);
     const mp_json *reply = mp_command(scene, "mesh.paintColors", mp_end(&w));
     if (!reply) return result;
     result.corners = (long)mp_value(mp_get(reply, "corners"));
@@ -461,6 +468,65 @@ mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refin
     return result;
 }
 
+mp_light_add_result mp_cmd_light_add(mp_scene *scene, mp_light_add_fields fields) {
+    mp_light_add_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "name", fields.name, true);
+    mp_put_text(&w, "kind", fields.kind, true);
+    if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
+    if (fields.look_at.set) mp_put_numbers(&w, "lookAt", (double[]){fields.look_at.x, fields.look_at.y, fields.look_at.z}, 3);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "light.add", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.name = mp_text(mp_get(reply, "name"));
+    return result;
+}
+
+void mp_cmd_light_set(mp_scene *scene, mp_light_set_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_command(scene, "light.set", mp_end(&w));
+}
+
+mp_camera_add_result mp_cmd_camera_add(mp_scene *scene, mp_camera_add_fields fields) {
+    mp_camera_add_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "name", fields.name, true);
+    if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
+    if (fields.look_at.set) mp_put_numbers(&w, "lookAt", (double[]){fields.look_at.x, fields.look_at.y, fields.look_at.z}, 3);
+    if (fields.active.set) mp_put_bool(&w, "active", fields.active.value);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "camera.add", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.name = mp_text(mp_get(reply, "name"));
+    return result;
+}
+
+void mp_cmd_camera_set(mp_scene *scene, mp_camera_set_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    if (fields.active.set) mp_put_bool(&w, "active", fields.active.value);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_command(scene, "camera.set", mp_end(&w));
+}
+
+void mp_cmd_object_look_at(mp_scene *scene, mp_object_look_at_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_numbers(&w, "lookAt", (double[]){fields.look_at.x, fields.look_at.y, fields.look_at.z}, 3);
+    mp_command(scene, "object.lookAt", mp_end(&w));
+}
+
 mp_volume_add_result mp_cmd_volume_add(mp_scene *scene, mp_volume_add_fields fields) {
     mp_volume_add_result result = {0};
     if (mp_failed(scene)) return result;
@@ -473,6 +539,7 @@ mp_volume_add_result mp_cmd_volume_add(mp_scene *scene, mp_volume_add_fields fie
     const mp_json *reply = mp_command(scene, "volume.add", mp_end(&w));
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -511,6 +578,85 @@ void mp_cmd_volume_remove_source(mp_scene *scene, mp_volume_remove_source_fields
     mp_put_text(&w, "id", fields.id, true);
     mp_put_text(&w, "sourceID", fields.source_id, true);
     mp_command(scene, "volume.removeSource", mp_end(&w));
+}
+
+void mp_cmd_particles_set(mp_scene *scene, mp_particles_set_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "starter", fields.starter, false);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_command(scene, "particles.set", mp_end(&w));
+}
+
+void mp_cmd_particles_remove(mp_scene *scene, mp_particles_remove_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_command(scene, "particles.remove", mp_end(&w));
+}
+
+mp_force_add_result mp_cmd_force_add(mp_scene *scene, mp_force_add_fields fields) {
+    mp_force_add_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "name", fields.name, true);
+    mp_put_text(&w, "kind", fields.kind, true);
+    mp_put_text(&w, "nearID", fields.near_id, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "force.add", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    return result;
+}
+
+void mp_cmd_force_set(mp_scene *scene, mp_force_set_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "kind", fields.kind, false);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_command(scene, "force.set", mp_end(&w));
+}
+
+void mp_cmd_force_remove(mp_scene *scene, mp_force_remove_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_command(scene, "force.remove", mp_end(&w));
+}
+
+mp_shatter_break__result mp_cmd_shatter_break_(mp_scene *scene, mp_shatter_break__fields fields) {
+    mp_shatter_break__result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "shatter.break", mp_end(&w));
+    if (!reply) return result;
+    result.pieces = mp_take_texts(scene, mp_get(reply, "pieces"));
+    result.mass = (double)mp_value(mp_get(reply, "mass"));
+    return result;
+}
+
+void mp_cmd_shatter_set(mp_scene *scene, mp_shatter_set_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_command(scene, "shatter.set", mp_end(&w));
+}
+
+mp_shatter_restore_result mp_cmd_shatter_restore(mp_scene *scene, mp_shatter_restore_fields fields) {
+    mp_shatter_restore_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    const mp_json *reply = mp_command(scene, "shatter.restore", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    return result;
 }
 
 mp_rigs_list_result mp_cmd_rigs_list(mp_scene *scene) {
@@ -695,6 +841,10 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     if (fields.belt.set) mp_put_numbers(&w, "belt", (double[]){fields.belt.red, fields.belt.green, fields.belt.blue, fields.belt.opacity}, 4);
     if (fields.eye_whites.set) mp_put_numbers(&w, "eyeWhites", (double[]){fields.eye_whites.red, fields.eye_whites.green, fields.eye_whites.blue, fields.eye_whites.opacity}, 4);
     if (fields.pupils.set) mp_put_numbers(&w, "pupils", (double[]){fields.pupils.red, fields.pupils.green, fields.pupils.blue, fields.pupils.opacity}, 4);
+    if (fields.brows.set) mp_put_numbers(&w, "brows", (double[]){fields.brows.red, fields.brows.green, fields.brows.blue, fields.brows.opacity}, 4);
+    if (fields.mouth.set) mp_put_numbers(&w, "mouth", (double[]){fields.mouth.red, fields.mouth.green, fields.mouth.blue, fields.mouth.opacity}, 4);
+    if (fields.expressions.set) mp_put_bool(&w, "expressions", fields.expressions.value);
+    if (fields.blinks.set) mp_put_bool(&w, "blinks", fields.blinks.value);
     if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
     if (fields.turn_degrees.set) mp_put_double(&w, "turnDegrees", fields.turn_degrees.value);
     mp_put_texts(&w, "moves", fields.moves, false);
@@ -704,9 +854,35 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     const mp_json *reply = mp_command(scene, "character.add", mp_end(&w));
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
+    result.name = mp_text(mp_get(reply, "name"));
     result.skeleton_id = mp_text(mp_get(reply, "skeletonID"));
     result.clips = mp_get(reply, "clips");
+    result.expressions = mp_take_texts(scene, mp_get(reply, "expressions"));
     result.grip = mp_get(reply, "grip");
+    result.gun_grip = mp_get(reply, "gunGrip");
+    return result;
+}
+
+mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields) {
+    mp_character_hair_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "style", fields.style, false);
+    mp_put_text(&w, "finish", fields.finish, false);
+    if (fields.length.set) mp_put_double(&w, "length", fields.length.value);
+    if (fields.volume.set) mp_put_double(&w, "volume", fields.volume.value);
+    if (fields.parting.set) mp_put_double(&w, "parting", fields.parting.value);
+    if (fields.curl.set) mp_put_double(&w, "curl", fields.curl.value);
+    if (fields.mess.set) mp_put_double(&w, "mess", fields.mess.value);
+    if (fields.density.set) mp_put_double(&w, "density", fields.density.value);
+    if (fields.seed.set) mp_put_long(&w, "seed", fields.seed.value);
+    if (fields.color.set) mp_put_numbers(&w, "color", (double[]){fields.color.red, fields.color.green, fields.color.blue, fields.color.opacity}, 4);
+    const mp_json *reply = mp_command(scene, "character.hair", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.triangles = (long)mp_value(mp_get(reply, "triangles"));
     return result;
 }
 
@@ -725,6 +901,30 @@ mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_m
     if (!reply) return result;
     result.clips = mp_get(reply, "clips");
     result.grip = mp_get(reply, "grip");
+    result.gun_grip = mp_get(reply, "gunGrip");
+    return result;
+}
+
+mp_character_gun_result mp_cmd_character_gun(mp_scene *scene, mp_character_gun_fields fields) {
+    mp_character_gun_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "gun", fields.gun, true);
+    mp_put_texts(&w, "moves", fields.moves, false);
+    mp_put_text(&w, "style", fields.style, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    if (fields.replace.set) mp_put_bool(&w, "replace", fields.replace.value);
+    const mp_json *reply = mp_command(scene, "character.gun", mp_end(&w));
+    if (!reply) return result;
+    result.gun_id = mp_text(mp_get(reply, "gunID"));
+    result.bolt_id = mp_text(mp_get(reply, "boltID"));
+    result.magazine_id = mp_text(mp_get(reply, "magazineID"));
+    result.is_new = mp_get(reply, "isNew") && mp_get(reply, "isNew")->flag;
+    result.hidden = mp_take_texts(scene, mp_get(reply, "hidden"));
+    result.clips = mp_get(reply, "clips");
     return result;
 }
 
@@ -1016,6 +1216,7 @@ mp_material_add_result mp_cmd_material_add(mp_scene *scene, mp_material_add_fiel
     const mp_json *reply = mp_command(scene, "material.add", mp_end(&w));
     if (!reply) return result;
     result.material_id = mp_text(mp_get(reply, "materialID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -1038,6 +1239,7 @@ mp_material_copy_result mp_cmd_material_copy(mp_scene *scene, mp_material_copy_f
     const mp_json *reply = mp_command(scene, "material.copy", mp_end(&w));
     if (!reply) return result;
     result.material_id = mp_text(mp_get(reply, "materialID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -1091,6 +1293,37 @@ void mp_cmd_material_clear_texture(mp_scene *scene, mp_material_clear_texture_fi
     mp_put_text(&w, "materialID", fields.material_id, true);
     mp_put_text(&w, "channel", fields.channel, true);
     mp_command(scene, "material.clearTexture", mp_end(&w));
+}
+
+mp_palette_get_result mp_cmd_palette_get(mp_scene *scene) {
+    mp_palette_get_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    const mp_json *reply = mp_command(scene, "palette.get", mp_end(&w));
+    if (!reply) return result;
+    result.has_palette = mp_get(reply, "hasPalette") && mp_get(reply, "hasPalette")->flag;
+    result.look = mp_text(mp_get(reply, "look"));
+    result.looks = mp_take_texts(scene, mp_get(reply, "looks"));
+    result.colors = mp_get(reply, "colors");
+    result.painted_objects = mp_take_texts(scene, mp_get(reply, "paintedObjects"));
+    return result;
+}
+
+mp_palette_edit_result mp_cmd_palette_edit(mp_scene *scene, mp_palette_edit_fields fields) {
+    mp_palette_edit_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    if (fields.collect.set) mp_put_bool(&w, "collect", fields.collect.value);
+    mp_put_json(&w, "swatches", fields.swatches);
+    mp_put_json(&w, "looks", fields.looks);
+    mp_put_text(&w, "look", fields.look, false);
+    mp_put_json(&w, "links", fields.links);
+    mp_put_json(&w, "fills", fields.fills);
+    if (fields.remove.set) mp_put_bool(&w, "remove", fields.remove.value);
+    const mp_json *reply = mp_command(scene, "palette.edit", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
 }
 
 mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields) {
@@ -1902,4 +2135,61 @@ mp_material mp_add_material(mp_scene *scene, const char *name, mp_material_setti
 
 void mp_change_material(mp_material material, mp_material_settings settings) {
     mp_cmd_material_set(material.scene, (mp_material_set_fields){.material_id = material.id, .settings = surface(material.scene, settings)});
+}
+
+void mp_set_texture(mp_material material, const char *channel, const char *image_id, mp_texture_settings settings) {
+    mp_scene *scene = material.scene;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "wrap", settings.wrap, false);
+    mp_put_text(&w, "filter", settings.filter, false);
+    mp_cmd_material_texture(scene, (mp_material_texture_fields){.material_id = material.id, .channel = channel, .image_id = image_id, .settings = mp_end(&w)});
+}
+
+static const char *light_text(mp_scene *scene, mp_light_settings settings) {
+    mp_writer w = mp_begin(scene);
+    if (settings.color.set) mp_put_numbers(&w, "color", (double[]){settings.color.x, settings.color.y, settings.color.z}, 3);
+    if (settings.intensity.set) mp_put_double(&w, "intensity", settings.intensity.value);
+    if (settings.range.set) mp_put_double(&w, "range", settings.range.value);
+    if (settings.casts_shadows.set) mp_put_bool(&w, "castsShadows", settings.casts_shadows.value);
+    if (settings.inner_cone.set) mp_put_double(&w, "innerCone", settings.inner_cone.value);
+    if (settings.outer_cone.set) mp_put_double(&w, "outerCone", settings.outer_cone.value);
+    if (settings.width.set) mp_put_double(&w, "width", settings.width.value);
+    if (settings.height.set) mp_put_double(&w, "height", settings.height.value);
+    return mp_end(&w);
+}
+
+mp_object mp_add_light(mp_scene *scene, const char *name, const char *kind, mp_light_settings settings) {
+    mp_object made = {.scene = scene};
+    mp_new_id(made.id);
+    mp_cmd_light_add(scene, (mp_light_add_fields){.id = made.id, .name = name, .kind = kind, .settings = light_text(scene, settings)});
+    return made;
+}
+
+void mp_change_light(mp_object light, mp_light_settings settings) {
+    mp_cmd_light_set(light.scene, (mp_light_set_fields){.id = light.id, .settings = light_text(light.scene, settings)});
+}
+
+static const char *camera_text(mp_scene *scene, mp_camera_settings settings) {
+    mp_writer w = mp_begin(scene);
+    if (settings.focal_length.set) mp_put_double(&w, "focalLength", settings.focal_length.value);
+    if (settings.orthographic_width.set) mp_put_double(&w, "orthographicWidth", settings.orthographic_width.value);
+    if (settings.sensor_width.set) mp_put_double(&w, "sensorWidth", settings.sensor_width.value);
+    if (settings.sensor_height.set) mp_put_double(&w, "sensorHeight", settings.sensor_height.value);
+    if (settings.shift_right.set) mp_put_double(&w, "shiftRight", settings.shift_right.value);
+    if (settings.shift_up.set) mp_put_double(&w, "shiftUp", settings.shift_up.value);
+    if (settings.squeeze.set) mp_put_double(&w, "squeeze", settings.squeeze.value);
+    if (settings.blur.set) mp_put_bool(&w, "blur", settings.blur.value);
+    if (settings.f_stop.set) mp_put_double(&w, "fStop", settings.f_stop.value);
+    return mp_end(&w);
+}
+
+mp_object mp_add_camera(mp_scene *scene, const char *name, mp_camera_settings settings) {
+    mp_object made = {.scene = scene};
+    mp_new_id(made.id);
+    mp_cmd_camera_add(scene, (mp_camera_add_fields){.id = made.id, .name = name, .settings = camera_text(scene, settings)});
+    return made;
+}
+
+void mp_change_camera(mp_object camera, mp_camera_settings settings) {
+    mp_cmd_camera_set(camera.scene, (mp_camera_set_fields){.id = camera.id, .settings = camera_text(camera.scene, settings)});
 }

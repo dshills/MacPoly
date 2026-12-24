@@ -194,6 +194,7 @@ private extension DocumentSnapshot {
         }
         try take(materials: wantedMaterials, from: source)
         objectOrder = source.objectOrder.filter { objects[$0] != nil }
+        shatterGroups = source.shatterGroups.compactMap { $0.copied { objects[$0] == nil ? nil : $0 } }
 
         let roots = objectOrder.filter { objects[$0]?.parentID == nil }
         for id in roots {

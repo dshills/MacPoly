@@ -61,3 +61,14 @@ The test identified a signed-zero mismatch in inverse bind matrices. A computed 
 Standing feet stay at their spot, two hands on one weapon keep their hold, and hands and head keep their direction. **Suits the Legs** gives short legs quicker steps and long ones slower. **As Recorded** keeps every moment at its time. The line above the name gives the speed at which a game has to move the figure.
 
 Agents use `move_transfer`, scripts use `motion.transfer` (clips of the project only). Files that hold bones but no person, such as an animal, are matched by name as far as the names agree.
+
+### Copy a move from a video
+
+This part is new and marked **Try It**. Drop an MP4, MOV or M4V of up to 60 seconds on the panel, or choose **Copy from a Video…** in its menu.
+
+- It works with one person, the whole body in view and a camera that stands still. Light clothes on a light wall, or an arm behind the body, are hard to see.
+- The body is found with what macOS brings. The video is read on this Mac and sent nowhere. Neither the video nor its pictures are saved in the project.
+- The joints that were found lie over the picture. The strip below shows the whole video, with a line where the person was found. Drag its ends to choose the move.
+- One camera does not see depth, so it is estimated. Limbs that point at the camera are the least exact, and fingers, toes and the face are not seen at all. In 36 test videos of two of our own characters the bones were 15° off on average, and 28° in the worst tenth. No video of a real person has been measured yet.
+
+Agents give `move_transfer` the video as `path`, and `startFrame` and `endFrame` choose a part. Scripts in the sandbox cannot, because it reads a file.

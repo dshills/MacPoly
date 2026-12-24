@@ -427,8 +427,12 @@ targets:
       - path: Tests/PolyEvaluationTests
       - path: Sources/MacPoly/FollowTarget.swift
       - path: Sources/MacPoly/NodeBoardState.swift
+      - path: Sources/MacPoly/ObjectDeletionReview.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
+      - path: Sources/MacPoly/EffectsEditing.swift
+      - path: Sources/MacPoly/EffectsController.swift
+      - path: Sources/MacPoly/ParticlePictures.swift
       - path: Sources/MacPoly/VolumeEditing.swift
       - path: Sources/MacPoly/VolumeController.swift
       - path: Sources/MacPoly/VolumeCanvas.swift
@@ -481,6 +485,7 @@ targets:
       - path: Sources/MacPoly/CompositeDisplay.swift
       - path: Sources/MacPoly/CompositeWorker.swift
       - path: Sources/MacPoly/CompositeSession.swift
+      - path: Sources/MacPoly/GraphicsResetNotice.swift
       - path: Sources/MacPoly/CompositeSessionFiles.swift
       - path: Sources/MacPoly/CompositeFile.swift
       - path: Sources/MacPoly/CompositeFixtures.swift
