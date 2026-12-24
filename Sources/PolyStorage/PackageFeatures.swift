@@ -55,6 +55,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case vertexGroups = "vertex-groups.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
+    case geometryGroups = "geometry-groups.v1"
     case cameraOptics = "camera-optics.v1"
     case hairStyles = "hair-styles.v1"
     case groomShape = "groom-shape.v1"
@@ -66,7 +67,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .hairStyles, .groomShape, .cameraOptics, .meshCaches, .assetMarks, .movingPoles: return "1.17.0"
         case .physics: return "1.15.0"
         case .vertexGroups: return "1.17.0"
-        case .modelingTools: return "1.17.0"
+        case .modelingTools, .geometryGroups: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -111,6 +112,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
+        case .geometryGroups: return "Keep groups of geometry nodes, the settings they offer and the headings of settings."
         case .curveTools: return "Keep curve handle types, swept profiles, and shapes and text that follow another curve."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
         case .edgeCreases: return "Preserve fractional subdivision crease weights."
@@ -307,13 +309,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
-        var typedGraph = false, usesGeometrySockets = false, readsScene = false
+        var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false
         for object in snapshot.objects.values {
             if let graph = object.kind.meshData?.geometryGraph {
                 try graph.validateForEvaluation()
                 if graph.formatVersion >= 2 { typedGraph = true }
                 if graph.usesSceneFeatures { readsScene = true }
-                if graph.nodes.contains(where: {
+                if !graph.groups.isEmpty || graph.inputs.contains(where: { $0.panel != nil }) { usesGroups = true }
+                if graph.allNodes.contains(where: {
                     ($0.kind == .distributePointsOnFaces && ($0.parameters["distanceMin"]?.floatValue ?? 0) > 0) ||
                         ($0.kind == .realizeInstances && $0.parameters["depth"] != nil)
                 }) { usesGeometrySockets = true }
@@ -322,6 +325,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if typedGraph { features.append(.geometryFields) }
         if usesGeometrySockets { features.append(.geometrySockets) }
         if readsScene { features.append(.geometryScene) }
+        if usesGroups { features.append(.geometryGroups) }
         if snapshot.sceneLayout != nil { features.append(.sceneLayout) }
         if !links.isEmpty { features.append(.linkedImages) }
         if extended { features.append(.extendedModifiers) }

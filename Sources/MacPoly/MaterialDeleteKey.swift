@@ -6,6 +6,8 @@ import SwiftUI
     private var owner: UUID?
     private var remove: (() -> Void)?
     fileprivate weak var window: NSWindow?
+    /// Keys held when the mouse last went down. A tap is handled later, when a quick hand has let go of Shift.
+    fileprivate(set) var clickKeys: NSEvent.ModifierFlags = []
 
     /// A number field, stop or point keeps the keyboard after a click on something that takes no keys.
     /// Choosing a card calls this, so that Delete is about the card. What was typed is kept.
@@ -56,6 +58,7 @@ struct MaterialDeleteKey: NSViewRepresentable {
             guard let window, event.window === window, window.attachedSheet == nil else { return false }
             guard event.type == .keyDown else {
                 // Not visibleRect alone. A view that does not clip counts everything around it as visible.
+                target?.clickKeys = event.modifierFlags
                 isInUse = bounds.intersection(visibleRect).contains(convert(event.locationInWindow, from: nil))
                 return false
             }
