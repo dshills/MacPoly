@@ -10,7 +10,7 @@ public extension DocumentSnapshot {
         try validateSculpts()
         try validateActions()
         try propertyAnimation?.validate(in:self)
-        do { try validatePhysics() } catch { throw LibraryError(error.localizedDescription) }
+        do { try validatePhysics(); try validateMeshCaches(); try validateVolumes() } catch { throw LibraryError(error.localizedDescription) }
         guard Set(objectOrder) == Set(objects.keys), objectOrder.count == objects.count,
               collections[rootCollectionID]?.parentID == nil, collections[rootCollectionID] != nil else {
             throw LibraryError("Incomplete library hierarchy or duplicate object order.")
@@ -51,6 +51,7 @@ public extension DocumentSnapshot {
             for ik in rig.ikConstraints {
                 if let id = ik.targetObjectID, objects[id] == nil { throw LibraryError("Missing IK target for \(rig.name).") }
             }
+            do { try validateRigTargets() } catch { throw LibraryError(error.localizedDescription) }
         }
         for (id,object) in objects {
             guard collections[object.collectionID] != nil else { throw LibraryError("Missing collection for \(object.name).") }
@@ -76,7 +77,8 @@ public extension DocumentSnapshot {
                 throw LibraryError("The material on \(object.name) was removed. Keep its local copy or reassign it.")
             }
             for modifier in data.modifiers {
-                if let target = modifier.kind.targetObjectID, objects[target]?.kind.meshData == nil {
+                if modifier.targetObjectIDs.contains(where: { objects[$0] == nil }) || modifier.imageIDs.contains(where: { images[$0] == nil })
+                    || (modifier.kind.shaping == nil && modifier.kind.targetObjectID.map { objects[$0]?.kind.meshData == nil } == true) {
                     throw LibraryError("Missing modifier target for \(object.name).")
                 }
             }
@@ -96,6 +98,7 @@ public extension DocumentSnapshot {
                 throw LibraryError("Shape \(shape.name) references removed vertices.")
             }
         }
+        do { try validatePaintLayers() } catch { throw LibraryError(error.localizedDescription) }
         for (host,groom) in grooms {
             guard let meshID = objects[host]?.kind.meshData?.meshID, let mesh = meshes[meshID] else {
                 throw LibraryError("Missing groom emitter.")
@@ -105,7 +108,7 @@ public extension DocumentSnapshot {
         for clip in clips.values {
             for track in clip.tracks {
                 switch track.target {
-                case .jointTranslation(let id,let joint), .jointRotation(let id,let joint):
+                case .jointTranslation(let id,let joint), .jointRotation(let id,let joint), .jointScale(let id,let joint):
                     guard skeletons[id]?.joints.contains(where:{ $0.id == joint }) == true else {
                         throw LibraryError("Action \(clip.name) references a missing joint.")
                     }

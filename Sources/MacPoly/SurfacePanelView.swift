@@ -119,10 +119,16 @@ struct SurfacePanelView: View {
             }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
-        if let mat { editor(for: mat) } else { wearSection }
+        // It works on many materials at once, so it follows the list of them and not the one being edited.
+        TextureSetSection(editor: editorState) { selectedMaterialID = $0 }
+        if let mat { editor(for: mat) } else { shapeSections }
     }
 
-    private var wearSection: some View { WearSection(editor: editorState) { selectedMaterialID = $0 } }
+    /// What follows the selected shapes rather than one material.
+    @ViewBuilder
+    private var shapeSections: some View {
+        WearSection(editor: editorState) { selectedMaterialID = $0 }
+    }
 
     private func picture(_ mat: MaterialResource) -> StudioThumbnails.Subject {
         let used = mat.referencedImageIDs
@@ -172,6 +178,11 @@ struct SurfacePanelView: View {
                 .help("0 is plastic, wood or stone. 100 is bare metal.")
             slider("Roughness", mat.roughnessFactor) { value in update(mat) { $0.roughnessFactor = value } }
                 .help("0 is a mirror. 100 is chalk.")
+            if let image = mat.metallicRoughnessTexture.flatMap({ editorState.snapshot.images[$0.imageID] }) {
+                StudioHint("An image sets both. 100% shows it as drawn.")
+                    .help("‘\(image.name)’ holds metal and roughness for every point. The sliders scale it.")
+                    .accessibilityIdentifier("macpoly.materials.surfaceImageNote")
+            }
             Picker("See-through", selection: Binding(
                 get: { mat.alphaMode.isOpaque ? 0 : (mat.alphaMode == .blend ? 2 : 1) },
                 set: { mode in update(mat) { $0.alphaMode = mode == 0 ? .opaque : (mode == 2 ? .blend : .mask(cutoff: 0.5)) } }
@@ -194,7 +205,7 @@ struct SurfacePanelView: View {
             MaterialPresetsGridView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
         }
 
-        wearSection
+        shapeSections
 
         StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) { imageControls(mat) }
 
@@ -230,9 +241,13 @@ struct SurfacePanelView: View {
     @ViewBuilder
     private func imageControls(_ mat: MaterialResource) -> some View {
         let images = editorState.snapshot.images.values.sorted { $0.name < $1.name }
+        let paint = editorState.snapshot.paintStacks[mat.id]
+        if paint != nil { StudioHint("Paint layers make the color, bump, metal and roughness images. Flatten or remove the layers under Paint to choose others.") }
         textureSlotPicker("Color", binding: mat.baseColorTexture, images: images) { new in update(mat) { $0.baseColorTexture = new } }
+            .disabled(paint != nil)
         textureSlotPicker("Bumps", binding: mat.normalTexture, images: images) { new in update(mat) { $0.normalTexture = new } }
             .help("A normal map")
+            .disabled(paint != nil)
         if mat.normalTexture != nil {
             slider("Bump strength", mat.normalScale, range: 0...2) { value in update(mat) { $0.normalScale = value } }
         }
@@ -240,6 +255,7 @@ struct SurfacePanelView: View {
             update(mat) { $0.metallicRoughnessTexture = new }
         }
         .help("One image: green is roughness and blue is metal")
+        .disabled(paint != nil)
         textureSlotPicker("Soft shadows", binding: mat.occlusionTexture, images: images) { new in update(mat) { $0.occlusionTexture = new } }
             .help("An ambient occlusion map, read from the red channel")
         if mat.occlusionTexture != nil {
@@ -367,40 +383,9 @@ struct SurfacePanelView: View {
 
     @ViewBuilder
     private var paintTask: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Paint on the Object").font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            StudioHint(editorState.activeMeshHandle == nil
-                ? "Select a shape first."
-                : "Drag on the shape to paint. Hold Option and drag to look around.")
-            Toggle("Brush is on", isOn: Binding(get: { editorState.isTexturePaintModeEnabled }, set: { editorState.setTexturePaintMode($0) }))
-                .toggleStyle(.switch).controlSize(.small)
-                .accessibilityIdentifier("macpoly.materials.paintOn3DMeshToggle")
-        }
-        .padding(.horizontal, 2).padding(.vertical, 4)
-        StudioSection("Brush", systemImage: "paintbrush.pointed", open: true) {
-            ColorPicker("Color", selection: brushColor, supportsOpacity: true).disabled(editorState.paintBrushSettings.erase)
-            StudioSlider(title: "Size", value: Double(editorState.paintBrushSettings.radiusPixels), range: 2...128,
-                         format: { "\(Int($0.rounded())) px" }) { editorState.paintBrushSettings.radiusPixels = Float($0) }
-            slider("Strength", Double(editorState.paintBrushSettings.strength), range: 0.05...1) { editorState.paintBrushSettings.strength = Float($0) }
-            slider("Hard edge", Double(editorState.paintBrushSettings.hardness), range: 0...0.98) { editorState.paintBrushSettings.hardness = Float($0) }
-            Toggle("Erase", isOn: $editorState.paintBrushSettings.erase)
-        }
-        .accessibilityIdentifier("macpoly.materials.texturePaint")
-        StudioSection("More Paint Options", systemImage: "slider.horizontal.3") { TilePaintControls(editor: editorState) }
-    }
-
-    private var brushColor: Binding<Color> {
-        Binding(
-            get: {
-                let c = editorState.paintBrushSettings.color
-                return Color(.sRGB, red: Double(c.x), green: Double(c.y), blue: Double(c.z), opacity: Double(c.w))
-            },
-            set: { color in
-                guard let c = NSColor(color).usingColorSpace(.sRGB) else { return }
-                editorState.paintBrushSettings.color = SIMD4(Float(c.redComponent), Float(c.greenComponent),
-                                                             Float(c.blueComponent), Float(c.alphaComponent))
-            }
-        )
+        PaintKindPicker(editor: editorState)
+        if editorState.colorPaint.isChosen { ColorPaintPanel(editor: editorState, paint: editorState.colorPaint) }
+        else { PaintPanel(editor: editorState, paint: editorState.paint) }
     }
 
     // MARK: - Unwrap
@@ -432,13 +417,19 @@ struct SurfacePanelView: View {
                 .fixedSize()
             }
             step(3, "Arrange the pieces", "Fits every piece inside the square without overlaps.") {
-                Button("Pack Pieces") { editorState.packUVIslands() }.accessibilityIdentifier("macpoly.uv.packButton")
+                Button("Pack Pieces") { editorState.uv.packPieces(editorState) }
+                    .uvCommand(.pack(editorState.uv.pack), help: "Turns and scales the pieces to use as much of the image as possible", editor: editorState)
+                    .accessibilityIdentifier("macpoly.uv.packButton")
                 Button("Match Sizes") { editorState.equalizeUVTexelDensity() }
                     .help("Gives every piece the same amount of image detail")
             }
         }
         .disabled(editorState.activeMeshHandle == nil)
+        UVPiecePanel(editor: editorState)
         StudioSection("Show", systemImage: "eye", open: true) {
+            UVStretchPicker(tool: editorState.uv)
+            Toggle("Matching edges", isOn: Bindable(editorState.uv).showsMatching)
+                .help("Marks the partner of each selected outline edge, on the other piece")
             Toggle("Checked background", isOn: $editorState.uvOptions.showCheckerboard)
             Toggle("Pieces that overlap", isOn: $editorState.uvOptions.showOverlaps)
             Toggle("Pieces that are mirrored", isOn: $editorState.uvOptions.showFlipped)
@@ -552,40 +543,5 @@ extension Color {
         let color = NSColor(self).usingColorSpace(.sRGB) ?? .black
         func decode(_ value: CGFloat) -> Double { pow(max(0, Double(value)), 2.2) }
         return SIMD3(decode(color.redComponent), decode(color.greenComponent), decode(color.blueComponent))
-    }
-}
-
-private struct TilePaintControls: View {
-    @Bindable var editor: DocumentEditorState
-
-    private func channel(_ title: String, _ flag: PaintChannels) -> some View {
-        Toggle(title, isOn: Binding(get: { editor.paintChannels.contains(flag) }, set: { enabled in
-            if enabled { editor.paintChannels.insert(flag) }
-            else { editor.paintChannels.remove(flag) }
-        }))
-        .toggleStyle(.button)
-        .controlSize(.small)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button("New 2 × 2 UDIM") { editor.makePaintTiles() }
-                .help("Assign four blank 2048² tiles to the active edit UV layer in slot 1. Undo restores the previous texture.")
-            HStack {
-                channel("R", .red)
-                channel("G", .green)
-                channel("B", .blue)
-                channel("A", .alpha)
-                Toggle("Clone", isOn: $editor.usePaintClone)
-            }
-            if editor.usePaintClone {
-                HStack {
-                    TextField("ΔU", value: $editor.paintCloneOffset.x, format: .number)
-                    TextField("ΔV", value: $editor.paintCloneOffset.y, format: .number)
-                }.textFieldStyle(.roundedBorder)
-            }
-        }
-        .controlSize(.small)
-        .font(.caption)
     }
 }

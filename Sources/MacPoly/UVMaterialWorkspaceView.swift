@@ -8,217 +8,6 @@ import PolyMetal
 import PolyStorage
 import PolyGeometry
 
-// MARK: - 2D Interactive UV Canvas (SURF-01)
-
-public struct UVCanvasView: View {
-    @State private var pickMode = UVPickMode.face
-    @State private var tile = 1001
-    private var tileU: Int { (tile - 1001) % 10 }
-    private var tileV: Int { (tile - 1001) / 10 }
-
-    @Environment(\.studioColors) private var colors
-    @Bindable var editorState: DocumentEditorState
-
-    public init(editorState: DocumentEditorState) {
-        self.editorState = editorState
-    }
-
-    public var body: some View {
-        VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    StudioSegments(items: UVPickMode.allCases.map { .init(value: $0, title: $0 == .island ? "Piece" : $0.rawValue, systemImage: nil) },
-                                   selection: pickMode, height: 22) { pickMode = $0 }
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .help("Choose what a click selects. Hold Shift to select more.")
-                        .accessibilityIdentifier("macpoly.uv.pickMode")
-                    MeshLayerControls(editor: editorState, tile: $tile)
-                }.controlSize(.small).padding(.horizontal, 10).padding(.vertical, 8)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-
-            // 2D UV Canvas with labeled U/V axes and (0,0) at top-left (SURF-01)
-            GeometryReader { geo in
-                let pad: CGFloat = 28
-                let side = max(60, min(geo.size.width - pad * 2, geo.size.height - pad * 2))
-                let origin = CGPoint(x: (geo.size.width - side) * 0.5, y: (geo.size.height - side) * 0.5)
-
-                ZStack(alignment: .topLeading) {
-                    Canvas { context, size in
-                        let tileRect = CGRect(x: origin.x, y: origin.y, width: side, height: side)
-
-                        // Background
-                        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(colors.sidebar))
-
-                        // 4-color checkerboard inside unit [0, 1]^2 tile (SURF-01)
-                        if editorState.uvOptions.showCheckerboard {
-                            let cells = 8
-                            let cellW = side / CGFloat(cells)
-                            let palette: [Color] = [
-                                Color(red: 0.24, green: 0.27, blue: 0.34),
-                                Color(red: 0.32, green: 0.36, blue: 0.44),
-                                Color(red: 0.28, green: 0.32, blue: 0.29),
-                                Color(red: 0.36, green: 0.33, blue: 0.28)
-                            ]
-                            for row in 0..<cells {
-                                for col in 0..<cells {
-                                    let colorIdx = ((row % 2) * 2) + (col % 2)
-                                    let r = CGRect(
-                                        x: tileRect.minX + CGFloat(col) * cellW,
-                                        y: tileRect.minY + CGFloat(row) * cellW,
-                                        width: cellW,
-                                        height: cellW
-                                    )
-                                    context.fill(Path(r), with: .color(palette[colorIdx]))
-                                }
-                            }
-                        } else {
-                            context.fill(Path(tileRect), with: .color(colors.field))
-                        }
-
-                        // Unit tile border
-                        context.stroke(Path(tileRect), with: .color(.secondary), lineWidth: 1.2)
-
-                        // Draw UV polygons from active mesh
-                        if let mesh = editorState.activeMeshHandle {
-                            let corners = mesh.corners
-                            let overlapSet = Set(editorState.uvAnalysis?.overlappingFaces ?? [])
-                            let flippedSet = Set(editorState.uvAnalysis?.flippedFaces ?? [])
-                            let selectedFaces = editorState.selection.selectedFaceIDs
-
-                            for face in mesh.faces {
-                                let start = Int(face.cornerStart)
-                                let count = Int(face.cornerCount)
-                                guard count >= 3, start + count <= corners.count else { continue }
-
-                                var path = Path()
-                                for i in 0..<count {
-                                    let uv = corners[start + i].uv
-                                    let pt = CGPoint(
-                                        x: tileRect.minX + CGFloat(uv.x - Float(tileU)) * side,
-                                        y: tileRect.minY + CGFloat(uv.y - Float(tileV)) * side
-                                    )
-                                    if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
-                                }
-                                path.closeSubpath()
-
-                                let isSelected = selectedFaces.contains(face.id)
-                                let isOverlap = editorState.uvOptions.showOverlaps && overlapSet.contains(face.id)
-                                let isFlipped = editorState.uvOptions.showFlipped && flippedSet.contains(face.id)
-
-                                let fillColor: Color
-                                if isFlipped {
-                                    fillColor = Color.red.opacity(0.45)
-                                } else if isOverlap {
-                                    fillColor = Color.orange.opacity(0.40)
-                                } else if isSelected {
-                                    fillColor = Color.accentColor.opacity(0.38)
-                                } else {
-                                    fillColor = Color.cyan.opacity(0.18)
-                                }
-                                context.fill(path, with: .color(fillColor))
-
-                                let strokeColor: Color = isSelected ? .yellow : (isFlipped ? .red : .white.opacity(0.85))
-                                let strokeWidth: CGFloat = isSelected ? 2.0 : 1.0
-                                context.stroke(path, with: .color(strokeColor), lineWidth: strokeWidth)
-                                for i in start..<(start+count) where corners[i].flags & PG_CORNER_UV_PINNED.rawValue != 0 {
-                                    let uv = corners[i].uv
-                                    let x = tileRect.minX + CGFloat(uv.x - Float(tileU)) * side
-                                    let y = tileRect.minY + CGFloat(uv.y - Float(tileV)) * side
-                                    let pin = Path(ellipseIn: CGRect(x: x-3, y: y-3, width: 6, height: 6))
-                                    context.fill(pin, with: .color(.pink))
-                                    context.stroke(pin, with: .color(.white), lineWidth: 1)
-                                }
-                            }
-                        }
-
-                        // Axis lines: U (horizontal red arrow) & V (vertical downward green arrow, top-left origin!)
-                        var uAxis = Path()
-                        uAxis.move(to: CGPoint(x: tileRect.minX, y: tileRect.minY))
-                        uAxis.addLine(to: CGPoint(x: tileRect.maxX + 12, y: tileRect.minY))
-                        context.stroke(uAxis, with: .color(.red.opacity(0.8)), lineWidth: 1.2)
-
-                        var vAxis = Path()
-                        vAxis.move(to: CGPoint(x: tileRect.minX, y: tileRect.minY))
-                        vAxis.addLine(to: CGPoint(x: tileRect.minX, y: tileRect.maxY + 12))
-                        context.stroke(vAxis, with: .color(.green.opacity(0.8)), lineWidth: 1.2)
-                        if pickMode == .point, let mesh = editorState.activeMeshHandle {
-                            let selected = editorState.selection.selectedCornerIDs
-                            var dots = Path(), highlights = Path()
-                            for corner in mesh.corners {
-                                let x = tileRect.minX + CGFloat(corner.uv.x - Float(tileU)) * side
-                                let y = tileRect.minY + CGFloat(corner.uv.y - Float(tileV)) * side
-                                if selected.contains(corner.id) {
-                                    highlights.addEllipse(in: CGRect(x: x-4, y: y-4, width: 8, height: 8))
-                                } else {
-                                    dots.addEllipse(in: CGRect(x: x-2, y: y-2, width: 4, height: 4))
-                                }
-                            }
-                            context.stroke(dots, with: .color(.black), lineWidth: 1)
-                            context.fill(dots, with: .color(.white))
-                            context.stroke(highlights, with: .color(.black), lineWidth: 2)
-                            context.fill(highlights, with: .color(.yellow))
-                        }
-                    }
-                    .gesture(
-                        SpatialTapGesture().onEnded { value in
-                            selectUV(at: value.location, tileOrigin: origin, tileSide: side)
-                        }
-                    )
-
-                    // Axis Labels (SURF-01: explicit (0,0) top-left, U→1, V↓1)
-                    Text("(\(tileU),\(tileV))")
-                        .font(.caption2.monospacedDigit())
-                        .position(x: origin.x - 10, y: origin.y - 12)
-                    Text("U → \(tileU+1)")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.red)
-                        .position(x: origin.x + side * 0.5, y: origin.y - 12)
-                    Text("V ↓ \(tileV+1)")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.green)
-                        .position(x: origin.x - 16, y: origin.y + side * 0.5)
-                }
-            }
-
-            if let report = editorState.uvAnalysis {
-                HStack(spacing: 14) {
-                    Text(report.islandCount == 1 ? "1 piece" : "\(report.islandCount) pieces")
-                    Text("\(Int((report.coverage * 100).rounded()))% of the image used")
-                    if !report.overlappingFaces.isEmpty {
-                        Label("\(report.overlappingFaces.count) faces overlap", systemImage: "square.on.square")
-                            .foregroundStyle(.orange)
-                    }
-                    if !report.flippedFaces.isEmpty {
-                        Label("\(report.flippedFaces.count) mirrored", systemImage: "arrow.left.and.right")
-                            .foregroundStyle(.red)
-                    }
-                    Spacer()
-                }
-                .font(.system(size: 11.5).monospacedDigit()).lineLimit(1)
-                .padding(.horizontal, 12).frame(height: 32)
-            }
-        }
-        .background(colors.sidebar)
-        .onAppear { editorState.refreshUVAnalysis() }
-        .onChange(of: editorState.snapshot.revision) { _, _ in editorState.refreshUVAnalysis() }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("2D UV Editor Canvas")
-        .accessibilityIdentifier("macpoly.uv.canvas")
-    }
-
-    private func selectUV(at location: CGPoint, tileOrigin: CGPoint, tileSide: CGFloat) {
-        guard let mesh = editorState.activeMeshHandle, tileSide > 1 else { return }
-        let u = Float((location.x - tileOrigin.x) / tileSide) + Float(tileU)
-        let v = Float((location.y - tileOrigin.y) / tileSide) + Float(tileV)
-        let additive = NSEvent.modifierFlags.contains(.shift)
-        do {
-            guard let picked = try mesh.uvPick(at: SIMD2(u, v), mode: pickMode, radius: Float(7 / tileSide)) else { return }
-            editorState.updateSelection { $0.selectUV(picked, on: mesh, additive: additive) }
-        } catch { editorState.reportTransientError(error.localizedDescription) }
-    }
-}
-
 // MARK: - Extended PBR 2.0 Material Presets & Collapsible Controls (V1.1)
 
 public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
@@ -1600,15 +1389,26 @@ public struct MaterialPresetsGridView: View {
         self.onApply = onApply
     }
 
+    /// Gives the look itself, for more than one material.
+    init(material: MaterialResource, count: Int, onChoose: @escaping @MainActor (StudioMaterialPreset) -> Void) {
+        self.material = material
+        self.count = count
+        onApply = { _ in }
+        self.onChoose = onChoose
+    }
+
+    private var count = 1
+    private var onChoose: (@MainActor (StudioMaterialPreset) -> Void)?
+
     @State private var showsAll = false
 
     public var body: some View {
         let all = StudioMaterialPreset.allCases
         VStack(alignment: .leading, spacing: 9) {
-            StudioHint("Click one to give \(material.name) this look.")
+            StudioHint(count > 1 ? "Click one to give all \(count) meshes this look." : "Click one to give \(material.name) this look.")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(showsAll ? Array(all) : Array(all.prefix(12))) { preset in
-                    StudioMaterialTile(preset: preset, height: 62, lines: 2) { onApply(preset.apply(to: material)) }
+                    StudioMaterialTile(preset: preset, height: 62, lines: 2) { if let onChoose { onChoose(preset) } else { onApply(preset.apply(to: material)) } }
                         .accessibilityLabel("Apply \(preset.rawValue) material preset")
                         .accessibilityIdentifier("macpoly.material.preset.\(preset.rawValue.lowercased().replacingOccurrences(of: " ", with: "_"))")
                 }
@@ -1621,6 +1421,7 @@ public struct MaterialPresetsGridView: View {
 public struct AdvancedPBRMaterialSectionView: View {
     public let material: MaterialResource
     public let onUpdate: @MainActor (MaterialResource) -> Void
+    @Environment(\.shared) private var shared
 
     public init(material: MaterialResource, onUpdate: @escaping @MainActor (MaterialResource) -> Void) {
         self.material = material
@@ -1629,36 +1430,36 @@ public struct AdvancedPBRMaterialSectionView: View {
 
     public var body: some View {
             VStack(alignment: .leading, spacing: 7) {
-                pbrSlider("Clear coat", value: material.clearcoatFactor, range: 0...1, id: "clearcoat") { v in
+                pbrSlider("Clear coat", value: material.clearcoatFactor, range: 0...1, id: "clearcoat", path: "clearcoatFactor") { v in
                     var copy = material; copy.clearcoatFactor = v; onUpdate(copy)
                 }
-                pbrSlider("Coat blur", value: material.clearcoatRoughness, range: 0...1, id: "clearcoatRoughness") { v in
+                pbrSlider("Coat blur", value: material.clearcoatRoughness, range: 0...1, id: "clearcoatRoughness", path: "clearcoatRoughness") { v in
                     var copy = material; copy.clearcoatRoughness = v; onUpdate(copy)
                 }
 
                 Divider().padding(.vertical, 1)
 
-                pbrSlider("Glass", value: material.transmissionFactor, range: 0...1, id: "transmission") { v in
+                pbrSlider("Glass", value: material.transmissionFactor, range: 0...1, id: "transmission", path: "transmissionFactor") { v in
                     var copy = material; copy.transmissionFactor = v; onUpdate(copy)
                 }
-                pbrSlider("Bends light", value: material.ior, range: 1.0...2.5, id: "ior") { v in
+                pbrSlider("Bends light", value: material.ior, range: 1.0...2.5, id: "ior", path: "ior") { v in
                     var copy = material; copy.ior = v; onUpdate(copy)
                 }
-                pbrSlider("Rainbow", value: material.dispersion, range: 0.0...1.0, id: "dispersion") { v in
+                pbrSlider("Rainbow", value: material.dispersion, range: 0.0...1.0, id: "dispersion", path: "dispersion") { v in
                     var copy = material; copy.dispersion = v; onUpdate(copy)
                 }
-                pbrSlider("Oil sheen", value: material.iridescenceFactor, range: 0.0...1.0, id: "iridescence") { v in
+                pbrSlider("Oil sheen", value: material.iridescenceFactor, range: 0.0...1.0, id: "iridescence", path: "iridescenceFactor") { v in
                     var copy = material; copy.iridescenceFactor = v; onUpdate(copy)
                 }
                 if material.iridescenceFactor > 1e-3 {
-                    pbrSlider("Film (nm)", value: material.iridescenceThicknessNM, range: 100.0...1200.0, id: "iridescenceNM") { v in
+                    pbrSlider("Film (nm)", value: material.iridescenceThicknessNM, range: 100.0...1200.0, id: "iridescenceNM", path: "iridescenceThicknessNM") { v in
                         var copy = material; copy.iridescenceThicknessNM = v; onUpdate(copy)
                     }
                 }
 
                 Divider().padding(.vertical, 1)
 
-                pbrSlider("Skin glow", value: material.subsurfaceFactor, range: 0.0...1.0, id: "subsurface") { v in
+                pbrSlider("Skin glow", value: material.subsurfaceFactor, range: 0.0...1.0, id: "subsurface", path: "subsurfaceFactor") { v in
                     var copy = material; copy.subsurfaceFactor = v; onUpdate(copy)
                 }
                 if material.subsurfaceFactor > 1e-3 {
@@ -1716,9 +1517,10 @@ public struct AdvancedPBRMaterialSectionView: View {
                     .labelsHidden()
                     .controlSize(.small)
                     .accessibilityIdentifier("macpoly.material.surfacePattern")
+                    .shared("surfacePattern")
                 }
                 if material.surfacePattern != .none {
-                    pbrSlider("Pattern size", value: material.patternScale, range: 0.2...20.0, id: "patternScale") { v in
+                    pbrSlider("Pattern size", value: material.patternScale, range: 0.2...20.0, id: "patternScale", path: "patternScale") { v in
                         var copy = material; copy.patternScale = v; onUpdate(copy)
                     }
                 }
@@ -1746,6 +1548,7 @@ public struct AdvancedPBRMaterialSectionView: View {
                     .labelsHidden()
                     .accessibilityLabel("Sheen Color")
                     .accessibilityIdentifier("macpoly.material.advanced.sheenColor")
+                    .shared("sheenColor")
                     Spacer()
                     if material.sheenColor != .zero {
                         Button("Reset") {
@@ -1757,7 +1560,7 @@ public struct AdvancedPBRMaterialSectionView: View {
                     }
                 }
 
-                pbrSlider("Fabric blur", value: material.sheenRoughness, range: 0...1, id: "sheenRoughness") { v in
+                pbrSlider("Fabric blur", value: material.sheenRoughness, range: 0...1, id: "sheenRoughness", path: "sheenRoughness") { v in
                     var copy = material; copy.sheenRoughness = v; onUpdate(copy)
                 }
             }
@@ -1769,9 +1572,11 @@ public struct AdvancedPBRMaterialSectionView: View {
         value: Double,
         range: ClosedRange<Double>,
         id: String,
+        path: String,
         onChange: @escaping @MainActor (Double) -> Void
     ) -> some View {
-        StudioSlider(title: title, value: value, range: range, format: { String(format: "%.2f", $0) }, change: onChange)
+        StudioSlider(title: title, value: value, range: range, dragging: { shared.drag($0) }, format: { String(format: "%.2f", $0) }, change: onChange)
             .accessibilityIdentifier("macpoly.material.advanced.\(id)")
+            .shared(path)
     }
 }

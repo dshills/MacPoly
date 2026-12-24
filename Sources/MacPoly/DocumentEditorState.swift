@@ -75,6 +75,8 @@ public enum ModalToolSession: Sendable, Equatable {
     case knife(first: Double, active: Double)
     case slide(factor: Double)
     case vertexSlide(factor: Double, neighbor: Int, count: Int)
+    /// `field` counts through the values that dragging and typing change.
+    case tool(MeshTool, values: MeshToolValues, field: Int)
 
     public var title: String {
         switch self {
@@ -86,6 +88,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .knife: return "Knife Between Edges"
         case .slide: return "Edge Slide"
         case .vertexSlide: return "Vertex Slide"
+        case .tool(let tool, _, _): return tool.title
         }
     }
 
@@ -110,6 +113,12 @@ public struct SculptBrushSettings: Sendable, Equatable {
     public var frontFaceOnly: Bool = true
     public var invert: Bool = false
     public var pressureSensitivity: Bool = true
+    /// Stamp, automatic protection and the settings of single brushes.
+    public var options = SculptBrushOptions()
+    /// A picture of the artist's own in place of the stamp's pattern.
+    public var stampPicture: StampPicture?
+    /// The set that the Face Set brush paints. Without one, every stroke makes a new set.
+    public var faceSet: UInt32?
 }
 
 public struct UVOverlayOptions: Sendable, Equatable {
@@ -176,6 +185,7 @@ public final class DocumentEditorState {
     public var isPieMenuOpen: Bool = false
     public var pieMenuOrigin: CGPoint? = nil
     public var shadingMode: ShadingMode = .solid
+    @ObservationIgnored var viewSwitch = ViewSwitch()
     // Render Studio has its own lighting choice. The modeling view remains intact.
     /// Shows materials without lights or ray tracing in the Render stage, which is quicker on large scenes.
     var usesDraftRenderPreview = false
@@ -188,6 +198,8 @@ public final class DocumentEditorState {
         workspace == .render ? renderPreviewShading : shadingMode
     }
     public var pathTraceSampleCount: Int = 0
+    /// The view shows its normal picture because ray tracing failed again and again.
+    public var tracingStopped = false
     // Keep the export default independent of the automatic preview choice.
     private(set) var chosenRenderEngine: RenderEngineKind?
     public var renderEngine: RenderEngineKind {
@@ -195,20 +207,39 @@ public final class DocumentEditorState {
         set { chosenRenderEngine = newValue }
     }
     var hasTransientRenderChanges: Bool {
-        hasActivePreview || sculptPreviewMeshOverride != nil || paintPreviewImageOverride != nil
+        hasActivePreview || sculptPreviewMeshOverride != nil || activePaintStroke != nil
     }
-    public var pathTracerSettings: PathTracerSettings = PathTracerSettings()
+    /// Saved with the project. A change is one undo step.
+    public var pathTracerSettings: PathTracerSettings {
+        get { snapshot.renderSettings.pathTracing() }
+        set {
+            guard newValue != pathTracerSettings else { return }
+            var settings = snapshot.renderSettings
+            settings.realistic = newValue
+            _ = commit(.updateRenderSettings(settings))
+        }
+    }
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
-    public var snapSettings: SnapSettings = SnapSettings()
+    /// Nothing is drawn over the work while an agent builds and the person watches.
+    var shownOverlays: OverlayOptions { agent?.isQuiet == true ? .none : overlayOptions }
+    public var snapSettings: SnapSettings = SnapSettings() {
+        didSet { if oldValue != snapSettings { preferences.snapSettings = snapSettings } }
+    }
     public var transformSpace: TransformSpace = .world
-    private var customBasis: simd_double3x3?
+    private(set) var customBasis: simd_double3x3?
+    /// The next click on the canvas places the anchor.
+    var isPlacingAnchor = false
     public var hasCustomOrientation: Bool { customBasis != nil }
     public var pivotMode: PivotMode = .median
     public var editorCamera: EditorCameraState
+    /// The camera that the shot view shows, while it follows the camera markers.
+    @ObservationIgnored private var followedShotCamera: ObjectID?
     public var viewportAspectRatio: Double = 16.0 / 9.0
     public var viewportSizePoints: CGSize = CGSize(width: 800, height: 600)
     public var viewportOnly: Bool = false
+    /// The agent at work in this project, if any.
+    var agent: LiveAgent?
     @ObservationIgnored private var detailRecovery: Task<Void, Never>?
     public var viewportDetailMode: ViewportDetailMode = .adaptive {
         didSet {
@@ -223,11 +254,28 @@ public final class DocumentEditorState {
 
     // Gizmo drag preview capture
     private var gizmoBaseTransforms: [ObjectID: Transform] = [:]
+    /// Where the objects of the current move started.
+    @ObservationIgnored private var moveStart: DocumentSnapshot?
+    /// Recording adds this clip to a scene without one. It stays the same while a drag is previewed.
+    @ObservationIgnored let firstClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
     private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
-    public private(set) var bevelInput = ""
-    public private(set) var modalSession: ModalToolSession?
+    /// The value being typed, for a bevel or a mesh tool.
+    public internal(set) var bevelInput = ""
+    /// The shape of the last bevel, kept for the next one.
+    public private(set) var bevelProfile = 0.5
+    public private(set) var bevelCorner = MeshBevelCorner.smooth
+    public internal(set) var modalSession: ModalToolSession? {
+        didSet {
+            // The field that was typed in goes away with its tool, and would take the keyboard along.
+            if (oldValue == nil) != (modalSession == nil) { workspaceSplit.focusViewport() }
+        }
+    }
+    /// Where the pointer drags the active tool, for the value that follows it.
+    var toolPointer: CGPoint?
+    @ObservationIgnored var hoverPoint: CGPoint?
+    @ObservationIgnored var ripSides: [RipSide] = []
     public var sculptSettings: SculptBrushSettings = SculptBrushSettings()
     public var uvOptions: UVOverlayOptions = UVOverlayOptions()
     @ObservationIgnored private var shadingBeforeMaterials: ShadingMode?
@@ -235,12 +283,12 @@ public final class DocumentEditorState {
     public private(set) var activeSnapMarker: SnapMarkerOverlayState?
     @ObservationIgnored private var snapScene: SnapScene?
     @ObservationIgnored private var snapNormal: SIMD3<Double>?
-    @ObservationIgnored private var editPreviewError: String?
+    @ObservationIgnored var editPreviewError: String?
     public private(set) var activeBrushCursor: BrushCursorOverlayState?
 
-    private var activeSculptSession: SculptSessionHandle?
-    private var multiresSession: MultiresSession?
-    private var dynamicSession: DynamicTopologySession?
+    private(set) var sculptStroke: SculptStroke?
+    private var sculptAnchor: (point: SIMD3<Double>, normal: SIMD3<Double>)?
+    private var hasPlacedStamp = false
     private var sculptSourceRevision: UInt64?
     var dynamicSculptID: MeshID?
     var dynamicEdgeLength = 0.05
@@ -253,37 +301,54 @@ public final class DocumentEditorState {
     let groomTool = GroomTool()
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
+    let cameraView = CameraViewTool()
+    let sharing = SharedEditing()
+    let sceneDrag = SceneListDrag()
+    /// The view before isolating, and the one that isolating chose.
+    @ObservationIgnored var isolatedView: (before: EditorCameraState, chosen: EditorCameraState)?
     let knife = KnifeTool()
+    let uv = UVTool()
+    let sculptTool = SculptTool()
+    let select = SelectTool()
+    let lastAction = LastActionTool()
+    let rig = RigTool()
+    let areas = ModifierAreas()
+    let curve = CurveTool()
+    let curves = CurveDesk()
+    let lattice = LatticeTool()
+    let paint = PaintTool()
+    let colorPaint = ColorPaintTool()
+    let keys = KeyEditSession()
+    @ObservationIgnored var keyStamp: KeyStamp?
+    public var isTexturePaintModeEnabled: Bool { paint.isOn || colorPaint.isOn }
+    var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
     let physicsCanvas = PhysicsCanvas()
+    let volumeCanvas = VolumeCanvas()
     /// The joint that the canvas handles and Delete act on, with its settings open in the inspector. Choosing objects lets go of it.
     public var selectedPhysicsJointID: UUID? {
         didSet { if oldValue != selectedPhysicsJointID { onRequestViewportRedraw?() } }
     }
-    public var isTexturePaintModeEnabled: Bool = false
-    public var paintBrushSettings: PaintBrushSettings = PaintBrushSettings()
     // V1.9 Weight Heatmap overlay state
     public var showWeightHeatmap: Bool = false
     public var weightHeatmapJointIndex: Int = 0
-    public var paintChannels: PaintChannels = .rgb
-    public var usePaintClone = false
-    public var paintCloneOffset = SIMD2<Float>(0.1, 0)
     private var mapBake: Task<TileBakeBatch, any Error>?
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
+    let textureSets = TextureSetSession()
+    @ObservationIgnored private var showedPaint = false
     let physics = PhysicsController()
+    let volumes = VolumeController()
+    let motionCache = MotionCacheController()
     let materialNodes = MaterialNodeSession()
-    private(set) var activePaintStroke: TilePaintStroke?
-    private var paintRequest: HistoryRequest?
-    private var activePaintObjectID: ObjectID?
-    private var newPaintImageID: ImageID?
-    private var activePaintMesh: MeshHandle?
-    private var lastPaintUV: SIMD2<Float>?
-    private var paintPreviewImageOverride: (objectID: ObjectID, image: PolyCore.ImageResource, binding: TextureBinding)?
 
     // Animation & timeline state (Auto Key starts OFF per ANIM-02!)
     public var currentFrame: Int = 0 {
         didSet {
             if currentFrame != oldValue {
+                if !unkeyedMoves.places.isEmpty {
+                    unkeyedMoves.places = [:]
+                    pendingTemporaryPoseWarning = nil
+                }
                 refreshScene(deferred: isPlaying && !history.hasActivePreview)
             }
         }
@@ -291,10 +356,14 @@ public final class DocumentEditorState {
     public private(set) var isPlaying: Bool = false
     public private(set) var actualFPS: Double = 0.0
     public var autoKeyEnabled: Bool = false
-    public var selectedTrackID: TrackID?
-    public var selectedKeyIDs: Set<KeyID> = []
-    public var copiedKeyframes: [(target: TrackTarget, relativeTick: Int64, keyframe: Keyframe)] = []
-    public var pendingTemporaryPoseWarning: String?
+    public var pendingTemporaryPoseWarning: String? {
+        didSet {
+            // Without the question, the objects go back to their keys.
+            guard pendingTemporaryPoseWarning == nil, !unkeyedMoves.places.isEmpty else { return }
+            unkeyedMoves.places = [:]
+            reevaluateScene()
+        }
+    }
     public var isTextFieldFocused: Bool = false
 
     private var playbackTask: Task<Void, Never>?
@@ -318,6 +387,10 @@ public final class DocumentEditorState {
     var collectionMove: CollectionMove?
     var arrangeSelection: ArrangeSelection?
     var renameSelection: RenameSelection?
+    /// The object, collection or material whose library entry is being edited.
+    var assetEditing: AssetEditing?
+    /// Opens the Library on the artist's own assets. The window sets it.
+    @ObservationIgnored var onBrowseAssets: (@MainActor () -> Void)?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
     // This session is local to the open shot. It grants no persistent access.
@@ -337,6 +410,7 @@ public final class DocumentEditorState {
     @ObservationIgnored var mediaDirectory: (() -> URL?)?
     public var onDirtyStateChanged: ((Bool) -> Void)?
     public var onRequestViewportRedraw: (() -> Void)?
+    public var onRetryTracing: (() -> Void)?
 
     // Measurement two-point tool state
     public var measurePointA: SIMD3<Double>?
@@ -349,6 +423,7 @@ public final class DocumentEditorState {
 
     // Internal guard against re-entrant NSUndoManager callbacks
     private var isPerformingUndoRedo: Bool = false
+    @ObservationIgnored private var isRebuildingUndoMenu = false
 
     public enum ExchangeSheetKind: Identifiable, Sendable {
         case exportGLB(currentPose: Bool)
@@ -358,6 +433,8 @@ public final class DocumentEditorState {
         case importOBJ
         case importFBX
         case importUSD
+        /// Files of any kind.
+        case importScene
 
         public var id: String {
             switch self {
@@ -368,12 +445,13 @@ public final class DocumentEditorState {
             case .importOBJ: return "importOBJ"
             case .importFBX: return "importFBX"
             case .importUSD: return "importUSD"
+            case .importScene: return "importScene"
             }
         }
     }
 
     /// Set by the window that shows this document. Call the beginImport functions instead.
-    @ObservationIgnored var presentImport: ((ExchangeSheetKind, URL?) -> Void)?
+    @ObservationIgnored var presentImport: ((ExchangeSheetKind, [URL]) -> Void)?
 
     // MARK: - Initialization
 
@@ -393,6 +471,8 @@ public final class DocumentEditorState {
         self.showInspector = preferences.showInspector
         self.showTimeline = preferences.showTimeline
         self.showDiagnosticsPanel = preferences.showDiagnosticsPanel
+        self.snapSettings = preferences.snapSettings
+        self.snapSettings.targetObjectID = nil
 
         // Detect simulated Metal unavailability for PLAT-01 testing
         if ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] == "1" {
@@ -411,6 +491,7 @@ public final class DocumentEditorState {
     public var canRedo: Bool { history.canRedo && !hasActivePreview }
     public var undoLabel: String? { history.undoLabel }
     public var redoLabel: String? { history.redoLabel }
+    @ObservationIgnored private var draggedGraphObject: ObjectID?
     public var hasActivePreview: Bool { modalSession != nil || activeGizmoDrag != nil || history.hasActivePreview }
     public var committedSnapshot: DocumentSnapshot { history.committedSnapshot }
 
@@ -448,6 +529,10 @@ public final class DocumentEditorState {
         return snapshot.meshes[mData.meshID]
     }
 
+    private(set) var paintMoveQuestion: PaintMoveQuestion?
+    /// Paint that the artist agreed to move, so that nothing asks twice.
+    @ObservationIgnored private var movablePaint = Set<PaintedMap>()
+
     public var activeMeshSharedCount: Int {
         guard let mData = activeMeshObjectData else { return 0 }
         return snapshot.meshInstanceCount(meshID: mData.meshID)
@@ -481,11 +566,13 @@ public final class DocumentEditorState {
             canUndo: history.canUndo,
             canRedo: history.canRedo,
             hasMetalDevice: isMetalAvailable,
-            isTextFieldFocused: isTextFieldFocused
+            isTextFieldFocused: isTextFieldFocused,
+            curve: curves.situation(self)
         )
     }
 
     public var selectionSummaryText: String {
+        if lattice.owns(self) { return lattice.summary(in: self) }
         switch selection.mode {
         case .object:
             let count = selection.selectedObjectIDs.count
@@ -497,6 +584,7 @@ public final class DocumentEditorState {
             }
             return "\(count) objects selected"
         case .edit:
+            if curve.owns(self) { return curve.summary(in: self) }
             let domainName: String
             let count = selection.totalComponentCount
             switch selection.domain {
@@ -509,7 +597,7 @@ public final class DocumentEditorState {
             return "\(objName): \(count) \(domainName) selected"
         case .sculpt:
             let objName = activeObject?.name ?? "Mesh"
-            return "\(objName): \(sculptSettings.brush.rawValue.capitalized) brush"
+            return "\(objName): \(sculptSettings.brush.displayName) brush"
         }
     }
 
@@ -563,6 +651,14 @@ public final class DocumentEditorState {
         } ?? false
     }
 
+    /// Only the interface checks change this, to follow a small body the way a dense one is followed.
+    @ObservationIgnored var followedTriangles = 40_000
+
+    /// The size counts as well as the last time, because the still view before a change comes from the cache.
+    private var isSlowToEvaluate: Bool {
+        lastEvaluationStats.visibleTriangleCount >= followedTriangles || lastEvaluationStats.lastEvaluationMilliseconds > 8
+    }
+
     public func closeEvaluation() {
         detailRecovery?.cancel()
         detailRecovery = nil
@@ -571,14 +667,20 @@ public final class DocumentEditorState {
         isPlaying = false
         cancelMapBake()
         wear.cancel()
+        textureSets.cancel()
         physics.close()
+        volumes.close()
         materialNodes.close()
-        clearPaintStroke()
+        rig.close()
+        paint.close()
+        colorPaint.release()
         previews.close()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
         evaluator.clearCaches()
     }
+
+    @ObservationIgnored private let visibleParts = VisiblePartCache()
 
     private func refreshScene(deferred: Bool, navigating: Bool = false, reduced: Bool = false) {
         detailRecovery?.cancel()
@@ -586,7 +688,8 @@ public final class DocumentEditorState {
         let shot = workspace == .render
         let quality: EvaluationQuality = shot ? .full :
             (viewportDetailMode == .lockedFull ? .viewportFull : (reduced ? .interactive : .viewport))
-        previews.cancel()
+        let follows = !shot && !deferred && !navigating && (rig.isChangingPose || keys.isDragging) && isSlowToEvaluate
+        if !follows { previews.cancel() }
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
         // The history request changes on selection, edits and undo, including
@@ -595,7 +698,7 @@ public final class DocumentEditorState {
         let source = navigationSource
         navigationSource = nil
         let canReuse = !shot && !deferred && !isPlaying && !hasActivePreview &&
-            sculptPreviewMeshOverride == nil && activePaintStroke == nil && paintPreviewImageOverride == nil &&
+            sculptPreviewMeshOverride == nil && activePaintStroke == nil &&
             evaluator.resourceBroker.snapshot.pressure != .critical
         if navigating, canReuse, let source, history.accepts(source.request), source.frame == currentFrame,
            snapshot.generation == history.currentSnapshot.generation,
@@ -606,42 +709,34 @@ public final class DocumentEditorState {
             publishScene(evaluator.reproject(packet, cameraOverride: camera), repairIssues: snapshot.repairIssues)
             return
         }
+        if navigating, cameraView.isMoving, let packet = currentPacket, packet.documentRevision == snapshot.revision {
+            navigationSource = source
+            publishScene(packet, repairIssues: snapshot.repairIssues)
+            return
+        }
         var evalSnapshot = history.effectiveSnapshot
         if let sculptOverride = sculptPreviewMeshOverride {
             evalSnapshot.sculpts[sculptOverride.meshID] = nil
             evalSnapshot.meshes[sculptOverride.meshID] = sculptOverride.mesh
         }
-        if let paintOverride = paintPreviewImageOverride {
-            evalSnapshot.images[paintOverride.image.id] = paintOverride.image
-            if var obj = evalSnapshot.objects[paintOverride.objectID],
-               case .mesh(var mData) = obj.kind {
-                if mData.materialSlots.isEmpty {
-                    mData.materialSlots.append(nil)
-                }
-                if let matID = mData.materialSlots[0], var mat = evalSnapshot.materials[matID] {
-                    if mat.baseColorTexture?.imageID != paintOverride.image.id {
-                        if mat.baseColorTexture == nil {
-                            mat.baseColorFactor = SIMD4<Double>(1.0, 1.0, 1.0, 1.0)
-                        }
-                        mat.baseColorTexture = paintOverride.binding
-                        evalSnapshot.materials[matID] = mat
-                    }
-                } else {
-                    let previewMat = MaterialResource(
-                        name: "\(obj.name) Paint Preview",
-                        baseColorFactor: SIMD4<Double>(1.0, 1.0, 1.0, 1.0),
-                        baseColorTexture: paintOverride.binding
-                    )
-                    evalSnapshot.materials[previewMat.id] = previewMat
-                    mData.materialSlots[0] = previewMat.id
-                    obj.kind = .mesh(mData)
-                    evalSnapshot.objects[paintOverride.objectID] = obj
-                }
-            }
-        }
         self.snapshot = evalSnapshot
         self.selection = history.effectiveSelection
+        // The camera may be gone after an undo.
+        if let id = editorCamera.activeSceneCameraID, snapshot.objects[id]?.kind.cameraData == nil { editorCamera.activeSceneCameraID = nil }
         materialNodes.show(in: &evalSnapshot)
+        // Paint that is not in the document yet shows on the canvas only.
+        let painted = shot ? nil : paint.shown(evalSnapshot)
+        if let painted { evalSnapshot = painted }
+        // Parts hidden while sculpting leave the picture only.
+        if !shot, selection.mode == .sculpt, let id = activeMeshObjectData?.meshID, evalSnapshot.sculpts[id] == nil,
+           let mesh = evalSnapshot.meshes[id], let visible = sculptTool.hidingFaces(mesh, inStroke: isSculpting) {
+            evalSnapshot.meshes[id] = visible
+        }
+        if !shot { visibleParts.hideParts(in: &evalSnapshot, selection: selection) }
+
+        followCameraCuts(in: evalSnapshot)
+        // A keyed object follows the pointer, and stays there until the move is keyed or the playhead goes on.
+        if !shot { evalSnapshot = evalSnapshot.showingMoves(of: movesWithoutKeys) }
 
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
@@ -651,7 +746,7 @@ public final class DocumentEditorState {
         let camObjectID: ObjectID?
         if shot {
             camOverride = nil
-            camObjectID = evalSnapshot.renderSettings.activeCameraID
+            camObjectID = nil // the shot camera of this frame
         } else if let sceneCamID = editorCamera.activeSceneCameraID,
            evalSnapshot.objects[sceneCamID]?.kind.cameraData != nil {
             camOverride = nil
@@ -677,6 +772,11 @@ public final class DocumentEditorState {
                 return
             }
         }
+        // A dense body takes longer than one step of the pointer. The canvas follows with the newest pose, and the
+        // end of the change comes back here without `follows`, so what stays is always the exact pose.
+        if follows, previews.follow(snapshot: evalSnapshot, clipID: clipID, frame: currentFrame, selection: visibleSelection,
+                                    cameraOverride: camOverride, cameraObjectID: camObjectID, aspectRatio: aspect, quality: quality,
+                                    publish: { [weak self] in self?.publishScene($0, repairIssues: evalSnapshot.repairIssues) }) { return }
         let request = history.request
         let packet = evaluator.evaluate(
             snapshot: evalSnapshot,
@@ -687,19 +787,22 @@ public final class DocumentEditorState {
             cameraOverride: camOverride,
             cameraObjectID: camObjectID,
             aspectRatio: aspect,
-            changes: history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
+            changes: painted != nil || showedPaint ? nil :
+                history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
         )
+        showedPaint = painted != nil
         if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
     }
 
     private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem]) {
-        self.currentPacket = packet
+        self.currentPacket = cameraView.framing(packet, in: self)
         self.lastEvaluationStats = packet.stats
 
         // Merge document repair diagnostics + evaluation diagnostics
         var mergedDiags = repairIssues
-        mergedDiags.append(contentsOf: packet.diagnostics)
+        // The bevel's own panel shows its notes. They are no problem to check before delivery.
+        mergedDiags.append(contentsOf: packet.diagnostics.filter { $0.code != ModifierStackEvaluator.bevelNoteCode })
         if let recoveryWarn = recoveryProtectionWarning {
             mergedDiags.append(DiagnosticItem(
                 code: "DOC_RECOVERY_UNPROTECTED",
@@ -713,6 +816,7 @@ public final class DocumentEditorState {
             sessionReports.observeDiagnostics(mergedDiags, scene: history.committedSnapshot)
         }
 
+        paint.sceneChanged()
         onRequestViewportRedraw?()
     }
 
@@ -724,7 +828,8 @@ public final class DocumentEditorState {
         let selectedSet = Set(selection.selectedObjectIDs)
         let pose = currentPacket?.evaluatedPose
 
-        for oid in snapshot.objectOrder {
+        let shot = cameraView.active(in: self)
+        for oid in snapshot.objectOrder where oid != shot {
             guard let obj = snapshot.objects[oid] else { continue }
             if case .mesh = obj.kind { continue }
             guard snapshot.effectiveViewportVisible(objectID: oid),
@@ -757,6 +862,8 @@ public final class DocumentEditorState {
                     worldMatrix: worldMat,
                     isSelected: isSel
                 ))
+            // The outline of its box stands for smoke, fire and fog.
+            case .empty where obj.volume != nil && showsVolumeBoxes: break
             case .empty:
                 icons.append(SceneIconOverlayItem(
                     objectID: oid,
@@ -770,7 +877,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if overlayOptions.showGizmos && selection.mode != .sculpt {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -857,19 +964,30 @@ public final class DocumentEditorState {
             }
         }
 
+        // Lines over the surface would hide the paint. The camera view shows the picture, without lines across it.
+        var options = shownOverlays
+        if isTexturePaintModeEnabled { options.showOutlines = false; options.showOrigin = false }
+        if shot != nil { options.showGrid = false; options.showAxes = false }
         var context = ViewportOverlayContext(
-            options: overlayOptions,
+            options: options,
             selection: selection,
             gizmo: gizmo,
-            brushCursor: selection.mode == .sculpt ? activeBrushCursor : nil,
+            brushCursor: selection.mode == .sculpt ? activeBrushCursor : colorPaint.cursor ?? rig.brushCursor(in: self),
             snapMarker: activeSnapMarker,
             sceneIcons: icons,
             weightHeatmapPoints: heatmapPoints,
-            show3DCursor: overlayOptions.showOrigin,
+            show3DCursor: options.showOrigin,
             highContrast: preferences.effectiveHighContrast
         )
-        context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? references.marks(in: self)
-        context.references = references.overlays(in: self)
+        context.sculptTint = sculptTool.tint(in: self)
+        context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
+            ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
+        context.hidesEditCage = curve.owns(self)
+        rig.trails.add(to: &context.sketch, editor: self)
+        context.weights = colorPaint.surface(in: self) ?? rig.weights.surface(in: self) ?? areas.surface(in: self)
+        context.references = references.overlays(in: self) + cameraView.overlays(in: self)
+        context.showsCameraBlur = cameraView.showsBlur && cameraView.active(in: self) != nil && !xRayEnabled &&
+            (shadingMode == .materialPreview || shadingMode == .sceneLit)
         return context
     }
 
@@ -909,8 +1027,22 @@ public final class DocumentEditorState {
 
     // MARK: - Single Undo Authority & Committed Mutations (EDIT-01 / PLAT-02)
 
+    /// False while an agent builds and the person watches. Says how to step in.
+    func personMayEdit() -> Bool {
+        guard let agent, !agent.personMayEdit else { return true }
+        reportTransientError("\(agent.session.name) is building. Choose Take Over to edit by hand.")
+        return false
+    }
+
+    /// The look that shows materials and light, so a watched build is never plain gray.
+    func showLitLook() {
+        if shadingMode == .solid || shadingMode == .wireframe { shadingMode = .sceneLit }
+    }
+
     @discardableResult
     public func commit(_ command: DocumentCommand, policy: OversizedEditPolicy = .warn) -> Bool {
+        guard personMayEdit() else { return false }
+        paint.finish()
         if hasActivePreview {
             reportTransientError("Apply (Return) or Cancel (Escape) the active '\(modalSession?.title ?? "Preview")' preview first.")
             return false
@@ -920,8 +1052,11 @@ public final class DocumentEditorState {
             return false
         }
 
+        let command = settled(command)
         let result = history.commit(command: command, policy: policy)
-        return handleHistoryCommitResult(result, retryCommand: command)
+        guard handleHistoryCommitResult(result, retryCommand: command) else { return false }
+        lastAction.remember(LastAction(command), step: history.newestStep)
+        return true
     }
 
     /// Executes a `DocumentCommand` synchronously on the main actor for programmatic/MCP callers,
@@ -929,24 +1064,50 @@ public final class DocumentEditorState {
     @discardableResult
     public func executeCommand(
         _ command: DocumentCommand,
-        label: String? = nil
+        label: String? = nil,
+        author: String? = nil,
+        joiningPrevious: Bool = false
     ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
+        try execute(label: label, author: author, joiningPrevious: joiningPrevious, action: LastAction(command),
+                    shapesMeshes: isGeometryEditingCommand(command)) {
+            history.commit(command: command, policy: .warn)
+        }
+    }
+
+    /// Makes the changes of a finished script, as one undo step.
+    func execute(_ outcome: ScriptOutcome) throws {
+        try execute(shapesMeshes: outcome.scene != nil || outcome.command.map(isGeometryEditingCommand) == true) {
+            outcome.apply(to: history) ?? .failed(.invalidOperation("The script changed nothing."))
+        }
+    }
+
+    @discardableResult
+    private func execute(
+        label: String? = nil, author: String? = nil, joiningPrevious: Bool = false, action: LastAction? = nil, shapesMeshes: Bool,
+        _ commit: () -> HistoryCommitResult
+    ) throws -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
+        // Only an agent's own calls name an author. Everything else here is the person's.
+        if author == nil, let agent, !agent.personMayEdit {
+            throw PolyCoreError.invalidOperation("\(agent.session.name) is building. Choose Take Over to edit by hand.")
+        }
+        paint.finish()
         if hasActivePreview {
             throw PolyCoreError.invalidPreviewState(
                 "Apply or cancel the active '\(modalSession?.title ?? "Preview")' preview before running an automated command."
             )
         }
-        if !isMetalAvailable && isGeometryEditingCommand(command) {
+        if !isMetalAvailable && shapesMeshes {
             throw PolyCoreError.invalidOperation(
                 "Geometry editing is disabled until a valid Metal GPU device is available."
             )
         }
 
-        let result = history.commit(command: command, policy: .warn)
-        switch result {
+        switch commit() {
         case .committed(_, _, let outcome):
             let effectiveLabel = (label?.isEmpty == false) ? label! : outcome.label
-            if let um = undoManager, !isPerformingUndoRedo {
+            if let author { history.creditLastStep(to: author, label: effectiveLabel, joiningPrevious: joiningPrevious) }
+            // A joined edit belongs to the step that is registered already.
+            if let um = undoManager, !isPerformingUndoRedo, !joiningPrevious {
                 let openedGroup = (um.groupingLevel == 0)
                 if openedGroup { um.beginUndoGrouping() }
                 registerNSUndoStep(label: effectiveLabel)
@@ -957,6 +1118,10 @@ public final class DocumentEditorState {
             } else {
                 statusBannerMessage = nil
             }
+            // Several edits in one step cannot be corrected through the values of the last one.
+            lastAction.remember(joiningPrevious ? nil : action, step: history.newestStep)
+            // An agent's step does not open the card in front of the person. The key for the card still does.
+            if author != nil { lastAction.closedStep = history.newestStep }
             reevaluateScene()
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)
@@ -975,7 +1140,7 @@ public final class DocumentEditorState {
         }
     }
 
-    private func handleHistoryCommitResult(
+    func handleHistoryCommitResult(
         _ result: HistoryCommitResult,
         retryCommand: DocumentCommand?
     ) -> Bool {
@@ -1034,6 +1199,12 @@ public final class DocumentEditorState {
         return false
     }
 
+    func showCommittedScene() {
+        reevaluateScene()
+        onCommittedRevisionChanged?(history.committedSnapshot)
+        onDirtyStateChanged?(history.isDirty)
+    }
+
     private func registerNSUndoStep(label: String) {
         guard let um = undoManager, !isPerformingUndoRedo else { return }
         um.registerUndo(withTarget: self) { target in
@@ -1042,8 +1213,35 @@ public final class DocumentEditorState {
         um.setActionName(label)
     }
 
+    /// Makes the undo menu match the history again after a jump. The menu can hold several edits of one moment as one step,
+    /// so going through it could overshoot.
+    func rebuildUndoMenu() {
+        guard let um = undoManager else { return }
+        while um.groupingLevel > 0 { um.endUndoGrouping() }
+        um.removeAllActions()
+        let steps = history.stepLabels, byEvent = um.groupsByEvent
+        um.groupsByEvent = false
+        defer { um.groupsByEvent = byEvent }
+        for label in steps.undo + steps.redo {
+            um.beginUndoGrouping()
+            registerNSUndoStep(label: label)
+            um.endUndoGrouping()
+        }
+        // The later steps move over to Redo without changing the project.
+        isRebuildingUndoMenu = true
+        defer { isRebuildingUndoMenu = false }
+        for _ in steps.redo { um.undo() }
+    }
+
     private func performUndoFromNSUndoManager() {
         guard !isPerformingUndoRedo else { return }
+        if isRebuildingUndoMenu {
+            let label = undoManager?.undoActionName ?? "Edit"
+            undoManager?.registerUndo(withTarget: self) { $0.performRedoFromNSUndoManager() }
+            undoManager?.setActionName(label)
+            return
+        }
+        paint.finish()
         isPerformingUndoRedo = true
         defer { isPerformingUndoRedo = false }
         let label = history.undoLabel ?? "Edit"
@@ -1052,9 +1250,9 @@ public final class DocumentEditorState {
                 target.performRedoFromNSUndoManager()
             }
             undoManager?.setActionName(label)
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
+            showCommittedScene()
         }
     }
 
@@ -1068,13 +1266,16 @@ public final class DocumentEditorState {
                 target.performUndoFromNSUndoManager()
             }
             undoManager?.setActionName(label)
-            reevaluateScene()
-            onCommittedRevisionChanged?(history.committedSnapshot)
-            onDirtyStateChanged?(history.isDirty)
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
+            showCommittedScene()
         }
     }
 
     public func performUndo() {
+        guard personMayEdit() else { return }
+        paint.finish()
+        if curve.draw.removeLast(editor: self) { return }
         if hasActivePreview {
             reportTransientError("Apply or cancel the active preview before undoing.")
             return
@@ -1085,6 +1286,8 @@ public final class DocumentEditorState {
             return
         }
         if case .success = history.undo() {
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             reevaluateScene()
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)
@@ -1092,6 +1295,7 @@ public final class DocumentEditorState {
     }
 
     public func performRedo() {
+        guard personMayEdit() else { return }
         if hasActivePreview {
             reportTransientError("Apply or cancel the active preview before redoing.")
             return
@@ -1101,6 +1305,8 @@ public final class DocumentEditorState {
             return
         }
         if case .success = history.redo() {
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             reevaluateScene()
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)
@@ -1109,6 +1315,7 @@ public final class DocumentEditorState {
 
     /// Undoes the last committed edit, throwing if no undo step is available or a live preview is active.
     public func performUndoThrowing() throws -> (snapshot: DocumentSnapshot, selection: SelectionState) {
+        paint.finish()
         if hasActivePreview {
             throw PolyCoreError.invalidPreviewState("Apply or cancel the active preview before undoing.")
         }
@@ -1200,6 +1407,7 @@ public final class DocumentEditorState {
         mutate(&next)
         if !next.selectedObjectIDs.isEmpty { references.deselect() }
         selectedPhysicsJointID = nil
+        volumeCanvas.stopPicking()
         history.updateSelection(next)
         reevaluateScene()
     }
@@ -1231,6 +1439,8 @@ public final class DocumentEditorState {
             }
         case .animate:
             showTimeline = true
+            // Animating moves whole objects. The brush has no panel here, and it would hide the arrows.
+            if selection.mode == .sculpt { setInteractionMode(.object) }
         case .render:
             break
         case .model, .uvMaterials:
@@ -1261,16 +1471,21 @@ public final class DocumentEditorState {
             }
         }
         var next = history.currentSelection
+        if next.mode == .edit, newMode != .edit { paint.keepFaces(of: next) }
         if newMode == .edit {
             guard next.mode != .edit else { return }
-            do { try next.beginMeshEditing(in: snapshot) }
+            do { try curve.objectID(in: self) != nil ? next.beginCurveEditing(in: snapshot) : next.beginMeshEditing(in: snapshot) }
             catch { reportTransientError(error.localizedDescription); return }
         } else {
             next.mode = newMode
             next.clearComponentSelection()
         }
         history.updateSelection(next)
+        curve.draw.stop(editor: self)
+        lattice.stop(editor: self)
         if newMode != .edit { knife.stop(editor: self) }
+        if newMode != .sculpt { sculptTool.stop(editor: self) }
+        if newMode != .object { rig.stop(editor: self) }
         if newMode == .sculpt {
             activeTool = .sculpt
         } else if activeTool == .sculpt {
@@ -1288,6 +1503,7 @@ public final class DocumentEditorState {
             reportTransientError("Apply or cancel the active preview before changing component domain.")
             return
         }
+        if curve.owns(self) { return } // Curves have one kind of point.
         guard selection.mode == .edit else {
             reportTransientError("Enter Edit mode (Tab) to switch component domains.")
             return
@@ -1314,6 +1530,8 @@ public final class DocumentEditorState {
     }
 
     public func selectAll() {
+        if rig.isPosing(self) { rig.selectAll(editor: self); return }
+        if let tool = pointTool { tool.selectAll(self); return }
         updateSelection { sel in
             switch sel.mode {
             case .object:
@@ -1331,6 +1549,7 @@ public final class DocumentEditorState {
     }
 
     public func invertSelection() {
+        if let tool = pointTool { tool.invert(self); return }
         updateSelection { sel in
             switch sel.mode {
             case .object:
@@ -1350,6 +1569,7 @@ public final class DocumentEditorState {
     }
 
     public func clearSelection() {
+        if let tool = pointTool { tool.clear(self); return }
         if !hasActivePreview { references.deselect() }
         updateSelection { sel in
             if sel.mode == .object {
@@ -1417,7 +1637,8 @@ public final class DocumentEditorState {
                 var components = selection.components(for: object)
                 let ids = components[selection.domain].sorted()
                 guard !ids.isEmpty else { continue }
-                let result = try transform(mesh, MeshDomain(componentDomain: selection.domain), ids)
+                // Hidden faces are a border for growing and linking.
+                let result = try transform(mesh.hidingSculptedFaces(), MeshDomain(componentDomain: selection.domain), ids)
                 components[selection.domain] = Set(result)
                 components.active = result.min()
                 next.setComponents(components, for: object)
@@ -1441,6 +1662,10 @@ public final class DocumentEditorState {
             bounds = bounds.union(instance.worldBounds)
             found.insert(instance.objectID)
         }
+        for volume in packet.volumes where selected.contains(volume.objectID) {
+            for corner in VolumeBox(world: volume.world, size: volume.volume.size).corners { bounds = bounds.expanded(by: corner) }
+            found.insert(volume.objectID)
+        }
         for oid in selected.subtracting(found) {
             if let world = packet.worldMatrices[oid] { bounds = bounds.expanded(by: world.transformPoint(.zero)) }
         }
@@ -1448,8 +1673,8 @@ public final class DocumentEditorState {
     }
 
     public func frameSelection() {
-        var bounds = BoundingBox3d.empty
-        if selection.mode == .edit {
+        var bounds = pointTool?.bounds(self) ?? .empty
+        if selection.mode == .edit, pointTool == nil {
             for id in selection.selectedObjectIDs {
                 let ids = selection.components(for: id)[selection.domain].sorted()
                 guard !ids.isEmpty, let world = currentPacket?.worldMatrices[id],
@@ -1507,9 +1732,9 @@ public final class DocumentEditorState {
     }
 
     /// A new scene keeps the angle the artist last worked from, at a distance where the first shape is easy to see.
-    func frameNewScene() {
+    func frameNewScene(margin: Double = 0.35) {
         guard let bounds = currentPacket?.sceneBounds, bounds.isValid else { return }
-        editorCamera.frame(bounds: bounds, marginFraction: 0.35, aspectRatio: viewportAspectRatio)
+        editorCamera.frame(bounds: bounds, marginFraction: margin, aspectRatio: viewportAspectRatio)
         reevaluateScene()
     }
 
@@ -1557,16 +1782,17 @@ public final class DocumentEditorState {
 
         let label = gizmoActionLabel(for: session.tool)
 
-        let holdsJoint = physicsCanvas.selected(in: self) != nil
-        if holdsJoint || references.selected(in: self) != nil {
-            guard holdsJoint ? physicsCanvas.beginDrag(in: self) : references.beginDrag(in: self) else { return false }
+        // Posing owns the canvas, and a joint counts as chosen only while nothing else does.
+        let poses = rig.isPosing(self), holdsJoint = !poses && physicsCanvas.selected(in: self) != nil
+        if poses || holdsJoint || references.selected(in: self) != nil {
+            guard poses ? rig.beginDrag(session, in: self) : holdsJoint ? physicsCanvas.beginDrag(in: self) : references.beginDrag(in: self) else { return false }
             activeGizmoDrag = session
             activeGizmoReadout = nil
             hoveredGizmoHandle = session.handle
             onRequestViewportRedraw?()
             return true
         }
-        if selection.mode == .object {
+        if selection.mode == .object, pointTool == nil {
             guard !selection.selectedObjectIDs.isEmpty else { return false }
             for oid in selection.selectedObjectIDs {
                 if snapshot.effectiveLocked(objectID: oid) {
@@ -1575,23 +1801,25 @@ public final class DocumentEditorState {
                 }
             }
             var captured: [ObjectID: Transform] = [:]
+            let start = sceneToMove
             for oid in selection.selectedObjectIDs {
-                if let obj = history.committedSnapshot.objects[oid] {
+                if let obj = start.objects[oid] {
                     captured[oid] = obj.transform
                 }
             }
             guard !captured.isEmpty else { return false }
-            guard case .success = history.beginPreview(label: label) else { return false }
+            guard personMayEdit(), case .success = history.beginPreview(label: label) else { return false }
 
             gizmoBaseTransforms = captured
+            moveStart = start
             activeGizmoDrag = session
             activeGizmoReadout = nil
             hoveredGizmoHandle = session.handle
             onRequestViewportRedraw?()
             return true
-        } else if selection.mode == .edit {
-            guard selection.totalComponentCount > 0 else { return false }
-            guard case .success = history.beginPreview(label: "\(label) Components") else { return false }
+        } else if selection.mode == .edit || pointTool != nil {
+            guard pointTool?.hasSelection(self) ?? (selection.totalComponentCount > 0) else { return false }
+            guard personMayEdit(), case .success = history.beginPreview(label: "\(label) Components") else { return false }
 
             gizmoBaseTransforms = [:]
             activeGizmoDrag = session
@@ -1623,8 +1851,13 @@ public final class DocumentEditorState {
                                             cursor: cursor, viewport: viewport, constraint: constraint,
                                             basis: session.axisFrame) else { return }
             delta.translationDelta = snapped
+            delta.readoutLabel = GizmoController.moveReadout(session.handle, delta: snapped, frame: session.axisFrame)
         }
         activeGizmoReadout = delta.readoutLabel
+        if rig.isDragging {
+            rig.drag(delta, session: session, in: self)
+            return
+        }
         if references.isDragging {
             references.drag(delta, session: session, in: self)
             return
@@ -1635,95 +1868,39 @@ public final class DocumentEditorState {
         }
         let label = gizmoActionLabel(for: session.tool)
 
-        if selection.mode == .object {
-            let baseSnap = history.committedSnapshot
-            var updated: [ObjectID: Transform] = [:]
+        let motion: MeshEditTransform.Motion
+        switch session.tool {
+        case .translate: motion = .move(delta.translationDelta)
+        case .rotate: motion = .rotate(degrees: delta.rotationAngleRadians * 180 / .pi, axis: delta.rotationAxis)
+        case .scale: motion = .scale(delta.scaleFactor)
+        case .select: return
+        }
+        let isObject = selection.mode == .object && pointTool == nil
+        previewTransform(.init(motion, pivot: session.pivotWorld, individualOrigins: pivotMode == .individualOrigins, basis: session.axisFrame,
+                               proportionalRadius: !isObject && proportionalEditingEnabled ? proportionalRadius : nil, falloff: proportionalFalloff),
+                         label: label)
+    }
 
-            for (oid, baseT) in gizmoBaseTransforms {
-                var nextT = baseT
-                let parentID = baseSnap.objects[oid]?.parentID
-                let parentWorld = parentID.map { baseSnap.worldMatrix(objectID: $0) }
-                let invParentWorld = parentWorld?.inverse
-
-                switch session.tool {
-                case .translate:
-                    let localDelta = invParentWorld?.transformDirection(delta.translationDelta) ?? delta.translationDelta
-                    nextT.translation = baseT.translation + localDelta
-                    nextT.rotation = alignedRotation(base: baseT, parentInverse: invParentWorld)
-
-                case .rotate:
-                    let qWorld = Quatd(axis: delta.rotationAxis, angleRadians: delta.rotationAngleRadians)
-                    if let pWorld = parentWorld {
-                        let baseWorld = baseSnap.worldMatrix(objectID: oid)
-                        let toOrigin = Transform(translation: -session.pivotWorld).matrix
-                        let fromOrigin = Transform(translation: session.pivotWorld).matrix
-                        let rotMat = Transform(rotation: qWorld).matrix
-                        let newWorld: simd_double4x4
-                        if pivotMode == .individualOrigins {
-                            let objOrigin = baseWorld.transformPoint(.zero)
-                            let t0 = Transform(translation: -objOrigin).matrix
-                            let t1 = Transform(translation: objOrigin).matrix
-                            newWorld = t1 * rotMat * t0 * baseWorld
-                        } else {
-                            newWorld = fromOrigin * rotMat * toOrigin * baseWorld
-                        }
-                        if let reparented = try? Transform.reparent(worldMatrix: newWorld, newParentWorld: pWorld) {
-                            nextT = reparented
-                        }
-                    } else {
-                        nextT.rotation = (qWorld * baseT.rotation).normalized() ?? baseT.rotation
-                        if pivotMode != .individualOrigins {
-                            let offset = baseT.translation - session.pivotWorld
-                            nextT.translation = session.pivotWorld + qWorld.rotate(offset)
-                        }
-                    }
-
-                case .scale:
-                    let sf = SIMD3<Double>(
-                        abs(delta.scaleFactor.x) < 1e-4 ? (delta.scaleFactor.x < 0 ? -1e-4 : 1e-4) : delta.scaleFactor.x,
-                        abs(delta.scaleFactor.y) < 1e-4 ? (delta.scaleFactor.y < 0 ? -1e-4 : 1e-4) : delta.scaleFactor.y,
-                        abs(delta.scaleFactor.z) < 1e-4 ? (delta.scaleFactor.z < 0 ? -1e-4 : 1e-4) : delta.scaleFactor.z
-                    )
-                    nextT.scale = SIMD3<Double>(
-                        baseT.scale.x * sf.x,
-                        baseT.scale.y * sf.y,
-                        baseT.scale.z * sf.z
-                    )
-                    if pivotMode != .individualOrigins {
-                        let baseWorldPos = baseSnap.worldMatrix(objectID: oid).transformPoint(.zero)
-                        let offsetWorld = baseWorldPos - session.pivotWorld
-                        let frameT = session.axisFrame.transpose
-                        let offsetInFrame = frameT * offsetWorld
-                        let scaledInFrame = SIMD3<Double>(
-                            offsetInFrame.x * sf.x,
-                            offsetInFrame.y * sf.y,
-                            offsetInFrame.z * sf.z
-                        )
-                        let newWorldPos = session.pivotWorld + (session.axisFrame * scaledInFrame)
-                        let worldShift = newWorldPos - baseWorldPos
-                        let localShift = invParentWorld?.transformDirection(worldShift) ?? worldShift
-                        nextT.translation = baseT.translation + localShift
-                    }
-
-                case .select:
-                    break
+    /// Moves, turns or resizes the selected objects or mesh parts, from where they were when the drag began.
+    private func previewTransform(_ request: MeshEditTransform, label: String) {
+        guard selection.mode == .object, pointTool == nil else {
+            if selection.mode == .edit || pointTool != nil { previewMeshEdit(.transform(request)) }
+            return
+        }
+        let base = moveStart ?? history.committedSnapshot, ids = selection.selectedObjectIDs
+        do {
+            var next = try request.objectTransforms(ids, in: base)
+            if snapNormal != nil {
+                for (id, transform) in next {
+                    next[id]?.rotation = alignedRotation(base: transform, parentInverse: base.objects[id]?.parentID.map { base.worldMatrix(objectID: $0).inverse })
                 }
-
-                updated[oid] = nextT
             }
-
-            previewObjectTransforms(updated, label: label)
-        } else if selection.mode == .edit {
-            let motion: MeshEditTransform.Motion
-            switch session.tool {
-            case .translate: motion = .move(delta.translationDelta)
-            case .rotate: motion = .rotate(degrees: delta.rotationAngleRadians * 180 / .pi, axis: delta.rotationAxis)
-            case .scale: motion = .scale(delta.scaleFactor)
-            case .select: return
-            }
-            previewMeshEdit(.transform(.init(motion, pivot: session.pivotWorld,
-                individualOrigins: pivotMode == .individualOrigins, basis: session.axisFrame,
-                proportionalRadius: proportionalEditingEnabled ? proportionalRadius : nil, falloff: proportionalFalloff)))
+            previewObjectTransforms(next, label: label)
+            // A tilt that came from a surface cannot be made again from numbers, and a recorded move also has its keys.
+            lastAction.objectPreview = snapNormal == nil && !autoKeyEnabled ? (request, ids) : nil
+        } catch {
+            editPreviewError = error.localizedDescription
+            statusBannerMessage = editPreviewError
         }
     }
 
@@ -1735,8 +1912,14 @@ public final class DocumentEditorState {
             reportTransientError(editPreviewError)
             return false
         }
+        do { try pointTool?.settle(self) } catch {
+            cancelGizmoPreview()
+            reportTransientError(error.localizedDescription)
+            return false
+        }
         let transformedObjectIDs = Array(gizmoBaseTransforms.keys)
         clearGizmoDragState()
+        if rig.isDragging { return rig.endDrag(in: self) }
         if references.isDragging { return references.endDrag(in: self) }
         if physicsCanvas.isDragging { return physicsCanvas.endDrag(in: self) }
 
@@ -1744,6 +1927,7 @@ public final class DocumentEditorState {
         let committed: Bool
         if result.isCommitted {
             committed = handleHistoryCommitResult(result, retryCommand: nil)
+            rememberPreview()
         } else if case .requiresConfirmation = result {
             committed = handleHistoryCommitResult(result, retryCommand: nil)
         } else {
@@ -1753,14 +1937,7 @@ public final class DocumentEditorState {
         }
 
         if committed && !transformedObjectIDs.isEmpty {
-            let hasKeyed = transformedObjectIDs.contains { snapshot.hasTransformAnimationTracks(for: $0) }
-            if hasKeyed {
-                if autoKeyEnabled {
-                    insertKeyframeForActiveSelection()
-                } else {
-                    pendingTemporaryPoseWarning = "Transformed keyed object(s) with Auto Key OFF. Press K to keyframe."
-                }
-            }
+            noteMove(of: transformedObjectIDs)
         }
         return committed
     }
@@ -1769,6 +1946,7 @@ public final class DocumentEditorState {
         guard activeGizmoDrag != nil || !gizmoBaseTransforms.isEmpty else { return }
         clearGizmoDragState()
         references.cancelDrag()
+        rig.cancelDrag()
         physicsCanvas.cancelDrag()
         history.cancelPreview()
         statusBannerMessage = nil
@@ -1781,6 +1959,7 @@ public final class DocumentEditorState {
         activeGizmoReadout = nil
         activeSnapMarker = nil
         gizmoBaseTransforms = [:]
+        moveStart = nil
     }
 
     private func gizmoActionLabel(for tool: GizmoToolKind) -> String {
@@ -1894,9 +2073,10 @@ public final class DocumentEditorState {
     public func toggleActiveSceneCameraView() {
         if editorCamera.activeSceneCameraID != nil {
             editorCamera.activeSceneCameraID = nil
-        } else if let activeCam = snapshot.renderSettings.activeCameraID,
+        } else if let activeCam = snapshot.shotCamera(clipID: activeClip?.id, frame: currentFrame),
                   snapshot.objects[activeCam]?.kind.cameraData != nil {
             editorCamera.activeSceneCameraID = activeCam
+            followedShotCamera = activeCam
         } else if let firstCam = snapshot.objectOrder.first(where: { snapshot.objects[$0]?.kind.cameraData != nil }) {
             editorCamera.activeSceneCameraID = firstCam
         } else {
@@ -1906,58 +2086,99 @@ public final class DocumentEditorState {
         reevaluateScene()
     }
 
-    public func createCameraFromView() {
-        let camTransform = editorCamera.toWorldTransform()
-        let camObj = SceneObject(
-            name: makeUniqueName("Camera"),
-            collectionID: snapshot.rootCollectionID,
-            transform: camTransform,
-            kind: .camera(editorCamera.cameraData)
-        )
-        if commit(.addObject(object: camObj)) {
-            _ = commit(.setActiveCamera(camObj.id))
-        }
+    /// The shot view changes camera where the clip's markers do. A camera that was picked by itself stays.
+    private func followCameraCuts(in scene: DocumentSnapshot) {
+        guard let followed = followedShotCamera else { return }
+        guard editorCamera.activeSceneCameraID == followed else { followedShotCamera = nil; return }
+        let clip = activeClip?.id
+        guard !scene.cameraCuts(clipID: clip).isEmpty, let next = scene.shotCamera(clipID: clip, frame: currentFrame),
+              next != followed, scene.objects[next]?.kind.cameraData != nil else { return }
+        followedShotCamera = next
+        editorCamera.activeSceneCameraID = next
     }
 
     public func syncLockedCameraIfNeeded() {
-        guard let camID = editorCamera.activeSceneCameraID,
-              let camObj = snapshot.objects[camID],
-              case .camera(let camData) = camObj.kind,
-              camData.lockedToView else { return }
-        _ = commit(.setTransform(objectID: camID, transform: editorCamera.toWorldTransform()))
+        cameraView.endMove(in: self)
     }
 
     // MARK: - Modal Live Preview Tools (G/R/S, Extrude, Inset, Bevel, Loop Cut)
 
     private func resetEditInput() {
+        moveStart = nil
         bevelInput = ""
         editPreviewError = nil
         snapScene = nil
         snapNormal = nil
         activeSnapMarker = nil
+        curve.previewEnded()
+        lattice.previewEnded()
+    }
+
+    // MARK: Smoke, fire and fog. A drag shows through the same preview as every other tool.
+
+    func beginVolumePreview(label: String) -> Bool {
+        guard case .success = history.beginPreview(label: label) else { return false }
+        onRequestViewportRedraw?()
+        return true
+    }
+
+    func updateVolumePreview(_ command: DocumentCommand) -> String? {
+        defer { reevaluateScene() }
+        guard case .failure(let error) = history.updatePreview(command: command) else { return nil }
+        return error.localizedDescription
+    }
+
+    func commitVolumePreview() -> Bool {
+        let result = history.commitPreview(policy: .warn)
+        if case .failed = result {
+            history.cancelPreview()
+            reevaluateScene()
+            return false
+        }
+        return handleHistoryCommitResult(result, retryCommand: nil)
+    }
+
+    func cancelVolumePreview() {
+        history.cancelPreview()
+        reevaluateScene()
     }
 
     private func previewObjectTransforms(_ transforms: [ObjectID: Transform], label: String) {
         guard !transforms.isEmpty else { return }
-        switch history.updatePreview(command: .transformObjects(transforms: transforms, label: label)) {
-        case .success:
+        do {
+            _ = try history.updatePreview(command: moveCommand(transforms, label: label)).get()
             editPreviewError = nil
             statusBannerMessage = nil
-        case .failure(let error):
+        } catch {
             editPreviewError = error.localizedDescription
             statusBannerMessage = editPreviewError
         }
         reevaluateScene()
     }
 
-    private func previewMeshEdit(_ operation: MeshEditOperation) {
+    func previewMeshEdit(_ operation: MeshEditOperation) {
+        if let tool = pointTool {
+            guard case .transform(let request) = operation else { return }
+            lastAction.preview = nil // Points of a curve have no values to correct afterwards.
+            do {
+                statusBannerMessage = try tool.preview(request, editor: self)
+                editPreviewError = nil
+            } catch {
+                editPreviewError = error.localizedDescription
+                statusBannerMessage = editPreviewError
+            }
+            reevaluateScene()
+            return
+        }
         do {
             let output = try operation.preview(in: history, worldMatrices: currentPacket?.worldMatrices ?? [:])
+            lastAction.preview = operation
             editPreviewError = nil
-            statusBannerMessage = output.remaps.values.contains(where: \.discardedSplitNormals)
-                ? "Authored split normals were discarded on the edited faces." : nil
+            statusBannerMessage = output.notes.first ?? (output.remaps.values.contains(where: \.discardedSplitNormals)
+                ? "Authored split normals were discarded on the edited faces." : nil)
             reevaluateScene()
         } catch {
+            lastAction.preview = nil
             editPreviewError = error.localizedDescription
             statusBannerMessage = editPreviewError
             reevaluateScene()
@@ -1976,14 +2197,17 @@ public final class DocumentEditorState {
         var result: SnapResult?
         if let cursor, let packet = currentPacket, !snapSettings.targets.subtracting([.grid]).isEmpty {
             if snapScene?.settings != snapSettings {
-                let targets = packet.instances.compactMap { instance -> SnapScene.Target? in
-                    guard instance.viewportVisible, let mesh = packet.meshes[instance.contentKey]?.meshHandle else { return nil }
-                    return SnapScene.Target(id: instance.objectID, mesh: mesh, world: instance.worldMatrix)
-                }
                 do {
-                    snapScene = try SnapScene(snapshot: history.committedSnapshot, evaluated: targets,
-                                              excluding: physicsCanvas.isDragging ? [] : Set(selection.selectedObjectIDs),
-                                              settings: snapSettings)
+                    var moving: [ObjectID: Set<UInt64>] = [:]
+                    if selection.mode == .edit, !proportionalEditingEnabled, !physicsCanvas.isDragging {
+                        let scene = history.committedSnapshot
+                        for id in selection.selectedObjectIDs {
+                            guard let key = scene.objects[id]?.kind.meshData?.meshID, let mesh = scene.meshes[key] else { continue }
+                            moving[id] = Set(try mesh.componentVertices(selection.domain, ids: selection.components(for: id)[selection.domain].sorted()))
+                        }
+                    }
+                    snapScene = try SnapScene(snapshot: history.committedSnapshot, evaluated: snapTargets(packet),
+                                              excluding: physicsCanvas.isDragging ? [] : Set(selection.selectedObjectIDs), moving: moving, settings: snapSettings)
                 } catch {
                     editPreviewError = error.localizedDescription
                     statusBannerMessage = editPreviewError
@@ -2003,6 +2227,13 @@ public final class DocumentEditorState {
         return result.snappedPosition - pivot
     }
 
+    func snapTargets(_ packet: RenderPacket) -> [SnapScene.Target] {
+        packet.instances.compactMap { instance in
+            guard instance.viewportVisible, let mesh = packet.meshes[instance.contentKey]?.meshHandle else { return nil }
+            return SnapScene.Target(id: instance.objectID, mesh: mesh, world: instance.worldMatrix)
+        }
+    }
+
     private func alignedRotation(base: Transform, parentInverse: simd_double4x4?) -> Quatd {
         guard let snapNormal else { return base.rotation }
         let local = parentInverse?.transformDirection(snapNormal) ?? snapNormal
@@ -2011,6 +2242,12 @@ public final class DocumentEditorState {
     }
 
     public func beginModalTransform(_ kind: ModalTransformKind) {
+        // While a rig is posed, these keys pick the tool that turns the bones. They must never move the object behind it.
+        if rig.owns(self) {
+            if rig.isPosing(self), kind != .extrudeEdges { setActiveGizmoTool(kind == .move ? .translate : kind == .rotate ? .rotate : .scale) }
+            onRequestViewportRedraw?()
+            return
+        }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2030,6 +2267,7 @@ public final class DocumentEditorState {
             return
         }
         if kind == .extrudeEdges {
+            if curve.owns(self) { curve.extrude(editor: self); return }
             guard selection.mode == .edit, selection.domain == .edge,
                   selection.componentCount(in: .edge) > 0 else {
                 reportTransientError("Select boundary edges in Edit mode.")
@@ -2047,7 +2285,7 @@ public final class DocumentEditorState {
                 return
             }
         }
-        if selection.mode == .object {
+        if selection.mode == .object, pointTool == nil {
             guard !selection.selectedObjectIDs.isEmpty else {
                 reportTransientError("Select at least one object to \(kind.rawValue.lowercased()).")
                 return
@@ -2059,13 +2297,15 @@ public final class DocumentEditorState {
                 }
             }
             var baseTransforms: [ObjectID: Transform] = [:]
+            let start = sceneToMove
             for oid in selection.selectedObjectIDs {
-                if let obj = snapshot.objects[oid] {
+                if let obj = start.objects[oid] {
                     baseTransforms[oid] = obj.transform
                 }
             }
             let pivot = computeCurrentPivotWorld() ?? .zero
-            guard case .success = history.beginPreview(label: kind.rawValue) else { return }
+            guard personMayEdit(), case .success = history.beginPreview(label: kind.rawValue) else { return }
+            moveStart = start
             activeTool = toolForTransformKind(kind)
             modalSession = .transform(
                 kind: kind,
@@ -2080,16 +2320,16 @@ public final class DocumentEditorState {
                 proportionalRadius: 0.5
             )
             reevaluateScene()
-        } else if selection.mode == .edit {
+        } else if selection.mode == .edit || pointTool != nil {
             guard let mesh = activeMeshHandle else { return }
-            let vertIDs = selectedVerticesForCurrentDomain(in: mesh)
-            guard selection.totalComponentCount > 0 else {
-                reportTransientError("Select at least one vertex, edge, or face to \(kind.rawValue.lowercased()).")
+            let vertIDs = pointTool == nil ? selectedVerticesForCurrentDomain(in: mesh) : []
+            guard pointTool?.hasSelection(self) ?? (selection.totalComponentCount > 0) else {
+                reportTransientError("Select at least one \(pointTool == nil ? "vertex, edge, or face" : "point") to \(kind.rawValue.lowercased()).")
                 return
             }
             let pivot = computeCurrentPivotWorld() ?? .zero
             let label = kind == .extrudeEdges ? kind.rawValue : "\(kind.rawValue) Components"
-            guard case .success = history.beginPreview(label: label) else { return }
+            guard personMayEdit(), case .success = history.beginPreview(label: label) else { return }
             if kind == .extrudeEdges { editPreviewError = "Move the boundary edges before applying." }
             activeTool = toolForTransformKind(kind)
             modalSession = .transform(
@@ -2228,7 +2468,7 @@ public final class DocumentEditorState {
     }
 
     private func applyModalTransformPreview(deltaValue: Double, deltaVector: SIMD3<Double>) {
-        guard case .transform(let kind, let axis, let text, _, _, let baseTransforms, _, let pivotWorld, let prop, let propR) = modalSession else {
+        guard case .transform(let kind, let axis, let text, _, _, _, _, let pivotWorld, let prop, let propR) = modalSession else {
             return
         }
         if !text.isEmpty {
@@ -2239,67 +2479,32 @@ public final class DocumentEditorState {
             }
         }
 
-        if selection.mode == .object {
-            var updated: [ObjectID: Transform] = [:]
-            let baseSnap = history.committedSnapshot
-            for (oid, baseT) in baseTransforms {
-                var t = baseT
-                switch kind {
-                case .extrudeEdges: return
-                case .move:
-                    let inverse = baseSnap.objects[oid]?.parentID.map { baseSnap.worldMatrix(objectID: $0).inverse }
-                    let shift = text.isEmpty ? deltaVector : vectorForModalValue(deltaValue, kind: kind, axis: axis)
-                    t.translation = baseT.translation + (inverse?.transformDirection(shift) ?? shift)
-                    t.rotation = alignedRotation(base: baseT, parentInverse: inverse)
-                case .rotate:
-                    let rotAxis: SIMD3<Double>
-                    switch axis {
-                    case .axis(let a): rotAxis = (constraintBasisMatrix() * a.unitVector).normalized() ?? a.unitVector
-                    case .plane(let n): rotAxis = (constraintBasisMatrix() * n.unitVector).normalized() ?? n.unitVector
-                    case .none: rotAxis = editorCamera.forwardVector
-                    }
-                    let qDelta = Quatd(axis: rotAxis, angleDegrees: deltaValue)
-                    t.rotation = (qDelta * baseT.rotation).normalized() ?? baseT.rotation
-                    if pivotMode != .individualOrigins {
-                        let offset = baseT.translation - pivotWorld
-                        t.translation = pivotWorld + qDelta.rotate(offset)
-                    }
-                case .scale:
-                    let sFactor = abs(deltaValue) < 1e-6 ? 1.0 : deltaValue
-                    var sMul = SIMD3<Double>(sFactor, sFactor, sFactor)
-                    if case .axis(let a) = axis {
-                        sMul = SIMD3<Double>(a == .x ? sFactor : 1.0, a == .y ? sFactor : 1.0, a == .z ? sFactor : 1.0)
-                    } else if case .plane(let n) = axis {
-                        sMul = SIMD3<Double>(n == .x ? 1.0 : sFactor, n == .y ? 1.0 : sFactor, n == .z ? 1.0 : sFactor)
-                    }
-                    t.scale = SIMD3<Double>(baseT.scale.x * sMul.x, baseT.scale.y * sMul.y, baseT.scale.z * sMul.z)
-                }
-                updated[oid] = t
-            }
-            previewObjectTransforms(updated, label: kind.rawValue)
-        } else if selection.mode == .edit {
-            let motion: MeshEditTransform.Motion
-            switch kind {
-            case .extrudeEdges:
-                let requested = text.isEmpty ? deltaVector : vectorForModalValue(deltaValue, kind: kind, axis: axis)
-                let offset = SnapEngine.projectOntoConstraint(target: requested, origin: .zero,
-                                                             constraint: axis, basis: constraintBasisMatrix())
-                previewMeshEdit(.extrudeEdges(worldDelta: offset))
-                return
-            case .move: motion = .move(deltaVector)
-            case .rotate: motion = .rotate(degrees: deltaValue, axis: editorCamera.forwardVector)
-            case .scale: motion = .scale(SIMD3(repeating: deltaValue))
-            }
-            let radius = proportionalEditingEnabled ? proportionalRadius : propR
-            previewMeshEdit(.transform(.init(motion, pivot: pivotWorld, individualOrigins: pivotMode == .individualOrigins,
-                basis: constraintBasisMatrix(), constraint: axis, numericOverride: text.isEmpty ? nil : deltaValue,
-                proportionalRadius: prop || proportionalEditingEnabled ? radius : nil, falloff: proportionalFalloff)))
+        let motion: MeshEditTransform.Motion
+        switch kind {
+        case .extrudeEdges:
+            guard selection.mode == .edit else { return }
+            let requested = text.isEmpty ? deltaVector : vectorForModalValue(deltaValue, kind: kind, axis: axis)
+            let offset = SnapEngine.projectOntoConstraint(target: requested, origin: .zero,
+                                                         constraint: axis, basis: constraintBasisMatrix())
+            previewMeshEdit(.extrudeEdges(worldDelta: offset))
+            return
+        case .move: motion = .move(deltaVector)
+        case .rotate: motion = .rotate(degrees: deltaValue, axis: editorCamera.forwardVector)
+        case .scale: motion = .scale(SIMD3(repeating: deltaValue))
         }
+        let isObject = selection.mode == .object && pointTool == nil, radius = proportionalEditingEnabled ? proportionalRadius : propR
+        // A resize of nothing is not possible, so an unfinished number leaves the size as it is.
+        let typed: Double? = text.isEmpty ? nil : isObject && kind == .scale && abs(deltaValue) < 1e-6 ? 1 : deltaValue
+        previewTransform(.init(motion, pivot: pivotWorld, individualOrigins: pivotMode == .individualOrigins,
+                               basis: constraintBasisMatrix(), constraint: axis, numericOverride: typed,
+                               proportionalRadius: !isObject && (prop || proportionalEditingEnabled) ? radius : nil, falloff: proportionalFalloff),
+                         label: kind.rawValue)
     }
 
     // MARK: - Modeling Live Preview Sessions (Extrude, Inset, Bevel, Loop Cut)
 
     public func beginExtrudePreview(initialDistance: Double = 0.25, individual: Bool = false) {
+        if curve.owns(self) { curve.extrude(editor: self); return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2314,7 +2519,7 @@ public final class DocumentEditorState {
             return
         }
         let label = individual ? "Extrude Individual Faces" : "Extrude Region"
-        guard case .success = history.beginPreview(label: label) else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: label) else { return }
         activeTool = .extrude
         modalSession = .extrude(objectID: activeID, faceIDs: faces, distance: initialDistance, individual: individual)
         updateExtrudePreview(distance: initialDistance)
@@ -2327,6 +2532,7 @@ public final class DocumentEditorState {
     }
 
     public func beginInsetPreview(initialThickness: Double = 0.12, depth: Double = 0.0) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2340,7 +2546,7 @@ public final class DocumentEditorState {
             reportTransientError("Select at least one face before running Inset.")
             return
         }
-        guard case .success = history.beginPreview(label: "Inset Faces") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Inset Faces") else { return }
         activeTool = .inset
         modalSession = .inset(objectID: activeID, faceIDs: faces, thickness: initialThickness, depth: depth)
         updateInsetPreview(thickness: initialThickness, depth: depth)
@@ -2353,6 +2559,7 @@ public final class DocumentEditorState {
     }
 
     public func beginBevelPreview(initialWidth: Double = 0.08, segments: Int = 2) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2366,7 +2573,7 @@ public final class DocumentEditorState {
             reportTransientError("Select at least one manifold edge before running Bevel.")
             return
         }
-        guard case .success = history.beginPreview(label: "Bevel Edges") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Bevel Edges") else { return }
         activeTool = .bevel
         modalSession = .bevel(objectID: activeID, edgeIDs: edges, width: initialWidth, segments: segments)
         updateBevelPreview(width: initialWidth, segments: segments)
@@ -2395,19 +2602,27 @@ public final class DocumentEditorState {
     public func updateBevelPreview(width: Double, segments: Int) {
         bevelInput = ""
         guard case .bevel(let oid, let edgeIDs, _, _) = modalSession else { return }
-        let clampedSegs = min(max(segments, 1), 8)
+        let clampedSegs = min(max(segments, 1), 32)
         modalSession = .bevel(objectID: oid, edgeIDs: edgeIDs, width: width, segments: clampedSegs)
-        previewMeshEdit(.bevel(width: width, segments: UInt32(clampedSegs)))
+        previewMeshEdit(.bevel(width: width, segments: UInt32(clampedSegs), profile: bevelProfile, corner: bevelCorner))
+    }
+
+    public func updateBevelShape(profile: Double? = nil, corner: MeshBevelCorner? = nil) {
+        guard case .bevel(_, _, let width, let segments) = modalSession else { return }
+        if let profile, profile.isFinite { bevelProfile = min(1, max(0, profile)) }
+        if let corner { bevelCorner = corner }
+        updateBevelPreview(width: width, segments: segments)
     }
 
     public func beginKnifePreview() {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview, selection.mode == .edit, selection.domain == .edge,
               selection.componentCount(in: .edge) > 0,
               selection.selectedObjectIDs.allSatisfy({ [0, 2].contains(selection.components(for: $0).edges.count) }) else {
             reportTransientError("Select two edges on each mesh with a unique route across the surface.")
             return
         }
-        guard case .success = history.beginPreview(label: "Knife Between Edges") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Knife Between Edges") else { return }
         modalSession = .knife(first: 0.5, active: 0.5)
         updateKnifePreview(first: 0.5, active: 0.5)
     }
@@ -2419,6 +2634,7 @@ public final class DocumentEditorState {
     }
 
     public func beginVertexSlidePreview() {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview, selection.mode == .edit, selection.domain == .vertex,
               selection.componentCount(in: .vertex) > 0 else {
             reportTransientError("Select vertices in Edit mode.")
@@ -2435,7 +2651,7 @@ public final class DocumentEditorState {
             reportTransientError("Leave at least one adjacent vertex unselected for each moving vertex.")
             return
         }
-        guard case .success = history.beginPreview(label: "Vertex Slide") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Vertex Slide") else { return }
         modalSession = .vertexSlide(factor: 0.25, neighbor: 0, count: choices)
         updateVertexSlidePreview(factor: 0.25, neighbor: 0)
     }
@@ -2448,12 +2664,13 @@ public final class DocumentEditorState {
     }
 
     public func beginEdgeSlidePreview() {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview, selection.mode == .edit, selection.domain == .edge,
               selection.componentCount(in: .edge) > 0 else {
             reportTransientError("Select one or more unbranched edge strips first.")
             return
         }
-        guard case .success = history.beginPreview(label: "Edge Slide") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Edge Slide") else { return }
         modalSession = .slide(factor: 0.25)
         updateEdgeSlidePreview(factor: 0.25)
     }
@@ -2465,6 +2682,7 @@ public final class DocumentEditorState {
     }
 
     public func beginLoopCutPreview(cuts: Int = 1, slide: Double = 0.0) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2478,7 +2696,7 @@ public final class DocumentEditorState {
             reportTransientError("Select a starting edge on a quad strip for Loop Cut.")
             return
         }
-        guard case .success = history.beginPreview(label: "Loop Cut") else { return }
+        guard personMayEdit(), case .success = history.beginPreview(label: "Loop Cut") else { return }
         activeTool = .loopCut
         modalSession = .loopCut(objectID: activeID, startEdgeID: edgeID, cutCount: cuts, slide: slide)
         updateLoopCutPreview(cutCount: cuts, slide: slide)
@@ -2494,19 +2712,30 @@ public final class DocumentEditorState {
 
     @discardableResult
     public func commitModalSession() -> Bool {
+        if curve.isAdjusting { return curve.finishAdjusting(editor: self) }
         guard modalSession != nil else { return false }
         if let editPreviewError {
             reportTransientError(editPreviewError)
             return false
         }
+        do { try pointTool?.settle(self) } catch {
+            reportTransientError(error.localizedDescription)
+            return false
+        }
+        var moved = [ObjectID]()
+        if case .transform(_, _, _, _, _, let base, _, _, _, _) = modalSession { moved = Array(base.keys) }
         resetEditInput()
         let result = history.commitPreview(policy: .warn)
         if result.isCommitted {
             modalSession = nil
-            return handleHistoryCommitResult(result, retryCommand: nil)
+            defer { rememberPreview() }
+            let ok = handleHistoryCommitResult(result, retryCommand: nil)
+            if ok, !moved.isEmpty { noteMove(of: moved) }
+            return ok
         } else if case .requiresConfirmation = result {
             let ok = handleHistoryCommitResult(result, retryCommand: nil)
             if ok { modalSession = nil }
+            if ok, !moved.isEmpty { noteMove(of: moved) }
             return ok
         } else {
             // No change or invalid preview — restore cleanly
@@ -2514,6 +2743,19 @@ public final class DocumentEditorState {
             return false
         }
     }
+
+    private func rememberPreview() {
+        defer { lastAction.preview = nil; lastAction.objectPreview = nil }
+        guard let label = history.undoLabel else { return }
+        if let (request, ids) = lastAction.objectPreview {
+            lastAction.remember(try? LastAction(request, objects: ids, label: label), step: history.newestStep)
+        } else if let operation = lastAction.preview {
+            lastAction.remember(try? LastAction(operation, label: label, worldMatrices: currentPacket?.worldMatrices ?? [:]), step: history.newestStep)
+        }
+    }
+
+    /// Where a repeated turn or resize pivots now.
+    var repeatPivot: SIMD3<Double>? { computeCurrentPivotWorld() }
 
     public func cancelModalSession() {
         if activeGizmoDrag != nil {
@@ -2523,6 +2765,8 @@ public final class DocumentEditorState {
         guard modalSession != nil || history.hasActivePreview else { return }
         resetEditInput()
         modalSession = nil
+        lastAction.preview = nil
+        lastAction.objectPreview = nil
         history.cancelPreview()
         statusBannerMessage = nil
         reevaluateScene()
@@ -2531,6 +2775,7 @@ public final class DocumentEditorState {
     // MARK: - Direct Edit-Mode & Object-Mode Modeling Actions (GEO-02 / SCN-03)
 
     func showGridFill() {
+        if curve.refusesMeshTools(self) { return }
         guard selection.mode == .edit, selection.domain == .edge, selection.componentCount(in: .edge) >= 4 else {
             reportTransientError("Select an even boundary loop in Edge mode.")
             return
@@ -2566,6 +2811,7 @@ public final class DocumentEditorState {
     }
 
     public func applyMeshOperation(_ operation: MeshEditOperation, label: String) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2573,7 +2819,9 @@ public final class DocumentEditorState {
         do {
             let result = try operation.prepare(label: label, snapshot: snapshot, selection: selection,
                                                worldMatrices: currentPacket?.worldMatrices ?? [:])
+            let matrices = currentPacket?.worldMatrices ?? [:]
             if commit(result.command) {
+                lastAction.remember(try LastAction(operation, label: label, worldMatrices: matrices), step: history.newestStep)
                 let merged = result.remaps.values.reduce(0) { $0 + $1.mergedCount }
                 if case .dissolveVertices = operation {
                     let count = result.remaps.values.reduce(0) { $0 + $1.deletedVertices.count }
@@ -2587,6 +2835,7 @@ public final class DocumentEditorState {
     }
 
     public func runDirectMeshEdit(label: String, transform: (MeshHandle) -> Result<MeshEditResult, PolyCoreError>) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2664,6 +2913,7 @@ public final class DocumentEditorState {
     }
 
     private func runSimpleMeshTransform(label: String, transform: (MeshHandle) -> Result<MeshHandle, PolyCoreError>) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2691,26 +2941,26 @@ public final class DocumentEditorState {
 
     public func pokeSelectedFaces(offset: Double = 0.0) {
         if selection.mode == .edit { applyMeshOperation(.poke(offset: offset), label: "Poke Faces") }
-        else { runSimpleMeshTransform(label: "Poke Faces") { $0.pokeFaces(faceIDs: nil, offset: offset) } }
+        else { applyToWholeObject(.poke(offset: offset), label: "Poke Faces") }
     }
 
     public func shrinkFattenSelectedVertices(distance: Double = 0.08) {
         let label = distance >= 0 ? "Fatten Along Normals" : "Shrink Along Normals"
         if selection.mode == .edit { applyMeshOperation(.shrinkFatten(distance: distance), label: label) }
-        else { runSimpleMeshTransform(label: label) { $0.shrinkFatten(vertexIDs: nil, distance: distance) } }
+        else { applyToWholeObject(.shrinkFatten(distance: distance), label: label) }
     }
 
     public func smoothSelectedVertices(factor: Double = 0.5, iterations: Int = 3) {
         if selection.mode == .edit {
             applyMeshOperation(.smooth(factor: factor, iterations: iterations), label: "Smooth Vertices")
         } else {
-            runSimpleMeshTransform(label: "Smooth Vertices") { $0.smoothVertices(vertexIDs: nil, factor: factor, iterations: iterations) }
+            applyToWholeObject(.smooth(factor: factor, iterations: iterations), label: "Smooth Vertices")
         }
     }
 
     public func toSphereSelectedVertices(factor: Double = 1.0) {
         if selection.mode == .edit { applyMeshOperation(.sphere(factor: factor), label: "To Sphere") }
-        else { runSimpleMeshTransform(label: "To Sphere") { $0.toSphere(vertexIDs: nil, factor: factor) } }
+        else { applyToWholeObject(.sphere(factor: factor), label: "To Sphere") }
     }
 
     public func symmetrizeActiveMesh(axis: Axis3D = .x, positiveToNegative: Bool = true) {
@@ -2721,18 +2971,19 @@ public final class DocumentEditorState {
 
     public func subdivideSelectedFaces(cuts: Int = 1) {
         if selection.mode == .edit { applyMeshOperation(.subdivide(cuts: cuts), label: "Subdivide Faces") }
-        else { runSimpleMeshTransform(label: "Subdivide Faces") { $0.subdivideFaces(faceIDs: nil, cuts: cuts) } }
+        else { applyToWholeObject(.subdivide(cuts: cuts), label: "Subdivide Faces") }
     }
 
     public func spinSelectedFaces(axis: Axis3D = .y, angleDegrees: Double = 360.0, steps: Int = 8) {
         if selection.mode == .edit {
             applyMeshOperation(.spin(axis: axis, degrees: angleDegrees, steps: steps), label: "Spin Faces")
         } else {
-            runSimpleMeshTransform(label: "Spin Faces") { $0.spinFaces(faceIDs: nil, axis: axis, angleDegrees: angleDegrees, steps: steps) }
+            applyToWholeObject(.spin(axis: axis, degrees: angleDegrees, steps: steps), label: "Spin Faces")
         }
     }
 
     public func runDirectMeshOp(label: String, transform: (MeshHandle) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError>) {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
             reportTransientError("Apply or cancel the active preview first.")
             return
@@ -2756,6 +3007,10 @@ public final class DocumentEditorState {
         // Delete acts on the cage part under the pointer, never on a whole object.
         if quadDraw.owns(self) { quadDraw.deleteHovered(editor: self); return }
         if knife.owns(self) { knife.removeLast(editor: self); return }
+        if rig.owns(self) { reportTransientError("Finish working on the rig before deleting objects."); return }
+        if curve.draw.isActive { _ = curve.draw.removeLast(editor: self); return }
+        if curve.owns(self) { curve.deletePoints(editor: self); return }
+        if lattice.owns(self) { lattice.reset(editor: self); return }
         if let picture = references.selected(in: self) { references.remove(picture.id, in: self); return }
         if let joint = physicsCanvas.selected(in: self) { physicsCanvas.remove(joint.id, in: self); return }
         if selection.mode == .edit {
@@ -2767,6 +3022,7 @@ public final class DocumentEditorState {
     }
 
     public func separateSelectedFaces() {
+        if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else { return }
         do { _ = commit(try MeshEditOperation.separate(snapshot: snapshot, selection: selection)) }
         catch { reportTransientError(error.localizedDescription) }
@@ -2796,129 +3052,125 @@ public final class DocumentEditorState {
         else { runDirectMeshEdit(label: "Triangulate Base Mesh") { $0.commitTriangulate() } }
     }
 
+    var isSculpting: Bool { sculptStroke != nil }
+
     public func beginSculptStroke(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double, tilt: SIMD2<Double> = .zero) {
         guard selection.mode == .sculpt,
-              isMetalAvailable,
+              isMetalAvailable, !sculptTool.isBusy, sculptStroke == nil,
               let activeID = selection.activeObjectID,
               let obj = snapshot.objects[activeID],
               case .mesh(let mData) = obj.kind,
-              let baseMesh = snapshot.meshes[mData.meshID] else { return }
-
-        sculptSourceRevision = snapshot.revision
-        if snapshot.sculpts[mData.meshID] != nil || dynamicSculptID == mData.meshID {
-            do {
-                if let sculpt = snapshot.sculpts[mData.meshID] {
-                    multiresSession = try MultiresSession(sculpt: sculpt, cage: baseMesh)
-                } else {
-                    dynamicSession = try DynamicTopologySession(mesh: baseMesh, detailSize: dynamicEdgeLength,
-                                                                documentID: snapshot.documentID)
-                }
-                activeSculptObjectID = activeID
-                activeSculptMeshID = mData.meshID
-                lastSculptWorldPos = worldPoint
-                applySculptDab(worldPoint: worldPoint, worldNormal: worldNormal, pressure: pressure, tilt: tilt)
-            } catch { reportTransientError(error.localizedDescription) }
-            return
-        }
-        if activeMeshNeedsTriangulationForSculpt {
+              let baseMesh = snapshot.meshes[mData.meshID],
+              let invWorld = currentPacket?.worldMatrices[activeID]?.inverse else { return }
+        let surface: SculptStroke.Surface
+        if let sculpt = snapshot.sculpts[mData.meshID] {
+            surface = .levels(sculpt, cage: baseMesh)
+        } else if dynamicSculptID == mData.meshID {
+            surface = .dynamic(baseMesh, edgeLength: dynamicEdgeLength)
+        } else if activeMeshNeedsTriangulationForSculpt {
             reportTransientError("Sculpting requires a triangulated base mesh. Click 'Triangulate Base Mesh' in the Sculpt panel.")
             return
+        } else {
+            surface = .mesh(baseMesh)
         }
+        do {
+            let settings = sculptSettings
+            sculptStroke = try SculptStroke(surface, brush: currentSculptBrush, radialCount: max(1, min(16, settings.radialSymmetryCount)),
+                                            radialAxis: settings.radialSymmetryAxis.unitVector, picture: settings.stampPicture,
+                                            faceSet: settings.brush == .faceSet ? settings.faceSet : nil,
+                                            up: invWorld.transformDirection(editorCamera.upVector), seed: .random(in: 1 ... .max),
+                                            documentID: snapshot.documentID)
+        } catch {
+            reportTransientError(error.localizedDescription)
+            return
+        }
+        sculptSourceRevision = snapshot.revision
+        activeSculptObjectID = activeID
+        activeSculptMeshID = mData.meshID
+        lastSculptWorldPos = worldPoint
+        sculptAnchor = (worldPoint, worldNormal)
+        if !placesStampByDragging { applySculptDab(worldPoint: worldPoint, worldNormal: worldNormal, pressure: pressure, tilt: tilt) }
+    }
 
-        switch baseMesh.beginSculptSession() {
-        case .success(let handle):
-            activeSculptSession = handle
-            activeSculptObjectID = activeID
-            activeSculptMeshID = mData.meshID
-            lastSculptWorldPos = worldPoint
-            applySculptDab(worldPoint: worldPoint, worldNormal: worldNormal, pressure: pressure, tilt: tilt)
-        case .failure(let err):
-            reportTransientError(err.localizedDescription)
-        }
+    private var placesStampByDragging: Bool { sculptStroke?.brush.options?.stamp?.placement == .drag }
+
+    /// Where a drag points when it does not follow the surface: on the plane through the start of the stroke that faces the viewer.
+    func sculptDragPoint(origin: SIMD3<Double>, direction: SIMD3<Double>) -> SIMD3<Double>? {
+        guard let sculptStroke, sculptStroke.brush.kind == .pose || placesStampByDragging, let anchor = sculptAnchor?.point else { return nil }
+        let facing = editorCamera.forwardVector, along = simd_dot(direction, facing)
+        guard along > 1e-6 else { return nil }
+        return origin + direction * (simd_dot(anchor - origin, facing) / along)
     }
 
     public func continueSculptStroke(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double, tilt: SIMD2<Double> = .zero) {
-        guard activeSculptSession != nil || multiresSession != nil || dynamicSession != nil else { return }
+        guard let sculptStroke else { return }
+        if placesStampByDragging { placeStamp(to: worldPoint, pressure: pressure); return }
+        let normal = sculptStroke.brush.kind == .pose ? sculptAnchor?.normal ?? worldNormal : worldNormal
+        if let spacing = sculptStroke.brush.options?.spacing, let prev = lastSculptWorldPos {
+            // Prints keep their distance. A shorter move waits for the next one.
+            let points = SculptStroke.steps(from: prev, to: worldPoint, spacing: sculptStroke.brush.radius * spacing)
+            for p in points where isSculpting {
+                applySculptDab(worldPoint: p, worldNormal: normal, pressure: pressure, tilt: tilt, publish: p == points.last)
+            }
+            return
+        }
         let stepSpacing = max(sculptSettings.radiusMeters * 0.25, 0.005)
         if let prev = lastSculptWorldPos {
             let dist = simd_distance(prev, worldPoint)
             if dist > stepSpacing {
                 let steps = min(32, Int(ceil(dist / stepSpacing)))
-                for i in 1...steps {
+                for i in 1...steps where isSculpting {
                     let t = Double(i) / Double(steps)
                     let p = prev + (worldPoint - prev) * t
-                    applySculptDab(worldPoint: p, worldNormal: worldNormal, pressure: pressure, tilt: tilt)
+                    applySculptDab(worldPoint: p, worldNormal: normal, pressure: pressure, tilt: tilt, publish: i == steps)
                 }
                 return
             }
         }
-        applySculptDab(worldPoint: worldPoint, worldNormal: worldNormal, pressure: pressure, tilt: tilt)
+        applySculptDab(worldPoint: worldPoint, worldNormal: normal, pressure: pressure, tilt: tilt)
     }
 
-    private func applySculptDab(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double, tilt: SIMD2<Double> = .zero) {
-        guard let oid = activeSculptObjectID,
-              let meshID = activeSculptMeshID else { return }
-
-        guard let invWorld = currentPacket?.worldMatrices[oid]?.inverse else { return }
-        let localPos = invWorld.transformPoint(worldPoint)
-        let localPrev = invWorld.transformPoint(lastSculptWorldPos ?? worldPoint)
-        let localNorm = invWorld.transformNormal(worldNormal)
-        let localViewDir = invWorld.transformDirection(editorCamera.forwardVector).normalized() ?? SIMD3<Double>(0, 0, -1)
-        let effPressure = sculptSettings.pressureSensitivity ? max(0.05, min(1.0, pressure)) : 1.0
-
-        let radialN = max(1, min(16, sculptSettings.radialSymmetryCount))
-        let radialAxis = sculptSettings.radialSymmetryAxis.unitVector
-        var failedErr: PolyCoreError?
-        for k in 0..<radialN {
-            let deg = (360.0 / Double(radialN)) * Double(k)
-            let q = k == 0 ? Quatd.identity : Quatd(axis: radialAxis, angleDegrees: deg)
-            let rPos = k == 0 ? localPos : q.rotate(localPos)
-            let rPrev = k == 0 ? localPrev : q.rotate(localPrev)
-            let rNorm = k == 0 ? localNorm : q.rotate(localNorm)
-            let rView = k == 0 ? localViewDir : q.rotate(localViewDir)
-            let sample = SculptSample(position: rPos, normal: rNorm, pressure: effPressure, tilt: tilt, delta: rPos - rPrev)
-            do {
-                if let multiresSession {
-                    try multiresSession.dab(brush: currentSculptBrush, sample: sample)
-                    continue
-                }
-                if let dynamicSession {
-                    try dynamicSession.dab(brush: currentSculptBrush, sample: sample)
-                    continue
-                }
-            } catch {
-                reportTransientError(error.localizedDescription)
-                cancelSculptStroke()
-                return
-            }
-            if let session = activeSculptSession, case .failure(let err) = session.dab(
-                brush: sculptSettings.brush,
-                worldPos: rPos,
-                prevWorldPos: rPrev,
-                surfaceNormal: rNorm,
-                radius: sculptSettings.radiusMeters,
-                strength: sculptSettings.strength,
-                pressure: effPressure,
-                symmetryX: sculptSettings.symmetryX,
-                frontFaceOnly: sculptSettings.frontFaceOnly,
-                viewDirection: rView,
-                invert: sculptSettings.invert
-            ) {
-                failedErr = err
-                break
-            }
-        }
-        if let err = failedErr {
-            statusBannerMessage = err.localizedDescription
-            cancelSculptStroke()
-        } else {
+    private func applySculptDab(worldPoint: SIMD3<Double>, worldNormal: SIMD3<Double>, pressure: Double, tilt: SIMD2<Double> = .zero,
+                                publish: Bool = true) {
+        guard let sculptStroke, let oid = activeSculptObjectID,
+              let invWorld = currentPacket?.worldMatrices[oid]?.inverse else { return }
+        let position = invWorld.transformPoint(worldPoint)
+        let sample = SculptSample(position: position, normal: invWorld.transformNormal(worldNormal), pressure: sculptPressure(pressure), tilt: tilt,
+                                  delta: position - invWorld.transformPoint(lastSculptWorldPos ?? worldPoint))
+        let view = invWorld.transformDirection(editorCamera.forwardVector).normalized() ?? SIMD3<Double>(0, 0, -1)
+        do {
+            try sculptStroke.dab(sample, view: view)
             lastSculptWorldPos = worldPoint
-            let preview = activeSculptSession?.snapshot() ?? (try? multiresSession?.snapshot()) ?? (try? dynamicSession?.snapshot())
-            if let liveSnap = preview {
-                sculptPreviewMeshOverride = (meshID, liveSnap)
-                reevaluateScene()
-            }
+            if publish { try publishSculptPreview() }
+        } catch {
+            cancelSculptStroke()
+            reportTransientError(error.localizedDescription)
         }
+    }
+
+    private func placeStamp(to worldPoint: SIMD3<Double>, pressure: Double) {
+        guard let sculptStroke, let anchor = sculptAnchor, let oid = activeSculptObjectID,
+              let invWorld = currentPacket?.worldMatrices[oid]?.inverse else { return }
+        let start = invWorld.transformPoint(anchor.point), drag = invWorld.transformPoint(worldPoint) - start
+        guard simd_distance(anchor.point, worldPoint) > editorCamera.distance * 0.002 else { return }
+        do {
+            try sculptStroke.place(SculptSample(position: start, normal: invWorld.transformNormal(anchor.normal), pressure: sculptPressure(pressure)),
+                                   radius: simd_length(drag), up: drag,
+                                   view: invWorld.transformDirection(editorCamera.forwardVector).normalized() ?? SIMD3(0, 0, -1))
+            hasPlacedStamp = true
+            try publishSculptPreview()
+        } catch {
+            cancelSculptStroke()
+            reportTransientError(error.localizedDescription)
+        }
+    }
+
+    private func sculptPressure(_ pressure: Double) -> Double { sculptSettings.pressureSensitivity ? max(0.05, min(1.0, pressure)) : 1.0 }
+
+    private func publishSculptPreview() throws {
+        guard let sculptStroke, let meshID = activeSculptMeshID else { return }
+        sculptPreviewMeshOverride = (meshID, try sculptStroke.snapshot())
+        reevaluateScene()
     }
 
     public func applySculptMeshFilter(_ kind: SculptMeshFilterKind, strength: Double = 0.22, iterations: Int = 2) {
@@ -2958,61 +3210,47 @@ public final class DocumentEditorState {
     }
 
     public func endSculptStroke() {
-        guard let meshID = activeSculptMeshID else { return }
+        guard let meshID = activeSculptMeshID, let stroke = sculptStroke else { return }
         guard sculptSourceRevision == snapshot.revision else {
             cancelSculptStroke()
             reportTransientError("The sculpt source changed. The stroke was discarded.")
             return
         }
-        let multires = multiresSession, dynamic = dynamicSession, fixed = activeSculptSession
-        multiresSession = nil
-        dynamicSession = nil
-        sculptSourceRevision = nil
-        activeSculptSession = nil
-        activeSculptObjectID = nil
-        activeSculptMeshID = nil
-        lastSculptWorldPos = nil
-        sculptPreviewMeshOverride = nil
-
+        if placesStampByDragging && !hasPlacedStamp {
+            cancelSculptStroke()
+            statusBannerMessage = "Press where the stamp belongs and drag outward to set its size."
+            return
+        }
+        let isDynamic = stroke.dynamic != nil
+        clearSculptStroke()
         do {
-            if let multires {
-                let edited = try multires.finish()
-                if !commit(.setMultires(meshID: meshID, sculpt: edited)) { reevaluateScene() }
-                return
-            }
-            if let dynamic {
-                let mesh = try dynamic.finish()
-                if !commit(.replaceMesh(meshID: meshID, newMesh: mesh, label: "Dynamic sculpt")) { reevaluateScene() }
-                return
+            switch try stroke.finish() {
+            case .levels(let sculpt):
+                if !commit(.setMultires(meshID: meshID, sculpt: sculpt)) { reevaluateScene() }
+            case .mesh(let mesh):
+                let label = isDynamic ? "Dynamic sculpt" : "Sculpt \(stroke.brush.kind.isOriginal ? stroke.brush.kind.rawValue.capitalized : stroke.brush.kind.displayName)"
+                if !commit(.replaceMesh(meshID: meshID, newMesh: mesh, label: label)) { reevaluateScene() }
             }
         } catch {
             reportTransientError(error.localizedDescription)
             reevaluateScene()
-            return
-        }
-        guard let session = fixed else { return }
-        switch session.finish() {
-        case .success(let res):
-            let label = "Sculpt \(sculptSettings.brush.rawValue.capitalized)"
-            _ = commit(.replaceMesh(meshID: meshID, newMesh: res.mesh, label: label))
-        case .failure(let err):
-            reportTransientError(err.localizedDescription)
-            reevaluateScene()
         }
     }
 
-    public func cancelSculptStroke() {
-        multiresSession?.cancel()
-        dynamicSession?.cancel()
-        multiresSession = nil
-        dynamicSession = nil
+    private func clearSculptStroke() {
+        sculptStroke = nil
         sculptSourceRevision = nil
-        activeSculptSession?.cancel()
-        activeSculptSession = nil
         activeSculptObjectID = nil
         activeSculptMeshID = nil
         lastSculptWorldPos = nil
+        sculptAnchor = nil
+        hasPlacedStamp = false
         sculptPreviewMeshOverride = nil
+    }
+
+    public func cancelSculptStroke() {
+        sculptStroke?.cancel()
+        clearSculptStroke()
         reevaluateScene()
     }
 
@@ -3030,6 +3268,56 @@ public final class DocumentEditorState {
     }
 
     // MARK: - UV Authoring Helpers (SURF-01)
+
+    /// Asks before the first change of a UV map that holds paint.
+    struct PaintMoveQuestion {
+        let text: String
+        let maps: Set<PaintedMap>
+        let objectID: ObjectID?
+        /// Does what the artist asked for. Nil for a drag, which the artist starts again.
+        let change: (@MainActor () -> Void)?
+    }
+
+    /// The question for the selected object, if one is open.
+    var openPaintMoveQuestion: PaintMoveQuestion? {
+        paintMoveQuestion.flatMap { $0.objectID == selection.activeObjectID ? $0 : nil }
+    }
+
+    /// True when the UV maps of these meshes hold no paint, or the artist already agreed to move it. Otherwise asks.
+    func mayMovePaint(on meshIDs: [MeshID], change: (@MainActor () -> Void)? = nil) -> Bool {
+        let maps = meshIDs.reduce(into: Set<PaintedMap>()) { $0.formUnion(committedSnapshot.paintedMaps(on: $1)) }.subtracting(movablePaint)
+        guard !maps.isEmpty else { paintMoveQuestion = nil; return true }
+        paintMoveQuestion = .init(text: "The paint of \(committedSnapshot.paintedNames(maps)) lies on this map and moves with it.",
+                                  maps: maps, objectID: selection.activeObjectID, change: change)
+        return false
+    }
+
+    func answerPaintMove(_ agrees: Bool) {
+        guard let question = paintMoveQuestion else { return }
+        paintMoveQuestion = nil
+        guard agrees else { return }
+        movablePaint.formUnion(question.maps)
+        if let change = question.change { change() } else { statusBannerMessage = "The paint moves along now. Drag again." }
+    }
+
+    private func mayMoveActivePaint(_ change: @escaping @MainActor () -> Void) -> Bool {
+        guard !hasActivePreview, let id = activeMeshObjectData?.meshID else { return true }
+        return mayMovePaint(on: [id], change: change)
+    }
+
+    /// Shows UVs on the 3D canvas while they are dragged. The document does not change. Nil ends the preview, and the caller
+    /// then commits or evaluates the scene again.
+    func previewUVs(_ mesh: MeshHandle?) {
+        sculptPreviewMeshOverride = mesh.map { ($0.meshID, $0) }
+        if mesh != nil { refreshScene(deferred: true) }
+    }
+
+    /// The same check away from the main thread. A newer change makes the result of an older one void.
+    func refreshUVAnalysisLater() async {
+        guard let mesh = activeMeshHandle else { uvAnalysis = nil; return }
+        let result = await Task.detached(priority: .userInitiated) { mesh.uvAnalyze() }.value
+        if !Task.isCancelled, activeMeshHandle === mesh, case .success(let report) = result { uvAnalysis = report }
+    }
 
     public func refreshUVAnalysis() {
         guard let mesh = activeMeshHandle else {
@@ -3054,32 +3342,40 @@ public final class DocumentEditorState {
     }
 
     public func unwrapUVLSCM() {
+        guard mayMoveActivePaint({ [weak self] in self?.unwrapUVLSCM() }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "UV Unwrap (LSCM)") { mesh in
-            mesh.uvUnwrapLSCM(faceIDs: faces)
+            let result = mesh.uvUnwrapLSCM(faceIDs: faces)
+            // The panel has its own words for this.
+            guard case .failure(.geometryFailure(status: .closedChart, _, _)) = result else { return result }
+            return .failure(.invalidOperation("Mark a cut first, or choose Quick Ways."))
         }
         refreshUVAnalysis()
     }
 
     public func projectUVBox() {
+        guard mayMoveActivePaint({ [weak self] in self?.projectUVBox() }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "Box UV Projection") { $0.uvProjectBox(faceIDs: faces, scale: 1.0) }
         refreshUVAnalysis()
     }
 
     public func projectUVPlanar(axis: Axis3D) {
+        guard mayMoveActivePaint({ [weak self] in self?.projectUVPlanar(axis: axis) }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "Planar UV Projection (\(axis.rawValue.uppercased()))") { $0.uvProjectPlanar(faceIDs: faces, axis: axis, scale: 1.0) }
         refreshUVAnalysis()
     }
 
     public func projectUVCylindrical(axis: Axis3D) {
+        guard mayMoveActivePaint({ [weak self] in self?.projectUVCylindrical(axis: axis) }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "Cylindrical UV Projection") { $0.uvProjectCylindrical(faceIDs: faces, axis: axis, scale: 1.0) }
         refreshUVAnalysis()
     }
 
     public func packUVIslands() {
+        guard mayMoveActivePaint({ [weak self] in self?.packUVIslands() }) else { return }
         runDirectMeshOp(label: "Pack UV Islands") {
             $0.uvPackIslands(textureSize: uvOptions.packTextureSize, paddingPixels: uvOptions.packPaddingPixels)
         }
@@ -3087,6 +3383,7 @@ public final class DocumentEditorState {
     }
 
     public func equalizeUVTexelDensity() {
+        guard mayMoveActivePaint({ [weak self] in self?.equalizeUVTexelDensity() }) else { return }
         runDirectMeshOp(label: "Equalize Texel Density") {
             $0.uvEqualizeTexelDensity(targetTexelsPerMeter: uvOptions.targetTexelsPerMeter, textureSize: uvOptions.packTextureSize)
         }
@@ -3374,7 +3671,13 @@ public final class DocumentEditorState {
                 switch mapType {
                 case .tangentNormal: slot = .normal
                 case .ambientOcclusion: slot = .occlusion
-                case .curvature, .height: slot = .baseColor
+                case .curvature, .height:
+                    // Data for other tools. As a color it would replace the look of the material.
+                    let images = [batch.base] + (batch.additionalTiles ?? [:]).sorted { $0.key < $1.key }.map(\.value)
+                    if self.commit(.batch(commands: images.map { .addImage(image: $0) }, label: "Bake \(mapType.displayName) Map")) {
+                        self.statusBannerMessage = "Added ‘\(batch.base.name)’ to the project's images. The material stays as it is."
+                    }
+                    return
                 }
                 if self.commit(.applyMaterialTexture(objectID: lowID, channel: slot, image: batch.base,
                                                      uvLayerID: lowMesh.activeUVLayerID, additionalTiles: batch.additionalTiles,
@@ -3397,147 +3700,27 @@ public final class DocumentEditorState {
         statusBannerMessage = nil
     }
 
-    // MARK: - V1.3 3D Texture Paint Stroke Lifecycle
+    // MARK: - Painting
 
     public func setTexturePaintMode(_ enabled: Bool) {
-        if !enabled {
-            cancelTexturePaintStroke()
-        }
-        isTexturePaintModeEnabled = enabled
+        // Both work in Object mode and would take the same clicks. Starting a rig tool turns painting off in turn.
+        if enabled { rig.stop(editor: self) }
+        paint.setOn(enabled && !colorPaint.isChosen, in: self)
+        colorPaint.setOn(enabled && colorPaint.isChosen, in: self)
         if enabled && (shadingMode == .solid || shadingMode == .wireframe) {
             shadingMode = .materialPreview
             reevaluateScene()
         }
+        onRequestViewportRedraw?()
     }
 
-    public func makePaintTiles() {
-        guard let id = selection.activeObjectID, let data = snapshot.objects[id]?.kind.meshData,
-              let mesh = snapshot.meshes[data.meshID], !hasActivePreview else { return }
-        do {
-            let canvas = TexturePaintCanvas(width: 2048, height: 2048)
-            let base = try canvas.makeImageResource(name: "Paint.1001.png").get()
-            var others: [Int: PolyCore.ImageResource] = [:]
-            for tile in [1002,1011,1012] {
-                others[tile] = PolyCore.ImageResource(name: "Paint.\(tile).png", format: .png,
-                    width: 2048, height: 2048, encodedBytes: base.encodedBytes)
-            }
-            if commit(.applyMaterialTexture(objectID: id, channel: .baseColor, image: base,
-                                            uvLayerID: mesh.activeUVLayerID, additionalTiles: others,
-                                            label: "Create Four Paint Tiles")) {
-                setTexturePaintMode(true)
-            }
-        } catch { reportTransientError(error.localizedDescription) }
+    /// A stroke shows maps that are not in the document yet, or takes them away again.
+    func paintSceneChanged() {
+        navigationSource = nil
+        reevaluateScene()
     }
 
-    @discardableResult
-    public func beginTexturePaintStroke(
-        rayOriginWorld: SIMD3<Double>, rayDirectionWorld: SIMD3<Double>, pressure: Float = 1
-    ) -> Bool {
-        guard isTexturePaintModeEnabled, isMetalAvailable, !hasActivePreview, activePaintStroke == nil,
-              let id = selection.activeObjectID, let obj = snapshot.objects[id], let data = obj.kind.meshData,
-              let mesh = snapshot.meshes[data.meshID], !snapshot.effectiveLocked(objectID: id) else { return false }
-        do {
-            let material = (data.materialSlots.first ?? nil).flatMap { snapshot.materials[$0] }
-            var images = snapshot.images
-            let binding: TextureBinding
-            if let existing = material?.baseColorTexture {
-                binding = existing
-            } else {
-                let f = material?.baseColorFactor ?? SIMD4<Double>(0.57,0.57,0.57,1)
-                let fill = SIMD4(ColorService.linearToSRGB(Float(f.x)), ColorService.linearToSRGB(Float(f.y)),
-                                 ColorService.linearToSRGB(Float(f.z)), Float(f.w))
-                let canvas = TexturePaintCanvas(fillColor: fill)
-                let blank = try canvas.makeImageResource(name: "\(obj.name)_BaseColor.png").get()
-                images[blank.id] = blank
-                binding = TextureBinding(imageID: blank.id, uvLayerID: mesh.activeUVLayerID)
-                newPaintImageID = blank.id
-            }
-            activePaintMesh = try mesh.activatingUVLayer(binding.uvLayerID ?? mesh.renderUVLayerID)
-            activePaintStroke = try TilePaintStroke(binding: binding, images: images)
-            activePaintObjectID = id
-            paintRequest = history.request
-            // Only a previously untextured mesh needs a transient binding
-            // and evaluation. Subsequent dabs are viewport-only GPU updates.
-            if let newPaintImageID, let blank = images[newPaintImageID] {
-                paintPreviewImageOverride = (id, blank, binding)
-                reevaluateScene()
-            }
-            continueTexturePaintStroke(rayOriginWorld: rayOriginWorld, rayDirectionWorld: rayDirectionWorld, pressure: pressure)
-            if lastPaintUV != nil { return true }
-        } catch { reportTransientError(error.localizedDescription) }
-        cancelTexturePaintStroke()
-        return false
-    }
-
-    public func continueTexturePaintStroke(
-        rayOriginWorld: SIMD3<Double>, rayDirectionWorld: SIMD3<Double>, pressure: Float = 1
-    ) {
-        guard let stroke = activePaintStroke, let oid = activePaintObjectID, let mesh = activePaintMesh,
-              let inverse = currentPacket?.worldMatrices[oid]?.inverse,
-              let direction = inverse.transformDirection(rayDirectionWorld).normalized(),
-              let hit = TexturePaintCanvas.raycastUV(mesh: mesh, localOrigin: inverse.transformPoint(rayOriginWorld),
-                                                      localDirection: direction) else {
-            lastPaintUV = nil
-            return
-        }
-        do {
-            // Avoid a connecting line between discontinuous UV islands.
-            let from = lastPaintUV.flatMap { simd_distance($0, hit.uv) < 0.25 ? $0 : nil }
-            try stroke.paint(from: from, to: hit.uv, brush: paintBrushSettings, channels: paintChannels,
-                             pressure: pressure, cloneOffset: usePaintClone ? paintCloneOffset : nil)
-            lastPaintUV = hit.uv
-            onRequestViewportRedraw?()
-        } catch {
-            cancelTexturePaintStroke()
-            reportTransientError(error.localizedDescription)
-        }
-    }
-
-    public func endTexturePaintStroke() {
-        guard let stroke = activePaintStroke, let oid = activePaintObjectID, let token = paintRequest,
-              history.accepts(token), let mesh = activePaintMesh else {
-            cancelTexturePaintStroke()
-            return
-        }
-        let newID = newPaintImageID
-        clearPaintStroke()
-        do {
-            try stroke.bleed(mesh: mesh)
-            var committed = false
-            if let newID, let image = try stroke.preview()[newID] {
-                committed = commit(.applyMaterialTexture(objectID: oid, channel: .baseColor, image: image,
-                                                         uvLayerID: mesh.activeUVLayerID, label: "Paint Texture"))
-            } else {
-                let edits = try stroke.patches()
-                if !edits.isEmpty { committed = commit(.paintTiles(objectID: oid, patches: edits)) }
-            }
-            if !committed { reevaluateScene() }
-            if !stroke.missingTiles.isEmpty {
-                statusBannerMessage = "Skipped missing tiles \(stroke.missingTiles.sorted())."
-            }
-        } catch {
-            reevaluateScene()
-            reportTransientError(error.localizedDescription)
-        }
-    }
-
-    private func clearPaintStroke() {
-        activePaintStroke = nil
-        activePaintObjectID = nil
-        newPaintImageID = nil
-        activePaintMesh = nil
-        lastPaintUV = nil
-        paintRequest = nil
-        paintPreviewImageOverride = nil
-    }
-
-    public func cancelTexturePaintStroke() {
-        let addedBinding = paintPreviewImageOverride != nil
-        let hadStroke = activePaintStroke != nil
-        clearPaintStroke()
-        if addedBinding { reevaluateScene() }
-        else if hadStroke { onRequestViewportRedraw?() }
-    }
+    public func cancelTexturePaintStroke() { paint.cancelStroke() }
 
     // MARK: - V1.5 Character Rigging, Skinning, IK & Shape Keys
 
@@ -3861,7 +4044,54 @@ public final class DocumentEditorState {
             reportTransientError("Apply or cancel the active preview first.")
             return
         }
-        _ = commit(.setGeometryGraph(objectID: objectID, graph: graph))
+        commitGeometryGraphs([(objectID, graph)], label: graph == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes")
+    }
+
+    /// Asks before an edit that would leave keys or drivers without a value to move.
+    @discardableResult
+    func commitGeometryGraphs(_ graphs: [(id: ObjectID, graph: GeometryNodeGraph?)], label: String) -> Bool {
+        guard !hasActivePreview else {
+            reportTransientError("Apply or cancel the active preview first.")
+            return false
+        }
+        guard !graphs.isEmpty else { return false }
+        let lost = snapshot.geometryKeysLost(to: graphs)
+        if let lost, !confirmRemovingKeys(lost.names) { return false }
+        return commit(snapshot.settingGeometryGraphs(graphs, label: label, removingKeys: lost != nil))
+    }
+
+    private func confirmRemovingKeys(_ names: [String]) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = "Remove the keys and drivers as well?"
+        alert.informativeText = "This change takes away values that are keyed or driven: \(names.prefix(6).joined(separator: ", "))\(names.count > 6 ? " and \(names.count - 6) more" : ""). One undo brings everything back."
+        alert.addButton(withTitle: "Remove Keys and Continue")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    /// Shows each step of a slider at once and makes the whole drag one undo step.
+    func changeGeometryGraph(_ graph: GeometryNodeGraph, for objectID: ObjectID, moving: Bool) {
+        let command = DocumentCommand.setGeometryGraph(objectID: objectID, graph: graph)
+        if draggedGraphObject == nil {
+            guard moving else { return setGeometryGraph(graph, for: objectID) }
+            guard !hasActivePreview, personMayEdit(), case .success = history.beginPreview(label: "Change Geometry Nodes") else { return }
+            draggedGraphObject = objectID
+        }
+        let problem: String? = if case .failure(let error) = history.updatePreview(command: command) { error.localizedDescription } else { nil }
+        if !moving {
+            draggedGraphObject = nil
+            let result: HistoryCommitResult? = problem == nil ? history.commitPreview(policy: .warn) : nil
+            if let result, result.isCommitted { _ = handleHistoryCommitResult(result, retryCommand: nil); return }
+            history.cancelPreview()
+        }
+        if let problem { reportTransientError(problem) }
+        reevaluateScene()
+    }
+
+    func applyGeometryStarter(_ starter: GeometryStarter) {
+        guard let id = selection.activeObjectID else { return reportTransientError("Select an object with geometry first.") }
+        do { applyGeometryNodePreset(try snapshot.geometryStarter(starter, for: id, selected: Set(selection.selectedObjectIDs))) }
+        catch { reportTransientError(error.localizedDescription) }
     }
 
     public func setShaderGraph(_ graph: ShaderNodeGraph?, for materialID: MaterialID) {
@@ -3883,7 +4113,7 @@ public final class DocumentEditorState {
             reportTransientError("Select a mesh object to apply geometry nodes.")
             return
         }
-        if commit(.setGeometryGraph(objectID: activeID, graph: preset)) {
+        if commitGeometryGraphs([(activeID, preset)], label: "Edit Geometry Nodes") {
             statusBannerMessage = "Applied '\(preset.name)' geometry node graph to '\(obj.name)'."
         }
     }
@@ -3984,9 +4214,7 @@ public final class DocumentEditorState {
                     let tick = AnimationEvaluator.playbackTick(forElapsedSeconds: startOffsetSec + elapsed, clip: clip)
                     nextFrame = clip.nearestFrame(atTick: tick)
                 } else {
-                    let totalFrames = 48
-                    let raw = self.playbackStartFrame + Int(floor(elapsed * Double(fps)))
-                    nextFrame = ((raw % totalFrames) + totalFrames) % totalFrames
+                    nextFrame = self.snapshot.frameWithoutClip(Int(floor(elapsed * Double(fps))), from: self.playbackStartFrame)
                 }
 
                 // At most one in-flight sample. Skip obsolete frames on the next clock tick.
@@ -4017,49 +4245,94 @@ public final class DocumentEditorState {
 
     public func stepFrame(by delta: Int) {
         stopPlayback()
-        let minF = activeClip?.startFrame ?? 0
+        let minF = activeClip?.startFrame ?? snapshot.framesWithoutClip.lowerBound
         let maxF = activeClip?.endFrame ?? 240
         currentFrame = min(max(currentFrame + delta, minF), maxF)
     }
 
     public func insertKeyframeForActiveSelection() {
+        if rig.isPosing(self) { rig.addKeys(editor: self); return }
         guard !selection.selectedObjectIDs.isEmpty else {
             reportTransientError("Select an object to insert a keyframe.")
             return
         }
-        let clip: AnimationClip
-        if let existing = activeClip {
-            clip = existing
-        } else {
-            let newClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
-            guard commit(.createClip(clip: newClip)) else { return }
-            clip = newClip
+        let pose = currentPacket?.evaluatedPose
+        var transforms: [ObjectID: Transform] = [:]
+        for id in selection.selectedObjectIDs {
+            // A move that has no keys yet is what the artist wants to keep, not the pose that the old keys give.
+            if let object = snapshot.objects[id] { transforms[id] = isUnkeyedMove(id) ? object.transform : pose?.objectTransforms[id] ?? object.transform }
         }
-
-        let tick = clip.tick(atFrame: currentFrame)
-        let tweak = clip.action?.tweakStripID == nil ? nil : clip.actionSamples(at: tick).first
-        if clip.action?.tweakStripID != nil && tweak == nil {
-            reportTransientError("Move the playhead inside the strip before editing its source.")
+        do {
+            let keys = try snapshot.keyCommands(transforms, frame: currentFrame, newClip: firstClip)
+            guard !keys.isEmpty, commit(.batch(commands: keys, label: "Insert Keyframe")) else { return }
+        } catch {
+            reportTransientError(error.localizedDescription)
             return
         }
-        let keyClip = tweak?.clipID ?? clip.id
-        let keyTick = tweak?.tick ?? tick
-        for oid in selection.selectedObjectIDs {
-            if let slot = tweak?.slot, slot.target != oid { continue }
-            let targetID = tweak?.slot?.source ?? oid
-            guard let obj = snapshot.objects[oid] else { continue }
-            let pose = currentPacket?.evaluatedPose
-            let t = pose?.objectTransforms[oid] ?? obj.transform
-            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectTranslation(targetID), keyframe: Keyframe(tick: keyTick, value: .vec3(t.translation), interpolation: .linear), replaceExisting: true))
-            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectRotation(targetID), keyframe: Keyframe(tick: keyTick, value: .quat(t.rotation), interpolation: .linear), replaceExisting: true))
-            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectScale(targetID), keyframe: Keyframe(tick: keyTick, value: .vec3(t.scale), interpolation: .linear), replaceExisting: true))
-        }
         pendingTemporaryPoseWarning = nil
+    }
+
+    // MARK: - Recording
+
+    /// Moves of keyed objects that no key remembers yet, and the frame they were made at.
+    @ObservationIgnored private var unkeyedMoves: (frame: Int, places: [ObjectID: Transform]) = (0, [:])
+
+    /// Whether the object was moved at this frame and still waits for a key. The question about it goes with the warning, an undo and the playhead.
+    private func isUnkeyedMove(_ id: ObjectID) -> Bool {
+        guard pendingTemporaryPoseWarning != nil, unkeyedMoves.frame == currentFrame, let place = unkeyedMoves.places[id] else { return false }
+        return history.committedSnapshot.objects[id]?.transform == place
+    }
+
+    /// Call after a move is stored. A keyed object goes back to its old keys unless the move is keyed too, so this offers that.
+    func noteMove(of ids: [ObjectID]) {
+        let scene = history.committedSnapshot, keyed = autoKeyEnabled ? [] : ids.filter { scene.hasTransformAnimationTracks(for: $0) }
+        guard !keyed.isEmpty else {
+            if autoKeyEnabled { pendingTemporaryPoseWarning = nil } // the move has its keys
+            return
+        }
+        var places = unkeyedMoves.places.filter { isUnkeyedMove($0.key) }
+        for id in keyed { places[id] = scene.objects[id]?.transform }
+        unkeyedMoves = (currentFrame, places)
+        let name = keyed.count == 1 ? scene.objects[keyed[0]]?.name ?? "This object" : "\(keyed.count) objects"
+        pendingTemporaryPoseWarning = "\(name) moved, but Record is off. Add a key to keep the move."
+        reevaluateScene()
+    }
+
+    /// Keyed objects that are being moved, or were moved at this frame, without a key.
+    private var movesWithoutKeys: Set<ObjectID> {
+        var ids = Set(unkeyedMoves.places.keys.filter(isUnkeyedMove))
+        guard !autoKeyEnabled else { return ids }
+        var held = activeGizmoDrag == nil ? [] : Array(gizmoBaseTransforms.keys)
+        if case .transform(_, _, _, _, _, let base, _, _, _, _) = modalSession { held += base.keys }
+        let before = history.committedSnapshot, now = history.effectiveSnapshot
+        // Until the pointer moves, the stored place is not where the object stands.
+        ids.formUnion(held.filter { before.objects[$0]?.transform != now.objects[$0]?.transform && before.hasTransformAnimationTracks(for: $0) })
+        return ids
+    }
+
+    /// The scene that a move starts from. Keyed objects are where the playhead puts them, because that is what the canvas
+    /// shows and what the new keys have to continue. While recording, that goes for every object.
+    var sceneToMove: DocumentSnapshot {
+        var scene = history.committedSnapshot
+        guard let clip = scene.playingClip else { return scene }
+        let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, frame: currentFrame).pose
+        for (id, transform) in pose.objectTransforms where scene.objects[id]?.transform != transform {
+            if !isUnkeyedMove(id), autoKeyEnabled || scene.hasTransformAnimationTracks(for: id) { scene.objects[id]?.transform = transform }
+        }
+        return scene
+    }
+
+    /// Moves objects, and keys them at the playhead while recording. Both are one step.
+    func moveCommand(_ transforms: [ObjectID: Transform], label: String) throws -> DocumentCommand {
+        guard autoKeyEnabled else { return .transformObjects(transforms: transforms, label: label) }
+        return try history.committedSnapshot.recordedMove(transforms, label: label, frame: currentFrame, newClip: firstClip)
     }
 
     // MARK: - Command Dispatch (Command Palette & Shortcuts, UI-02)
 
     public func executeCommand(id: String) {
+        if id == "model.extrude" || id == "model.extrudeEdges", curve.owns(self) { curve.extrude(editor: self); return }
+        if id.hasPrefix("model."), id != "model.quadDraw", curve.refusesMeshTools(self) { return }
         let availability = preferences.commandRegistry.evaluateAvailability(commandID: id, context: currentCommandContext)
         if case .disabled(let reason) = availability, !(id == "model.quadDraw" && quadDraw.isActive) {
             reportTransientError(reason)
@@ -4079,6 +4352,10 @@ public final class DocumentEditorState {
             }
             return
         }
+        if let tool = MeshTool(commandID: id) {
+            beginMeshTool(tool)
+            return
+        }
         if let mode = FaceMergeMode(rawValue: id) {
             Task { @MainActor [weak self] in
                 await Task.yield() // Let the command palette finish dismissing.
@@ -4086,6 +4363,19 @@ public final class DocumentEditorState {
             }
             return
         }
+        if let action = VisibilityAction(rawValue: id) { changeVisibility(action); return }
+        if let action = PrecisionAction(rawValue: id) { perform(action); return }
+        switch id {
+        case "edit.copyObjects": copySelectedObjects(); return
+        case "edit.cutObjects": cutSelectedObjects(); return
+        case "edit.pasteObjects": pasteObjects(); return
+        case "edit.pasteObjectsInPlace": pasteObjects(inPlace: true); return
+        case "edit.repeatLast": repeatLastAction(); return
+        case "edit.adjustLast": toggleAdjustCard(); return
+        case "edit.history": showHistory(); return
+        default: break
+        }
+        if let shape = SelectionShape(commandID: id) { select.choose(shape, editor: self); return }
         if let shading = MeshShadingAction(rawValue: id) {
             applyMeshOperation(.shading(shading), label: shading.title)
             return
@@ -4101,6 +4391,9 @@ public final class DocumentEditorState {
                 await Task.yield()
                 self?.beginArrangeObjects()
             }
+        case "asset.add":
+            if let id = selection.activeObjectID ?? selection.selectedObjectIDs.first { editAsset(.object(id)) }
+        case "asset.browse": onBrowseAssets?()
         case "edit.batchRename":
             Task { @MainActor [weak self] in
                 await Task.yield()
@@ -4112,6 +4405,11 @@ public final class DocumentEditorState {
             workspaceSplit.split(id == "view.splitRight" ? .right : .below)
         case "view.joinArea":
             workspaceSplit.join()
+        case "file.import":
+            Task { @MainActor [weak self] in
+                await Task.yield() // Let the command palette finish dismissing.
+                self?.beginImport()
+            }
         case "view.infoReports":
             // Allow the palette sheet to finish dismissal before presenting another sheet.
             Task { @MainActor [weak self] in
@@ -4123,6 +4421,7 @@ public final class DocumentEditorState {
         case "viewport.frameSelection": frameSelection()
         case "viewport.frameScene": frameVisibleScene()
         case "mode.toggleEdit": toggleEditMode()
+        case "edit.selectAll": if selection.mode == .edit { selectAll() }
         case "edit.domain.vertex": setComponentDomain(.vertex)
         case "edit.domain.edge": setComponentDomain(.edge)
         case "edit.domain.face": setComponentDomain(.face)
@@ -4187,8 +4486,16 @@ public final class DocumentEditorState {
         case "model.dissolve": applyMeshOperation(.dissolve, label: "Dissolve Edges")
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
+        case let id where ModifierAreas.commands.contains(id): areas.run(id, editor: self)
+        case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
+        case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
+        case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)
+        case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
+        case _ where id.hasPrefix("colors."): colorPaint.run(String(id.dropFirst(7)), editor: self)
+        case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
+        case _ where id.hasPrefix("volume."): runVolumeCommand(String(id.dropFirst(7)))
         default: break
         }
     }
@@ -4261,74 +4568,30 @@ public final class DocumentEditorState {
     }
 
     public func computeCurrentPivotWorld() -> SIMD3<Double>? {
+        if rig.owns(self) { return rig.pivot(in: self) }
+        if let tool = pointTool { return tool.pivot(in: self) }
         if let picture = references.selected(in: self) { return references.pivot(of: picture) }
         if physicsCanvas.selected(in: self) != nil { return physicsCanvas.pivot(in: self) }
-        if pivotMode == .cursor3D {
-            return selection.cursor3D
-        }
-        if selection.mode == .edit {
-            var sum = SIMD3<Double>.zero
-            var count = 0
-            for id in selection.selectedObjectIDs {
-                guard let meshID = snapshot.objects[id]?.kind.meshData?.meshID, let mesh = snapshot.meshes[meshID],
-                      let world = currentPacket?.worldMatrices[id] else { continue }
-                let components = selection.components(for: id)
-                let selected = components[selection.domain]
-                guard !selected.isEmpty else { continue }
-                if pivotMode == .activeElement, id == selection.activeObjectID, let active = components.active,
-                   selected.contains(active), let vertices = try? mesh.componentVertices(selection.domain, ids: [active]) {
-                    return mesh.componentCenter(vertices, world: world)
-                }
-                guard let vertices = try? mesh.componentVertices(selection.domain, ids: selected.sorted()) else { continue }
-                sum += mesh.componentCenter(vertices, world: world) * Double(vertices.count)
-                count += vertices.count
-            }
-            return count > 0 ? sum / Double(count) : nil
-        }
-        guard !selection.selectedObjectIDs.isEmpty else { return nil }
-        if pivotMode == .activeElement, let activeID = selection.activeObjectID {
-            return currentPacket?.worldMatrices[activeID]?.transformPoint(.zero)
-        }
-        var sum = SIMD3<Double>.zero
-        var count = 0
-        for oid in selection.selectedObjectIDs {
-            guard let wm = currentPacket?.worldMatrices[oid] else { return nil }
-            sum += wm.transformPoint(.zero)
-            count += 1
-        }
-        return count > 0 ? sum / Double(count) : nil
+        return snapshot.transformPivot(pivotMode, selection: selection, worldMatrices: currentPacket?.worldMatrices ?? [:])
     }
 
+    /// Remembers the directions of the selected surface, or of the active object.
     public func captureOrientation() {
-        guard !hasActivePreview, selection.mode == .edit, selection.domain == .face,
-              let id = selection.activeObjectID, let face = selection.activeElementID,
-              selection.selectedFaceIDs.contains(face),
-              let meshID = snapshot.objects[id]?.kind.meshData?.meshID,
-              let mesh = snapshot.meshes[meshID] else {
-            reportTransientError("Choose an active mesh face before setting the orientation.")
+        guard !hasActivePreview, computeCurrentPivotWorld() != nil else {
+            reportTransientError("Select something to take the directions from.")
             return
         }
-        do {
-            let world = currentPacket?.worldMatrices[id] ?? snapshot.worldMatrix(objectID: id)
-            customBasis = try mesh.orientation(faceID: face, world: world)
-            transformSpace = .custom
-        } catch { reportTransientError(error.localizedDescription) }
+        customBasis = axes(.normal)
+        transformSpace = .custom
     }
 
     public func constraintBasisMatrix() -> simd_double3x3 {
+        if rig.isPosing(self) { return rig.basis(in: self) }
         if let picture = references.selected(in: self), transformSpace == .local || activeGizmoTool == .scale {
             return picture.frame
         }
         if transformSpace == .local, let pose = physicsCanvas.pose(in: self) { return pose.rotation.toMatrix3x3() }
-        if transformSpace == .custom, let customBasis { return customBasis }
-        if transformSpace == .local, let activeID = selection.activeObjectID,
-           let m = currentPacket?.worldMatrices[activeID]?.upperLeft3x3 {
-            let c0 = m.columns.0.normalized() ?? SIMD3<Double>(1, 0, 0)
-            let c1 = m.columns.1.normalized() ?? SIMD3<Double>(0, 1, 0)
-            let c2 = m.columns.2.normalized() ?? SIMD3<Double>(0, 0, 1)
-            return simd_double3x3(columns: (c0, c1, c2))
-        }
-        return matrix_identity_double3x3
+        return axes(transformSpace)
     }
 
     public func selectedVerticesForCurrentDomain(in mesh: MeshHandle) -> [UInt64] {
@@ -4370,27 +4633,7 @@ public final class DocumentEditorState {
         bevelRadius: Double = 0.22,
         segments: Int = 3
     ) {
-        do {
-            let meshID = MeshID()
-            let mesh = try ParametricMeshGenerators.roundedBox(
-                id: meshID,
-                width: width,
-                height: height,
-                depth: depth,
-                bevelRadius: bevelRadius,
-                segments: segments
-            )
-            let name = makeUniqueName("RoundedBox")
-            let obj = SceneObject(
-                name: name,
-                collectionID: snapshot.rootCollectionID,
-                transform: Transform(translation: SIMD3<Double>(0, height * 0.5, 0)),
-                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
-            )
-            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
-        } catch {
-            reportTransientError("Rounded Box failed: \(error.localizedDescription)")
-        }
+        addShape(.roundedBox(width: width, height: height, depth: depth, bevel: bevelRadius, segments: segments), name: "RoundedBox", title: "Rounded Box")
     }
 
     public func addMechanicalGear(
@@ -4400,27 +4643,7 @@ public final class DocumentEditorState {
         thickness: Double = 0.28,
         boreRadius: Double = 0.25
     ) {
-        do {
-            let meshID = MeshID()
-            let mesh = try ParametricMeshGenerators.mechanicalGear(
-                id: meshID,
-                teeth: teeth,
-                outerRadius: outerRadius,
-                innerRadius: innerRadius,
-                thickness: thickness,
-                boreRadius: boreRadius
-            )
-            let name = makeUniqueName("Gear")
-            let obj = SceneObject(
-                name: name,
-                collectionID: snapshot.rootCollectionID,
-                transform: Transform(translation: SIMD3<Double>(0, thickness * 0.5, 0)),
-                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
-            )
-            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
-        } catch {
-            reportTransientError("Mechanical Gear failed: \(error.localizedDescription)")
-        }
+        addShape(.gear(teeth: teeth, outer: outerRadius, inner: innerRadius, thickness: thickness, bore: boreRadius), name: "Gear", title: "Mechanical Gear")
     }
 
     public func addHelixSpring(
@@ -4429,25 +4652,7 @@ public final class DocumentEditorState {
         turns: Double = 4.0,
         wireRadius: Double = 0.08
     ) {
-        do {
-            let meshID = MeshID()
-            let mesh = try ParametricMeshGenerators.helixSpring(
-                id: meshID,
-                radius: radius,
-                pitch: pitch,
-                turns: turns,
-                wireRadius: wireRadius
-            )
-            let name = makeUniqueName("HelixSpring")
-            let obj = SceneObject(
-                name: name,
-                collectionID: snapshot.rootCollectionID,
-                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
-            )
-            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
-        } catch {
-            reportTransientError("Helix Spring failed: \(error.localizedDescription)")
-        }
+        addShape(.spring(radius: radius, pitch: pitch, turns: turns, wire: wireRadius), name: "HelixSpring", title: "Helix Spring")
     }
 
     public func applyAutoStudioStage(style: StudioStageStyle = .brightProduct, includeCyclorama: Bool = true) {
@@ -4459,7 +4664,6 @@ public final class DocumentEditorState {
             )
             if commit(cmd) {
                 shadingMode = .sceneLit
-                pathTracerSettings.focusDistance = plan.focusDistance
                 statusBannerMessage = String(format: "Auto Studio Stage (%@) ready — 3-point Softboxes + 50mm Hero Camera (focus %.2fm)", style.rawValue, plan.focusDistance)
                 reevaluateScene()
             }
@@ -4496,6 +4700,7 @@ public final class DocumentEditorState {
             reportTransientError("Select a mesh object to run Smart UV Auto-Seam & Unwrap.")
             return
         }
+        guard mayMoveActivePaint({ [weak self] in self?.smartUnwrapActiveMesh(angleThresholdDegrees: angleThresholdDegrees, textureSize: textureSize) }) else { return }
         switch baseMesh.uvSmartUnwrap(
             angleThresholdDegrees: angleThresholdDegrees,
             textureSize: textureSize,
@@ -4521,83 +4726,27 @@ public final class DocumentEditorState {
     // MARK: - V2.5 Architectural & Organic Procedural Generators
 
     public func addFlutedColumn() {
-        do {
-            let meshID = MeshID()
-            let mesh = try ArchitecturalGenerators.flutedColumn(id: meshID)
-            let name = makeUniqueName("FlutedColumn")
-            let obj = SceneObject(
-                name: name,
-                collectionID: snapshot.rootCollectionID,
-                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
-            )
-            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
-        } catch {
-            reportTransientError("Fluted Column failed: \(error.localizedDescription)")
-        }
+        addShape(.column(), name: "FlutedColumn", title: "Fluted Column")
     }
 
     public func addSpiralStaircase() {
-        do {
-            let meshID = MeshID()
-            let mesh = try ArchitecturalGenerators.spiralStaircase(id: meshID)
-            let name = makeUniqueName("SpiralStaircase")
-            let obj = SceneObject(
-                name: name,
-                collectionID: snapshot.rootCollectionID,
-                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [nil]))
-            )
-            _ = commit(.addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh"))
-        } catch {
-            reportTransientError("Spiral Staircase failed: \(error.localizedDescription)")
-        }
+        addShape(.staircase(), name: "SpiralStaircase", title: "Spiral Staircase")
     }
 
     public func addProceduralTree(seed: UInt32 = 421) {
-        do {
-            let meshID = MeshID()
-            let mesh = try ArchitecturalGenerators.proceduralTree(id: meshID, seed: seed)
-            let barkMat = MaterialResource(name: "TreeBark", baseColorFactor: SIMD4<Double>(0.26, 0.16, 0.09, 1.0), metallicFactor: 0.0, roughnessFactor: 0.85)
-            let leafMat = MaterialResource(name: "TreeFoliage", baseColorFactor: SIMD4<Double>(0.14, 0.42, 0.18, 1.0), metallicFactor: 0.0, roughnessFactor: 0.72)
-            let name = makeUniqueName("ProceduralTree")
-            let obj = SceneObject(
-                name: name,
-                collectionID: snapshot.rootCollectionID,
-                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [barkMat.id, leafMat.id]))
-            )
-            _ = commit(.batch(commands: [
-                .createMaterial(material: barkMat),
-                .createMaterial(material: leafMat),
-                .addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh")
-            ], label: "Add Procedural Tree"))
-        } catch {
-            reportTransientError("Procedural Tree failed: \(error.localizedDescription)")
-        }
+        let barkMat = MaterialResource(name: "TreeBark", baseColorFactor: SIMD4<Double>(0.26, 0.16, 0.09, 1.0), metallicFactor: 0.0, roughnessFactor: 0.85)
+        let leafMat = MaterialResource(name: "TreeFoliage", baseColorFactor: SIMD4<Double>(0.14, 0.42, 0.18, 1.0), metallicFactor: 0.0, roughnessFactor: 0.72)
+        addShape(.tree(seed: seed), name: "ProceduralTree", title: "Procedural Tree", materials: [barkMat, leafMat])
     }
 
     // MARK: - V2.6 Procedural Multi-Biome Terrain & Articulated IK Character Rig
 
     public func addProceduralTerrain(style: TerrainStyle = .alpinePeaks, seed: UInt32 = 421) {
-        do {
-            let meshID = MeshID()
-            let mesh = try TerrainGenerator.generate(id: meshID, style: style, seed: seed)
-            let valleyMat = MaterialResource(name: "AlpineMeadow", baseColorFactor: SIMD4<Double>(0.18, 0.36, 0.16, 1.0), metallicFactor: 0.0, roughnessFactor: 0.85)
-            let rockMat = MaterialResource(name: "GraniteCliff", baseColorFactor: SIMD4<Double>(0.34, 0.33, 0.35, 1.0), metallicFactor: 0.02, roughnessFactor: 0.78)
-            let snowMat = MaterialResource(name: "SummitSnow", baseColorFactor: SIMD4<Double>(0.92, 0.94, 0.98, 1.0), metallicFactor: 0.0, roughnessFactor: 0.42)
-            let name = makeUniqueName("Terrain_\(style.rawValue)")
-            let obj = SceneObject(
-                name: name,
-                collectionID: snapshot.rootCollectionID,
-                kind: .mesh(MeshObjectData(meshID: meshID, materialSlots: [valleyMat.id, rockMat.id, snowMat.id]))
-            )
-            _ = commit(.batch(commands: [
-                .createMaterial(material: valleyMat),
-                .createMaterial(material: rockMat),
-                .createMaterial(material: snowMat),
-                .addObject(object: obj, mesh: mesh, meshName: "\(name)Mesh")
-            ], label: "Add Procedural Terrain (\(style.displayName))"))
-        } catch {
-            reportTransientError("Procedural Terrain failed: \(error.localizedDescription)")
-        }
+        let valleyMat = MaterialResource(name: "AlpineMeadow", baseColorFactor: SIMD4<Double>(0.18, 0.36, 0.16, 1.0), metallicFactor: 0.0, roughnessFactor: 0.85)
+        let rockMat = MaterialResource(name: "GraniteCliff", baseColorFactor: SIMD4<Double>(0.34, 0.33, 0.35, 1.0), metallicFactor: 0.02, roughnessFactor: 0.78)
+        let snowMat = MaterialResource(name: "SummitSnow", baseColorFactor: SIMD4<Double>(0.92, 0.94, 0.98, 1.0), metallicFactor: 0.0, roughnessFactor: 0.42)
+        addShape(.terrain(style: style, seed: seed), name: "Terrain_\(style.rawValue)", title: "Procedural Terrain", materials: [valleyMat, rockMat, snowMat],
+                 label: "Add Procedural Terrain (\(style.displayName))")
     }
 
     public func addArticulatedCharacter(pose: CharacterPosePreset = .heroWave) {

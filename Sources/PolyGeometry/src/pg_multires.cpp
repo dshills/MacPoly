@@ -108,7 +108,7 @@ PGStatus pg_multires_restore(PGMeshRef rest, const PGMultiresPatch* patches, siz
             v.mask = static_cast<float>(std::clamp(double(v.mask) + patch.maskDelta, 0.0, 1.0));
         }
         candidate->refreshBounds();
-        return publishSculptClone(*rest, std::move(candidate), result, diagnostics);
+        return publishSculptClone(*rest, std::move(candidate), result, diagnostics, true);
     } catch (const std::exception& e) { return handleStdException(e, diagnostics); }
     catch (...) { return handleUnknownException(diagnostics); }
 }
@@ -158,7 +158,9 @@ PGStatus pg_multires_reproject(PGMeshRef rest, PGMeshRef deformed, PGMeshRef tar
             v.mask = static_cast<float>(std::clamp(mask,0.0,1.0));
         }
         candidate->refreshBounds();
-        return validateAndPublish(candidate.release(), result, diagnostics);
+        const auto status = validateLevel(candidate.get(), diagnostics);
+        if (status == PG_OK) *result = candidate.release();
+        return status;
     } catch (const std::exception& e) { return handleStdException(e, diagnostics); }
     catch (...) { return handleUnknownException(diagnostics); }
 }

@@ -90,7 +90,13 @@ final class USDFilesTests: XCTestCase {
     func testLayeredArchiveFromAnotherWriter() throws {
         let url = Self.fixtures.appendingPathComponent("layers.usdz")
         let result = try USDLayerExchange.read(from: url), scene = result.snapshot
-        XCTAssertNil(try Self.problem(result, XCTUnwrap(Self.measures("expected.json")["layers.usdz"])))
+        // The measures hold meshes only, so the built-in sphere is checked on its own.
+        let ball = try XCTUnwrap(scene.objects.values.first { $0.name == "Ball" }), sphere = try XCTUnwrap(ball.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+        XCTAssertEqual(sphere.vertices.map { simd_length(SIMD3($0.position.x, $0.position.y, $0.position.z)) }.max() ?? 0, 0.05, accuracy: 1e-9, "Five centimetres.")
+        var meshes = scene
+        meshes.objects[ball.id] = nil
+        let counted = USDImportResult(snapshot: meshes, importedObjectCount: 0, importedMeshCount: result.importedMeshCount - 1, importedMaterialCount: 0, importedImageCount: 0, warnings: result.warnings)
+        XCTAssertNil(try Self.problem(counted, XCTUnwrap(Self.measures("expected.json")["layers.usdz"])))
 
         func object(_ name: String) throws -> SceneObject { try XCTUnwrap(scene.objects.values.first { $0.name == name }, name) }
         func data(_ name: String) throws -> MeshObjectData { try XCTUnwrap(object(name).kind.meshData, name) }
@@ -116,7 +122,7 @@ final class USDFilesTests: XCTestCase {
         XCTAssertEqual(tint.baseColorFactor.y, 0.4, accuracy: 1e-6)
         XCTAssertFalse(try object("Hidden").renderVisible)
         guard case .camera(let camera) = try object("Lens").kind, case .perspective(let length) = camera.projection else { return XCTFail("No camera") }
-        XCTAssertEqual(length, 72, accuracy: 0.01)
+        XCTAssertEqual(camera.optics.fullFrameFocalLengthMM(length, aspectRatio: 1), 72, accuracy: 0.01, "The file's own sensor keeps the same view.")
         XCTAssertEqual(camera.nearClip, 0.1, accuracy: 1e-6)
         guard case .light(let lamp) = try object("Lamp").kind, case .area(let width, let height) = lamp.kind else { return XCTFail("No light") }
         XCTAssertEqual([width, height, lamp.intensity], [2, 1, 12])
@@ -127,9 +133,10 @@ final class USDFilesTests: XCTestCase {
         func point(_ k: Int) -> SIMD3<Float> { let p = v[Int(i[k])].position; return [p.x, p.y, p.z] }
         XCTAssertLessThan(simd_dot(simd_cross(point(1) - point(0), point(2) - point(0)), point(0) + point(1) + point(2)), 0)
 
-        for text in ["Sphere items", "Motion was left out", "‘Ball’", "‘Moving’"] {
-            XCTAssertTrue(result.warnings.contains { $0.contains(text) }, "\(text) is missing from \(result.warnings)")
-        }
+        XCTAssertFalse(result.warnings.contains { $0.contains("Ball") }, "\(result.warnings)")
+        let clip = try XCTUnwrap(scene.clips.values.first), moving = try object("Moving").id, reset = try object("Reset").id
+        XCTAssertTrue(clip.tracks.contains { $0.target == .objectTranslation(moving) })
+        XCTAssertTrue(clip.tracks.contains { $0.target == .objectTranslation(reset) }, "It stands still in the world, so it moves against its parent.")
     }
 
     func testBinaryLayerThroughEveryEntry() throws {
@@ -146,6 +153,46 @@ final class USDFilesTests: XCTestCase {
         let other = folder.appendingPathComponent("Other.usd")
         try archive.write(to: other)
         XCTAssertEqual(try ExchangeRegistry.read(.usd, from: other).snapshot.meshes.count, scene.meshes.count)
+    }
+
+    /// The kernel's ticks and seconds differ on Apple silicon, so compare with a count that is in seconds.
+    func testProcessorTimeIsCountedInSeconds() throws {
+        func system() -> Double {
+            var usage = rusage()
+            getrusage(RUSAGE_SELF, &usage)
+            return Double(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + Double(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1e6
+        }
+        let goal = system() + 0.3
+        while system() < goal {}
+        let before = system(), counted = try XCTUnwrap(ConverterLimit.processorSeconds(of: getpid())), after = system()
+        XCTAssertGreaterThan(counted, before - 0.05)
+        XCTAssertLessThan(counted, after + 0.05)
+    }
+
+    /// A busy Mac must not stop a small file, and a tool that never ends must stop on any Mac.
+    func testConverterIsStoppedByItsWorkOrAStandstill() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func time(_ script: String, _ limit: ConverterLimit, says text: String) throws -> TimeInterval {
+            let tool = folder.appendingPathComponent(UUID().uuidString)
+            try Data("#!/bin/sh\n\(script)\n".utf8).write(to: tool)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+            let start = ProcessInfo.processInfo.systemUptime
+            try USDLayerExchange.$converter.withValue(tool.path) {
+                try USDLayerExchange.$converterLimit.withValue(limit) {
+                    XCTAssertThrowsError(try USDLayerExchange.read(from: Self.fixtures.appendingPathComponent("layers.usdz"))) {
+                        XCTAssertTrue($0.localizedDescription.contains(text), $0.localizedDescription)
+                    }
+                }
+            }
+            return ProcessInfo.processInfo.systemUptime - start
+        }
+        // One endless loop cannot use half a second of work in less than that.
+        XCTAssertGreaterThan(try time("while :; do :; done", .init(processorSeconds: 0.5, clockSeconds: 120), says: "processor time"), 0.45)
+        XCTAssertGreaterThan(try time("exec sleep 300", .init(processorSeconds: 60, clockSeconds: 1), says: "did not finish"), 1)
+        // Waiting is not work: a slow tool gets as far as its own error.
+        XCTAssertGreaterThan(try time("sleep 2; echo stop >&2", .init(processorSeconds: 1, clockSeconds: 120), says: "reported an error"), 2)
     }
 
     func testMissingConverterSaysWhatToDo() throws {
@@ -222,7 +269,8 @@ final class USDFilesTests: XCTestCase {
         let placed = try XCTUnwrap(scene.objects.values.first { $0.name == "Untyped" })
         let corner = try scene.worldMatrix(objectID: placed.id) * SIMD4(0, 1, 0, 1)
         XCTAssertLessThan(simd_distance(corner, [1, 2, -1, 1]), 1e-6)
-        XCTAssertTrue(result.warnings.contains { $0.contains("Motion was left out") })
+        XCTAssertEqual(scene.meshCaches.keys.sorted(), [placed.id], "The moving points play on the copy.")
+        XCTAssertEqual(scene.clips.values.first?.tracks.map(\.target), [.objectTranslation(placed.id)])
         XCTAssertTrue(result.warnings.contains { $0.contains("‘Loop’") })
     }
 

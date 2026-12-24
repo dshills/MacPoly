@@ -203,13 +203,14 @@ public struct CollectionExportPlan: Sendable {
             guard let mesh = object.kind.meshData, payload.contains(id) else { continue }
             stack += object.gameAsset?.sourceObjectIDs ?? []
             for modifier in mesh.modifiers where modifier.enabled {
-                if let target = modifier.kind.targetObjectID { stack.append(target) }
+                stack += modifier.targetObjectIDs
             }
+            if let graph = mesh.geometryGraph { stack += snapshot.geometryDependencies(of: graph).sorted() }
             if let binding = mesh.skinBinding {
                 guard let rig = snapshot.skeletons[binding.skeletonID] else {
                     throw ExchangeError.invalidInput("Repair the missing skeleton on ‘\(object.name)’.")
                 }
-                stack += rig.ikConstraints.compactMap(\.targetObjectID)
+                stack += rig.ikConstraints.flatMap(\.objectIDs) + rig.relations.compactMap(\.kind.objectID)
             }
             for mid in mesh.materialSlots.compactMap({ $0 }) {
                 guard let mat = snapshot.materials[mid],

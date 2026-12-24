@@ -152,7 +152,7 @@ public enum USDExporter {
                 shapes = tracks.samples
                 errors += tracks.diagnostics
                 let still = Set(tracks.frozen), names = MeshMotionExport.names(solved.filter { !still.contains($0) }, snapshot)
-                if !names.isEmpty { notes.append("Solved cloth and soft-body motion is written as point samples for \(names.joined(separator: ", ")).") }
+                if !names.isEmpty { notes.append("The motion of cloth, soft bodies and motion caches is written as point samples for \(names.joined(separator: ", ")).") }
                 if !still.isEmpty {
                     losses.append(.init(code: .animation, message: "USD keeps only the first frame of this solved motion. It is too large, drawn as placements, or its number of points changes. Shorten the clip or export one frame at a time.",
                                         affectedEntities: MeshMotionExport.names(tracks.frozen, snapshot)))
@@ -178,6 +178,8 @@ public enum USDExporter {
             notes.append("Modifier stacks and procedural geometry graphs are evaluated at full quality for USD export.")
         }
 
+        if frame == nil, let activeClip { losses.append(contentsOf: CameraCutLoss.items(snapshot, clips: [activeClip], exporting: payloadIDs)) }
+
         // Check for animated optics (focal length / light intensity) — reported as `optics` loss
         var animatedOptics: [String] = []
         if activeClip != nil {
@@ -200,7 +202,7 @@ public enum USDExporter {
 
         if let clip = activeClip, targets.contains(where: { target in
             switch target {
-            case .jointTranslation, .jointRotation, .shapeKeyWeight: return true
+            case .jointTranslation, .jointRotation, .jointScale, .shapeKeyWeight: return true
             default: return false
             }
         }) {
@@ -246,6 +248,9 @@ public enum USDExporter {
                         mat.volumeDensity > 0 || mat.hairRoughness > 0 {
                         conversion.append("Preview Surface approximates directional, scattering or transmissive lobes.")
                     }
+                    if snapshot.paintStacks[id]?.maps[.normal] != nil {
+                        conversion.append("Painted bumps are left out. Color, roughness and metalness are delivered.")
+                    }
                     if !conversion.isEmpty {
                         losses.append(.init(code: .materials, message: conversion.joined(separator: " "), affectedEntities: [mat.name]))
                     }
@@ -280,7 +285,7 @@ public enum USDExporter {
 
         // Warn on hidden-but-render-enabled objects
         for obj in snapshot.objects.values where payloadIDs.contains(obj.id) {
-            if !snapshot.effectiveViewportVisible(objectID: obj.id) && snapshot.effectiveRenderVisible(objectID: obj.id) {
+            if !snapshot.viewportVisibleIgnoringIsolation(objectID: obj.id) && snapshot.effectiveRenderVisible(objectID: obj.id) {
                 warnings.append(DiagnosticItem(
                     code: "exchange.usd.hidden_render_enabled",
                     severity: .warning,
@@ -747,13 +752,13 @@ public enum USDExporter {
         lines.append("\(childIndent)uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:orient\", \"xformOp:scale\"]")
 
         switch obj.kind {
-        case .mesh(let mData):
+        case .mesh:
             if let inst = instance, let evalMesh = restPacket.meshes[inst.contentKey] {
                 emitMeshGeometry(
                     displayMesh: evalMesh.displayMesh,
-                    materialSlots: mData.materialSlots,
+                    materialSlots: inst.materialSlots,
                     materialPrimNames: materialPrimNames,
-                    doubleSided: mData.materialSlots.first.flatMap { $0 }.flatMap { snapshot.materials[$0]?.doubleSided } ?? false,
+                    doubleSided: inst.materialSlots.first.flatMap { $0 }.flatMap { snapshot.materials[$0]?.doubleSided } ?? false,
                     shape: shape,
                     indent: childIndent,
                     into: &lines
@@ -764,16 +769,32 @@ public enum USDExporter {
             lines.append("\(childIndent)def Camera \"Camera\"")
             lines.append("\(childIndent){")
             let ci = childIndent + "    "
+            let aspect = snapshot.renderSettings.aspectRatio
+            let optics = CameraOptics.evaluated(cam.optics, of: obj.id, pose: pose, worldMatrices: restPacket.worldMatrices)
+            let span: Double
             switch cam.projection {
             case .perspective(let fl):
+                span = optics.horizontalSpanMM(aspectRatio: aspect)
                 lines.append("\(ci)token projection = \"perspective\"")
                 lines.append("\(ci)float focalLength = \(fmt(pose.cameraFocalLengths[obj.id] ?? fl))")
-                lines.append("\(ci)float horizontalAperture = 36")
-                lines.append("\(ci)float verticalAperture = \(fmt(36.0 / snapshot.renderSettings.aspectRatio))")
+                lines.append("\(ci)float horizontalAperture = \(fmt(span))")
+                lines.append("\(ci)float verticalAperture = \(fmt(span / aspect))")
             case .orthographic(let w):
+                span = w * 10.0
                 lines.append("\(ci)token projection = \"orthographic\"")
                 lines.append("\(ci)float horizontalAperture = \(fmt(w * 10.0))")
                 lines.append("\(ci)float verticalAperture = \(fmt((w / snapshot.renderSettings.aspectRatio) * 10.0))")
+            }
+            if optics != .standard {
+                let shift = optics.pictureShift(aspectRatio: aspect)
+                lines.append("\(ci)float horizontalApertureOffset = \(fmt(shift.x * span))")
+                lines.append("\(ci)float verticalApertureOffset = \(fmt(shift.y * span / aspect))")
+                lines.append("\(ci)custom token macpoly:sensorFit = \"\(optics.fit.rawValue)\"")
+                lines.append("\(ci)custom float2 macpoly:sensor = (\(fmt(optics.sensorWidthMM)), \(fmt(optics.sensorHeightMM)))")
+                if let focus = optics.focus {
+                    lines.append("\(ci)float focusDistance = \(fmt(focus.distance))")
+                    lines.append("\(ci)float fStop = \(fmt(focus.isEnabled ? focus.fStop : 0))")
+                }
             }
             lines.append("\(ci)float2 clippingRange = (\(fmt(cam.nearClip)), \(fmt(cam.farClip)))")
             lines.append("\(childIndent)}")

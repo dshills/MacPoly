@@ -48,6 +48,7 @@ public enum TrackTarget: Sendable, Hashable, Codable {
     case cameraFocalLength(ObjectID)
     case jointTranslation(SkeletonID, JointID)
     case jointRotation(SkeletonID, JointID)
+    case jointScale(SkeletonID, JointID)
     case shapeKeyWeight(ObjectID, ShapeKeyID)
 
     public var objectID: ObjectID {
@@ -60,7 +61,8 @@ public enum TrackTarget: Sendable, Hashable, Codable {
              .shapeKeyWeight(let id, _):
             return id
         case .jointTranslation(let skelID, _),
-             .jointRotation(let skelID, _):
+             .jointRotation(let skelID, _),
+             .jointScale(let skelID, _):
             return ObjectID(rawValue: skelID.rawValue)
         }
     }
@@ -69,14 +71,14 @@ public enum TrackTarget: Sendable, Hashable, Codable {
         switch self {
         case .objectTranslation, .objectRotation, .objectScale:
             return true
-        case .lightIntensity, .cameraFocalLength, .jointTranslation, .jointRotation, .shapeKeyWeight:
+        case .lightIntensity, .cameraFocalLength, .jointTranslation, .jointRotation, .jointScale, .shapeKeyWeight:
             return false
         }
     }
 
     public var expectedComponentCount: Int {
         switch self {
-        case .objectTranslation, .objectScale, .jointTranslation: return 3
+        case .objectTranslation, .objectScale, .jointTranslation, .jointScale: return 3
         case .objectRotation, .jointRotation: return 4
         case .lightIntensity, .cameraFocalLength, .shapeKeyWeight: return 1
         }
@@ -104,7 +106,7 @@ public enum KeyframeValue: Sendable, Hashable, Codable {
 
     public func matches(target: TrackTarget) -> Bool {
         switch (self, target) {
-        case (.vec3, .objectTranslation), (.vec3, .objectScale), (.vec3, .jointTranslation):
+        case (.vec3, .objectTranslation), (.vec3, .objectScale), (.vec3, .jointTranslation), (.vec3, .jointScale):
             return true
         case (.quat, .objectRotation), (.quat, .jointRotation):
             return true
@@ -145,9 +147,18 @@ public enum TrackExtrapolation: String, CaseIterable, Codable, Sendable, Hashabl
     case constant
     case cycle
     case pingPong
+    /// Keeps going at the speed the keys arrive with.
+    case continueSlope
+    /// Repeats the keys, each time from where the last run ended.
+    case cycleOffset
+
+    /// Rotation has no slope to continue and no sum of turns to add.
+    public var worksOnRotation: Bool { self != .continueSlope && self != .cycleOffset }
 
     public var displayName: String {
         switch self {
+        case .continueSlope: return "Continue Slope"
+        case .cycleOffset: return "Cycle with Offset"
         case .constant: return "Constant"
         case .cycle: return "Cycle"
         case .pingPong: return "Ping-Pong"

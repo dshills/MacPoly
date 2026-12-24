@@ -112,7 +112,7 @@ public struct GameAssetRealization: Sendable {
 
     /// Full-quality meshes in the rest pose. Skins and shapes are transferred
     /// separately, so later evaluation can still deform every level.
-    static func restMeshes(_ needed: Set<ObjectID>, in source: DocumentSnapshot, evaluator: SceneEvaluator) -> [ObjectID: MeshHandle] {
+    static func restMeshes(_ needed: Set<ObjectID>, in source: DocumentSnapshot, evaluator: SceneEvaluator, quality: EvaluationQuality = .full) -> [ObjectID: MeshHandle] {
         var rest = source
         rest.renderSettings.activeClipID = nil
         rest.propertyAnimation = nil
@@ -133,7 +133,7 @@ public struct GameAssetRealization: Sendable {
                 collection = node.parentID
             }
         }
-        let packet = evaluator.evaluate(snapshot: rest, clipID: nil, frame: 0, quality: .full)
+        let packet = evaluator.evaluate(snapshot: rest, clipID: nil, frame: 0, quality: quality)
         var result = [ObjectID: MeshHandle]()
         for instance in packet.instances where needed.contains(instance.objectID) && !instance.hasInvalidModifier {
             result[instance.objectID] = packet.meshes[instance.contentKey]?.meshHandle

@@ -14,6 +14,11 @@ final class TextStudioCommands {
         field.performTextFinderAction(sender)
     }
 
+    /// Takes the keyboard out of the text.
+    func release() {
+        if let field, let window = field.window, window.firstResponder === field { window.makeFirstResponder(nil) }
+    }
+
     func reveal(_ number: Int) {
         guard let field, let range = TextLineMap(field.string).range(line:number) else { return }
         field.window?.makeFirstResponder(field)
@@ -58,9 +63,14 @@ private final class TextNumberRuler: NSRulerView {
 /// attributed presentation never enters a command or the package.
 struct TextStudioBuffer: NSViewRepresentable {
     @Binding var text: String
-    let python: Bool
+    let language: TextLineMap.Language?
     let commands: TextStudioCommands
     let help: String
+    var label = "Text block contents"
+    var identifier = "textStudio.source"
+    /// Return keeps the indentation of the line, and Tab indents as the language does.
+    /// The rest of a long line starts further in than the line itself.
+    var indents = false
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
@@ -92,6 +102,22 @@ struct TextStudioBuffer: NSViewRepresentable {
             return true
         }
 
+        func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard owner.indents else { return false }
+            switch selector {
+            case #selector(NSResponder.insertTab(_:)):
+                view.insertText(owner.language == .go ? "\t" : "    ", replacementRange: view.selectedRange())
+            case #selector(NSResponder.insertNewline(_:)):
+                let text = view.string as NSString, cursor = view.selectedRange()
+                let line = text.substring(with: NSRange(text.lineRange(for: NSRange(location: cursor.location, length: 0)).location..<cursor.location))
+                let opens = line.last { !$0.isWhitespace }.map { owner.language == .python ? ":([{".contains($0) : "{([".contains($0) } ?? false
+                let step = opens ? (owner.language == .go ? "\t" : "    ") : ""
+                view.insertText("\n" + line.prefix { $0 == " " || $0 == "\t" } + step, replacementRange: cursor)
+            default: return false
+            }
+            return true
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextView else { return }
             owner.text = field.string
@@ -99,11 +125,12 @@ struct TextStudioBuffer: NSViewRepresentable {
         }
 
         func decorate(_ field: NSTextView) {
-            let map = TextLineMap(field.string,colorPython:owner.python)
+            let map = TextLineMap(field.string,language:owner.language)
             if let ruler = field.enclosingScrollView?.verticalRulerView as? TextNumberRuler {
                 ruler.lines = map
                 ruler.needsDisplay = true
             }
+            if owner.indents { hang(field,map) }
             guard let layout = field.layoutManager else { return }
             layout.removeTemporaryAttribute(.foregroundColor,forCharacterRange:NSRange(location:0,length:map.length))
             for (range,style) in map.tokens {
@@ -116,6 +143,33 @@ struct TextStudioBuffer: NSViewRepresentable {
                 }
                 layout.addTemporaryAttribute(.foregroundColor,value:color,forCharacterRange:range)
             }
+        }
+
+        /// Without this, the rest of a long line starts at the left edge and looks like a new line of the script.
+        private func hang(_ field: NSTextView, _ map: TextLineMap) {
+            guard let storage = field.textStorage, let font = field.font, !field.hasMarkedText() else { return }
+            let column = (" " as NSString).size(withAttributes:[.font:font]).width
+            var styles: [Int:NSParagraphStyle] = [:]
+            storage.beginEditing()
+            for (line,columns) in map.indentation.enumerated() {
+                let end = line+1 < map.starts.count ? map.starts[line+1] : map.length
+                let range = NSRange(location:map.starts[line],length:end-map.starts[line])
+                guard range.length > 0 else { continue }
+                // Deep lines keep room for their text in a narrow window.
+                let indent = min(columns,24)+2
+                let style = styles[indent] ?? {
+                    let style = NSMutableParagraphStyle()
+                    style.headIndent = CGFloat(indent)*column
+                    style.tabStops = []
+                    style.defaultTabInterval = 4*column
+                    styles[indent] = style
+                    return style
+                }()
+                var same = NSRange()
+                let current = storage.attribute(.paragraphStyle,at:range.location,longestEffectiveRange:&same,in:range) as? NSParagraphStyle
+                if current != style || same != range { storage.addAttribute(.paragraphStyle,value:style,range:range) }
+            }
+            storage.endEditing()
         }
     }
 
@@ -139,8 +193,8 @@ struct TextStudioBuffer: NSViewRepresentable {
         field.font = NSFont.monospacedSystemFont(ofSize:13,weight:.regular)
         field.textContainerInset = NSSize(width:6,height:7)
         field.setAccessibilityHelp(help)
-        field.setAccessibilityLabel("Text block contents")
-        field.setAccessibilityIdentifier("textStudio.source")
+        field.setAccessibilityLabel(label)
+        field.setAccessibilityIdentifier(identifier)
         field.string = text
         field.delegate = context.coordinator
         commands.field = field
@@ -155,7 +209,7 @@ struct TextStudioBuffer: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        let previous = context.coordinator.owner.python
+        let previous = context.coordinator.owner.language
         context.coordinator.owner = self
         guard let field = scroll.documentView as? NSTextView else { return }
         field.setAccessibilityHelp(help)
@@ -163,7 +217,7 @@ struct TextStudioBuffer: NSViewRepresentable {
             field.string = text
             field.undoManager?.removeAllActions()
             context.coordinator.decorate(field)
-        } else if previous != python {
+        } else if previous != language {
             context.coordinator.decorate(field)
         }
     }

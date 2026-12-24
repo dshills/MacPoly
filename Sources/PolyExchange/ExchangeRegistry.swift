@@ -42,12 +42,13 @@ public enum ExchangeRegistry {
         case .usd,.usda,.usdc,.usdz:
             var partial: Set<ExchangeCapability> = [.geometry,.hierarchy,.uvSets,.materials,.alpha,.cameras,.lights]
             partial.formUnion([.normals, .instances])
-            if direction == .write { partial.formUnion([.animation,.timing]) }
+            partial.formUnion([.animation, .timing])
+            if direction == .read { partial.formUnion([.skin, .morph, .caches]) }
             if format != .usdz { partial.insert(.layers); partial.insert(.variants) }
             let composed = format == .usdz ? "The first layer in the archive is the scene. Text and binary layers and PNG or JPEG images inside the archive are read. System usdcat converts binary layers." :
                 "Explicit directory required for referenced assets. System usdcat resolves approved layers, variant selections and binary crates."
             let directionNote = direction == .read ?
-                "Imports the selected composition as static objects with materials, normals and texture maps. Copies share one mesh. Motion, skeletons, shape keys, layer edits and variant alternatives are left out and named in the report." :
+                "Imports the scene with materials, texture maps, skeletons, blend shapes, animation, built-in shapes, curves and smoothing settings. You choose between variants. Copies share one mesh. What is left out is named in the report." :
                 "PreviewSurface, evaluated meshes, transform samples and shared placements. .usd writes a root with a sublayer. Use writeVariants for named alternatives in .usd or .usda."
             return ExchangeProfile(format: format, direction: direction,
                 units: direction == .read ? "metersPerUnit" : "m", axes: direction == .read ? "+Y or +Z up" : axis,
@@ -83,9 +84,19 @@ public enum ExchangeRegistry {
         if snapshot.sequenceTimeline != nil { extras.append("Sequence timeline and sound") }
         if snapshot.compositeGraph != nil { extras.append("Compositor") }
         if !snapshot.grooms.isEmpty { extras.append("Groom guides") }
+        if !snapshot.paintStacks.isEmpty { extras.append("Paint layers (their flattened maps are delivered)") }
         if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }
+        if snapshot.meshes.values.contains(where: \.hasFaceSets) { extras.append("Sculpt face sets") }
         if snapshot.usesPhysics { extras.append("Physics settings, joints and world (solved keys are ordinary animation)") }
+        if snapshot.usesVolumes { extras.append(volumeLoss(snapshot)) }
         return extras
+    }
+
+    /// No exchange format here carries smoke, fire or fog, so each is named.
+    static func volumeLoss(_ snapshot: DocumentSnapshot) -> String {
+        let names = snapshot.objectOrder.compactMap { snapshot.objects[$0]?.volume == nil ? nil : snapshot.objects[$0]?.name }
+        let shown = names.prefix(8).joined(separator: ", ") + (names.count > 8 ? " and \(names.count - 8) more" : "")
+        return "Smoke, fire and fog, with their baked frames (\(shown))"
     }
 
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot,
@@ -185,7 +196,7 @@ public enum ExchangeRegistry {
     }
 
     public static func read(_ format: ExchangeFormat, from url: URL,
-                            authorizedRoot: URL? = nil, fbx: FBXImportOptions = .init()) throws -> ExchangeImportResult {
+                            authorizedRoot: URL? = nil, options: SceneReadOptions = .init()) throws -> ExchangeImportResult {
         let title = url.deletingPathExtension().lastPathComponent
         switch format {
         case .spz: return try SplatImport.read(url)
@@ -195,8 +206,8 @@ public enum ExchangeRegistry {
             if let authorizedRoot { return try OBJMaterials.read(from: url, authorizedRoot: authorizedRoot) }
             return try OBJExchange.importOBJ(data: ExchangeFiles.read(url), name: title)
         case .usd, .usda, .usdc, .usdz:
-            let value = try USDLayerExchange.read(from: url, authorizedRoot: authorizedRoot)
-            let snapshot = value.snapshot
+            let value = try USDLayerExchange.read(from: url, authorizedRoot: authorizedRoot, variants: options.variants)
+            let snapshot = options.staticOnly ? value.snapshot.withoutMotion() : value.snapshot
             guard !snapshot.objects.isEmpty else { throw ExchangeError.unsupportedFeature("USD contains no importable objects.") }
             var bounds = BoundingBox3d.empty
             for obj in snapshot.objects.values {
@@ -205,8 +216,8 @@ public enum ExchangeRegistry {
             }
             return .init(snapshot: snapshot, bounds: bounds,
                 report: .init(informationalNotes: profile(format, direction: .read).notes,
-                              warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }))
-        default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot, fbx: fbx)
+                              warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }), variants: value.variants)
+        default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot, options: options)
         }
     }
 }

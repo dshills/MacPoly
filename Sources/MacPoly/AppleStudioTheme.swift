@@ -64,6 +64,7 @@ public extension View {
 /// A titled group in a side panel. Every section opens and closes the same way and remembers its state.
 struct StudioSection<Trailing: View, Content: View>: View {
     @Environment(\.studioColors) private var colors
+    @Environment(\.isOnlyActive) private var isOnlyActive
     @AppStorage private var isOpen: Bool
     let title: String
     let systemImage: String
@@ -97,7 +98,7 @@ struct StudioSection<Trailing: View, Content: View>: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(isOpen ? colors.accent : Color.secondary)
                             .frame(width: 18)
-                        Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                        Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).layoutPriority(1)
                         if let count, count > 0 {
                             Text("\(count)")
                                 .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
@@ -106,6 +107,7 @@ struct StudioSection<Trailing: View, Content: View>: View {
                                 .background(Color.primary.opacity(0.08), in: Capsule())
                         }
                         Spacer(minLength: 4)
+                        if isOpen, isOnlyActive { OnlyActiveNote() }
                     }
                     .frame(height: 34)
                     .contentShape(Rectangle())
@@ -279,6 +281,8 @@ struct StudioSegments<Value: Hashable>: View {
     /// Shows the name of the chosen item only.
     var compact = false
     var fill = false
+    /// Four long titles need less room at their sides.
+    var inset: CGFloat = 10
     let choose: (Value) -> Void
 
     var body: some View {
@@ -295,7 +299,7 @@ struct StudioSegments<Value: Hashable>: View {
                         }
                     }
                     .foregroundStyle(chosen ? colors.onAccent : Color.primary.opacity(0.82))
-                    .padding(.horizontal, compact && !chosen ? 7 : 10)
+                    .padding(.horizontal, compact && !chosen ? 7 : inset)
                     .frame(maxWidth: fill ? .infinity : nil)
                     .frame(height: height)
                     .background(chosen ? colors.accent : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))

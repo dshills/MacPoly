@@ -205,6 +205,12 @@
         },
         "targetJointID": { "$ref": "#/$defs/uuid" },
         "targetShapeKeyID": { "$ref": "#/$defs/uuid" },
+        "extrapolation": {
+          "description": "The curve outside its keys. Rotation takes constant, cycle and pingPong. continueSlope and cycleOffset need the feature animation-editing.v1.",
+          "type": "string",
+          "enum": ["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"],
+          "default": "constant"
+        },
         "property": {
           "type": "string",
           "enum": [
@@ -215,6 +221,7 @@
             "cameraFocalLength",
             "jointTranslation",
             "jointRotation",
+            "jointScale",
             "shapeKeyWeight"
           ]
         },
@@ -225,7 +232,11 @@
       },
       "allOf": [
         {
-          "if": { "properties": { "property": { "enum": ["jointTranslation", "jointRotation"] } } },
+          "if": { "properties": { "property": { "enum": ["rotation", "jointRotation"] } } },
+          "then": { "properties": { "extrapolation": { "enum": ["constant", "cycle", "pingPong"] } } }
+        },
+        {
+          "if": { "properties": { "property": { "enum": ["jointTranslation", "jointRotation", "jointScale"] } } },
           "then": { "required": ["targetJointID"] }
         },
         {
@@ -235,7 +246,7 @@
         {
           "if": {
             "properties": {
-              "property": { "enum": ["translation", "scale", "jointTranslation"] }
+              "property": { "enum": ["translation", "scale", "jointTranslation", "jointScale"] }
             },
             "required": ["property"]
           },

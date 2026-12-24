@@ -40,12 +40,15 @@ public enum BevelFilter: String, CaseIterable, Codable, Sendable, Hashable {
     case all
     case angle
     case sharp
+    /// Edges with a bevel weight, each at its share of the width.
+    case weight
 
     public var pgFilter: PGBevelFilter {
         switch self {
         case .all: return PG_BEVEL_FILTER_ALL
         case .angle: return PG_BEVEL_FILTER_ANGLE
         case .sharp: return PG_BEVEL_FILTER_SHARP
+        case .weight: return PG_BEVEL_FILTER_WEIGHT
         }
     }
 }
@@ -90,6 +93,14 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
     case elasticGrab
     case scrape
     case clothFold
+    case layer
+    case blob
+    case fill
+    case nudge
+    case slideRelax
+    case multiplaneScrape
+    case pose
+    case faceSet
 
     public var displayName: String {
         switch self {
@@ -107,6 +118,14 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .elasticGrab: return "Elastic Grab"
         case .scrape: return "Scrape"
         case .clothFold: return "Cloth Fold"
+        case .layer: return "Layer"
+        case .blob: return "Blob"
+        case .fill: return "Fill"
+        case .nudge: return "Nudge"
+        case .slideRelax: return "Slide Relax"
+        case .multiplaneScrape: return "Multi-plane Scrape"
+        case .pose: return "Pose"
+        case .faceSet: return "Face Set"
         }
     }
 
@@ -126,6 +145,14 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .elasticGrab: return PG_BRUSH_ELASTIC_GRAB
         case .scrape: return PG_BRUSH_SCRAPE
         case .clothFold: return PG_BRUSH_CLOTH_FOLD
+        case .layer: return PG_BRUSH_LAYER
+        case .blob: return PG_BRUSH_BLOB
+        case .fill: return PG_BRUSH_FILL
+        case .nudge: return PG_BRUSH_NUDGE
+        case .slideRelax: return PG_BRUSH_SLIDE_RELAX
+        case .multiplaneScrape: return PG_BRUSH_MULTIPLANE_SCRAPE
+        case .pose: return PG_BRUSH_POSE
+        case .faceSet: return PG_BRUSH_FACE_SET
         }
     }
 }
@@ -167,7 +194,7 @@ public enum SimpleDeformMode: String, CaseIterable, Codable, Sendable, Hashable 
 public enum ModifierKind: Sendable, Hashable, Codable {
     case mirror(axis: Axis3D, weldCenter: Bool, weldTolerance: Double, bisect: Bool)
     case array(count: Int, offset: SIMD3<Double>, rotationDegrees: SIMD3<Double>, scale: SIMD3<Double>)
-    case bevel(width: Double, segments: Int, filter: BevelFilter, angleDegrees: Double)
+    case bevel(width: Double, segments: Int, filter: BevelFilter, angleDegrees: Double, shape: BevelShape = BevelShape())
     case solidify(thickness: Double, offset: Double, createRim: Bool)
     case subdivide(levels: Int, viewportLevels: Int?, preserveBoundaries: Bool, pinBoundaryCorners: Bool = false)
     /// V2.3 non-destructive Twist, Bend, or Taper deformer along an axis.
@@ -219,17 +246,25 @@ public struct ModifierSpec: Sendable, Hashable, Codable, Identifiable {
     public var name: String
     public var enabled: Bool
     public var kind: ModifierKind
+    /// The part of the mesh it works on. Nil means everywhere.
+    public var reach: ModifierReach?
+    /// Places that leave it out while it is on. Nil means none.
+    public var hiddenIn: ModifierPlaces?
 
     public init(
         id: ModifierID = ModifierID(),
         name: String? = nil,
         enabled: Bool = true,
-        kind: ModifierKind
+        kind: ModifierKind,
+        reach: ModifierReach? = nil,
+        hiddenIn: ModifierPlaces? = nil
     ) {
         self.id = id
         self.name = name ?? kind.defaultName
         self.enabled = enabled
         self.kind = kind
+        self.reach = reach
+        self.hiddenIn = hiddenIn
     }
 }
 

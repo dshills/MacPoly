@@ -687,7 +687,7 @@ extension DocumentSnapshot {
         let stale = Set(old.shaderGraph?.maps?.images ?? []).subtracting(expected)
         guard !stale.isEmpty else { return }
         // A picture with a linked source stays until somebody makes it local.
-        let used = referencedImages()
+        let used = usedImageIDs
         let linked = unknownOptionalJSON["manifest:sourceInventory"].map { String(decoding: $0, as: UTF8.self).uppercased() } ?? ""
         for id in stale where !used.contains(id) && !linked.contains(id.uuidString.uppercased()) { images[id] = nil }
     }

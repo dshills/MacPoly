@@ -1,9 +1,10 @@
 import Foundation
 import PolyCore
 
-/// `motions/<object UUID>.mpmotion`: the solved vertex positions of one object. `Schemas/mpmotion.layout.md` describes the bytes.
+/// `motions/<object UUID>.mpmotion`: the solved vertex positions of one object, and `caches/<object UUID>.mpmotion`: recorded or
+/// imported ones. `Schemas/mpmotion.layout.md` describes the bytes.
 enum MotionMember {
-    static let directory = "motions/", suffix = ".mpmotion"
+    static let directory = "motions/", cacheDirectory = "caches/", suffix = ".mpmotion"
     static let headerBytes = 96, frameBytes = 24
     private static let magic: [UInt8] = Array("MPMO".utf8)
 
@@ -15,13 +16,14 @@ enum MotionMember {
         case damaged(String)
     }
 
-    static func path(for id: ObjectID) -> String { directory + id.uuidString + suffix }
+    static func path(for id: ObjectID, isCache: Bool = false) -> String { (isCache ? cacheDirectory : directory) + id.uuidString + suffix }
 
-    static func isMember(_ path: String) -> Bool { path.hasPrefix(directory) && path.hasSuffix(suffix) }
+    static func isMember(_ path: String) -> Bool { (path.hasPrefix(directory) || path.hasPrefix(cacheDirectory)) && path.hasSuffix(suffix) }
 
     static func objectID(of path: String) throws -> ObjectID {
-        guard isMember(path), let id = ObjectID(uuidString: String(path.dropFirst(directory.count).dropLast(suffix.count))),
-              Self.path(for: id) == path else {
+        let isCache = path.hasPrefix(cacheDirectory)
+        guard isMember(path), let id = ObjectID(uuidString: String(path.dropFirst((isCache ? cacheDirectory : directory).count).dropLast(suffix.count))),
+              Self.path(for: id, isCache: isCache) == path else {
             throw StorageError.invalidPath(path: path, reason: "Invalid object UUID filename.")
         }
         return id
@@ -86,7 +88,7 @@ enum MotionMember {
                 return try MeshMotion(
                     fps: Double(bitPattern: get(40, UInt64.self)), startFrame: start, vertexCount: vertices, topology: topology,
                     lower: (0..<frames).map { point(headerBytes + $0 * frameBytes) },
-                    upper: (0..<frames).map { point(headerBytes + $0 * frameBytes + 12) }, samples: Data(raw[samples...]))
+                    upper: (0..<frames).map { point(headerBytes + $0 * frameBytes + 12) }, samples: MappedSamples.store(data[(data.startIndex + samples)...]))
             } catch {
                 throw Damage(detail: "Its frame rate, range or bounds are invalid.")
             }
@@ -102,6 +104,7 @@ enum MotionMember {
 
     static func members(of snapshot: DocumentSnapshot) -> [(path: String, id: ObjectID, motion: MeshMotion)] {
         snapshot.meshMotions.sorted { $0.key < $1.key }.map { (path(for: $0.key), $0.key, $0.value) }
+            + snapshot.meshCaches.sorted { $0.key < $1.key }.map { (path(for: $0.key, isCache: true), $0.key, $0.value.motion) }
     }
 }
 
@@ -150,22 +153,24 @@ extension PackageCodec {
 
 extension PackageCodec.DecodedScenePayload {
     /// Checks the motion members against the index in scene.json and names the object of the first problem.
-    func motions(from members: [ObjectID: MotionMember.Loaded]) throws -> [ObjectID: MeshMotion] {
-        func refuse(_ id: ObjectID, _ detail: String) -> StorageError {
-            let name = objects[id].map { "‘\($0.name)’" } ?? "an object that is not in the scene"
-            return .structuralCorruption(member: MotionMember.path(for: id), detail: "Damaged physics motion of \(name). \(detail)",
+    func motions(from members: [String: MotionMember.Loaded]) throws -> [String: MeshMotion] {
+        func refuse(_ path: String, _ detail: String) -> StorageError {
+            let name = (try? MotionMember.objectID(of: path)).flatMap { objects[$0] }.map { "‘\($0.name)’" } ?? "an object that is not in the scene"
+            return .structuralCorruption(member: path, detail: "Damaged \(path.hasPrefix(MotionMember.cacheDirectory) ? "motion cache" : "physics motion") of \(name). \(detail)",
                                          recoveryAvailable: false)
         }
-        if let extra = members.keys.filter({ motionDigests[$0] == nil }).min() {
+        var digests = Dictionary(uniqueKeysWithValues: motionDigests.map { (MotionMember.path(for: $0.key), $0.value) })
+        for (id, record) in meshCacheRecords { digests[MotionMember.path(for: id, isCache: true)] = record.digest }
+        if let extra = members.keys.filter({ digests[$0] == nil }).min() {
             throw refuse(extra, "The scene does not list this file.")
         }
-        var motions = [ObjectID: MeshMotion]()
-        for id in motionDigests.keys.sorted() {
+        var motions = [String: MeshMotion]()
+        for id in digests.keys.sorted() {
             switch members[id] {
             case nil: throw refuse(id, "The file is missing.")
             case .damaged(let detail)?: throw refuse(id, detail)
             case .motion(let motion)?:
-                guard motion.digest == motionDigests[id] else { throw refuse(id, "Its contents differ from the saved scene.") }
+                guard motion.digest == digests[id] else { throw refuse(id, "Its contents differ from the saved scene.") }
                 motions[id] = motion
             }
         }

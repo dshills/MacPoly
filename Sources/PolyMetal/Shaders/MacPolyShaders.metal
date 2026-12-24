@@ -399,6 +399,9 @@ inline float interleavedGradientNoise(float2 pos) {
     return fract(52.9829189f * fract(dot(pos, float2(0.06711056f, 0.00583715f))));
 }
 
+// True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
+constant bool kStage [[function_constant(1)]];
+
 // 16-tap Vogel-disk rotated soft PCF with slope-scaled bias
 inline float sampleShadowPCF(
     float3 worldPos,
@@ -428,8 +431,34 @@ inline float sampleShadowPCF(
     float bias = clamp(frame.shadowParams.z * (1.0f + 0.85f * tanSlope), frame.shadowParams.z, frame.shadowParams.z * 8.0f);
     float compareDepth = ndc.z - bias;
     float filterRadius = frame.shadowParams.y * 2.25f;
+    float2 slope = float2(0.0f);
+
+    // Only the working stage asks for this: the edge gets softer the farther the caster is.
+    if (kStage) {
+        constexpr sampler plain(coord::normalized, address::clamp_to_edge, filter::nearest);
+        float softness = frame.hdriParams.y, search = max(softness * 0.25f, filterRadius);
+        float turn = (interleavedGradientNoise(fragCoord) + frame.shadowParams.x) * (2.0f * kPI), blockers = 0.0f, found = 0.0f;
+        // Depth change of the surface's own plane across the map. A wide search on a slanted face would find the face itself.
+        float4x4 m = frame.lightViewProjMatrix;
+        float3 ax = float3(m[0][0], m[1][0], m[2][0]), ay = float3(m[0][1], m[1][1], m[2][1]), az = float3(m[0][2], m[1][2], m[2][2]);
+        float facing = dot(geomNormal, az) / dot(az, az);
+        if (abs(facing) > 1e-6f) {
+            slope = -float2(2.0f * dot(geomNormal, ax) / dot(ax, ax), -2.0f * dot(geomNormal, ay) / dot(ay, ay)) / facing;
+            // At a grazing angle the plane would run through the whole map.
+            slope *= min(1.0f, 4.0f / max(length(slope), 1e-6f));
+        }
+        for (int k = 0; k < 12; ++k) {
+            float r = sqrt((float(k) + 0.5f) / 12.0f), a = float(k) * 2.39996323f + turn;
+            float2 offset = float2(cos(a), sin(a)) * (r * search);
+            float depth = shadowMap.sample(plain, uv + offset);
+            if (depth < compareDepth + dot(slope, offset)) { blockers += depth; found += 1.0f; }
+        }
+        if (found < 0.5f) { return 1.0f; }
+        filterRadius = clamp(max(compareDepth - blockers / found, 0.0f) * softness, filterRadius, search);
+    }
 
     float rotAngle = interleavedGradientNoise(fragCoord) * (2.0f * kPI);
+    if (kStage) { rotAngle += frame.shadowParams.x * (2.0f * kPI); }
     const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
 
@@ -437,7 +466,7 @@ inline float sampleShadowPCF(
         float r = sqrt((float(k) + 0.5f) / 16.0f);
         float theta = float(k) * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
-        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, compareDepth);
+        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, kStage ? compareDepth + dot(slope, offset) : compareDepth);
     }
     return visibility * (1.0f / 16.0f);
 }
@@ -2550,6 +2579,10 @@ fragment float4 skybox_fragment(
 // 2. Main Scene PBR 2.0 / Solid / Diagnostic Pass
 // ============================================================================
 
+// Mask and face set share one number: mask + 2 * set.
+inline float faceSetOf(float packed) { return floor(packed * 0.5f + 0.25f); }
+inline float maskOf(float packed) { return packed > 1.0f ? saturate(packed - 2.0f * faceSetOf(packed)) : packed; }
+
 struct MeshVaryings {
     float2 normalUV, combinedUV, emissionUV, occlusionUV;
     float4 position [[position]];
@@ -2607,7 +2640,7 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
     out.occlusionUV = mapUV(maps.occlusion, vid, float2(v.uv), coordinates);
     out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
-    out.mask = v.mask;
+    out.mask = maskOf(v.mask);
     out.vertexIDLo = v.vertexIDLo;
     out.faceIDLo = v.faceIDLo;
     return out;
@@ -2654,7 +2687,7 @@ vertex StudioVaryings studio_vertex(
     out.position = frame.viewProjMatrix * (inst.modelMatrix * float4(float3(v.position), 1.0f));
     out.position.xy += frame.viewportParams.zw * out.position.w;
     out.worldNormal = safeNormalize(extractNormalMatrix(inst) * float3(v.normal), float3(0, 1, 0));
-    out.mask = v.mask;
+    out.mask = maskOf(v.mask);
     out.color = placementColor(inst).rgb;
     out.selectionTint = inst.selectionTint;
     return out;
@@ -2687,6 +2720,10 @@ fragment float4 pbr_fragment_instanced(
     texture2d_array<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
+#if MACPOLY_VOLUMES
+    constant SmokeLight& smokeLight [[buffer(8)]],
+    texture3d<float> smokeMap [[texture(7)]],
+#endif
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
@@ -2843,6 +2880,9 @@ fragment float4 pbr_fragment_instanced(
                 L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
                 if (!shadowUsed && light.spotParams.z > 0.5f) {
                     shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
+#if MACPOLY_VOLUMES
+                    shadowFactor *= smokeShade(smokeLight, smokeMap, in.worldPos);
+#endif
                     shadowUsed = true;
                 }
             } else if (kind == 3u) {
@@ -3070,6 +3110,39 @@ fragment float4 pbr_fragment_instanced(
 // ============================================================================
 // 3. Wireframe Pass
 // ============================================================================
+
+struct SculptTintVaryings {
+    float4 position [[position]];
+    float mask;
+    float faceSet [[flat]];
+};
+
+vertex SculptTintVaryings sculpt_tint_vertex(
+    uint vid [[vertex_id]], uint iid [[instance_id]],
+    device const PGDisplayVertexMSL* vertices [[buffer(0)]],
+    constant FrameUniforms& frame [[buffer(1)]],
+    constant InstanceUniforms* instances [[buffer(2)]],
+    device const Placement* placements [[buffer(5)]]
+) {
+    InstanceUniforms inst = instanceAt(instances, placements, iid);
+    PGDisplayVertexMSL v = vertices[vid];
+    SculptTintVaryings out;
+    out.position = frame.viewProjMatrix * (inst.modelMatrix * float4(float3(v.position), 1.0f));
+    out.position.z = max(0.0f, out.position.z - 0.0001f * out.position.w);
+    out.mask = maskOf(v.mask);
+    out.faceSet = faceSetOf(v.mask);
+    return out;
+}
+
+// amount.x is the opacity of a full mask, amount.y that of a face set. The colors match FaceSetSummary.
+fragment float4 sculpt_tint_fragment(SculptTintVaryings in [[stage_in]], constant float2& amount [[buffer(0)]]) {
+    float hue = fract(in.faceSet * 0.61803398875f) * 6.0f;
+    float3 k = fmod(float3(5.0f, 3.0f, 1.0f) + hue, 6.0f);
+    float3 color = 1.0f - 0.75f * saturate(min(k, 4.0f - k));
+    float set = in.faceSet > 0.5f ? amount.y : 0.0f, mask = saturate(in.mask) * amount.x;
+    float alpha = mask + set * (1.0f - mask);
+    return alpha > 0.0f ? float4(color * (set * (1.0f - mask) / alpha) + float3(0.10f, 0.09f, 0.12f) * (mask / alpha), alpha) : float4(0.0f);
+}
 
 struct WireVaryings {
     float4 position [[position]];
@@ -3470,7 +3543,7 @@ kernel void post_ssao_kernel(
     float viewDist = max(abs(centerPos.z), 0.1f);
     float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f, 36.0f);
 
-    float rotAngle = postHash21(gid) * 2.0f * kPI;
+    float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
     const uint kSamples = 12u;
     const float kGoldenAngle = 2.39996323f;

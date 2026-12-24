@@ -131,6 +131,7 @@ public struct DocumentChangeSet: Sendable {
             if a?.constraints != b?.constraints { record(.object, id.rawValue, .constraints, .transforms) }
             if a?.gameAsset != b?.gameAsset { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.physics != b?.physics { record(.object, id.rawValue, .metadata, .metadata) }
+            if a?.volume != b?.volume { record(.object, id.rawValue, .metadata, .shading) }
             if a?.surfaceWear != b?.surfaceWear { record(.object, id.rawValue, .metadata, .metadata) }
             if a?.viewportVisible != b?.viewportVisible || a?.renderVisible != b?.renderVisible {
                 record(.object, id.rawValue, .visibility, .visibility)
@@ -157,8 +158,8 @@ public struct DocumentChangeSet: Sendable {
             }
         }
         for id in changes(old.sculpts, new.sculpts) {
-            let a = old.sculpts[id]?.visibleMesh ?? old.meshes[id]
-            let b = new.sculpts[id]?.visibleMesh ?? new.meshes[id]
+            let a = old.sculpts[id]?.visibleSurface ?? old.meshes[id]
+            let b = new.sculpts[id]?.visibleSurface ?? new.meshes[id]
             let change = MeshChange.compare(a, b, revision: toRevision)
             meshes[id] = change
             record(.mesh, id.rawValue, .geometry, change.domains.contains(.topology) ? .topology : .positions)
@@ -190,14 +191,24 @@ public struct DocumentChangeSet: Sendable {
             domains.formUnion([.time, .metadata])
         }
         if old.physics != new.physics { record(.document, documentID.rawValue, .metadata, .metadata) }
+        if old.meshCaches != new.meshCaches { record(.document, documentID.rawValue, .animation, .time) }
         if old.meshMotions != new.meshMotions { record(.document, documentID.rawValue, .animation, .time) }
+        for id in changes(old.volumeBakes, new.volumeBakes) {
+            objects.insert(id)
+            record(.object, id.rawValue, .metadata, .time)
+        }
         for id in changes(old.grooms, new.grooms) {
             objects.insert(id)
             record(.object, id.rawValue, .geometry, .topology)
             record(.object, id.rawValue, .bindings, .bindings)
         }
+        for id in changes(old.paintStacks, new.paintStacks) { record(.material, id.rawValue, .surface, .shading) }
         if old.libraryLinks != new.libraryLinks {
             record(.document,documentID.rawValue,.identity,.metadata)
+        }
+        if old.isolatedObjectIDs != new.isolatedObjectIDs {
+            record(.document, documentID.rawValue, .metadata, .visibility)
+            objects.formUnion((old.isolatedObjectIDs ?? []).symmetricDifference(new.isolatedObjectIDs ?? []))
         }
         if old.sceneLayout != new.sceneLayout {
             record(.document, documentID.rawValue, .hierarchy, .hierarchy)
@@ -212,7 +223,7 @@ public struct DocumentChangeSet: Sendable {
         for id in changes(old.images, new.images) { record(.image, id.rawValue, .contents, .externalInputs) }
         for id in changes(old.clips, new.clips) { record(.clip, id.rawValue, .animation, .time) }
         for id in changes(old.skeletons, new.skeletons) { record(.skeleton, id.rawValue, .rig, .bindings) }
-        if old.textBlocks != new.textBlocks || old.referencePictures != new.referencePictures {
+        if old.textBlocks != new.textBlocks || old.referencePictures != new.referencePictures || old.assets != new.assets {
             record(.document, documentID.rawValue, .metadata, .metadata)
         }
         if old.drawing != new.drawing {

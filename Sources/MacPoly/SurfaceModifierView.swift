@@ -4,7 +4,12 @@ import PolyCore
 struct SurfaceModifierView: View {
     let operation: SurfaceModifier
     let candidates: [SceneObject]
+    /// The lattice point that is active on the canvas while this lattice is open there.
+    var canvasPoint: Int?
+    /// Makes a lattice point the chosen one on the canvas.
+    var choosePoint: (Int) -> Void = { _ in }
     let update: (SurfaceModifier) -> Void
+    /// The lattice point shown here when the canvas has none.
     @State private var handle = 0
 
     private func binding<Settings, Value>(_ source: Settings, _ key: WritableKeyPath<Settings, Value>,
@@ -75,8 +80,8 @@ struct SurfaceModifierView: View {
                 Toggle("Connected only", isOn: binding(settings, \.connectedOnly, SurfaceModifier.weld))
             case .lattice(let settings):
                 lattice(settings)
-            case .curve, .curveArray:
-                // CurveModifierView shows these.
+            case .curve, .curveArray, .shape:
+                // CurveModifierView and ShapingModifierView show these.
                 EmptyView()
             }
         }.controlSize(.small)
@@ -94,8 +99,14 @@ struct SurfaceModifierView: View {
     private func lattice(_ settings: LatticeSettings) -> some View {
         let points = settings.source.offsets
         if !points.isEmpty {
-            let index = min(handle, points.count - 1)
-            Stepper("Control point \(index + 1) of \(points.count)", value: $handle, in: 0...(points.count-1))
+            let index = min(canvasPoint ?? handle, points.count - 1)
+            Stepper("Control point \(index + 1) of \(points.count)", value: Binding(get: { index }, set: {
+                handle = $0
+                choosePoint($0)
+            }), in: 0...(points.count-1))
+            .accessibilityIdentifier("macpoly.inspector.lattice.point")
+            // Stay with the point after it is no longer chosen or the lattice closes.
+            .onChange(of: canvasPoint, initial: true) { if let canvasPoint { handle = canvasPoint } }
             ForEach(0..<3, id: \.self) { i in
                 let axis = ["X", "Y", "Z"][i]
                 numeric("Offset " + axis, Binding(get: { points[index][i] }, set: { value in

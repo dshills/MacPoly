@@ -73,4 +73,47 @@ final class SurfaceModifierTests: XCTestCase {
         invalid.offsets.removeLast()
         XCTAssertThrowsError(try SurfaceModifier.lattice(.init(source: invalid, transform: fit.transform)).validate())
     }
+
+    /// Moving a control point must reach the mesh that is drawn, during a preview too.
+    func testMovedLatticePointDeformsTheEvaluatedMesh() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let mesh = try XCTUnwrap(scene.meshes[XCTUnwrap(object.kind.meshData).meshID])
+        let evaluator = SceneEvaluator()
+        let cases: [(LatticeSource.Interpolation, Double)] = [(.bSpline, 125.0 / 216.0), (.linear, 1)]
+        for (interpolation, share) in cases {
+            var fit = try LatticeSource.fitting(mesh, resolutionU: 3, resolutionV: 3, resolutionW: 3)
+            fit.lattice.interpolationU = interpolation
+            fit.lattice.interpolationV = interpolation
+            fit.lattice.interpolationW = interpolation
+            let history = TransactionHistory(initialSnapshot: scene)
+            var modifier = ModifierSpec(kind: .surface(.lattice(.init(source: fit.lattice, transform: fit.transform))))
+            XCTAssertTrue(history.commit(command: .addModifier(objectID: object.id, modifier: modifier)).isCommitted)
+            func corners(_ document: DocumentSnapshot) throws -> [SIMD3<Double>] {
+                let packet = evaluator.evaluate(snapshot: document, frame: 0, quality: .full)
+                let key = try XCTUnwrap(packet.instances.first { $0.objectID == object.id }?.contentKey)
+                return try XCTUnwrap(packet.meshes[key]).meshHandle.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }
+            }
+            let rest = try corners(history.committedSnapshot)
+
+            // The back upper right point, by 0.4 to the right and 0.5 up in units of the lattice.
+            let point = 8, world = scene.worldMatrix(objectID: object.id) * fit.transform.matrix
+            let way = world.transformDirection([0.4, 0.5, 0])
+            let moved = try fit.lattice.moving([point], by: MeshEditTransform(.move(way), pivot: .zero), world: world)
+            XCTAssertLessThan(simd_distance(moved.offsets[point], [0.4, 0.5, 0]), 1e-12)
+            modifier.kind = .surface(.lattice(.init(source: moved, transform: fit.transform)))
+            _ = try history.beginPreview(label: "Move Lattice Points").get()
+            let shown = try history.updatePreview(command: .updateModifier(objectID: object.id, modifier: modifier)).get()
+
+            let place = fit.transform.matrix.transformPoint(try XCTUnwrap(fit.lattice.restPoint(at: point)))
+            let goal = fit.transform.matrix.transformDirection([0.4, 0.5, 0]) * share
+            for (new, old) in zip(try corners(shown.snapshot), rest) {
+                let isCorner = simd_distance(old, place) < 1e-9
+                XCTAssertLessThan(simd_distance(new - old, isCorner ? goal : .zero), 1e-9, "\(interpolation), \(old)")
+            }
+            XCTAssertEqual(rest.filter { simd_distance($0, place) < 1e-9 }.count, 1)
+            history.cancelPreview()
+            XCTAssertEqual(try corners(history.committedSnapshot), rest)
+        }
+    }
 }

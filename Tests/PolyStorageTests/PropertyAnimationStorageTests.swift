@@ -61,3 +61,32 @@ extension PropertyAnimationStorageTests {
         XCTAssertEqual(restored.skeletons,doc.skeletons)
     }
 }
+
+extension PropertyAnimationStorageTests {
+    func testAProjectReopensAfterAnAnimatedObjectIsDeleted() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let box = try XCTUnwrap(doc.defaultInitialSelection.activeObjectID)
+        let camera = try XCTUnwrap(doc.objects.values.first { $0.kind.cameraData != nil }).id
+        let light = try XCTUnwrap(doc.objects.values.first { $0.kind.lightData != nil }).id
+        var clip = AnimationClip(name: "Shot", tracks: [.init(target: .objectTranslation(box), keyframes: [.init(tick: 0, value: .vec3(.one))])])
+        clip.action = .init(channels: [.init(trackID: clip.tracks[0].id, modifiers: [.stepped(ticks: 40)])],
+                            markers: [.init(name: "Cut", tick: 0, camera: camera)])
+        doc.clips = [clip.id: clip]
+        let speed = CustomProperty(objectID: box, key: "Speed", value: 2)
+        doc.propertyAnimation = .init(curves: [AnimatedPath(box.rawValue, .scaleX), .init(light.rawValue, .lightIntensity)].map {
+            .init(clipID: clip.id, target: $0, keys: [.init(tick: 0, value: .scalar(1), interpolation: .cubicHermite, inTangent: [0.5], outTangent: [0.25])])
+        }, drivers: [.init(target: .init(box.rawValue, .locationY), expression: "s", variables: ["s": speed.path])], custom: [speed])
+        let made = try DocumentReducer.apply(command: .deleteObjects(objectIDs: [box, camera], keepChildren: false), to: doc, selection: .init()).get().snapshot
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: file) }
+        _ = try PackageWriter().write(snapshot: made, to: file)
+        let restored = try PackageReader().read(at: file).snapshot
+        XCTAssertFalse(restored.isReadOnly)
+        XCTAssertEqual(restored.semanticHash(), made.semanticHash())
+        XCTAssertEqual(restored.clips, made.clips)
+        XCTAssertEqual(restored.propertyAnimation, .init(curves: [doc.propertyAnimation!.curves[1]]))
+        XCTAssertEqual(restored.clips[clip.id]?.tracks, [])
+        XCTAssertEqual(restored.clips[clip.id]?.action?.channels, [])
+        XCTAssertEqual(restored.clips[clip.id]?.action?.markers.map(\.camera), [nil])
+    }
+}

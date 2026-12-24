@@ -38,6 +38,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 
 - **3D Transform Gizmos & Quick Radial Pie Menu (`Q`):** Drag color-coded X/Y/Z axis arrows, rotation rings, and scale handles directly in the viewport, or press `Q` for instant mode/shading/tool switching.
 - **Real-Time Cinema Post-FX & Softbox Area Lights:** Toggle depth-based SSAO, separable linear HDR Bloom, FXAA 3.11 edge anti-aliasing, subtle radial Vignette, Exposure EV, and physical rectangular softbox Area Lights (**Add → Soft Light**).
+- **My Assets:** Right-click an object in the Scene panel and choose **Add to Library**. It then shows up under **Library > Assets** in all your projects, ready to drag onto any surface. See [the asset library](ASSET_LIBRARY.md).
 - **Asset & Look-Dev Library:** Click **Library** in the toolbar. One-click insertion of curated props, PBR 2.0 materials (Clearcoat, Transmission/IOR, Sheen), procedural shader presets, and HDRI studio domes.
 - **Advanced Modeling, Sculpt Pro & Auto-Repair:** Exact CSG Booleans (Union/Difference/Intersection), Plane Bisect, Curve Sweeps, Lathe, 3D Extruded Beveled Text, SDF Voxel Remesh, [Quad Remesh and Quad Draw](RETOPOLOGY.md), QEM Decimation, **One-Click Mesh Auto-Repair** (weld, clean degenerates/duplicates, cap holes, orient outward normals), **9 Sculpt Pro brushes** (Draw, Smooth, Grab, Inflate, Mask, Crease, Pinch, Clay Strips, Flatten), BVH High-to-Low Map Baking, and 3D Texture Painting.
 - **Character Rigging, Weight Heatmap & Morphs:** Skeletons, 2-Bone Analytic & FABRIK IK constraints, Linear Blend & Dual-Quaternion Skinning, **3D Weight Painting + Vertex Weight Heatmap Overlay**, Shape Keys, 3D bone octahedron overlays, and full glTF 2.0 `skins` + morph target import/export.
@@ -45,7 +46,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Physics:** Select a shape, open **Physics** and choose Falls, Obstacle, Cloth or Soft, then press **Simulate**. See [Make things fall, hang and drape](#make-things-fall-hang-and-drape).
 - **Hardware Metal Ray-Traced Path Tracer 2.0:** Progressive Apple Silicon ray-tracing engine with 5-pass Edge-Avoiding À-Trous Wavelet Denoiser, thin-lens Depth of Field, camera shutter Motion Blur, full 4-map PBR texture arrays (`baseColor`, tangent-space `normal`, `metallicRoughness`, `emissive`) + alpha-masked shadows, Monte Carlo Rect Area Light soft shadows, HDRI IBL, and Albedo/Normal/Depth/32-bit Linear HDR TIFF AOV export.
 - **Full Apple Ecosystem USDZ Round-Trip & One-Click Delivery:** Native pure-Swift `.usdz`/`.usda` **import & export**, `AVAssetWriter` MP4/HEVC/ProRes movies, and **File → Deliver Asset Package**. Choose a parent folder and approve the listed losses. The background job creates a new `<name>_Delivery` folder with GLB, USDZ, OBJ and a SHA-256 manifest. Showcase adds the editable document and Beauty PNG in `<name>_ShowcaseBundle`. Existing destinations are never replaced. Cancel in the progress panel before publication. MacPoly finishes the current conversion step and discards the staged output.
-- **Native MCP Control (`macpoly mcp`):** **306 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`).
+- **Native MCP Control (`macpoly mcp`):** **369 Model Context Protocol tools** with inline visual PNG verification and live GUI bridge (`docs/MCP.md`). Connect Claude, Codex, Cursor, Antigravity or another agent in **Settings → Agents**, then watch it build, pause it, or take over.
 
 > **Live Tool Previews:** Whenever a modeling tool preview (such as Extrude, Inset, or Bevel) is active, press **Return** to apply or **Escape** to cancel before switching modes or saving. Save and Render always use the last committed revision.
 
@@ -90,6 +91,24 @@ Click **Preview** in the top toolbar or press **⇧⌘R**. Move the window besid
 
 Preview uses the document’s output size (1920 × 1080 by default), transparency and current frame. It starts with Metal path tracing at 32 samples per pixel on supported Macs and uses raster rendering otherwise. To override the defaults, choose **Quick** or **Realistic** in **Render → Quality**. The preview follows your choices for this editing session. **Picture** below the canvas saves a finished picture of the current view.
 
+### Frame a shot with a camera
+
+1. Find a good view, then choose **Add → Camera**. The camera sees what you saw, and you look through it.
+2. Choose a lens in the panel on the right. **Portrait** suits faces, **Wide** suits rooms.
+3. Click **Set Focus** above the picture, then click what should be sharp. The rest blurs, and the focus follows the object when it moves. **Blur** in the panel makes the background softer.
+
+The bright frame is the picture that will render. **Guides** draws thirds, the center, diagonals and safe areas. **Move with View** lets you orbit, pan and zoom the camera itself, one undo step at a time.
+
+In **Focus**, the map shows the scene from above. Drag the line to move the focus. The colored band is what stays sharp.
+
+**Pull focus in a movie:** open the **…** menu in **Focus** and add a key. Go to another frame and set focus again. Each new focus adds a key.
+
+**Match a real camera:** open **Sensor and Shift**, choose the sensor, then set the lens you used. Drag the shift pad to show more of a tall building without tilting the camera.
+
+**Line up with a photo or movie:** open **Camera View** and click **Add Picture or Movie…**. It shows behind or in front of the scene in the camera view, and never in renders.
+
+The blur shows in **Realistic** pictures. **Quick** pictures stay sharp.
+
 ### Set up a shot and render
 
 Select **Render** to see the scene through the shot camera at the output shape. Finish any active modeling preview first. Choose **Image** or **Movie**, then the camera and frames under **Shot**, **Quick** or **Realistic** under **Quality**, and the size and file type under **Size and File**. The button at the bottom starts the render, and the line above it says what you will get.
@@ -107,19 +126,62 @@ Click **Export** and choose where the model is going: a game engine or the web, 
 Drop pictures, models or projects on the window, or use the **File** menu.
 
 - **Reference pictures:** choose **File → Add Reference Pictures…** to model over a drawing or photo. They never appear in renders or exports. See [Reference pictures](REFERENCE_PICTURES.md).
-- **FBX and USD:** **File → Import FBX…** and **Import USD / USDZ…** list what comes in and what is left out before anything changes. See [Open FBX and USD files](OPEN_MORE_FILES.md).
+- **Scenes from other programs:** **File → Import…** opens FBX, USD, Alembic, glTF, OBJ, STL and PLY files. It shows a picture, what comes in and what stays behind before anything changes. See [Bring in scenes from other programs](OPEN_MORE_FILES.md).
 
 ### Bend and repeat along a curve
 
 Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Array** and set **Arrange** to **Along a curve**. **Add Curve** makes a guide if the scene has none. See [Curve tools](CURVE_TOOLS.md).
 
+### Shape with modifiers
+
+**Add** in the Modifiers section shows every modifier as a picture of what it does. Use **Where** on its card to limit it to a selection, a painted area, a height, or the surroundings of another object. See [Modifiers and groups](MODIFIERS.md).
+
 ### Add wear and dirt
 
 **Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).
 
+### Build shapes from nodes
+
+Geometry nodes can follow curves, read other objects and show their settings in the Inspector. Select an object, open **Procedural Shape** and pick a ready graph. See [Geometry nodes](GEOMETRY_NODES.md).
+
+### Edit UVs on the map
+
+Select, drag, relax, stitch, straighten and pack UVs directly on the map in **UV & Materials**. See [Editing UVs](UV_EDITING.md).
+
+### Paint in layers
+
+Open **UV & Materials → Paint** and drag on the object to paint color, roughness, metal and height in layers. **Remove All** brings the original back. See [Texture painting](TEXTURE_PAINTING.md).
+
+### Color a shape without images
+
+Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors belong to the shape, so it needs no unwrapping. They suit low-poly game models and go along to GLB and FBX.
+
+- **Whole Faces** keeps every face one flat color. **Points, Softly** lets colors run into each other.
+- Select several shapes to paint them in one stroke. **Mirror left and right** paints both sides of each shape.
+- Option-click takes a color from the shape. The bracket keys change the brush size. Escape puts the brush away.
+- Colors tint the material, so a white or light gray material shows them best. **Erase** brings the plain material back.
+
+For now the colors show while this brush is on. Other views and final pictures do not draw them yet.
+
+### Sculpt with stamps and face sets
+
+Sculpting has stamps, face sets, automatic protection, mask outlines and trimming. With **Mirror left and right** and **Only the side facing me** both on, a stroke shapes both halves alike, even when you look from the side. See [Sculpt tools](SCULPT_TOOLS.md).
+
+### Rig and pose a character
+
+Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
+
 ### Build materials from nodes
 
 Combine patterns, pictures and colors in the node editor, and the material changes while you work. See [Material nodes](MATERIAL_NODES.md).
+
+### Share textures between objects
+
+Give several objects one material and one set of images, or draw a detailed model onto its light copy. See [Shared textures](TEXTURE_SETS.md).
+
+### Scripts
+
+Build and change scenes with Python, Go or any other language. See [Scripts](SCRIPTING.md).
 
 ### Make things fall, hang and drape
 
@@ -198,13 +260,18 @@ Shortcuts can be customized and reset in **MacPoly → Settings → Keymap** (`�
 | --- | --- |
 | `Click` | Replace selection (nearest vertex/edge within 6 pt, or frontmost face/object) |
 | `Shift` + `Click` | Toggle element/object in selection |
-| Drag empty space | Box select |
+| Drag empty space | Select with a box, lasso or brush (`V`, `L`, `B`) |
 | `Double-click` (Edit Edge) | Select quad edge loop until pole or boundary |
 | `Tab` | Toggle between **Object** mode and **Edit** mode |
 | `1` / `2` / `3` (Edit mode) | Switch domain: **Vertex** (`1`), **Edge** (`2`), **Face** (`3`) |
 | `Option-Z` | Toggle **X-Ray** selection (include occluded components) |
 | `⌘A` | Select all in active domain |
 | `⌘I` | Invert selection |
+| `H` / `⇧H` / `⌥H` | Hide selected, hide unselected, reveal hidden |
+| `/` | Isolate the selection, or show everything again |
+| `⌘X` / `⌘C` / `⌘V` | Cut, copy and paste objects, also between projects |
+
+See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and snapping.
 
 ### Transforms & Precision
 
@@ -217,7 +284,8 @@ Shortcuts can be customized and reset in **MacPoly → Settings → Keymap** (`�
 | Type number + optional unit (`m`, `cm`, `mm`) | Enter exact numeric delta (e.g. `G`, `Y`, `25cm`, `Return`) |
 | `Return` | Commit active transform or tool preview |
 | `Escape` | Cancel active transform or tool preview (restores prior state) |
-| `Shift-Tab` | Toggle Snapping (Grid, Vertex, Edge Midpoint, Face Surface) |
+| `Shift-Tab` | Turn snapping on or off. The **Snap** panel sets the targets, steps, directions and turning point |
+| `P` | Put the anchor under the pointer |
 
 ### Modeling (Edit Mode)
 
@@ -249,6 +317,9 @@ In Edit mode, press Return to apply a preview or Escape to cancel it. Each appli
 | `←` / `→` | Step backward / forward one frame |
 | `⌘Z` | Undo named transaction in active document |
 | `⌘⇧Z` | Redo named transaction in active document |
+| `⌥⌘Z` | Show the history and go to any step |
+| `.` | Repeat the last action |
+| `,` | Show or close the card with the values of the last action |
 | `⌘S` / `⌘⇧S` | Save / Duplicate document |
 
 ---

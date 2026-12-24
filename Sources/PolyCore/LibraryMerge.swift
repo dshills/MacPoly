@@ -22,10 +22,31 @@ private struct Field<Row> {
         isOptional = true
     }
 
-    init(_ name: String, hash: @escaping (Row) throws -> String, retain: @escaping (inout Row,Row) -> Void = { $0 = $1 }) {
+    init(optional name: String, hash: @escaping (Row) -> String?, retain: @escaping (inout Row,Row) -> Void) {
         self.name = name
         self.hash = hash
         self.retain = retain
+        isOptional = true
+    }
+
+    init(_ name: String, hash: @escaping (Row) throws -> String?, retain: @escaping (inout Row,Row) -> Void = { $0 = $1 }) {
+        self.name = name
+        self.hash = hash
+        self.retain = retain
+    }
+}
+
+/// Layers and the maps they made change together.
+private struct PaintedMaterial {
+    var material: MaterialResource
+    var paint: PaintStack?
+}
+
+private extension Field where Row == PaintedMaterial {
+    static var paintLayers: Field {
+        var field = Field("paint layers",hash:{ $0.paint?.contentHash },retain:{ $0.paint = $1.paint })
+        field.isOptional = true
+        return field
     }
 }
 
@@ -43,19 +64,27 @@ private func stableLayers(_ scene: SceneDefinition) throws -> String {
     return LibraryCoding.digest(try LibraryCoding.data(digest))
 }
 
-private struct MeshBundle {
+/// An object with the smoke that was baked for it.
+private struct ObjectBundle {
+    var object: SceneObject
+    var bake: VolumeBake?
+}
+
+struct MeshBundle {
     let mesh: MeshHandle
     let sculpt: MultiresSculpt?
     let geometry: GeometrySource?
     var name: String?
 
-    init(_ doc: DocumentSnapshot, _ id: MeshID, as local: MeshID? = nil) throws {
+    init(_ doc: DocumentSnapshot, _ id: MeshID, as local: MeshID? = nil, links: LibraryNamespace? = nil) throws {
         guard let original = doc.meshes[id] else { throw LibraryError("Missing library mesh.") }
         mesh = local.map { original.clone(withNewID:$0) } ?? original
         if let source = doc.sculpts[id], local != nil {
             sculpt = try MultiresSculpt(cage:mesh,record:source.record)
         } else { sculpt = doc.sculpts[id] }
-        geometry = doc.geometrySources[id]
+        // The curve that a profile or text follows gets a new identity too.
+        let source = doc.geometrySources[id]
+        geometry = links.flatMap { ns in source?.curveLink.map { source?.pointingLink(to:ns.map($0)) } } ?? source
         name = doc.meshNames[id]
     }
 
@@ -112,7 +141,7 @@ private struct LibraryMerge {
             guard let base else {
                 if ns.reuseSource != nil, [.mesh,.material,.image].contains(kind), let current {
                     guard incoming == current else {
-                        throw LibraryError("The local and source copies of \(label) differ. Use Append for independent resources.")
+                        throw LibraryError("The local and source copies of \(label) differ. Use Append for independent resources.",isReuseConflict:true)
                     }
                     reused += 1
                     continue
@@ -180,18 +209,25 @@ private struct LibraryMerge {
 }
 
 public enum LibraryService {
-    public static func prepare(_ mode: LibraryImport, source: DocumentSnapshot, path: String,
+    /// `asset` brings in one asset of the project instead of all of it. A linked asset remembers which one it is.
+    public static func prepare(_ mode: LibraryImport, source project: DocumentSnapshot, asset wanted: AssetTarget? = nil, path: String,
                                destination: DocumentSnapshot,
                                resolutions: [String:LibraryResolution] = [:]) throws -> LibraryPlan {
-        guard source.documentID != destination.documentID, !source.isReadOnly, source.repairIssues.isEmpty,
+        var asset = wanted
+        if case .resync(let id) = mode { asset = destination.libraryLinks.first { $0.id == id }?.asset }
+        let extract = try asset.map { try AssetExtract($0,from:project) }
+        var source = extract?.snapshot ?? project
+        // Marks describe what the library offers. They stay there, with their pictures.
+        source.replaceAssets(with:[])
+        guard project.documentID != destination.documentID, !project.isReadOnly, project.repairIssues.isEmpty,
               !destination.isReadOnly else { throw LibraryError("Choose a different, complete and readable source package.") }
         try source.validateLibraryClosure()
         try destination.validateLibraryClosure()
-        guard source.unknownOptionalJSON.keys.allSatisfy({ $0 == "manifest:sourceInventory" }) else {
+        guard project.unknownOptionalJSON.keys.allSatisfy({ $0 == "manifest:sourceInventory" }) else {
             throw LibraryError("This source has unknown fields. Upgrade the reader before importing it.")
         }
-        guard source.libraryLinks.isEmpty else { throw LibraryError("Make nested links local before using this source as a library.") }
-        let hash = source.semanticHash()
+        guard asset != nil || source.libraryLinks.isEmpty else { throw LibraryError("Make nested links local before using this source as a library.") }
+        let hash = project.semanticHash()
         var link: LibraryLink
         let label: String
         let append: Bool
@@ -213,10 +249,10 @@ public enum LibraryService {
             fallthrough
         case .append, .link:
             if case .link = mode { append = false } else { append = true }
-            if !append && destination.libraryLinks.contains(where:{ $0.sourceID == source.documentID }) {
+            if !append && destination.libraryLinks.contains(where:{ $0.sourceID == source.documentID && $0.asset == asset }) {
                 throw LibraryError("Already linked. Resync the existing link or append an independent copy.")
             }
-            link = LibraryLink(id:UUID(),sourceID:source.documentID,name:source.name,path:path,
+            link = LibraryLink(id:UUID(),sourceID:source.documentID,asset:asset,name:extract?.name ?? source.name,path:path,
                                generation:source.generation,sourceHash:hash,pinned:false,packed:false,records:[])
             label = reuse ? "Append and Reuse" : (append ? "Append Library" : "Link Library")
         }
@@ -235,21 +271,32 @@ public enum LibraryService {
         }
         var merge = LibraryMerge(ns:ns,old:link.records,choices:resolutions)
         var target = destination
-        let root = destination.rootCollectionID
-        try merge.merge(.collection,remote:source.collections,local:&target.collections,fields:[
+        // One asset goes where new objects go. A whole project gets a collection of its own.
+        let root = asset == nil ? destination.rootCollectionID : destination.homeForNewObjects
+        try merge.merge(.collection,remote:asset == nil ? source.collections : source.collections.filter { $0.key != source.rootCollectionID },local:&target.collections,fields:[
             .init("name",\.name),.init("parent",\.parentID),.init("viewport",\.viewportVisible),
             .init("render",\.renderVisible),.init("locked",\.locked)
-        ],name:{ $0.name }) { node,_ in
+        ],name:{ $0.name }) { node,key in
             var value = try ns.remap(node)
             if node.id == source.rootCollectionID { value.parentID = root; value.name = source.name }
+            else if asset != nil, node.parentID == source.rootCollectionID { value.parentID = destination.collections[key]?.parentID ?? root }
             return value
         }
-        try merge.merge(.object,remote:source.objects,local:&target.objects,fields:[
-            .init("name",\.name),.init("translation",\.transform.translation),.init("rotation",\.transform.rotation),
-            .init("scale",\.transform.scale),.init("parent",\.parentID),.init("collection",\.collectionID),
-            .init("order",\.childOrder),.init("viewport",\.viewportVisible),.init("render",\.renderVisible),
-            .init("locked",\.locked),.init("constraints",\.constraints),.init("game asset",\.gameAsset),.init(optional:"physics",\.physics),.init("data",hash:meshObjectDigest,retain:{ $0.kind = $1.kind; $0.surfaceWear = $1.surfaceWear })
-        ],name:{ $0.name }) { value,_ in try ns.remap(value) }
+        var objects = destination.objects.mapValues { ObjectBundle(object:$0,bake:destination.volumeBakes[$0.id]) }
+        try merge.merge(.object,remote:source.objects.mapValues { ObjectBundle(object:$0,bake:source.volumeBakes[$0.id]) },local:&objects,fields:[
+            .init("name",\.object.name),.init("translation",\.object.transform.translation),.init("rotation",\.object.transform.rotation),
+            .init("scale",\.object.transform.scale),.init("parent",\.object.parentID),.init("collection",\.object.collectionID),
+            .init("order",\.object.childOrder),.init("viewport",\.object.viewportVisible),.init("render",\.object.renderVisible),
+            .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),
+            .init(optional:"smoke, fire or fog",\.object.volume),.init(optional:"baked smoke",hash:{ ($0.bake?.digest).map { LibraryCoding.digest(Data($0.utf8)) } },retain:{ $0.bake = $1.bake }),
+            .init("data",hash:{ try meshObjectDigest($0.object) },retain:{ $0.object.kind = $1.object.kind; $0.object.surfaceWear = $1.object.surfaceWear })
+        ],name:{ $0.object.name }) { value,key in
+            var object = try ns.remap(value.object)
+            if asset != nil, value.object.collectionID == source.rootCollectionID { object.collectionID = destination.objects[key]?.collectionID ?? root }
+            return ObjectBundle(object:object,bake:value.bake)
+        }
+        target.objects = objects.mapValues(\.object)
+        target.volumeBakes = objects.compactMapValues(\.bake)
         try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
             .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),
             .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring)
@@ -263,7 +310,7 @@ public enum LibraryService {
         ],name:{ _ in "Groom guides" }) { value,_ in value }
 
         let remote = try Dictionary(uniqueKeysWithValues:source.meshes.keys.map { id in
-            (id,try MeshBundle(source,id,as:ns.map(id)))
+            (id,try MeshBundle(source,id,as:ns.map(id),links:ns))
         })
         var local = try Dictionary(uniqueKeysWithValues:destination.meshes.keys.map { id in
             (id,try MeshBundle(destination,id))
@@ -279,16 +326,20 @@ public enum LibraryService {
         target.geometrySources = local.compactMapValues(\.geometry)
         merge.nodeImages = Set((destination.materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
             + source.materials.values.flatMap { $0.shaderGraph?.maps?.images.map(ns.map) ?? [] })
-        try merge.merge(.material,remote:source.materials,local:&target.materials,fields:materialFields,
-                        name:{ $0.name },together:nodeResults) { value,key in
-            var value = try ns.remap(value)
+        let paintedSource = source.materials.mapValues { PaintedMaterial(material:$0,paint:source.paintStacks[$0.id]) }
+        var painted = destination.materials.mapValues { PaintedMaterial(material:$0,paint:destination.paintStacks[$0.id]) }
+        try merge.merge(.material,remote:paintedSource,local:&painted,fields:materialFields,
+                        name:{ $0.material.name },together:nodeResults) { value,key in
+            var value = PaintedMaterial(material:try ns.remap(value.material),paint:try value.paint?.remapped(by:ns))
             // A reused material keeps following the object it already follows. The new copy has the same shape.
-            if reuse, let here = destination.materials[key]?.shaderGraph?.maps?.surface, let next = value.shaderGraph?.maps?.surface,
+            if reuse, let here = destination.materials[key]?.shaderGraph?.maps?.surface, let next = value.material.shaderGraph?.maps?.surface,
                here.source == next.source, here.uvLayerID == next.uvLayerID {
-                value.shaderGraph?.maps?.surface = here
+                value.material.shaderGraph?.maps?.surface = here
             }
             return value
         }
+        target.materials = painted.mapValues(\.material)
+        target.paintStacks = painted.compactMapValues(\.paint)
         // Materials come first, because images made from nodes follow the version that was chosen.
         merge.followed = try nodeImageChoices(destination:destination,source:source,merged:target,ns:ns)
         try merge.merge(.image,remote:source.images,local:&target.images,fields:[
@@ -306,12 +357,15 @@ public enum LibraryService {
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
         notes += target.pruneLibraryPhysics()
+        notes += target.pruneLibraryVolumes(source:source,before:destination,namespace:ns)
+        for (id, cache) in source.meshCaches where target.objects[ns.map(id)] != nil { target.meshCaches[ns.map(id)] = cache }
+        target.meshCaches = target.meshCaches.filter { target.objects[$0.key]?.kind.meshData != nil }
         if !append {
             link.generation = source.generation
             link.path = path
             link.packed = false
             link.sourceHash = hash
-            link.name = source.name
+            link.name = extract?.name ?? source.name
             link.records = merge.records
             target.libraryLinks.removeAll { $0.id == link.id }
             target.libraryLinks.append(link)
@@ -325,12 +379,12 @@ public enum LibraryService {
         let changes = LibraryChange(added:merge.added,updated:merge.updated,removed:merge.removed,retainedOverrides:merge.kept,reused:merge.reused)
         return LibraryPlan(conflicts:merge.conflicts,changes:changes,notes:notes,sourceID:source.documentID,
                            sourceGeneration:source.generation,sourceHash:hash,linkID:append ? nil : link.id,
-                           transition:.init(before:destination,after:target,label:label))
+                           namespace:ns,transition:.init(before:destination,after:target,label:label))
     }
 
     /// Live nodes and what they produced change together. Mixing two versions would show neither.
-    private static func nodeResults(_ a: MaterialResource, _ b: MaterialResource) -> Set<String> {
-        guard a.shaderGraph?.maps != nil || b.shaderGraph?.maps != nil else { return [] }
+    private static func nodeResults(_ first: PaintedMaterial, _ second: PaintedMaterial) -> Set<String> {
+        guard first.material.shaderGraph?.maps != nil || second.material.shaderGraph?.maps != nil else { return [] }
         return ["baseColorFactor","metallicFactor","roughnessFactor","normalScale","emissiveFactor","alphaMode",
                 "baseColorTexture","metallicRoughnessTexture","normalTexture","emissiveTexture"]
     }
@@ -348,9 +402,9 @@ public enum LibraryService {
                 // Without a version here, the material was new or brought back from the library.
                 choice = .upstream
                 if let here = destination.materials[id] {
-                    let names = nodeResults(here,next).union(["shaderGraph"])
+                    let names = nodeResults(.init(material:here),.init(material:next)).union(["shaderGraph"])
                     func look(_ value: MaterialResource) throws -> [String?] {
-                        try materialFields.filter { names.contains($0.name) }.map { try $0.hash(value) }
+                        try materialFields.filter { names.contains($0.name) }.map { try $0.hash(.init(material:value)) }
                     }
                     let ours = try look(here)
                     if try ours == look(next) { continue }
@@ -366,38 +420,39 @@ public enum LibraryService {
         return choices
     }
 
-    private static var materialFields: [Field<MaterialResource>] { [
-        .init("name",\.name),
-        .init("baseColorFactor",\.baseColorFactor),
-        .init("metallicFactor",\.metallicFactor),
-        .init("roughnessFactor",\.roughnessFactor),
-        .init("normalScale",\.normalScale),
-        .init("occlusionStrength",\.occlusionStrength),
-        .init("emissiveFactor",\.emissiveFactor),
-        .init("doubleSided",\.doubleSided),
-        .init("alphaMode",\.alphaMode),
-        .init("baseColorTexture",\.baseColorTexture),
-        .init("metallicRoughnessTexture",\.metallicRoughnessTexture),
-        .init("normalTexture",\.normalTexture),
-        .init("occlusionTexture",\.occlusionTexture),
-        .init("emissiveTexture",\.emissiveTexture),
-        .init("clearcoatFactor",\.clearcoatFactor),
-        .init("clearcoatRoughness",\.clearcoatRoughness),
-        .init("sheenColor",\.sheenColor),
-        .init("sheenRoughness",\.sheenRoughness),
-        .init("transmissionFactor",\.transmissionFactor),
-        .init("ior",\.ior),
-        .init("dispersion",\.dispersion),
-        .init("iridescenceFactor",\.iridescenceFactor),
-        .init("iridescenceThicknessNM",\.iridescenceThicknessNM),
-        .init("surfacePattern",\.surfacePattern),
-        .init("patternScale",\.patternScale),
-        .init("subsurfaceFactor",\.subsurfaceFactor),
-        .init("subsurfaceColor",\.subsurfaceColor),
-        .init("anisotropy",\.anisotropy),
-        .init("volumeDensity",\.volumeDensity),
-        .init("hairRoughness",\.hairRoughness),
-        .init("shaderGraph",\.shaderGraph),
+    private static var materialFields: [Field<PaintedMaterial>] { [
+        .init("name",\.material.name),
+        .init("baseColorFactor",\.material.baseColorFactor),
+        .init("metallicFactor",\.material.metallicFactor),
+        .init("roughnessFactor",\.material.roughnessFactor),
+        .init("normalScale",\.material.normalScale),
+        .init("occlusionStrength",\.material.occlusionStrength),
+        .init("emissiveFactor",\.material.emissiveFactor),
+        .init("doubleSided",\.material.doubleSided),
+        .init("alphaMode",\.material.alphaMode),
+        .init("baseColorTexture",\.material.baseColorTexture),
+        .init("metallicRoughnessTexture",\.material.metallicRoughnessTexture),
+        .init("normalTexture",\.material.normalTexture),
+        .init("occlusionTexture",\.material.occlusionTexture),
+        .init("emissiveTexture",\.material.emissiveTexture),
+        .init("clearcoatFactor",\.material.clearcoatFactor),
+        .init("clearcoatRoughness",\.material.clearcoatRoughness),
+        .init("sheenColor",\.material.sheenColor),
+        .init("sheenRoughness",\.material.sheenRoughness),
+        .init("transmissionFactor",\.material.transmissionFactor),
+        .init("ior",\.material.ior),
+        .init("dispersion",\.material.dispersion),
+        .init("iridescenceFactor",\.material.iridescenceFactor),
+        .init("iridescenceThicknessNM",\.material.iridescenceThicknessNM),
+        .init("surfacePattern",\.material.surfacePattern),
+        .init("patternScale",\.material.patternScale),
+        .init("subsurfaceFactor",\.material.subsurfaceFactor),
+        .init("subsurfaceColor",\.material.subsurfaceColor),
+        .init("anisotropy",\.material.anisotropy),
+        .init("volumeDensity",\.material.volumeDensity),
+        .init("hairRoughness",\.material.hairRoughness),
+        .init("shaderGraph",\.material.shaderGraph),
+        .paintLayers,
     ] }
 }
 
@@ -476,7 +531,7 @@ private extension DocumentSnapshot {
     mutating func removeUnusedNodeImages(_ ids: Set<ImageID>, before: DocumentSnapshot, removed: inout Int) {
         guard !ids.isEmpty else { return }
         let listed = Set(materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
-        let used = referencedImages().union(referencePictureImageIDs).union(listed)
+        let used = usedImageIDs.union(listed)
         let links = unknownOptionalJSON["manifest:sourceInventory"].map { String(decoding: $0, as: UTF8.self).uppercased() } ?? ""
         for id in ids where !used.contains(id) && images[id] != nil && !links.contains(id.uuidString.uppercased()) {
             images[id] = nil
@@ -565,7 +620,7 @@ private func validateSkinOrders(local: DocumentSnapshot, source: DocumentSnapsho
 
 private func graphNodes<Value>(_ resource: Value) -> Set<[String]> {
     var ids = Set<[String]>()
-    if let graph = (resource as? SceneObject)?.kind.meshData?.geometryGraph {
+    if let graph = (resource as? ObjectBundle)?.object.kind.meshData?.geometryGraph {
         for node in graph.nodes {
             let key = node.id.uuidString
             ids.insert([key])
@@ -577,7 +632,7 @@ private func graphNodes<Value>(_ resource: Value) -> Set<[String]> {
             }
         }
     }
-    if let graph = (resource as? MaterialResource)?.shaderGraph {
+    if let graph = (resource as? PaintedMaterial)?.material.shaderGraph {
         for node in graph.nodes { ids.insert(["shader",node.id.uuidString]) }
         if let program = graph.program {
             for node in program.nodes { ids.insert(["program",node.id]) }

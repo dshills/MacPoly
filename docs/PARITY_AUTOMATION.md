@@ -1,5 +1,7 @@
 # Document automation v1
 
+To write scripts, start with [Scripts](SCRIPTING.md). It runs these same commands from any language.
+
 An automation request is UTF-8 JSON conforming to [automation-v1.schema.json](../Schemas/automation-v1.schema.json). The same request can run in **Edit → Automation Console**, the headless CLI, MCP or Python. Start with this read-only request.
 
 ```json
@@ -24,6 +26,7 @@ Later releases added these operations to version 1. Existing requests are unchan
 - `mesh.read` accepts `include` with `uvs`, `colors`, `materials`, `edges` and `edgeFlags`. `mesh.add` accepts `uvs`, `colors` and `materials`.
 - `mesh.replace` and `mesh.edit` change topology. `mesh.edit` runs the editor's own mesh operations on components named by index.
 - `materials.list`, `images.list`, `material.add`, `material.set`, `material.assign`, `material.unassign`, `material.texture` and `material.clearTexture`. A request can bind only images already in the document.
+- `textures.combine` and `textures.bake`, see [Shared Textures](TEXTURE_SETS.md).
 - `modifiers.list`, `modifier.add`, `modifier.set`, `modifier.move`, `modifier.remove` and `modifier.apply`. Apply bakes at frame 0.
 
 The envelope still says `"version":1` here. Only extension packages use version 2. Fields, settings and buffer layouts are in the [API 2 reference](PARITY_EXTENSIONS.md#api-2). `document.export` and `input` exist only for extensions.
