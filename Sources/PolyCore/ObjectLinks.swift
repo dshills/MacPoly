@@ -3,6 +3,8 @@ import Foundation
 /// What a deleted object leaves behind on something that used it.
 public struct LostObjectLink: Sendable, Hashable {
     public enum Kind: String, Sendable, CaseIterable {
+        /// A bone of the object holds it. It lets go first and stays where it is.
+        case hold
         /// A constraint, modifier or bone goal that can do nothing without the object. It goes with it.
         case constraint, modifier, boneGoal
         /// These work on without the object, so only the link goes.
@@ -13,7 +15,7 @@ public struct LostObjectLink: Sendable, Hashable {
         case boneAnchor
     }
 
-    static let code = "OBJECT_LINKS_REMOVED"
+    public static let code = "OBJECT_LINKS_REMOVED"
 
     public let kind: Kind
     public let target: ObjectID
@@ -25,7 +27,7 @@ public struct LostObjectLink: Sendable, Hashable {
     public let name: String
     public let element: UUID
 
-    public var isRemoved: Bool { [.constraint, .modifier, .boneGoal].contains(kind) }
+    public var isRemoved: Bool { [.hold, .constraint, .modifier, .boneGoal].contains(kind) }
 }
 
 extension [LostObjectLink] {
@@ -36,12 +38,13 @@ extension [LostObjectLink] {
     }
 }
 
-extension ObjectConstraintKind {
-    /// Whether the constraint goes when its object is deleted. Child Of and Follow Curve carry their object, so they refuse the deletion instead.
+public extension ObjectConstraintKind {
+    /// Whether the constraint goes when its object, or the character of its bone, is deleted. Child Of, Follow Curve and Attach to Bone carry
+    /// their object, so they refuse the deletion instead. `BoneAttachmentMotion.releasing` takes objects off their bones before that.
     var goesWithItsObject: Bool {
         switch self {
         case .trackTo, .copyLocation, .copyRotation, .copyScale, .orbitAround: true
-        case .childOf, .followCurve, .limitLocation, .limitRotation, .followPath: false
+        case .childOf, .attachToBone, .followCurve, .limitLocation, .limitRotation, .followPath: false
         }
     }
 }
@@ -82,30 +85,44 @@ public extension DocumentSnapshot {
         return copy.removeLinks(to: gone)
     }
 
-    /// Plain sentences about lost links, such as “3 objects no longer follow ‘Crate’.”
+    /// Plain sentences about lost links, such as “3 objects no longer follow ‘Crate’.” Each object comes once for each thing that changes on it.
     static func sentences(about links: [LostObjectLink]) -> [String] {
         // A long list of deleted objects is told as one.
-        let many = Set(links.map(\.target)).count > 3
-        var targets: [ObjectID?] = []
-        for link in links where !targets.contains(many ? nil : link.target) { targets.append(many ? nil : link.target) }
-        return targets.flatMap { target in
-            LostObjectLink.Kind.allCases.compactMap { kind -> String? in
-                let all = links.filter { $0.kind == kind && (target == nil || $0.target == target) }
-                guard let first = all.first else { return nil }
-                let what = target == nil ? "the deleted objects" : "‘\(first.targetName)’"
-                let owners = Set(all.map(\.owner)).count, items = Set(all.map(\.element)).count
+        let isMany = Set(links.map(\.target)).count > 3
+        let holds = links.filter { $0.kind == .hold }
+        func isLetGo(_ link: LostObjectLink) -> Bool { holds.contains { $0.owner == link.owner && $0.target == link.target } }
+        return LostObjectLink.Kind.allCases.flatMap { kind -> [String] in
+            // What a character lets go of does not follow it either. That is said already.
+            let all = links.filter { $0.kind == kind && !(kind == .constraint && isLetGo($0)) }
+            let isItem = kind == .modifier || kind == .modifierCenter
+            var order = [UUID](), targets = [UUID: [ObjectID]]()
+            for link in all {
+                let key = isItem ? link.element : link.owner
+                if targets[key] == nil { order.append(key) }
+                if targets[key]?.contains(link.target) != true { targets[key, default: []].append(link.target) }
+            }
+            // Those that lose the same objects share a sentence.
+            var groups = [(targets: Set<ObjectID>, keys: [UUID])]()
+            for key in order {
+                let lost = isMany ? [] : Set(targets[key] ?? [])
+                if let at = groups.firstIndex(where: { $0.targets == lost }) { groups[at].keys.append(key) } else { groups.append((lost, [key])) }
+            }
+            return groups.compactMap { group in
+                guard let key = group.keys.first, let first = all.first(where: { (isItem ? $0.element : $0.owner) == key }) else { return nil }
+                let names = (targets[key] ?? []).compactMap { id in all.first { $0.target == id }.map { "‘\($0.targetName)’" } }
+                let what = isMany ? "the deleted objects" : names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+                let count = group.keys.count, owner = "‘\(first.ownerName)’"
                 switch kind {
-                case .constraint: return owners == 1 ? "‘\(first.ownerName)’ no longer follows \(what)." : "\(owners) objects no longer follow \(what)."
-                case .modifier:
-                    return items == 1 ? "‘\(first.name)’ on ‘\(first.ownerName)’ goes too, because it used \(what)." : "\(items) modifiers go too, because they used \(what)."
-                case .boneGoal: return owners == 1 ? "‘\(first.ownerName)’ no longer reaches for \(what)." : "\(owners) rigs no longer reach for \(what)."
+                case .hold: return count == 1 ? "\(owner) lets go of \(what) and stays where it is." : "\(count) objects let go of \(what) and stay where they are."
+                case .constraint: return count == 1 ? "\(owner) no longer follows \(what)." : "\(count) objects no longer follow \(what)."
+                case .modifier: return count == 1 ? "‘\(first.name)’ on \(owner) goes too, because it used \(what)." : "\(count) modifiers go too, because they used \(what)."
+                case .boneGoal: return count == 1 ? "\(owner) no longer reaches for \(what)." : "\(count) rigs no longer reach for \(what)."
+                case .modifierCenter: return count == 1 ? "‘\(first.name)’ on \(owner) no longer starts at \(what)." : "\(count) modifiers no longer start at \(what)."
+                case .bonePole: return count == 1 ? "\(owner) no longer bends toward \(what)." : "\(count) rigs no longer bend toward \(what)."
+                case .nodes: return "The nodes on \(count == 1 ? owner : "\(count) objects") no longer read \(what)."
+                case .curveNodes: return "The nodes on \(count == 1 ? owner : "\(count) objects") have no effect without \(what)."
                 case .boneAnchor:
-                    return "\(owners == 1 ? "‘\(first.ownerName)’ keeps" : "\(owners) rigs keep") reaching for the place where \(what) \(target == nil ? "were" : "was")."
-                case .modifierCenter:
-                    return items == 1 ? "‘\(first.name)’ on ‘\(first.ownerName)’ no longer starts at \(what)." : "\(items) modifiers no longer start at \(what)."
-                case .bonePole: return owners == 1 ? "‘\(first.ownerName)’ no longer bends toward \(what)." : "\(owners) rigs no longer bend toward \(what)."
-                case .nodes: return "The nodes on \(owners == 1 ? "‘\(first.ownerName)’" : "\(owners) objects") no longer read \(what)."
-                case .curveNodes: return "The nodes on \(owners == 1 ? "‘\(first.ownerName)’" : "\(owners) objects") have no effect without \(what)."
+                    return "\(count == 1 ? "\(owner) keeps" : "\(count) rigs keep") reaching for the place where \(what) \(isMany || names.count > 1 ? "were" : "was")."
                 }
             }
         }
@@ -124,7 +141,8 @@ extension DocumentSnapshot {
     /// Takes every link to these objects off what stays, so that the picture is the one without them. Call it while they are still there.
     ///
     /// Not here: parents, focus, markers, game assets, joints, cloth pins and armatures that a figure carries are cleaned up beside their own rules. Smoke sources and the
-    /// shape that a material follows keep the name of what is gone. Child Of, Follow Curve, bone constraints, strips and drivers refuse the deletion.
+    /// shape that a material follows keep the name of what is gone. Child Of, Follow Curve, bone constraints, strips and drivers refuse the deletion,
+    /// and so does what a bone still holds, so holds are only found here when somebody asks beforehand.
     mutating func removeLinks(to gone: Set<ObjectID>) -> [LostObjectLink] {
         var lost = [LostObjectLink]()
         func note(_ kind: LostObjectLink.Kind, _ target: ObjectID, _ owner: UUID, _ ownerName: String, _ name: String, _ element: UUID) {
@@ -134,7 +152,12 @@ extension DocumentSnapshot {
             guard var object = objects[id] else { continue }
             let before = lost.count
             object.constraints.removeAll { constraint in
-                guard constraint.kind.goesWithItsObject, let target = constraint.kind.dependency, gone.contains(target) else { return false }
+                guard let target = constraint.dependency, gone.contains(target) else { return false }
+                if constraint.kind.attachment != nil {
+                    note(.hold, target, id.rawValue, object.name, constraint.name, constraint.id)
+                    return true
+                }
+                guard constraint.kind.goesWithItsObject else { return false }
                 note(.constraint, target, id.rawValue, object.name, constraint.name, constraint.id)
                 return true
             }
@@ -165,26 +188,35 @@ extension DocumentSnapshot {
             if lost.count > before { objects[id] = object }
         }
         for id in skeletons.keys.sorted() {
-            guard var rig = skeletons[id], rig.ikConstraints.contains(where: { !gone.isDisjoint(with: $0.objectIDs) }) else { continue }
+            guard var rig = skeletons[id] else { continue }
+            // Nobody needs to hear about the bones of a figure that goes as a whole, and their own rules hold nobody back.
+            let wearers = objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == id }
+            let goesWhole = !wearers.isEmpty && wearers.allSatisfy { gone.contains($0.id) }
+            let relations = goesWhole ? rig.relations.filter { $0.kind.objectID.map(gone.contains) == true } : []
+            guard !relations.isEmpty || rig.ikConstraints.contains(where: { !gone.isDisjoint(with: $0.objectIDs) }) else { continue }
+            let known = lost.count
+            if !relations.isEmpty {
+                let left = rig.relations.filter { !relations.contains($0) }
+                rig.rigAuthoring?.relations = left.isEmpty ? nil : left
+            }
             if rig.carrier != nil {
-                // `releaseRigs` turns these into fixed points. Nobody needs to hear about a figure that goes as a whole.
-                let users = objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == id }
-                guard users.isEmpty || users.contains(where: { !gone.contains($0.id) }) else { continue }
+                // `releaseRigs` turns these into fixed points.
                 for goal in rig.ikConstraints {
                     for target in goal.objectIDs where gone.contains(target) { note(.boneAnchor, target, id.rawValue, rig.name, goal.name, goal.id) }
                 }
-                continue
+            } else {
+                rig.ikConstraints.removeAll { goal in
+                    guard let target = goal.targetObjectID, gone.contains(target) else { return false }
+                    note(.boneGoal, target, id.rawValue, rig.name, goal.name, goal.id)
+                    return true
+                }
+                for i in rig.ikConstraints.indices {
+                    guard let pole = rig.ikConstraints[i].poleObjectID, gone.contains(pole) else { continue }
+                    rig.ikConstraints[i].poleObjectID = nil
+                    note(.bonePole, pole, id.rawValue, rig.name, rig.ikConstraints[i].name, rig.ikConstraints[i].id)
+                }
             }
-            rig.ikConstraints.removeAll { goal in
-                guard let target = goal.targetObjectID, gone.contains(target) else { return false }
-                note(.boneGoal, target, id.rawValue, rig.name, goal.name, goal.id)
-                return true
-            }
-            for i in rig.ikConstraints.indices {
-                guard let pole = rig.ikConstraints[i].poleObjectID, gone.contains(pole) else { continue }
-                rig.ikConstraints[i].poleObjectID = nil
-                note(.bonePole, pole, id.rawValue, rig.name, rig.ikConstraints[i].name, rig.ikConstraints[i].id)
-            }
+            if goesWhole { lost.removeSubrange(known...) }
             skeletons[id] = rig
         }
         return lost
@@ -196,6 +228,9 @@ extension DocumentSnapshot {
         for id in objectOrder where !gone.contains(id) {
             for constraint in objects[id]?.constraints ?? [] {
                 guard !constraint.kind.goesWithItsObject, let target = constraint.kind.dependency, gone.contains(target) else { continue }
+                if constraint.kind.attachment != nil {
+                    throw PolyCoreError.invalidOperation("A bone of \(name(target)) holds \(name(id)). Detach \(name(id)) first, then delete \(name(target)).")
+                }
                 let how = if case .followCurve = constraint.kind { "moves along" } else { "is carried by" }
                 throw PolyCoreError.invalidOperation("\(name(id)) \(how) \(name(target)) through ‘\(constraint.name)’. "
                     + "Choose another object there or remove ‘\(constraint.name)’, then delete \(name(target)).")

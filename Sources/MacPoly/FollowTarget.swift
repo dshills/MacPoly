@@ -15,6 +15,11 @@ enum FollowTarget {
 
     /// What is wrong with a constraint whose object is gone. It has no effect until someone picks another one or removes it.
     static func problem(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> String? {
+        if let bone = constraint.bone {
+            let way = constraint.kind.attachment == nil ? "Choose another target, or remove this." : "Attach it to another bone, or remove this."
+            if snapshot.skeletons[bone.skeletonID] == nil || bone.characterID.map({ snapshot.objects[$0] == nil }) == true { return "The character it follows was deleted. \(way)" }
+            return snapshot.bone(bone) == nil ? "The bone it follows was deleted. \(way)" : nil
+        }
         guard let id = constraint.kind.dependency, snapshot.objects[id] == nil else { return nil }
         if case .followCurve = constraint.kind { return "The curve it follows was deleted. Remove this, and follow another curve." }
         return "The object it follows was deleted. Choose another one, or remove this."

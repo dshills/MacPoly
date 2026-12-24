@@ -7,24 +7,25 @@ extension DocumentEditorState {
             reportTransientError("Finish the current edit and select objects in an editable scene.")
             return
         }
-        let review = ObjectDeletion(scene: snapshot, stamp: history.request, ids: ids)
-        guard review.targets.count == Set(ids).count else {
+        let review = ObjectDeletion(scene: snapshot, stamp: history.request, ids: ids, releasing: releasing)
+        guard ids.allSatisfy({ snapshot.objects[$0] != nil }) else {
             reportTransientError("The selection changed. Select the objects again.")
             return
         }
         if review.needsReview {
             deletionReview = review
         } else if let reason = review.blocker(in: snapshot, includeDescendants: false) {
-            reportTransientError(reason)
+            // Something in a character's hands may be unable to stay on its own. Then the person decides.
+            if review.descendants.isEmpty { reportTransientError(reason) } else { deletionReview = review }
         } else {
-            _ = commit(.deleteObjects(objectIDs: review.targets, keepChildren: true))
+            _ = commit(review.characters.command(deleting: review.targets, keepChildren: true, in: snapshot))
         }
     }
 
     func confirmDeletion(_ review: ObjectDeletion, includeDescendants: Bool) -> Bool {
         guard deletionReview?.id == review.id, review.stamp == history.request, !hasActivePreview,
               review.blocker(in: snapshot, includeDescendants: includeDescendants) == nil else { return false }
-        return commit(.deleteObjects(objectIDs: review.targets, keepChildren: !includeDescendants))
+        return commit(review.characters.command(deleting: review.targets, keepChildren: !includeDescendants, in: snapshot))
     }
 }
 

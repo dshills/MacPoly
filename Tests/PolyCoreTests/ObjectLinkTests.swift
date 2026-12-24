@@ -45,7 +45,7 @@ final class ObjectLinkTests: XCTestCase {
             .trackTo(targetObjectID: id, trackAxis: .negZ, upAxis: .y), .copyLocation(targetObjectID: id, useX: true, useY: true, useZ: true, offset: .zero),
             .copyRotation(targetObjectID: id, useX: true, useY: true, useZ: true), .copyScale(targetObjectID: id, useX: true, useY: true, useZ: true),
             .orbitAround(targetObjectID: id, radius: 1, speedDegreesPerSecond: 1, axis: .y, phaseDegrees: 0),
-            .childOf(targetObjectID: id), .followCurve(targetObjectID: id, speed: 1, phase: 0, alignToTangent: true)]
+            .attachToBone(.init(bone: .init(skeletonID: SkeletonID(), jointID: JointID(), characterID: id))), .childOf(targetObjectID: id), .followCurve(targetObjectID: id, speed: 1, phase: 0, alignToTangent: true)]
         let seen = Set(all.map { kind in
             switch kind {
             case .trackTo: 0
@@ -55,10 +55,11 @@ final class ObjectLinkTests: XCTestCase {
             case .orbitAround: 4
             case .childOf: 5
             case .followCurve: 6
+            case .attachToBone: 7
             case .limitLocation, .limitRotation, .followPath: -1 // use no object
             }
         })
-        XCTAssertEqual(seen, Set(0...6))
+        XCTAssertEqual(seen, Set(0...7))
         return all
     }
 
@@ -116,7 +117,8 @@ final class ObjectLinkTests: XCTestCase {
                 } else {
                     XCTAssertThrowsError(try delete([crate])) { error in
                         let text = error.localizedDescription
-                        XCTAssertTrue(text.contains("‘Rug’") && text.contains("‘Crate’") && text.contains("remove ‘\(constraint.name)’"), text)
+                        let way = kind.attachment == nil ? "remove ‘\(constraint.name)’" : "Detach ‘Rug’ first"
+                        XCTAssertTrue(text.contains("‘Rug’") && text.contains("‘Crate’") && text.contains(way), text)
                     }
                 }
                 XCTAssertNoThrow(try delete([rug]))
@@ -241,6 +243,24 @@ final class ObjectLinkTests: XCTestCase {
         let more = try (0..<4).map { try add("Post \($0)") }, watcher = try add("Watcher")
         scene.objects[watcher]?.constraints = more.map { .init(kind: .copyRotation(targetObjectID: $0, useX: true, useY: true, useZ: true)) }
         XCTAssertEqual(DocumentSnapshot.sentences(about: scene.linksLost(deleting: Set(more))), ["‘Watcher’ no longer follows the deleted objects."])
+    }
+
+    /// Whoever changes in several ways for one reason, or loses several objects, is still named once.
+    func testEachObjectIsNamedOnce() throws {
+        let post = try add("Post"), lamp = try add("Lamp")
+        let bone = BoneLink(skeletonID: SkeletonID(), jointID: JointID(), characterID: crate)
+        func copying(_ id: ObjectID) -> ObjectConstraint { .init(kind: .copyRotation(targetObjectID: id, useX: true, useY: true, useZ: true)) }
+        scene.objects[lamp]?.constraints = [copying(crate), copying(crate).following(bone), copying(post)]
+        XCTAssertEqual(DocumentSnapshot.sentences(about: scene.linksLost(deleting: [crate])), ["‘Lamp’ no longer follows ‘Crate’."])
+        XCTAssertEqual(DocumentSnapshot.sentences(about: scene.linksLost(deleting: [crate, post])), ["‘Lamp’ no longer follows ‘Crate’ and ‘Post’."])
+        XCTAssertEqual(try delete([crate]).snapshot.objects[lamp]?.constraints.map(\.kind.dependency), [post], "The rule with a bone of the crate goes too")
+        scene.objects[rug]?.constraints = [copying(crate), .init(kind: .attachToBone(.init(bone: bone)))]
+        XCTAssertEqual(DocumentSnapshot.sentences(about: scene.linksLost(deleting: [crate])),
+                       ["‘Rug’ lets go of ‘Crate’ and stays where it is.", "‘Lamp’ no longer follows ‘Crate’."])
+        scene.objects[rug]?.constraints.append(copying(post))
+        XCTAssertEqual(DocumentSnapshot.sentences(about: scene.linksLost(deleting: [crate, post])),
+                       ["‘Rug’ lets go of ‘Crate’ and stays where it is.", "‘Rug’ no longer follows ‘Post’.", "‘Lamp’ no longer follows ‘Crate’ and ‘Post’."])
+        XCTAssertEqual(scene.linksLost(deleting: [crate, rug, lamp]), [])
     }
 
     // MARK: Edges

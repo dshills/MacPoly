@@ -31,19 +31,24 @@ enum MissingTargets {
 public extension ObjectConstraint {
     /// True until someone chooses the object to follow. The constraint waits without any effect.
     var awaitsTarget: Bool {
+        guard targetBone == nil else { return false }
         switch kind {
-        case .trackTo(nil, _, _), .copyLocation(nil, _, _, _, _), .copyRotation(nil, _, _, _), .copyScale(nil, _, _, _): true
-        default: false
+        case .trackTo(nil, _, _), .copyLocation(nil, _, _, _, _), .copyRotation(nil, _, _, _), .copyScale(nil, _, _, _): return true
+        default: return false
         }
     }
 }
 
 extension ObjectConstraint {
     /// What to say when the object is gone, or nil. An object of the wrong kind stays an error.
-    func missingTarget(in snapshot: DocumentSnapshot) -> String? {
+    func missingTarget(in snapshot: DocumentSnapshot, hasBone: (BoneLink) -> Bool) -> String? {
         func check(_ id: ObjectID?) -> String? {
             guard let id else { return nil }
             return snapshot.objects[id] == nil ? "the object it follows was deleted" : nil
+        }
+        if let bone {
+            guard snapshot.skeletons[bone.skeletonID] != nil, check(bone.characterID) == nil else { return "the object it follows was deleted" }
+            return hasBone(bone) ? nil : "the bone it follows was deleted"
         }
         switch kind {
         case .trackTo(let id, _, _), .copyLocation(let id, _, _, _, _), .copyRotation(let id, _, _, _), .copyScale(let id, _, _, _):
@@ -53,7 +58,7 @@ extension ObjectConstraint {
         case .orbitAround(let id, _, _, _, _):
             // Without an object it circles the middle of the world.
             return check(id)
-        case .followPath, .limitLocation, .limitRotation:
+        case .followPath, .limitLocation, .limitRotation, .attachToBone:
             return nil
         }
     }

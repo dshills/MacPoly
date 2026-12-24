@@ -1,4 +1,4 @@
-import PolyCore
+@testable import PolyCore
 import XCTest
 import simd
 @testable import PolyEvaluation
@@ -90,6 +90,78 @@ final class MissingTargetTests: XCTestCase {
         XCTAssertEqual(family.tracked, [follower])
         XCTAssertTrue(family.blocker(in: scene, includeDescendants: false)?.contains("‘Follower’") == true)
         XCTAssertNil(family.blocker(in: scene, includeDescendants: true))
+    }
+
+    /// A character goes with its bones and moves. Its sword stays where the hand held it, or goes along. Whatever else followed one of them
+    /// is cleaned up in the same step and named once, and one undo brings back exactly the scene from before.
+    func testDeletingACharacterWithAndWithoutItsSword() throws {
+        let hero = ObjectID()
+        var scene = doc
+        func apply(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        let made = try scene.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, at: [2, 0, -1], turn: 65, moves: .init(moves: [.swordSlash]))
+        try apply(made.command)
+        let clip = made.moves[0].clipID, grip = try XCTUnwrap(scene.weaponGrip(skeletonID: made.skeletonID))
+        let hand = try XCTUnwrap(scene.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone }?.id)
+        let blade = MeshHandle.cube(size: [0.05, 0.8, 0.02])
+        let sword = SceneObject(name: "Sword", collectionID: scene.rootCollectionID, transform: Transform(translation: grip.position), kind: .mesh(.init(meshID: blade.meshID)))
+        try apply(.addObject(object: sword, mesh: blade, meshName: "Sword"))
+        let bone = try BoneAttachmentMotion.link(made.skeletonID, hand, in: scene), moment = BoneAttachmentMotion.Moment(clipID: clip, frame: 0)
+        try apply(.changeAttachments(BoneAttachmentMotion.attach([sword.id], to: bone, in: scene, at: moment)))
+
+        // The follower looks at the character, copies its hand and turns with the sword. The crate takes its shape from the sword.
+        let turning = ObjectConstraint(kind: .copyRotation(targetObjectID: sword.id, useX: true, useY: true, useZ: true))
+        for constraint in [ObjectConstraint(kind: .trackTo(targetObjectID: hero, trackAxis: .negZ, upAxis: .y)),
+                           ObjectConstraint(kind: .copyLocation(targetObjectID: nil, useX: true, useY: true, useZ: true, offset: .zero)).following(bone), turning] {
+            try apply(.addConstraint(objectID: follower, constraint: constraint))
+        }
+        try apply(.addModifier(objectID: box, modifier: ModifierSpec(name: "Wrap", kind: .surface(.shrinkwrap(.init(target: sword.id))))))
+        let held = scene
+        try apply(.changeAttachments(BoneAttachmentMotion.letGo([sword.id], in: scene, at: .init(clipID: clip, frame: 6))))
+        XCTAssertFalse(scene.influenceCurves(of: [sword.id]).isEmpty, "Letting go is a key")
+
+        for (what, start) in [("held", held), ("with a cue", scene)] {
+            let place = try XCTUnwrap(evaluator.evaluate(snapshot: start, clipID: clip, frame: 0).worldMatrices[sword.id])
+            for takesSword in [false, true] {
+                let name = "\(what), \(takesSword ? "with" : "without") the sword", chosen = takesSword ? [hero, sword.id] : [hero]
+                let history = TransactionHistory(initialSnapshot: start), before = history.committedSnapshot, hash = before.semanticHash()
+                let removal = FigureRemoval(of: chosen, in: start).command(deleting: chosen, keepChildren: true, in: start)
+                guard case .committed(_, _, let outcome) = history.commit(command: BoneAttachmentMotion.releasing(removal, in: start, at: moment)) else { return XCTFail(name) }
+                let after = history.committedSnapshot
+                XCTAssertEqual(Set(after.objects.keys), Set(doc.objects.keys).union(takesSword ? [] : [sword.id]), name)
+                XCTAssertTrue(after.skeletons.isEmpty, name)
+                // Nothing names what is gone.
+                let left = try [JSONEncoder().encode(Array(after.objects.values)), JSONEncoder().encode(Array(after.clips.values)), JSONEncoder().encode(after.propertyAnimation)]
+                    .map { String(decoding: $0, as: UTF8.self) }.joined()
+                for id in Set(start.objects.keys).subtracting(after.objects.keys).map(\.uuidString) + [made.skeletonID.uuidString] { XCTAssertFalse(left.contains(id), name) }
+                XCTAssertEqual(after.objects[follower]?.constraints, takesSword ? [] : [turning], name)
+                XCTAssertEqual(after.objects[box]?.kind.meshData?.modifiers.count, takesSword ? 0 : 1, name)
+                XCTAssertEqual(after.influenceCurves(of: [sword.id]), [], name)
+
+                let told = outcome.diagnostics.filter { $0.code == LostObjectLink.code || $0.code == "BONE_ATTACHMENT" }.map(\.message)
+                XCTAssertEqual(told, takesSword ? ["‘Follower’ no longer follows ‘Hero’ and ‘Sword’. ‘Wrap’ on ‘Crate’ goes too, because it used ‘Sword’."]
+                    : ["“Sword” let go and stays where it is.", "‘Follower’ no longer follows ‘Hero’."], name)
+                let packet = look(after)
+                XCTAssertFalse(packet.hasBlockingErrors, "\(name) \(packet.diagnostics.map(\.message))")
+                XCTAssertEqual(packet.missingTargetWarnings.map(\.message), [], name)
+                if what == "held", !takesSword { assertSamePlace(try XCTUnwrap(packet.worldMatrices[sword.id]), place, 1e-9, name) }
+
+                XCTAssertEqual(history.undoCount, 1, name)
+                _ = try history.undo().get()
+                let back = history.committedSnapshot
+                XCTAssertEqual(back.semanticHash(), hash, name)
+                XCTAssertEqual(back.objects, before.objects, name)
+                XCTAssertEqual(back.objectOrder, before.objectOrder, name)
+                XCTAssertEqual(back.collections, before.collections, name)
+                XCTAssertEqual(back.skeletons, before.skeletons, name)
+                XCTAssertEqual(back.clips, before.clips, name)
+                XCTAssertEqual(back.propertyAnimation, before.propertyAnimation, name)
+                XCTAssertEqual(back.renderSettings, before.renderSettings, name)
+            }
+        }
+        // The sheet's words, before anything is deleted.
+        let review = ObjectDeletion(scene: held, stamp: TransactionHistory(initialSnapshot: held).request, ids: [hero]) { BoneAttachmentMotion.releasing($0, in: held, at: moment) }
+        XCTAssertFalse(review.needsReview, "A character is one thing")
+        XCTAssertEqual(review.consequences(includeDescendants: false), ["‘Sword’ lets go of ‘Hero’ and stays where it is.", "‘Follower’ no longer follows ‘Hero’."])
     }
 
     func testThePanelsNameWhatIsGone() throws {

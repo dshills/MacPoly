@@ -124,6 +124,7 @@ public final class ViewportMTKView: MTKView {
         overlays.physics = editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop)
         BeautifulView.shared.dress(renderer, overlays: &overlays, packet: editorState.currentPacket, isDark: !light,
                                    showsSkeletons: editorState.worksOnSkeleton)
+        if editorState.hidesSkeletons { overlays.showsSkeletons = false }
         renderer.overlayContext = overlays
         renderer.paintStroke = editorState.activePaintStroke
         renderer.currentPacket = editorState.currentPacket
@@ -344,6 +345,7 @@ public final class ViewportMTKView: MTKView {
         editorState.hoverPoint = pt
         if editorState.quadDraw.hover(pt, event.modifierFlags, view: quadDrawView(), editor: editorState)
             || editorState.knife.hover(pt, view: quadDrawView(), editor: editorState)
+            || editorState.boneAttach.hover(pt, view: quadDrawView(), editor: editorState)
             || editorState.rig.hover(pt, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
             || editorState.curve.hover(pt, view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState) {
             renderer.recordInput()
@@ -417,6 +419,7 @@ public final class ViewportMTKView: MTKView {
         }
         if editorState.quadDraw.press(pt, mods, view: quadDrawView(), editor: editorState)
             || editorState.knife.press(pt, view: quadDrawView(), editor: editorState)
+            || editorState.boneAttach.press(pt, view: quadDrawView(), editor: editorState)
             || editorState.rig.press(pt, mods, view: quadDrawView(), surface: { self.pickSurfaceForSculpt(at: pt) }, editor: editorState)
             || editorState.curve.pressGrip(pt, pressure: penPressure(event), view: quadDrawView(), surface: { self.drawingSurface(at: pt) }, editor: editorState) {
             dragMode = .none
@@ -636,6 +639,9 @@ public final class ViewportMTKView: MTKView {
                 editorState.updateVertexSlidePreview(factor: adjusted(factor, dx, 0), neighbor: neighbor)
             case .slide(let factor):
                 editorState.updateEdgeSlidePreview(factor: adjusted(factor, dx, -0.999))
+            case .budget(let budget):
+                // Each stretch of the drag takes away or gives back the same share.
+                editorState.changeTriangleBudget { $0.triangles = Int((Double(budget.budget.triangles) * exp(dx * (fine ? 0.0005 : 0.005))).rounded()) }
             case .tool(_, let values, _):
                 editorState.dragMeshTool(from: values, pixels: dx, down: dy, fine: fine)
             default: handleModalPointerMove(to: pt)
@@ -929,6 +935,10 @@ public final class ViewportMTKView: MTKView {
                 }
                 return
             }
+            if case .budget = editorState.modalSession, !mods.contains(.command) {
+                editorState.typeTriangleBudget(chars, isDelete: keyCode == 51)
+                return
+            }
             if case .tool = editorState.modalSession, !mods.contains(.command) {
                 _ = editorState.meshToolKey(chars, isDelete: keyCode == 51, isTab: keyCode == 48)
                 return
@@ -973,7 +983,7 @@ public final class ViewportMTKView: MTKView {
             return
         }
         if mods.intersection([.command, .option, .control]).isEmpty, editorState.knife.key(keyCode, editor: editorState) { return }
-        if mods.intersection([.command, .option, .control]).isEmpty, editorState.rig.key(keyCode, chars, editor: editorState) { return }
+        if mods.intersection([.command, .option, .control]).isEmpty, editorState.boneAttach.key(keyCode, editor: editorState) || editorState.rig.key(keyCode, chars, editor: editorState) { return }
         if editorState.curve.key(keyCode, chars, mods.intersection([.command, .option, .control, .shift]), pointer: lastHoverPoint, editor: editorState)
             || editorState.lattice.key(keyCode, mods.intersection([.command, .option, .control, .shift]), editor: editorState) { return }
         if keyCode == 53 && editorState.quadDraw.owns(editorState) {
@@ -1067,7 +1077,7 @@ public final class ViewportMTKView: MTKView {
             case "3": if editorState.selection.mode == .edit { editorState.setComponentDomain(.face); return }
             case "g": editorState.beginModalTransform(.move); return
             case "r":
-                if editorState.selection.mode == .edit {
+                if editorState.selection.mode == .edit || editorState.rig.isPosing(editorState) {
                     editorState.beginModalTransform(.rotate)
                 } else {
                     editorState.setActiveGizmoTool(.scale)

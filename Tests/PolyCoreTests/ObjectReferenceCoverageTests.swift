@@ -26,6 +26,7 @@ final class ObjectReferenceCoverageTests: XCTestCase {
         "refuses the deletion": ["ObjectConstraintKind.childOf", "ObjectConstraintKind.followCurve", "ActionSlot.source", "ActionSlot.target",
                                  "BoneTarget.object", "BoneRelation.Kind.splineIK"],
         "stays on purpose, and the panel names what is gone": ["GasEmitter.objectID", "GasObstacle.objectID", "ShaderNodeMaps.Surface.objectID"],
+        "the rule goes too, or the object is let go first (removeLinks, BoneAttachmentMotion.releasing)": ["BoneLink.characterID"],
         "stays, so that the library link knows what it brought in": ["LibraryRecord.localID"],
         "holds something else than an object of this scene": [
             "ActionSettings.tweakStripID", "AnimatedPath.element", "DrawingStroke.material", "LibraryRecord.remoteID", "SequenceSource.asset",

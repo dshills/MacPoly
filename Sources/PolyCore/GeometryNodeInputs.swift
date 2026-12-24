@@ -216,7 +216,7 @@ public extension GeometryNodeGraph {
 
     /// Everything read from other objects, after inputs are applied.
     var references: [GeometryReference] {
-        let graph = unfolded()
+        let graph = unfolded(parts: false)
         var result: [GeometryReference] = []
         for node in graph.nodes where !node.muted {
             let relative = node.setting("space") != .string("original")

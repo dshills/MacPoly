@@ -148,15 +148,26 @@ enum InterfaceSnapshots {
                 let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
                 for file in files where file.pathExtension == "do" {
                     let words = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: " ").map(String.init)
-                    let agent = LiveAgents.shared.all.last, editor = agent?.document?.editorState
+                    let last = LiveAgents.shared.all.last, editor = last?.document?.editorState
+                    // The person only reaches the agent in the caption.
+                    let agent = editor?.agent ?? last
                     switch words.first {
                     case "pause": agent?.pause()
                     case "takeOver": agent?.takeOver()
                     case "handBack": agent?.handBack()
                     case "together": agent?.buildTogether()
+                    case "allowScripts": UserPreferences.shared.agentScripts = words[1] == "on"
+                    case "runScript": agent?.answerScript(.once)
+                    case "allowScript": agent?.answerScript(.always)
+                    case "forgetScripts": LiveAgents.approvals.removeAll()
+                    case "declineScript": agent?.answerScript(.no)
+                    case "stopScript": agent?.stopScript()
                     case "look":
                         BeautifulView.shared.look = StageLook(rawValue: words[1])
                         editor?.reevaluateScene()
+                    case "tool":
+                        // The person is in the middle of a drag, or lets go without a change.
+                        if words[1] == "on" { _ = editor?.beginVolumePreview(label: "Drag") } else { editor?.cancelVolumePreview() }
                     case "undo": editor?.performUndo()
                     case "sky":
                         // Looks far above everything, as a view left over from another project can.
@@ -206,7 +217,9 @@ enum InterfaceSnapshots {
                         let projects = NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }.map { project in
                             ["name": project.displayName ?? "", "revision": project.editorState.committedSnapshot.revision,
                              "objects": project.editorState.committedSnapshot.objects.values.map(\.name).sorted(),
-                             "hasAgent": project.editorState.agent != nil, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
+                             "hasAgent": project.editorState.agent != nil,
+                             "agent": project.editorState.agent?.session.name ?? "", "asks": project.editorState.agent?.asksAboutScript == true,
+                             "runsScript": project.editorState.agent?.runsScript == true, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
                         }
                         try? JSONSerialization.data(withJSONObject: projects).write(to: file.deletingPathExtension().appendingPathExtension("json"))
                     case "askToClose":
@@ -309,7 +322,7 @@ enum InterfaceSnapshots {
                         }
                     case "settings":
                         let page = AgentSettingsView(preferences: .shared, bridge: .shared, home: folder)
-                        let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 620, height: 560)))
+                        let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 620, height: 760)))
                         window.setFrameOrigin(origin)
                         window.orderFrontRegardless()
                         try? await Task.sleep(for: .milliseconds(800))
@@ -595,17 +608,23 @@ struct InterfacePicture {
         state.updateSelection { $0 = chosen }
     }
 
-    /// Clear coat, glass and a lock among the props.
-    private static func mixCoats(_ state: DocumentEditorState) async throws {
+    private static func mixCoats(_ state: DocumentEditorState) async throws { try await mixCoats(state, combined: false) }
+
+    /// Clear coat and glass among the props, with a locked one, or combined into several sets.
+    private static func mixCoats(_ state: DocumentEditorState, combined: Bool) async throws {
         let ids = state.selection.selectedObjectIDs
         for (i, name) in [(1, "Bronze Bowl"), (4, "Lacquered Vase"), (6, "Glass Bottle"), (8, "Locked Stand")] {
             guard let slot = state.snapshot.objects[ids[i]]?.kind.meshData?.materialSlots.first ?? nil, var material = state.snapshot.materials[slot] else { return }
             if i == 6 { material.alphaMode = .blend; material.transmissionFactor = 0.9 } else if i != 8 { material.clearcoatFactor = i == 1 ? 0.4 : 1 }
             _ = state.commit(.updateMaterial(material: material))
             _ = state.commit(.renameObject(objectID: ids[i], newName: name))
-            if i == 8 { _ = state.commit(.setLocked(objectIDs: [ids[i]], locked: true)) }
+            if i == 8, !combined { _ = state.commit(.setLocked(objectIDs: [ids[i]], locked: true)) }
         }
         state.updateSelection { $0.selectedObjectIDs = ids; $0.activeObjectID = ids.last }
+        guard combined else { return }
+        state.textureSets.run(.combine(ids, TextureSetSettings()), in: state)
+        for _ in 0..<600 where state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+        try expect((state.textureSets.result?.sets.count ?? 0) > 1, "There is only one set.")
     }
 
     /// The props lie side by side, and only two of them belong together.
@@ -851,7 +870,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, meshTools, modifiers, scripts, [sculptDetail], references, assets, geometry, geometryGroups, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, meshTools, budgets, modifiers, scripts, [sculptDetail], references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, boneAttachments, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -883,6 +902,7 @@ struct InterfacePicture {
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
         textureSet("copies", .combine, leaveOutCopies), textureSet("copies-light", .combine, light: true, leaveOutCopies),
         textureSet("misfits", .combine, mixCoats), textureSet("misfits-light", .combine, light: true, mixCoats),
+        textureSet("sets", .combine) { try await mixCoats($0, combined: true) }, textureSet("sets-light", .combine, light: true) { try await mixCoats($0, combined: true) },
         textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
         InterfacePicture("texture-set-baked-before", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: false) },
         InterfacePicture("texture-set-baked-after", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },

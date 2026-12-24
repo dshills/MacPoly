@@ -97,9 +97,7 @@ struct AutomationSettings {
     mutating func choice<T: CaseIterable & RawRepresentable>(_ key: String, _ fallback: T) throws -> T where T.RawValue == String {
         guard let text = try optionalText(key) else { return fallback }
         guard let value = T(rawValue: text) else {
-            // Long vocabularies are listed in the reference instead.
-            let names = T.allCases.count <= 12 ? "one of " + T.allCases.map(\.rawValue).joined(separator: ", ") : "a documented name"
-            throw invalid(key, names)
+            throw invalid(key, "one of " + T.allCases.map(\.rawValue).joined(separator: ", "))
         }
         return value
     }
@@ -112,9 +110,14 @@ struct AutomationSettings {
         return SIMD3(v[0], v[1], v[2])
     }
 
-    mutating func vector4(_ key: String, _ fallback: SIMD4<Double>, in range: ClosedRange<Double>) throws -> SIMD4<Double> {
-        guard let v = try vector(key, count: 4, in: range) else { return fallback }
-        return SIMD4(v[0], v[1], v[2], v[3])
+    /// Red, green, blue and opacity. Without an opacity the color is opaque.
+    mutating func color(_ key: String, _ fallback: SIMD4<Double>) throws -> SIMD4<Double> {
+        known.insert(key)
+        guard let value = values[key] else { return fallback }
+        guard case .numbers(let list) = value, (3...4).contains(list.count), list.allSatisfy((0...1).contains) else {
+            throw invalid(key, "red, green, blue and, if you like, opacity, each from 0 to 1")
+        }
+        return SIMD4(list[0], list[1], list[2], list.count == 4 ? list[3] : 1)
     }
 
     /// Points as one flat list: x, y, z, x, y, z and so on.

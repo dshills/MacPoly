@@ -28,7 +28,7 @@ final class GeometryScenePackageTests: XCTestCase {
             }
             let (url, manifest) = try write(made.0)
             XCTAssertTrue(manifest.requiredFeatures.contains("geometry-scene.v1"))
-            XCTAssertEqual(manifest.minimumReaderVersion, "1.14.0")
+            XCTAssertEqual(manifest.minimumReaderVersion, starter == .building ? "1.17.0" : "1.14.0")
             let opened = try PackageReader().read(at: url).snapshot
             XCTAssertFalse(opened.isReadOnly)
             XCTAssertEqual(opened.objects[made.host]?.kind.meshData?.geometryGraph, made.0.objects[made.host]?.kind.meshData?.geometryGraph)

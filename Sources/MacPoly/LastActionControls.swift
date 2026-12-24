@@ -59,7 +59,7 @@ extension DocumentEditorState {
     /// Throws when the tool cannot work with the new values. The scene then stays as it is.
     func correct(_ action: LastAction, step: UInt64) throws {
         paint.finish()
-        switch history.replaceNewestStep(step, with: { try action.command(in: $0, selection: $1) }) {
+        switch history.replaceNewestStep(step, with: { [moment = attachmentMoment] in try action.command(in: $0, selection: $1, at: moment) }) {
         case .committed:
             lastAction.corrected(action, step: history.newestStep)
             statusBannerMessage = nil
@@ -79,7 +79,7 @@ extension DocumentEditorState {
             throw PolyCoreError.invalidOperation("There is nothing to repeat yet. Use a mesh tool or add something first.")
         }
         let next = try last.again(selection: selection, worldMatrices: currentPacket?.worldMatrices ?? [:], pivot: repeatPivot)
-        let command = try next.command(in: snapshot, selection: selection)
+        let command = try next.command(in: snapshot, selection: selection, at: attachmentMoment)
         if commit(command) { lastAction.remember(next, step: history.newestStep) }
     }
 

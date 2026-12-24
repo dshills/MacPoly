@@ -77,6 +77,14 @@ final class ScriptReportTests: XCTestCase {
         XCTAssertEqual(ScriptReport.line(in: "thread 'main' panicked at /x/stool.rs:7:5:\nboom", file: "stool.rs"), 7)
         XCTAssertNil(ScriptReport.line(in: "footstool.go:3: no", file: "stool.go"))
         XCTAssertNil(ScriptReport.line(in: "failed", file: "stool.py"))
+        // An agent's script has the same name as a file of MacPoly's own library.
+        let own = """
+        Traceback (most recent call last):
+          File "/private/var/folders/x/T/macpoly-script-r4Ey9t/script.py", line 4, in <module>
+          File "/Applications/MacPoly.app/Contents/Resources/Scripting/Python/macpoly/script.py", line 104, in _wait
+        macpoly.script.ScriptError: This script may not read the project.
+        """
+        XCTAssertEqual(ScriptReport.line(in: own, file: "script.py"), 4)
     }
 
     func testMeasuresIndentation() {

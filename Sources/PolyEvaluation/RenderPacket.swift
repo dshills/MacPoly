@@ -328,6 +328,8 @@ public struct RenderInstance: Sendable, Equatable {
     public let usedReducedViewportLevel: Bool
     /// Content key in `RenderPacket.meshes` for the base edit cage overlay, if applicable.
     public let editCageContentKey: String?
+    /// How many faces in a row of the mesh on screen come from each face of the cage, or 1 when they do not correspond.
+    public internal(set) var facesPerCageFace = 1
 
     public init(
         objectID: ObjectID,
@@ -406,6 +408,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
     internal let jointInverseBindMatrices: [JointID: simd_double4x4]
     /// From the armature's own space to the world, where they differ. The bind matrices above already lead there from the world.
     internal let place: simd_double4x4?
+    /// The object that takes the armature along, also while it stands where it took it.
+    internal let carrier: RigCarrier?
     /// Goals and bone constraints that were left out because their object was deleted.
     internal let missing: [DiagnosticItem]
 
@@ -421,6 +425,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.jointWorldMatrices = jointWorldMatrices
         self.jointInverseBindMatrices = [:]
         self.place = nil
+        self.carrier = nil
         self.missing = []
         self.failure = nil
     }
@@ -432,6 +437,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         jointWorldMatrices: [JointID: simd_double4x4],
         jointInverseBindMatrices: [JointID: simd_double4x4],
         place: simd_double4x4? = nil,
+        carrier: RigCarrier? = nil,
         failure: DiagnosticItem? = nil,
         missing: [DiagnosticItem] = []
     ) {
@@ -441,6 +447,7 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.jointWorldMatrices = jointWorldMatrices
         self.jointInverseBindMatrices = jointInverseBindMatrices
         self.place = place
+        self.carrier = carrier
         self.failure = failure
         self.missing = missing
     }

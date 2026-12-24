@@ -165,10 +165,9 @@ public struct TimelineWorkspaceView: View {
             HStack(spacing: 5) {
                 // The ruler counts the frames of an open strip, this field those of the shot.
                 Text(active?.openStrip == nil ? "Frame" : "Shot frame").foregroundStyle(.secondary)
-                TextField("Frame", value: Binding(get: { editorState.currentFrame }, set: { frame in
-                    editorState.stopPlayback()
-                    editorState.currentFrame = max(-1_000_000_000, min(frame, 1_000_000_000))
-                }), format: .number.grouping(.never))
+                TextField("Frame", value: Binding(get: { editorState.currentFrame }, set: { editorState.goToTypedFrame($0) }), format: .number.grouping(.never))
+                    // Return gives the keyboard back to the canvas, so that G does not land in the field.
+                    .onSubmit { editorState.workspaceSplit.focusViewport() }
                     .accessibilityLabel("Current animation frame")
                     .textFieldStyle(.roundedBorder)
                     .multilineTextAlignment(.trailing)
