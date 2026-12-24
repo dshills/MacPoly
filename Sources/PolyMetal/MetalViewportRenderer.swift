@@ -138,18 +138,51 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             return
         }
         Self.log.warning("The live view traces again in \(pause) s: \(error.localizedDescription, privacy: .public)")
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(pause))
+        nextAttempt?.cancel()
+        nextAttempt = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(pause)) } catch { return }
+            self?.nextAttempt = nil
             self?.requestRedraw()
         }
     }
 
+    /// Forgets earlier losses, so the next frame tries again.
+    private func forgetLosses() {
+        nextAttempt?.cancel()
+        nextAttempt = nil
+        tracerUnavailable = false
+        traceRetry = LiveTraceRetry()
+    }
+
+    /// The person asks for ray tracing again after it stopped.
+    public func retryTracing() {
+        forgetLosses()
+        requestRedraw()
+    }
+
+    /// True while the view shows its normal picture because tracing failed too often. The view then says so.
+    public var tracingStopped: Bool { traceRetry.gaveUp || tracerUnavailable }
+    public var onTracingStopped: (@MainActor (Bool) -> Void)?
+
     private static let log = Logger(subsystem: "com.macpoly", category: "Render")
-    private(set) var traceRetry = LiveTraceRetry()
+    private(set) var traceRetry = LiveTraceRetry() {
+        didSet { if oldValue.gaveUp != traceRetry.gaveUp { onTracingStopped?(tracingStopped) } }
+    }
+    private(set) var nextAttempt: Task<Void, Never>?
     /// Tests fail finished command buffers of the tracer here.
-    var simulatedTraceFailure: ((any MTLCommandBuffer) -> NSError?)?
+    var simulatedTraceFailure: ((any MTLCommandBuffer) -> NSError?)? {
+        didSet { tracer?.simulatedFailure = simulatedTraceFailure }
+    }
+#if DEBUG
+    /// Interface pictures show what a person sees when every attempt is lost.
+    public func loseEveryTrace() {
+        simulatedTraceFailure = { _ in NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.timeout.rawValue)) }
+    }
+#endif
     private var tracer: MetalPathTracer?
-    private var tracerUnavailable = false
+    private var tracerUnavailable = false {
+        didSet { if oldValue != tracerUnavailable { onTracingStopped?(tracingStopped) } }
+    }
     private var pathTraceViewportState = MetalPathTracer.ProgressiveViewportState()
 
     public private(set) var isDeviceAvailable: Bool = false
@@ -281,7 +314,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public var shadingMode: ShadingMode = .solid {
         didSet {
             if shadingMode != oldValue {
-                traceRetry = LiveTraceRetry()
+                forgetLosses()
                 invalidateRenderMode()
                 pathTraceViewportState.resetAccumulation()
                 pathTraceSampleCount = 0
@@ -375,8 +408,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             self.resourceCache = cache
             self.sceneEncoder = encoder
             self.tracer = nil
-            self.tracerUnavailable = false
-            self.traceRetry = LiveTraceRetry()
+            forgetLosses()
             self.isDeviceAvailable = true
             self.deviceFailureMessage = nil
             if let view = attachedView {
