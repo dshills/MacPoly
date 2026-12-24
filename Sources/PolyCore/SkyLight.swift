@@ -48,7 +48,7 @@ extension EnvironmentPreset {
         case .daylight: SkyLight(SIMD3(0.44, 0.62, 0.65), SIMD3(1, 0.95, 0.86), 4.4, ground: SIMD3(0.36, 0.32, 0.26))
         case .sunset: SkyLight(SIMD3(0.72, 0.30, 0.68), SIMD3(1, 0.58, 0.30), 4.8, ground: SIMD3(0.16, 0.10, 0.085))
         case .courtyard: SkyLight(SIMD3(0.52, 0.72, 0.46), SIMD3(1, 0.94, 0.84), 4.0, ground: SIMD3(0.40, 0.34, 0.27))
-        case .auroraNight: SkyLight(SIMD3(-0.52, 0.48, -0.70), SIMD3(0.50, 0.88, 0.84), 2.0, ground: SIMD3(0.05, 0.09, 0.12))
+        case .auroraNight: SkyLight(SIMD3(-0.52, 0.48, -0.70), SIMD3(0.50, 0.88, 0.84), 2.8, ground: SIMD3(0.05, 0.09, 0.12))
         case .cosmicNebula: SkyLight(SIMD3(-0.50, 0.55, 0.45), SIMD3(0.82, 0.66, 1), 2.2, ground: SIMD3(0.06, 0.05, 0.10))
         case .marsDustSky: SkyLight(SIMD3(0.58, 0.32, -0.78), SIMD3(1, 0.74, 0.54), 3.8, ground: SIMD3(0.36, 0.17, 0.09))
         case .emeraldForest: SkyLight(SIMD3(0.54, 0.45, -0.73), SIMD3(1, 0.93, 0.72), 3.8, ground: SIMD3(0.13, 0.17, 0.08))

@@ -104,12 +104,12 @@ public struct StageLight: Sendable, Equatable {
             return color * min(1, 1.5 / max(color.max(), 1e-4))
         }
         func brightness(_ color: SIMD3<Float>) -> Float { max(simd_dot(color, SIMD3(0.2126, 0.7152, 0.0722)), 1e-3) }
-        // The part of the sky behind the scene decides, because that is what people see.
+        // The part of the sky behind the scene decides, because that is what people see. Roots keep a few bright veils from darkening a night.
         let edge = (0..<48).map { index -> Float in
             let up = 0.04 + 0.26 * Float(index % 4) / 3, turn = Float(index / 4) * .pi / 6, flat = (1 - up * up).squareRoot()
-            return min(brightness(HDRILoader.dome(sky.preset, SIMD3(flat * cos(turn), up, flat * sin(turn)))), 1.5)
+            return min(brightness(HDRILoader.dome(sky.preset, SIMD3(flat * cos(turn), up, flat * sin(turn)))), 1.5).squareRoot()
         }.reduce(0, +) / 48
-        let gain = min(1, min(max(brightness(SIMD3<Float>(sun.ground)) * 1.6, 0.16), 0.60) / edge)
+        let gain = min(1, min(max(brightness(SIMD3<Float>(sun.ground)) * 1.6, 0.16), 0.60) / (edge * edge))
         let average = lamps.reduce(.zero, +) / Float(lamps.count) * gain
         var light = StageLight(
             zenith: average, horizon: average, glow: .zero, ground: SIMD3<Float>(sun.ground),
@@ -126,8 +126,8 @@ public struct StageLight: Sendable, Equatable {
         if let dome {
             let turn = Float(dome.rotation * .pi / 180), c = cos(turn), s = sin(turn)
             let color = HDRILoader.dome(dome.preset, SIMD3(direction.x * c - direction.z * s, max(direction.y, 0), direction.x * s + direction.z * c))
-            // A tiny disc as bright as the sun would leave spots on rough shapes.
-            return color * (domeGain * min(1, 8 / max(color.max(), 1e-4)))
+            // The key light is the sun already, so its disc and bright lamps only shine a little.
+            return color * (domeGain * min(1, 3 / max(color.max(), 1e-4)))
         }
         let up = max(direction.y, 0)
         let low = powf(1 - up, 5)
