@@ -185,6 +185,7 @@
 		260FC5597A6D9C7A0516DB3D /* libPolyCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6FE960E1E25D8F100D6F4845 /* libPolyCore.a */; };
 		262FA3347E29823C276EAE6C /* PhysicsControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20FBB436859828389B80ABB7 /* PhysicsControllerTests.swift */; };
 		269862100469540D539CD6B0 /* MaterialNodeToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C5CA1236DD024B931E4C28A /* MaterialNodeToolTests.swift */; };
+		26C8EB5F79D29EC63645167F /* MCPAssetPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F820CB81092A2DD981C9C53 /* MCPAssetPalette.swift */; };
 		26DE0D888B47C68DF129FC96 /* libPolyExchange.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0015875489DF905579CB2744 /* libPolyExchange.a */; };
 		270F6AF0EED567746B229C58 /* ArchitecturalGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1257412AD1362756F37319E7 /* ArchitecturalGenerators.swift */; };
 		27AF0DF1F82F438A6D5FA92F /* libPolyCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 6FE960E1E25D8F100D6F4845 /* libPolyCore.a */; };
@@ -2544,6 +2545,7 @@
 		9EF662F8DBF7112917A98B55 /* PaintSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintSurface.swift; sourceTree = "<group>"; };
 		9EF73B91C88BF2D84959378E /* MaterialNodeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialNodeSession.swift; sourceTree = "<group>"; };
 		9F7DAA391B7F0739613CDD68 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+		9F820CB81092A2DD981C9C53 /* MCPAssetPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPAssetPalette.swift; sourceTree = "<group>"; };
 		9F90C3072A04EC5B2EE3907A /* VictorianHeritageGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VictorianHeritageGenerators.swift; sourceTree = "<group>"; };
 		9FF886F1099C58579097C712 /* ExchangeRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExchangeRegistry.swift; sourceTree = "<group>"; };
 		A0017B1519D92618D845F114 /* SVGCurveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGCurveTests.swift; sourceTree = "<group>"; };
@@ -3184,6 +3186,7 @@
 				6BEE03C1E388A5EBFE437AC2 /* AgentSetup.swift */,
 				81B2C927BCB5B482FA8CB55D /* MacPolyMCPServer.swift */,
 				6585CDB5806111EDE28F8CD2 /* MCPAddImage.swift */,
+				9F820CB81092A2DD981C9C53 /* MCPAssetPalette.swift */,
 				8B22B3DE0EC8DF77EFB09A01 /* MCPAutomation.swift */,
 				137CD8307F71BFA73EE706B6 /* MCPBuildSteps.swift */,
 				DC8837391467F34173DE7EF2 /* MCPCollectionExport.swift */,
@@ -6507,6 +6510,7 @@
 				EC83D823671278041DC106D1 /* AgentSession.swift in Sources */,
 				86D9B204C3E3BC3F7D161F6D /* AgentSetup.swift in Sources */,
 				17334AE4B08D26F905379DA5 /* MCPAddImage.swift in Sources */,
+				26C8EB5F79D29EC63645167F /* MCPAssetPalette.swift in Sources */,
 				1D9C3458ACF4CDA56A653118 /* MCPAutomation.swift in Sources */,
 				35552692ADD0D49153916D62 /* MCPBuildSteps.swift in Sources */,
 				9C9F664F46AC5D91E654202F /* MCPCollectionExport.swift in Sources */,

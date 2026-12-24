@@ -167,6 +167,64 @@ final class HeroJobTests: XCTestCase {
         XCTAssertEqual(reset["changed"]?.boolValue, false)
     }
 
+    func testASetSharesOnePaletteThatGrowsAndRecolors() async throws {
+        try await call("build_steps", #"""
+        {"label":"Set","steps":[
+          {"op":"material.add","name":"Wood","settings":{"baseColor":[0.5,0.2,0.1,1],"roughness":0.8,"metallic":0}},
+          {"op":"material.add","name":"Iron","settings":{"baseColor":[0.3,0.3,0.3,1],"roughness":0.4,"metallic":1}},
+          {"op":"material.add","name":"Leaf","settings":{"baseColor":[0.1,0.6,0.1,1],"roughness":0.8,"metallic":0}},
+          {"op":"material.add","name":"Flame","settings":{"emissive":[2,1,0.2]}},
+          {"op":"mesh.add","name":"Chest","positions":[[0,0,0],[1,0,0],[0,0,1],[0.3,1,0.3]],"faces":[[0,1,2],[0,3,1],[1,3,2],[2,3,0]],"materials":[0,1,0,2]},
+          {"op":"material.assign","id":"Chest","slot":0,"materialID":"Wood"},
+          {"op":"material.assign","id":"Chest","slot":1,"materialID":"Iron"},
+          {"op":"material.assign","id":"Chest","slot":2,"materialID":"Flame"},
+          {"op":"object.add","name":"Bush","primitive":"sphere"},
+          {"op":"material.assign","id":"Bush","materialID":"Leaf"}]}
+        """#)
+        func faces(_ name: String) async throws -> [(material: String, uv: SIMD2<Float>)] {
+            let scene = await host.readSnapshot(), data = try XCTUnwrap(scene.objects.values.first { $0.name == name }?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID])
+            return mesh.faces.map { face in
+                let corners = (0..<Int(face.cornerCount)).map { mesh.corners[Int(face.cornerStart) + $0].uv }
+                XCTAssertTrue(corners.allSatisfy { $0.x == corners[0].x && $0.y == corners[0].y } || name == "Chest" && face.materialSlot == 2)
+                return (data.materialSlots[Int(face.materialSlot)].flatMap { scene.materials[$0]?.name } ?? "", SIMD2(corners[0].x, corners[0].y))
+            }
+        }
+        let first = try await call("game_asset_palette", #"{"objects":["Chest"],"palette":"Village"}"#)
+        XCTAssertEqual(first["swatches"]?.arrayValue?.count, 2)
+        XCTAssertEqual(first["kept"]?.arrayValue?.count, 1, "\(first)")
+        let chest = try await faces("Chest")
+        XCTAssertEqual(chest.map(\.material), ["Village", "Village", "Village", "Flame"])
+        XCTAssertEqual(chest[0].uv, chest[2].uv)
+        XCTAssertNotEqual(chest[0].uv, chest[1].uv)
+
+        let second = try await call("game_asset_palette", #"{"objects":["Bush","Chest"],"palette":"Village"}"#)
+        XCTAssertEqual(second["swatches"]?.arrayValue?.count, 3)
+        XCTAssertEqual(second["swatches"]?.arrayValue?.prefix(2).map { $0 }, first["swatches"]?.arrayValue, "Old swatches stay where they are.")
+        let still = try await faces("Chest")
+        XCTAssertEqual(still.map(\.uv), chest.map(\.uv))
+        let iron = try XCTUnwrap(second["swatches"]?.arrayValue?.first { $0["metallic"]?.doubleValue == 1 })
+        XCTAssertEqual(iron["roughness"]?.doubleValue ?? 0, 0.4, accuracy: 0.01)
+
+        let count = await host.readSnapshot().materials.count
+        try await call("game_asset_palette", ##"{"palette":"Village","colors":[{"swatch":0,"color":"#224466","roughness":0.5}]}"##)
+        let again = try await call("game_asset_palette", #"{"objects":["Chest"],"palette":"Village"}"#)
+        XCTAssertEqual(again["changed"]?.boolValue, false)
+        XCTAssertEqual(again["swatches"]?.arrayValue?.first?["color"]?.stringValue, "#224466")
+        let scene = await host.readSnapshot()
+        XCTAssertEqual([scene.materials.count, scene.images.count], [count, 2], "One material and its two pictures serve the whole set.")
+        XCTAssertNotNil(scene.materials.values.first { $0.name == "Wood" })
+        _ = try await host.undo()
+        let undone = try await call("game_asset_palette", #"{"objects":["Chest"],"palette":"Village"}"#)
+        XCTAssertEqual(undone["swatches"]?.arrayValue?.first, first["swatches"]?.arrayValue?.first, "A change of color is one undo step.")
+
+        try await call("game_asset_palette", #"{"objects":["Chest"],"palette":"Wood"}"#, fails: true)
+        try await call("game_asset_palette", ##"{"palette":"Village","colors":[{"swatch":9,"color":"#000000"}]}"##, fails: true)
+        // A second palette would also recolor the copy that shares this shape.
+        try await call("object_duplicate", #"{"object":"Bush","linked":true,"newName":"Bush 2"}"#)
+        let shared = try await call("game_asset_palette", #"{"objects":["Bush"],"palette":"Forest"}"#, fails: true)
+        XCTAssertTrue(shared["message"]?.stringValue?.contains("Bush 2") == true, "\(shared)")
+    }
+
     func testPlainListsAndAPaletteMakeOneMaterial() async throws {
         let palette = try await call("image_add", ##"{"name":"Palette","cellSize":4,"colors":[["#ff0000","#00ff00"],["#0000ff","#ffffff"]]}"##)
         XCTAssertEqual(palette["width"]?.intValue, 8)

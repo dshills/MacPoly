@@ -85,7 +85,8 @@ enum MCPToolGuide {
     private static let nicknames: [String: Set<String>] = [
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
-        "image_add": ["palette", "texture", "atlas", "picture", "import", "load", "swatches", "png", "jpeg"],
+        "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
+        "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
         "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
@@ -173,6 +174,7 @@ enum MCPToolGuide {
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check": return "Preparing game assets"
         case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
+        case "game_asset_palette": return "Sharing one color palette"
         case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"
         case "material_create": return "Mixing \(name ?? "a material")"
         case "material_assign": return with("Coloring", "an object")
