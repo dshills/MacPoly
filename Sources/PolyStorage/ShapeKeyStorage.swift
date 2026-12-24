@@ -29,6 +29,31 @@ extension DocumentSnapshot {
     }
 }
 
+extension DocumentSnapshot {
+    /// Whether the project needs a version of MacPoly that blinks faces by itself.
+    func validateBlinking() throws -> Bool {
+        for object in objects.values where object.kind.meshData?.blinking != nil {
+            do { try object.kind.meshData?.validateBlinking() } catch {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Object '\(object.name)': \(error.localizedDescription)")
+            }
+        }
+        return hasBlinking
+    }
+}
+
+extension Blinking {
+    var packed: CanonicalJSONValue { .object(["keys": .array(keys.map { .string($0.uuidString) })]) }
+
+    static func unpack(_ value: CanonicalJSONValue?, member: String) throws -> Blinking? {
+        guard let value, !value.isNull else { return nil }
+        guard let list = value.objectValue?["keys"]?.arrayValue else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid automatic blinking.") }
+        return Blinking(keys: try list.map {
+            guard let id = $0.stringValue.flatMap(ShapeKeyID.init(uuidString:)) else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid automatic blinking.") }
+            return id
+        })
+    }
+}
+
 extension ShapeKey {
     /// Settings at their default are left out, so projects without them keep their bytes.
     func packTools(into result: inout [String: CanonicalJSONValue]) {

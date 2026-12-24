@@ -313,6 +313,19 @@ struct ShapeKeyPanel: View {
             }
         }
         if controls.isEmpty { StudioHint("Put sliders beside the face and animate it right on the canvas.") }
+        if data?.blinking != nil || data?.blinkKeys.isEmpty == false {
+            VStack(alignment: .leading, spacing: 3) {
+                Toggle(isOn: Binding(get: { data?.blinking != nil }, set: { tool.setBlinking($0, on: object.id, editor: editor) })) {
+                    Text("Blinks by Itself").font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch).controlSize(.mini)
+                .help("Close the eyes for a moment about every four seconds. Your own blinks and poses still work")
+                .accessibilityIdentifier("macpoly.inspector.shapeKeys.blinks")
+                if data?.blinking != nil, let clip = editor.activeClip, clip.blinkLength < Blinking.shortestClip {
+                    StudioHint("“\(clip.name)” is shorter than two seconds, so the eyes stay open in it.")
+                }
+            }
+        }
         ForEach(controls) { FaceSliderSettings(editor: editor, objectID: object.id, control: $0, keys: keys) }
         let linked = Set(controls.flatMap { $0.links.map(\.shapeKeyID) })
         if keys.contains(where: { !linked.contains($0.id) }) {

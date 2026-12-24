@@ -676,6 +676,8 @@ public final class ViewportMTKView: MTKView {
             case .budget(let budget):
                 // Each stretch of the drag takes away or gives back the same share.
                 editorState.changeTriangleBudget { $0.triangles = Int((Double(budget.budget.triangles) * exp(dx * (fine ? 0.0005 : 0.005))).rounded()) }
+            case .volumeMesh(let session):
+                editorState.dragVolumeMesh(from: session, by: dx * (fine ? 0.0002 : 0.002))
             case .tool(_, let values, _):
                 editorState.dragMeshTool(from: values, pixels: dx, down: dy, fine: fine)
             default: handleModalPointerMove(to: pt)
