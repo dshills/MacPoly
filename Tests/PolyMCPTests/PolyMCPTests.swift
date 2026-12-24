@@ -127,7 +127,7 @@ final class PolyMCPTests: XCTestCase {
     }
 
     func testASunsetNeedsOnlyItsPreset() async throws {
-        let host = InMemoryMCPDocumentHost(snapshot: .makeDefault())
+        let host = InMemoryMCPDocumentHost()
         let server = MacPolyMCPServer(host: host)
         func key() async -> LightData? {
             await host.readSnapshot().objects.values.lazy.compactMap { if case .light(let light) = $0.kind { light } else { nil } }.first
