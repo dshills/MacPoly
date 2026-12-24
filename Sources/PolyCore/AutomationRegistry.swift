@@ -326,6 +326,8 @@ public enum AutomationRegistry {
                     case "cylinder": kind = .cylinder()
                     case "cone": kind = .cone()
                     case "torus": kind = .torus()
+                    case "circle": kind = .circle()
+                    case "geoSphere": kind = .geoSphere()
                     default: throw invalid
                     }
                     command = .addPrimitive(name: title, kind: kind, objectID: id, meshID: mid)

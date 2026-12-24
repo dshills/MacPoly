@@ -111,7 +111,7 @@ enum MCPToolGuide {
                 if name.contains(term) || name.contains(single) { score += 12 }
                 else if nicknames.contains(term) || nicknames.contains(single) { score += 11 }
                 else if name.contains(where: { $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { score += 8 }
-                else if text.contains(term) { score += 4 }
+                else if text.contains(term) || text.contains(term + "s") { score += 4 }
                 else if let family = alike.first(where: { $0.contains(term) }) {
                     if name.contains(where: family.contains) { score += 6 } else if !text.isDisjoint(with: family) { score += 2 }
                 }
