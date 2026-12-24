@@ -137,6 +137,9 @@ public final class ViewportMTKView: MTKView {
         syncRendererFromState()
     }
 
+    /// The size that this canvas had on screen before. None until it was shown once.
+    private var canvasSize: CGSize?
+
     private func scheduleViewportDiagnostics() {
         // Defer any @Observable writebacks out of AppKit/SwiftUI layout & updateNSView passes
         // so we never trigger _postWindowNeedsUpdateConstraints during an active display cycle.
@@ -149,10 +152,9 @@ public final class ViewportMTKView: MTKView {
                 let sampleCount = self.editorState.displayedShading == .pathTraced ? self.renderer.pathTraceSampleCount : 0
                 if self.window != nil, self.editorState.workspace != .render, size.width > 1 && size.height > 1 {
                     let aspect = Double(size.width / size.height)
+                    defer { self.canvasSize = size }
                     if self.editorState.viewportSizePoints != size || abs(self.editorState.viewportAspectRatio - aspect) > 1e-4 {
-                        self.editorState.viewportSizePoints = size
-                        self.editorState.viewportAspectRatio = aspect
-                        self.editorState.reevaluateScene()
+                        self.editorState.resizeCanvas(to: size, from: self.canvasSize)
                     }
                 }
                 if self.editorState.pathTraceSampleCount != sampleCount {

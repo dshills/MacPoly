@@ -1,5 +1,6 @@
 import AppKit
 import PolyCore
+import simd
 import SwiftUI
 
 /// Remembers the visible part of the meshes being edited, so that a still scene does not cut it again.
@@ -44,6 +45,34 @@ extension DocumentEditorState {
                 isolatedView = nil
             }
         } catch { reportTransientError(error.localizedDescription) }
+    }
+
+    /// Whether the whole selection is in a canvas of this size, as the editor's own camera sees it.
+    private func isInView(_ bounds: BoundingBox3d, _ size: CGSize) -> Bool {
+        let matrix = editorCamera.projectionMatrix(aspectRatio: Double(size.width / size.height)) * editorCamera.viewMatrix
+        return VolumeBox(world: Transform(translation: bounds.center).matrix, size: bounds.max - bounds.min).corners.allSatisfy { corner in
+            guard let point = CameraMath.project(worldPoint: corner, viewProjection: matrix, viewportSize: SIMD2(Double(size.width), Double(size.height))) else { return false }
+            return point.x >= 0 && point.y >= 0 && point.x <= size.width && point.y <= size.height
+        }
+    }
+
+    /// The canvas got another size, for example because the timeline opened. What is selected and was fully in view stays in view:
+    /// the camera steps back as far as it takes, without turning or moving to the side.
+    func resizeCanvas(to size: CGSize, from old: CGSize?) {
+        viewportSizePoints = size
+        viewportAspectRatio = Double(size.width / size.height)
+        if let old, old.width > 1, old.height > 1, workspace != .render, editorCamera.activeSceneCameraID == nil, !selection.selectedObjectIDs.isEmpty {
+            let bounds = evaluatedBounds(selection.selectedObjectIDs)
+            if bounds.isValid, isInView(bounds, old), !isInView(bounds, size) {
+                let before = editorCamera
+                for _ in 0..<60 where !isInView(bounds, size) {
+                    editorCamera.distance = min(editorCamera.distance * 1.04, EditorCameraState.maxDistance)
+                    editorCamera.orthoWidth = min(editorCamera.orthoWidth * 1.04, EditorCameraState.maxDistance)
+                }
+                if isInView(bounds, size) { persistEditorCamera() } else { editorCamera = before }
+            }
+        }
+        reevaluateScene()
     }
 
     /// Moves the view to objects that are not fully in it, and never closer than it was. A look through a scene camera stays.

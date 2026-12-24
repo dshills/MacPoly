@@ -38,10 +38,15 @@ extension DocumentEditorState {
 
     /// Adds ready moves and shows the first one, so that the change is seen. One step to undo.
     func addMoves(_ made: (command: DocumentCommand, moves: [MadeMove])) -> Bool {
+        // The usual moves are often made again together with one that is new, and the new one is what somebody wants to see.
+        let known = Set(snapshot.clips.values.map(\.name))
         var render = snapshot.renderSettings
-        render.activeClipID = made.moves.first?.clipID ?? render.activeClipID
+        render.activeClipID = (made.moves.first { !known.contains($0.name) } ?? made.moves.first)?.clipID ?? render.activeClipID
         guard commit(.batch(commands: [made.command, .updateRenderSettings(render)], label: made.moves.count == 1 ? "Add Move" : "Add Moves")) else { return false }
-        if !isPlaying { startPlayback() }
+        // From its beginning, also when another move was playing.
+        if isPlaying { stopPlayback() }
+        if let clip = activeClip { currentFrame = clip.startFrame }
+        startPlayback()
         return true
     }
 

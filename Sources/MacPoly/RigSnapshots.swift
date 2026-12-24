@@ -45,14 +45,16 @@ extension InterfacePicture {
         state.updateSelection { $0.selectedObjectIDs = [hero.id]; $0.activeObjectID = hero.id }
         let search = SceneTreeIndex(scene, filter: .init(query: "IK"), selected: [], showsHelpers: false)
         try expect(search.matched == quiet.count, "a search finds the helpers")
-        let more = try scene.humanMovesCommand(.init(moves: [.frontFlip, .swordSlash], replaces: true), skeletonID: scene.skeletons.keys.first!)
+        let more = try scene.humanMovesCommand(.init(moves: [.idle, .frontFlip], replaces: true), skeletonID: scene.skeletons.keys.first!)
         // The window's undo manager joins everything that happens between two events, and here there are none.
         let manager = state.undoManager
         state.undoManager = nil
         defer { state.undoManager = manager }
         let isAdded = state.addMoves(more), label = state.undoLabel ?? "", shown = state.snapshot.renderSettings.activeClipID
         try expect(isAdded && label == "Add Moves", "moves are added in one step, not \(label)")
-        try expect(shown == more.moves[0].clipID, "the first new move is shown")
+        let flip = more.moves.first { $0.motion.move == .frontFlip }
+        try expect(shown != nil && shown == flip?.clipID, "the move that is new is shown, not one that was there")
+        try expect(state.isPlaying, "and it plays")
         state.performUndo()
         let now = state.snapshot
         try expect(now.clips == scene.clips && now.renderSettings == scene.renderSettings,
@@ -65,6 +67,17 @@ extension InterfacePicture {
         try expect(simd_distance(state.editorCamera.target, shapes.center) < 0.01, "Fit All frames the shapes, not the camera and the light")
         state.stopPlayback()
         state.frameSelection()
+        let full = state.viewportSizePoints, low = CGSize(width: full.width, height: full.height * 0.55), was = state.editorCamera
+        state.resizeCanvas(to: low, from: full)
+        try expect(state.editorCamera.distance > was.distance && state.editorCamera.target == was.target && state.editorCamera.yaw == was.yaw, "a lower canvas keeps the figure in view")
+        state.resizeCanvas(to: full, from: low)
+        state.editorCamera = was
+        state.editorCamera.distance *= 0.3
+        let near = state.editorCamera.distance
+        state.resizeCanvas(to: low, from: full)
+        try expect(state.editorCamera.distance == near, "a close look stays close")
+        state.editorCamera = was
+        state.resizeCanvas(to: full, from: nil)
         let host = NSHostingController(rootView: RigToolsCard(editor: state, skeletonID: scene.skeletons.keys.first, dualQuaternion: false).padding(8).frame(width: 236)
             .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
         let window = NSWindow(contentViewController: host)

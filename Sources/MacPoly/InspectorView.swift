@@ -1880,6 +1880,7 @@ public struct InspectorView: View {
             }
             .font(.subheadline.weight(.semibold))
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.advancedModeling")
     }
 
@@ -2129,6 +2130,7 @@ public struct InspectorView: View {
             }
             .font(.subheadline.weight(.semibold))
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.rigging")
     }
 
@@ -2386,6 +2388,7 @@ public struct InspectorView: View {
             }
             .font(.subheadline.weight(.semibold))
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.shapeKeys")
     }
 
@@ -2730,6 +2733,7 @@ public struct InspectorView: View {
                 .accessibilityIdentifier("macpoly.inspector.env.studioOverride")
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.environment")
     }
 
