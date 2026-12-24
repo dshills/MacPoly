@@ -4010,7 +4010,7 @@ pub struct ModifierAddTool<'a> {
     pub rotation_degrees: Option<Vector>,
     /// Array: per-copy scale \[sx,sy,sz\].
     pub scale: Option<Vector>,
-    /// Screw modifier helical axial pitch in meters (default 0.0).
+    /// Spin (screw): rise along the axis in meters (default 0.0).
     pub screw_offset: Option<f64>,
     /// Displace deterministic seed (default 421).
     pub seed: Option<i64>,
@@ -4020,7 +4020,7 @@ pub struct ModifierAddTool<'a> {
     pub solidify_offset: Option<f64>,
     /// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
     pub spacing: Option<&'a str>,
-    /// Screw modifier angular steps 3..128 (default 24).
+    /// Spin (screw): angular steps 3..128 (default 24).
     pub steps: Option<i64>,
     /// Displacement in meters or shrinkwrap and lattice influence from 0 to 1.
     pub strength: Option<f64>,
