@@ -550,6 +550,7 @@ private enum RecoveryIO {
             )
         }
 
+        for (id, stack) in snapshot.paintStacks { localMembers[PaintMember.path(id)] = try stack.encoded() }
         for (id, skeleton) in snapshot.skeletons {
             localMembers["skeletons/\(id.uuidString).json"] = try PackageCodec.encodeSkeleton(
                 skeleton, unknownOptionalJSON: snapshot.unknownOptionalJSON, limits: limits)
@@ -786,6 +787,8 @@ private enum RecoveryIO {
                 case .failure(let err):
                     throw StorageError.recoveryFailed(detail: "Corrupt mesh in checkpoint: \(err.localizedDescription)")
                 }
+            } else if PaintMember.materialID(entry.path) != nil {
+                _ = try PaintMember.decode(data, path: entry.path)
             }
         }
 
@@ -833,6 +836,7 @@ private enum RecoveryIO {
 
         var jsonMembers: [String: [String: CanonicalJSONValue]] = [:]
         var meshes: [MeshID: MeshHandle] = [:]
+        var paintStacks: [MaterialID: PaintStack] = [:]
 
         for entry in manifest.inventory {
             let fileURL = info.checkpointURL.appendingPathComponent(entry.path, isDirectory: false)
@@ -849,6 +853,8 @@ private enum RecoveryIO {
                 case .failure(let err):
                     throw StorageError.corruptMesh(meshID: meshID, member: entry.path, detail: err.localizedDescription)
                 }
+            } else if let id = PaintMember.materialID(entry.path) {
+                paintStacks[id] = try PaintMember.decode(data, path: entry.path)
             }
         }
 
@@ -976,7 +982,7 @@ private enum RecoveryIO {
         let freshDocumentID = DocumentID()
         let snapshot = try decodedScene.snapshot(
             documentID: freshDocumentID, generation: 0, revision: meta.revision,
-            meshes: meshes, motions: decodedScene.motions(from: motions), materials: materials, images: images, clips: clips, skeletons: skeletons,
+            meshes: meshes, motions: decodedScene.motions(from: motions), materials: materials, paintStacks: paintStacks, images: images, clips: clips, skeletons: skeletons,
             renderSettings: renderSettings, unknownOptionalJSON: unknownOptionalJSON,
             readOnly: !lossless, repairIssues: repairIssues)
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)

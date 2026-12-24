@@ -436,9 +436,11 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertFalse(sceneRow("Torus", in: app).exists)
         app.typeKey("o", modifierFlags: [.command])
         XCTAssertTrue(app.buttons["OKButton"].firstMatch.waitForExistence(timeout: 10), "An open panel must open.")
+        // The panel remembers the person's own view. Columns can put the file past the edge, where a click misses it, so ask for a list.
+        app.typeKey("2", modifierFlags: [.command])
         // Click the project itself: Go to Folder can open a file that the panel's type filter disables.
         goTo(folder, in: app)
-        // The panel remembers the person's own view: names are text fields in a list and pictures among icons.
+        // Names are text fields in a list, and pictures among icons.
         let file = app.descendants(matching: .any).matching(NSPredicate(
             format: "(elementType == %d AND value BEGINSWITH 'Prop') OR (elementType == %d AND identifier BEGINSWITH 'Prop')",
             XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.image.rawValue)).firstMatch
@@ -546,6 +548,40 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(cage.waitForNonExistence(timeout: 5), "Undoing every point must remove the cage.")
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(help.waitForNonExistence(timeout: 5), "Escape must stop the tool.")
+    }
+
+    /// Trims a prepared cube with a box drawn in the canvas.
+    @MainActor
+    func testSculptTrimCutsWithABoxAndUndoes() throws {
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        let window = waitForMainWindow(in: app)
+        let cube = sceneRow("Cube", in: app)
+        XCTAssertTrue(cube.waitForExistence(timeout: 5))
+        cube.click()
+        func element(_ identifier: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: identifier).firstMatch }
+        // The scene list keeps the keyboard after a click, so Tab would not change the mode.
+        element("macpoly.mode.edit").click()
+        chooseMenu("Mesh", "Triangulate Mesh", in: app)
+        element("macpoly.workspace.sculpt").click()
+        let section = element("macpoly.sculpt.trim")
+        XCTAssertTrue(section.waitForExistence(timeout: 5))
+        section.click()
+        let cut = element("macpoly.sculpt.trim.cut")
+        XCTAssertTrue(cut.waitForExistence(timeout: 5))
+        cut.click()
+        let box = element("macpoly.sculpt.outline.box")
+        XCTAssertTrue(box.waitForExistence(timeout: 5), "The outline tool must show its controls.")
+        box.click()
+        let canvas = try XCTUnwrap(findElement(in: window, identifiers: ["macpoly.viewport.canvas", "macpoly.viewport"]))
+        let center = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.click(forDuration: 0.1, thenDragTo: center.withOffset(CGVector(dx: 200, dy: -200)))
+        app.menuBars.menuBarItems["Edit"].click()
+        let undo = app.menuBars.menuItems["Undo Trim Outline"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "The cut must be one undo step.")
+        undo.click()
+        element("macpoly.sculpt.outline.done").click()
+        XCTAssertTrue(box.waitForNonExistence(timeout: 5))
     }
 
     /// Cuts the cube with real clicks and keys. Written for a free Mac, like every test here.

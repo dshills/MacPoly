@@ -215,6 +215,7 @@
             "cameraFocalLength",
             "jointTranslation",
             "jointRotation",
+            "jointScale",
             "shapeKeyWeight"
           ]
         },
@@ -225,7 +226,7 @@
       },
       "allOf": [
         {
-          "if": { "properties": { "property": { "enum": ["jointTranslation", "jointRotation"] } } },
+          "if": { "properties": { "property": { "enum": ["jointTranslation", "jointRotation", "jointScale"] } } },
           "then": { "required": ["targetJointID"] }
         },
         {
@@ -235,7 +236,7 @@
         {
           "if": {
             "properties": {
-              "property": { "enum": ["translation", "scale", "jointTranslation"] }
+              "property": { "enum": ["translation", "scale", "jointTranslation", "jointScale"] }
             },
             "required": ["property"]
           },

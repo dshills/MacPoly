@@ -200,7 +200,7 @@ public enum USDExporter {
 
         if let clip = activeClip, targets.contains(where: { target in
             switch target {
-            case .jointTranslation, .jointRotation, .shapeKeyWeight: return true
+            case .jointTranslation, .jointRotation, .jointScale, .shapeKeyWeight: return true
             default: return false
             }
         }) {
@@ -245,6 +245,9 @@ public enum USDExporter {
                     if mat.anisotropy > 0 || mat.subsurfaceFactor > 0 || mat.transmissionFactor > 0 ||
                         mat.volumeDensity > 0 || mat.hairRoughness > 0 {
                         conversion.append("Preview Surface approximates directional, scattering or transmissive lobes.")
+                    }
+                    if snapshot.paintStacks[id]?.maps[.normal] != nil {
+                        conversion.append("Painted bumps are left out. Color, roughness and metalness are delivered.")
                     }
                     if !conversion.isEmpty {
                         losses.append(.init(code: .materials, message: conversion.joined(separator: " "), affectedEntities: [mat.name]))
@@ -747,13 +750,13 @@ public enum USDExporter {
         lines.append("\(childIndent)uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:orient\", \"xformOp:scale\"]")
 
         switch obj.kind {
-        case .mesh(let mData):
+        case .mesh:
             if let inst = instance, let evalMesh = restPacket.meshes[inst.contentKey] {
                 emitMeshGeometry(
                     displayMesh: evalMesh.displayMesh,
-                    materialSlots: mData.materialSlots,
+                    materialSlots: inst.materialSlots,
                     materialPrimNames: materialPrimNames,
-                    doubleSided: mData.materialSlots.first.flatMap { $0 }.flatMap { snapshot.materials[$0]?.doubleSided } ?? false,
+                    doubleSided: inst.materialSlots.first.flatMap { $0 }.flatMap { snapshot.materials[$0]?.doubleSided } ?? false,
                     shape: shape,
                     indent: childIndent,
                     into: &lines

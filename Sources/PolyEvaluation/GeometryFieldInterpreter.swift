@@ -21,9 +21,9 @@ public enum GeometryFieldInterpreter {
                             domain: domain, frame: frame, resume: resume)
     }
 
-    private static func evaluate(_ program: GeometryFieldProgram, context: GeometryFieldContext,
+    static func evaluate(_ program: GeometryFieldProgram, context: GeometryFieldContext,
                                  domain: GeometryFieldDomain, frame: Int,
-                                 resume: GeometryFieldCheckpoint?) throws -> GeometryFieldResult {
+                                 resume: GeometryFieldCheckpoint? = nil) throws -> GeometryFieldResult {
         try program.validate()
         let ids = try context.ids(domain)
         let start = resume?.frame ?? 0
@@ -56,6 +56,12 @@ public enum GeometryFieldInterpreter {
                 }
             }
             if !batch.isEmpty { batch.withUnsafeBytes { hash.update(bufferPointer: $0) } }
+        }
+        if program.usesSimulation {
+            // A resumed state must come from the same surroundings too.
+            if let digest = context.lookups?.digest, !digest.isEmpty { hash.update(data: Data(digest.utf8)) }
+            if let places = context.parameters { places.withUnsafeBytes { hash.update(bufferPointer: $0) } }
+            if let tangents = context.tangents { tangents.map { SIMD4($0, 0) }.withUnsafeBytes { hash.update(bufferPointer: $0) } }
         }
         let signature = Data(hash.finalize())
         if let resume, resume.signature != signature {
@@ -243,6 +249,80 @@ private final class FieldScope {
                 let x = a[i].colorValue!, y = b[i].colorValue!
                 return .color(x + (y - x) * factor[i].floatValue!)
             }
+        case .curveParameter, .curveTangent:
+            return try ctx.source(node.op, domain: domain)
+        case .sine, .cosine, .power, .modulo, .floor, .absolute, .clamp, .mapRange, .dot, .cross, .normalize,
+             .scaleVector, .addVectors, .subtractVectors, .combine, .noise, .voronoi:
+            let ports = try node.op.scenePorts.map(arg)
+            let type: GeometryFieldType = switch node.op {
+            case .cross, .normalize, .scaleVector, .addVectors, .subtractVectors, .combine: .vec3
+            default: .float
+            }
+            let easing = node.key.flatMap(FieldEasing.init(rawValue:)) ?? .linear
+            if node.op == .noise || node.op == .voronoi { try ctx.reserve(count, stride: 0) }
+            return try compute(type, ports) { i in try FieldMath.value(node, ports.map { $0[i] }, easing: easing) }
+        case .nearestPosition, .nearestNormal, .nearestDistance, .sampleNearest,
+             .raycastPosition, .raycastNormal, .raycastDistance, .raycastHit:
+            let ports = try node.op.scenePorts.map(arg)
+            guard let lookups = ctx.lookups else {
+                throw PolyCoreError.invalidOperation("“\(node.op.title)” reads another object, which is not available here.")
+            }
+            let sampled = node.value?.stringValue.flatMap(FieldSurfaceAttribute.init(rawValue:))
+            let reach = node.value?.floatValue ?? 1e6
+            let type: GeometryFieldType = switch node.op {
+            case .sampleNearest: sampled!.type
+            case .nearestDistance, .raycastDistance: .float
+            case .raycastHit: .bool
+            default: .vec3
+            }
+            let uniform = ports.allSatisfy(\.isUniform)
+            let rows = uniform ? 1 : count
+            // The result and the parallel scratch values.
+            try ctx.reserve(rows, stride: 96)
+            let chunk = 1024
+            @Sendable func range(_ block: Int) -> Range<Int> { block * chunk..<min((block + 1) * chunk, rows) }
+            let blocks = (rows + chunk - 1) / chunk
+            // Each block is remembered by itself. A scatter with another count keeps its first points.
+            let base = uniform ? nil : try lookups.memoryBase(node)
+            let keys = base.map { base in ParallelWork.map(count: blocks) { [ports] in GeometrySurfaceLookups.memoryKey(base, ports: ports, rows: range($0)) } }
+            let known = keys?.map { $0.flatMap(GeometryLookupMemory.shared.column) } ?? Array(repeating: nil, count: blocks)
+            let missing = known.indices.filter { known[$0] == nil }
+            let target = missing.isEmpty ? nil : try lookups.target(node.key, reader: node.op.title)
+            let op = node.op
+            let found = ParallelWork.map(count: missing.count) { [ports] item in
+                let target = target!
+                return range(missing[item]).map { i -> NodeValue in
+                    let point = ports[0][i].vec3Value!
+                    if op.scenePorts.count == 1 {
+                        guard let hit = target.index.nearest(to: point) else { return .bool(false) }
+                        switch op {
+                        case .nearestPosition: return .vec3(hit.point)
+                        case .nearestNormal: return .vec3(hit.normal)
+                        case .nearestDistance: return .float(hit.distance)
+                        default: return target.sample(sampled!, at: hit)
+                        }
+                    }
+                    let direction = ports[1][i].vec3Value!
+                    let hit = simd_length_squared(direction) > 1e-24
+                        ? target.index.raycast(origin: point, direction: direction, maxDistance: reach) : nil
+                    switch op {
+                    case .raycastPosition: return .vec3(hit?.point ?? point)
+                    case .raycastNormal: return .vec3(hit?.normal ?? .zero)
+                    case .raycastDistance: return .float(hit?.distance ?? reach)
+                    default: return .bool(hit != nil)
+                    }
+                }
+            }
+            try Task.checkCancellation()
+            var fresh = Array(repeating: 0, count: blocks)
+            for (item, block) in missing.enumerated() { fresh[block] = item }
+            let column = try FieldColumn.make(type, count: count, uniform: uniform) { i in
+                known[i / chunk]?[i % chunk] ?? found[fresh[i / chunk]][i % chunk]
+            }
+            for block in missing {
+                if let key = keys?[block] { GeometryLookupMemory.shared.store(column.rows(range(block)), for: key) }
+            }
+            return column
         case .capture:
             let source = node.domain ?? domain
             let values = try resolve(node.inputs["value"]!, on: source)

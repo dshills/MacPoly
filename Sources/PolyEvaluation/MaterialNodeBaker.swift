@@ -69,7 +69,7 @@ public enum MaterialNodeBaker {
                 guard unwrap else {
                     throw NeedsUnwrap(objectID: followed.objectID, errorDescription: "‘\(name)’ needs a UV map of its own for this. \(problem)")
                 }
-                let made = try SurfaceWearBaker.unwrap(followed.objectID, in: snapshot, resolution: maps.resolution, name: "Material")
+                let made = try SurfaceWearBaker.unwrap(followed.objectID, in: snapshot, resolution: maps.resolution, purpose: "Material")
                 let after = try DocumentReducer.apply(command: made, to: snapshot, selection: SelectionState()).get().snapshot
                 found = try self.shape(of: followed, material: id, in: after, evaluator: evaluator)
                 if found.target.problem != nil { throw PolyCoreError.invalidOperation("‘\(name)’ could not be unwrapped with its modifiers. Apply them first.") }
