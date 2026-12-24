@@ -75,7 +75,10 @@ public struct CharacterBody: Sendable, Equatable {
             .knee: [ankleX * 0.98, ankleY + (hip - ankleY) * 0.50, h * 0.004], .ankle: [ankleX, ankleY, 0]
         ], bounds: BoundingBox3d(min: [-shoulderX - arm * 1.2, 0, -h * 0.1], max: [shoulderX + arm * 1.2, h, h * 0.1]), center: 0)
         markers[.neck].y = min(markers[.neck].y, h * 0.98)
-        let rig = try markers.skeleton(name: name)
+        var rig = try markers.skeleton(name: name)
+        let palm = h * 0.0215 * (1 + head)
+        for s in ["L", "R"] { try rig.addMitten(side: s, knuckles: palm * 1.55, middle: palm * 2.55, tip: palm * 3.6) }
+        rig.recomputeInverseBindMatrices()
         func bone(_ name: String) throws -> Int {
             guard let i = rig.joints.firstIndex(where: { $0.name == name }) else { throw PolyCoreError.invalidOperation("The skeleton has no \(name).") }
             return i
@@ -154,7 +157,7 @@ public struct CharacterBody: Sendable, Equatable {
             func cuff(_ x: Double, _ r: Double, tall: Double = 1, deep: Double = 1, y: Double = 0, z: Double = 0, _ pull: [(Int, Double)]) -> [Int] {
                 corners.map { add([sign * x, shoulderY + y + $0.x * r * tall, z + $0.y * r * deep], pull) }
             }
-            let ex = shoulderX + arm * 0.52, wx = shoulderX + arm, palm = h * 0.0215 * (1 + head)
+            let ex = shoulderX + arm * 0.52, wx = shoulderX + arm, knuckle = try bone("Fingers." + s), finger = try bone("Fingertips." + s)
             let rows: [([Int], Part)] = [
                 (cuff(max(shoulderX, half) + arm * 0.10, armR * 1.12, [(chest, 0.08), (upper, 0.92)]), .top),
                 (cuff(shoulderX + arm * 0.34, armR * 1.10, [(upper, 1)]), .top),
@@ -163,9 +166,10 @@ public struct CharacterBody: Sendable, Equatable {
                 (cuff(ex, armR * 0.84, [(upper, 0.5), (fore, 0.5)]), .skin),
                 (cuff(ex + armR * 0.95, armR * 0.82, [(upper, 0.08), (fore, 0.92)]), .skin),
                 (cuff(wx - palm * 0.2, armR * 0.66, [(fore, 0.55), (hand, 0.45)]), .skin),
-                (cuff(wx + palm * 0.9, palm, tall: 0.78, deep: 1.28, z: palm * 0.12, [(hand, 1)]), .skin),
-                (cuff(wx + palm * 2.4, palm, tall: 0.72, deep: 1.22, z: palm * 0.05, [(hand, 1)]), .skin),
-                (cuff(wx + palm * 3.4, palm, tall: 0.50, deep: 0.88, [(hand, 1)]), .skin)
+                (cuff(wx + palm * 0.8, palm, tall: 0.74, deep: 1.26, z: palm * 0.10, [(hand, 1)]), .skin),
+                (cuff(wx + palm * 1.65, palm, tall: 0.72, deep: 1.26, z: palm * 0.08, [(hand, 0.5), (knuckle, 0.5)]), .skin),
+                (cuff(wx + palm * 2.6, palm, tall: 0.62, deep: 1.18, z: palm * 0.05, [(knuckle, 0.5), (finger, 0.5)]), .skin),
+                (cuff(wx + palm * 3.6, palm, tall: 0.46, deep: 0.90, [(finger, 1)]), .skin)
             ]
             for (row, part) in rows { wall(last, row) { _ in part }; last = row }
             face(last, .skin)
@@ -252,5 +256,15 @@ public struct CharacterBody: Sendable, Equatable {
             if volume < 0 { for i in part { result[i].reverse() } }
         }
         return result
+    }
+}
+
+extension SkeletonResource {
+    /// Two bones that close a simple hand: all fingers together, and their tips. They continue the hand along its own direction.
+    mutating func addMitten(side: String, knuckles: Double, middle: Double, tip: Double) throws {
+        guard let hand = joints.first(where: { $0.name == "Hand." + side }) else { throw PolyCoreError.invalidOperation("The skeleton has no Hand.\(side).") }
+        let first = JointNode(name: "Fingers." + side, parentJointID: hand.id, restLocalTransform: Transform(translation: [0, knuckles, 0]), boneLength: middle - knuckles)
+        joints.append(first)
+        joints.append(JointNode(name: "Fingertips." + side, parentJointID: first.id, restLocalTransform: Transform(translation: [0, middle - knuckles, 0]), boneLength: tip - middle))
     }
 }

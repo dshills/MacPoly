@@ -7,7 +7,7 @@ import simd
 /// does the figure come apart. It also tells how fast the game has to move the figure. Nothing is changed.
 public struct MotionCheck: Sendable {
     public enum Problem: String, Sendable, CaseIterable {
-        case slidingFoot, footBelowFloor, neverTouchesFloor, loopJumps, suddenJump, gap, stretched
+        case slidingFoot, footBelowFloor, neverTouchesFloor, loopJumps, suddenJump, gap, stretched, bodyBelowFloor, wrongFall
     }
 
     public struct Finding: Sendable {
@@ -31,14 +31,26 @@ public struct MotionCheck: Sendable {
     public let travel: Double
     /// The farthest a planted foot drifts from its spot while it stands, in meters.
     public let slide: Double?
+    /// The longest time in which no part of the figure touches the floor.
+    public let flight: Flight?
     public let findings: [Finding]
     public let notes: [String]
+
+    public struct Flight: Sendable {
+        /// The first and the last frame in the air.
+        public let first: Int, last: Int
+        public let seconds: Double
+        /// How far the balance point of the body rises above where it left the floor, in meters.
+        public let rise: Double
+        /// How fast the balance point falls, as a share of gravity on Earth. 1 is a real fall.
+        public let gravity: Double
+    }
 
     static let mostFrames = 1200
 
     /// Clips that move this armature, sorted by name.
     public static func clips(of rig: SkeletonResource, in scene: DocumentSnapshot) -> [AnimationClip] {
-        let goals = Set(rig.ikConstraints.compactMap(\.targetObjectID))
+        let goals = Set(rig.ikConstraints.flatMap(\.objectIDs))
         return scene.clips.values.filter { clip in
             clip.actionTargets(in: scene).contains { target in
                 switch target {
@@ -75,6 +87,7 @@ public struct MotionCheck: Sendable {
         if human == nil { notes.append("This armature has no pair of legs with known names, so feet and speed were not checked.") }
         let tall = max(shape.height, 1e-6)
 
+        var lowestPoint = [(y: Double, bone: Int)]()
         var joints = [[SIMD3<Double>]](), soles = [[[SIMD3<Double>]]]()
         var gaps = shape.seams.map { _ in (grown: 0.0, frame: 0) }, stretch = (factor: 1.0, frame: 0, point: SIMD3<Double>.zero)
         let feet = human.map { body in [true, false].map { shape.soles(of: body.side(isLeft: $0), floor: size?.floor ?? 0, leg: size?.leg ?? 1) } } ?? []
@@ -87,9 +100,12 @@ public struct MotionCheck: Sendable {
             let skin = zip(worlds, shape.unbind).map { $0 * $1 }
             joints.append(worlds.map { $0.transformPoint(.zero) })
             soles.append(feet.map { $0.map { shape.points[$0].moved(by: skin) } })
+            let step = max(1, shape.points.count / 1500)
+            var low = (y: Double.infinity, bone: 0)
+            for i in stride(from: 0, to: shape.points.count, by: step) { let y = shape.points[i].moved(by: skin).y; if y < low.y { low = (y, shape.points[i].owner) } }
+            lowestPoint.append(low)
             for (i, seam) in shape.seams.enumerated() {
-                let a = seam.a.map { shape.points[$0].moved(by: skin) }, b = seam.b.map { shape.points[$0].moved(by: skin) }
-                let grown = Self.nearest(a, b) - seam.rest
+                let grown = shape.distance(seam) { shape.points[$0].moved(by: skin) } - seam.rest
                 if grown > gaps[i].grown { gaps[i] = (grown, frame) }
             }
             for edge in shape.edges {
@@ -157,6 +173,43 @@ public struct MotionCheck: Sendable {
         self.speed = pace
         slide = worstSlide
 
+        // Falling. In the air nothing holds the body up, so its balance point has to follow gravity.
+        var flown: Flight?
+        if let human, let size {
+            let feetBones = Set([human.left.foot, human.right.foot, human.left.toes, human.right.toes].compactMap { $0 })
+            if let worst = lowestPoint.indices.filter({ lowestPoint[$0].y.isFinite && !feetBones.contains(rig.joints[lowestPoint[$0].bone].id) }).min(by: { lowestPoint[$0].y < lowestPoint[$1].y }),
+               size.floor - lowestPoint[worst].y > size.leg * 0.015 {
+                let deep = size.floor - lowestPoint[worst].y
+                findings.append(.init(problem: .bodyBelowFloor, message: "\(bones[lowestPoint[worst].bone]) goes \(cm(deep)) into the floor at frame \(frames[worst]).",
+                                      fix: "Raise the hips there, or bend the limb more.", frame: frames[worst], amount: deep))
+            }
+            let air = lowestPoint.map { $0.y.isFinite && $0.y > size.floor + size.leg * 0.012 }
+            var best = 0..<0, from: Int?
+            for i in 0...air.count {
+                if i < air.count, air[i] { if from == nil { from = i } }
+                else if let start = from { if i - start > best.count { best = start..<i }; from = nil }
+            }
+            let index = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($0.element.id, $0.offset) }), seconds = Double(best.count + 1) / Double(clip.fps)
+            // Shorter hops, as in a run, are over before anyone can tell. A figure that never lands is reported above.
+            if best.count >= 5, seconds > 0.2, best.count < air.count {
+                let heights = best.map { i in human.balance { index[$0].map { joints[i][$0] } ?? .zero }.y }
+                // The parabola that fits best: height = a + b t + c t².
+                let n = Double(heights.count), mid = (n - 1) / 2, dt = 1 / Double(clip.fps)
+                let t = heights.indices.map { (Double($0) - mid) * dt }, t2 = t.map { $0 * $0 }, s2 = t2.reduce(0, +), s4 = t2.map { $0 * $0 }.reduce(0, +)
+                let sum = heights.reduce(0, +), c = (n * zip(t2, heights).map(*).reduce(0, +) - s2 * sum) / (n * s4 - s2 * s2), b = zip(t, heights).map(*).reduce(0, +) / s2, a = (sum - c * s2) / n
+                let off = zip(t, heights).map { abs(a + b * $0 + c * $0 * $0 - $1) }.max() ?? 0, share = -2 * c / 9.81
+                let rise = (heights.max() ?? 0) - min(heights[0], heights[heights.count - 1]) , real = 9.81 * seconds * seconds / 8
+                flown = Flight(first: frames[best.lowerBound], last: frames[best.upperBound - 1], seconds: seconds, rise: rise, gravity: share)
+                if share < 0.6 || share > 2.5 || off > max(size.leg * 0.05, rise * 0.12) {
+                    findings.append(.init(problem: .wrongFall,
+                        message: String(format: "The figure does not fall as a body does. It is in the air for %.2f s from frame \(frames[best.lowerBound]), and its balance point rises %.2f m. In that time a real jump rises %.2f m.", seconds, rise, real),
+                        fix: String(format: "Lift the body %.2f m, or keep it in the air for %.2f s, and let its height follow a parabola. character_moves makes jumps and flips that do.", real, (8 * max(rise, 0.01) / 9.81).squareRoot()),
+                        frame: frames[best.lowerBound], amount: abs(real - rise)))
+                } else if abs(share - 1) > 0.15 { notes.append(String(format: "In the air it falls %.1f times as fast as on Earth. Set the game's gravity to match, or change the speed of the clip.", share)) }
+            }
+        }
+        flight = flown
+
         // Loops.
         if isWhole, loops, joints.count > 2 {
             let n = joints.count - 1
@@ -182,10 +235,12 @@ public struct MotionCheck: Sendable {
 
         // One frame in which something moves far more than in the frames around it.
         var leap = (amount: 0.0, frame: 0, bone: 0)
+        // Small bodies move faster for their size, as in nature.
+        let most = tall * 0.07 * max(1, (1.5 / tall).squareRoot())
         if joints.count > 3 {
             for j in bones.indices {
                 let steps = zip(joints, joints.dropFirst()).map { simd_distance($0[j], $1[j]) }
-                for i in steps.indices where steps[i] > tall * 0.07 && steps[i] > leap.amount {
+                for i in steps.indices where steps[i] > most && steps[i] > leap.amount {
                     let around = [i - 1, i + 1].filter(steps.indices.contains).map { steps[$0] }.max() ?? 0
                     if steps[i] > 3 * around { leap = (steps[i], frames[i + 1], j) }
                 }
@@ -193,7 +248,7 @@ public struct MotionCheck: Sendable {
         }
         if leap.amount > 0 {
             findings.append(.init(problem: .suddenJump, message: "\(bones[leap.bone]) jumps \(cm(leap.amount)) in a single frame, at frame \(leap.frame).",
-                                  fix: "Look at the keys around it. An elbow or knee may flip over there.", frame: leap.frame, amount: leap.amount))
+                                  fix: "Look at the keys around it. An elbow or knee may flip over there, or the move is too quick for \(clip.fps) frames per second: slow it down, or give it more frames.", frame: leap.frame, amount: leap.amount))
         }
 
         if let worst = gaps.indices.max(by: { gaps[$0].grown < gaps[$1].grown }), gaps[worst].grown > tall * 0.012 {
@@ -209,12 +264,6 @@ public struct MotionCheck: Sendable {
         self.findings = findings
         self.notes = notes
     }
-
-    private static func nearest(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) -> Double {
-        var best = Double.infinity
-        for p in a { for q in b { best = min(best, simd_distance_squared(p, q)) } }
-        return best.squareRoot()
-    }
 }
 
 /// The meshes on an armature, made light enough to look at in every frame.
@@ -228,10 +277,15 @@ private struct Shape {
             return sum
         }
     }
+    /// A place on a triangle, as shares of its corners.
+    struct Spot { let corners: SIMD3<Int>, share: SIMD3<Double>, part: Int }
+    /// One side of a seam: the triangles there, and places spread over them.
+    struct Side { var triangles = [SIMD3<Int>](), spots = [Spot]() }
     /// Two parts that touch or nearly touch at rest.
-    struct Seam { let a, b: [Int]; let rest: Double; let place: String }
+    struct Seam { let a, b: Side; var rest: Double; let place: String }
 
     private(set) var points = [Point](), edges = [(a: Int, b: Int, length: Double)](), seams = [Seam]()
+    private var triangles = [SIMD3<Int>]()
     let unbind: [simd_double4x4]
     private(set) var height = 0.0
     private let index: [JointID: Int]
@@ -262,6 +316,7 @@ private struct Shape {
             for face in mesh.faces {
                 let ring = (0..<Int(face.cornerCount)).compactMap { place[corners[Int(face.cornerStart) + $0].vertexID] }
                 guard ring.count > 1 else { continue }
+                for k in 1..<max(2, ring.count - 1) where ring.count > 2 { triangles.append([ring[0], ring[k], ring[k + 1]]) }
                 for k in ring.indices {
                     let a = ring[k], b = ring[(k + 1) % ring.count]
                     leader[top(a) - base] = top(b)
@@ -281,33 +336,83 @@ private struct Shape {
     private mutating func findSeams(_ parts: [Int], _ names: [String], _ rig: SkeletonResource) {
         let reach = height * 0.03
         guard reach > 0, Set(parts).count > 1 else { return }
-        let skip = max(1, points.count / 20_000)
-        var grid = [SIMD3<Int32>: [Int]]()
+        // Low-poly parts have large faces, so places all over the faces count and not only the corners.
+        var spots = [Spot]()
+        for corners in triangles {
+            let p = points[corners.x].rest, q = points[corners.y].rest, r = points[corners.z].rest
+            let long = max(simd_distance(p, q), simd_distance(q, r), simd_distance(r, p)), n = min(12, max(1, Int((long / (reach * 0.5)).rounded(.up))))
+            for i in 0...n { for j in 0...(n - i) { spots.append(Spot(corners: corners, share: SIMD3(Double(i), Double(j), Double(n - i - j)) / Double(n), part: parts[corners.x])) } }
+        }
+        let skip = max(1, spots.count / 40_000)
+        if skip > 1 { spots = stride(from: 0, to: spots.count, by: skip).map { spots[$0] } }
+        let places = spots.map { spot in place(spot) { points[$0].rest } }
         func cell(_ p: SIMD3<Double>) -> SIMD3<Int32> { SIMD3<Int32>(Int32(clamping: Int((p.x / reach).rounded(.down))), Int32(clamping: Int((p.y / reach).rounded(.down))), Int32(clamping: Int((p.z / reach).rounded(.down)))) }
-        for i in stride(from: 0, to: points.count, by: skip) { grid[cell(points[i].rest), default: []].append(i) }
+        var grid = [SIMD3<Int32>: [Int]]()
+        for i in spots.indices { grid[cell(places[i]), default: []].append(i) }
+        // For every place, the nearest one on each other part.
         var close = [SIMD2<Int>: [(distance: Double, a: Int, b: Int)]]()
-        for i in stride(from: 0, to: points.count, by: skip) {
-            let c = cell(points[i].rest)
+        for i in spots.indices {
+            let c = cell(places[i]), own = spots[i].part
+            var best = [Int: (distance: Double, spot: Int)]()
             for x in -1...1 { for y in -1...1 { for z in -1...1 {
-                for j in grid[c &+ SIMD3(Int32(x), Int32(y), Int32(z))] ?? [] where parts[i] < parts[j] {
-                    let d = simd_distance(points[i].rest, points[j].rest)
-                    if d < reach { close[[parts[i], parts[j]], default: []].append((d, i, j)) }
+                for j in grid[c &+ SIMD3(Int32(x), Int32(y), Int32(z))] ?? [] where spots[j].part != own {
+                    let d = simd_distance(places[i], places[j])
+                    if d < reach, d < best[spots[j].part]?.distance ?? .infinity { best[spots[j].part] = (d, j) }
                 }
             } } }
+            for (other, found) in best { close[[min(own, other), max(own, other)], default: []].append(own < other ? (found.distance, i, found.spot) : (found.distance, found.spot, i)) }
         }
-        for key in close.keys.sorted(by: { ($0.x, $0.y) < ($1.x, $1.y) }).prefix(400) {
-            let pairs = (close[key] ?? []).sorted { $0.distance < $1.distance }
-            var a = [Int](), b = [Int]()
-            for pair in pairs where a.count < 40 || b.count < 40 {
-                if a.count < 40, !a.contains(pair.a) { a.append(pair.a) }
-                if b.count < 40, !b.contains(pair.b) { b.append(pair.b) }
+        func side(_ chosen: [Int]) -> Side {
+            var side = Side(), known = Set<SIMD3<Int>>(), taken = Set<Int>()
+            for i in chosen {
+                if side.triangles.count < 32, known.insert(spots[i].corners).inserted { side.triangles.append(spots[i].corners) }
+                if side.spots.count < 32, taken.insert(i).inserted { side.spots.append(spots[i]) }
             }
-            guard let first = pairs.first else { continue }
-            // Parts that follow the same bones cannot come apart.
-            guard Set((a + b).map { points[$0].bones }).count > 1 || Set((a + b).map { points[$0].share }).count > 1 else { continue }
-            let one = names[first.a], other = names[first.b], bone = rig.joints[points[first.b].owner].name
-            seams.append(Seam(a: a, b: b, rest: first.distance, place: one == other ? "in “\(one)” near \(bone)" : "between “\(one)” and “\(other)” near \(bone)"))
+            return side
         }
+        for key in close.keys.sorted(by: { ($0.x, $0.y) < ($1.x, $1.y) }).prefix(200) {
+            let pairs = (close[key] ?? []).sorted { ($0.distance, $0.a, $0.b) < ($1.distance, $1.a, $1.b) }
+            guard let first = pairs.first else { continue }
+            let a = side(pairs.map(\.a)), b = side(pairs.map(\.b))
+            // Parts that follow the same bones cannot come apart.
+            let pulls = (a.triangles + b.triangles).flatMap { [points[$0.x], points[$0.y], points[$0.z]] }
+            guard Set(pulls.map(\.bones)).count > 1 || Set(pulls.map(\.share)).count > 1 else { continue }
+            let near = spots[first.b], one = names[spots[first.a].part], other = names[near.part], bone = rig.joints[points[near.corners[near.share.x > 0.34 ? 0 : near.share.y > 0.34 ? 1 : 2]].owner].name
+            var seam = Seam(a: a, b: b, rest: 0, place: one == other ? "in “\(one)” near \(bone)" : "between “\(one)” and “\(other)” near \(bone)")
+            seam.rest = distance(seam) { points[$0].rest }
+            seams.append(seam)
+        }
+    }
+
+    private func place(_ spot: Spot, _ at: (Int) -> SIMD3<Double>) -> SIMD3<Double> {
+        at(spot.corners.x) * spot.share.x + at(spot.corners.y) * spot.share.y + at(spot.corners.z) * spot.share.z
+    }
+
+    /// How far the two sides of a seam are apart, from places on each to the faces of the other.
+    func distance(_ seam: Seam, _ at: (Int) -> SIMD3<Double>) -> Double {
+        var best = Double.infinity
+        for (from, to) in [(seam.a, seam.b), (seam.b, seam.a)] {
+            let faces = to.triangles.map { (at($0.x), at($0.y), at($0.z)) }
+            for spot in from.spots {
+                let p = place(spot, at)
+                for face in faces { best = min(best, Self.squared(p, face.0, face.1, face.2)) }
+            }
+        }
+        return best.squareRoot()
+    }
+
+    /// Squared distance from a point to a triangle.
+    private static func squared(_ p: SIMD3<Double>, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> Double {
+        func edge(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double {
+            let e = b - a, long = simd_length_squared(e), t = long > 0 ? min(1, max(0, simd_dot(p - a, e) / long)) : 0
+            return simd_distance_squared(p, a + e * t)
+        }
+        let n = simd_cross(b - a, c - a), area = simd_length_squared(n)
+        if area > 1e-24, simd_dot(simd_cross(b - a, p - a), n) >= 0, simd_dot(simd_cross(c - b, p - b), n) >= 0, simd_dot(simd_cross(a - c, p - c), n) >= 0 {
+            let d = simd_dot(p - a, n)
+            return d * d / area
+        }
+        return min(edge(a, b), edge(b, c), edge(c, a))
     }
 
     /// Points on the underside of a shoe.

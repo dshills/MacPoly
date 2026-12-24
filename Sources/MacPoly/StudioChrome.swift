@@ -26,7 +26,10 @@ final class StudioChrome {
     /// Takes files dropped anywhere but on the canvas. The window controller sets it.
     @ObservationIgnored var receive: @MainActor ([URL]) -> Bool = { _ in false }
 
-    init(editor: DocumentEditorState) { photo = StudioPhotoDesk(editor: editor) }
+    init(editor: DocumentEditorState) {
+        photo = StudioPhotoDesk(editor: editor)
+        editor.onBrowseAssets = { [weak self] in DispatchQueue.main.async { self?.openLibrary(.assets) } }
+    }
 
     /// The page the Library shows, remembered while the window is open.
     var libraryPage = AssetLibraryView.LibraryTab.examples

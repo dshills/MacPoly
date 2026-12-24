@@ -149,6 +149,7 @@ public enum SkinningEvaluator {
             throw WorldEvaluationError("EVAL_INVALID_IK", skeleton.id, "Invalid target for '\(constraint.name)'.")
         }
 
+        let pole = constraint.polePosition(objects: objectWorldMatrices)
         let chain = buildIKChain(
             endEffectorID: constraint.endEffectorJointID,
             chainLength: constraint.chainLength,
@@ -169,7 +170,7 @@ public enum SkinningEvaluator {
                 mid: chain[1],
                 tip: chain[2],
                 targetPos: targetPos,
-                poleTargetPos: constraint.poleTargetPosition,
+                poleTargetPos: pole,
                 weight: weight,
                 localTransforms: &localTransforms,
                 worldByID: worldByID
@@ -178,7 +179,7 @@ public enum SkinningEvaluator {
             try solveFABRIK(
                 chain: chain,
                 targetPos: targetPos,
-                poleTargetPos: constraint.poleTargetPosition,
+                poleTargetPos: pole,
                 weight: weight,
                 maxIterations: constraint.maxIterations,
                 localTransforms: &localTransforms,

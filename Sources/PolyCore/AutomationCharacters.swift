@@ -20,7 +20,7 @@ enum AutomationCharacters {
             if a.op == "character.moves" {
                 guard scene.skeletons[rigID] != nil else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
                 let made = try scene.humanMovesCommand(settings, skeletonID: rigID, name: try a.name.map { try AutomationRegistry.name($0) })
-                return .init(output: ["clips": made.moves.map(describe)], command: made.command)
+                return .init(output: try reply(["clips": made.moves.map(describe)], made.moves, rigID, scene), command: made.command)
             }
             guard let id = a.id else { throw AutomationError("\(a.op): 'id' is missing.") }
             var colors = [CharacterBody.Part: SIMD3<Double>]()
@@ -33,13 +33,21 @@ enum AutomationCharacters {
             guard place.count == 3 else { throw AutomationError("\(a.op): 'translation' needs three numbers.") }
             let body = CharacterBody(try a.build.map { try choice(CharacterBody.Build.self, $0, "build", a.op) } ?? .hero, height: a.height, head: a.head, legs: a.legs, width: a.width, colors: colors)
             let made = try scene.characterCommand(body, name: try AutomationRegistry.name(a.name), objectID: id, skeletonID: rigID, at: [place[0], place[1], place[2]], turn: a.turnDegrees ?? 0, moves: settings)
-            return .init(output: ["id": id.uuidString, "skeletonID": rigID.uuidString, "clips": made.moves.map(describe)], command: made.command)
+            let after = made.moves.contains { $0.motion.move.handsOnWeapon > 0 } ? try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot : scene
+            return .init(output: try reply(["id": id.uuidString, "skeletonID": rigID.uuidString, "clips": made.moves.map(describe)], made.moves, rigID, after), command: made.command)
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 
     private static func choice<T: RawRepresentable & CaseIterable>(_ type: T.Type, _ text: String, _ field: String, _ op: String) throws -> T where T.RawValue == String {
         guard let found = T(rawValue: text) else { throw AutomationError("\(op): '\(field)' must be one of \(T.allCases.map(\.rawValue).joined(separator: ", ")).") }
         return found
+    }
+
+    /// Weapon moves also tell where a handle goes.
+    private static func reply(_ output: [String: Any], _ moves: [MadeMove], _ rigID: SkeletonID, _ scene: DocumentSnapshot) throws -> [String: Any] {
+        guard moves.contains(where: { $0.motion.move.handsOnWeapon > 0 }), let grip = try scene.weaponGrip(skeletonID: rigID) else { return output }
+        func list(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
+        return output.merging(["grip": ["bone": grip.bone, "position": list(grip.position), "direction": list(grip.direction), "palm": list(grip.palm)]]) { $1 }
     }
 
     private static func describe(_ made: MadeMove) -> [String: Any] {

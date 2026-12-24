@@ -16,6 +16,9 @@ final class AutomationCharacterTests: XCTestCase {
                             ["op": "character.moves", "skeletonID": rig, "moves": ["walk", "run"], "style": "bouncy"]], on: .makeEmpty())
         XCTAssertEqual(made.scene.clips.values.map(\.name).sorted(), ["Hero Idle", "Hero Run", "Hero Walk"])
         XCTAssertEqual((made.results[1]["clips"] as? [[String: Any]])?.count, 2)
+        XCTAssertNil(made.results[1]["grip"])
+        let armed = try run([["op": "character.moves", "skeletonID": rig, "moves": ["frontFlip", "twoHandChop"]]], on: made.scene)
+        XCTAssertEqual((armed.results[0]["grip"] as? [String: Any])?["bone"] as? String, "Hand.R")
         for wrong: [String: Any] in [["op": "character.moves", "skeletonID": rig, "moves": ["walk"]], ["op": "character.moves", "skeletonID": rig, "moves": ["fly"]], ["op": "motion.check", "skeletonID": rig],
                                      ["op": "character.add", "id": id, "skeletonID": UUID().uuidString, "name": "Two"], ["op": "character.add", "id": UUID().uuidString, "skeletonID": UUID().uuidString, "name": "Two", "head": 0.9]] {
             XCTAssertThrowsError(try run([wrong], on: made.scene), "\(wrong)")

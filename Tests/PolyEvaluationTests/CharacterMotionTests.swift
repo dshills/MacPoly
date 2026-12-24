@@ -31,7 +31,7 @@ final class CharacterMotionTests: XCTestCase {
     func testOddProportionsAndPacesStillWork() throws {
         for body in [CharacterBody(.hero, height: 0.3), CharacterBody(.tall, height: 6), CharacterBody(.small, head: 0.42, legs: 0.25), CharacterBody(.stocky, width: 1.8), CharacterBody(.realistic, legs: 0.6, width: 0.6)] {
             for speed in [0.6, 1.5] {
-                let (scene, rig, moves) = try made(body, moves: .init(speed: speed))
+                let (scene, rig, moves) = try made(body, moves: .init(speed: speed, fps: speed > 1 ? 60 : 30))
                 for move in moves { XCTAssertEqual(try check(move.clipID, rig, scene).findings.map(\.message), [], "\(body.height) \(body.head) \(body.legs) \(body.width) at \(speed): \(move.name)") }
             }
         }
@@ -51,6 +51,79 @@ final class CharacterMotionTests: XCTestCase {
             XCTAssertEqual(mesh.vertices.map(\.position.y).min()!, 0, accuracy: 1e-9)
             XCTAssertEqual(mesh.vertices.map(\.position.y).max()!, CharacterBody(build).height, accuracy: 1e-9)
         }
+    }
+
+    func testFlipsAndWeaponMovesWorkOnEveryBody() throws {
+        let extra = HumanMove.allCases.filter { !HumanMove.basic.contains($0) }
+        for (build, style) in CharacterBody.Build.allCases.map({ ($0, HumanMove.Style.natural) }) + [(.hero, .bouncy), (.hero, .heavy)] {
+            let (scene, rig, moves) = try made(CharacterBody(build), moves: .init(moves: extra, style: style), at: [-1, 0, 2], turn: 70)
+            for move in moves {
+                let found = try check(move.clipID, rig, scene), place = "\(build) \(style) \(move.name)"
+                XCTAssertEqual(found.findings.map(\.message), [], place)
+                XCTAssertEqual(found.flight != nil, move.motion.move.isFlip, place)
+                if let flight = found.flight { XCTAssertEqual(flight.gravity, 1, accuracy: 0.05, place) }
+            }
+        }
+    }
+
+    /// A flip that hangs in the air or drops like a stone is told apart from a real one.
+    func testTheCheckMeasuresGravity() throws {
+        for (stretch, right) in [(1.0, true), (2.0, false), (0.5, false)] {
+            let (scene, rig, _) = try made(moves: .init(moves: [])), armature = try XCTUnwrap(scene.skeletons[rig]), body = try HumanBones(armature)
+            let motion = try body.motion(.backFlip, size: BodyMeasure(body, in: scene), fps: 60), clip = AnimationClip(name: "Flip", fps: Int(60 / stretch), startFrame: 0, endFrame: 0)
+            let command = try scene.poseKeysCommand(PoseKeys(poses: motion.poses), skeletonID: rig, clip: clip, label: "Flip")
+            let after = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot, found = try check(clip.id, rig, after)
+            XCTAssertEqual(!found.findings.contains { $0.problem == .wrongFall }, right, "time × \(stretch): \(found.findings.map(\.message))")
+            XCTAssertEqual(try XCTUnwrap(found.flight).gravity, 1 / (stretch * stretch), accuracy: 0.1 / (stretch * stretch))
+        }
+    }
+
+    /// Both hands stay on one handle, and what follows the right hand from the grip stays in the fist.
+    func testBothHandsStayOnTheHandle() throws {
+        for build in CharacterBody.Build.allCases {
+            let (scene, id, moves) = try made(CharacterBody(build), moves: .init(moves: [.twoHandReady, .twoHandChop]))
+            let rig = try XCTUnwrap(scene.skeletons[id]), body = try HumanBones(rig), size = BodyMeasure(body, in: scene), rest = rig.restWorldMatrices()
+            let right = try body.handle(size), left = try body.handle(size, isLeft: true), grip = try XCTUnwrap(scene.weaponGrip(skeletonID: id))
+            XCTAssertEqual(grip.bone, "Hand.R")
+            XCTAssertEqual(simd_distance(grip.position, right.place), 0, accuracy: 1e-9)
+            for move in moves { for frame in stride(from: 0, through: move.motion.frames, by: 3) {
+                let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: move.clipID, frame: frame).pose
+                let worlds = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)).jointWorldMatrices
+                func now(_ bone: JointID) throws -> simd_double4x4 { try XCTUnwrap(worlds[bone]) * (try XCTUnwrap(rest[bone])).inverse }
+                let hold = try now(body.right.hand), middle = hold.transformPoint(right.place), blade = simd_normalize(hold.transformDirection(right.blade))
+                let other = try now(body.left.hand).transformPoint(left.place) - middle
+                XCTAssertLessThan(simd_length(other - blade * simd_dot(other, blade)), size.arm * 0.035, "\(build) \(move.name) frame \(frame)")
+            } }
+        }
+    }
+
+    /// An armature from before keeps every clip as it was when it learns to flip.
+    func testOldClipsStayTheSameWhenARigLearnsToFlip() throws {
+        let (scene, id, moves) = try made(moves: .init(moves: [.idle, .walk, .run]))
+        XCTAssertTrue(try XCTUnwrap(scene.skeletons[id]).ikConstraints.allSatisfy { $0.poleObjectID == nil }, "Plain moves need no moving aim.")
+        let after = try DocumentReducer.apply(command: scene.humanMovesCommand(.init(moves: [.backFlip, .swordReady]), skeletonID: id).command, to: scene, selection: .init()).get().snapshot
+        XCTAssertTrue(try XCTUnwrap(after.skeletons[id]).ikConstraints.allSatisfy { $0.poleObjectID != nil })
+        func pose(_ scene: DocumentSnapshot, _ clip: ClipID, _ frame: Int) throws -> [JointID: simd_double4x4] {
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip, frame: frame).pose
+            return SkinningEvaluator.evaluateSkeleton(try XCTUnwrap(scene.skeletons[id]), pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)).jointWorldMatrices
+        }
+        for move in moves { for frame in 0...move.motion.frames {
+            let a = try pose(scene, move.clipID, frame), b = try pose(after, move.clipID, frame)
+            for (bone, world) in a { for k in 0..<4 { XCTAssertLessThan(simd_distance(world[k], try XCTUnwrap(b[bone])[k]), 1e-9, "\(move.name) \(frame)") } }
+        } }
+    }
+
+    /// An elbow follows its object, and goes back to the fixed point when the object is gone.
+    func testAnElbowFollowsItsAim() throws {
+        var rig = SkeletonResource.makeTwoBoneRig()
+        let tip = rig.joints[2].id, middle = rig.joints[1].id, aim = ObjectID()
+        rig.ikConstraints = [.init(endEffectorJointID: tip, targetWorldPosition: [0, 1, 0], poleTargetPosition: [0, 0.5, 5])]
+        func elbow(_ objects: [ObjectID: simd_double4x4]) throws -> SIMD3<Double> { try XCTUnwrap(SkinningEvaluator.evaluateSkeleton(rig, objectWorldMatrices: objects).jointWorldMatrices[middle]).transformPoint(.zero) }
+        let fixed = try elbow([:])
+        XCTAssertGreaterThan(fixed.z, 0.1)
+        rig.ikConstraints[0].poleObjectID = aim
+        XCTAssertLessThan(try elbow([aim: Transform(translation: [0, 0.5, -5]).matrix]).z, -0.1)
+        XCTAssertEqual(simd_distance(try elbow([:]), fixed), 0, accuracy: 1e-12)
     }
 
     func testTheCheckFindsSlidingFeet() throws {
@@ -85,7 +158,8 @@ final class CharacterMotionTests: XCTestCase {
         // A head of its own that stays behind when the chest leans, and shoes through the floor.
         let (scene, rig, moves) = try made(moves: .init(moves: [.attack]))
         let armature = try XCTUnwrap(scene.skeletons[rig]), hips = UInt16(try XCTUnwrap(armature.joints.firstIndex { $0.name == "Hips" }))
-        let hat = MeshHandle.cube(), object = SceneObject(name: "Hat", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 1.52, 0], scale: [0.15, 0.03, 0.15]), kind: .mesh(.init(meshID: hat.meshID, materialSlots: [])))
+        // A small hat with few corners, whose middle lies on the crown.
+        let hat = MeshHandle.cube(), object = SceneObject(name: "Hat", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 1.52, 0], scale: [0.04, 0.03, 0.04]), kind: .mesh(.init(meshID: hat.meshID, materialSlots: [])))
         let weights = Dictionary(uniqueKeysWithValues: hat.vertices.map { ($0.id, VertexSkinInfluence(jointIndices: [hips, 0, 0, 0], weights: [1, 0, 0, 0])) })
         let worn = try DocumentReducer.apply(command: .batch(commands: [.addObject(object: object, mesh: hat), .bindMeshToSkeleton(objectID: object.id, binding: MeshSkinBinding(skeletonID: rig, vertexWeights: weights))], label: ""),
                                              to: scene, selection: .init()).get().snapshot

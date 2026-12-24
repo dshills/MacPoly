@@ -36,12 +36,25 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertTrue(before.objects.isEmpty && before.skeletons.isEmpty && before.clips.isEmpty && before.materials.count == DocumentSnapshot.makeEmpty().materials.count, "one step back removes all of it")
     }
 
+    func testWeaponMovesTellWhereTheHandleGoesAndFlipsAreMeasured() async throws {
+        let plain = try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
+        XCTAssertNil(plain["grip"]?.objectValue)
+        let made = try await call("character_moves", #"{"skeleton":"Hero","moves":["swordSlash","backFlip"]}"#)
+        XCTAssertEqual(made["clips"]?.arrayValue?.compactMap { $0["clip"]?.stringValue }, ["Hero Sword Slash", "Hero Back Flip"])
+        XCTAssertEqual(made["grip"]?["bone"]?.stringValue, "Hand.R")
+        let place = try XCTUnwrap(made["grip"]?["position"]?.vec3Value)
+        XCTAssertLessThan(place.x, -0.3, "The right hand is on the figure's right.")
+        let check = try await call("motion_check", #"{"skeleton":"Hero","clips":["Hero Back Flip"]}"#)
+        XCTAssertEqual(check["ok"]?.boolValue, true)
+        XCTAssertEqual(try XCTUnwrap(check["clips"]?.arrayValue?.first?["flight"]?["gravity"]?.doubleValue), 1, accuracy: 0.05)
+    }
+
     func testMovesCanBeMadeAnewAndWrongSettingsChangeNothing() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
         try await call("character_moves", #"{"skeleton":"Hero Rig","moves":["walk","run"],"style":"heavy"}"#)
         let count = await host.readSnapshot().revision
         for (tool, settings) in [("character_add", #"{"name":"Hero"}"#), ("character_add", #"{"name":"B","build":"giant"}"#), ("character_add", #"{"name":"B","height":"tall"}"#), ("character_add", #"{"name":"B","height":90}"#),
-                                 ("character_add", #"{"name":"B","colors":{"top":"green"}}"#), ("character_add", #"{"name":"B","colors":{"hat":"#ffffff"}}"#), ("character_moves", #"{"skeleton":"Hero","moves":["dance"]}"#),
+                                 ("character_add", ##"{"name":"B","colors":{"top":"green"}}"##), ("character_add", ##"{"name":"B","colors":{"hat":"#ffffff"}}"##), ("character_moves", #"{"skeleton":"Hero","moves":["dance"]}"#),
                                  ("character_moves", #"{"skeleton":"Hero","moves":[]}"#), ("character_moves", #"{"skeleton":"Hero","moves":["walk"]}"#), ("character_moves", #"{"skeleton":"Nobody"}"#), ("motion_check", #"{"clips":["Fly"]}"#)] {
             try await call(tool, settings, fails: true)
         }

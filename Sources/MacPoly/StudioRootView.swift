@@ -65,6 +65,7 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.arrangeSelection) { target in
             ArrangeObjectsSheet(editor: editorState, target: target)
         }
+        .sheet(item: $editorState.assetEditing) { AssetSheet(editor: editorState, target: $0.target) }
         .sheet(item: $editorState.renameSelection) { target in
             BatchRenameSheet(editor: editorState, target: target)
         }

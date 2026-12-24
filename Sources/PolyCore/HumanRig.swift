@@ -170,9 +170,9 @@ public struct HumanRigMarkers: Sendable, Equatable {
         func goal(_ title: String, _ tip: JointID, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, natural: SIMD3<Double>) {
             let straight = simd_normalize(c - a), out = (b - a) - straight * simd_dot(b - a, straight)
             // The pole stands far away, so that a limb keeps bending the natural way when it reaches for something near the pole.
-            // A limb that is nearly straight may choose: elbows go back and down, knees forward and a little up.
-            let bent = out.length > 0.05 * simd_distance(a, c), long = simd_distance(a, b) + simd_distance(b, c)
-            let way = bent ? simd_normalize(out) : simd_normalize(natural)
+            // It stays in the plane of the limb, so the rest pose does not move at all.
+            let way = simd_normalize(out.length > 1e-6 * h ? out : natural - straight * simd_dot(natural, straight))
+            let long = simd_distance(a, b) + simd_distance(b, c)
             let pole = a + way * long * 5
             func add(_ joint: JointID, _ name: String, _ flip: Double) {
                 rig.ikConstraints.append(IKConstraint(name: name, endEffectorJointID: joint, chainLength: 2,
@@ -181,8 +181,8 @@ public struct HumanRigMarkers: Sendable, Equatable {
             add(tip, title + ".L", 1)
             if let other = pairs[tip] { add(other, title + ".R", -1) }
         }
-        goal("Hand IK", hand, shoulder, elbow, wrist, natural: [0.25, -0.55, -1])
-        goal("Foot IK", foot, thighHead, knee, ankle, natural: [0, 0.2, 1])
+        goal("Hand IK", hand, shoulder, elbow, wrist, natural: [0, 0, -1])
+        goal("Foot IK", foot, thighHead, knee, ankle, natural: [0, 0, 1])
         if center != 0 {
             rig.joints[0].restLocalTransform.translation.x += center
             for i in rig.ikConstraints.indices {
