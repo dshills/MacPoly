@@ -245,6 +245,7 @@ public struct InspectorView: View {
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
+                                ShapeSection(editor: editorState, object: obj)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
                                 PhysicsSection(editor: editorState)

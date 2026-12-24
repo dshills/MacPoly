@@ -223,7 +223,7 @@ struct MeshToolSketch: Sendable {
 
     static func knife() throws -> MeshToolSketch {
         let after = try MeshHandle.cube().bisect(planeOrigin: [0.1, 0, 0.1], planeNormal: simd_normalize([1, 0.35, -0.5]), clearInner: false, clearOuter: false, fillCap: false).get()
-        let old = Set(MeshHandle.cube().vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) })
+        let cube = MeshHandle.cube(), old = withExtendedLifetime(cube) { Set(cube.vertices.map { SIMD3($0.position.x, $0.position.y, $0.position.z) }) }
         let fresh = Set(after.vertices.filter { !old.contains(SIMD3($0.position.x, $0.position.y, $0.position.z)) }.map(\.id))
         return MeshToolSketch(after, newEdges: Set(after.edges.filter { fresh.contains($0.v0) && fresh.contains($0.v1) }.map(\.id)))
     }

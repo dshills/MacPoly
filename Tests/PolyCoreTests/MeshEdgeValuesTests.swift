@@ -95,7 +95,7 @@ final class MeshEdgeValuesTests: XCTestCase {
     }
 }
 
-private extension MeshHandle {
+extension MeshHandle {
     var surfaceVolume: Double {
         let place = Dictionary(uniqueKeysWithValues: vertices.map { ($0.id, SIMD3($0.position.x, $0.position.y, $0.position.z)) }), all = corners
         return faces.reduce(0) { sum, face in

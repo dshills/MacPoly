@@ -13,15 +13,15 @@ struct SelectedEdgesSection: View {
             let unit = editor.snapshot.displayUnit
             StudioSection("Selected Edges", systemImage: "line.diagonal", count: summary.count, open: true) {
                 VStack(alignment: .leading, spacing: 8) {
-                    EdgeValueField(title: "Length", suffix: unit.symbol, value: MeshEdgeSummary.shared(summary.lengths).map(unit.fromMeters), identifier: "length",
+                    TypedValueField(title: "Length", suffix: unit.symbol, value: MeshEdgeSummary.shared(summary.lengths).map(unit.fromMeters), identifier: "macpoly.edges.length",
                                    help: "Give every selected edge this length. Each connected group stays centered.") {
                         apply(.init(length: unit.toMeters($0)), "Set Edge Length")
                     }
-                    EdgeValueField(title: "Crease", suffix: "%", value: MeshEdgeSummary.shared(summary.creases).map { $0 * 100 }, identifier: "crease",
+                    TypedValueField(title: "Crease", suffix: "%", value: MeshEdgeSummary.shared(summary.creases).map { $0 * 100 }, identifier: "macpoly.edges.crease",
                                    help: "How sharp the edges stay when the shape is subdivided.") {
                         apply(.init(crease: $0 / 100), "Set Edge Crease")
                     }
-                    EdgeValueField(title: "Bevel Weight", suffix: "%", value: MeshEdgeSummary.shared(summary.bevelWeights).map { $0 * 100 }, identifier: "bevelWeight",
+                    TypedValueField(title: "Bevel Weight", suffix: "%", value: MeshEdgeSummary.shared(summary.bevelWeights).map { $0 * 100 }, identifier: "macpoly.edges.bevelWeight",
                                    help: "The share of the width that a Bevel modifier set to Weighted Edges gives these edges.") {
                         apply(.init(bevelWeight: $0 / 100), "Set Bevel Weight")
                     }
@@ -43,7 +43,7 @@ struct SelectedEdgesSection: View {
 }
 
 /// A number that several things may not share. It is then empty until someone types one.
-private struct EdgeValueField: View {
+struct TypedValueField: View {
     let title: String, suffix: String, value: Double?, identifier: String, help: String
     let commit: (Double) -> Void
     @State private var text = ""
@@ -59,7 +59,7 @@ private struct EdgeValueField: View {
                 .focused($focused)
                 .onSubmit(send)
                 .accessibilityLabel(title)
-                .accessibilityIdentifier("macpoly.edges.\(identifier)")
+                .accessibilityIdentifier(identifier)
             Text(suffix).foregroundStyle(.secondary).frame(width: 22, alignment: .leading)
         }
         .font(.caption)

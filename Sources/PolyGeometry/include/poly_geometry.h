@@ -526,6 +526,8 @@ PGMeshRef pg_mesh_create_uv_sphere(const uint8_t uuid[16], double radius, uint32
 PGMeshRef pg_mesh_create_cylinder(const uint8_t uuid[16], double radius, double height, uint32_t segments, bool capEnds);
 PGMeshRef pg_mesh_create_cone(const uint8_t uuid[16], double radiusBottom, double radiusTop, double height, uint32_t segments, bool capEnds);
 PGMeshRef pg_mesh_create_torus(const uint8_t uuid[16], double majorRadius, double minorRadius, uint32_t majorSegments, uint32_t minorSegments);
+PGMeshRef pg_mesh_create_circle(const uint8_t uuid[16], double radius, uint32_t segments, bool fan);
+PGMeshRef pg_mesh_create_geo_sphere(const uint8_t uuid[16], double radius, uint32_t divisions);
 PGMeshRef pg_mesh_create_sinusoid_grid(const uint8_t uuid[16], uint32_t quadsX, uint32_t quadsZ, double sizeX, double sizeZ, double amplitude, uint32_t seed);
 
 // Build from raw indexed polygon soup (OBJ / GLB import).

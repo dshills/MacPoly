@@ -13,7 +13,8 @@ extension InterfacePicture {
                 InterfacePicture("tool-push" + suffix, size: size, appearance: look) { try tool($0, .pushPull, .face, drag: 120) },
                 InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) },
                 InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
-                InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) }
+                InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) },
+                InterfacePicture("new-shapes" + suffix, size: size, appearance: look) { newShapes($0) }
             ]
         }
     }()
@@ -23,6 +24,17 @@ extension InterfacePicture {
         guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }) else { return }
         state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
         _ = state.commit(.addModifier(objectID: cube.id, modifier: ModifierSpec(kind: .bevel(width: 0.3, segments: 8, filter: .angle, angleDegrees: 30, shape: .init(profile: 0.6)))))
+    }
+
+    /// Shapes as they look right after adding them, with the settings of the last one.
+    private static func newShapes(_ controller: StudioWindowController) {
+        let state = controller.macPolyDocument.editorState
+        _ = state.commit(.deleteObjects(objectIDs: state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id), keepChildren: true))
+        for (index, kind) in [PrimitiveKind.plane(segX: 10, segZ: 10), .cone(capEnds: false), .circle(), .cylinder(capEnds: false), .geoSphere()].enumerated() {
+            guard state.addShape(kind), let id = state.snapshot.objectOrder.last, let made = state.snapshot.objects[id] else { return }
+            _ = state.commit(.setTransform(objectID: id, transform: Transform(translation: made.transform.translation + [Double(index % 3) * 2.6 - 2.6, 0, Double(index / 3) * 2.6])))
+            state.updateSelection { $0.selectedObjectIDs = [id]; $0.activeObjectID = id }
+        }
     }
 
     /// Edges of one cube with different weights, and the modifier that uses them.

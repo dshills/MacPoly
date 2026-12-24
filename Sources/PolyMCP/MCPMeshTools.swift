@@ -82,11 +82,12 @@ extension MCPToolRegistry {
                 required: ["object", "width"]
             )
         )
-    ] + MeshToolFamily.allCases.map(\.schema) + [edgeValuesSchema]
+    ] + MeshToolFamily.allCases.map(\.schema) + [edgeValuesSchema, shapeSchema]
 
     func callMeshTool(_ name: String, _ arguments: [String: JSONValue]) async throws -> MCPToolCallResult? {
         if name == "mesh_bevel" { return try await handleMeshBevel(arguments) }
         if name == Self.edgeValuesSchema.name { return try await handleEdgeValues(arguments) }
+        if name == Self.shapeSchema.name { return try await handleShape(arguments) }
         guard let family = MeshToolFamily(rawValue: name) else { return nil }
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENT", message: message) }
         let choices = family.tools.map(\.snakeName).joined(separator: ", ")

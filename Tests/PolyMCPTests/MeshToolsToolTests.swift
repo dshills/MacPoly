@@ -89,6 +89,24 @@ final class MeshToolsToolTests: XCTestCase {
         }
     }
 
+    func testAShapeIsAdjustedAfterwardsInOneStep() async throws {
+        let before = scene(.cylinder()), host = InMemoryMCPDocumentHost(initialSnapshot: before), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func set(_ args: [String: JSONValue]) async -> MCPToolCallResult { await registry.callTool(name: "object_set_shape", arguments: args.merging(["object": .string("Part")]) { a, _ in a }) }
+        let changed = await set(["height": .double(5), "segments": .int(12), "capEnds": .bool(false)])
+        XCTAssertFalse(changed.isError)
+        var now = await host.readSnapshot()
+        XCTAssertEqual(now.shape(of: now.objectOrder[0]), .cylinder(height: 5, segments: 12, capEnds: false))
+        _ = try await host.undo()
+        now = await host.readSnapshot()
+        XCTAssertEqual(now.shape(of: now.objectOrder[0]), .cylinder())
+        let ball = await set(["kind": .string("geoSphere"), "divisions": .int(3)])
+        XCTAssertFalse(ball.isError)
+        for wrong: [String: JSONValue] in [[:], ["rings": .int(4)], ["divisions": .int(0)], ["radius": .string("big")], ["kind": .string("blob")]] {
+            let refused = await set(wrong)
+            XCTAssertTrue(refused.isError, "\(wrong)")
+        }
+    }
+
     func testBevelModifierTakesTheSameChoices() async throws {
         let host = InMemoryMCPDocumentHost(initialSnapshot: scene(.cube())), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         let settings: [String: JSONValue] = ["object": .string("Part"), "kind": .string("bevel"), "width": .double(0.2), "segments": .int(12), "filter": .string("all"),

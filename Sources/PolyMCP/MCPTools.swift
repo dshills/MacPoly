@@ -92,10 +92,10 @@ internal struct MCPToolRegistry: Sendable {
         // 10-20: Objects & Hierarchy
         MCPToolSchema(
             name: "object_add_primitive",
-            description: "Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.",
+            description: "Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "kind": MCPSchemaBuilder.string("Primitive geometry kind.", enumValues: ["cube", "plane", "uvSphere", "cylinder", "cone", "torus"]),
+                    "kind": MCPSchemaBuilder.string("Primitive geometry kind.", enumValues: ["cube", "plane", "uvSphere", "geoSphere", "circle", "cylinder", "cone", "torus"]),
                     "name": MCPSchemaBuilder.string("Optional object name."),
                     "size": .object(["description": .string("Cube dimensions [x,y,z] or uniform scalar; or plane size.")]),
                     "width": MCPSchemaBuilder.number("Plane width in meters."),
@@ -112,6 +112,8 @@ internal struct MCPToolRegistry: Sendable {
                     "segX": MCPSchemaBuilder.integer("Plane X subdivisions."),
                     "segZ": MCPSchemaBuilder.integer("Plane Z subdivisions."),
                     "capEnds": MCPSchemaBuilder.boolean("Cap cylinder/cone ends (default true)."),
+                    "divisions": MCPSchemaBuilder.integer("Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4)."),
+                    "fan": MCPSchemaBuilder.boolean("Circle: triangles around the center instead of one face (default false)."),
                     "translation": MCPSchemaBuilder.vec3("World/local translation [x,y,z] in meters."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Euler XYZ rotation [rx,ry,rz] in degrees."),
                     "scale": .object(["description": .string("Scale [sx,sy,sz] or uniform scalar.")]),
@@ -9006,11 +9008,15 @@ internal struct MCPToolRegistry: Sendable {
             let majorSeg = UInt32(clamping: max(3, args["segments"]?.intValue ?? 32))
             let minorSeg = UInt32(clamping: max(3, args["minorSegments"]?.intValue ?? 16))
             return .torus(majorRadius: major, minorRadius: minor, majorSegments: majorSeg, minorSegments: minorSeg)
+        case "circle":
+            return .circle(radius: args["radius"]?.doubleValue ?? 1, segments: UInt32(clamping: max(3, args["segments"]?.intValue ?? 32)), fan: args["fan"]?.boolValue ?? false)
+        case "geosphere", "icosphere":
+            return .geoSphere(radius: args["radius"]?.doubleValue ?? 1, divisions: UInt32(clamping: max(1, args["divisions"]?.intValue ?? 4)))
         default:
             throw MCPToolError(
                 code: "INVALID_PRIMITIVE",
                 message: "Unknown primitive kind '\(rawKind)'.",
-                suggestedAction: "Use cube, plane, uvSphere, cylinder, cone, or torus."
+                suggestedAction: "Use cube, plane, uvSphere, geoSphere, circle, cylinder, cone, or torus."
             )
         }
     }
