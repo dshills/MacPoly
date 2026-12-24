@@ -15,12 +15,14 @@ public final class FilmStrips {
     private let output: Output
     private var first = FilmHalf(color: [], albedo: [], normal: [], depth: [])
     private var second = FilmHalf(color: [], albedo: [], normal: [], depth: [])
+    /// Rows cleaned at a time. Denoising needs far more memory per pixel than keeping the rows does.
+    private let batch: Int
     /// The picture row where the kept rows start, and the next row to hand out.
     private var kept = 0, next = 0
 
     /// The scale has to come from the whole picture, for example from a small version of it.
     public init(denoiser: FilmDenoiser, width: Int, height: Int, scale: FilmScale,
-                settings: FilmDenoiserSettings = .init(), output: @escaping Output) throws {
+                settings: FilmDenoiserSettings = .init(), pixelsAtOnce: Int = 1_500_000, output: @escaping Output) throws {
         guard (1...16384).contains(width), (1...16384).contains(height) else {
             throw FilmDenoiserError("A picture can have up to 16,384 pixels a side.")
         }
@@ -30,6 +32,8 @@ public final class FilmStrips {
         self.scale = scale
         self.settings = settings
         self.output = output
+        // Fewer rows than the borders need would mostly clean borders.
+        batch = max(2 * settings.reach, pixelsAtOnce / width - 2 * settings.reach)
     }
 
     /// Whether every row has been handed out.
@@ -43,8 +47,16 @@ public final class FilmStrips {
                   && $0.normal.count == count && $0.depth.count == count }) else {
             throw FilmDenoiserError("Add full rows of both halves, from top to bottom.")
         }
-        first.append(a)
-        second.append(b)
+        // Small portions, so that only one of them is copied and cleaned at a time.
+        for start in stride(from: 0, to: count, by: batch * width) {
+            let part = start..<min(start + batch * width, count)
+            first.append(a, part)
+            second.append(b, part)
+            try autoreleasepool { try clean(isCancelled) }
+        }
+    }
+
+    private func clean(_ isCancelled: () -> Bool) throws {
         let rows = first.color.count / width
         let end = kept + rows
         let ready = end == height ? height : end - settings.reach
@@ -61,11 +73,11 @@ public final class FilmStrips {
 }
 
 private extension FilmHalf {
-    mutating func append(_ other: FilmHalf) {
-        color += other.color
-        albedo += other.albedo
-        normal += other.normal
-        depth += other.depth
+    mutating func append(_ other: FilmHalf, _ range: Range<Int>) {
+        color += other.color[range]
+        albedo += other.albedo[range]
+        normal += other.normal[range]
+        depth += other.depth[range]
     }
 
     mutating func removeFirst(_ count: Int) {

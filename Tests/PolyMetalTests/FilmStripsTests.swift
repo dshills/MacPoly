@@ -47,7 +47,7 @@ final class FilmStripsTests: XCTestCase {
             for size in [1, 13, 64, height] {
                 var result = [SIMD4<Float>]()
                 let strips = try FilmStrips(denoiser: denoiser, width: width, height: height, scale: scale,
-                                            settings: settings) { row, pixels in
+                                            settings: settings, pixelsAtOnce: size == 64 ? 1_500_000 : 1) { row, pixels in
                     XCTAssertEqual(row * self.width, result.count)
                     result += pixels
                 }
@@ -61,6 +61,48 @@ final class FilmStripsTests: XCTestCase {
                 XCTAssertEqual(different, 0, "Strips of \(size) rows differ in \(different) pixels.")
             }
         }
+    }
+
+    /// Set MACPOLY_STRIP_MEMORY=1 to measure the widest picture. It needs several hundred megabytes.
+    func testWidestPictureStaysWithinMemory() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["MACPOLY_STRIP_MEMORY"] == nil, "Only on request.")
+        let wide = 16384, rows = 128, count = wide * rows
+        func half(_ shift: Int) -> FilmHalf {
+            FilmHalf(color: (0..<count).map { [Float(($0 + shift) % 97) / 97, 0.4, 0.3, 1] },
+                     albedo: .init(repeating: [0.5, 0.5, 0.5, 1], count: count),
+                     normal: .init(repeating: [0, 0, 1, 0], count: count), depth: .init(repeating: 3, count: count))
+        }
+        func used() -> Int {
+            var info = task_vm_info_data_t()
+            var size = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+            _ = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) {
+                    task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &size)
+                }
+            }
+            return Int(info.phys_footprint)
+        }
+        let before = used(), peak = Peak()
+        let watch = DispatchSource.makeTimerSource(queue: .global(qos: .userInteractive))
+        watch.setEventHandler { peak.raise(used()) }
+        watch.schedule(deadline: .now(), repeating: .milliseconds(5))
+        watch.resume()
+        let start = Date()
+        var done = 0
+        let strips = try FilmStrips(denoiser: FilmDenoiser(), width: wide, height: 16384,
+                                    scale: .init(gain: 1, distance: 3)) { _, pixels in done += pixels.count }
+        for shift in 0..<2 { try autoreleasepool { try strips.append(half(shift), half(shift + 50)) } }
+        watch.cancel()
+        let megabytes = (peak.value - before) >> 20
+        print("STRIPS peak \(megabytes) MB, \(done / 1_000_000) megapixels in \(Date().timeIntervalSince(start)) s")
+        XCTAssertLessThan(megabytes, 1024)
+    }
+
+    private final class Peak: @unchecked Sendable {
+        private let lock = NSLock()
+        private var most = 0
+        var value: Int { lock.withLock { most } }
+        func raise(_ bytes: Int) { lock.withLock { most = max(most, bytes) } }
     }
 
     /// A strip that measured its own brightness and distance would show its edge. This proves that the test above can fail.
