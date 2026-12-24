@@ -166,14 +166,15 @@ def costs(rows):
         def middle(key):
             found = [t[key]["median"] for t in runs if key in t]
             return statistics.median(found) if found else 0
-        turn = middle("turn")
+        # Builds that draw a moving view smaller also time it at full size, which is what the parts add up to.
+        turn = middle("turnAllPixels") or middle("turn")
         if not turn:
             continue
         effects = max(0, turn - middle("turnWithoutEffects"))
         # Three quarters of the pixels went away, so all of them cost four thirds of what that saved.
         pixels = min(turn, max(0, turn - middle("turnQuarterPixels")) * 4 / 3)
         parts = {"screen effects": effects, "other work per pixel": max(0, pixels - effects),
-                 "processor": middle("turnProcessor")}
+                 "processor": middle("turnAllPixelsProcessor") or middle("turnProcessor")}
         parts["shapes and the rest"] = max(0, turn - sum(parts.values()))
         kinds = [k for k in ("changeMaterial", "changeLight", "changePosition") if middle(k)]
         change = {}

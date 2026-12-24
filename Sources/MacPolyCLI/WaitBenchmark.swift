@@ -112,6 +112,13 @@ enum WaitBenchmark {
             renderer.shadingMode = .sceneLit
         }
 
+        /// Shows a project without its own light on the stage, as the app does.
+        func dress(for packet: RenderPacket) {
+            guard ViewStage.suits(packet) else { return }
+            renderer.shadingMode = .materialPreview
+            renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+        }
+
         /// Draws one frame and waits for the graphics chip. Returns the part of the time spent on the processor.
         @discardableResult
         func draw(_ packet: RenderPacket) throws -> Double {
@@ -187,6 +194,7 @@ enum WaitBenchmark {
         let read = try milliseconds { scene = try load(url) }
         let solve = milliseconds { packet = evaluator.evaluate(snapshot: scene, frame: 0, quality: .viewport, aspectRatio: aspect(size)) }
         guard !packet.hasBlockingErrors else { throw Failure("The scene could not be evaluated.") }
+        canvas.dress(for: packet)
         let first = try milliseconds { try canvas.draw(packet) }
         report.timings["open"] = .init(samples: [read + solve + first])
         report.timings["openRead"] = .init(samples: [read])
@@ -231,6 +239,10 @@ enum WaitBenchmark {
             report.timings[name + "Processor"] = .init(samples: processor)
         }
         try turn("turn", canvas, packet)
+        report.notes.append("The turn was drawn at \(Int((canvas.renderer.lastSceneScale * 100).rounded())) percent of the width and height.")
+        try save(canvas.pixels(), size, folder.appendingPathComponent("\(report.scene)-moving.png"))
+        canvas.renderer.adaptsToMotion = false
+        try turn("turnAllPixels", canvas, packet)
         try canvas.draw(evaluator.reproject(packet, cameraOverride: orbit(packet)(0.25)))
         try save(canvas.pixels(), size, folder.appendingPathComponent("\(report.scene)-turned.png"))
 
@@ -279,6 +291,8 @@ enum WaitBenchmark {
         try turn("turnWithoutEffects", canvas, evaluator.evaluate(snapshot: plain, frame: 0, quality: .viewport, aspectRatio: aspect(size)))
         report.graphicsBytes = UInt64(device.currentAllocatedSize)
         let small = try Canvas(device, width: size.width / 2, height: size.height / 2)
+        small.dress(for: packet)
+        small.renderer.adaptsToMotion = false
         try turn("turnQuarterPixels", small, evaluator.evaluate(snapshot: scene, frame: 0, quality: .viewport, aspectRatio: aspect(size)))
     }
 
@@ -294,6 +308,7 @@ enum WaitBenchmark {
         report.instances = packet.instances.count + packet.instanceBatches.count
         try canvas.draw(packet)
         canvas.renderer.shadingMode = .pathTraced
+        canvas.renderer.adaptsToMotion = false
         report.timings["tracedSwitchOn"] = .init(samples: [try milliseconds { try canvas.draw(packet) }])
         guard canvas.renderer.pathTraceSampleCount == 1 else { throw Failure("The canvas fell back to the plain view.") }
 
@@ -307,6 +322,21 @@ enum WaitBenchmark {
             })
         }
         report.timings["tracedFirstPicture"] = .init(samples: first)
+
+        // A hand on the mouse changes the camera more often than this view can draw.
+        canvas.renderer.adaptsToMotion = true
+        var moving: [Double] = []
+        for i in 1...(quick ? 5 : 13) {
+            let ahead = evaluator.reproject(packet, cameraOverride: path(Double(i) / 40 + 0.01))
+            packet = evaluator.reproject(packet, cameraOverride: path(Double(i) / 40 + 0.02))
+            let time = try milliseconds {
+                canvas.renderer.currentPacket = ahead
+                try canvas.draw(packet)
+            }
+            if i > 3 { moving.append(time) }
+        }
+        report.timings["tracedTurn"] = .init(samples: moving)
+        canvas.renderer.adaptsToMotion = false
 
         let last = quick ? 64 : 256, shown = canvas.renderer.maxViewportPathTraceSamples
         packet = evaluator.reproject(packet, cameraOverride: path(0))

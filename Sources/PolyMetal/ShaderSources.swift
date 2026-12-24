@@ -3499,7 +3499,7 @@ kernel void post_ssao_kernel(
     float radiusMeters = max(pp.params0.y, 0.05f);
     float intensity = clamp(pp.params0.x, 0.0f, 2.0f);
     float viewDist = max(abs(centerPos.z), 0.1f);
-    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f, 36.0f);
+    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f * pp.params1.z, 36.0f * pp.params1.z);
 
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
@@ -3578,12 +3578,13 @@ kernel void post_bloom_blur_kernel(
         return;
     }
 
-    int2 dir = int2(int(round(pp.params1.z)), int(round(pp.params1.w)));
+    // Shorter steps in a smaller picture keep the glow as wide as it is at full size.
+    float2 dir = pp.params1.zw;
     const float weights[5] = { 0.227027f, 0.1945946f, 0.1216216f, 0.054054f, 0.016216f };
     float3 sum = bloomIn.read(gid).rgb * weights[0];
     for (int k = 1; k < 5; ++k) {
-        int2 pPos = clamp(int2(gid) + dir * (k * 2), int2(0), int2(int(bw) - 1, int(bh) - 1));
-        int2 pNeg = clamp(int2(gid) - dir * (k * 2), int2(0), int2(int(bw) - 1, int(bh) - 1));
+        int2 pPos = clamp(int2(gid) + int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
+        int2 pNeg = clamp(int2(gid) - int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
         sum += (bloomIn.read(uint2(pPos)).rgb + bloomIn.read(uint2(pNeg)).rgb) * weights[k];
     }
     bloomOut.write(float4(sum, 1.0f), gid);
