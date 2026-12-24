@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import PolyCore
+import PolyExchange
 import PolyGeometry
 import simd
 
@@ -104,6 +105,37 @@ extension InterfacePicture {
         try await Task.sleep(for: .seconds(mode == .pathTraced ? 12 : 2))
     }
 
+    /// A ball as a 3D scanner writes it, with a color on each point and no material.
+    private static func scan() throws -> URL {
+        var points = [String](), faces = [String]()
+        let around = 32, down = 18
+        for j in 0...down {
+            for i in 0..<around {
+                let a = 2 * Double.pi * Double(i) / Double(around), b = Double.pi * Double(j) / Double(down), r = 0.8 + 0.1 * sin(3 * a) * sin(b), t = Double(j) / Double(down)
+                points.append("\(r * sin(b) * cos(a)) \(r * cos(b) + 0.8) \(r * sin(b) * sin(a)) \(Int(245 - 185 * t)) \(Int(130 + 60 * sin(b))) \(Int(60 + 150 * t))")
+                guard j < down else { continue }
+                let k = (i + 1) % around, (p, q, u, v) = (j * around + i, j * around + k, (j + 1) * around + k, (j + 1) * around + i)
+                if j > 0 { faces.append("3 \(p) \(q) \(u)") }
+                if j < down - 1 { faces.append("3 \(p) \(u) \(v)") }
+            }
+        }
+        let header = ["ply", "format ascii 1.0", "element vertex \(points.count)"] + ["x", "y", "z"].map { "property float \($0)" }
+            + ["red", "green", "blue"].map { "property uchar \($0)" } + ["element face \(faces.count)", "property list uchar int vertex_indices", "end_header"]
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Scanned Shell.ply")
+        try Data(((header + points + faces).joined(separator: "\n") + "\n").utf8).write(to: file)
+        return file
+    }
+
+    private static func imported(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState, file = try scan(), result = try ExchangeRegistry.read(.ply, from: file)
+        state.deleteSelection()  // the cube every new scene starts with
+        let plan = try SceneImportPlan.add([result], to: state.committedSnapshot)
+        try colorCheck(try state.finishImport([result], plan: plan, scene: nil, requested: state.history.request, files: [file], dismiss: {}), "the scan comes in")
+        state.shadingMode = .materialPreview
+        state.frameSelection()
+        try await Task.sleep(for: .seconds(2))
+    }
+
     static var pointColors: [InterfacePicture] {
         func shot(_ name: String, _ size: NSSize = NSSize(width: 1500, height: 1100), light: Bool = false,
                   _ make: @escaping @MainActor (StudioWindowController) async throws -> Void) -> InterfacePicture {
@@ -114,6 +146,8 @@ extension InterfacePicture {
             shot("colors-small", NSSize(width: 1024, height: 700)) { try await painted($0) },
             shot("colors-live") { try await shown($0, .materialPreview) }, shot("colors-live-light", light: true) { try await shown($0, .materialPreview) },
             shot("colors-lit") { try await shown($0, .sceneLit) }, shot("colors-solid") { try await shown($0, .solid) },
+            shot("colors-import") { $0.macPolyDocument.editorState.beginImport([try scan()]); try await Task.sleep(for: .seconds(4)) },
+            shot("colors-imported") { try await imported($0) },
             shot("colors-traced") { try await shown($0, .pathTraced) },
             shot("colors-check") { try await runColorChecks($0) }
         ]
