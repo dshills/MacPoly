@@ -33,7 +33,7 @@ The menu of each picture, and the settings below the pictures, hold the rest:
 
 Choose **Add Sliders for All Shapes**. Sliders appear beside the face on the canvas. A left and a right shape share one pad: up moves both, and sideways moves one side.
 
-Drag a knob to pose the face. The diamond beside a slider writes a keyframe at the playhead, and with **Auto Key** on every drag does. So a talking face can be animated without the inspector.
+Drag a knob to pose the face. The diamond beside a slider writes a keyframe at the playhead, and with **Auto Key** on every drag does. So a talking face can be animated without the inspector. The keys of each slider have their own row in the timeline. Click a key to go to its frame, or right-click it to delete it.
 
 A slider adds to the strength that a shape already has, and the sum stays inside the range of the shape.
 
