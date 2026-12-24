@@ -74,7 +74,7 @@ extension MCPToolRegistry {
         guard action == "import" else { return .json(.object(reply)) }
         if args["replaceScene"]?.boolValue == true {
             let scene = try SceneImportPlan.scene(results)
-            await host.replaceDocument(snapshot: scene, selection: scene.defaultInitialSelection, fileURL: nil)
+            try await host.replaceDocument(snapshot: scene, selection: scene.defaultInitialSelection, fileURL: nil)
             reply["objectCount"] = .int(Int64(scene.objects.count))
         } else {
             let plan = try SceneImportPlan.add(results, to: before)

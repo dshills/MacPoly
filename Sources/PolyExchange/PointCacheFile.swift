@@ -96,7 +96,7 @@ public enum PointCacheFile {
         defer { try? file.close() }
         let head = try header(file, format, fps: fps, name: url.lastPathComponent)
         guard head.points == mesh.vertexCount else {
-            throw ExchangeError.invalidInput("‘\(url.lastPathComponent)’ moves \(head.points.formatted()) points, but ‘\(object)’ has \(mesh.vertexCount.formatted()). Choose the mesh that the file was made with.")
+            throw ExchangeError.invalidInput("‘\(url.lastPathComponent)’ moves \(head.points.formatted()) point\(head.points == 1 ? "" : "s"), but ‘\(object)’ has \(mesh.vertexCount.formatted()). Choose the mesh that the file was made with.")
         }
         var recorder = try MeshMotion.Recorder(mesh: mesh, frameCount: head.frames, onDisk: true), choice = axes
         try file.seek(toOffset: head.offset)

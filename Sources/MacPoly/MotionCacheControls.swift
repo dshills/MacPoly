@@ -37,7 +37,7 @@ final class MotionCacheController {
                     let value = try await worker.value
                     if !Task.isCancelled { try finish(value) }
                 } catch {
-                    if !Task.isCancelled { failure = (objectID, error.localizedDescription) }
+                    if !Task.isCancelled { failure = (objectID, ExchangeError.plainText(error)) }
                 }
             } onCancel: { worker.cancel() }
             (job, progress) = (nil, nil)
@@ -143,7 +143,8 @@ struct MotionCacheSection: View {
 
     @ViewBuilder
     private var start: some View {
-        StudioHint("Record how this shape moves, so that it plays without its bones or physics. Or play a motion file from another program.")
+        StudioHint(editor.activeClip == nil ? "Nothing moves yet. Animate this shape or its bones to record it, or play a motion file from another program."
+                   : "Record how this shape moves, so that it plays without its bones or physics. Or play a motion file from another program.")
         Button { editor.recordMotion(of: object.id) } label: { Label("Record Motion", systemImage: "record.circle").frame(maxWidth: .infinity) }
             .disabled(editor.activeClip == nil)
             .help(editor.activeClip == nil ? "Animate the shape or its bones first" : "Records every frame of the animation that is playing")

@@ -340,7 +340,7 @@ struct SceneImportView: View {
                 try Task.checkCancellation()
                 _ = try editor.finishImport(results, plan: plan, scene: scene, requested: requested, files: files, dismiss: dismiss)
             } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
+                if !Task.isCancelled { failure = ExchangeError.plainText(error) }
             }
         }
     }

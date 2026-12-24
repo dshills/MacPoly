@@ -169,7 +169,7 @@ final class SceneImportSession {
             case .success(let (result, summary)):
                 items[index].state = .ready(result, summary)
                 pictures.draw(result.snapshot, for: file)
-            case .failure(let error): items[index].state = .failed(error.localizedDescription)
+            case .failure(let error): items[index].state = .failed(ExchangeError.plainText(error))
             }
         }
         readers[file] = task

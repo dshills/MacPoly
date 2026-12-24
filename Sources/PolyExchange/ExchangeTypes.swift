@@ -94,6 +94,14 @@ public enum ExchangeError: Error, Sendable, Equatable, LocalizedError {
             return "I/O failure: \(message)"
         }
     }
+
+    /// The message for a person, without the kind of error in front.
+    public static func plainText(_ error: any Error) -> String {
+        switch error as? ExchangeError {
+        case .invalidInput(let message, line: nil), .unsupportedFeature(let message), .ioFailure(let message): message
+        default: error.localizedDescription
+        }
+    }
 }
 
 // MARK: - GLB Options

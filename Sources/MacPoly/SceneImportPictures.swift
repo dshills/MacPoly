@@ -64,12 +64,14 @@ final class SceneImportPictures {
         struct Plan: Sendable {
             let frames: [Int]
             let seconds: Double
-            let bounds: BoundingBox3d
+            let eye: SIMD3<Double>
+            let target: SIMD3<Double>
         }
 
         private static let size = (width: 640, height: 440), pictures = 16
         /// Scenes with more points than this get one picture, so that the window stays quick.
         private static let heavy = 400_000
+        private static let lens = 60.0, toEye = simd_normalize(SIMD3(0.52, 0.34, 0.82))
         private var renderer: OffscreenRenderer?
         private let evaluator = SceneEvaluator()
 
@@ -82,23 +84,45 @@ final class SceneImportPictures {
                 frames = (0..<count).map { clip.startFrame + (count > length ? $0 : length * $0 / count) }
                 seconds = min(8, max(0.4, Double(length) / clip.preciseFPS))
             }
-            var bounds = BoundingBox3d.empty
+            var corners = [SIMD3<Double>]()
             for frame in frames {
-                let next = evaluator.evaluate(snapshot: scene, clipID: clip?.id, frame: frame).sceneBounds
-                if next.isValid { bounds = bounds.union(next) }
+                for instance in evaluator.evaluate(snapshot: scene, clipID: clip?.id, frame: frame).instances where instance.renderVisible && instance.worldBounds.isValid {
+                    let box = instance.worldBounds
+                    for corner in 0..<8 {
+                        corners.append(SIMD3(corner & 1 == 0 ? box.min.x : box.max.x, corner & 2 == 0 ? box.min.y : box.max.y, corner & 4 == 0 ? box.min.z : box.max.z))
+                    }
+                }
             }
-            guard bounds.isValid else { throw CocoaError(.featureUnsupported) }
-            return Plan(frames: frames, seconds: seconds, bounds: bounds)
+            guard let place = Self.place(seeing: corners) else { throw CocoaError(.featureUnsupported) }
+            return Plan(frames: frames, seconds: seconds, eye: place.eye, target: place.target)
+        }
+
+        /// The closest place that still sees every point, with a little room around them.
+        private static func place(seeing points: [SIMD3<Double>]) -> (eye: SIMD3<Double>, target: SIMD3<Double>)? {
+            guard let first = points.first else { return nil }
+            let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), toEye)), up = simd_cross(toEye, right), aspect = Double(size.width) / Double(size.height)
+            let tall = tan(CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2) * 0.86, wide = tall * aspect
+            // Each point keeps the eye behind a line on either side. Where the two outermost lines meet is the closest place.
+            func fit(_ axis: SIMD3<Double>, _ slope: Double) -> (offset: Double, distance: Double) {
+                var high = -Double.infinity, low = -Double.infinity
+                for point in points {
+                    let across = simd_dot(point - first, axis), near = simd_dot(point - first, toEye) * slope
+                    (high, low) = (max(high, near + across), max(low, near - across))
+                }
+                return ((high - low) / 2, (high + low) / 2 / slope)
+            }
+            let x = fit(right, wide), y = fit(up, tall), depth = points.reduce(0) { $0 + simd_dot($1 - first, toEye) } / Double(points.count)
+            let nearest = points.map { simd_dot($0 - first, toEye) }.max() ?? 0
+            let distance = max(x.distance, y.distance, nearest + 0.001), middle = first + right * x.offset + up * y.offset
+            return (middle + toEye * distance, middle + toEye * min(depth, distance - 0.001))
         }
 
         func draw(_ scene: DocumentSnapshot, _ plan: Plan, frame: Int) throws -> CGImage {
             let renderer = try self.renderer ?? OffscreenRenderer()
             self.renderer = renderer
-            let aspect = Double(Self.size.width) / Double(Self.size.height), lens = 60.0, target = plan.bounds.center
-            let half = CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2
-            let distance = max(simd_length(plan.bounds.extents) / 2, 0.001) * 1.02 / sin(half)
-            let eye = target + simd_normalize(SIMD3(0.52, 0.34, 0.82)) * distance
-            let camera = CameraOverride.lookAt(eye: eye, target: target, projection: .perspective(focalLengthMM: lens), near: max(distance * 0.01, 1e-4), far: distance * 4 + 1, aspectRatio: aspect)
+            let aspect = Double(Self.size.width) / Double(Self.size.height), distance = simd_distance(plan.eye, plan.target)
+            let camera = CameraOverride.lookAt(eye: plan.eye, target: plan.target, projection: .perspective(focalLengthMM: Self.lens),
+                                               near: max(distance * 0.01, 1e-4), far: distance * 10 + 1, aspectRatio: aspect)
             let packet = evaluator.evaluate(snapshot: scene, clipID: scene.renderSettings.activeClipID, frame: frame, quality: .full, cameraOverride: camera, aspectRatio: aspect)
             let output = try renderer.renderFrame(packet: packet, settings: RenderSettings(width: Self.size.width, height: Self.size.height, transparentBackground: true), shadingMode: .materialPreview)
             guard let source = CGImageSourceCreateWithData(output.pngData as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw CocoaError(.fileReadCorruptFile) }

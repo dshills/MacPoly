@@ -138,7 +138,7 @@ extension DocumentSnapshot {
     mutating func add(_ set: CurveSet, to id: ObjectID, title: String, materialSlots: [MaterialID?] = []) throws -> [(object: ObjectID, mesh: MeshHandle, strand: CurveSet.Strand)]? {
         var result = [(object: ObjectID, mesh: MeshHandle, strand: CurveSet.Strand)]()
         // A zero with a minus sign does not come back from a project, which would then count as changed.
-        let points = set.points.map { $0 + .zero }
+        let points = set.points.map { $0 + SIMD3<Double>.zero }
         for strand in set.strands {
             guard let source = strand.source(points), (try? source.validate()) != nil else { return nil }
             let mesh = try source.generateMesh(), data = MeshObjectData(meshID: mesh.meshID, materialSlots: materialSlots)
