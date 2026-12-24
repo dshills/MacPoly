@@ -39,6 +39,8 @@ public struct ConvexParts: Sendable {
         let total = Double(max(1, whole.blocked.count))
         // Small notches, such as the steps of a stair, count by their own size.
         let allowed = max(1, min(options.tolerance * whole.hull.volume / grid.cellVolume, 0.02 * total))
+        // A door in a thin wall is little of a large hut, so every hull is also judged by its own size.
+        func enough(_ part: Part) -> Double { min(allowed, max(Self.fewest, Self.share * part.hull.volume / grid.cellVolume)) }
 
         // Shells that never touch are parts already, unless there are far too many of them.
         var parts = Self.shells(points, triangles)
@@ -49,20 +51,23 @@ public struct ConvexParts: Sendable {
         while let worst = open.indices.max(by: { open[$0].blocked.count < open[$1].blocked.count }) {
             try Task.checkCancellation()
             let part = open.remove(at: worst)
-            guard Double(part.blocked.count) > allowed, open.count + done.count + 2 <= budget,
+            guard Double(part.blocked.count) > enough(part), open.count + done.count + 2 <= budget,
                   let pieces = try part.split(grid, room: budget - open.count - done.count) else {
                 done.append(part)
                 continue
             }
             open += pieces
         }
-        done = try Self.merged(done, grid, limit: options.limit, allowed: allowed)
+        done = try Self.merged(done, grid, limit: options.limit, enough: enough)
         done.sort { ($0.hull.volume, $0.low.x, $0.low.y, $0.low.z) > ($1.hull.volume, $1.low.x, $1.low.y, $1.low.z) }
         hulls = try Self.covering(all, done.map(\.hull), slack: grid.cell * 1e-3)
         var still = Set<Int>()
         for part in done { still.formUnion(part.blocked) }
         blocked = Double(still.count) / total
     }
+
+    /// How much of a hull may be free space, and how many cells of it are too few to tell.
+    private static let share = 0.03, fewest = 6.0
 
     // MARK: - Geometry
 
@@ -182,11 +187,29 @@ public struct ConvexParts: Sendable {
             for p in hull.points { low = simd_min(low, p); high = simd_max(high, p) }
             (self.low, self.high) = (low, high)
             let planes = Self.planes(hull)
+            // No surface runs through a free cell, so one that reaches into the hull at all is blocked. Its middle alone would miss thin walls.
+            let half = grid.cell / 2, reach = planes.map { simd_reduce_add(abs($0.normal)) * half }
             blocked = (candidates ?? grid.freeCells).filter { index in
                 let p = grid.center(index)
-                guard p.x > low.x, p.y > low.y, p.z > low.z, p.x < high.x, p.y < high.y, p.z < high.z else { return false }
-                return planes.allSatisfy { $0.distance(p) < 0 }
+                guard simd_reduce_min(p - low) > -half, simd_reduce_min(high - p) > -half else { return false }
+                guard zip(planes, reach).allSatisfy({ $0.distance(p) < $1 }) else { return false }
+                return Self.reaches(planes, into: p, half: half * 0.98)
             }
+        }
+
+        /// Whether a cell and a hull share space. A point walks between the two until it is in both.
+        private static func reaches(_ planes: [Plane], into middle: SIMD3<Double>, half: Double) -> Bool {
+            var p = middle
+            for _ in 0..<12 {
+                var worst = -Double.infinity, normal = SIMD3<Double>.zero
+                for plane in planes {
+                    let d = plane.distance(p)
+                    if d > worst { (worst, normal) = (d, plane.normal) }
+                }
+                if worst < half * 1e-4 { return true }
+                p = simd_clamp(p - normal * worst, middle - half, middle + half)
+            }
+            return false
         }
 
         static func planes(_ hull: ConvexHull) -> [Plane] {
@@ -438,7 +461,7 @@ public struct ConvexParts: Sendable {
     }
 
     /// Joins parts that fit one hull almost as well, and more of them while there are too many.
-    private static func merged(_ parts: [Part], _ grid: Grid, limit: Int, allowed: Double) throws -> [Part] {
+    private static func merged(_ parts: [Part], _ grid: Grid, limit: Int, enough: (Part) -> Double) throws -> [Part] {
         var parts = parts
         struct Pair: Hashable { let a, b: Int }
         var ids = Array(parts.indices), next = parts.count, known = [Pair: (cost: Double, part: Part)]()
@@ -455,7 +478,7 @@ public struct ConvexParts: Sendable {
                 }
                 if let entry = known[key], entry.cost < best?.cost ?? .infinity { best = (entry.cost, i, j, entry.part) }
             } }
-            guard let best, parts.count > limit || Double(best.part.blocked.count) <= allowed && best.cost <= allowed / 4 else { break }
+            guard let best, parts.count > limit || Double(best.part.blocked.count) <= enough(best.part) && best.cost <= enough(best.part) / 4 else { break }
             parts.remove(at: best.j); ids.remove(at: best.j)
             parts[best.i] = best.part; ids[best.i] = next
             next += 1

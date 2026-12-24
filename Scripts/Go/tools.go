@@ -2250,7 +2250,7 @@ type GameAssetSetLevels struct {
 type GameAssetSetTool struct {
 	// Mesh objects to set up alike.
 	Objects []string `json:"objects"`
-	// Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.
+	// Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
 	Collision []GameAssetSetCollision `json:"collision,omitempty"`
 	// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
 	HideBelow *float64 `json:"hideBelow,omitempty"`
@@ -2307,6 +2307,21 @@ type GameAssetExportTool struct {
 // GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
 func (t Tools) GameAssetExport(settings GameAssetExportTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_export", settings)
+}
+
+// GameAssetHollowTool holds the settings of Tools.GameAssetHollow.
+type GameAssetHollowTool struct {
+	// Mesh objects, each fitted on its own.
+	Objects []string `json:"objects"`
+	// Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all.
+	KeepOthers *bool `json:"keepOthers,omitempty"`
+	// Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough.
+	Limit *int `json:"limit,omitempty"`
+}
+
+// GameAssetHollow: Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+func (t Tools) GameAssetHollow(settings GameAssetHollowTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_hollow", settings)
 }
 
 // GameAssetPaletteColors is one part of GameAssetPaletteColors.

@@ -79,9 +79,43 @@ final class ConvexPartsTests: XCTestCase {
         }
     }
 
+    func testDoorsInThinWallsOfLargeHousesStayOpen() throws {
+        for (size, wall) in [(6.0, 0.1), (12, 0.05)] {
+            let s = size / 2, house = Solid([-s, wall - s, -0.5, 0.5, s - wall, s], [0, 2, 3 - wall, 3], [-s, wall - s, s - wall, s]) { p in
+                p.y > 3 - wall || abs(p.x) > s - wall || p.z < wall - s || (p.z > s - wall && !(abs(p.x) < 0.5 && p.y < 2))
+            }
+            for (solid, turned) in [(house, false), (house.turned(), true)] {
+                let parts = try solid.parts()
+                for x in [-0.45, -0.2, 0, 0.2, 0.45] { for y in [0.05, 0.5, 1, 1.5, 1.95] {
+                    let p = SIMD3(x, y, s - wall / 2)
+                    XCTAssertFalse(holds(parts, turned ? Self.turn.act(p) : p), "\(size) m house is shut at \(x), \(y)")
+                } }
+            }
+        }
+    }
+
+    /// A gable roof over a wall with a pointed door, as three shells. No hull may lean into the door.
+    func testAPointedDoorStaysOpen() throws {
+        var solid = Solid([0], [0], [0]) { _ in false }
+        func strip(_ rim: [SIMD2<Double>], _ low: Double, _ high: Double) {
+            let n = rim.count, start = solid.points.count
+            solid.points += rim.map { [$0.x, $0.y, low] } + rim.map { [$0.x, $0.y, high] }
+            func add(_ a: Int, _ b: Int, _ c: Int) { solid.triangles.append(SIMD3(a, b, c) &+ start) }
+            for i in 0..<n / 2 - 1 {
+                for (a, b, c) in [(i, i + 1, n - 2 - i), (i, n - 2 - i, n - 1 - i)] { add(a + n, b + n, c + n); add(c, b, a) }
+            }
+            for i in 0..<n { let j = (i + 1) % n; add(i, j, j + n); add(i, j + n, i + n) }
+        }
+        strip([[2.3, 0], [2.3, 2.1], [0, 3.8], [-2.3, 2.1], [-2.3, 0], [-2.05, 0], [-2.05, 1.97], [0, 3.5], [2.05, 1.97], [2.05, 0]], -2.4, 2.4)
+        strip([[2.06, 0], [2.06, 1.96], [0, 3.49], [-2.06, 1.96], [-2.06, 0], [-0.55, 0], [-0.55, 2.05], [0, 2.3], [0.55, 2.05], [0.55, 0]], 1.95, 2.2)
+        let parts = try solid.parts()
+        for x in [-0.5, -0.25, 0, 0.25, 0.5] { for y in [0.1, 1, 1.95] { XCTAssertFalse(holds(parts, [x, y, 2.07]), "shut at \(x), \(y)") } }
+        for p in [[-1.5, 1, 2.07], [1.5, 1, 2.07], [0, 3, 2.07], [2.2, 1, 0]] as [SIMD3<Double>] { XCTAssertTrue(holds(parts, p, slack: 1e-7)) }
+    }
+
     func testARingStaysOpenAndInsideOutMeshesWorkToo() throws {
         func ring(_ flipped: Bool) -> Solid {
-            var solid = Solid([], [], []) { _ in false }
+            var solid = Solid([0], [0], [0]) { _ in false }
             let around = 48, across = 16
             for i in 0..<around { for j in 0..<across {
                 let a = 2 * Double.pi * Double(i) / Double(around), b = 2 * Double.pi * Double(j) / Double(across), r = 1 + 0.2 * cos(b)

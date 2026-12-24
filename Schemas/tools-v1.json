@@ -5749,7 +5749,7 @@
       "settings" : {
         "properties" : {
           "collision" : {
-            "description" : "Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.",
+            "description" : "Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.",
             "items" : {
               "properties" : {
                 "center" : {
@@ -5983,6 +5983,35 @@
         "type" : "object"
       },
       "summary" : "Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object."
+    },
+    {
+      "changes" : true,
+      "name" : "game_asset_hollow",
+      "settings" : {
+        "properties" : {
+          "keepOthers" : {
+            "description" : "Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all.",
+            "type" : "boolean"
+          },
+          "limit" : {
+            "description" : "Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough.",
+            "type" : "integer"
+          },
+          "objects" : {
+            "description" : "Mesh objects, each fitted on its own.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step."
     },
     {
       "changes" : true,
