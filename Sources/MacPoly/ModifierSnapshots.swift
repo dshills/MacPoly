@@ -93,6 +93,7 @@ extension InterfacePicture {
         let ball = try PrimitiveKind.uvSphere().makeMesh(id: MeshID())
         let (state, cube) = try object(controller, ball)
         let side = VertexWeights(Dictionary(uniqueKeysWithValues: ball.vertices.map { ($0.id, Float(min(1, max(0, 0.5 + $0.position.x)))) }))
+        StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Groups")
         guard let group = state.addGroup(to: cube.id, name: "Moss", weights: side) else { return }
         state.rig.startArea(group, editor: state)
     }

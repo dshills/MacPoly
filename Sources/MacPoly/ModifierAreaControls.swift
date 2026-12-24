@@ -42,7 +42,7 @@ struct ModifierAreaControls: View {
             Text("Where")
             Spacer(minLength: 8)
             Menu(name) { menu }
-                .fixedSize().help("Limit \(modifier.name) to part of the mesh").accessibilityIdentifier("macpoly.modifier.where")
+                .controlSize(.small).fixedSize().help("Limit \(modifier.name) to part of the mesh").accessibilityIdentifier("macpoly.modifier.where")
             if modifier.reach != nil {
                 let isLit = editor.areas.lit == modifier.id
                 Button { editor.areas.light(isLit ? nil : modifier.id, editor: editor) } label: { Image(systemName: isLit ? "lightbulb.fill" : "lightbulb") }
@@ -183,6 +183,7 @@ struct VertexGroupsSection: View {
         StudioSection("Groups", systemImage: "circle.dotted.circle", count: data.vertexGroups.count) {
             Button("Add") {
                 let picked = !editor.selectedPoints(of: object.id).isEmpty
+                StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Groups")
                 if let id = editor.addGroup(to: object.id), !picked { editor.rig.startArea(id, editor: editor) }
             }
             .controlSize(.small).help("Make a group from the selected points, or paint a new one").accessibilityIdentifier("macpoly.inspector.addGroup")

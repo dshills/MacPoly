@@ -198,7 +198,7 @@ struct ModifierNumberField: View {
     }
 
     private func suffix(_ unit: LengthUnit) -> String {
-        switch number.unit { case .meters: unit.symbol; case .degrees: "°"; case .seconds: "s"; case .share: "%"; case .plain: "" }
+        switch number.unit { case .meters: number.key == "speed" ? unit.symbol + "/s" : unit.symbol; case .degrees: "°"; case .seconds: "s"; case .share: "%"; case .plain: "" }
     }
     private func shown(_ value: Double, _ unit: LengthUnit) -> Double {
         switch number.unit { case .meters: unit.fromMeters(value); case .share: value * 100; default: value }

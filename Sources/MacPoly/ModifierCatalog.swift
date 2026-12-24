@@ -69,7 +69,7 @@ struct ModifierChoice: Identifiable, Sendable {
     static let families: [Family] = [
         Family(title: "Round and Smooth", choices: [
             .init(id: "bevel", title: "Bevel", help: "Round or cut the edges", keywords: "chamfer round edge corner",
-                  picture: { try after(.cube(), .bevel(width: 0.38, segments: 8, filter: .angle, angleDegrees: 30)) }) { editor, object in
+                  picture: { try after(.cube(), .bevel(width: 0.38, segments: 8, filter: .angle, angleDegrees: 30), .surface(.weightedNormal(.init()))) }) { editor, object in
                 .bevel(width: size(editor, object) * 0.025, segments: 3, filter: .angle, angleDegrees: 30)
             },
             .init(id: "subdivide", title: "Subdivide", help: "Make the shape finer and rounder", keywords: "subdivision surface smooth detail",
