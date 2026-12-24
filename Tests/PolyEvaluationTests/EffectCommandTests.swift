@@ -205,8 +205,8 @@ final class ParticleNeighborTests: XCTestCase {
 
     /// What a graph reads is part of the shape that bodies collide with, also through a second graph, and a recorded result notices it.
     func testBodiesCollideWithWhatANodeGraphReads() throws {
-        func reads(_ id: ObjectID) -> GeometryNodeGraph {
-            GraphSketch(nodes: [("Read", .objectInfo, ["object": .string(id.uuidString), "asInstance": .bool(false)], nil), ("Out", .groupOutput, [:], nil)],
+        func reads(_ id: ObjectID, _ space: String = "relative") -> GeometryNodeGraph {
+            GraphSketch(nodes: [("Read", .objectInfo, ["object": .string(id.uuidString), "asInstance": .bool(false), "space": .string(space)], nil), ("Out", .groupOutput, [:], nil)],
                         links: ["Read.Geometry > Out.Geometry"]).graph()
         }
         for chained in [false, true] {
@@ -233,6 +233,10 @@ final class ParticleNeighborTests: XCTestCase {
             XCTAssertNotEqual(first, try digest { $0.meshes[wide.meshID] = wide; $0.objects[table]?.kind = .mesh(.init(meshID: wide.meshID)) })
             scene.doc.objects[table]?.transform.translation.y = 2
             XCTAssertEqual(try top(), 2.5, accuracy: 1e-9)
+            guard !chained else { continue }
+            try scene.run(.setGeometryGraph(objectID: floor, graph: reads(table, "original")))
+            XCTAssertEqual(try digest(), try digest { $0.objects[table]?.transform.translation.y = 6 }, "In its own space, the table may stand anywhere")
+            XCTAssertNotEqual(try digest(), try digest { $0.meshes[wide.meshID] = wide; $0.objects[table]?.kind = .mesh(.init(meshID: wide.meshID)) })
         }
     }
 

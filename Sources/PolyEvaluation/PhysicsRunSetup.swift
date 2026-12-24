@@ -99,7 +99,9 @@ struct PhysicsSetup {
     /// The same, with what shapes the meshes that solids collide with.
     private var reading: Set<ObjectID> {
         let bent = shaped.union(readByGraphs)
-        return closure(placing + borrowed) { id in holders(of: id) + (bent.contains(id) ? shapers(of: id) : []) }
+        return closure(placing + borrowed + readByGraphs.filter { !snapshot.placedShapers(of: $0).isEmpty }) { id in
+            holders(of: id) + (bent.contains(id) ? snapshot.placedShapers(of: id) : [])
+        }
     }
 
     /// Objects whose meshes the Game Asset collision shapes of a solid use.
@@ -122,7 +124,7 @@ struct PhysicsSetup {
     func shapers(of id: ObjectID) -> [ObjectID] { snapshot.shapers(of: id) }
 
     /// Objects whose finished geometry the node graphs of solids read, directly or through each other.
-    private var readByGraphs: Set<ObjectID> { closure(shaped.sorted(), following: snapshot.graphSources(of:)).subtracting(shaped) }
+    private var readByGraphs: Set<ObjectID> { closure(shaped.sorted(), following: { snapshot.graphSources(of: $0) }).subtracting(shaped) }
 
     /// Objects whose place depends on a body that physics moves, and bodies that hold cloth.
     var carried: Set<ObjectID> {
@@ -332,6 +334,7 @@ struct PhysicsSetup {
         for id in readByGraphs.sorted() {
             guard let object = snapshot.objects[id] else { continue }
             feed("read " + id.uuidString)
+            if let curve = snapshot.curveSource(for: id) { try feed(curve) }
             // A graph can use everything that the mesh holds, not only its shape.
             feed(object.kind.meshData.flatMap { snapshot.meshes[$0.meshID]?.contentHashHex } ?? "")
             try feedShape(object, isSolid: true, feed: { feed($0) }, encode: { try feed($0) })
@@ -365,7 +368,7 @@ struct PhysicsSetup {
         }
         if let animation = snapshot.propertyAnimation, !animation.isEmpty {
             // A driver reaches the run when it writes to something the run reads.
-            let owners = Set(reading.map(\.rawValue)).union(shaped.union(readByGraphs).compactMap { self.object($0).kind.meshData?.skinBinding?.skeletonID.rawValue })
+            let owners = Set(reading.union(readByGraphs).map(\.rawValue)).union(shaped.union(readByGraphs).compactMap { self.object($0).kind.meshData?.skinBinding?.skeletonID.rawValue })
             if animation.drivers.contains(where: { owners.contains($0.target.owner) }) || animation.curves.contains(where: { owners.contains($0.target.owner) }) {
                 hash.update(data: try animation.encoded())
             }
@@ -466,17 +469,27 @@ struct PhysicsSampler {
 extension DocumentSnapshot {
     /// Other objects that decide the shape of one, a step away. Physics, particles and smoke all ask here.
     func shapers(of id: ObjectID) -> [ObjectID] {
+        shapersBesideGraph(of: id) + graphSources(of: id)
+    }
+
+    /// Only those that change the shape when they move. A graph can read an object in its own space, and then its place is all the same.
+    func placedShapers(of id: ObjectID) -> [ObjectID] {
+        shapersBesideGraph(of: id) + graphSources(of: id, onlyPlaced: true)
+    }
+
+    private func shapersBesideGraph(of id: ObjectID) -> [ObjectID] {
         guard let data = objects[id]?.kind.meshData else { return [] }
         let rig = data.skinBinding.flatMap { skeletons[$0.skeletonID] }
-        return data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) + (rig?.ikConstraints.flatMap(\.objectIDs) ?? []) + graphSources(of: id)
+        return data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
     }
 
     /// The objects that the node graph of one reads, in the order of its nodes, so that a copy of everything reads them alike.
-    func graphSources(of id: ObjectID) -> [ObjectID] {
+    func graphSources(of id: ObjectID, onlyPlaced: Bool = false) -> [ObjectID] {
         guard let graph = objects[id]?.kind.meshData?.geometryGraph, graph.readsScene else { return [] }
         return graph.references.flatMap { reference -> [ObjectID] in
             switch reference.source {
-            case .geometry(let id), .curve(let id): objects[id] == nil ? [] : [id]
+            case .geometry(let id), .curve(let id): objects[id] == nil || onlyPlaced && !reference.relative ? [] : [id]
+            // Its members keep their places to each other in either space.
             case .collection(let id): geometryMembers(of: id)
             }
         }

@@ -268,9 +268,13 @@ final class VolumeBakeTests: XCTestCase {
     func testSmokeNoticesWhatANodeGraphReads() throws {
         var scene = Scene()
         let coal = scene.add("Coal", .cube(size: .one), at: [0, 1, 0]), pot = scene.add("Pot", .cube(size: .one))
-        scene.doc.objects[pot]?.kind = .mesh(.init(meshID: scene.doc.objects[pot]!.kind.meshData!.meshID, geometryGraph: GraphSketch(
-            nodes: [("Read", .objectInfo, ["object": .string(coal.uuidString), "asInstance": .bool(false)], nil), ("Out", .groupOutput, [:], nil)],
-            links: ["Read.Geometry > Out.Geometry"]).graph()))
+        let mesh = scene.doc.objects[pot]!.kind.meshData!.meshID
+        func read(_ settings: [String: NodeValue]) {
+            scene.doc.objects[pot]?.kind = .mesh(.init(meshID: mesh, geometryGraph: GraphSketch(
+                nodes: [("Read", .objectInfo, ["object": .string(coal.uuidString), "asInstance": .bool(false)].merging(settings) { $1 }, nil), ("Out", .groupOutput, [:], nil)],
+                links: ["Read.Geometry > Out.Geometry"]).graph()))
+        }
+        read([:])
         scene.emit(pot)
         func top() throws -> Double {
             var shapes = try VolumeShapes(VolumeSetup(scene.smoke, in: scene.doc))
@@ -280,6 +284,17 @@ final class VolumeBakeTests: XCTestCase {
         scene.doc.objects[coal]?.transform.translation.y = 2
         XCTAssertNotEqual(try VolumeSetup(scene.smoke, in: scene.doc).digest(), before)
         XCTAssertEqual(try top() - low, 8, accuracy: 1e-6, "One metre, in cells: 24 of them on 3 metres")
+
+        // In its own space, the coal may stand anywhere, but its shape counts.
+        read(["space": .string("original")])
+        let own = try VolumeSetup(scene.smoke, in: scene.doc).digest(), still = try top()
+        scene.doc.objects[coal]?.transform.translation = [7, 1, 0]
+        XCTAssertEqual(try VolumeSetup(scene.smoke, in: scene.doc).digest(), own)
+        XCTAssertEqual(try top(), still)
+        let wide = MeshHandle.cube(size: [1, 2, 1])
+        scene.doc.meshes[wide.meshID] = wide
+        scene.doc.objects[coal]?.kind = .mesh(.init(meshID: wide.meshID))
+        XCTAssertNotEqual(try VolumeSetup(scene.smoke, in: scene.doc).digest(), own)
     }
 
     func testSmokeRisesInTheWorldWhenTheBoxLiesOnItsSide() throws {

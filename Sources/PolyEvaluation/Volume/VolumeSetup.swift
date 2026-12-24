@@ -113,6 +113,12 @@ struct VolumeSetup {
             placed += scene.shapers(of: object).filter { snapshot.objects[$0] != nil }
         }
         try feedShapeMotion(seen, to: &feed)
+        // What a node graph reads in its own space may stand anywhere.
+        let counting = Set(sources).union(seen.flatMap { object in
+            let others = snapshot.placedShapers(of: object)
+            return others.isEmpty ? [] : others + [object]
+        })
+        placed.removeAll { snapshot.objects[$0] != nil && !counting.contains($0) }
 
         let ids = placing([id] + placed)
         var sampler = sampler(placing: [id] + placed)

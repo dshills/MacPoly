@@ -682,6 +682,7 @@
 		68A0C825AFB51DFEFB2B34E7 /* StudioStageBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A195C6AC423667E1462AA24 /* StudioStageBuilder.swift */; };
 		68AB605245BF11864CD82410 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA22EA921FC4D4EFF5C6A7F9 /* MetalKit.framework */; };
 		68DAC278E3303369BF4FFA76 /* TimelineSnapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21B3FE1153868BC231FCF521 /* TimelineSnapshots.swift */; };
+		69840161CBC2C5D00CA30DAA /* VolumeSettledTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54DFEBF0466C8BA48A5CDCD1 /* VolumeSettledTests.swift */; };
 		69A484F39A1E473AD093F97D /* CameraToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23FB2AF4BDD20D5995E83917 /* CameraToolTests.swift */; };
 		69E265487D1263316050737E /* VolumeService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C857C8C8536384E5E4DAABF2 /* VolumeService.swift */; };
 		69E75B58B961FF6CC800E257 /* EffectSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCDE1956395A028321D2C883 /* EffectSettings.swift */; };
@@ -2775,6 +2776,7 @@
 		53EBB14A151AE485DCB30D8C /* ObjectClipTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObjectClipTests.swift; sourceTree = "<group>"; };
 		540C82C10DE2E37EC0123C7A /* EffectsSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsSnapshots.swift; sourceTree = "<group>"; };
 		544102C2FC2DEFD43A9C739A /* DriverExpressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DriverExpressionTests.swift; sourceTree = "<group>"; };
+		54DFEBF0466C8BA48A5CDCD1 /* VolumeSettledTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeSettledTests.swift; sourceTree = "<group>"; };
 		55439FCFA8A346FA68EEC5B7 /* CharacterBody.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CharacterBody.swift; sourceTree = "<group>"; };
 		554CDAF10F8FDA40D33F8A67 /* VolumeSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeSetup.swift; sourceTree = "<group>"; };
 		55813F1B7A45D249CA9BFBD9 /* ModifierAreaToolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModifierAreaToolTests.swift; sourceTree = "<group>"; };
@@ -4760,6 +4762,7 @@
 				42094784DF834C33DFA98907 /* VolumeBoundsTests.swift */,
 				357FE3B531A8E42A24CD5B75 /* VolumeJoinTests.swift */,
 				B652E85A8C1B5FCED340F97E /* VolumePanelTests.swift */,
+				54DFEBF0466C8BA48A5CDCD1 /* VolumeSettledTests.swift */,
 				EE52B9B526D144D86DBED52E /* VolumeStatusTests.swift */,
 			);
 			path = PolyEvaluationTests;
@@ -7424,6 +7427,7 @@
 				E9AACF0A42B6C2A83E62D64D /* VolumeEditing.swift in Sources */,
 				50BF2913FBE0A6895163FAAE /* VolumeJoinTests.swift in Sources */,
 				B3A762582372C90E7A06E2DA /* VolumePanelTests.swift in Sources */,
+				69840161CBC2C5D00CA30DAA /* VolumeSettledTests.swift in Sources */,
 				3989A62FF17F34F79DBABD7B /* VolumeStatusTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
