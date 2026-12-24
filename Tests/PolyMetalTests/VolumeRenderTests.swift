@@ -449,12 +449,13 @@ final class VolumeRenderTests: XCTestCase {
 
     /// The lower edge of a fire shows no trace of the shape of its source: it is ragged, and more orange than the flames above it.
     func testFlamesDoNotShowTheShapeOfTheirSource() throws {
-        let bake = try VolumeBake.synthetic(dimensions: [36, 52, 36], frameCount: 97) { _, q in
-            let x = (q.x - 0.5) * 1.8, z = (q.z - 0.5) * 1.8
-            return x * x + z * z < 0.09 && q.y > 0.06 ? (0, 1, 1) : (0, 0, 0)
-        }
         let side = 96
-        for seconds in [1.0, 2, 4] {
+        // A little above the floor of the box, and right on it.
+        for low in [0.06, 0] { for seconds in [1.0, 2, 4] {
+            let bake = try VolumeBake.synthetic(dimensions: [36, 52, 36], frameCount: 97) { _, q in
+                let x = (q.x - 0.5) * 1.8, z = (q.z - 0.5) * 1.8
+                return x * x + z * z < 0.09 && q.y > low ? (0, 1, 1) : (0, 0, 0)
+            }
             var spread: [Double] = [], orange: [Double] = []
             for detail in [0, 0.55] {
                 var stage = Stage(), fire = SceneVolume(kind: .fire, size: [1.8, 2.6, 1.8])
@@ -475,10 +476,10 @@ final class VolumeRenderTests: XCTestCase {
                 spread.append((ends.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(ends.count)).squareRoot())
                 orange.append(light.y / light.x)
             }
-            print(String(format: "EDGE %.0f s, spread %.2f and %.2f pixels, green to red %.3f and %.3f", seconds, spread[0], spread[1], orange[0], orange[1]))
-            XCTAssertGreaterThan(spread[1], spread[0] + 0.75, "\(seconds) s")
-            XCTAssertLessThan(orange[1], orange[0] * 0.95, "\(seconds) s")
-        }
+            print(String(format: "EDGE from %.2f, %.0f s, spread %.2f and %.2f pixels, green to red %.3f and %.3f", low, seconds, spread[0], spread[1], orange[0], orange[1]))
+            XCTAssertGreaterThan(spread[1], spread[0] + 0.75, "from \(low), \(seconds) s")
+            XCTAssertLessThan(orange[1], orange[0] * 0.95, "from \(low), \(seconds) s")
+        } }
     }
 
     /// Tongues are drawn into the flames that a bake holds. They must not put out one side of a fire, from wherever someone looks at it.

@@ -202,7 +202,7 @@ struct CPUVolumeTracer: Sendable {
                 func read(_ cells: Cells) -> Float { Self.line(smooth ? cells.sharp : cells.plain, volume.size, q - SIMD3(0, drop, 0)).z }
                 var found = read(volume.first)
                 if !volume.second.plain.isEmpty { found += (read(volume.second) - found) * v.cool.w }
-                return min(max(found / min(max(cells.z, 1e-3), 1), 0), 1)
+                return min(max(found / min(max(cells.z, 1e-3), 1), 0), 1) * min(max((q.y - drop) * v.cells.y, 0), 1)
             }
             flame *= below(drop)
             warm *= 0.6 + 0.4 * below(2.5 * drop)

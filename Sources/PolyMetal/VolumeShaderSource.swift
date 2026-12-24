@@ -175,7 +175,8 @@ enum VolumeShaderSource {
                 float2 next = float2(heat[index * 2u + 1u].sample(smokeSampler, a, level(0)).g, heat[index * 2u + 1u].sample(smokeSampler, b, level(0)).g);
                 below = mix(below, next, v.cool.w);
             }
-            below = saturate(below / flame);
+            // Nothing burns under the floor of the box, so a source that stands on it frays, too.
+            below = saturate(below / flame) * saturate(float2(a.y, b.y) * v.cells.y);
             now.y *= below.x;
             warm *= 0.6f + 0.4f * below.y;
         }
