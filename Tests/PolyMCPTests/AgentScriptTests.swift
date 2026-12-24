@@ -98,7 +98,7 @@ final class AgentScriptTests: XCTestCase {
     }
 
     func testWithoutAWindowScriptsAreRefused() async {
-        let registry = MCPToolRegistry(host: InMemoryMCPDocumentHost(snapshot: scene), renderEngine: MCPRenderEngine())
+        let registry = MCPToolRegistry(host: InMemoryMCPDocumentHost(initialSnapshot: scene), renderEngine: MCPRenderEngine())
         let reply = await registry.callTool(name: "script_run", arguments: ["script": .string("print(1)"), "language": .string("py"), "label": .string("Print")])
         XCTAssertTrue(reply.isError)
     }
