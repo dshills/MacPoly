@@ -167,6 +167,7 @@ extension DocumentSnapshot {
         let range = ObjectPhysics.massRange, group = shatterGroups[index], pieces = group.pieces, whole = group.mass(in: self)
         guard range.contains(mass) else { throw PolyCoreError.invalidOperation("Mass must be from 0.0001 to 1,000,000,000 kg.") }
         guard whole > 0 else { throw PolyCoreError.invalidOperation("These pieces have no physics. Choose Falls for them first.") }
+        guard mass >= Double(pieces.count) * range.lowerBound else { throw PolyCoreError.invalidOperation("Mass is too small for \(pieces.count) pieces. Each needs at least 0.1 g.") }
         for id in pieces {
             guard let own = objects[id]?.physics?.mass else { continue }
             objects[id]?.physics?.mass = min(max(own * (mass / whole), range.lowerBound), range.upperBound)
