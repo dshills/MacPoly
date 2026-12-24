@@ -12,6 +12,8 @@ public struct ConvexParts: Sendable {
         public var limit: Int
         /// Free space that one hull may still block, as a share of the hull around everything.
         public var tolerance: Double
+        /// About how many cells the grid has. Tests without optimisation take fewer.
+        var cells = 200_000.0
         public init(limit: Int = 16, tolerance: Double = 0.004) {
             self.limit = limit
             self.tolerance = tolerance
@@ -34,7 +36,7 @@ public struct ConvexParts: Sendable {
         }
         let soup = triangles.map { Triangle(points[$0.x], points[$0.y], points[$0.z]) }.filter { $0.area > 0 }
         guard !soup.isEmpty else { throw PolyCoreError.invalidOperation("Add geometry before fitting a collision shape.") }
-        let grid = Grid(soup)
+        let grid = Grid(soup, cells: options.cells)
         let whole = try Part(soup, grid)
         let total = Double(max(1, whole.blocked.count))
         // Small notches, such as the steps of a stair, count by their own size.
@@ -90,18 +92,17 @@ public struct ConvexParts: Sendable {
         let origin: SIMD3<Double>, cell: Double, size: SIMD3<Int>
         /// Reached from outside without crossing the surface.
         private(set) var free: [Bool]
-        private(set) var freeCells = [Int]()
         var cellVolume: Double { cell * cell * cell }
 
-        init(_ soup: [Triangle]) {
+        init(_ soup: [Triangle], cells: Double) {
             var low = soup[0].a, high = low
             for t in soup { low = simd_min(low, simd_min(t.a, simd_min(t.b, t.c))); high = simd_max(high, simd_max(t.a, simd_max(t.b, t.c))) }
             let extent = high - low, longest = simd_reduce_max(extent)
-            // About sixty thousand cells, and never coarser than 24 along the longest side.
+            // As fine as the number of cells allows, but never coarser than 24 along the longest side.
             var step = longest / 24
-            for count in stride(from: 96.0, to: 24, by: -4) {
+            for count in stride(from: 128.0, to: 24, by: -4) {
                 let n = extent / (longest / count)
-                if (n.x.rounded(.up) + 3) * (n.y.rounded(.up) + 3) * (n.z.rounded(.up) + 3) <= 60_000 { step = longest / count; break }
+                if (n.x.rounded(.up) + 3) * (n.y.rounded(.up) + 3) * (n.z.rounded(.up) + 3) <= cells { step = longest / count; break }
             }
             cell = step
             // Off the usual round numbers, so that walls do not lie exactly between two cells.
@@ -119,7 +120,6 @@ public struct ConvexParts: Sendable {
                 }
             }
             free = outside
-            freeCells = outside.indices.filter { outside[$0] }
         }
 
         func center(_ index: Int) -> SIMD3<Double> {
@@ -186,15 +186,38 @@ public struct ConvexParts: Sendable {
             var low = hull.points[0], high = low
             for p in hull.points { low = simd_min(low, p); high = simd_max(high, p) }
             (self.low, self.high) = (low, high)
-            let planes = Self.planes(hull)
-            // No surface runs through a free cell, so one that reaches into the hull at all is blocked. Its middle alone would miss thin walls.
-            let half = grid.cell / 2, reach = planes.map { simd_reduce_add(abs($0.normal)) * half }
-            blocked = (candidates ?? grid.freeCells).filter { index in
+            blocked = Self.blocked(hull, low, high, grid, candidates)
+        }
+
+        /// Free cells that share space with a hull. No surface runs through a free cell, so one that the hull reaches at all
+        /// is blocked. Its middle alone would miss thin walls.
+        private static func blocked(_ hull: ConvexHull, _ low: SIMD3<Double>, _ high: SIMD3<Double>, _ grid: Grid, _ candidates: [Int]?) -> [Int] {
+            let planes = planes(hull), half = grid.cell / 2, box = half * 0.98
+            let reach = planes.map { (abs($0.normal.x) + abs($0.normal.y) + abs($0.normal.z)) * half }
+            var result = [Int]()
+            func test(_ index: Int) {
                 let p = grid.center(index)
-                guard simd_reduce_min(p - low) > -half, simd_reduce_min(high - p) > -half else { return false }
-                guard zip(planes, reach).allSatisfy({ $0.distance(p) < $1 }) else { return false }
-                return Self.reaches(planes, into: p, half: half * 0.98)
+                if p.x <= low.x - half || p.y <= low.y - half || p.z <= low.z - half || p.x >= high.x + half || p.y >= high.y + half || p.z >= high.z + half { return }
+                var worst = -Double.infinity
+                for i in 0..<planes.count {
+                    let d = planes[i].distance(p)
+                    if d >= reach[i] { return }
+                    if d > worst { worst = d }
+                }
+                if worst < 0 || reaches(planes, into: p, half: box) { result.append(index) }
             }
+            if let candidates {
+                for index in candidates { test(index) }
+            } else {
+                // Only the cells around the hull, in the order of the grid.
+                let first = simd_max(((low - grid.origin) / grid.cell).rounded(.down) - 1, .zero), last = ((high - grid.origin) / grid.cell).rounded(.down) + 1
+                let end = SIMD3(min(Int(last.x), grid.size.x - 1), min(Int(last.y), grid.size.y - 1), min(Int(last.z), grid.size.z - 1))
+                for z in Int(first.z)...end.z { for y in Int(first.y)...end.y { for x in Int(first.x)...end.x {
+                    let index = x + grid.size.x * (y + grid.size.y * z)
+                    if grid.free[index] { test(index) }
+                } } }
+            }
+            return result
         }
 
         /// Whether a cell and a hull share space. A point walks between the two until it is in both.

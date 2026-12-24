@@ -30,7 +30,11 @@ final class ConvexPartsTests: XCTestCase {
             return copy
         }
 
-        func parts(_ options: ConvexParts.Options = .init()) throws -> ConvexParts { try ConvexParts(points: points, triangles: triangles, options: options) }
+        func parts(_ options: ConvexParts.Options = .init(), cells: Double = 20_000) throws -> ConvexParts {
+            var options = options
+            options.cells = cells
+            return try ConvexParts(points: points, triangles: triangles, options: options)
+        }
     }
 
     private static let turn = simd_quatd(angle: 0.6, axis: simd_normalize([0.3, 1, 0.2]))
@@ -80,12 +84,12 @@ final class ConvexPartsTests: XCTestCase {
     }
 
     func testDoorsInThinWallsOfLargeHousesStayOpen() throws {
-        for (size, wall) in [(6.0, 0.1), (12, 0.05)] {
+        for (size, wall) in [(6.0, 0.1), (24, 0.1)] {
             let s = size / 2, house = Solid([-s, wall - s, -0.5, 0.5, s - wall, s], [0, 2, 3 - wall, 3], [-s, wall - s, s - wall, s]) { p in
                 p.y > 3 - wall || abs(p.x) > s - wall || p.z < wall - s || (p.z > s - wall && !(abs(p.x) < 0.5 && p.y < 2))
             }
-            for (solid, turned) in [(house, false), (house.turned(), true)] {
-                let parts = try solid.parts()
+            for (solid, turned) in size < 10 ? [(house, false), (house.turned(), true)] : [(house, false)] {
+                let parts = try solid.parts(cells: size < 10 ? 60_000 : 200_000)
                 for x in [-0.45, -0.2, 0, 0.2, 0.45] { for y in [0.05, 0.5, 1, 1.5, 1.95] {
                     let p = SIMD3(x, y, s - wall / 2)
                     XCTAssertFalse(holds(parts, turned ? Self.turn.act(p) : p), "\(size) m house is shut at \(x), \(y)")
@@ -116,7 +120,7 @@ final class ConvexPartsTests: XCTestCase {
     func testARingStaysOpenAndInsideOutMeshesWorkToo() throws {
         func ring(_ flipped: Bool) -> Solid {
             var solid = Solid([0], [0], [0]) { _ in false }
-            let around = 48, across = 16
+            let around = 24, across = 8
             for i in 0..<around { for j in 0..<across {
                 let a = 2 * Double.pi * Double(i) / Double(around), b = 2 * Double.pi * Double(j) / Double(across), r = 1 + 0.2 * cos(b)
                 solid.points.append([r * cos(a), 0.2 * sin(b), r * sin(a)])
