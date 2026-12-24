@@ -205,12 +205,12 @@ private struct AssetTile: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Group {
+                // Over a space of its own, so that a picture wider than the tile cannot push it out.
+                Color.clear.frame(height: 124).overlay {
                     if let image { Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: fills ? .fill : .fit) } else {
                         Image(systemName: entry.target.kind.symbol).font(.system(size: 22, weight: .light)).foregroundStyle(.tertiary)
                     }
                 }
-                .frame(maxWidth: .infinity).frame(height: 124)
                 .background { if image != nil { AssetDusk() } else { Color.primary.opacity(0.055) } }
                 .overlay { Color.white.opacity(hovering ? 0.08 : 0) }
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
