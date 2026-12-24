@@ -85,7 +85,7 @@ export interface GeoNodesApplyStarterTool {
   /** Mesh object name or UUID. */
   readonly object: string;
   /** Starter graph */
-  readonly starter: "vine" | "fence" | "scatterAvoiding";
+  readonly starter: "vine" | "fence" | "scatterAvoiding" | "building";
   /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
   readonly removeKeys?: boolean;
   /** Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene. */
@@ -95,7 +95,7 @@ export interface GeoNodesApplyStarterTool {
 export interface GeoNodesEditGraphTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+  /** Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
   readonly steps: readonly Json[];
   /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
   readonly removeKeys?: boolean;
@@ -171,6 +171,47 @@ export interface GeoGroupUngroupTool {
   readonly node: string;
   /** Mesh object name or UUID. */
   readonly object: string;
+}
+
+export interface BuildingAddTool {
+  /** Share of the upper windows with a balcony, 0 to 1. By default 0.3. */
+  readonly balconies?: number;
+  /** Depth in meters. By default 8. */
+  readonly depth?: number;
+  /** Number of floors. By default 5. */
+  readonly floors?: number;
+  /** Windows in a row on the front and back. By default 5. */
+  readonly front?: number;
+  /** Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.62, 0.58, 0.52, 1]. */
+  readonly groundColor?: readonly [number, number, number, number];
+  /** Height of one floor in meters. By default 3.2. */
+  readonly height?: number;
+  /** Share of the windows that are lit, 0 to 1. By default 0.35. */
+  readonly lights?: number;
+  /** Name of the new object. By default Building. */
+  readonly name?: string;
+  /** Panes of glass side by side in a window. By default 2. */
+  readonly panesAcross?: number;
+  /** Panes of glass above each other in a window. By default 1. */
+  readonly panesDown?: number;
+  /** Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
+  readonly position?: Vector;
+  /** Another number puts balconies and lights elsewhere. By default 4. */
+  readonly seed?: number;
+  /** Windows in a row on each side. By default 3. */
+  readonly side?: number;
+  /** True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false. */
+  readonly simple?: boolean;
+  /** Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.9, 0.87, 0.8, 1]. */
+  readonly trimColor?: readonly [number, number, number, number];
+  /** Color of the walls, [r,g,b,a] from 0 to 1. By default [0.72, 0.42, 0.3, 1]. */
+  readonly wallColor?: readonly [number, number, number, number];
+  /** Width of the front in meters. By default 12. */
+  readonly width?: number;
+  /** Height of a window in meters. By default 1.7. */
+  readonly windowHeight?: number;
+  /** Width of a window in meters. By default 1.2. */
+  readonly windowWidth?: number;
 }
 
 export interface MeshGroomTool {
@@ -6807,7 +6848,7 @@ export class Tools {
     return this.session.tool("geo_nodes_get", settings);
   }
 
-  /** Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object. */
+  /** Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ. */
   geoNodesApplyStarter(settings: GeoNodesApplyStarterTool): Promise<ToolReply> {
     return this.session.tool("geo_nodes_apply_starter", settings);
   }
@@ -6860,6 +6901,11 @@ export class Tools {
   /** Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group. */
   geoGroupUngroup(settings: GeoGroupUngroupTool): Promise<ToolReply> {
     return this.session.tool("geo_group_ungroup", settings);
+  }
+
+  /** Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable. */
+  buildingAdd(settings: BuildingAddTool = {}): Promise<ToolReply> {
+    return this.session.tool("building_add", settings);
   }
 
   /** Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic. */

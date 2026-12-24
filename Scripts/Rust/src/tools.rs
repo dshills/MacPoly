@@ -158,7 +158,7 @@ impl Fields for GeoNodesGetTool<'_> {
 pub struct GeoNodesApplyStarterTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Starter graph One of: vine, fence, scatterAvoiding.
+    /// Starter graph One of: vine, fence, scatterAvoiding, building.
     pub starter: &'a str,
     /// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
     pub remove_keys: Option<bool>,
@@ -179,7 +179,7 @@ impl Fields for GeoNodesApplyStarterTool<'_> {
 pub struct GeoNodesEditGraphTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
+    /// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or \[x,y,z\]. Object, curve and collection settings take a name or UUID.
     pub steps: &'a Json,
     /// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
     pub remove_keys: Option<bool>,
@@ -333,6 +333,72 @@ impl Fields for GeoGroupUngroupTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("node", &self.node);
         out.field("object", &self.object);
+    }
+}
+
+/// The settings of `Tools::building_add`.
+#[derive(Clone, Copy, Default)]
+pub struct BuildingAddTool<'a> {
+    /// Share of the upper windows with a balcony, 0 to 1. By default 0.3.
+    pub balconies: Option<f64>,
+    /// Depth in meters. By default 8.
+    pub depth: Option<f64>,
+    /// Number of floors. By default 5.
+    pub floors: Option<i64>,
+    /// Windows in a row on the front and back. By default 5.
+    pub front: Option<i64>,
+    /// Color of the ground floor, \[r,g,b,a\] from 0 to 1. By default \[0.62, 0.58, 0.52, 1\].
+    pub ground_color: Option<&'a [f64]>,
+    /// Height of one floor in meters. By default 3.2.
+    pub height: Option<f64>,
+    /// Share of the windows that are lit, 0 to 1. By default 0.35.
+    pub lights: Option<f64>,
+    /// Name of the new object. By default Building.
+    pub name: Option<&'a str>,
+    /// Panes of glass side by side in a window. By default 2.
+    pub panes_across: Option<i64>,
+    /// Panes of glass above each other in a window. By default 1.
+    pub panes_down: Option<i64>,
+    /// Where the middle of its ground floor stands, \[x,y,z\] in meters. By default the origin.
+    pub position: Option<Vector>,
+    /// Another number puts balconies and lights elsewhere. By default 4.
+    pub seed: Option<i64>,
+    /// Windows in a row on each side. By default 3.
+    pub side: Option<i64>,
+    /// True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
+    pub simple: Option<bool>,
+    /// Color of frames, ledges and balcony floors, \[r,g,b,a\] from 0 to 1. By default \[0.9, 0.87, 0.8, 1\].
+    pub trim_color: Option<&'a [f64]>,
+    /// Color of the walls, \[r,g,b,a\] from 0 to 1. By default \[0.72, 0.42, 0.3, 1\].
+    pub wall_color: Option<&'a [f64]>,
+    /// Width of the front in meters. By default 12.
+    pub width: Option<f64>,
+    /// Height of a window in meters. By default 1.7.
+    pub window_height: Option<f64>,
+    /// Width of a window in meters. By default 1.2.
+    pub window_width: Option<f64>,
+}
+impl Fields for BuildingAddTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("balconies", &self.balconies);
+        out.optional("depth", &self.depth);
+        out.optional("floors", &self.floors);
+        out.optional("front", &self.front);
+        out.optional("groundColor", &self.ground_color);
+        out.optional("height", &self.height);
+        out.optional("lights", &self.lights);
+        out.optional("name", &self.name);
+        out.optional("panesAcross", &self.panes_across);
+        out.optional("panesDown", &self.panes_down);
+        out.optional("position", &self.position);
+        out.optional("seed", &self.seed);
+        out.optional("side", &self.side);
+        out.optional("simple", &self.simple);
+        out.optional("trimColor", &self.trim_color);
+        out.optional("wallColor", &self.wall_color);
+        out.optional("width", &self.width);
+        out.optional("windowHeight", &self.window_height);
+        out.optional("windowWidth", &self.window_width);
     }
 }
 
@@ -11786,7 +11852,7 @@ impl Tools<'_> {
         self.0.tool("geo_nodes_get", &settings)
     }
 
-    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.
+    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
     pub fn geo_nodes_apply_starter(&self, settings: GeoNodesApplyStarterTool) -> Result<ToolReply> {
         self.0.tool("geo_nodes_apply_starter", &settings)
     }
@@ -11839,6 +11905,11 @@ impl Tools<'_> {
     /// Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
     pub fn geo_group_ungroup(&self, settings: GeoGroupUngroupTool) -> Result<ToolReply> {
         self.0.tool("geo_group_ungroup", &settings)
+    }
+
+    /// Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
+    pub fn building_add(&self, settings: BuildingAddTool) -> Result<ToolReply> {
+        self.0.tool("building_add", &settings)
     }
 
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.

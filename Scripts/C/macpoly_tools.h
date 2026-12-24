@@ -123,11 +123,11 @@ static inline mp_tool_reply mp_tool_geo_nodes_get(mp_scene *scene, mp_tool_geo_n
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *starter; /* Required. Starter graph One of: vine, fence, scatterAvoiding. */
+    const char *starter; /* Required. Starter graph One of: vine, fence, scatterAvoiding, building. */
     mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
     const char *source; /* Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene. */
 } mp_tool_geo_nodes_apply_starter_settings;
-/* Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object. */
+/* Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ. */
 static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_tool_geo_nodes_apply_starter_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -139,7 +139,7 @@ static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
     mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
 } mp_tool_geo_nodes_edit_graph_settings;
 /* Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none. */
@@ -266,6 +266,52 @@ static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_g
     mp_set_text(&w, "node", settings.node);
     mp_set_text(&w, "object", settings.object);
     return mp_tool(scene, "geo_group_ungroup", mp_end(&w));
+}
+
+typedef struct {
+    mp_number balconies; /* Share of the upper windows with a balcony, 0 to 1. By default 0.3. */
+    mp_number depth; /* Depth in meters. By default 8. */
+    mp_integer floors; /* Number of floors. By default 5. */
+    mp_integer front; /* Windows in a row on the front and back. By default 5. */
+    mp_doubles ground_color; /* Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.62, 0.58, 0.52, 1]. */
+    mp_number height; /* Height of one floor in meters. By default 3.2. */
+    mp_number lights; /* Share of the windows that are lit, 0 to 1. By default 0.35. */
+    const char *name; /* Name of the new object. By default Building. */
+    mp_integer panes_across; /* Panes of glass side by side in a window. By default 2. */
+    mp_integer panes_down; /* Panes of glass above each other in a window. By default 1. */
+    mp_vector position; /* Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
+    mp_integer seed; /* Another number puts balconies and lights elsewhere. By default 4. */
+    mp_integer side; /* Windows in a row on each side. By default 3. */
+    mp_flag simple; /* True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false. */
+    mp_doubles trim_color; /* Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.9, 0.87, 0.8, 1]. */
+    mp_doubles wall_color; /* Color of the walls, [r,g,b,a] from 0 to 1. By default [0.72, 0.42, 0.3, 1]. */
+    mp_number width; /* Width of the front in meters. By default 12. */
+    mp_number window_height; /* Height of a window in meters. By default 1.7. */
+    mp_number window_width; /* Width of a window in meters. By default 1.2. */
+} mp_tool_building_add_settings;
+/* Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable. */
+static inline mp_tool_reply mp_tool_building_add(mp_scene *scene, mp_tool_building_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "balconies", settings.balconies);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_integer(&w, "floors", settings.floors);
+    mp_set_integer(&w, "front", settings.front);
+    mp_set_numbers(&w, "groundColor", settings.ground_color);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "lights", settings.lights);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "panesAcross", settings.panes_across);
+    mp_set_integer(&w, "panesDown", settings.panes_down);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_integer(&w, "side", settings.side);
+    mp_set_flag(&w, "simple", settings.simple);
+    mp_set_numbers(&w, "trimColor", settings.trim_color);
+    mp_set_numbers(&w, "wallColor", settings.wall_color);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_number(&w, "windowHeight", settings.window_height);
+    mp_set_number(&w, "windowWidth", settings.window_width);
+    return mp_tool(scene, "building_add", mp_end(&w));
 }
 
 typedef struct {

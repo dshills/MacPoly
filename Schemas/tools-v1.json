@@ -245,7 +245,8 @@
             "enum" : [
               "vine",
               "fence",
-              "scatterAvoiding"
+              "scatterAvoiding",
+              "building"
             ],
             "type" : "string"
           }
@@ -256,7 +257,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object."
+      "summary" : "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ."
     },
     {
       "changes" : true,
@@ -272,7 +273,7 @@
             "type" : "boolean"
           },
           "steps" : {
-            "description" : "Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.",
+            "description" : "Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.",
             "items" : {
               "type" : "object"
             },
@@ -579,6 +580,144 @@
         "type" : "object"
       },
       "summary" : "Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group."
+    },
+    {
+      "changes" : true,
+      "name" : "building_add",
+      "settings" : {
+        "properties" : {
+          "balconies" : {
+            "description" : "Share of the upper windows with a balcony, 0 to 1. By default 0.3.",
+            "maximum" : 1,
+            "minimum" : 0,
+            "type" : "number"
+          },
+          "depth" : {
+            "description" : "Depth in meters. By default 8.",
+            "maximum" : 200,
+            "minimum" : 2,
+            "type" : "number"
+          },
+          "floors" : {
+            "description" : "Number of floors. By default 5.",
+            "maximum" : 64,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "front" : {
+            "description" : "Windows in a row on the front and back. By default 5.",
+            "maximum" : 64,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "groundColor" : {
+            "description" : "Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.62, 0.58, 0.52, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "height" : {
+            "description" : "Height of one floor in meters. By default 3.2.",
+            "maximum" : 20,
+            "minimum" : 2.4,
+            "type" : "number"
+          },
+          "lights" : {
+            "description" : "Share of the windows that are lit, 0 to 1. By default 0.35.",
+            "maximum" : 1,
+            "minimum" : 0,
+            "type" : "number"
+          },
+          "name" : {
+            "description" : "Name of the new object. By default Building.",
+            "type" : "string"
+          },
+          "panesAcross" : {
+            "description" : "Panes of glass side by side in a window. By default 2.",
+            "maximum" : 8,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "panesDown" : {
+            "description" : "Panes of glass above each other in a window. By default 1.",
+            "maximum" : 8,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "position" : {
+            "description" : "Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "seed" : {
+            "description" : "Another number puts balconies and lights elsewhere. By default 4.",
+            "maximum" : 9999,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "side" : {
+            "description" : "Windows in a row on each side. By default 3.",
+            "maximum" : 64,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "simple" : {
+            "description" : "True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.",
+            "type" : "boolean"
+          },
+          "trimColor" : {
+            "description" : "Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.9, 0.87, 0.8, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "wallColor" : {
+            "description" : "Color of the walls, [r,g,b,a] from 0 to 1. By default [0.72, 0.42, 0.3, 1].",
+            "items" : {
+              "maximum" : 1,
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "width" : {
+            "description" : "Width of the front in meters. By default 12.",
+            "maximum" : 200,
+            "minimum" : 2,
+            "type" : "number"
+          },
+          "windowHeight" : {
+            "description" : "Height of a window in meters. By default 1.7.",
+            "maximum" : 10,
+            "minimum" : 0.3,
+            "type" : "number"
+          },
+          "windowWidth" : {
+            "description" : "Width of a window in meters. By default 1.2.",
+            "maximum" : 10,
+            "minimum" : 0.3,
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable."
     },
     {
       "changes" : true,

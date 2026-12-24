@@ -31,7 +31,7 @@ public:
     mp_tool_reply geo_nodes_catalog(mp_tool_geo_nodes_catalog_settings settings = {}) const { auto reply = mp_tool_geo_nodes_catalog(raw, settings); check(raw); return reply; }
     /// Read an object's geometry node graph: nodes, settings, links, and the inputs it shows on the object with their values.
     mp_tool_reply geo_nodes_get(mp_tool_geo_nodes_get_settings settings) const { auto reply = mp_tool_geo_nodes_get(raw, settings); check(raw); return reply; }
-    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.
+    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
     mp_tool_reply geo_nodes_apply_starter(mp_tool_geo_nodes_apply_starter_settings settings) const { auto reply = mp_tool_geo_nodes_apply_starter(raw, settings); check(raw); return reply; }
     /// Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none.
     mp_tool_reply geo_nodes_edit_graph(mp_tool_geo_nodes_edit_graph_settings settings) const { auto reply = mp_tool_geo_nodes_edit_graph(raw, settings); check(raw); return reply; }
@@ -53,6 +53,8 @@ public:
     mp_tool_reply geo_group_use(mp_tool_geo_group_use_settings settings) const { auto reply = mp_tool_geo_group_use(raw, settings); check(raw); return reply; }
     /// Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
     mp_tool_reply geo_group_ungroup(mp_tool_geo_group_ungroup_settings settings) const { auto reply = mp_tool_geo_group_ungroup(raw, settings); check(raw); return reply; }
+    /// Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
+    mp_tool_reply building_add(mp_tool_building_add_settings settings = {}) const { auto reply = mp_tool_building_add(raw, settings); check(raw); return reply; }
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
     mp_tool_reply mesh_groom(mp_tool_mesh_groom_settings settings) const { auto reply = mp_tool_mesh_groom(raw, settings); check(raw); return reply; }
     /// Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.
