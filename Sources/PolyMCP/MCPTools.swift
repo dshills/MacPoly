@@ -95,7 +95,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4630,6 +4630,7 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
             case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "rig_animate", "motion_trails":
                 return try await handleRigging(name, arguments)
+            case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
@@ -8134,7 +8135,8 @@ internal struct MCPToolRegistry: Sendable {
             targetWorldPosition: targetWorldPos,
             poleTargetPosition: polePos ?? existing?.poleTargetPosition,
             weight: max(0.0, min(1.0, weight)),
-            maxIterations: maxIterations
+            maxIterations: maxIterations,
+            poleObjectID: polePos == nil ? existing?.poleObjectID : nil
         )
 
         _ = try await host.applyCommand(
@@ -8152,6 +8154,7 @@ internal struct MCPToolRegistry: Sendable {
             "targetWorldPosition": .from(constraint.targetWorldPosition),
             "targetObjectID": constraint.targetObjectID.map { .string($0.uuidString) } ?? .null,
             "poleTargetPosition": constraint.poleTargetPosition.map { .from($0) } ?? .null,
+            "poleObjectID": constraint.poleObjectID.map { .string($0.uuidString) } ?? .null,
             "weight": .double(constraint.weight),
             "updatedExisting": .bool(existing != nil)
         ]))

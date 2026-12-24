@@ -94,6 +94,14 @@ public enum AutomationRegistry {
         let poseID, ikID: UUID?
         let shapeKeyID: ShapeKeyID?
         let falloffDegrees: Double?
+        // Characters
+        let build, style: String?
+        let height, head, legs, width, turnDegrees, speed: Double?
+        let skin, hair, top, bottom, shoes, eyes: [Double]?
+        let moves: [String]?
+        let fps: Int?
+        let replace: Bool?
+        let clipID: ClipID?
         let layer: String?
         let layerID: Int?
         let active, render: Bool?

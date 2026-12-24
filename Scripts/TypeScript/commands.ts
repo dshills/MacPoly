@@ -392,6 +392,67 @@ export interface RigDriveShapeFields {
   enabled?: boolean;
 }
 
+/** The fields of character.add. */
+export interface CharacterAddFields {
+  id: string;
+  skeletonID: string;
+  name: string;
+  build?: "hero" | "tall" | "small" | "stocky" | "realistic";
+  height?: number;
+  head?: number;
+  legs?: number;
+  width?: number;
+  skin?: Color;
+  hair?: Color;
+  top?: Color;
+  bottom?: Color;
+  shoes?: Color;
+  eyes?: Color;
+  translation?: Vector;
+  turnDegrees?: number;
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+}
+
+/** What character.add returns. */
+export interface CharacterAddResult {
+  id: string;
+  skeletonID: string;
+  clips: Json[];
+  grip?: Json;
+}
+
+/** The fields of character.moves. */
+export interface CharacterMovesFields {
+  skeletonID: string;
+  name?: string;
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+  replace?: boolean;
+}
+
+/** What character.moves returns. */
+export interface CharacterMovesResult {
+  clips: Json[];
+  grip?: Json;
+}
+
+/** The fields of motion.check. */
+export interface MotionCheckFields {
+  skeletonID: string;
+  clipID?: string;
+  speed?: number;
+}
+
+/** What motion.check returns. */
+export interface MotionCheckResult {
+  clips: Json[];
+}
+
 /** The fields of materials.list. */
 export interface MaterialsListFields {
   offset?: number;
@@ -1065,6 +1126,21 @@ export class Commands extends Session {
   /** Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop. */
   async rigDriveShape(fields: RigDriveShapeFields): Promise<void> {
     await this.command("rig.driveShape", fields);
+  }
+
+  /** Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+  async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
+    return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
+  }
+
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
+    return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
+  }
+
+  /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
+  async motionCheck(fields: MotionCheckFields): Promise<MotionCheckResult> {
+    return (await this.command("motion.check", fields)) as unknown as MotionCheckResult;
   }
 
   /** Lists the materials in the project, one page at a time. */

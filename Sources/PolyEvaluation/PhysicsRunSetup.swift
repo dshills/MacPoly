@@ -101,7 +101,7 @@ struct PhysicsSetup {
     private func shapers(of id: ObjectID) -> [ObjectID] {
         guard let data = snapshot.objects[id]?.kind.meshData else { return [] }
         let rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
-        return data.modifiers.compactMap { $0.enabled ? $0.kind.targetObjectID : nil } + (rig?.ikConstraints.compactMap(\.targetObjectID) ?? [])
+        return data.modifiers.compactMap { $0.enabled ? $0.kind.targetObjectID : nil } + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
     }
 
     /// Objects whose place depends on a body that physics moves, and bodies that hold cloth.

@@ -9,7 +9,7 @@ struct RigHUD: View {
     let room: CGFloat
     @Environment(\.studioColors) private var colors
     @State private var panel: Panel?
-    enum Panel: Identifiable { case library, between, constraints, trails, tools; var id: Self { self } }
+    enum Panel: Identifiable { case library, between, constraints, trails, tools, moves; var id: Self { self } }
 
     private var tool: RigTool { editor.rig }
 
@@ -219,6 +219,7 @@ struct RigPanel: View {
             case .constraints: BoneConstraintPanel(editor: editor)
             case .trails: TrailPanel(editor: editor)
             case .tools: WeightToolPanel(editor: editor)
+            case .moves: CharacterMovesPanel(editor: editor, skeletonID: editor.rig.likelySkeleton(editor))
             }
         }
         .font(.system(size: 12))
@@ -528,6 +529,7 @@ struct RigToolsCard: View {
     @Bindable var editor: DocumentEditorState
     let skeletonID: SkeletonID?
     let dualQuaternion: Bool
+    @State private var showsMoves = false
 
     var body: some View {
         let object = editor.activeObject, data = object?.kind.meshData, bound = data?.skinBinding != nil, busy = editor.rig.job != nil
@@ -540,6 +542,10 @@ struct RigToolsCard: View {
                 Button("Paint Weights", systemImage: "paintbrush.pointed") { editor.rig.startWeights(editor: editor) }
                     .disabled(!bound).help(bound ? "Paint how strongly the mesh follows each bone" : "Bind the mesh to a skeleton first")
                     .accessibilityIdentifier("macpoly.inspector.rigging.paint")
+                Button("Moves…", systemImage: "figure.walk") { showsMoves.toggle() }
+                    .disabled(skeletonID == nil).help(skeletonID == nil ? "Add a skeleton first" : "Give this character ready moves, such as a walk, and check its motion")
+                    .accessibilityIdentifier("macpoly.inspector.rigging.moves")
+                    .popover(isPresented: $showsMoves, arrowEdge: .leading) { RigPanel(kind: .moves, editor: editor) }
             }
             if let object, data != nil {
                 HStack(spacing: 6) {

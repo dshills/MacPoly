@@ -164,6 +164,68 @@ class Tools:
         """
         return self._run('mesh_multires', {"action": action, "object": object, "level": level, "levels": levels, "target": target, "tolerance": tolerance})
 
+    def curve_draw(self, *, points: Sequence[Vector], closed: bool | None = None, continue_end: Literal["start", "end"] | None = None, continue_object: str | None = None, corner_degrees: float | None = None, handles: Literal["smooth", "straight"] | None = None, material: str | None = None, mode: Literal["points", "freehand"] | None = None, name: str | None = None, pressures: Sequence[float] | None = None, profile_object: str | None = None, profile_open: bool | None = None, profile_points: Sequence[Sequence[float]] | None = None, profile_scale: float | None = None, radius: float | None = None, resolution: int | None = None, shape: Literal["round", "square", "rounded", "triangle", "hexagon", "halfRound", "ribbon", "channel", "beam", "star"] | None = None, sides: int | None = None, tolerance: float | None = None) -> Any:
+        """Draw an editable curve object through world positions, or continue an end of an existing curve. mode points places a point at every position. mode freehand fits few smooth points to a dense stroke and keeps its corners. All or nothing, one undo step.
+
+        points: World positions in drawing order, at least 2 (1 when continuing).
+        closed: Close the curve. Default false.
+        continue_end: End to continue. Default end.
+        continue_object: Curve object to continue instead of making a new one.
+        corner_degrees: Freehand: sharper turns stay corners. Default 45.
+        handles: Points mode. Default smooth.
+        material: Material name or UUID for the new object.
+        mode: Default points.
+        name: Name of the new object.
+        pressures: Thickness factor for each position, for example pen pressure. Above 0.
+        profile_object: Curve object whose shape is swept. The tube follows later edits of it.
+        profile_open: Leave profilePoints open, for a ribbon. Default false.
+        profile_points: Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.
+        profile_scale: Size of the profile. For profileObject the default keeps its real size, otherwise 1.
+        radius: Tube radius in meters. Default 0.05. Not used when continuing.
+        resolution: Samples per segment, 1 to 128. Default 12.
+        shape: Ready-made profile. round is the plain tube.
+        sides: Sides of a round tube, 3 to 128. Default 12.
+        tolerance: Freehand: largest distance from the stroke in meters. Default 0.01.
+        """
+        return self._run('curve_draw', {"points": points, "closed": closed, "continueEnd": continue_end, "continueObject": continue_object, "cornerDegrees": corner_degrees, "handles": handles, "material": material, "mode": mode, "name": name, "pressures": pressures, "profileObject": profile_object, "profileOpen": profile_open, "profilePoints": profile_points, "profileScale": profile_scale, "radius": radius, "resolution": resolution, "shape": shape, "sides": sides, "tolerance": tolerance})
+
+    def curve_edit(self, *, action: Literal["inspect", "move", "rotate", "scale", "set", "extrude", "insert", "delete", "split", "join", "close", "open", "reverse", "handles", "radius", "tilt", "profile", "taper", "type", "follow"], object: str, at: float | None = None, axis: Vector | None = None, basis: Literal["poly", "bezier", "nurbs"] | None = None, degrees: float | None = None, end: Literal["start", "end"] | None = None, factor: float | None = None, handle: Literal["free", "aligned", "smooth", "straight"] | None = None, incoming: Vector | None = None, offset: Vector | None = None, other_end: Literal["start", "end"] | None = None, other_object: str | None = None, outgoing: Vector | None = None, part: Literal["point", "incoming", "outgoing"] | None = None, pivot: Vector | None = None, points: Sequence[int] | None = None, position: Vector | None = None, profile_object: str | None = None, profile_open: bool | None = None, profile_points: Sequence[Sequence[float]] | None = None, profile_scale: float | None = None, scale: Vector | None = None, segment: int | None = None, shape: Literal["round", "square", "rounded", "triangle", "hexagon", "halfRound", "ribbon", "channel", "beam", "star"] | None = None, soft_radius: float | None = None, taper_end: float | None = None, taper_start: float | None = None, thickness: float | None = None, tilt_degrees: float | None = None, tube_radius: float | None = None) -> Any:
+        """Edit the points of an editable curve object. Start with inspect: it lists points with world positions. Point numbers start at 0 and change after insert, delete, extrude, split, join and reverse; every result lists the current selection. follow makes text run along a curve and keeps it linked. Each call is one undo step, and a refusal changes nothing.
+
+        action: Operation
+        object: Curve object name or UUID. For follow, the text object.
+        at: insert: place along the segment between 0 and 1. Default 0.5.
+        axis: rotate: world axis.
+        basis: type: kind of curve.
+        degrees: rotate and tilt: angle.
+        end: join: end of this curve. Default end.
+        factor: scale and radius: factor.
+        handle: handles: type.
+        incoming: set: world position of the handle before the point.
+        offset: move and extrude: world offset in meters.
+        other_end: join: end of the other curve. Default start.
+        other_object: join: the other curve object, which is removed. follow: the curve to run along; leave out to unlink and keep the shape.
+        outgoing: set: world position of the handle after the point.
+        part: What moves with move, rotate, scale and handles. Default point, which takes its handles along.
+        pivot: rotate and scale: world position. Default the middle of the chosen points.
+        points: Points to act on. Default all, except for extrude, delete, set and split.
+        position: set: world position of the point.
+        profile_object: Curve object whose shape is swept. The tube follows later edits of it.
+        profile_open: Leave profilePoints open, for a ribbon. Default false.
+        profile_points: Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.
+        profile_scale: Size of the profile. For profileObject the default keeps its real size, otherwise 1.
+        scale: scale: factors for the world axes, instead of factor.
+        segment: insert: the segment that starts at this point.
+        shape: Ready-made profile. round is the plain tube.
+        soft_radius: move, rotate and scale: neighbours within this distance in meters follow with a smooth falloff.
+        taper_end: taper: thickness factor at the end.
+        taper_start: taper: thickness factor at the start.
+        thickness: set: thickness factor of the point, above 0.
+        tilt_degrees: set: tilt of the point.
+        tube_radius: taper: radius of the whole tube in meters.
+        """
+        return self._run('curve_edit', {"action": action, "object": object, "at": at, "axis": axis, "basis": basis, "degrees": degrees, "end": end, "factor": factor, "handle": handle, "incoming": incoming, "offset": offset, "otherEnd": other_end, "otherObject": other_object, "outgoing": outgoing, "part": part, "pivot": pivot, "points": points, "position": position, "profileObject": profile_object, "profileOpen": profile_open, "profilePoints": profile_points, "profileScale": profile_scale, "scale": scale, "segment": segment, "shape": shape, "softRadius": soft_radius, "taperEnd": taper_end, "taperStart": taper_start, "thickness": thickness, "tiltDegrees": tilt_degrees, "tubeRadius": tube_radius})
+
     def object_wear(self, *, action: Literal["apply", "remove", "inspect"], object: str, dirt: bool | None = None, dirt_amount: float | None = None, dirt_breakup: float | None = None, dirt_color: Vector | None = None, dirt_width: float | None = None, edge_amount: float | None = None, edge_breakup: float | None = None, edge_color: Vector | None = None, edge_width: float | None = None, edges: bool | None = None, include_sharing: bool | None = None, preset: Literal["paintedMetal", "bareMetal", "wood", "stone", "plastic"] | None = None, resolution: int | None = None, seed: int | None = None, unwrap: bool | None = None, worn_metalness: float | None = None, worn_roughness: float | None = None) -> Any:
         """Add worn edges and crevice dirt to a mesh object from its own shape, baked into image maps on a material of its own. The original material stays untouched. apply starts from the object's present wear settings, or from a preset, and changes only what you pass. It also brings outdated wear up to date. remove restores the original. inspect reports settings, readiness and whether the wear is current.
 
@@ -467,8 +529,8 @@ class Tools:
         """
         return self._run('rig_weight_stroke', {"bone": bone, "object": object, "points": points, "mirrored": mirrored, "mode": mode, "radius": radius, "strength": strength})
 
-    def rig_pose_edit(self, *, action: Literal["rotate", "move", "scale", "reset", "mirror", "save", "blend", "inBetween"], skeleton: str, amount: float | None = None, axis: Vector | None = None, bones: Sequence[str] | None = None, clip: str | None = None, degrees: float | None = None, factor: Vector | None = None, follow_chain: int | None = None, frame: int | None = None, offset: Vector | None = None, pose: str | None = None) -> Any:
-        """Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys.
+    def rig_pose_edit(self, *, action: Literal["rotate", "move", "scale", "reset", "mirror", "save", "blend", "inBetween"], skeleton: str, amount: float | None = None, axis: Vector | None = None, bones: Sequence[str] | None = None, clip: str | None = None, degrees: float | None = None, factor: Vector | None = None, follow_chain: int | None = None, frame: int | None = None, from_rest: bool | None = None, offset: Vector | None = None, pose: str | None = None) -> Any:
+        """Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. rotate, move and scale add to the pose that is already there, at a frame of a clip as well, unless you pass fromRest. For a whole animation use rig_animate. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys.
 
         action: Operation
         skeleton: Armature name or UUID.
@@ -480,10 +542,11 @@ class Tools:
         factor: scale: factors along each bone's own axes.
         follow_chain: move: turn this many bones above, 1 to 32, when the bone has no IK.
         frame: Frame of the keys. Needs clip.
+        from_rest: rotate, move and scale: measure from the rest pose instead of adding to the present one. Default false.
         offset: move: world offset in meters.
         pose: blend: name or UUID of a saved pose. save: a new name.
         """
-        return self._run('rig_pose_edit', {"action": action, "skeleton": skeleton, "amount": amount, "axis": axis, "bones": bones, "clip": clip, "degrees": degrees, "factor": factor, "followChain": follow_chain, "frame": frame, "offset": offset, "pose": pose})
+        return self._run('rig_pose_edit', {"action": action, "skeleton": skeleton, "amount": amount, "axis": axis, "bones": bones, "clip": clip, "degrees": degrees, "factor": factor, "followChain": follow_chain, "frame": frame, "fromRest": from_rest, "offset": offset, "pose": pose})
 
     def rig_bone_relation(self, *, action: Literal["set", "remove", "list"], skeleton: str, aim_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, bone: str | None = None, chain_length: int | None = None, constraint: str | None = None, curve: str | None = None, enabled: bool | None = None, from_rest: bool | None = None, influence: float | None = None, keep_volume: bool | None = None, kind: Literal["dampedTrack", "limitRotation", "copyRotation", "stretchTo", "splineIK"] | None = None, max_degrees: Vector | None = None, min_degrees: Vector | None = None, name: str | None = None, stretch: bool | None = None, target_bone: str | None = None, target_object: str | None = None, target_position: Vector | None = None, twist_degrees: float | None = None) -> Any:
         """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
@@ -531,6 +594,171 @@ class Tools:
         start_frame: Default the clip start.
         """
         return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
+
+    def character_add(self, *, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+        """Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+
+        name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
+        build: Proportions to begin with. Default hero.
+        fps: Frames per second of the clips. Default 30.
+        head: Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
+        height: Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
+        legs: Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
+        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+        speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+        style: How the moves feel. Default natural.
+        translation: Where the soles stand, in meters. Default [0, 0, 0].
+        turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
+        width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
+        """
+        return self._run('character_add', {"name": name, "build": build, "colors": colors, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+
+    def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
+        """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
+
+        skeleton: Name or UUID of the armature, or of the mesh that follows it.
+        fps: Frames per second of the clips. Default 30.
+        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+        name: First word of the clip names. Default the name of the character.
+        replace: Make clips anew that already have these names. Default false.
+        speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+        style: How the moves feel. Default natural.
+        """
+        return self._run('character_moves', {"skeleton": skeleton, "fps": fps, "moves": moves, "name": name, "replace": replace, "speed": speed, "style": style})
+
+    def motion_check(self, *, clips: Sequence[str] | None = None, skeleton: str | None = None, speed: float | None = None) -> Any:
+        """Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
+
+        clips: Default all clips that move the armature.
+        skeleton: Name or UUID of the armature, or of the mesh that follows it. Leave out to check every armature.
+        speed: Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given.
+        """
+        return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
+
+    def rig_animate(self, *, clip: str, keys: Sequence[Mapping[str, Any]], skeleton: str, fps: int | None = None, loop_frame: int | None = None, smooth: bool | None = None) -> Any:
+        """Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
+
+        clip: Clip name, such as Walk.
+        keys: The poses, 1 to 200.
+        skeleton: Armature name or UUID.
+        fps: Frames per second of a new clip. Default 24.
+        loop_frame: The clip starts again at this frame, where the first pose returns.
+        smooth: Curve through the keys. Default true. False moves evenly from key to key.
+        """
+        return self._run('rig_animate', {"clip": clip, "keys": keys, "skeleton": skeleton, "fps": fps, "loopFrame": loop_frame, "smooth": smooth})
+
+    def animation_curves(self, *, clip: str | None = None, keys: bool | None = None, object: str | None = None) -> Any:
+        """List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
+
+        clip: Clip name or UUID, defaults to active.
+        keys: List every key. Default true. At most 5000 keys are listed.
+        object: Only curves of this object, skeleton or material (name or UUID).
+        """
+        return self._run('animation_curves', {"clip": clip, "keys": keys, "object": object})
+
+    def animation_edit(self, *, operation: Literal["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "insert", "editableCopy"], aligned: bool | None = None, axes: Sequence[int] | None = None, axis: int | None = None, bone: str | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "geometryInput", "shaderInput", "custom"] | None = None, clip: str | None = None, curves: Sequence[str] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, element: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, factor: float | None = None, frame: float | None = None, frames: float | None = None, from_frame: float | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, key: str | None = None, keys: Sequence[str] | None = None, modifiers: Sequence[Mapping[str, Any]] | None = None, new_value: Any | None = None, object: str | None = None, pivot_frame: float | None = None, side: Literal["incoming", "outgoing"] | None = None, slope: float | None = None, to_clip: str | None = None, to_frame: float | None = None, to_object: str | None = None, to_time_frame: float | None = None, value: float | None = None, weight: float | None = None) -> Any:
+        """Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.
+
+        operation: Operation
+        aligned: handle: turn the other handle too. Default true.
+        axes: move: axes the value applies to, 0 to 2. Default all.
+        axis: handle: 0 for X or a single value, 1 for Y, 2 for Z.
+        bone: insert with channel: bone name or UUID. object then names the skeleton.
+        channel: insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material.
+        clip: Clip name or UUID, defaults to active.
+        curves: Curve UUIDs, or labels such as Position.
+        direction: ease: where it acts. Default easeInOut.
+        ease: ease: shape. none makes the speed even. back and elastic overshoot.
+        element: insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value.
+        extrapolation: What the curve does outside its keys. Rotation takes constant, cycle and pingPong.
+        factor: scaleTime: above 0. 2 is half the speed.
+        frame: insert: frame of the key.
+        frames: move, duplicate: frames to shift by, may be a fraction.
+        from_frame: First frame of the chosen keys.
+        interpolation: insert (default linear), interpolation
+        key: insert with channel geometryInput, shaderInput or custom: name of the input or property.
+        keys: Key UUIDs from animation_curves.
+        modifiers: The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only.
+        new_value: insert: a number, or [x, y, z]. Rotation takes three angles in degrees.
+        object: Choose keys of this object, skeleton or material (name or UUID).
+        pivot_frame: scaleTime: frame that stays in place.
+        side: handle: side of the key
+        slope: handle: units a second.
+        to_clip: copy, cut: another clip name or UUID.
+        to_frame: Last frame of the chosen keys.
+        to_object: copy, cut: another object name or UUID. Bones and shapes match by name.
+        to_time_frame: copy, cut: frame of the first pasted key.
+        value: move: amount added to the value. Degrees for rotation.
+        weight: handle: share of the segment it spans, 0 to 1. Default a third.
+        """
+        return self._run('animation_edit', {"operation": operation, "aligned": aligned, "axes": axes, "axis": axis, "bone": bone, "channel": channel, "clip": clip, "curves": curves, "direction": direction, "ease": ease, "element": element, "extrapolation": extrapolation, "factor": factor, "frame": frame, "frames": frames, "fromFrame": from_frame, "interpolation": interpolation, "key": key, "keys": keys, "modifiers": modifiers, "newValue": new_value, "object": object, "pivotFrame": pivot_frame, "side": side, "slope": slope, "toClip": to_clip, "toFrame": to_frame, "toObject": to_object, "toTimeFrame": to_time_frame, "value": value, "weight": weight})
+
+    def animation_markers(self, *, operation: Literal["inspect", "add", "update", "remove"], camera: str | None = None, clip: str | None = None, frame: float | None = None, marker: str | None = None, name: str | None = None) -> Any:
+        """List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given.
+
+        operation: Operation
+        camera: Camera name or UUID to bind. An empty string removes the camera.
+        clip: Clip name or UUID, defaults to active.
+        frame: Frame of the marker, or for inspect the frame whose shot camera to report.
+        marker: update, remove: marker UUID or name.
+        name: Marker name.
+        """
+        return self._run('animation_markers', {"operation": operation, "camera": camera, "clip": clip, "frame": frame, "marker": marker, "name": name})
+
+    def animation_strips(self, *, operation: Literal["inspect", "add", "set", "move", "trim", "fade", "split", "duplicate", "delete", "mute", "muteLayer", "soloLayer", "renameLayer", "editKeys"], backwards: bool | None = None, blend: Literal["replace", "add", "subtract", "multiply"] | None = None, clip: str | None = None, edge: Literal["start", "end"] | None = None, end: float | None = None, fade_in: float | None = None, fade_out: float | None = None, frame: float | None = None, frames: float | None = None, from_object: str | None = None, layer: str | None = None, layers: int | None = None, muted: bool | None = None, name: str | None = None, on: bool | None = None, repeats: int | None = None, rises: bool | None = None, source: str | None = None, source_end: float | None = None, source_start: float | None = None, speed: float | None = None, start: float | None = None, strength: float | None = None, strips: Sequence[str] | None = None, to_object: str | None = None) -> Any:
+        """Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that.
+
+        operation: Operation
+        backwards: set: play the source backwards.
+        blend: set: how it meets the layers below.
+        clip: Clip name or UUID, defaults to active.
+        edge: trim, fade: which end of the strip.
+        end: set: last frame. The motion is stretched to fit.
+        fade_in: set: frames.
+        fade_out: set: frames.
+        frame: add: first frame. trim: new frame of the edge. split: where to cut.
+        frames: move, duplicate: frames to shift by. duplicate defaults to right after the originals. fade: length.
+        from_object: set: object in the source whose motion is moved to toObject. An empty string plays everything again.
+        layer: add, muteLayer, soloLayer, renameLayer: layer name or UUID.
+        layers: move: layers up, or down when negative. One past the top makes a new layer.
+        muted: set: leave the strip out.
+        name: renameLayer: new name.
+        on: mute, muteLayer, soloLayer: default true.
+        repeats: set: 1 to 4096. Without speed the strip keeps its length, so more repeats play faster.
+        rises: set: strength grows from nothing to full over the whole strip.
+        source: add: name or UUID of the clip to play. A clip may play itself on top of its own keys.
+        source_end: set: last frame of the source to play.
+        source_start: set: first frame of the source to play.
+        speed: set: 1 plays the source at its own speed, 2 twice as fast. Changes the end. Not together with end.
+        start: set: first frame. The strip keeps its length.
+        strength: set: 0 to 1.
+        strips: Strip UUIDs from inspect. set, trim, fade and editKeys take one.
+        to_object: set: object that takes the motion of fromObject.
+        """
+        return self._run('animation_strips', {"operation": operation, "backwards": backwards, "blend": blend, "clip": clip, "edge": edge, "end": end, "fadeIn": fade_in, "fadeOut": fade_out, "frame": frame, "frames": frames, "fromObject": from_object, "layer": layer, "layers": layers, "muted": muted, "name": name, "on": on, "repeats": repeats, "rises": rises, "source": source, "sourceEnd": source_end, "sourceStart": source_start, "speed": speed, "start": start, "strength": strength, "strips": strips, "toObject": to_object})
+
+    def animation_clip(self, *, activate: bool | None = None, clip: str | None = None, end_frame: int | None = None, frame_rate: int | None = None, frame_rate_denominator: int | None = None, name: str | None = None, start_frame: int | None = None) -> Any:
+        """Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips.
+
+        activate: Make this the clip that plays and that other tools use by default.
+        clip: Clip name or UUID, defaults to active.
+        end_frame: Last frame.
+        frame_rate: Frames a second. Keys keep their times in seconds.
+        frame_rate_denominator: For rates such as 30000/1001. Default 1.
+        name: New name.
+        start_frame: First frame.
+        """
+        return self._run('animation_clip', {"activate": activate, "clip": clip, "endFrame": end_frame, "frameRate": frame_rate, "frameRateDenominator": frame_rate_denominator, "name": name, "startFrame": start_frame})
+
+    def image_add(self, *, cell_size: int | None = None, colors: Sequence[Sequence[str]] | None = None, name: str | None = None, path: str | None = None) -> Any:
+        """Add an image to the project for use as a texture, from a PNG or JPEG file or as a color palette. To move finished objects with plain colors to one palette, use game_asset_palette. The reply gives the UV of the middle of every color. Then use build_steps: {"op":"material.texture","materialID":"Hero","channel":"baseColor","imageID":"Palette"}, and mesh.add with uvs. Example colors: [["#6b4a2f","#d9b38c"],["#2f5d3a","#e8e2d0"]].
+
+        cell_size: Pixels per color, 1 to 256. Default 16.
+        colors: Rows of colors from top to bottom, all of the same length, instead of a file.
+        name: Name of the image. A file keeps its own name by default.
+        path: Absolute path of a PNG or JPEG file, at most 16 MB and 8192 pixels a side.
+        """
+        return self._run('image_add', {"cellSize": cell_size, "colors": colors, "name": name, "path": path})
 
     def object_physics(self, *, action: Literal["apply", "remove", "inspect"], air_drag: float | None = None, angular_damping: float | None = None, angular_velocity: Vector | None = None, bend: float | None = None, bounce: float | None = None, enabled: bool | None = None, fabric: Literal["cotton", "silk", "denim", "leather", "rubber", "jelly"] | None = None, fabric_damping: float | None = None, friction: float | None = None, groups: Sequence[int] | None = None, kind: Literal["rigid", "obstacle", "cloth", "soft"] | None = None, linear_damping: float | None = None, mass: float | None = None, objects: Sequence[str] | None = None, pin_rule: Literal["none", "top", "bottom", "left", "right", "front", "back", "topCorners", "corners", "openEdges"] | None = None, pin_target: str | None = None, pins: Sequence[int] | None = None, release_frame: float | None = None, self_collision: bool | None = None, shape: Literal["automatic", "box", "sphere", "capsule", "cylinder", "hull", "mesh", "gameAsset"] | None = None, shear: float | None = None, starts_asleep: bool | None = None, stretch: float | None = None, thickness: float | None = None, velocity: Vector | None = None, volume: float | None = None) -> Any:
         """Make mesh objects fall and collide (rigid), stay as something to hit (obstacle), or behave as cloth or as a soft body that keeps its volume. apply starts from each object's present settings and changes only what you pass. remove takes objects out of physics. inspect reports settings, by default for every object with physics. Nothing moves until physics_simulate runs. Several objects change in one undo step.
@@ -664,6 +892,51 @@ class Tools:
         """
         return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "library": library, "material": material, "method": method, "normal": normal, "object": object, "position": position, "search": search, "slot": slot, "summary": summary, "tags": tags, "world": world})
 
+    def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None) -> Any:
+        """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
+
+        objects: Mesh objects to set up alike.
+        collision: Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.
+        hide_below: Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
+        levels: LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}].
+        """
+        return self._run('game_asset_set', {"objects": objects, "collision": collision, "hideBelow": hide_below, "levels": levels})
+
+    def game_asset_check(self, *, clips: Sequence[str] | None = None, engine: Literal["gltf", "unreal", "unity", "godot"] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, objects: Sequence[str] | None = None) -> Any:
+        """Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
+
+        clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
+        engine: The engine that will read the file. gltf keeps to the open glTF extensions.
+        format: File format. By default fbx for unreal and unity, glb for godot and gltf.
+        objects: Objects to check, each with everything below it. By default all objects with detail levels or collision.
+        """
+        return self._run('game_asset_check', {"clips": clips, "engine": engine, "format": format, "objects": objects})
+
+    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
+        """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+
+        engine: The engine that will read the file. gltf keeps to the open glTF extensions.
+        objects: Objects to export, each with everything below it. An empty that holds the parts makes one asset.
+        allow_loss: Losses you accept, by the codes that game_asset_check reports.
+        at_origin: Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
+        clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
+        format: File format. By default fbx for unreal and unity, glb for godot and gltf.
+        frame: Freeze this frame instead of including the clips.
+        output_directory: Folder for one file per object. Made when it is not there.
+        output_path: One file for all objects, ending in the format's own extension.
+        overwrite: Replace files that are already there. Default false.
+        """
+        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allowLoss": allow_loss, "atOrigin": at_origin, "clips": clips, "format": format, "frame": frame, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
+
+    def game_asset_palette(self, *, colors: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, palette: str | None = None) -> Any:
+        """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+
+        colors: Swatches to change.
+        objects: Mesh objects to move to the palette. Leave out to only change colors.
+        palette: Name of the shared material. Default Palette. Use the same name to add to it.
+        """
+        return self._run('game_asset_palette', {"colors": colors, "objects": objects, "palette": palette})
+
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
 
@@ -785,7 +1058,7 @@ class Tools:
         """
         return self._run('object_duplicate', {"object": object, "linked": linked, "newName": new_name, "offset": offset})
 
-    def object_reparent(self, *, object: str, parent: Any | None = None, preserve_world: bool | None = None) -> Any:
+    def object_reparent(self, *, object: str, parent: str | None = None, preserve_world: bool | None = None) -> Any:
         """Reparent an object under another object (or null for scene root) while optionally preserving world transform.
 
         object: Child object name or UUID.
@@ -1046,7 +1319,7 @@ class Tools:
         """
         return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "transmission": transmission})
 
-    def material_assign(self, *, object: str, material: Any | None = None, slot: int | None = None) -> Any:
+    def material_assign(self, *, object: str, material: str | None = None, slot: int | None = None) -> Any:
         """Assign a material (by name or UUID, or null to clear) to an object's material slot.
 
         object: Mesh object name or UUID.
@@ -1069,7 +1342,7 @@ class Tools:
         return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset})
 
     def clip_action(self, *, operation: Literal["inspect", "migrate", "set", "clear", "bake"], clip: str | None = None, settings: Mapping[str, Any] | None = None) -> Any:
-        """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source.
+        """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
 
         operation: Operation
         clip: Clip name or UUID, defaults to active.
@@ -1163,7 +1436,7 @@ class Tools:
         return self._run('render_movie', {"outputPath": output_path, "camera": camera, "clip": clip, "endFrame": end_frame, "format": format, "height": height, "overwrite": overwrite, "samples": samples, "shadingMode": shading_mode, "startFrame": start_frame, "width": width})
 
     def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
-        """Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval.
+        """Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export.
 
         output_path: Destination .glb file path.
         allow_loss: Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
@@ -1465,7 +1738,7 @@ class Tools:
         """
         return self._run('shader_nodes_create_preset', {"preset": preset, "material": material, "name": name, "object": object, "resolution": resolution, "slot": slot})
 
-    def node_graph_validate(self, *, graph: Mapping[str, Any] | None = None, links: Sequence[Any] | None = None, material: str | None = None, nodes: Sequence[Any] | None = None, object: str | None = None) -> Any:
+    def node_graph_validate(self, *, graph: Mapping[str, Any] | None = None, links: Sequence[Mapping[str, Any]] | None = None, material: str | None = None, nodes: Sequence[Any] | None = None, object: str | None = None) -> Any:
         """Validate either an object's geometryGraph, a material's shaderGraph, or a custom JSON node graph ({nodes, links}) for cycles, returning isValid, topologicalOrder, or exact cyclePorts.
 
         links: Top-level custom graph links array (alternative to 'graph.links').
@@ -1774,11 +2047,11 @@ class Tools:
         return self._run('scene_align_and_distribute', {"objects": objects, "operation": operation, "spacing": spacing})
 
     def camera_frame_subject(self, *, azimuth_degrees: float | None = None, camera: str | None = None, distance_scale: float | None = None, elevation_degrees: float | None = None, focal_length_mm: float | None = None, name: str | None = None, objects: Sequence[str] | None = None, set_active: bool | None = None) -> Any:
-        """Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length, returning exact calibrated focusDistance for thin-lens optical DoF.
+        """Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF.
 
         azimuth_degrees: Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32).
         camera: Optional existing camera name or UUID to update (creates a new camera if omitted).
-        distance_scale: Framing tightness multiplier (smaller = tighter macro close-up, default 3.1).
+        distance_scale: Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
         elevation_degrees: Vertical elevation angle in degrees (-60..85, default 24).
         focal_length_mm: Perspective focal length in mm (default 50).
         name: Camera name when creating a new camera (default 'HeroCamera').

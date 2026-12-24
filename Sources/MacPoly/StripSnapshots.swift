@@ -2,6 +2,8 @@
 import AppKit
 import ApplicationServices
 import PolyCore
+import PolyEvaluation
+import simd
 import SwiftUI
 
 /// Interface pictures of the Strips tab and the marker lane. "strips-check" also drives both with made-up events,
@@ -420,9 +422,59 @@ extension InterfacePicture {
         print("PLACES CHECK passed")
     }
 
+    /// A ready character: its walk as a strip that repeats, and an attack fading in and out above it. The pose at the playhead
+    /// has to be the walk before, the attack inside, and something between them while it fades.
+    private static func character(_ controller: StudioWindowController, frame: Int) async throws {
+        let state = controller.macPolyDocument.editorState, old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        state.addCharacter(.hero)
+        state.stopPlayback()
+        func clip(_ ending: String) throws -> AnimationClip {
+            guard let found = state.snapshot.clips.values.first(where: { $0.name.hasSuffix(ending) }) else { throw CheckFailure(description: "No \(ending) clip") }
+            return found
+        }
+        let walk = try clip("Walk"), attack = try clip("Attack"), shot = AnimationClip(name: "Sneak Attack", fps: 30, startFrame: 0, endFrame: 119)
+        try check(state.commit(.createClip(clip: shot)), "a clip")
+        play(shot.id, state)
+        state.timeline.tab = .strips
+        let tool = StripTool()
+        func strips() -> [ActionStrip] { state.activeClip?.action?.layers.flatMap(\.strips) ?? [] }
+        try check(tool.perform(.add(walk.id, layer: nil, at: 0), editor: state), "the walk as a strip")
+        guard var first = strips().first else { throw CheckFailure(description: "No walk") }
+        let one = first.end - first.start
+        (first.repeats, first.end) = (3, first.start + 3 * one)
+        try check(tool.perform(.update(first), editor: state), "three rounds of the walk")
+        let at = shot.tick(atFrame: 40), fade = shot.tick(atFrame: 6)
+        try check(tool.perform(.add(attack.id, layer: nil, at: at), editor: state), "the attack above it")
+        guard let top = strips().first(where: { $0.clipID == attack.id }) else { throw CheckFailure(description: "No attack") }
+        try check(tool.perform(.fade(top.id, .start, length: fade), editor: state) && tool.perform(.fade(top.id, .end, length: fade), editor: state), "its fades")
+        try check(state.activeClip?.action?.layers.count == 2, "two layers")
+
+        func pose(_ clip: ClipID, _ tick: Int64) -> [JointID: Quatd] { AnimationEvaluator.evaluate(snapshot: state.snapshot, clipID: clip, tick: tick).jointRotations }
+        /// The widest turn of any bone between two poses, in degrees.
+        func apart(_ a: [JointID: Quatd], _ b: [JointID: Quatd]) -> Double {
+            a.map { id, q in
+                guard let other = b[id] else { return 180 }
+                return 2 * acos(min(1, abs(simd_dot(simd_double4(q.x, q.y, q.z, q.w), simd_double4(other.x, other.y, other.z, other.w))))) * 180 / .pi
+            }.max() ?? 180
+        }
+        let before = shot.tick(atFrame: 10), again = before + one, inside = at + 2 * fade, half = at + fade / 2
+        let mixed = pose(shot.id, half), low = pose(walk.id, half.quotientAndRemainder(dividingBy: one).remainder), high = pose(attack.id, half - at)
+        print("CHARACTER walk \(apart(pose(shot.id, before), pose(walk.id, before))) again \(apart(pose(shot.id, again), pose(walk.id, before))) attack \(apart(pose(shot.id, inside), pose(attack.id, inside - at))) half \(apart(mixed, low)) \(apart(mixed, high)) of \(apart(low, high))")
+        try check(apart(pose(shot.id, before), pose(walk.id, before)) < 0.1 && apart(pose(shot.id, again), pose(walk.id, before)) < 0.1, "the walk plays, and again in its second round")
+        try check(apart(pose(shot.id, inside), pose(attack.id, inside - at)) < 0.1, "the attack covers the walk")
+        try check(apart(mixed, low) > 1 && apart(mixed, high) > 1, "halfway the fade mixes both")
+        state.currentFrame = frame
+        _ = state.commit(.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id)))
+        state.frameSelection()
+        try await pause(600)
+    }
+
     static var strips: [InterfacePicture] {
         [InterfacePicture("strips-places", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: places),
          InterfacePicture("strips-check", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: drive),
+         InterfacePicture("strips-character", size: NSSize(width: 1440, height: 900), settle: 2500, stage: .animate) { try await character($0, frame: 20) },
+         InterfacePicture("strips-character-attack", size: NSSize(width: 1440, height: 900), settle: 2500, stage: .animate) { try await character($0, frame: 54) },
          InterfacePicture("strips-agent", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: agentHasControl)] + [false, true].flatMap { light -> [InterfacePicture] in
             let tail = light ? "-light" : "", look: StudioAppearance = light ? .light : .dark
             @MainActor func picture(_ name: String, _ prepare: @escaping @MainActor (StudioWindowController) async throws -> Void) -> InterfacePicture {
