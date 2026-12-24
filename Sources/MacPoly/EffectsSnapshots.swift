@@ -274,11 +274,13 @@ extension InterfacePicture {
         guard let focus = state.effects.settings(for: vase.id).focus else { throw CheckFailure(description: "Check failed: a click sets the breaking point") }
         try check(abs(simd_length(SIMD2(focus.x, focus.z)) - 0.6) < 0.05, "on the surface that was clicked")
         try check(!state.effectsCanvas.isChoosingPoint(in: state) && state.selection.selectedObjectIDs == [vase.id] && state.snapshot.revision == revision, "and nothing else")
+        let materials = state.snapshot.materials
         state.shatterSelected()
         for _ in 0..<1500 where state.effects.breaking != nil { try await Task.sleep(for: .milliseconds(20)) }
         try check(state.snapshot.shatterGroups.count == 1 && state.selection.selectedObjectIDs.count >= 20, "Shatter selects the pieces: \(state.effects.failure?.message ?? "")")
         state.putBackTogether(state.snapshot.shatterGroups[0])
         try check(state.snapshot.shatterGroups.isEmpty && state.snapshot.objects[vase.id] == vase && state.selection.selectedObjectIDs == [vase.id], "and they go back together, exactly as before")
+        try check(state.snapshot.materials == materials, "without leaving the material of the broken faces behind")
 
         // The shot shows none of it.
         state.setWorkspace(.render)

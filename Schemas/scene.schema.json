@@ -1553,6 +1553,14 @@
         "id": { "$ref": "#/$defs/uuid" },
         "original": { "description": "The object that was shattered. It may have been deleted since.", "$ref": "#/$defs/uuid" },
         "strength": { "description": "Newtons per square meter.", "type": "number", "minimum": 0, "maximum": 1000000000000 },
+        "before": {
+          "description": "What shattering changed, to put the original back together.",
+          "type": "object",
+          "properties": {
+            "physics": { "description": "The physics settings of the original. Omitted when it had none.", "$ref": "#/$defs/objectPhysics" },
+            "insideMaterial": { "description": "The material that shattering made for the broken faces. Omitted when the user chose one. It may have been deleted since.", "$ref": "#/$defs/uuid" }
+          }
+        },
         "bonds": {
           "type": "array", "minItems": 1, "maxItems": 100000,
           "items": {

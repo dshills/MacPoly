@@ -311,39 +311,6 @@ extension EffectSelection where Value == ForceField {
     }
 }
 
-/// New objects from the Add panel, each in one undo step.
-enum EffectPlacement {
-    static func force(_ kind: ForceField.Kind, name: String, near target: ObjectID?, in snapshot: DocumentSnapshot) -> SceneObject {
-        let box = target.flatMap { snapshot.authoredBounds(of: $0) }.flatMap { $0.extents.isFinite ? $0 : nil }
-        let middle = box?.center ?? [0, 1, 0], half = (box?.extents ?? [2, 2, 2]) / 2
-        // Beside what it is for, close enough to see both.
-        let place: SIMD3<Double> = switch kind {
-        case .wind: middle - [half.x + 2, 0, 0]
-        case .vortex: middle
-        case .attraction, .turbulence: middle + [0, half.y + 1.5, 0]
-        }
-        // Wind leaves along −Z, so a quarter turn sends it along +X, toward the middle.
-        let turn = kind == .wind ? Quatd(axis: [0, 1, 0], angleRadians: -.pi / 2) : .identity
-        var object = SceneObject(name: name, collectionID: snapshot.rootCollectionID, transform: Transform(translation: place, rotation: turn), kind: .empty)
-        object.forceField = .starting(as: kind)
-        return object
-    }
-
-    /// A small nozzle, or a wide sheet above the scene for snow, that already gives off particles.
-    static func emitter(_ starter: ParticleStarter, name: String, in snapshot: DocumentSnapshot, frames: ClosedRange<Int>, fps: Double) -> (object: SceneObject, mesh: MeshHandle) {
-        let isSnow = starter == .snow
-        let mesh: MeshHandle = isSnow ? .plane(width: 6, depth: 6) : .uvSphere(radius: 0.2, segments: 32, rings: 16)
-        // Snow leaves the lower side of its sheet.
-        let transform = isSnow ? Transform(translation: [0, 5, 0], rotation: Quatd(axis: [1, 0, 0], angleRadians: .pi))
-            : Transform(translation: [0, starter == .burst ? 1.2 : 0.2, 0])
-        var object = SceneObject(name: name, collectionID: snapshot.rootCollectionID, transform: transform, kind: .mesh(MeshObjectData(meshID: mesh.meshID)))
-        var settings = starter.settings(scale: 1, frames: frames, fps: fps)
-        settings.showsEmitter = !isSnow
-        object.particles = settings
-        return (object, mesh)
-    }
-}
-
 /// What solving the particles of a scene is doing, in words.
 enum ParticleRunState: Equatable {
     /// Nothing was asked for yet.
@@ -393,20 +360,6 @@ enum ParticleRunState: Equatable {
     }
 
     static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded(.down)))%" }
-}
-
-extension ShatterGroup {
-    /// The pieces that hold on to each other, in a steady order.
-    var pieces: [ObjectID] { Set(bonds.flatMap { [$0.a, $0.b] }).sorted() }
-
-    /// Deletes the pieces and brings the original back as it was. Shattering hid it and turned its physics off.
-    func puttingBack(_ original: SceneObject) -> [DocumentCommand] {
-        var commands: [DocumentCommand] = [.deleteObjects(objectIDs: pieces, keepChildren: true),
-                                           .setVisibility(objectIDs: [original.id], viewportVisible: true),
-                                           .setRenderIncluded(objectIDs: [original.id], renderVisible: true)]
-        if let before, before.physics != original.physics { commands.append(.setObjectPhysics(settings: [original.id: before.physics])) }
-        return commands + [.selectObjects(ids: [original.id])]
-    }
 }
 
 extension PhysicsFailure {

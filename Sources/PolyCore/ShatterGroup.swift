@@ -21,8 +21,14 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
     public struct Before: Codable, Hashable, Sendable {
         /// Nil when it had no physics.
         public var physics: ObjectPhysics?
+        /// The material that shattering made for the broken faces. Nil when the user chose one, or when nobody noted it.
+        /// It may have been deleted since.
+        public var insideMaterial: MaterialID?
 
-        public init(physics: ObjectPhysics?) { self.physics = physics }
+        public init(physics: ObjectPhysics?, insideMaterial: MaterialID? = nil) {
+            self.physics = physics
+            self.insideMaterial = insideMaterial
+        }
     }
 
     public var id: UUID
@@ -125,7 +131,7 @@ extension DocumentSnapshot {
             meshNames[data.meshID] = piece.name
         }
         if var group = result.group {
-            group.before = .init(physics: original.physics)
+            group.before = .init(physics: original.physics, insideMaterial: result.insideMaterial?.id)
             guard group.original == result.original, group.bonds.allSatisfy({ ids.contains($0.a) && ids.contains($0.b) }) else {
                 throw fail("The bonds belong to other pieces.")
             }

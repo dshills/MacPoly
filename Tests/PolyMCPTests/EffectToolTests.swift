@@ -103,6 +103,97 @@ final class EffectToolTests: XCTestCase {
         XCTAssertEqual(doc.shatterGroups.first?.strength, 7)
     }
 
+    /// Exactly what the Put Back Together button does.
+    func testRestorePutsTheOriginalBackInOneStep() async throws {
+        let stage = stage(), before = await stage.host.readSnapshot(), box = try XCTUnwrap(before.objects.values.first { $0.name == "Box" })
+        for name in ["Box", "Box Piece 2"] {
+            var result = await stage.call("object_shatter", "run", ["object": .string("Box"), "pieces": .int(4)])
+            XCTAssertFalse(result.isError)
+            let broken = await stage.host.readSnapshot()
+            XCTAssertEqual(broken.materials.count, before.materials.count + 1)
+            result = await stage.call("object_shatter", "restore", ["object": .string(name)])
+            XCTAssertFalse(result.isError)
+            var now = await stage.host.readSnapshot()
+            XCTAssertEqual(now.objects, before.objects)
+            XCTAssertEqual(now.materials, before.materials, "the made material goes with the pieces")
+            XCTAssertTrue(now.shatterGroups.isEmpty)
+            let selection = await stage.host.readSelection()
+            XCTAssertEqual(selection.selectedObjectIDs, [box.id])
+            now = try await stage.host.undo().snapshot
+            XCTAssertEqual(now.objects, broken.objects, "one undo step")
+            XCTAssertEqual(now.materials, broken.materials)
+            _ = try await stage.host.redo()
+        }
+    }
+
+    func testRestoreKeepsAMaterialThatIsUsed() async throws {
+        let stage = stage()
+        _ = await stage.call("object_shatter", "run", ["object": .string("Box"), "pieces": .int(4)])
+        let broken = await stage.host.readSnapshot(), inside = try XCTUnwrap(broken.shatterGroups.first?.before?.insideMaterial)
+        let ball = try XCTUnwrap(broken.objects.values.first { $0.name == "Ball" })
+        _ = try await stage.host.applyCommand(.assignMaterial(objectID: ball.id, slotIndex: 0, materialID: inside), label: nil)
+        let result = await stage.call("object_shatter", "restore", ["object": .string("Box")])
+        XCTAssertFalse(result.isError)
+        let now = await stage.host.readSnapshot()
+        XCTAssertNotNil(now.materials[inside])
+        XCTAssertTrue(now.shatterGroups.isEmpty)
+    }
+
+    func testRestoreNeedsTheOriginal() async throws {
+        let stage = stage()
+        _ = await stage.call("object_shatter", "run", ["object": .string("Box"), "pieces": .int(4)])
+        let select = await stage.call("object_shatter", "select", ["object": .string("Box")])
+        XCTAssertFalse(select.isError)
+        let doc = await stage.host.readSnapshot(), selection = await stage.host.readSelection()
+        XCTAssertEqual(selection.selectedObjectIDs, doc.shatterGroups[0].pieces)
+        _ = try await stage.host.applyCommand(.deleteObjects(objectIDs: [doc.shatterGroups[0].original], keepChildren: true), label: nil)
+        let before = await stage.host.readSnapshot().revision
+        let result = await stage.call("object_shatter", "restore", ["object": .string("Box Piece 1")])
+        XCTAssertTrue(result.isError)
+        let after = await stage.host.readSnapshot().revision
+        XCTAssertEqual(before, after)
+    }
+
+    /// The same objects as from the Add panel.
+    func testAddingAStarterAndPlacingAForceBesideAnObject() async throws {
+        let stage = stage()
+        for starter in ParticleStarter.allCases {
+            let result = await stage.call("object_particles", "add", ["starter": .string(starter.rawValue)])
+            XCTAssertFalse(result.isError, starter.rawValue)
+            let doc = await stage.host.readSnapshot(), object = await stage.object(starter.rawValue.capitalized)
+            let made = EffectPlacement.emitter(starter, name: "", in: doc, frames: 0...1, fps: 24).object
+            XCTAssertEqual(object?.particles.flatMap(ParticleStarter.matching), starter)
+            XCTAssertEqual(object?.particles?.showsEmitter, made.particles?.showsEmitter)
+            XCTAssertEqual(object?.transform, made.transform)
+        }
+        var result = await stage.call("object_particles", "add", ["starter": .string("sparks"), "position": .from(SIMD3<Double>(1, 2, 3)), "rate": .int(7)])
+        XCTAssertFalse(result.isError)
+        let second = await stage.object("Sparks.001")
+        XCTAssertEqual(second?.transform.translation, [1, 2, 3])
+        XCTAssertEqual(second?.particles?.rate, 7)
+        result = await stage.call("force_field", "add", ["kind": .string("wind"), "near": .string("Ball")])
+        XCTAssertFalse(result.isError)
+        let doc = await stage.host.readSnapshot(), wind = await stage.object("Wind"), ball = await stage.object("Ball")
+        XCTAssertEqual(wind?.transform, EffectPlacement.force(.wind, name: "", near: ball?.id, in: doc).transform)
+    }
+
+    func testAPlainEmptyBecomesAForceAndBack() async throws {
+        let stage = stage(), doc = await stage.host.readSnapshot()
+        _ = try await stage.host.applyCommand(.addObject(object: SceneObject(name: "Marker", collectionID: doc.rootCollectionID, kind: .empty)), label: nil)
+        var result = await stage.call("force_field", "update", ["force": .string("Marker"), "strength": .int(3)])
+        XCTAssertTrue(result.isError, "without a kind")
+        result = await stage.call("force_field", "update", ["force": .string("Marker"), "kind": .string("vortex"), "strength": .int(3)])
+        XCTAssertFalse(result.isError)
+        var marker = await stage.object("Marker")
+        XCTAssertEqual(marker?.forceField?.kind, .vortex)
+        XCTAssertEqual(marker?.forceField?.strength, 3)
+        result = await stage.call("force_field", "remove", ["force": .string("Marker"), "keepObject": .bool(true)])
+        XCTAssertFalse(result.isError)
+        marker = await stage.object("Marker")
+        XCTAssertNotNil(marker)
+        XCTAssertNil(marker?.forceField)
+    }
+
     func testRefusalsChangeNothing() async throws {
         let stage = stage(), box = JSONValue.array([.string("Box")]), before = await stage.host.readSnapshot().revision
         let bad: [(String, String, [String: JSONValue])] = [
@@ -114,7 +205,11 @@ final class EffectToolTests: XCTestCase {
             ("force_field", "add", ["kind": .string("wind"), "direction": .from(SIMD3<Double>.zero)]), ("force_field", "add", ["kind": .string("wind"), "seed": .int(3)]),
             ("force_field", "update", ["force": .string("Box"), "strength": .int(1)]), ("force_field", "add", ["kind": .string("wind"), "affects": .array([.string("light")])]),
             ("object_shatter", "run", ["object": .string("Box"), "pieces": .int(1)]), ("object_shatter", "run", ["object": .string("Sheet")]),
-            ("object_shatter", "run", ["object": .string("Box"), "focusStrength": .int(2)]), ("object_shatter", "strength", ["object": .string("Box"), "strength": .int(5)])
+            ("object_shatter", "run", ["object": .string("Box"), "focusStrength": .int(2)]), ("object_shatter", "strength", ["object": .string("Box"), "strength": .int(5)]),
+            ("object_shatter", "restore", ["object": .string("Box")]), ("object_shatter", "select", ["object": .string("Box")]), ("object_shatter", "restore", [:]),
+            ("object_particles", "add", [:]), ("object_particles", "add", ["starter": .string("sparks"), "objects": box]), ("object_particles", "add", ["starter": .string("sparks"), "rate": .int(-1)]),
+            ("object_particles", "apply", ["objects": box, "name": .string("X")]), ("force_field", "add", ["kind": .string("wind"), "near": .string("Box"), "position": .from(SIMD3<Double>.zero)]),
+            ("force_field", "add", ["kind": .string("wind"), "keepObject": .bool(true)]), ("force_field", "update", ["force": .string("Box"), "kind": .string("wind")])
         ]
         for (tool, action, more) in bad {
             let result = await stage.call(tool, action, more)

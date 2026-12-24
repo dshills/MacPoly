@@ -56,6 +56,30 @@ final class ParticleStorageTests: XCTestCase {
         XCTAssertEqual(again.inventory, manifest.inventory)
     }
 
+    /// A project remembers the material that shattering made, and opens when that was deleted since.
+    func testTheInsideMaterialSurvivesASaveEvenWhenItIsGone() throws {
+        var (doc, ids, _) = try scene()
+        let meshes = [MeshHandle.cube(), .cube()], inside = MaterialResource(name: "Vase Inside")
+        let pieces = meshes.map { SceneObject(name: "Piece", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: $0.meshID, materialSlots: [inside.id])), physics: .init()) }
+        doc = try run(doc, .shatter(ShatterResult(original: ids[1], pieces: pieces, meshes: meshes,
+                                                  group: .init(original: ids[1], bonds: [.init(a: pieces[0].id, b: pieces[1].id, area: 1)]), insideMaterial: inside)))
+        func reopened(_ name: String) throws -> DocumentSnapshot {
+            let url = root.appendingPathComponent(name)
+            _ = try PackageWriter().write(snapshot: doc, to: url)
+            let opened = try PackageReader().read(at: url).snapshot
+            XCTAssertFalse(opened.isReadOnly)
+            XCTAssertEqual(opened.semanticHash(), doc.semanticHash())
+            XCTAssertEqual(opened.shatterGroups.last?.before, .init(physics: nil, insideMaterial: inside.id))
+            return opened
+        }
+        XCTAssertNotNil(try reopened("Whole.macpoly").materials[inside.id])
+        for piece in pieces { doc = try run(doc, .assignMaterial(objectID: piece.id, slotIndex: 0, materialID: nil)) }
+        doc = try run(doc, .deleteMaterial(materialID: inside.id))
+        let opened = try reopened("Gone.macpoly")
+        XCTAssertNil(opened.materials[inside.id])
+        XCTAssertNoThrow(try run(opened, .setShatterStrength(group: opened.shatterGroups[1].id, strength: 5)))
+    }
+
     func testEachPartAloneAsksForTheFeature() throws {
         let base = DocumentSnapshot.makeEmpty()
         XCTAssertFalse(base.usesEffects)

@@ -305,7 +305,7 @@ final class ShatterTests: XCTestCase {
         for piece in result.pieces {
             let physics = piece.physics!, p = piece.transform.translation
             XCTAssertEqual(physics.kind, .rigid)
-            XCTAssertTrue(physics.startsAsleep)
+            XCTAssertFalse(physics.startsAsleep, "it was about to move, so its pieces do too")
             XCTAssertEqual([physics.friction, physics.bounce], [0.9, 0.4])
             XCTAssertEqual(physics.collisionGroups, 6)
             XCTAssertLessThan(simd_distance(physics.velocity, [1 + 2 * p.z, 0, -2 * p.x]), 1e-9)

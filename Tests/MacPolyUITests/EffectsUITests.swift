@@ -75,7 +75,7 @@ final class EffectsUITests: XCTestCase {
         XCTAssertTrue(strength.waitForExistence(timeout: 5), "a click on the symbol selects it")
 
         // The green arrow points up the screen.
-        center.withOffset(CGVector(dx: 0, dy: -60)).press(forDuration: 0.2, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -140)))
+        center.withOffset(CGVector(dx: 0, dy: -60)).click(forDuration: 0.2, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -140)))
         center.withOffset(CGVector(dx: 0, dy: 190)).click()
         XCTAssertTrue(strength.waitForNonExistence(timeout: 5))
         center.withOffset(CGVector(dx: 0, dy: -80)).click()

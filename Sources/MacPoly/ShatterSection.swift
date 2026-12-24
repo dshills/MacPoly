@@ -79,7 +79,7 @@ private struct ShatterForm: View {
                     .controlSize(.small).help("Breaks along other lines").accessibilityIdentifier("macpoly.shatter.shuffle")
             }
             PhysicsToggle(title: "Hold Together Until Hit", value: settings.holds,
-                          help: "On, the pieces stay in place until something hits them. Off, they fall apart at once.",
+                          help: "On, the pieces stay together until something hits them, or until they land. Off, they fall apart at once.",
                           identifier: "macpoly.shatter.holds") { editor.effects.shatter.holds = $0 }
             if settings.holds { ShatterStrength(strength: settings.strength) { editor.effects.shatter.strength = $0 } }
         }

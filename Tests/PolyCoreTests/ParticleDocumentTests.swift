@@ -77,7 +77,8 @@ final class ParticleDocumentTests: XCTestCase {
     }
 
     func testAShatteredGroupRemembersThePhysicsOfTheOriginal() throws {
-        XCTAssertEqual(try shattered().0.shatterGroups[0].before, ShatterGroup.Before(physics: nil))
+        let (first, _, _, result) = try shattered()
+        XCTAssertEqual(first.shatterGroups[0].before, ShatterGroup.Before(physics: nil, insideMaterial: try XCTUnwrap(result.insideMaterial).id))
         let (doc, ids) = try boxes(["Vase"]), meshes = [MeshHandle.cube(), .cube()]
         for physics in [ObjectPhysics(mass: 7, velocity: [1, 2, 3]), ObjectPhysics(kind: .obstacle, isEnabled: false, shape: .mesh)] {
             var doc = doc
@@ -87,6 +88,7 @@ final class ParticleDocumentTests: XCTestCase {
             doc = try apply(.shatter(.init(original: ids[0], pieces: pieces, meshes: meshes, group: group)), doc).snapshot
             XCTAssertEqual(doc.objects[ids[0]]?.physics?.isEnabled, false)
             XCTAssertEqual(doc.shatterGroups[0].before?.physics, physics)
+            XCTAssertNil(doc.shatterGroups[0].before?.insideMaterial, "no new material came with it")
             var broken = doc
             broken.shatterGroups[0].before?.physics?.mass = .nan
             XCTAssertThrowsError(try broken.validateEffects()) { XCTAssertTrue($0.localizedDescription.contains("Mass"), $0.localizedDescription) }

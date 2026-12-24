@@ -14,7 +14,9 @@ extension MCPToolRegistry {
         func clearable(_ text: String) -> JSONValue { .object(["type": .array([.string("number"), .string("null")]), "description": .string(text)]) }
         func names(_ text: String) -> JSONValue { S.array(items: .object(["type": .string("string")]), description: text) }
         var particles: [String: JSONValue] = [
-            "action": S.string("Operation", enumValues: ["apply", "remove", "inspect", "solve"]),
+            "action": S.string("Operation", enumValues: ["add", "apply", "remove", "inspect", "solve"]),
+            "name": S.string("add: name of the new object. By default the starter."),
+            "position": S.vec3("add: world position of the new object. By default just above the ground, and snow high up."),
             "objects": names("Mesh object names or UUIDs. Required for apply, remove and solve."),
             "starter": S.string("Settings that look right at once, scaled to each object. Other fields change them further.", enumValues: ParticleStarter.allCases.map(\.rawValue)),
             "enabled": S.boolean("False keeps the settings and makes no particles."),
@@ -48,16 +50,18 @@ extension MCPToolRegistry {
         }
         return [
             MCPToolSchema(name: "object_particles",
-                description: "Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field.",
+                description: "Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field.",
                 inputSchema: S.object(properties: particles, required: ["action"])),
             MCPToolSchema(name: "force_field",
-                description: "Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass.",
+                description: "Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force.",
                 inputSchema: S.object(properties: [
                     "action": S.string("Operation", enumValues: ["add", "update", "remove", "list"]),
                     "force": S.string("Name or UUID of the force object. Required for update and remove."),
                     "name": S.string("add: name of the new object. By default the kind."),
                     "kind": S.string("Required for add.", enumValues: ForceField.Kind.allCases.map(\.rawValue)),
                     "position": S.vec3("add: world position. Default [0, 1, 0]."),
+                    "near": S.string("add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X."),
+                    "keepObject": S.boolean("remove: true leaves a plain empty object. Default false."),
                     "direction": S.vec3("add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright."),
                     "strength": S.number("Meters per second of moving air. For attraction, meters per second squared."),
                     "radius": clearable("Meters. Nothing is felt further away. null has no end."),
@@ -67,10 +71,10 @@ extension MCPToolRegistry {
                     "affects": S.array(items: S.string("Target", enumValues: ForceField.Target.allCases.map(\.rawValue)), description: "What it moves. Default all of them.")
                 ], required: ["action"])),
             MCPToolSchema(name: "object_shatter",
-                description: "Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. inspect lists the shattered objects. On failure nothing changes.",
+                description: "Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.",
                 inputSchema: S.object(properties: [
-                    "action": S.string("Operation", enumValues: ["run", "strength", "inspect"]),
-                    "object": S.string("Name or UUID. For run the mesh to break. For strength one of the pieces, or the hidden original."),
+                    "action": S.string("Operation", enumValues: ["run", "strength", "restore", "select", "inspect"]),
+                    "object": S.string("Name or UUID. For run the mesh to break. For strength, restore and select one of the pieces, or the hidden original."),
                     "pieces": S.integer("2 to 500. Default 20."),
                     "seed": S.integer("Another seed breaks along other lines."),
                     "focus": S.vec3("World position that gets the smallest pieces. By default they are all about the same size."),
@@ -86,7 +90,8 @@ extension MCPToolRegistry {
 
     func handleObjectParticles(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let input = try EffectArguments(args, tool: "object_particles"), snapshot = await host.readSnapshot()
-        let action = try input.action(["apply", "remove", "inspect", "solve"])
+        let action = try input.action(["add", "apply", "remove", "inspect", "solve"])
+        if action != "add", let stray = ["name", "position"].first(where: input.has) { throw EffectArguments.fail("'\(stray)' is for add.") }
         var targets = [ObjectID]()
         for name in try input.texts("objects") ?? [] {
             let id = try resolveMeshObject(name, in: snapshot).0.id
@@ -95,8 +100,22 @@ extension MCPToolRegistry {
         if action == "inspect" {
             return .json(particleReport(targets.isEmpty ? snapshot.objectOrder.filter { snapshot.objects[$0]?.particles != nil } : targets, in: snapshot))
         }
+        let clip = snapshot.renderSettings.activeClipID.flatMap { snapshot.clips[$0] }, world = snapshot.physics?.world ?? PhysicsWorld()
+        let frames = clip.map { $0.startFrame...max($0.startFrame, $0.endFrame) } ?? world.startFrame...max(world.startFrame, world.endFrame)
+        if action == "add" {
+            guard !input.has("objects") else { throw EffectArguments.fail("add makes a new object. Use apply for objects that exist.") }
+            guard let starter = try input.choice("starter", ParticleStarter.self) else { throw EffectArguments.fail("Give the 'starter' to add.", code: "MISSING_PARAM") }
+            let base = starter.rawValue.capitalized, name = try input.text("name") ?? Self.freeName(base, in: snapshot)
+            var (object, mesh) = EffectPlacement.emitter(starter, name: name, in: snapshot, frames: frames, fps: clip?.preciseFPS ?? 24)
+            if let position = try input.vector("position") { object.transform.translation = position }
+            if var emitter = object.particles {
+                try input.apply(to: &emitter)
+                if let look = try particleLook(input, in: snapshot) { emitter.look = look }
+                object.particles = emitter
+            }
+            return .json(particleReport([object.id], in: try await host.applyCommand(.addObject(object: object, mesh: mesh, meshName: "\(name)Mesh"), label: "Add \(base)").snapshot))
+        }
         guard !targets.isEmpty else { throw EffectArguments.fail("Name at least one mesh object in 'objects'.", code: "MISSING_PARAM") }
-        let clip = snapshot.renderSettings.activeClipID.flatMap { snapshot.clips[$0] }
         if action == "solve" { return .json(try await solve(targets, frame: input.whole("frame"), clip: clip, in: snapshot)) }
 
         var settings = [ObjectID: ParticleEmitter?]()
@@ -104,8 +123,6 @@ extension MCPToolRegistry {
             for id in targets where snapshot.objects[id]?.particles != nil { settings.updateValue(nil, forKey: id) }
             guard !settings.isEmpty else { throw EffectArguments.fail("These objects give off no particles.") }
         } else {
-            let world = snapshot.physics?.world ?? PhysicsWorld()
-            let frames = clip.map { $0.startFrame...max($0.startFrame, $0.endFrame) } ?? world.startFrame...max(world.startFrame, world.endFrame)
             let look = try particleLook(input, in: snapshot), starter = try input.choice("starter", ParticleStarter.self)
             for id in targets {
                 let old = snapshot.objects[id]?.particles
@@ -118,6 +135,13 @@ extension MCPToolRegistry {
         }
         let command = DocumentCommand.setParticles(settings: settings)
         return .json(particleReport(targets, in: try await host.applyCommand(command, label: command.undoLabel).snapshot))
+    }
+
+    private static func freeName(_ base: String, in snapshot: DocumentSnapshot) -> String {
+        let taken = Set(snapshot.objects.values.map(\.name))
+        var name = base, number = 1
+        while taken.contains(name) { name = String(format: "%@.%03d", base, number); number += 1 }
+        return name
     }
 
     private func particleLook(_ input: EffectArguments, in snapshot: DocumentSnapshot) throws -> ParticleEmitter.Look? {
@@ -196,33 +220,45 @@ extension MCPToolRegistry {
         let input = try EffectArguments(args, tool: "force_field"), snapshot = await host.readSnapshot()
         let action = try input.action(["add", "update", "remove", "list"])
         if action == "list" { return .json(forceReport(snapshot.objectOrder.filter { snapshot.objects[$0]?.forceField != nil }, in: snapshot)) }
-        if action != "add", let stray = ["name", "position", "direction"].first(where: input.has) {
+        if action != "add", let stray = ["name", "position", "direction", "near"].first(where: input.has) {
             throw EffectArguments.fail("'\(stray)' is for add. Move, turn or rename a force with the ordinary object tools.")
         }
+        guard action == "remove" || !input.has("keepObject") else { throw EffectArguments.fail("'keepObject' is for remove.") }
         if action == "add" {
             guard let kind = try input.choice("kind", ForceField.Kind.self) else { throw EffectArguments.fail("Give the 'kind' of force to add.", code: "MISSING_PARAM") }
-            var field = ForceField.starting(as: kind)
+            let base = kind.rawValue.capitalized, name = try input.text("name") ?? Self.freeName(base, in: snapshot)
+            var object: SceneObject
+            if let near = try input.text("near") {
+                guard !input.has("position") else { throw EffectArguments.fail("Use one of near and position.") }
+                object = EffectPlacement.force(kind, name: name, near: try resolveMeshObject(near, in: snapshot).0.id, in: snapshot)
+            } else {
+                object = SceneObject(name: name, collectionID: snapshot.rootCollectionID, transform: Transform(translation: try input.vector("position") ?? [0, 1, 0]), kind: .empty)
+            }
+            var field = object.forceField ?? .starting(as: kind)
             try input.apply(to: &field)
-            var transform = Transform(translation: try input.vector("position") ?? [0, 1, 0])
             if let direction = try input.vector("direction") {
                 guard kind == .wind || kind == .vortex else { throw EffectArguments.fail("Only wind and a vortex have a direction.") }
                 guard simd_length(direction) > 1e-9 else { throw EffectArguments.fail("The direction must not be zero.") }
-                transform.rotation = Self.turn(from: kind == .wind ? [0, 0, -1] : [0, 1, 0], to: simd_normalize(direction))
+                object.transform.rotation = Self.turn(from: kind == .wind ? [0, 0, -1] : [0, 1, 0], to: simd_normalize(direction))
             }
-            let taken = Set(snapshot.objects.values.map(\.name)), base = kind.rawValue.capitalized
-            var name = try input.text("name") ?? base, number = 1
-            while !input.has("name"), taken.contains(name) { name = String(format: "%@.%03d", base, number); number += 1 }
-            var object = SceneObject(name: name, collectionID: snapshot.rootCollectionID, transform: transform, kind: .empty)
             object.forceField = field
             return .json(forceReport([object.id], in: try await host.applyCommand(.addObject(object: object), label: "Add \(base)").snapshot))
         }
         let force = try resolveObject(try requireString("force", in: args), in: snapshot)
-        guard var field = force.forceField else { throw EffectArguments.fail("‘\(force.name)’ is not a force. Use list to see the forces.") }
+        let kind = try input.choice("kind", ForceField.Kind.self)
+        var plain: ForceField?
+        if action == "update", case .empty = force.kind { plain = kind.map { ForceField.starting(as: $0) } }
+        guard var field = force.forceField ?? plain else {
+            throw EffectArguments.fail("‘\(force.name)’ is not a force. Use list to see the forces, or update with a kind to turn a plain empty object into one.")
+        }
+        if action == "remove", try input.flag("keepObject") == true {
+            return .json(forceReport([], in: try await host.applyCommand(.setForceField(settings: [force.id: nil]), label: "Remove Force").snapshot))
+        }
         if action == "remove" {
             let command = DocumentCommand.deleteObjects(objectIDs: [force.id], keepChildren: true)
             return .json(forceReport([], in: try await host.applyCommand(command, label: "Remove Force").snapshot))
         }
-        if let kind = try input.choice("kind", ForceField.Kind.self) { field = field.changing(to: kind) }
+        if let kind { field = field.changing(to: kind) }
         try input.apply(to: &field)
         let command = DocumentCommand.setForceField(settings: [force.id: field])
         return .json(forceReport([force.id], in: try await host.applyCommand(command, label: command.undoLabel).snapshot))
@@ -258,15 +294,30 @@ extension MCPToolRegistry {
 
     func handleObjectShatter(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let input = try EffectArguments(args, tool: "object_shatter"), snapshot = await host.readSnapshot()
-        let action = try input.action(["run", "strength", "inspect"])
+        let action = try input.action(["run", "strength", "restore", "select", "inspect"])
         if action == "inspect" { return .json(shatterReport(snapshot.shatterGroups, in: snapshot)) }
         let object = try resolveObject(try requireString("object", in: args), in: snapshot)
-        if action == "strength" {
-            guard let strength = try input.number("strength") else { throw EffectArguments.fail("Give the 'strength' in newtons per square meter.", code: "MISSING_PARAM") }
+        if action != "run" {
             // An original can be shattered more than once. The last time is the one in sight.
             guard let group = snapshot.shatterGroup(of: object.id) ?? snapshot.shatterGroups.last(where: { $0.original == object.id }) else {
                 throw EffectArguments.fail("‘\(object.name)’ is not held together with other pieces. Use run with hold first.")
             }
+            if action == "select" {
+                let pieces = group.pieces
+                await host.setSelection(SelectionState(selectedObjectIDs: pieces, activeObjectID: pieces.last))
+                return .json(shatterReport([group], in: snapshot))
+            }
+            if action == "restore" {
+                guard let original = snapshot.objects[group.original] else { throw EffectArguments.fail("The original object was deleted, so the pieces cannot be put back together.") }
+                let label = "Put Back Together"
+                let now = try await host.applyCommand(.batch(commands: group.puttingBack(original, in: snapshot), label: label), label: label).snapshot
+                let gone = group.before?.insideMaterial.flatMap { now.materials[$0] == nil ? snapshot.materials[$0]?.name : nil }
+                return .json(.object([
+                    "revision": .int(Int64(now.revision)), "original": .string(original.name), "objectID": .string(original.id.uuidString),
+                    "removedPieces": .int(Int64(group.pieces.count)), "removedMaterial": gone.map { .string($0) } ?? .null
+                ]))
+            }
+            guard let strength = try input.number("strength") else { throw EffectArguments.fail("Give the 'strength' in newtons per square meter.", code: "MISSING_PARAM") }
             let command = DocumentCommand.setShatterStrength(group: group.id, strength: strength)
             let now = try await host.applyCommand(command, label: command.undoLabel).snapshot
             return .json(shatterReport(now.shatterGroups.filter { $0.id == group.id }, in: now))
@@ -311,7 +362,7 @@ extension MCPToolRegistry {
     private func shatterReport(_ groups: [ShatterGroup], in snapshot: DocumentSnapshot) -> JSONValue {
         .object(["revision": .int(Int64(snapshot.revision)), "groups": .array(groups.map { group in
             .object(["original": snapshot.objects[group.original].map { .string($0.name) } ?? .null, "strength": .double(group.strength), "bonds": .int(Int64(group.bonds.count)),
-                     "pieces": .array(Set(group.bonds.flatMap { [$0.a, $0.b] }).sorted().map { .string(snapshot.objects[$0]?.name ?? $0.uuidString) })])
+                     "pieces": .array(group.pieces.map { .string(snapshot.objects[$0]?.name ?? $0.uuidString) })])
         })])
     }
 }

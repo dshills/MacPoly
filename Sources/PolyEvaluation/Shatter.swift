@@ -127,7 +127,8 @@ public enum Shatter {
                 (physics.linearDamping, physics.angularDamping, physics.releaseFrame) = (old.linearDamping, old.angularDamping, old.releaseFrame)
                 (physics.velocity, physics.angularVelocity) = (old.velocity + simd_cross(old.angularVelocity, center - middle), old.angularVelocity)
             }
-            physics.startsAsleep = settings.holds
+            // What stood still waits for a touch. What was about to fall falls as one, and breaks where it lands.
+            physics.startsAsleep = settings.holds && old?.startsAsleep ?? true
             let place = inverse * SIMD4(center, 1)
             meshes.append(own)
             objects.append(SceneObject(name: "\(object.name) Piece \(index + 1)", collectionID: object.collectionID,

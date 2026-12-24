@@ -69,7 +69,7 @@ Separate closed shells that overlap are fine. Only a shell that crosses its own 
 
 ### Holding together
 
-Pieces that share a broken face are bonded. They wait where they are, even in the air, until something touches one of them. From then on bonded pieces move as one solid.
+Pieces that share a broken face are bonded. An object that was going to move, because its physics is on, still does: it falls as one solid and breaks when it lands hard enough. Anything else stays where it is, even in the air, until something touches one of its pieces. That goes for objects without physics, for obstacles, and for those set to wait for a touch.
 
 A bond breaks when the force on it is above strength × shared area:
 
@@ -93,7 +93,7 @@ The hulls that pieces collide with can reach into each other when the pieces are
 
 The work happens on a background queue. The calling thread only asks whether to go on, so cancelling does not wait for a long step.
 
-`ShatterGroup.before` keeps the physics settings the original had, or that it had none, so that it can be put back together. `DocumentCommand.shatter` fills it in. Pieces that do not hold together have no group, so nothing is kept for them.
+`ShatterGroup.before` keeps the physics settings the original had, or that it had none, so that it can be put back together. It also names the material that was made for the broken faces, which goes with the pieces unless something else uses it. `DocumentCommand.shatter` fills it in. Pieces that do not hold together have no group, so nothing is kept for them.
 
 `Shatter.result` prepares everything `DocumentCommand.shatter` needs. Cuts are made in world space, so areas and volumes are in meters whatever the scale of the object.
 

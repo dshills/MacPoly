@@ -288,11 +288,132 @@ final class EffectsEditingTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(group.pieces.count, 6)
             XCTAssertEqual(after.objects.count, group.pieces.count + 1)
             XCTAssertNotEqual(after.objects[ids[0]]?.physics?.isEnabled, true)
-            XCTAssertTrue(host.applyEffects(.batch(commands: group.puttingBack(try XCTUnwrap(after.objects[ids[0]])), label: "Put Back Together")))
+            XCTAssertEqual(after.materials.count, doc.materials.count + 1)
+            XCTAssertTrue(host.applyEffects(.batch(commands: group.puttingBack(try XCTUnwrap(after.objects[ids[0]]), in: after), label: "Put Back Together")))
             let back = host.effectsDocument
             XCTAssertEqual(back.objects, doc.objects)
+            XCTAssertEqual(back.materials, doc.materials)
             XCTAssertTrue(back.shatterGroups.isEmpty)
         }
+    }
+
+    /// The material of the broken faces stays when the user chose it, or gave it to something else since.
+    func testPuttingBackKeepsAMaterialThatIsStillUsed() async throws {
+        func breakAndPutBack(chosen: Bool = false, _ change: (DocumentSnapshot, MaterialID, ObjectID) throws -> DocumentCommand?) async throws -> (DocumentSnapshot, MaterialID) {
+            var (doc, ids) = try scene(2)
+            let mine = MaterialResource(name: "Mine")
+            if chosen { doc = try DocumentReducer.apply(command: .createMaterial(material: mine), to: doc, selection: SelectionState()).get().snapshot }
+            let host = Host(doc), effects = controller()
+            effects.shatter.pieces = 4
+            if chosen { effects.shatter.insideMaterial = mine.id }
+            effects.shatter(ids[0], in: host)
+            try await wait("the pieces") { effects.breaking == nil }
+            XCTAssertNil(effects.failure?.message)
+            let group = try XCTUnwrap(host.effectsDocument.shatterGroups.first)
+            XCTAssertEqual(group.before?.insideMaterial == nil, chosen)
+            let inside = try chosen ? mine.id : XCTUnwrap(group.before?.insideMaterial)
+            if let command = try change(host.effectsDocument, inside, ids[1]) { XCTAssertTrue(host.applyEffects(command)) }
+            let now = host.effectsDocument
+            XCTAssertTrue(host.applyEffects(.batch(commands: group.puttingBack(try XCTUnwrap(now.objects[ids[0]]), in: now), label: "Put Back Together")))
+            XCTAssertTrue(host.effectsDocument.shatterGroups.isEmpty)
+            return (host.effectsDocument, inside)
+        }
+        var (doc, inside) = try await breakAndPutBack { _, _, _ in nil }
+        XCTAssertNil(doc.materials[inside], "nothing uses it any more")
+        (doc, inside) = try await breakAndPutBack(chosen: true) { _, _, _ in nil }
+        XCTAssertNotNil(doc.materials[inside], "the user chose it")
+        (doc, inside) = try await breakAndPutBack { _, inside, other in .assignMaterial(objectID: other, slotIndex: 0, materialID: inside) }
+        XCTAssertNotNil(doc.materials[inside], "another object wears it")
+        (doc, inside) = try await breakAndPutBack { doc, _, _ in .duplicateObjects(objectIDs: doc.shatterGroups[0].pieces, linked: false, offset: .zero) }
+        XCTAssertNotNil(doc.materials[inside], "copies of the pieces wear it")
+        (doc, inside) = try await breakAndPutBack { _, inside, other in
+            .setPropertyAnimation(PropertyAnimation(drivers: [PropertyDriver(target: .init(other.rawValue, .locationX), expression: "r", variables: ["r": .init(inside.rawValue, .roughness)])]))
+        }
+        XCTAssertNotNil(doc.materials[inside], "a driver reads it")
+        (doc, inside) = try await breakAndPutBack { _, inside, _ in .setShaderAOVs([ShaderAOV(name: "BrokenFaces", kind: .color, source: .baseColor, materialID: inside)]) }
+        XCTAssertNotNil(doc.materials[inside], "a shader pass shows it")
+        // One that was deleted already is no obstacle.
+        (doc, inside) = try await breakAndPutBack { doc, inside, _ in
+            let slots = doc.shatterGroups[0].pieces.flatMap { piece in
+                (doc.objects[piece]?.kind.meshData?.materialSlots ?? []).enumerated().filter { $0.element == inside }.map { DocumentCommand.assignMaterial(objectID: piece, slotIndex: $0.offset, materialID: nil) }
+            }
+            return .batch(commands: slots + [.deleteMaterial(materialID: inside)], label: "Delete the Inside")
+        }
+        XCTAssertNil(doc.materials[inside])
+    }
+
+    // MARK: Shattering, then simulating
+
+    /// One object with the ground at height 0, shattered as the button does it, with the settings it starts with.
+    private func shattered(_ mesh: MeshHandle, _ physics: ObjectPhysics?, at place: SIMD3<Double>) async throws -> (DocumentSnapshot, ShatterGroup) {
+        var doc = DocumentSnapshot.makeEmpty()
+        doc.physics = ScenePhysics(world: PhysicsWorld(endFrame: 48), joints: [])
+        let object = SceneObject(name: "Vase", collectionID: doc.rootCollectionID, transform: Transform(translation: place), kind: .mesh(.init(meshID: mesh.meshID)), physics: physics)
+        doc = try DocumentReducer.apply(command: .addObject(object: object, mesh: mesh), to: doc, selection: SelectionState()).get().snapshot
+        let host = Host(doc), effects = controller()
+        effects.shatter(object.id, in: host)
+        try await wait("the pieces") { effects.breaking == nil }
+        XCTAssertNil(effects.failure?.message)
+        return (host.effectsDocument, try XCTUnwrap(host.effectsDocument.shatterGroups.first))
+    }
+
+    private func throwBall(at place: SIMD3<Double>, into doc: DocumentSnapshot) throws -> DocumentSnapshot {
+        let mesh = MeshHandle.uvSphere(radius: 0.25, segments: 16, rings: 10)
+        let ball = SceneObject(name: "Thrown", collectionID: doc.rootCollectionID, transform: Transform(translation: place - [4, 0, 0]), kind: .mesh(.init(meshID: mesh.meshID)),
+                               physics: ObjectPhysics(mass: 60, linearDamping: 0, velocity: [12, 1.5, 0]))
+        return try DocumentReducer.apply(command: .addObject(object: ball, mesh: mesh), to: doc, selection: SelectionState()).get().snapshot
+    }
+
+    private struct Motion {
+        let bake: PhysicsBake, group: ShatterGroup
+        func place(_ id: ObjectID, _ frame: Int) throws -> SIMD3<Double> {
+            let track = try XCTUnwrap(bake.clip.tracks.first { $0.target == .objectTranslation(id) }), tick = TimeClock.frameToTicks(frame: frame, fps: 24)
+            guard case .vec3(let value)? = track.keyframes.last(where: { $0.tick <= tick })?.value else { throw CancellationError() }
+            return value
+        }
+        /// How many separate lumps are left, counting pieces that kept their distance as one.
+        func lumps(_ frame: Int) throws -> Int {
+            var lump = Dictionary(uniqueKeysWithValues: group.pieces.map { ($0, $0) })
+            for bond in group.bonds {
+                let before = simd_distance(try place(bond.a, 0), try place(bond.b, 0)), now = simd_distance(try place(bond.a, frame), try place(bond.b, frame))
+                guard abs(before - now) < 0.03, let a = lump[bond.a], let b = lump[bond.b], a != b else { continue }
+                for (id, own) in lump where own == b { lump[id] = a }
+            }
+            return Set(lump.values).count
+        }
+        func farthest(_ frame: Int) throws -> Double { try group.pieces.map { simd_distance(try place($0, 0), try place($0, frame)) }.max() ?? 0 }
+    }
+
+    /// The first thing anyone tries: Falls, Shatter, Simulate.
+    func testAFallingBallFallsAsOneAndBreaksWhereItLands() async throws {
+        let (doc, group) = try await shattered(.uvSphere(radius: 0.6, segments: 48, rings: 24), ObjectPhysics(), at: [0, 2.6, 0])
+        let motion = Motion(bake: try PhysicsRun.bake(doc), group: group)
+        // Two metres take about 15 frames.
+        for frame in [6, 12] { XCTAssertEqual(try motion.lumps(frame), 1, "\(frame)") }
+        XCTAssertEqual(try motion.place(group.pieces[0], 12).y - motion.place(group.pieces[0], 0).y, -9.81 / 8, accuracy: 0.06)
+        XCTAssertGreaterThanOrEqual(try motion.lumps(48), 3)
+        for id in group.pieces { XCTAssertLessThan(try motion.place(id, 48).y, 1.2) }
+    }
+
+    func testAStandingVaseWaitsForAHit() async throws {
+        let (doc, group) = try await shattered(.cylinder(radius: 0.4, height: 1.2), nil, at: [0, 0.6, 0])
+        XCTAssertEqual(try Motion(bake: PhysicsRun.bake(doc), group: group).farthest(48), 0, accuracy: 1e-9)
+        let hit = Motion(bake: try PhysicsRun.bake(try throwBall(at: [0, 0.8, 0], into: doc)), group: group)
+        XCTAssertEqual(try hit.farthest(4), 0, accuracy: 1e-9, "the ball is still on its way")
+        XCTAssertGreaterThanOrEqual(try hit.lumps(48), 3)
+    }
+
+    func testAnObjectThatWaitsForATouchKeepsWaiting() async throws {
+        let (doc, group) = try await shattered(.cube(), ObjectPhysics(startsAsleep: true), at: [0, 3, 0])
+        XCTAssertEqual(try Motion(bake: PhysicsRun.bake(doc), group: group).farthest(48), 0, accuracy: 1e-9)
+    }
+
+    /// A wall that nothing could move stays up on its own, and breaks when it is hit. That is why anyone shatters a wall.
+    func testAnObstacleStaysUntilItIsHit() async throws {
+        let (doc, group) = try await shattered(.cube(size: [0.4, 2, 2]), ObjectPhysics(kind: .obstacle), at: [0, 3, 0])
+        XCTAssertEqual(try Motion(bake: PhysicsRun.bake(doc), group: group).farthest(48), 0, accuracy: 1e-9, "even in the air")
+        let hit = Motion(bake: try PhysicsRun.bake(try throwBall(at: [0, 3, 0], into: doc)), group: group)
+        XCTAssertGreaterThanOrEqual(try hit.lumps(48), 3)
     }
 
     /// Without Hold there is no group, so the pieces are ordinary objects that offer no way back but Undo.
