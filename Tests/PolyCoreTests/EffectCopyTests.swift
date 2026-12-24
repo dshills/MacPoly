@@ -64,8 +64,8 @@ final class EffectCopyTests: XCTestCase {
 
         // More than particles can look like at once: the ball, and a note that says so.
         for number in 0..<ParticleEmitter.maximumSources { try stage.box("Leaf \(number)", in: leaves) }
-        let everything = try Stage().doc.paste(stage.doc.copyObjects(stage.doc.objectOrder))
         var full = Stage()
+        let everything = try full.doc.paste(stage.doc.copyObjects(stage.doc.objectOrder))
         try full.run(everything.command)
         XCTAssertEqual(full.doc.objects.values.compactMap(\.particles?.look), [.ball])
         XCTAssertTrue(everything.notes.contains { $0.contains("Tree") }, "\(everything.notes)")
