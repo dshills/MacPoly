@@ -131,10 +131,20 @@ final class HeroJobTests: XCTestCase {
         let tilted = try angles(at: 20)
         XCTAssertEqual(tilted.turn, 20, accuracy: 0.1)
 
+        // The same step as a loop, which only Godot can be told in the file.
+        try await call("rig_animate", #"{"skeleton":"Leg","clip":"Sway","loopFrame":10,"keys":[{"frame":0},{"frame":5,"moves":[{"bone":"Hips","offset":[0,-0.05,0]}]}]}"#)
+        for (engine, name) in [("godot", "Sway-loop"), ("unity", "Sway")] {
+            let reply = try await call("game_asset_export", #"{"objects":["Hero"],"engine":"\#(engine)","format":"glb","outputPath":"\#(folder.path)/\#(engine).glb","clips":["Sway"]}"#)
+            XCTAssertEqual(reply["loopingClips"]?.arrayValue?.compactMap(\.stringValue), [name], "\(reply)")
+            let file = try Data(contentsOf: folder.appendingPathComponent("\(engine).glb"))
+            XCTAssertEqual(file.range(of: Data("Sway-loop".utf8)) != nil, engine == "godot")
+        }
+
         // Game engines play motion frame by frame, so writing it that way is no loss to approve.
         for (engine, format) in [("unreal", "fbx"), ("godot", "glb")] {
             let reply = try await call("game_asset_export", #"{"objects":["Hero"],"engine":"\#(engine)","outputPath":"\#(folder.path)/hero.\#(format)","clips":["Step"]}"#)
             XCTAssertEqual(reply["notes"]?.arrayValue?.count, 1, "\(reply)")
+            XCTAssertEqual(reply["loopingClips"]?.arrayValue?.count, 0)
         }
     }
 

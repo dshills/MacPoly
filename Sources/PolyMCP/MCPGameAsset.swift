@@ -240,7 +240,7 @@ extension MCPToolRegistry {
         guard args["clips"] == nil || args["frame"] == nil else { throw Self.invalid("Use clips or frame, not both.") }
         let (engine, format) = try target(args)
         var notes = [String]()
-        let scene = Self.levels(for: engine, in: try assetClips(args, in: await host.readSnapshot()), notes: &notes)
+        let scene = Self.levels(for: engine, in: Self.loops(for: engine, in: try assetClips(args, in: await host.readSnapshot())), notes: &notes)
         let ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
         let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
@@ -303,8 +303,14 @@ extension MCPToolRegistry {
             files.append(.object(["path": .string(job.url.path), "bytes": .int(size), "objects": .array(job.ids.compactMap { scene.objects[$0].map { .string($0.name) } })]))
         }
         let clips = frame == nil ? scene.clips.values.map(\.name).sorted() : []
+        let loops = frame == nil ? scene.clips.values.filter { $0.terminalKeyFrame != nil }.map(\.name).sorted() : []
+        if !loops.isEmpty {
+            notes.append(engine == .godot
+                ? "Looping clips end in -loop, which tells Godot to loop them. Godot takes the ending off, so Walk-loop arrives as Walk."
+                : "The file cannot say that a clip loops. Turn on looping for \(loops.joined(separator: ", ")) in the engine.")
+        }
         // Every other loss of motion was refused above, so this is the only one left.
-        return .json(.object(["files": .array(files), "notes": .array((notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
+        return .json(.object(["files": .array(files), "notes": .array((notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "loopingClips": .array(loops.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
                               "warnings": .array(Self.unique(warnings).map { .string($0) })]))
     }
 
@@ -319,6 +325,17 @@ extension MCPToolRegistry {
         }
         var result = scene
         result.objects[id]?.transform.translation = .zero
+        return result
+    }
+
+    /// Godot loops a clip whose name ends in "loop" or "cycle", or starts with either. No format has a setting for it.
+    static func loops(for engine: GameAssetConvention, in scene: DocumentSnapshot) -> DocumentSnapshot {
+        guard engine == .godot else { return scene }
+        var result = scene
+        for (id, clip) in scene.clips where clip.terminalKeyFrame != nil {
+            let name = clip.name.lowercased()
+            if !["loop", "cycle"].contains(where: { name.hasPrefix($0) || name.hasSuffix($0) }) { result.clips[id]?.name += "-loop" }
+        }
         return result
     }
 
