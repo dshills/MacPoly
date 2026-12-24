@@ -128,16 +128,8 @@ public extension DocumentSnapshot {
         let gone = objectSubtrees(rootedAt: Set(selected.filter { objects[$0] != nil }))
         guard !gone.isEmpty else { throw PolyCoreError.invalidOperation("Select objects to cut first.") }
         let names = objectOrder.filter(gone.contains).compactMap { objects[$0]?.name }
-        var commands: [DocumentCommand] = []
-        if var motion = propertyAnimation {
-            let owners = Set(gone.map(\.rawValue))
-            motion.curves.removeAll { owners.contains($0.target.owner) }
-            motion.drivers.removeAll { owners.contains($0.target.owner) }
-            motion.custom.removeAll { owners.contains($0.path.owner) }
-            if motion != propertyAnimation { commands.append(.setPropertyAnimation(motion.isEmpty ? nil : motion)) }
-        }
-        commands.append(.deleteObjects(objectIDs: objectOrder.filter(gone.contains), keepChildren: false))
-        return .batch(commands: commands, label: names.count == 1 ? "Cut \(names[0])" : "Cut \(names.count) Objects")
+        let delete = DocumentCommand.deleteObjects(objectIDs: objectOrder.filter(gone.contains), keepChildren: false)
+        return .batch(commands: [delete], label: names.count == 1 ? "Cut \(names[0])" : "Cut \(names.count) Objects")
     }
 
     /// One undo step that adds the copy and selects it. In the document it came from, a copy shares materials and points at the
