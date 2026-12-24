@@ -217,6 +217,19 @@ import XCTest
         try await wait("a new render") { films.requests.count > asked }
     }
 
+    func testTheSameShotIsAlwaysRecognized() async throws {
+        let shot = try XCTUnwrap(host.compositeShot), graph = CompositeGraph.starter(canvas: shot.canvas), shelf = CompositeFilmShelf(films: films)
+        let needs = try graph.resolution(for: shot.canvas, showing: graph.outputs[0].node).requirements
+        var kept: [[Int: Int]] = []
+        for i in 0..<400 {
+            _ = try await shelf.films(needs, shot: shot, canvas: shot.canvas, tracing: shot.tracing, isDraft: true)
+            // Dictionaries order their keys by where they lie in memory, which this moves about.
+            kept.append(Dictionary(uniqueKeysWithValues: (0...i % 40).map { ($0, $0) }))
+        }
+        let made = await shelf.made
+        XCTAssertEqual(made, 1, "A render that is at hand must not be made again.")
+    }
+
     func testAnyCardCanBeShownIncludingDistancesAndMasks() async throws {
         session.open()
         session.begin()

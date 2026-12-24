@@ -59,7 +59,7 @@ actor CompositeFilmShelf {
         let tick: Int64
         let clip: ClipID?, camera: ObjectID?
         let engine: RenderEngineKind
-        let tracing: Data
+        let tracing: PathTracerSettings
         let samples: Int
         let isTransparent, isDraft: Bool
         /// Masks are rendered on their own, so that choosing another object does not trace the picture again.
@@ -102,12 +102,11 @@ actor CompositeFilmShelf {
             entries = []
         }
         scene = now
-        let settings = try JSONEncoder().encode(tracing)
         var found: [(CompositeInput, Entry)] = []
         for need in wanted {
             let input = CompositeInput(need.source, frameOffset: need.frameOffset)
-            if !need.passes.isEmpty { found.append((input, entry(need, passes: need.passes, mask: nil, shot, canvas, tracing, settings, isDraft))) }
-            for mask in need.masks { found.append((input, entry(need, passes: [], mask: mask, shot, canvas, tracing, settings, isDraft))) }
+            if !need.passes.isEmpty { found.append((input, entry(need, passes: need.passes, mask: nil, shot, canvas, tracing, isDraft))) }
+            for mask in need.masks { found.append((input, entry(need, passes: [], mask: mask, shot, canvas, tracing, isDraft))) }
         }
         while entries.count > Self.most, let oldest = entries.indices.min(by: { entries[$0].used < entries[$1].used }) { entries.remove(at: oldest) }
         var result: [CompositeInput: LinearFilm] = [:], names: [CompositeInput: String] = [:]
@@ -126,11 +125,11 @@ actor CompositeFilmShelf {
     }
 
     private func entry(_ need: CompositeRequirement, passes: Set<String>, mask: CompositeMaskRequest?, _ shot: CompositeShot, _ canvas: CompositeCanvas,
-                       _ tracing: PathTracerSettings, _ settings: Data, _ isDraft: Bool) -> Entry {
+                       _ tracing: PathTracerSettings, _ isDraft: Bool) -> Entry {
         // Coverage needs no light. A plain picture under it is quick, unless the edges have to be blurred like those of the render.
         let engine = mask != nil && tracing.motionBlurShutter == 0 && tracing.apertureFStop == 0 ? .raster : shot.engine
         let key = Key(source: need.binding, name: need.binding == nil ? need.source : "", offset: need.frameOffset, width: canvas.width, height: canvas.height, tick: shot.tick,
-                      clip: shot.clip, camera: shot.camera, engine: engine, tracing: settings, samples: shot.samples, isTransparent: shot.isTransparent, isDraft: isDraft, mask: mask)
+                      clip: shot.clip, camera: shot.camera, engine: engine, tracing: tracing, samples: shot.samples, isTransparent: shot.isTransparent, isDraft: isDraft, mask: mask)
         clock += 1
         let old = entries.firstIndex { $0.key == key }
         if let old, passes.isSubset(of: entries[old].passes) {
