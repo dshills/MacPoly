@@ -216,7 +216,8 @@ typedef enum PGSculptBrush {
 typedef enum PGBevelFilter {
     PG_BEVEL_FILTER_ALL = 0,
     PG_BEVEL_FILTER_ANGLE = 1,
-    PG_BEVEL_FILTER_SHARP = 2
+    PG_BEVEL_FILTER_SHARP = 2,
+    PG_BEVEL_FILTER_WEIGHT = 3 // edges with a bevel weight, each at its share of the width
 } PGBevelFilter;
 
 typedef enum PGFalloffMode {
@@ -594,6 +595,8 @@ PGMeshRef pg_mesh_create_uv_sphere(const uint8_t uuid[16], double radius, uint32
 PGMeshRef pg_mesh_create_cylinder(const uint8_t uuid[16], double radius, double height, uint32_t segments, bool capEnds);
 PGMeshRef pg_mesh_create_cone(const uint8_t uuid[16], double radiusBottom, double radiusTop, double height, uint32_t segments, bool capEnds);
 PGMeshRef pg_mesh_create_torus(const uint8_t uuid[16], double majorRadius, double minorRadius, uint32_t majorSegments, uint32_t minorSegments);
+PGMeshRef pg_mesh_create_circle(const uint8_t uuid[16], double radius, uint32_t segments, bool fan);
+PGMeshRef pg_mesh_create_geo_sphere(const uint8_t uuid[16], double radius, uint32_t divisions);
 PGMeshRef pg_mesh_create_sinusoid_grid(const uint8_t uuid[16], uint32_t quadsX, uint32_t quadsZ, double sizeX, double sizeZ, double amplitude, uint32_t seed);
 
 // Build from raw indexed polygon soup (OBJ / GLB import).
@@ -965,8 +968,12 @@ PGStatus pg_mesh_recalculate_normals(
 );
 
 // Bits 0 and 1 remain independent sharp and seam bits. The upper 30 bits
-// carry a normalized crease. Set/clear PG_EDGE_CREASE resets the whole field.
+// carry a normalized crease and bevel weight. Set/clear PG_EDGE_CREASE replaces
+// the whole crease and keeps the bevel weight.
 float pg_edge_crease_weight(uint32_t flags);
+float pg_edge_bevel_weight(uint32_t flags);
+PGStatus pg_mesh_set_edge_bevel_weights(PGMeshRef mesh, const uint64_t* edgeIDs,
+                                        const float* weights, size_t count, PGMeshRef* outMesh);
 PGStatus pg_mesh_set_edge_creases(PGMeshRef mesh, const uint64_t* edgeIDs,
                                   const float* weights, size_t count, PGMeshRef* outMesh);
 
@@ -1748,6 +1755,99 @@ bool pg_decode_meshopt(uint8_t* output, size_t capacity, const uint8_t* input, s
 // Writes the same characters as printf("%.{precision}g") in the C locale, without
 // a terminator. Returns the length, or zero when the text does not fit.
 size_t pg_format_general(double value, int precision, char* output, size_t capacity);
+
+// ============================================================================
+// Edit tools that return everything in one result
+// ============================================================================
+
+// A vertex of the result and the share it takes from a vertex of the source, for
+// data that is kept by vertex outside the mesh, such as skin weights and shape
+// keys. A surviving vertex is listed only where vertices were merged into it.
+typedef struct PGVertexSource {
+    uint64_t vertexID;
+    uint64_t sourceID;
+    double weight;
+} PGVertexSource;
+
+typedef struct PGVertexSourceList {
+    PGVertexSource* items;
+    size_t count;
+} PGVertexSourceList;
+
+typedef struct PGToolResult {
+    PGMeshRef mesh; // null when refused, then the first diagnostic says why
+    PGRemapTable remap;
+    PGVertexSourceList sources;
+    PGDiagnosticList diagnostics;
+} PGToolResult;
+
+// Frees the lists. The mesh belongs to the caller.
+void pg_tool_result_free(PGToolResult* result);
+
+typedef enum PGBevelCorner {
+    PG_BEVEL_CORNER_SMOOTH = 0, // a rounded patch that continues the profile
+    PG_BEVEL_CORNER_FLAT = 1,   // each strip ends flat and one face closes the corner
+    PG_BEVEL_CORNER_POINT = 2   // the patch rises to the original vertex
+} PGBevelCorner;
+
+typedef struct PGBevelOptions {
+    double width;
+    uint32_t segments; // 1...32
+    double profile;    // 0 hollow, 0.25 straight, 0.5 round, 1 square
+    PGBevelCorner corner;
+} PGBevelOptions;
+
+// Bevel edges, or with PG_DOMAIN_VERTEX cut the vertices themselves. Textures
+// stay in place, unlike pg_mesh_bevel_edges, whose results are kept as recorded.
+PGStatus pg_mesh_bevel(PGMeshRef mesh, PGDomain domain, const uint64_t* ids, size_t count, PGBevelOptions options, PGToolResult* out);
+
+// The bevel modifier with the choices of pg_mesh_bevel. With PG_DOMAIN_VERTEX the
+// filter still names edges, and the corners where those edges meet or turn are cut.
+PGPreflightResult pg_modifier_preflight_bevel_shaped(PGMeshRef mesh, PGDomain domain, uint32_t segments, PGBevelFilter filter, double angleRadians, uint64_t maxTriangles);
+PGStatus pg_modifier_bevel_shaped(PGMeshRef mesh, PGDomain domain, PGBevelOptions options, PGBevelFilter filter, double angleRadians,
+                                  uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// Tear the surface open along selected edges, or at a vertex along the edges that
+// run straightest through it (`choice` takes the next best pair). The sign of the
+// distance picks the side that moves. `fill` closes the gap with faces.
+PGStatus pg_mesh_rip(PGMeshRef mesh, PGDomain domain, const uint64_t* ids, size_t count, double distance, uint32_t choice, bool fill, PGToolResult* out);
+
+// Shrink every connected group of selected edges or faces to its middle.
+PGStatus pg_mesh_collapse(PGMeshRef mesh, PGDomain domain, const uint64_t* ids, size_t count, PGToolResult* out);
+
+// Join faces and straight edge chains that bend less than the angle. With
+// `keepBorders`, materials, seams, sharp or creased edges and UV borders stay.
+PGStatus pg_mesh_limited_dissolve(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, double angleRadians, bool keepBorders, PGToolResult* out);
+
+// Undo even subdivision, `levels` times.
+PGStatus pg_mesh_unsubdivide(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, uint32_t levels, PGToolResult* out);
+
+// Add an edge loop at `width` on both sides of the selected edges.
+PGStatus pg_mesh_offset_edge_loops(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, double width, PGToolResult* out);
+
+// Turn the selected faces into a closed panel. It grows against the face normals,
+// or along them with a negative thickness. The panel comes free of faces that are
+// not selected, because an edge can have two faces at most.
+PGStatus pg_mesh_solidify_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, double thickness, PGToolResult* out);
+
+// Turn the selected faces into bars along their edges, with an opening in every face.
+PGStatus pg_mesh_wireframe_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, double width, double thickness, PGToolResult* out);
+
+// Remove edge loops and join the faces on both sides. `whole` first extends every
+// edge to the loop that runs through it.
+PGStatus pg_mesh_delete_edge_loops(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, bool whole, PGToolResult* out);
+
+typedef enum PGIntersectKeep {
+    PG_INTERSECT_CUT = 0,      // keep everything and only cut edges
+    PG_INTERSECT_COMBINE = 1,  // join both parts into one skin
+    PG_INTERSECT_SUBTRACT = 2, // take the selected part out of the rest
+    PG_INTERSECT_OVERLAP = 3   // keep what lies inside both parts
+} PGIntersectKeep;
+
+// Cut edges where the selected faces cross the other faces, or with `within` each
+// other. `separate` also opens the surface along them. Every other choice than
+// PG_INTERSECT_CUT needs closed parts and leaves a closed surface.
+PGStatus pg_mesh_intersect(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, bool within, bool separate, PGIntersectKeep keep, PGToolResult* out);
 
 #ifdef __cplusplus
 }

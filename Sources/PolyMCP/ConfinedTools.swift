@@ -7,6 +7,7 @@ enum ConfinedTools {
         character_add character_moves clip_action clip_create configure_atmosphere configure_post_process constraint_add
         constraint_add_follow_path constraint_list constraint_remove curve_draw curve_edit environment_set fcurve_apply_easing fcurve_set_extrapolation
         game_asset_check game_asset_palette game_asset_set
+        edge_set_values mesh_open mesh_reshape mesh_simplify object_set_shape surface_edit
         geo_nodes_apply_starter geo_nodes_catalog geo_nodes_clear geo_nodes_create_forest geo_nodes_create_noise_displace
         geo_nodes_create_scatter geo_nodes_edit_fields geo_nodes_edit_graph geo_nodes_get geo_nodes_key_input geo_nodes_realize
         geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add keyframe_insert material_assign material_create

@@ -138,7 +138,7 @@ pub struct ObjectAddFields<'a> {
     pub id: &'a str,
     pub mesh_id: &'a str,
     pub name: &'a str,
-    /// cube, plane, sphere, cylinder, cone, torus
+    /// cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
     pub primitive: &'a str,
 }
 
@@ -1198,6 +1198,235 @@ impl FromJson for MotionCheckResult {
     }
 }
 
+/// The fields of key.move.
+#[derive(Clone, Copy, Default)]
+pub struct KeyMoveFields<'a> {
+    pub frames: Option<f64>,
+    pub value: Option<f64>,
+    pub axes: Option<&'a [usize]>,
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+}
+
+impl Fields for KeyMoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("frames", &self.frames);
+        out.optional("value", &self.value);
+        out.optional("axes", &self.axes);
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+    }
+}
+
+/// The fields of key.scale.
+#[derive(Clone, Copy, Default)]
+pub struct KeyScaleFields<'a> {
+    pub pivot_frame: f64,
+    pub factor: f64,
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+}
+
+impl Fields for KeyScaleFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("pivotFrame", &self.pivot_frame);
+        out.field("factor", &self.factor);
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+    }
+}
+
+/// The fields of key.handle.
+#[derive(Clone, Copy, Default)]
+pub struct KeyHandleFields<'a> {
+    /// incoming, outgoing
+    pub side: &'a str,
+    pub slope: f64,
+    pub axis: Option<i64>,
+    pub weight: Option<f64>,
+    pub aligned: Option<bool>,
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+}
+
+impl Fields for KeyHandleFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("side", &self.side);
+        out.field("slope", &self.slope);
+        out.optional("axis", &self.axis);
+        out.optional("weight", &self.weight);
+        out.optional("aligned", &self.aligned);
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+    }
+}
+
+/// The fields of key.remove.
+#[derive(Clone, Copy, Default)]
+pub struct KeyRemoveFields<'a> {
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+}
+
+impl Fields for KeyRemoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+    }
+}
+
+/// The fields of curve.edit.
+#[derive(Clone, Copy, Default)]
+pub struct CurveEditFields<'a> {
+    pub operation: &'a str,
+    pub clip_id: Option<&'a str>,
+    pub owner_id: Option<&'a str>,
+    pub curves: Option<&'a [&'a str]>,
+    pub keys: Option<&'a [&'a str]>,
+    pub from_frame: Option<f64>,
+    pub to_frame: Option<f64>,
+    pub frame: Option<f64>,
+    pub value: Option<f64>,
+    pub vector: Option<Vector>,
+    pub channel: Option<&'a str>,
+    pub bone_id: Option<&'a str>,
+    pub element_id: Option<&'a str>,
+    pub key: Option<&'a str>,
+    /// step, linear, cubicHermite
+    pub interpolation: Option<&'a str>,
+    /// none, sine, cubic, back, bounce, elastic
+    pub ease: Option<&'a str>,
+    /// easeIn, easeOut, easeInOut
+    pub direction: Option<&'a str>,
+    pub frames: Option<f64>,
+    pub to_time_frame: Option<f64>,
+    pub to_clip_id: Option<&'a str>,
+    pub to_object_id: Option<&'a str>,
+    /// constant, cycle, pingPong, continueSlope, cycleOffset
+    pub extrapolation: Option<&'a str>,
+    /// affine, limit, wave, noise, stepped
+    pub kind: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for CurveEditFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("operation", &self.operation);
+        out.optional("clipID", &self.clip_id);
+        out.optional("ownerID", &self.owner_id);
+        out.optional("curves", &self.curves);
+        out.optional("keys", &self.keys);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("toFrame", &self.to_frame);
+        out.optional("frame", &self.frame);
+        out.optional("value", &self.value);
+        out.optional("vector", &self.vector);
+        out.optional("channel", &self.channel);
+        out.optional("boneID", &self.bone_id);
+        out.optional("elementID", &self.element_id);
+        out.optional("key", &self.key);
+        out.optional("interpolation", &self.interpolation);
+        out.optional("ease", &self.ease);
+        out.optional("direction", &self.direction);
+        out.optional("frames", &self.frames);
+        out.optional("toTimeFrame", &self.to_time_frame);
+        out.optional("toClipID", &self.to_clip_id);
+        out.optional("toObjectID", &self.to_object_id);
+        out.optional("extrapolation", &self.extrapolation);
+        out.optional("kind", &self.kind);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What curve.edit returns.
+#[derive(Clone, Debug)]
+pub struct CurveEditResult {
+    pub skipped: Vec<String>,
+}
+
+impl FromJson for CurveEditResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CurveEditResult {
+            skipped: needed(json, "skipped")?,
+        })
+    }
+}
+
+/// The fields of marker.edit.
+#[derive(Clone, Copy, Default)]
+pub struct MarkerEditFields<'a> {
+    /// add, update, remove
+    pub operation: &'a str,
+    pub marker_id: &'a str,
+    pub clip_id: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub frame: Option<f64>,
+    pub camera_id: Option<&'a str>,
+    pub clear_camera: Option<bool>,
+}
+
+impl Fields for MarkerEditFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("operation", &self.operation);
+        out.field("markerID", &self.marker_id);
+        out.optional("clipID", &self.clip_id);
+        out.optional("name", &self.name);
+        out.optional("frame", &self.frame);
+        out.optional("cameraID", &self.camera_id);
+        out.optional("clearCamera", &self.clear_camera);
+    }
+}
+
+/// The fields of clip.set.
+#[derive(Clone, Copy, Default)]
+pub struct ClipSetFields<'a> {
+    pub clip_id: Option<&'a str>,
+    pub name: Option<&'a str>,
+    pub start_frame: Option<i64>,
+    pub end_frame: Option<i64>,
+}
+
+impl Fields for ClipSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("clipID", &self.clip_id);
+        out.optional("name", &self.name);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("endFrame", &self.end_frame);
+    }
+}
+
 /// The fields of materials.list.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialsListFields {
@@ -1882,6 +2111,41 @@ impl Scene {
         self.command("motion.check", &fields)
     }
 
+    /// Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.
+    pub fn key_move(&self, fields: KeyMoveFields) -> Result<()> {
+        self.command("key.move", &fields).map(|_: Json| ())
+    }
+
+    /// Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.
+    pub fn key_scale(&self, fields: KeyScaleFields) -> Result<()> {
+        self.command("key.scale", &fields).map(|_: Json| ())
+    }
+
+    /// Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans.
+    pub fn key_handle(&self, fields: KeyHandleFields) -> Result<()> {
+        self.command("key.handle", &fields).map(|_: Json| ())
+    }
+
+    /// Deletes keys. Choose them by owner, curve, ID or frames.
+    pub fn key_remove(&self, fields: KeyRemoveFields) -> Result<()> {
+        self.command("key.remove", &fields).map(|_: Json| ())
+    }
+
+    /// Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity.
+    pub fn curve_edit(&self, fields: CurveEditFields) -> Result<CurveEditResult> {
+        self.command("curve.edit", &fields)
+    }
+
+    /// Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera.
+    pub fn marker_edit(&self, fields: MarkerEditFields) -> Result<()> {
+        self.command("marker.edit", &fields).map(|_: Json| ())
+    }
+
+    /// Renames a clip or changes its first and last frame. A loop key right after the end moves along.
+    pub fn clip_set(&self, fields: ClipSetFields) -> Result<()> {
+        self.command("clip.set", &fields).map(|_: Json| ())
+    }
+
     /// Lists the materials in the project, one page at a time.
     pub fn materials_list(&self, fields: MaterialsListFields) -> Result<MaterialsListResult> {
         self.command("materials.list", &fields)
@@ -1990,19 +2254,24 @@ impl Scene {
 
 /// For `Object::edit`. Rounds or cuts off edges.
 #[derive(Clone, Copy, Default)]
-pub struct Bevel {
+pub struct Bevel<'a> {
     pub width: f64,
     pub segments: Option<i64>,
+    pub profile: Option<f64>,
+    /// smooth, flat, point
+    pub corner: Option<&'a str>,
 }
 
-impl Fields for Bevel {
+impl Fields for Bevel<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("width", &self.width);
         out.optional("segments", &self.segments);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
     }
 }
 
-impl MeshOperation for Bevel {
+impl MeshOperation for Bevel<'_> {
     fn name(&self) -> &'static str {
         "bevel"
     }
@@ -2563,6 +2832,274 @@ impl MeshOperation for Weld {
     }
 }
 
+/// For `Object::edit`. Cut the points off, or round them.
+#[derive(Clone, Copy, Default)]
+pub struct BevelVertices<'a> {
+    pub width: Option<f64>,
+    pub segments: Option<i64>,
+    pub profile: Option<f64>,
+    /// smooth, flat
+    pub corner: Option<&'a str>,
+}
+
+impl Fields for BevelVertices<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+        out.optional("segments", &self.segments);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
+    }
+}
+
+impl MeshOperation for BevelVertices<'_> {
+    fn name(&self) -> &'static str {
+        "bevelVertices"
+    }
+}
+
+/// For `Object::edit`. Tear the surface open along the edges, or at the points.
+#[derive(Clone, Copy, Default)]
+pub struct Rip {
+    pub distance: Option<f64>,
+    pub direction: Option<i64>,
+    pub fill: Option<bool>,
+}
+
+impl Fields for Rip {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+        out.optional("direction", &self.direction);
+        out.optional("fill", &self.fill);
+    }
+}
+
+impl MeshOperation for Rip {
+    fn name(&self) -> &'static str {
+        "rip"
+    }
+}
+
+/// For `Object::edit`. Shrink each connected group of edges or faces to one point.
+#[derive(Clone, Copy, Default)]
+pub struct Collapse {}
+
+impl Fields for Collapse {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl MeshOperation for Collapse {
+    fn name(&self) -> &'static str {
+        "collapse"
+    }
+}
+
+/// For `Object::edit`. Remove edge loops and join the faces on both sides.
+#[derive(Clone, Copy, Default)]
+pub struct DeleteLoop {
+    pub whole: Option<bool>,
+}
+
+impl Fields for DeleteLoop {
+    fn write(&self, out: &mut Writer) {
+        out.optional("whole", &self.whole);
+    }
+}
+
+impl MeshOperation for DeleteLoop {
+    fn name(&self) -> &'static str {
+        "deleteLoop"
+    }
+}
+
+/// For `Object::edit`. Remove edges and points where the surface is nearly flat.
+#[derive(Clone, Copy, Default)]
+pub struct DissolveFlat {
+    pub angle: Option<f64>,
+    pub keep_borders: Option<bool>,
+}
+
+impl Fields for DissolveFlat {
+    fn write(&self, out: &mut Writer) {
+        out.optional("angle", &self.angle);
+        out.optional("keepBorders", &self.keep_borders);
+    }
+}
+
+impl MeshOperation for DissolveFlat {
+    fn name(&self) -> &'static str {
+        "dissolveFlat"
+    }
+}
+
+/// For `Object::edit`. Pair adjoining triangles into quads.
+#[derive(Clone, Copy, Default)]
+pub struct TrianglesToQuads {
+    pub face_angle: Option<f64>,
+    pub shape_angle: Option<f64>,
+    pub compare_uvs: Option<bool>,
+    pub compare_colors: Option<bool>,
+    pub compare_seams: Option<bool>,
+    pub compare_sharp: Option<bool>,
+    pub compare_materials: Option<bool>,
+}
+
+impl Fields for TrianglesToQuads {
+    fn write(&self, out: &mut Writer) {
+        out.optional("faceAngle", &self.face_angle);
+        out.optional("shapeAngle", &self.shape_angle);
+        out.optional("compareUVs", &self.compare_uvs);
+        out.optional("compareColors", &self.compare_colors);
+        out.optional("compareSeams", &self.compare_seams);
+        out.optional("compareSharp", &self.compare_sharp);
+        out.optional("compareMaterials", &self.compare_materials);
+    }
+}
+
+impl MeshOperation for TrianglesToQuads {
+    fn name(&self) -> &'static str {
+        "trianglesToQuads"
+    }
+}
+
+/// For `Object::edit`. Undo even subdivision to get a coarser mesh.
+#[derive(Clone, Copy, Default)]
+pub struct ReduceSubdivision {
+    pub levels: Option<i64>,
+}
+
+impl Fields for ReduceSubdivision {
+    fn write(&self, out: &mut Writer) {
+        out.optional("levels", &self.levels);
+    }
+}
+
+impl MeshOperation for ReduceSubdivision {
+    fn name(&self) -> &'static str {
+        "reduceSubdivision"
+    }
+}
+
+/// For `Object::edit`. Move the selection the same distance away from its center, or toward it.
+#[derive(Clone, Copy, Default)]
+pub struct PushPull {
+    pub distance: Option<f64>,
+}
+
+impl Fields for PushPull {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+    }
+}
+
+impl MeshOperation for PushPull {
+    fn name(&self) -> &'static str {
+        "pushPull"
+    }
+}
+
+/// For `Object::edit`. Slant the selection along one axis.
+#[derive(Clone, Copy, Default)]
+pub struct Shear<'a> {
+    pub angle: Option<f64>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    /// x, y, z
+    pub across: Option<&'a str>,
+}
+
+impl Fields for Shear<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("angle", &self.angle);
+        out.optional("axis", &self.axis);
+        out.optional("across", &self.across);
+    }
+}
+
+impl MeshOperation for Shear<'_> {
+    fn name(&self) -> &'static str {
+        "shear"
+    }
+}
+
+/// For `Object::edit`. Add an edge loop on both sides of the edges.
+#[derive(Clone, Copy, Default)]
+pub struct OffsetEdgeLoops {
+    pub width: Option<f64>,
+}
+
+impl Fields for OffsetEdgeLoops {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+    }
+}
+
+impl MeshOperation for OffsetEdgeLoops {
+    fn name(&self) -> &'static str {
+        "offsetEdgeLoops"
+    }
+}
+
+/// For `Object::edit`. Turn the faces into a panel with thickness.
+#[derive(Clone, Copy, Default)]
+pub struct SolidifyFaces {
+    pub thickness: Option<f64>,
+}
+
+impl Fields for SolidifyFaces {
+    fn write(&self, out: &mut Writer) {
+        out.optional("thickness", &self.thickness);
+    }
+}
+
+impl MeshOperation for SolidifyFaces {
+    fn name(&self) -> &'static str {
+        "solidifyFaces"
+    }
+}
+
+/// For `Object::edit`. Turn the faces into bars along their edges.
+#[derive(Clone, Copy, Default)]
+pub struct WireframeFaces {
+    pub width: Option<f64>,
+    pub thickness: Option<f64>,
+}
+
+impl Fields for WireframeFaces {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+        out.optional("thickness", &self.thickness);
+    }
+}
+
+impl MeshOperation for WireframeFaces {
+    fn name(&self) -> &'static str {
+        "wireframeFaces"
+    }
+}
+
+/// For `Object::edit`. Cut the faces where they cross the rest of the mesh, or join the two.
+#[derive(Clone, Copy, Default)]
+pub struct Intersect<'a> {
+    /// cut, combine, subtract, keep overlap
+    pub keep: Option<&'a str>,
+    pub within: Option<bool>,
+    pub separate: Option<bool>,
+}
+
+impl Fields for Intersect<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("keep", &self.keep);
+        out.optional("within", &self.within);
+        out.optional("separate", &self.separate);
+    }
+}
+
+impl MeshOperation for Intersect<'_> {
+    fn name(&self) -> &'static str {
+        "intersect"
+    }
+}
+
 /// For `Object::add_modifier`. Repeats the object.
 #[derive(Clone, Copy, Default)]
 pub struct ArrayModifier {
@@ -2587,14 +3124,19 @@ impl ModifierKind for ArrayModifier {
     }
 }
 
-/// For `Object::add_modifier`. Rounds edges.
+/// For `Object::add_modifier`. Rounds edges or corners.
 #[derive(Clone, Copy, Default)]
 pub struct BevelModifier<'a> {
     pub width: Option<f64>,
     pub segments: Option<i64>,
-    /// all, angle, sharp
+    /// all, angle, sharp, weight
     pub filter: Option<&'a str>,
     pub angle_degrees: Option<f64>,
+    pub points: Option<bool>,
+    pub profile: Option<f64>,
+    /// smooth, flat, point
+    pub corner: Option<&'a str>,
+    pub earlier_corners: Option<bool>,
 }
 
 impl Fields for BevelModifier<'_> {
@@ -2603,6 +3145,10 @@ impl Fields for BevelModifier<'_> {
         out.optional("segments", &self.segments);
         out.optional("filter", &self.filter);
         out.optional("angleDegrees", &self.angle_degrees);
+        out.optional("points", &self.points);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
+        out.optional("earlierCorners", &self.earlier_corners);
     }
 }
 

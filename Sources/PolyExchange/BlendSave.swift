@@ -322,7 +322,7 @@ struct BlendSavePlan {
                     errors.insert("Keep mesh coordinates within ten million meters.")
                 }
                 let uv = mesh.uvLayers
-                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge","uv_seam"])
+                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge","bevel_weight_edge","uv_seam"])
                 if uv.count > 8 || Set(uv.map(\.name)).count != uv.count || uv.contains(where:{
                     !validName($0.name,limit:63) || $0.name.hasPrefix(".") || reserved.contains($0.name)
                 }) {

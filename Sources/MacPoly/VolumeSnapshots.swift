@@ -121,6 +121,28 @@ extension InterfacePicture {
         }
     }
 
+    /// The Add panel over the smallest window, from the top or scrolled to smoke, fire and fog.
+    private static func addPanel(_ name: String, _ look: StudioAppearance, scrolled: Bool = false) -> InterfacePicture {
+        InterfacePicture("volumes-" + name + (look == .light ? "-light" : ""), size: NSSize(width: 1024, height: 700), appearance: look, settle: 5000) { controller in
+            let state = controller.macPolyDocument.editorState
+            let host = NSHostingController(rootView: StudioPanelContent(panel: .add, editor: state, chrome: StudioChrome(editor: state))
+                .background(state.preferences.appearance.palette(scheme: look == .light ? .light : .dark).sidebar))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: look == .light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 432, height: 620), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+            guard scrolled else { return }
+            func lists(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(lists) }
+            try await Task.sleep(for: .milliseconds(1500))
+            guard let list = lists(host.view).max(by: { $0.frame.height < $1.frame.height }) else { throw Trouble(description: "Volumes: no list in the Add panel") }
+            let clip = list.contentView, lowest = clip.documentRect.maxY - clip.bounds.height
+            clip.scroll(to: NSPoint(x: 0, y: max(0, lowest - 300)))
+            list.reflectScrolledClipView(clip)
+        }
+    }
+
     static var volumes: [InterfacePicture] {
         volumeBoard("kinds", height: 1180, [VolumeColumn(.smoke), VolumeColumn(.fire), VolumeColumn(.fog), VolumeColumn(.fog) { state, id in
             state.editVolume(id) { $0.fog?.falloff = .height; $0.fog?.noise = 0.5; $0.fog?.drift = [0.3, 0, 0] }
@@ -146,17 +168,7 @@ extension InterfacePicture {
                 try state.volumes.leaveOffer(VolumeRun.bake(id, in: state.snapshot), of: id, by: "Claude", in: state)
             },
             volumeWindow("pick", look, .smoke) { state, id in state.volumeCanvas.startPicking(.obstacles, for: id) },
-            InterfacePicture("volumes-add" + (look == .light ? "-light" : ""), size: NSSize(width: 1024, height: 900), appearance: look, settle: 5000) { controller in
-                let state = controller.macPolyDocument.editorState
-                let host = NSHostingController(rootView: StudioPanelContent(panel: .add, editor: state, chrome: StudioChrome(editor: state))
-                    .background(state.preferences.appearance.palette(scheme: look == .light ? .light : .dark).sidebar))
-                let window = NSWindow(contentViewController: host)
-                window.styleMask = [.borderless]
-                window.appearance = NSAppearance(named: look == .light ? .aqua : .darkAqua)
-                window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 432, height: 620), display: true)
-                window.isReleasedWhenClosed = false
-                window.orderFront(nil)
-            }
+            addPanel("add", look), addPanel("add-smoke", look, scrolled: true)
         ] } + styles + [InterfacePicture("volumes-check", size: NSSize(width: 1500, height: 940), settle: 600) { try await checkVolumes($0) }]
     }
 
