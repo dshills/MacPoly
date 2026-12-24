@@ -2340,7 +2340,7 @@ func (t Tools) CameraEdit(settings CameraEditTool) (*ToolReply, error) {
 
 // ShapeKeyEditTool holds the settings of Tools.ShapeKeyEdit.
 type ShapeKeyEditTool struct {
-	// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove.
+	// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, limit, copy, clear, remove.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -2348,8 +2348,12 @@ type ShapeKeyEditTool struct {
 	ShapeKey string `json:"shapeKey"`
 	// Share to blend. Default 1.
 	Amount *float64 `json:"amount,omitempty"`
-	// For move_points without points: middle of the area, in the object's space.
+	// For move_points without points, or limit without group: middle of the area, in the object's space.
 	Center *Vector `json:"center,omitempty"`
+	// For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge.
+	Group *string `json:"group,omitempty"`
+	// For limit: true to work everywhere but in the area. Default false.
+	Inverted *bool `json:"inverted,omitempty"`
 	// Highest weight for range, up to 10. Default: as it is.
 	Maximum *float64 `json:"maximum,omitempty"`
 	// Lowest weight for range, from -10. Default: as it is.
@@ -2358,7 +2362,7 @@ type ShapeKeyEditTool struct {
 	Name *string `json:"name,omitempty"`
 	// How far the middle of the area moves.
 	Offset *Vector `json:"offset,omitempty"`
-	// For mute and solo. Default true.
+	// For mute, solo and limit. Default true. With limit, false lets the key work everywhere again.
 	On *bool `json:"on,omitempty"`
 	// Other shape key for build_on and blend. Leave out for the base shape.
 	Other *string `json:"other,omitempty"`
@@ -2366,7 +2370,7 @@ type ShapeKeyEditTool struct {
 	Place *int `json:"place,omitempty"`
 	// For move_points: offsets by vertex ID, as {"12": [0, 0.1, 0]}.
 	Points map[string]any `json:"points,omitempty"`
-	// Size of that area. The move fades out toward its edge.
+	// Size of that area. It fades out toward its edge. limit makes a vertex group from it.
 	Radius *float64 `json:"radius,omitempty"`
 	// Objects that get the key with copy. They need the same points.
 	Targets []string `json:"targets,omitempty"`
@@ -3088,7 +3092,7 @@ func (t Tools) ModifierCopy(settings ModifierCopyTool) (*ToolReply, error) {
 
 // GroupEditTool holds the settings of Tools.GroupEdit.
 type GroupEditTool struct {
-	// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove.
+	// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. One of: list, assign, fill, soften, rename, remove.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -3118,9 +3122,11 @@ type GroupEditTool struct {
 	VertexIDs []int `json:"vertexIDs,omitempty"`
 	// assign: from 0 to 1 (default 1). 0 takes vertices out.
 	Weight *float64 `json:"weight,omitempty"`
+	// soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it.
+	Width *float64 `json:"width,omitempty"`
 }
 
-// GroupEdit: List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+// GroupEdit: List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
 func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
 	return t.scene.Tool("group_edit", settings)
 }

@@ -2138,6 +2138,9 @@ public enum DocumentReducer {
                         guard case .group(let id)? = modifier.reach?.source, !left.contains(id) else { continue }
                         throw PolyCoreError.invalidOperation("\(modifier.name) works on this vertex group. Choose another area for it first.")
                     }
+                    if let key = data.shapeKeys.first(where: { key in key.area.map { !left.contains($0.group) } ?? false }) {
+                        throw PolyCoreError.invalidOperation("‘\(key.name)’ is limited to this vertex group. Choose another area for it first.")
+                    }
                     data.vertexGroups = groups
                     next.objects[objectID]?.kind = .mesh(data)
                     affectedObjectIDs = [objectID]
@@ -2188,6 +2191,7 @@ public enum DocumentReducer {
                     // A known ID takes the place of its key, so that an edit can update it.
                     if let index = mData.shapeKeys.firstIndex(where: { $0.id == shapeKey.id }) { mData.shapeKeys[index] = shapeKey }
                     else { mData.shapeKeys.append(shapeKey) }
+                    try mData.validateShapeAreas()
                     obj.kind = .mesh(mData)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]

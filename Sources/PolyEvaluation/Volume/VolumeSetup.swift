@@ -156,7 +156,7 @@ struct VolumeSetup {
         if let graph = data.geometryGraph { try feed.value(graph) }
         for modifier in data.modifiers where modifier.enabled { try feed.value(modifier.kind) }
         // These dictionaries have no order of their own.
-        for key in data.shapeKeys {
+        for key in data.shownShapeKeys() {
             feed.text("key \(feed.number(key.id.rawValue)) \(key.weight)")
             for vertex in key.vertexDeltas.keys.sorted() { feed.text("\(vertex) \(key.vertexDeltas[vertex]!)") }
         }

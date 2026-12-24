@@ -3480,7 +3480,7 @@ public enum PackageCodec {
             }
         }
         return ShapeKey(id: id, name: name, weight: weight, vertexDeltas: deltas, range: tools.range,
-                        isMuted: tools.muted, isSolo: tools.solo, basis: tools.basis)
+                        isMuted: tools.muted, isSolo: tools.solo, basis: tools.basis, area: tools.area)
     }
 
     // MARK: - Procedural Node Graph Codecs (V1.6 / Track C)

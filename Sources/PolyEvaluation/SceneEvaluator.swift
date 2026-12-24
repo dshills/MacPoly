@@ -235,6 +235,8 @@ public final class SceneEvaluator: Sendable {
         let meshHash: String
         let directDisplay: Bool
         let shapeKeys: [ShapeKey]
+        /// The keys only name their areas. Painting changes these.
+        let shapeAreas: [String]
         let weights: [Double]
         let binding: MeshSkinBinding?
         let joints: [JointNode]?
@@ -1137,7 +1139,7 @@ public final class SceneEvaluator: Sendable {
                                   matrices: [ObjectID: simd_double4x4], skeletons: [SkeletonID: EvaluatedSkeleton]) -> MeshHandle? {
         guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID], let world = matrices[id] else { return nil }
         return SkinningEvaluator.deformForEvaluation(
-            baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: data.skinBinding,
+            baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shownShapeKeys(), skinBinding: data.skinBinding,
             evaluatedSkeleton: data.skinBinding.flatMap { skeletons[$0.skeletonID] }, pose: pose,
             skeleton: data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }).mesh
     }
@@ -1189,7 +1191,7 @@ public final class SceneEvaluator: Sendable {
             let input = DeformationInput(
                 documentID: snapshot.documentID, meshHash: baseMesh.contentHashHex,
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
-                shapeKeys: meshData.shapeKeys,
+                shapeKeys: meshData.shapeKeys, shapeAreas: meshData.shapeAreaDigests,
                 weights: weights,
                 binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices, rigPlace: evalSkeleton?.place,
                 world: hasActiveSkinning ? worldMatrix : nil)
@@ -1207,9 +1209,10 @@ public final class SceneEvaluator: Sendable {
                 }
             } else {
                 deformation = .computed
+                let shownKeys = meshData.shownShapeKeys()
                 let deformed = SkinningEvaluator.deformForEvaluation(
                     baseMesh: baseMesh, meshWorldMatrix: worldMatrix,
-                    shapeKeys: sculpt?.carrying(meshData.shapeKeys, cage: cage, onto: baseMesh) ?? meshData.shapeKeys,
+                    shapeKeys: sculpt?.carrying(shownKeys, cage: cage, onto: baseMesh) ?? shownKeys,
                     skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton)
                 effectiveBaseMesh = deformed.mesh

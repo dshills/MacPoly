@@ -236,7 +236,7 @@ public struct GameAssetRealization: Sendable {
             result.materialSlots = otherData.materialSlots
             result.skinBinding = otherData.skinBinding
             // Shapes pair by name so that the owner's animation drives both meshes.
-            result.shapeKeys = otherData.shapeKeys.map { key in
+            result.shapeKeys = otherData.shownShapeKeys().map { key in
                 guard let match = data.shapeKeys.first(where: { $0.name == key.name }) else { return key }
                 return ShapeKey(id: match.id, name: key.name, weight: match.weight, vertexDeltas: key.vertexDeltas, range: match.range,
                                 isMuted: match.isMuted, isSolo: match.isSolo)
@@ -261,7 +261,7 @@ public struct GameAssetRealization: Sendable {
                                      to: mesh, world: transform.matrix, skeleton: skeleton)
         }
         if !data.shapeKeys.isEmpty, result.shapeKeys.isEmpty {
-            result.shapeKeys = try Self.transfer(data.shapeKeys, from: base, to: mesh, scale: transform.scale)
+            result.shapeKeys = try Self.transfer(data.shownShapeKeys(), from: base, to: mesh, scale: transform.scale)
         }
         return insert(mesh, name: name, owner: owner, transform: transform, data: result)
     }
