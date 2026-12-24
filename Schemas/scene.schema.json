@@ -1473,6 +1473,7 @@
           "properties": {
             "part": { "enum": ["copy", "face", "piece", "value"] },
             "name": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The stored value that tells the parts apart, for 'value'." },
+            "placed": { "type": "boolean", "description": "For 'face': the group works at the origin and its results are set onto the faces as copies." },
             "settings": {
               "type": "object", "description": "Where settings of the group get their value for each part, by input ID.",
               "additionalProperties": {

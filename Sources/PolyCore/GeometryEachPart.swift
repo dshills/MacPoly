@@ -80,7 +80,20 @@ public struct GeometryEachPart: Codable, Sendable, Hashable {
     /// Settings of the group that differ from part to part, by input ID.
     public var settings: [String: Source]
 
-    public init(_ part: Part, name: String? = nil, settings: [String: Source] = [:]) {
+    /// For faces: the group works in the middle of the scene, with X along the face, Y up and Z out of it, and its results
+    /// are set onto the faces as copies. Equal parts share one mesh.
+    public var placed = false
+
+    private enum CodingKeys: String, CodingKey { case part, name, settings, placed }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(try c.decode(Part.self, forKey: .part), name: try c.decodeIfPresent(String.self, forKey: .name),
+                  settings: try c.decode([String: Source].self, forKey: .settings), placed: try c.decodeIfPresent(Bool.self, forKey: .placed) ?? false)
+    }
+
+    public init(_ part: Part, name: String? = nil, settings: [String: Source] = [:], placed: Bool = false) {
+        self.placed = placed
         self.part = part
         self.name = name
         self.settings = settings
@@ -99,6 +112,7 @@ extension GeometryNodeGraph {
         guard group.incoming.count <= 1, group.incoming.allSatisfy({ $0.type == .geometry }), group.outgoing.count == 1, group.outgoing[0].type == .geometry else {
             throw fail("The group must take one geometry at most and give back one geometry.")
         }
+        guard !each.placed || each.part == .face else { throw fail("Only results for single faces can be set in place.") }
         if each.part == .value {
             guard each.name.map(GeometryStoredValue.validName) ?? false else { throw fail("Choose the stored value that tells the parts apart.") }
         } else if each.name != nil { throw fail("Only Every Stored Value takes a name.") }

@@ -140,9 +140,9 @@ enum GeometryBuildingStarter {
         let i = build.nodes.count - 1
         build.nodes[i].group = window.id
         build.nodes[i].each = GeometryEachPart(.face, settings: [
-            "place": .init(.place), "turn": .init(.turn), "cellWidth": .init(.width), "cellHeight": .init(.height),
+            "cellWidth": .init(.width), "cellHeight": .init(.height),
             "door": .init(.stored, name: "Door"), "balcony": .init(.stored, name: "Balcony"), "light": .init(.stored, name: "Light")
-        ])
+        ], placed: true)
         build.link(light, "Geometry", windows, GeometryEachPart.port.id)
 
         let sheet = build.add("Roof Sheet", .primitiveGrid, 7, 2, ["width": .float(1), "depth": .float(1), "segX": .int(1), "segZ": .int(1)])
@@ -298,9 +298,11 @@ enum GeometryBuildingStarter {
         build.link(pick, "Geometry", choice, "GeometryA")
         build.link(entrance, "Geometry", choice, "GeometryB")
         let bandColor = color("Band Color", 6, 5, Formula.paint(trimColor), band), all = join("With Band", 10, 0, choice, bandColor)
-        let place = build.add("Into the Wall", .transform, 11, 0)
-        build.link(all, "Geometry", place, "Geometry")
-        build.finish(place, column: 12)
+        f = Formula()
+        let colors = f.stored(paint, .color)
+        let show = build.add("Show the Colors", .storeValue, 11, 0, ["name": .string("Building Colors"), "pointColors": .bool(true)], f.result("value", colors))
+        build.link(all, "Geometry", show, "Geometry")
+        build.finish(show, column: 12)
         let end = build.nodes.count - 1
         build.nodes[end].name = "Comes Out"
         build.nodes[end].ports = [.init(id: "building", name: "Window", type: .geometry)]
@@ -315,8 +317,6 @@ enum GeometryBuildingStarter {
         build.offer("trim", "Frame Color", .color(SIMD4(trimColor, 1)), nil, fields("color", [trim, slabColor, frameColor, bandColor]), .color)
         build.offer("cellWidth", "Cell Width", .float(2.4), nil, fields("cellWidth", [band]))
         build.offer("cellHeight", "Cell Height", .float(3.2), nil, fields("cellHeight", [door.sheet, canopy, band]))
-        build.offer("place", "Place", .vec3(.zero), nil, [T(place, key: "translation")])
-        build.offer("turn", "Turn", .vec3(.zero), nil, [T(place, key: "rotationDegrees")])
         return GeometryNodeGroup(id: windowGroup, name: "Window", nodes: build.nodes, links: build.links.enumerated().map { i, link in
             // Fixed identities, so that the group is the same one everywhere.
             NodeLink(id: UUID(uuid: (0x4D, 0x50, 0x47, 0x4C, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 3, UInt8(i + 1))), fromNodeID: link.fromNodeID,

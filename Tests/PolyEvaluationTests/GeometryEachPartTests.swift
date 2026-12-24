@@ -145,33 +145,38 @@ final class GeometryEachPartTests: XCTestCase {
 }
 
 final class GeometryBuildingTests: XCTestCase {
-    private func build(_ values: [String: NodeValue] = [:]) throws -> MeshHandle {
+    private func build(_ values: [String: NodeValue] = [:]) throws -> GeometryGraphEvaluationResult {
         var graph = GeometryStarter.building.graph()
         graph.inputValues = values
         try graph.validateForEvaluation()
-        return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0)), maxTriangles: 2_000_000).get().mesh
+        return try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube(size: SIMD3(repeating: 1.0)), maxTriangles: 2_000_000).get()
+    }
+
+    private func bounds(_ result: GeometryGraphEvaluationResult) -> BoundingBox3d {
+        result.instanceSets.reduce(result.mesh.bounds) { $0.union($1.bounds) }
     }
 
     func testTheBuildingStandsOnTheGroundAndFollowsItsSliders() throws {
-        let mesh = try build()
-        XCTAssertEqual(mesh.bounds.min.y, 0, accuracy: 0.15)
-        XCTAssertEqual(mesh.bounds.max.y, 16, accuracy: 0.4)
-        XCTAssertEqual(mesh.bounds.extents.x, 12, accuracy: 2.5, "Balconies may stand out")
-        XCTAssertNotNil(mesh.renderColorLayerID)
-        let taller = try build(["floors": .int(9)])
-        XCTAssertEqual(taller.bounds.max.y, 28.8, accuracy: 0.4)
-        XCTAssertGreaterThan(taller.faceCount, mesh.faceCount)
+        let result = try build(), box = bounds(result)
+        XCTAssertEqual(box.min.y, 0, accuracy: 0.15)
+        XCTAssertEqual(box.max.y, 16, accuracy: 0.4)
+        XCTAssertEqual(box.extents.x, 12, accuracy: 2.5, "Balconies may stand out")
+        XCTAssertEqual(result.instanceSets.reduce(0) { $0 + $1.placements.count }, 80, "One result for each cell of the walls")
+        XCTAssertTrue(([result.mesh] + result.instanceSets.map(\.prototype)).allSatisfy { $0.renderColorLayerID != nil })
+        XCTAssertEqual(bounds(try build(["floors": .int(9)])).max.y, 28.8, accuracy: 0.4)
     }
 
-    func testEveryWindowCanBeDifferent() throws {
-        let none = try build(["balconies": .float(0)]).faceCount, all = try build(["balconies": .float(1)]).faceCount, some = try build().faceCount
-        // Sixteen cells on each of four upper floors.
-        XCTAssertEqual((all - none) % 64, 0)
-        let one = (all - none) / 64
-        XCTAssertGreaterThan(one, 0)
-        XCTAssertEqual((some - none) % one, 0)
-        XCTAssertTrue((5...40).contains((some - none) / one), "\((some - none) / one) balconies")
-        let seeds = try (1...3).map { try build(["seed": .int($0)]).bounds.extents }
-        XCTAssertEqual(seeds.count, 3)
+    func testEveryWindowCanBeDifferentAndEqualOnesAreShared() throws {
+        // With or without a balcony, lit or dark, on front or side, and one door.
+        XCTAssertTrue((6...9).contains(try build().instanceSets.count), "\(try build().instanceSets.count)")
+        let plain = try build(["balconies": .float(0), "lights": .float(0)]).instanceSets
+        XCTAssertEqual(plain.map(\.placements.count).sorted(), [1, 30, 49], "One door, 30 equal windows on the sides and 49 on front and back, whose cells are narrower")
+        let door = try XCTUnwrap(plain.first { $0.placements.count == 1 }?.placements.first?.localMatrix.columns.3)
+        XCTAssertEqual(door.x, 0, accuracy: 1e-4, "The door is in the middle")
+        XCTAssertEqual(door.y, 1.6, accuracy: 1e-4, "on the ground floor")
+        XCTAssertEqual(door.z, 4, accuracy: 1e-4, "at the front")
+        func places(_ seed: Int) throws -> [[SIMD4<Float>]] { try build(["seed": .int(seed)]).instanceSets.map { $0.placements.map(\.localMatrix.columns.3) } }
+        XCTAssertEqual(try places(1), try places(1))
+        XCTAssertNotEqual(try places(1), try places(2))
     }
 }

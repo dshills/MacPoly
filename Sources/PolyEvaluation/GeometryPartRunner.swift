@@ -34,10 +34,17 @@ struct GeometryPartRunner {
             guard sets.isEmpty else { throw problem("There are only copies here. Choose Every Copy, or add Realize Instances before it.") }
             return Outcome(mesh: .empty(id: id), sets: [], held: .init())
         }
-        return try surfaces(mesh, held, &budget)
+        return each.placed ? try placed(mesh, held, &budget) : try surfaces(mesh, held, &budget)
     }
 
     private func problem(_ text: String) -> PolyCoreError { .invalidOperation("“\(node.name)” runs once for each part. \(text)") }
+
+    /// Six digits, so that parts that are equal but for rounding can share a result.
+    private static func tidy(_ x: Double) -> Double {
+        guard x > 0 else { return 0 }
+        let step = pow(10, (log10(x)).rounded(.down) - 5)
+        return (x / step).rounded() * step
+    }
 
     // MARK: Settings of one part
 
@@ -61,9 +68,9 @@ struct GeometryPartRunner {
                 value = input.kind == .int ? .int(Int(min(high, (low + share * (high - low + 1)).rounded(.down))))
                     : input.kind == .bool ? .bool(low + share * (high - low) > 0.5) : .float(low + share * (high - low))
             case .stored: value = try part.stored(source.name ?? "")
-            case .width: value = .float(part.size.x)
-            case .height: value = .float(part.size.y)
-            case .depth: value = .float(part.size.z)
+            case .width: value = .float(Self.tidy(part.size.x))
+            case .height: value = .float(Self.tidy(part.size.y))
+            case .depth: value = .float(Self.tidy(part.size.z))
             case .place: value = .vec3(part.place)
             case .turn: value = .vec3(part.turn)
             }
@@ -198,7 +205,7 @@ struct GeometryPartRunner {
             try Task.checkCancellation()
             let first = faces[0]
             let one = groups.count == 1 ? mesh : try mesh.separateFaces(faceIDs: faces.map { mesh.faces[$0].id }).get().separated
-            let frame = each.part == .face ? frame(of: one) : (one.bounds.extents, .zero)
+            let frame = each.part == .face ? frame(of: first, in: mesh) : (one.bounds.extents, .zero)
             let part = Part(id: mesh.faces[first].id, size: frame.0, place: one.bounds.center, turn: frame.1) { columns[$0]?[first] ?? .float(0) }
             let values = try held.mesh.map { try StoredValueFlow.carry($0.layers, from: [mesh], to: one, .identity) }
             let result = try result(one, settings(part, number: number, count: groups.count), .init(mesh: values, shared: held.shared))
@@ -229,13 +236,91 @@ struct GeometryPartRunner {
         return Outcome(mesh: joined, sets: sets, held: after)
     }
 
+    private func points(of row: Int, in mesh: MeshHandle) -> [SIMD3<Double>] {
+        let face = mesh.faces[row], start = Int(face.cornerStart)
+        return (start..<start + Int(face.cornerCount)).compactMap { mesh.index(ofVertex: mesh.corners[$0].vertexID).map { SIMD3(pgVec3d: mesh.vertices[$0].position) } }
+    }
+
+    /// Works out every different result once, and sets a copy of it onto each face.
+    private func placed(_ mesh: MeshHandle, _ held: StoredValueFlow.Held, _ budget: inout Int) throws -> Outcome {
+        try withExtendedLifetime(mesh) {
+            let context = GeometryFieldContext(mesh: mesh), count = mesh.faceCount
+            let layers = held.mesh?.layers ?? [:]
+            var columns: [String: FieldColumn] = [:]
+            for (name, layer) in layers { columns[name] = try context.adapt(layer.column, from: layer.domain, to: .face) }
+            guard let group = graph.group(of: node) else { throw problem("Its group is missing.") }
+            // Whatever reads the face itself, or the values on it, can differ from face to face.
+            let alone = !group.incoming.isEmpty
+            struct Member { let row: Int; let matrix: simd_float4x4 }
+            var order: [[String: NodeValue]] = [], members: [[Member]] = [], known: [[String: NodeValue]: Int] = [:]
+            for row in 0..<count {
+                if row & 1023 == 0 { try Task.checkCancellation() }
+                let corners = points(of: row, in: mesh)
+                guard let first = corners.first else { continue }
+                var low = first, high = first
+                for p in corners { low = simd_min(low, p); high = simd_max(high, p) }
+                let frame = frame(of: row, in: mesh), place = (low + high) / 2
+                let part = Part(id: mesh.faces[row].id, size: frame.0, place: place, turn: frame.1) { name in
+                    guard let column = columns[name] else { throw missing(name, layers.keys.sorted(), "surface") }
+                    return column[row]
+                }
+                let settings = try settings(part, number: row, count: count)
+                let member = Member(row: row, matrix: simd_float4x4(placement: Transform(translation: place, rotation: .fromEulerXYZDegrees(frame.1), scale: .one).matrix))
+                if !alone, let i = known[settings] { members[i].append(member); continue }
+                known[settings] = order.count
+                order.append(settings)
+                members.append([member])
+                try limited(order.count)
+            }
+            guard !alone || count * count <= 200_000_000 else { throw problem("This surface has too many faces for that many parts. Use a simpler surface.") }
+            var sets: [GeometryInstanceSet] = [], after = StoredValueFlow.Held(shared: held.shared), triangles = 0
+            for (settings, own) in zip(order, members) {
+                var source = MeshHandle.empty(id: id), values: StoredMeshValues?
+                if alone {
+                    let one = count == 1 ? mesh : try mesh.separateFaces(faceIDs: [mesh.faces[own[0].row].id]).get().separated
+                    source = try one.applyTransform(own[0].matrix.placementMatrix.inverse).get().mesh
+                    values = try held.mesh.map { try StoredValueFlow.carry($0.layers, from: [mesh], to: source, .identity) }
+                }
+                let result = try result(source, settings, .init(mesh: values, shared: held.shared)), ids = own.map { mesh.faces[$0.row].id }
+                var faces = StoredRowValues()
+                let rows = StoredRowValues.Rows(ids)
+                for (name, column) in columns { faces.layers[name] = .init(rows: rows, column: try .make(column.type ?? .float, count: own.count) { column[own[$0].row] }) }
+                let outer = own.map { RenderPlacement(localMatrix: $0.matrix, stableID: mesh.faces[$0.row].id) }
+                func add(_ inner: [RenderPlacement], _ prototype: MeshHandle, depth: Int) throws {
+                    guard inner.count <= budget / own.count else { throw tooMany() }
+                    budget -= own.count * inner.count
+                    var set = try GeometryInstanceSet(prototype: prototype, placements: outer.flatMap { outer in
+                        inner.map { RenderPlacement(localMatrix: outer.localMatrix * $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: outer.stableID), color: $0.color) }
+                    })
+                    set.depth = depth
+                    sets.append(set)
+                }
+                if result.mesh.faceCount > 0 {
+                    triangles += ModifierStackEvaluator.derivedTriangleCount(of: result.mesh)
+                    guard triangles <= maxTriangles else {
+                        throw PolyCoreError.geometryFailure(status: .limitExceeded, message: "“\(node.name)” makes too many triangles. Use fewer parts or a simpler group.", diagnostics: [])
+                    }
+                    try add([.init(localMatrix: matrix_identity_float4x4, stableID: 0)], result.mesh, depth: 0)
+                    try after.rows.add(outer: ids, of: faces, inner: [0], of: .init())
+                    if let values = result.held?.mesh { after.shared[ObjectIdentifier(result.mesh)] = values }
+                }
+                after.shared.merge(result.held?.shared ?? [:]) { first, _ in first }
+                for inner in result.instanceSets where !inner.placements.isEmpty {
+                    try add(inner.placements, inner.prototype, depth: inner.depth + 1)
+                    try after.rows.add(outer: ids, of: faces, inner: inner.placements.map(\.stableID), of: result.held?.rows ?? .init())
+                }
+            }
+            return Outcome(mesh: .empty(id: id), sets: sets, held: after)
+        }
+    }
+
     /// Width and height of a single face as seen from its front, and the turn that points Z out of it and keeps X level.
-    private func frame(of face: MeshHandle) -> (SIMD3<Double>, SIMD3<Double>) {
-        withExtendedLifetime(face) {
-            let points = face.corners.compactMap { face.index(ofVertex: $0.vertexID).map { SIMD3<Double>(face.vertices[$0].position.x, face.vertices[$0].position.y, face.vertices[$0].position.z) } }
+    private func frame(of row: Int, in mesh: MeshHandle) -> (SIMD3<Double>, SIMD3<Double>) {
+        withExtendedLifetime(mesh) {
+            let points = points(of: row, in: mesh)
             var out = SIMD3<Double>.zero
             for (i, p) in points.enumerated() { out += simd_cross(p - points[0], points[(i + 1) % points.count] - points[0]) }
-            guard simd_length(out) > 1e-14 else { return (face.bounds.extents, .zero) }
+            guard simd_length(out) > 1e-14 else { return (.zero, .zero) }
             out = simd_normalize(out)
             let level = SIMD3(out.z, 0, -out.x)
             // A face that lies flat has no level side of its own.
