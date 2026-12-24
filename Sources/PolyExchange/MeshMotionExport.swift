@@ -10,7 +10,9 @@ enum MeshMotionExport {
         guard !snapshot.meshMotions.isEmpty else { return [] }
         return snapshot.objectOrder.filter { id in
             guard ids?.contains(id) ?? true, let motion = snapshot.meshMotion(for: id, clipID: clipID),
-                  let mesh = snapshot.objects[id]?.kind.meshData.flatMap({ snapshot.meshes[$0.meshID] }) else { return false }
+                  let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID],
+                  // Sculpted levels replace the base mesh, so the scene shows no motion either.
+                  snapshot.sculpts[data.meshID] == nil else { return false }
             return motion.matches(mesh)
         }
     }
@@ -26,7 +28,8 @@ enum MeshMotionExport {
 
     static func names(_ ids: [ObjectID], _ snapshot: DocumentSnapshot) -> [String] { ids.compactMap { snapshot.objects[$0]?.name }.sorted() }
 
-    /// The scene at one frame with the solved points as its authored points, and without the result, so nothing plays it twice.
+    /// The scene at one frame with the solved points as its authored points, and without their motion, so nothing plays it twice.
+    /// Other objects keep theirs, because geometry nodes and modifiers may read them.
     static func posed(_ snapshot: DocumentSnapshot, _ ids: [ObjectID], clip: AnimationClip, frame: Int) throws -> DocumentSnapshot {
         guard !ids.isEmpty else { return snapshot }
         var scene = snapshot
@@ -38,9 +41,8 @@ enum MeshMotionExport {
             scene.meshes[base.meshID] = try base.rebuildingWithPositions(motion.positions(at: seconds * motion.fps)).get()
             data.meshID = base.meshID
             scene.objects[id]?.kind = .mesh(data)
+            scene.meshMotions[id] = nil
         }
-        scene.physics?.result = nil
-        scene.meshMotions = [:]
         return scene
     }
 

@@ -211,6 +211,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var propertyAnimation: PropertyAnimation?
     public var tracking: TrackingProject?
     public var grooms: [ObjectID: GroomResource]
+    /// Paint layers of materials. The materials show their flattened result.
+    public var paintStacks: [MaterialID: PaintStack]
     /// Physics settings and joints. Nil until physics is first used.
     public var physics: ScenePhysics?
     /// Solved cloth and soft bodies. They play with the clip in `physics.result`.
@@ -254,6 +256,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         propertyAnimation: PropertyAnimation? = nil,
         tracking: TrackingProject? = nil,
         grooms: [ObjectID: GroomResource] = [:],
+        paintStacks: [MaterialID: PaintStack] = [:],
         physics: ScenePhysics? = nil,
         meshMotions: [ObjectID: MeshMotion] = [:],
         objects: [ObjectID: SceneObject] = [:],
@@ -293,6 +296,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.propertyAnimation = propertyAnimation
         self.tracking = tracking
         self.grooms = grooms
+        self.paintStacks = paintStacks
         self.physics = physics
         self.meshMotions = meshMotions
         self.objects = objects
@@ -794,6 +798,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedString(host.uuidString)
             feedString(grooms[host]!.contentHash)
         }
+        for id in paintStacks.keys.sorted() {
+            feedTag("paint-layers.v1")
+            feedString(id.uuidString)
+            paintStacks[id]!.digest(into: &hasher)
+        }
 
         for link in libraryLinks.sorted(by:{ $0.id.uuidString < $1.id.uuidString }) {
             feedTag("asset-libraries.v1")
@@ -1135,6 +1144,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 case .cameraFocalLength(let id): feedTag("cf"); feedString(id.uuidString)
                 case .jointTranslation(let skelID, let jointID): feedTag("jt"); feedString(skelID.uuidString); feedString(jointID.uuidString)
                 case .jointRotation(let skelID, let jointID): feedTag("jr"); feedString(skelID.uuidString); feedString(jointID.uuidString)
+                case .jointScale(let skelID, let jointID): feedTag("js"); feedString(skelID.uuidString); feedString(jointID.uuidString)
                 case .shapeKeyWeight(let objID, let skID): feedTag("sk"); feedString(objID.uuidString); feedString(skID.uuidString)
                 }
                 feedInt64(Int64(track.keyframes.count))

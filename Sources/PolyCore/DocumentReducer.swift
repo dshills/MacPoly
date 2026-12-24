@@ -139,6 +139,7 @@ public enum DocumentCommand: Sendable {
     case addImage(image: ImageResource)
     case relinkImage(imageID: ImageID, newImage: ImageResource)
     case paintTiles(objectID: ObjectID, patches: [TilePaintPatch])
+    indirect case setPaintLayers(PaintLayersChange)
     case applyMaterialTexture(
         objectID: ObjectID,
         slotIndex: Int = 0,
@@ -281,6 +282,7 @@ public enum DocumentCommand: Sendable {
         case .assignMaterial: return "Assign Material"
         case .addImage: return "Add Image"
         case .relinkImage: return "Relink Image"
+        case .setPaintLayers(let change): return change.label
         case .paintTiles: return "Paint Texture"
         case .applyMaterialTexture(_, _, _, _, _, _, let label): return label
         case .removeUnusedResources: return "Remove Unused Resources"
@@ -532,6 +534,7 @@ public enum DocumentReducer {
 
                     if case .mesh(var data) = newKind {
                         for i in data.modifiers.indices { data.modifiers[i].kind = data.modifiers[i].kind.retargetingCurve(oldToNewObject) }
+                        data.geometryGraph = data.geometryGraph?.remappingReferences(objects: oldToNewObject)
                         newKind = .mesh(data)
                     }
 
@@ -1210,6 +1213,7 @@ public enum DocumentReducer {
                     }
                     let copy = src.copy(id: newID, name: newName ?? "\(src.name) Copy")
                     next.materials[newID] = copy
+                    next.duplicatePaintLayers(from: materialID, to: newID)
 
                 case .deleteMaterial(let materialID):
                     guard next.materials[materialID] != nil else {
@@ -1358,7 +1362,8 @@ public enum DocumentReducer {
                     for matID in Array(next.materials.keys) where !usedMats.contains(matID) {
                         next.materials.removeValue(forKey: matID)
                     }
-                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.assetPreviewIDs)
+                    for id in next.paintStacks.keys where next.materials[id] == nil { next.paintStacks[id] = nil }
+                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.assetPreviewIDs).union(next.paintImageIDs)
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }
@@ -1636,7 +1641,7 @@ public enum DocumentReducer {
                 case .insertKeyframe(let clipID, let target, let rawKey, let replaceExisting):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
                     switch target {
-                    case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID):
+                    case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID), .jointScale(let skelID, let jointID):
                         guard let skel = next.skeletons[skelID], skel.joints.contains(where: { $0.id == jointID }) else {
                             throw PolyCoreError.invalidOperation("Target skeleton/joint not found.")
                         }
@@ -2052,12 +2057,23 @@ public enum DocumentReducer {
                 for material in materials { try validateMaterial(material, in: next) }
                 affectedObjectIDs = [objectID]
 
+            case .setPaintLayers(let change):
+                if let id = change.objectID {
+                    try ensureUnlocked(id, in: next)
+                    affectedObjectIDs = [id]
+                }
+                try next.applyPaintLayers(change)
+                if let material = next.materials[change.materialID] { try validateMaterial(material, in: next) }
+
             case .setGeometryGraph(let objectID, let graph):
                 try ensureUnlocked(objectID, in: next)
                 guard var obj = next.objects[objectID], case .mesh(var mData) = obj.kind else {
                     throw PolyCoreError.objectNotFound(objectID)
                 }
                 try graph?.validateForEvaluation()
+                if let lost = next.geometryKeysLost(to: [(objectID, graph)]) {
+                    throw PolyCoreError.invalidOperation("This change would leave keys or drivers without a value to move: \(lost.names.joined(separator: ", ")). Remove them first, or in the same step.")
+                }
                 mData.geometryGraph = graph
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
@@ -2117,6 +2133,10 @@ public enum DocumentReducer {
             default: break
             }
             switch command {
+            case .createSkeleton, .updateSkeleton, .deleteObjects, .convertGeometry, .reviseGeometry: try next.validateRigTargets()
+            default: break
+            }
+            switch command {
             case .addConstraint, .updateConstraint, .removeConstraint, .deleteObjects, .reparentObject, .duplicateObjects:
                 try next.validateChildOf()
             default: break
@@ -2157,11 +2177,18 @@ public enum DocumentReducer {
                 try next.validatePhysics()
             }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
+            if !next.paintStacks.isEmpty { try next.reconcilePaintLayers(from: snapshot, command: command) }
+            if let animation = next.propertyAnimation {
+                let followed = next.followingGeometryInputs(animation)
+                if followed != animation { next.propertyAnimation = followed }
+            }
             try next.propertyAnimation?.validate(in: next)
             next.revision = nextRevision ?? (snapshot.revision + 1)
             let deltaBytes: Int
             if case .paintTiles(_, let patches) = command {
                 deltaBytes = patches.reduce(0) { $0 + $1.estimatedBytes }
+            } else if case .setPaintLayers(let change) = command {
+                deltaBytes = PaintLayersDelta(change: change, before: snapshot, after: next).estimatedBytes
             } else {
                 deltaBytes = estimateDeltaBytes(from: snapshot, to: next)
             }
@@ -2386,7 +2413,7 @@ public enum DocumentReducer {
         }
         var out = key
         switch (target, key.value) {
-        case (.objectScale, .vec3(let s)):
+        case (.objectScale, .vec3(let s)), (.jointScale, .vec3(let s)):
             if abs(s.x) < Transform.minScaleMagnitude || abs(s.y) < Transform.minScaleMagnitude || abs(s.z) < Transform.minScaleMagnitude {
                 throw PolyCoreError.invalidTransform(.degenerateScale(axis: "XYZ", magnitude: min(abs(s.x), min(abs(s.y), abs(s.z))), minimum: Transform.minScaleMagnitude))
             }
@@ -2549,6 +2576,9 @@ public enum DocumentReducer {
                 bytes += groom.guides.count * MemoryLayout<GroomGuide>.stride
                 bytes += groom.segmentCount / (groom.children + 1) * MemoryLayout<SIMD3<Float>>.stride
             }
+        }
+        for id in Set(before.paintStacks.keys).union(after.paintStacks.keys) where before.paintStacks[id] != after.paintStacks[id] {
+            bytes += (before.paintStacks[id]?.storedBytes ?? 0) + (after.paintStacks[id]?.storedBytes ?? 0)
         }
         for id in Set(before.meshMotions.keys).union(after.meshMotions.keys) where before.meshMotions[id] != after.meshMotions[id] {
             bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)

@@ -181,7 +181,8 @@ private extension DocumentSnapshot {
                 material.shaderGraph?.maps?.surface = nil
             }
             materials[id] = material
-            try take(images: Set(LibraryReferences.of(material).all(ImageID.self)), from: source)
+            paintStacks[id] = source.paintStacks[id]
+            try take(images: Set(LibraryReferences.of(material).all(ImageID.self)).union(source.paintStacks[id]?.imageIDs ?? []), from: source)
         }
     }
 

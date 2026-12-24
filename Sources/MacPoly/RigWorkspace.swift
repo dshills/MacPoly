@@ -352,17 +352,17 @@ struct RigWorkspace: View {
                 }
                 Button("Match to FK") {
                     update { $0 = try SkinningEvaluator.matchIK($0, constraintID: ik.id,
-                                                                 weight: 0, objectWorldMatrices: worlds) }
+                                                                 weight: 0, objectWorldMatrices: worlds, curves: editor.snapshot.rigCurves) }
                 }
                 Button("Match to IK") {
                     update { $0 = try SkinningEvaluator.matchIK($0, constraintID: ik.id,
-                                                                 weight: 1, objectWorldMatrices: worlds) }
+                                                                 weight: 1, objectWorldMatrices: worlds, curves: editor.snapshot.rigCurves) }
                 }
             }
         }
         Button("Add Two-Bone IK Ending Here") {
             update { armature in
-                let solved = SkinningEvaluator.evaluateSkeleton(armature, objectWorldMatrices: worlds)
+                let solved = SkinningEvaluator.evaluateSkeleton(armature, objectWorldMatrices: worlds, curves: editor.snapshot.rigCurves)
                 guard let parent = bone.parentJointID,
                       armature.joints.first(where: { $0.id == parent })?.parentJointID != nil,
                       let point = solved.jointWorldMatrices[bone.id]?.transformPoint(.zero) else {
@@ -400,7 +400,8 @@ struct RigWorkspace: View {
                     } else {
                         Button("Drive from Current Rotation") {
                             let solved = SkinningEvaluator.evaluateSkeleton(rig,
-                                pose: editor.currentPacket?.evaluatedPose ?? .init(), objectWorldMatrices: worlds)
+                                pose: editor.currentPacket?.evaluatedPose ?? .init(), objectWorldMatrices: worlds,
+                                curves: editor.snapshot.rigCurves)
                             let parent = bone.parentJointID.flatMap { solved.jointWorldMatrices[$0] } ?? matrix_identity_double4x4
                             guard let world = solved.jointWorldMatrices[bone.id],
                                   let local = try? Transform.decompose(matrix: parent.inverse * world) else {

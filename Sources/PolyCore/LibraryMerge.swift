@@ -22,10 +22,24 @@ private struct Field<Row> {
         isOptional = true
     }
 
-    init(_ name: String, hash: @escaping (Row) throws -> String, retain: @escaping (inout Row,Row) -> Void = { $0 = $1 }) {
+    init(_ name: String, hash: @escaping (Row) throws -> String?, retain: @escaping (inout Row,Row) -> Void = { $0 = $1 }) {
         self.name = name
         self.hash = hash
         self.retain = retain
+    }
+}
+
+/// Layers and the maps they made change together.
+private struct PaintedMaterial {
+    var material: MaterialResource
+    var paint: PaintStack?
+}
+
+private extension Field where Row == PaintedMaterial {
+    static var paintLayers: Field {
+        var field = Field("paint layers",hash:{ $0.paint?.contentHash },retain:{ $0.paint = $1.paint })
+        field.isOptional = true
+        return field
     }
 }
 
@@ -292,16 +306,20 @@ public enum LibraryService {
         target.geometrySources = local.compactMapValues(\.geometry)
         merge.nodeImages = Set((destination.materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
             + source.materials.values.flatMap { $0.shaderGraph?.maps?.images.map(ns.map) ?? [] })
-        try merge.merge(.material,remote:source.materials,local:&target.materials,fields:materialFields,
-                        name:{ $0.name },together:nodeResults) { value,key in
-            var value = try ns.remap(value)
+        let paintedSource = source.materials.mapValues { PaintedMaterial(material:$0,paint:source.paintStacks[$0.id]) }
+        var painted = destination.materials.mapValues { PaintedMaterial(material:$0,paint:destination.paintStacks[$0.id]) }
+        try merge.merge(.material,remote:paintedSource,local:&painted,fields:materialFields,
+                        name:{ $0.material.name },together:nodeResults) { value,key in
+            var value = PaintedMaterial(material:try ns.remap(value.material),paint:try value.paint?.remapped(by:ns))
             // A reused material keeps following the object it already follows. The new copy has the same shape.
-            if reuse, let here = destination.materials[key]?.shaderGraph?.maps?.surface, let next = value.shaderGraph?.maps?.surface,
+            if reuse, let here = destination.materials[key]?.shaderGraph?.maps?.surface, let next = value.material.shaderGraph?.maps?.surface,
                here.source == next.source, here.uvLayerID == next.uvLayerID {
-                value.shaderGraph?.maps?.surface = here
+                value.material.shaderGraph?.maps?.surface = here
             }
             return value
         }
+        target.materials = painted.mapValues(\.material)
+        target.paintStacks = painted.compactMapValues(\.paint)
         // Materials come first, because images made from nodes follow the version that was chosen.
         merge.followed = try nodeImageChoices(destination:destination,source:source,merged:target,ns:ns)
         try merge.merge(.image,remote:source.images,local:&target.images,fields:[
@@ -342,8 +360,8 @@ public enum LibraryService {
     }
 
     /// Live nodes and what they produced change together. Mixing two versions would show neither.
-    private static func nodeResults(_ a: MaterialResource, _ b: MaterialResource) -> Set<String> {
-        guard a.shaderGraph?.maps != nil || b.shaderGraph?.maps != nil else { return [] }
+    private static func nodeResults(_ first: PaintedMaterial, _ second: PaintedMaterial) -> Set<String> {
+        guard first.material.shaderGraph?.maps != nil || second.material.shaderGraph?.maps != nil else { return [] }
         return ["baseColorFactor","metallicFactor","roughnessFactor","normalScale","emissiveFactor","alphaMode",
                 "baseColorTexture","metallicRoughnessTexture","normalTexture","emissiveTexture"]
     }
@@ -361,9 +379,9 @@ public enum LibraryService {
                 // Without a version here, the material was new or brought back from the library.
                 choice = .upstream
                 if let here = destination.materials[id] {
-                    let names = nodeResults(here,next).union(["shaderGraph"])
+                    let names = nodeResults(.init(material:here),.init(material:next)).union(["shaderGraph"])
                     func look(_ value: MaterialResource) throws -> [String?] {
-                        try materialFields.filter { names.contains($0.name) }.map { try $0.hash(value) }
+                        try materialFields.filter { names.contains($0.name) }.map { try $0.hash(.init(material:value)) }
                     }
                     let ours = try look(here)
                     if try ours == look(next) { continue }
@@ -379,38 +397,39 @@ public enum LibraryService {
         return choices
     }
 
-    private static var materialFields: [Field<MaterialResource>] { [
-        .init("name",\.name),
-        .init("baseColorFactor",\.baseColorFactor),
-        .init("metallicFactor",\.metallicFactor),
-        .init("roughnessFactor",\.roughnessFactor),
-        .init("normalScale",\.normalScale),
-        .init("occlusionStrength",\.occlusionStrength),
-        .init("emissiveFactor",\.emissiveFactor),
-        .init("doubleSided",\.doubleSided),
-        .init("alphaMode",\.alphaMode),
-        .init("baseColorTexture",\.baseColorTexture),
-        .init("metallicRoughnessTexture",\.metallicRoughnessTexture),
-        .init("normalTexture",\.normalTexture),
-        .init("occlusionTexture",\.occlusionTexture),
-        .init("emissiveTexture",\.emissiveTexture),
-        .init("clearcoatFactor",\.clearcoatFactor),
-        .init("clearcoatRoughness",\.clearcoatRoughness),
-        .init("sheenColor",\.sheenColor),
-        .init("sheenRoughness",\.sheenRoughness),
-        .init("transmissionFactor",\.transmissionFactor),
-        .init("ior",\.ior),
-        .init("dispersion",\.dispersion),
-        .init("iridescenceFactor",\.iridescenceFactor),
-        .init("iridescenceThicknessNM",\.iridescenceThicknessNM),
-        .init("surfacePattern",\.surfacePattern),
-        .init("patternScale",\.patternScale),
-        .init("subsurfaceFactor",\.subsurfaceFactor),
-        .init("subsurfaceColor",\.subsurfaceColor),
-        .init("anisotropy",\.anisotropy),
-        .init("volumeDensity",\.volumeDensity),
-        .init("hairRoughness",\.hairRoughness),
-        .init("shaderGraph",\.shaderGraph),
+    private static var materialFields: [Field<PaintedMaterial>] { [
+        .init("name",\.material.name),
+        .init("baseColorFactor",\.material.baseColorFactor),
+        .init("metallicFactor",\.material.metallicFactor),
+        .init("roughnessFactor",\.material.roughnessFactor),
+        .init("normalScale",\.material.normalScale),
+        .init("occlusionStrength",\.material.occlusionStrength),
+        .init("emissiveFactor",\.material.emissiveFactor),
+        .init("doubleSided",\.material.doubleSided),
+        .init("alphaMode",\.material.alphaMode),
+        .init("baseColorTexture",\.material.baseColorTexture),
+        .init("metallicRoughnessTexture",\.material.metallicRoughnessTexture),
+        .init("normalTexture",\.material.normalTexture),
+        .init("occlusionTexture",\.material.occlusionTexture),
+        .init("emissiveTexture",\.material.emissiveTexture),
+        .init("clearcoatFactor",\.material.clearcoatFactor),
+        .init("clearcoatRoughness",\.material.clearcoatRoughness),
+        .init("sheenColor",\.material.sheenColor),
+        .init("sheenRoughness",\.material.sheenRoughness),
+        .init("transmissionFactor",\.material.transmissionFactor),
+        .init("ior",\.material.ior),
+        .init("dispersion",\.material.dispersion),
+        .init("iridescenceFactor",\.material.iridescenceFactor),
+        .init("iridescenceThicknessNM",\.material.iridescenceThicknessNM),
+        .init("surfacePattern",\.material.surfacePattern),
+        .init("patternScale",\.material.patternScale),
+        .init("subsurfaceFactor",\.material.subsurfaceFactor),
+        .init("subsurfaceColor",\.material.subsurfaceColor),
+        .init("anisotropy",\.material.anisotropy),
+        .init("volumeDensity",\.material.volumeDensity),
+        .init("hairRoughness",\.material.hairRoughness),
+        .init("shaderGraph",\.material.shaderGraph),
+        .paintLayers,
     ] }
 }
 
@@ -489,7 +508,7 @@ private extension DocumentSnapshot {
     mutating func removeUnusedNodeImages(_ ids: Set<ImageID>, before: DocumentSnapshot, removed: inout Int) {
         guard !ids.isEmpty else { return }
         let listed = Set(materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
-        let used = referencedImages().union(referencePictureImageIDs).union(assetPreviewIDs).union(listed)
+        let used = referencedImages().union(referencePictureImageIDs).union(assetPreviewIDs).union(paintImageIDs).union(listed)
         let links = unknownOptionalJSON["manifest:sourceInventory"].map { String(decoding: $0, as: UTF8.self).uppercased() } ?? ""
         for id in ids where !used.contains(id) && images[id] != nil && !links.contains(id.uuidString.uppercased()) {
             images[id] = nil
@@ -590,7 +609,7 @@ private func graphNodes<Value>(_ resource: Value) -> Set<[String]> {
             }
         }
     }
-    if let graph = (resource as? MaterialResource)?.shaderGraph {
+    if let graph = (resource as? PaintedMaterial)?.material.shaderGraph {
         for node in graph.nodes { ids.insert(["shader",node.id.uuidString]) }
         if let program = graph.program {
             for node in program.nodes { ids.insert(["program",node.id]) }
