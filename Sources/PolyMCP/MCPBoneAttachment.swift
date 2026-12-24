@@ -9,7 +9,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [MCPToolSchema(
             name: "object_attach_to_bone",
-            description: "Put a sword in a hand or a hat on a head: attach an object to a character's bone, detach it, or pick it up and let it go at a frame. list shows bones and what they hold.",
+            description: "Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.",
             inputSchema: S.object(properties: [
                 "action": S.string("attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step.", enumValues: ["attach", "detach", "pick_up", "let_go", "list"]),
                 "object": S.string("Name or ID of the object to attach. Required except for list."),
@@ -115,6 +115,9 @@ extension MCPToolRegistry {
         if let link = BoneAttachmentMotion.holder(of: id, in: scene, at: moment) {
             result["bone"] = .string(scene.boneName(link))
             result["character"] = .string(link.characterID.flatMap { scene.objects[$0]?.name } ?? scene.skeletons[link.skeletonID]?.name ?? "")
+            if let parent = scene.objects[id]?.parentID.flatMap({ scene.objects[$0]?.name }) {
+                result["parentRests"] = .string("The parent “\(parent)” does not move it while the bone holds it. It does again after let_go or detach.")
+            }
         }
         return .object(result)
     }

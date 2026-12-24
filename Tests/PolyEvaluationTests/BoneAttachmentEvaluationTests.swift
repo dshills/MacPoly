@@ -92,6 +92,55 @@ final class BoneAttachmentEvaluationTests: XCTestCase {
         try check("character scaled unevenly")
     }
 
+    /// A block with the same corners as the character's skinned block stays on it corner by corner, as the renderer draws both.
+    /// This compares drawn points only. It holds when the character object is moved, turned and scaled unevenly.
+    func testAPropStaysOnTheDrawnSkinOfAMovedTurnedAndUnevenlyScaledCharacter() throws {
+        func drawn(_ s: HeroScene, _ id: ObjectID) throws -> [SIMD3<Double>] {
+            let packet = s.packet(), shown = try XCTUnwrap(packet.instances.first { $0.objectID == id }), mesh = try XCTUnwrap(packet.meshes[shown.contentKey])
+            return mesh.meshHandle.vertices.map { shown.worldMatrix.transformPoint(SIMD3($0.position.x, $0.position.y, $0.position.z)) }
+        }
+        let placed = Transform(translation: [5, 1, -2], rotation: .fromEulerXYZDegrees([15, 130, -20]), scale: [2, 1, 0.5])
+        for start in [Transform.identity, placed] {
+            var s = HeroScene(sword: start)
+            let body = try XCTUnwrap(s.doc.objects[s.hero]?.kind.meshData), hero = s.hero, sword = s.sword
+            s.doc.objects[sword]?.kind = .mesh(MeshObjectData(meshID: body.meshID))
+            s.doc.objects[hero]?.transform = start
+            try s.attach()
+            for (arm, hand, character) in [([0, 0, 0], [0, 0, 0], start), ([-40, 15, 70], [0, 80, 0], start), ([-40, 15, 70], [30, 80, 0], placed),
+                                           ([10, 0, 5], [0, 0, 45], Transform(translation: [-1, 0, 4], rotation: .fromEulerXYZDegrees([0, 45, 60]), scale: [0.5, 3, 1.5]))] as [(SIMD3<Double>, SIMD3<Double>, Transform)] {
+                s.pose(s.arm, arm)
+                s.pose(s.hand, hand)
+                s.doc.objects[hero]?.transform = character
+                let skin = try drawn(s, hero), prop = try drawn(s, sword)
+                XCTAssertEqual(skin.count, 8)
+                XCTAssertEqual(prop.count, 8)
+                for (a, b) in zip(skin, prop) { XCTAssertLessThan(simd_distance(a, b), 1e-5) }
+            }
+        }
+    }
+
+    /// Half held is halfway, in the scene and not in the space of the parent.
+    func testPartialInfluenceBlendsBetweenParentAndBoneInWorldSpace() throws {
+        var s = HeroScene()
+        let cart = SceneObject(name: "Cart", collectionID: s.doc.rootCollectionID, transform: Transform(rotation: .fromEulerXYZDegrees([0, 90, 0]), scale: SIMD3(repeating: 2)), kind: .empty)
+        s.doc.objects[cart.id] = cart
+        s.doc.objectOrder.append(cart.id)
+        let sword = s.sword
+        s.doc.objects[sword]?.parentID = cart.id
+        try s.attach()
+        s.pose(s.arm, [0, 0, 60])
+        s.doc.objects[cart.id]?.transform.translation = [3, 1, -4]
+        func place(_ influence: Double) throws -> SIMD3<Double> {
+            s.doc.objects[sword]?.constraints[0].influence = influence
+            return try s.world(sword).transformPoint(.zero)
+        }
+        let parent = try place(0), bone = try place(1)
+        XCTAssertGreaterThan(simd_distance(parent, bone), 1)
+        for share in [0.25, 0.5, 0.9] { XCTAssertLessThan(simd_distance(try place(share), parent + (bone - parent) * share), 1e-9, "\(share)") }
+        s.doc.objects[cart.id]?.transform.translation = [30, 1, -4]
+        XCTAssertLessThan(simd_distance(try place(1), bone), 1e-9, "The parent rests while the bone holds.")
+    }
+
     func testAttachingKeepsThePlaceInEveryStartingState() throws {
         for (name, change) in [
             ("scaled character", { (s: inout HeroScene) in s.doc.objects[s.hero]?.transform = Transform(translation: [1, 2, 3], rotation: .fromEulerXYZDegrees([10, 20, 30]), scale: [2, 1, 0.5]) }),

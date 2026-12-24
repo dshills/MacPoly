@@ -102,6 +102,20 @@ final class BoneAttachmentExchangeTests: XCTestCase {
         try assertSameMotion(s.doc, USDImporter.importUSD(data: Data(usd.utf8)).snapshot, "USD")
     }
 
+    /// With a character that is moved, turned and scaled, files show the sword where the canvas does.
+    func testAScaledCharacterKeepsTheSwordInPlaceInFiles() throws {
+        for (scale, hangs) in [(SIMD3<Double>(repeating: 1.5), true), ([2, 1, 0.5], false)] {
+            var s = Stage()
+            s.doc.objects[s.hero]?.transform = Transform(translation: [2, 0.5, -1], rotation: .fromEulerXYZDegrees([10, 70, 5]), scale: scale)
+            try s.apply(BoneAttachmentMotion.attach([s.sword], to: s.hand, in: s.doc, at: .init(clipID: s.clip, frame: 0)))
+            let packed = try glb(s.doc), film = try fbx(s.doc)
+            let sword = try XCTUnwrap(film.scene.nodes.first { $0.name == "Sword" })
+            if hangs { XCTAssertEqual(sword.parent.map { film.scene.nodes[$0].name }, "Hand") }
+            try assertSameMotion(s.doc, packed.doc, "GLB \(scale)")
+            try assertSameMotion(s.doc, film.doc, "FBX \(scale)")
+        }
+    }
+
     /// Picked up, held through a swing and dropped: the file holds the same motion, and says that it is sampled.
     func testPickedUpAndDroppedReadsBackTheSame() throws {
         var s = Stage()

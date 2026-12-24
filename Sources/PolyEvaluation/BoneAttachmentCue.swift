@@ -12,6 +12,7 @@ public extension BoneAttachmentMotion {
         guard !ids.isEmpty else { throw PolyCoreError.invalidOperation("Choose the object to pick up, not the character itself.") }
         let shown = try Shown(scene, moment), frame = try shown.bone(link)
         var change = BoneAttachmentChange(label: "Pick Up", placements: ids.compactMap { scene.objects[$0].map(BoneAttachmentChange.Placement.init) }, in: scene)
+        change.notes += whereabouts(clip, moment, in: scene)
         for index in change.placements.indices { try release(&change, index, held: held(shown, change.placements[index].objectID), clip: clip, tick: tick) }
         let bare = try Shown(applying(change, to: scene), moment)
         var goals = [ObjectID: simd_double4x4]()
@@ -45,6 +46,7 @@ public extension BoneAttachmentMotion {
         let ids = ids.filter { seen.insert($0).inserted && !held(shown, $0).isEmpty }
         guard !ids.isEmpty else { throw PolyCoreError.invalidOperation("No bone holds this at frame \(moment.frame). Go to a frame where one does.") }
         var change = BoneAttachmentChange(label: "Let Go", placements: ids.compactMap { scene.objects[$0].map(BoneAttachmentChange.Placement.init) }, in: scene)
+        change.notes += whereabouts(clip, moment, in: scene)
         for index in change.placements.indices { try release(&change, index, held: held(shown, change.placements[index].objectID), clip: clip, tick: tick) }
         let bare = try Shown(applying(change, to: scene), moment)
         for id in ids {
@@ -99,11 +101,32 @@ public extension BoneAttachmentMotion {
             guard (clip.startFrame...last).contains(moment.frame) else {
                 throw PolyCoreError.invalidOperation("“\(clip.name)” plays frames \(clip.startFrame) to \(last). Choose a frame in it.")
             }
-            let props = AnimationClip(name: "\(clip.name) Props", fps: clip.fps, startFrame: clip.startFrame, endFrame: last,
-                                      action: action.frameRate.map { ActionSettings(frameRate: $0) })
-            // A soloed layer would silence this one.
-            action.layers.append(ActionLayer(name: "Props", solo: action.layers.contains { $0.solo && !$0.muted }, strips: [ActionStrip(clip: props)]))
-            command = .batch(commands: [.createClip(clip: props), .setAction(clipID: id, settings: action)], label: "Add Props Layer")
+            // A layer for props that is there already is used again, and never joined by a second one.
+            let names = Set(action.layers.map(\.name)), solo = action.layers.contains { $0.solo && !$0.muted }
+            if var props = cueStrip(of: clip, at: nil, in: scene), let row = action.layers.firstIndex(where: { $0.strips.contains { $0.clipID == props.id } }),
+               let column = action.layers[row].strips.firstIndex(where: { $0.clipID == props.id }) {
+                let layer = action.layers[row]
+                guard !layer.muted, !layer.strips[column].muted, !solo || layer.solo else {
+                    throw PolyCoreError.invalidOperation("The layer “\(layer.name)” holds what is picked up, and it is silent. Turn it on in Strips first.")
+                }
+                // The animation became longer since the first cue.
+                props.startFrame = min(props.startFrame, clip.startFrame)
+                props.endFrame = max(props.endFrame, last)
+                let whole = ActionStrip(clip: props)
+                action.layers[row].strips[column].start = whole.start
+                action.layers[row].strips[column].end = whole.end
+                action.layers[row].strips[column].sourceStart = whole.sourceStart
+                action.layers[row].strips[column].sourceEnd = whole.sourceEnd
+                command = .batch(commands: [.updateClipRange(clipID: props.id, startFrame: props.startFrame, endFrame: props.endFrame), .setAction(clipID: id, settings: action)], label: "Extend Props Layer")
+            } else {
+                let props = AnimationClip(name: "\(clip.name) Props", fps: clip.fps, startFrame: clip.startFrame, endFrame: last,
+                                          action: action.frameRate.map { ActionSettings(frameRate: $0) })
+                // Somebody may have put other keys into the layer with that name. Then this one is told apart from it.
+                let name = ["Props"] + (2...(names.count + 2)).map { "Props \($0)" }
+                // A soloed layer would silence this one.
+                action.layers.append(ActionLayer(name: name.first { !names.contains($0) } ?? "Props", solo: solo, strips: [ActionStrip(clip: props)]))
+                command = .batch(commands: [.createClip(clip: props), .setAction(clipID: id, settings: action)], label: "Add Props Layer")
+            }
             next = moment
         } else {
             let clip = AnimationClip(name: "Animation", startFrame: min(0, moment.frame), endFrame: max(120, moment.frame + 24))
@@ -116,6 +139,13 @@ public extension BoneAttachmentMotion {
 
 extension BoneAttachmentMotion {
     /// Where the keys of a cue go, and the tick there.
+    /// Says where a cue went when the animation is made of strips. Nobody would look for it on another layer.
+    private static func whereabouts(_ clip: AnimationClip, _ moment: Moment, in scene: DocumentSnapshot) -> [String] {
+        guard clip.id != moment.clipID, let story = moment.clipID.flatMap({ scene.clips[$0] }),
+              let layer = story.action?.layers.first(where: { $0.strips.contains { $0.clipID == clip.id } }) else { return [] }
+        return ["“\(story.name)” is made of strips, so this is on its layer “\(layer.name)”."]
+    }
+
     private static func cue(_ moment: Moment, in scene: DocumentSnapshot) throws -> (clip: AnimationClip, tick: Int64) {
         guard let id = moment.clipID, let clip = scene.clips[id] else { throw PolyCoreError.invalidOperation("Picking up and letting go need an animation. Create one first.") }
         if let reason = scene.keyEditRefusal(clipID: id) { throw PolyCoreError.invalidOperation(reason) }
@@ -130,11 +160,13 @@ extension BoneAttachmentMotion {
     }
 
     /// The clip of the strip that holds only cues, plays at the clip's own time, and belongs to no other strip.
-    private static func cueStrip(of clip: AnimationClip, at tick: Int64, in scene: DocumentSnapshot) -> AnimationClip? {
+    /// Without a tick it also finds one that is silent or does not reach far enough.
+    private static func cueStrip(of clip: AnimationClip, at tick: Int64?, in scene: DocumentSnapshot) -> AnimationClip? {
         guard let action = clip.action else { return nil }
         let solo = action.layers.contains { $0.solo && !$0.muted }
-        for layer in action.layers.reversed() where !layer.muted && (!solo || layer.solo) {
-            for strip in layer.strips where !strip.muted && strip.clipID != clip.id && (strip.start...max(strip.start, strip.end)).contains(tick) {
+        for layer in action.layers.reversed() where tick == nil || !layer.muted && (!solo || layer.solo) {
+            for strip in layer.strips where strip.clipID != clip.id {
+                if let tick, strip.muted || !(strip.start...max(strip.start, strip.end)).contains(tick) { continue }
                 guard strip.start == strip.sourceStart, strip.end == strip.sourceEnd, strip.repeats == 1, !strip.reversed, strip.mix == .replace,
                       strip.influence == 1, strip.influenceKeys.isEmpty, strip.blendIn == 0, strip.blendOut == 0, strip.slot == nil,
                       let props = scene.clips[strip.clipID], props.action?.layers.isEmpty != false,

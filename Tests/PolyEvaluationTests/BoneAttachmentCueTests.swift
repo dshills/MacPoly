@@ -63,6 +63,53 @@ final class BoneAttachmentCueTests: XCTestCase {
         XCTAssertEqual(BoneAttachmentMotion.holder(of: s.sword, in: s.doc, at: .init(clipID: clip, frame: 25))?.jointID, s.hips)
     }
 
+    /// After letting go, the parent moves it again, from the place where it was dropped.
+    func testTheParentCountsAgainAfterLettingGo() throws {
+        var (s, clip) = swinging()
+        let cart = SceneObject(name: "Cart", collectionID: s.doc.rootCollectionID, kind: .empty), sword = s.sword
+        s.doc.objects[cart.id] = cart
+        s.doc.objectOrder.append(cart.id)
+        s.doc.objects[sword]?.parentID = cart.id
+        let end = s.doc.clips[clip]!.tick(atFrame: 48)
+        s.doc.clips[clip]?.tracks += [
+            AnimationTrack(target: .objectTranslation(cart.id), keyframes: [Keyframe(tick: 0, value: .vec3(.zero)), Keyframe(tick: end, value: .vec3([6, 0, 3]))]),
+            AnimationTrack(target: .objectRotation(cart.id), keyframes: [Keyframe(tick: 0, value: .quat(.identity)), Keyframe(tick: end, value: .quat(.fromEulerXYZDegrees([0, 100, 0])))])]
+        let free = try places(s, clip, 0...48)
+        try s.apply(.changeAttachments(BoneAttachmentMotion.pickUp([sword], with: s.link(s.hand), in: s.doc, at: .init(clipID: clip, frame: 12))))
+        let held = try places(s, clip, 12...48), grip = try s.skin(s.hand, clip: clip, frame: 12)
+        for (frame, place) in zip(12...48, held) { assertSamePlace(place, try s.skin(s.hand, clip: clip, frame: frame) * grip.inverse * free[12], 1e-6, "The cart must not add to the hand.") }
+        try s.apply(.changeAttachments(BoneAttachmentMotion.letGo([sword], in: s.doc, at: .init(clipID: clip, frame: 30))))
+        for (a, b) in zip(try places(s, clip, 0...12), free) { assertSamePlace(a, b, 1e-6) }
+        let base = try s.world(cart.id, clip: clip, frame: 30)
+        for frame in 30...48 {
+            assertSamePlace(try s.world(sword, clip: clip, frame: frame), try s.world(cart.id, clip: clip, frame: frame) * base.inverse * held[18], 1e-6, "frame \(frame)")
+        }
+        XCTAssertEqual(s.doc.objects[sword]?.parentID, cart.id)
+    }
+
+    /// One undo step makes the layer, a longer animation stretches it, a silent one is named, and there is never a second one.
+    func testThePropsLayerIsUsedAgain() throws {
+        var (s, walk) = swinging()
+        var story = AnimationClip(name: "Story", startFrame: 0, endFrame: 60)
+        story.action = ActionSettings(layers: [ActionLayer(name: "Moves", strips: [ActionStrip(clip: s.doc.clips[walk]!)])])
+        s.doc.clips[story.id] = story
+        func pick(_ s: HeroScene, _ frame: Int, _ joint: JointID) throws -> DocumentCommand {
+            let ready = try BoneAttachmentMotion.withAnimation(s.doc, .init(clipID: story.id, frame: frame))
+            let change = try BoneAttachmentMotion.pickUp([s.sword], with: s.link(joint), in: ready.scene, at: ready.moment)
+            return .batch(commands: [ready.setup, .changeAttachments(change)].compactMap { $0 }, label: change.label)
+        }
+        try s.apply(pick(s, 10, s.hand))
+        let before = try places(s, story.id, 0...60)
+        s.doc.clips[story.id]?.endFrame = 200
+        s.doc.clips[story.id]?.terminalKeyFrame = nil
+        try s.apply(pick(s, 150, s.hips))
+        XCTAssertEqual(s.doc.clips[story.id]?.action?.layers.map(\.name), ["Moves", "Props"])
+        for (a, b) in zip(try places(s, story.id, 0...60), before) { assertSamePlace(a, b, 1e-6) }
+        XCTAssertEqual(BoneAttachmentMotion.holder(of: s.sword, in: s.doc, at: .init(clipID: story.id, frame: 160))?.jointID, s.hips)
+        s.doc.clips[story.id]?.action?.layers[1].muted = true
+        XCTAssertThrowsError(try pick(s, 100, s.arm)) { XCTAssertTrue($0.localizedDescription.contains("“Props”"), "\($0)") }
+    }
+
     /// The path before the cue stays the same for every kind of key, also between frames.
     func testOwnKeysBeforeTheCueStayAsTheyAre() throws {
         for mode in [InterpolationMode.step, .linear, .cubicHermite] {
@@ -108,6 +155,8 @@ final class BoneAttachmentCueTests: XCTestCase {
         XCTAssertTrue(try cue(&s, 30) { try BoneAttachmentMotion.pickUp([sword], with: link, in: $0, at: $1) }, "The first cue adds a layer for props.")
         XCTAssertEqual(s.doc.clips[story.id]?.action?.layers.map(\.name), ["Moves", "Props"])
         let at50 = try s.world(s.sword, clip: story.id, frame: 50), grip = try s.skin(s.hand, clip: story.id, frame: 30), lying = try s.world(s.sword, clip: story.id, frame: 0)
+        let named = try BoneAttachmentMotion.pickUp([sword], with: s.link(s.arm), in: s.doc, at: .init(clipID: story.id, frame: 40)).notes
+        XCTAssertTrue(named.contains { $0.contains("its layer “Props”") }, "\(named)")
         assertSamePlace(at50, try s.skin(s.hand, clip: story.id, frame: 50) * grip.inverse * lying, 1e-9)
         XCTAssertFalse(try cue(&s, 50) { try BoneAttachmentMotion.letGo([sword], in: $0, at: $1) }, "The second cue uses the same layer.")
         for frame in [50, 70, 90, 100] { assertSamePlace(try s.world(s.sword, clip: story.id, frame: frame), at50, 1e-6) }
