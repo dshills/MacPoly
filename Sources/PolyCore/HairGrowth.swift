@@ -160,6 +160,12 @@ struct HairGrowth {
             turn = side * open
         }
         if point.y < 0 { wide = min(wide, head.radius(HairHead.way(turn, 0)) + gap * 1.6 + 0.03 * style.volume) }
+        // Long hair falls in front of a shoulder or behind it, not onto it.
+        let low = max(0, min(1, (-0.32 - point.y) / 0.3))
+        if style.cut == .long, low > 0, abs(turn) > 45 * .pi / 180, abs(turn) < 135 * .pi / 180 {
+            let side = turn < 0 ? -1.0 : 1.0, away = (abs(turn) < 82 * .pi / 180 ? 45.0 : 135.0) * .pi / 180
+            turn += (side * away - turn) * low
+        }
         point.x = sin(turn) * wide
         point.z = cos(turn) * wide
         return point

@@ -140,6 +140,7 @@ public struct InspectorView: View {
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
+                                HairSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)

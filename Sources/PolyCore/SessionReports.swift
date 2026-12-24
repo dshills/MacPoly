@@ -326,6 +326,7 @@ private extension DocumentCommand {
         case .updateConstraint: return "Update Constraint"
         case .removeConstraint: return "Remove Constraint"
         case .setGameAsset: return "Edit Game Asset"
+        case .setHairStyle: return "Edit Hair"
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"

@@ -1413,7 +1413,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "hair"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1517,6 +1517,7 @@ public enum PackageCodec {
                 oObj["surfaceWear"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(wear), memberName: member, limits: limits)
             }
             if let physics = o.physics { oObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
+            if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
@@ -2196,6 +2197,18 @@ public enum PackageCodec {
                 }
             }
 
+            let hair = try oObj["hair"].map { value in
+                do {
+                    let hair = try JSONDecoder().decode(HairStyle.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard hair.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Hair settings out of range.") }
+                    return hair
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed hair settings on \(oName).")
+                }
+            }
+
             objects[oid] = SceneObject(
                 id: oid,
                 name: oName,
@@ -2211,7 +2224,8 @@ public enum PackageCodec {
                 gameAsset: gameAsset,
                 surfaceWear: surfaceWear,
                 physics: physics,
-                volume: volume
+                volume: volume,
+                hair: hair
             )
             objectOrder.append(oid)
 

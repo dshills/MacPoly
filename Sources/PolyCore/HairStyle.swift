@@ -9,7 +9,20 @@ public struct HairStyle: Sendable, Hashable, Codable {
         public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
     }
 
+    /// How the hair is built.
+    public enum Finish: String, Sendable, CaseIterable, Codable, Identifiable {
+        /// Solid shaped locks, for low meshes.
+        case locks
+        /// Curved strips with a picture of strands, for detailed game characters.
+        case cards
+        /// Thousands of fine hairs, for close-ups and pictures. Games do not get these.
+        case strands
+        public var id: String { rawValue }
+        public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    }
+
     public var cut: Cut
+    public var finish: Finish
     /// Shares of what is usual for the cut: 1 is as drawn.
     public var length: Double, volume: Double
     /// Where the hair parts: -1 at the figure's right, 0 in the middle, 1 at its left.
@@ -22,9 +35,10 @@ public struct HairStyle: Sendable, Hashable, Codable {
     public var density: Double
     public var seed: UInt64
 
-    public init(_ cut: Cut = .short, length: Double = 1, volume: Double = 1, part: Double? = nil, curl: Double? = nil, mess: Double? = nil,
+    public init(_ cut: Cut = .short, finish: Finish = .locks, length: Double = 1, volume: Double = 1, part: Double? = nil, curl: Double? = nil, mess: Double? = nil,
                 color: SIMD3<Double> = [0.13, 0.055, 0.03], density: Double = 1, seed: UInt64 = 1) {
         self.cut = cut
+        self.finish = finish
         self.length = length
         self.volume = volume
         self.part = part ?? (cut == .swept || cut == .bob || cut == .short ? 0.4 : 0)

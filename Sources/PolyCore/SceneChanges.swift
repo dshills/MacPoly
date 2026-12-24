@@ -49,7 +49,7 @@ public struct SceneChanges: Sendable {
             if a.parentID != b.parentID || a.collectionID != b.collectionID { arranged.append(b.name) }
             let mesh = b.kind.meshData?.meshID
             if let mesh, changes.meshes[mesh] != nil || a.kind.meshData?.meshID != mesh { reshaped.append(b.name) }
-            else if a.kind != b.kind || a.constraints != b.constraints || a.physics != b.physics || a.volume != b.volume || a.surfaceWear != b.surfaceWear
+            else if a.kind != b.kind || a.constraints != b.constraints || a.physics != b.physics || a.volume != b.volume || a.hair != b.hair || a.surfaceWear != b.surfaceWear
                         || old.grooms[id] != new.grooms[id] || a.locked != b.locked { changed.append(b.name) }
         }
         let bakes = Set(old.volumeBakes.keys).union(new.volumeBakes.keys).filter { new.objects[$0] != nil && old.volumeBakes[$0] != new.volumeBakes[$0] }

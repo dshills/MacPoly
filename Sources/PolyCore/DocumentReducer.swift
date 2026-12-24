@@ -226,6 +226,8 @@ public indirect enum DocumentCommand: Sendable {
     case removeConstraint(objectID: ObjectID, constraintID: UUID)
     /// Replace detail levels and collision. Nil removes them.
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
+    /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
+    case setHairStyle(objectID: ObjectID, HairStyle?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     /// Replace physics settings. Nil takes the object out of physics.
@@ -350,6 +352,7 @@ public indirect enum DocumentCommand: Sendable {
         case .updateConstraint: return "Update Constraint"
         case .removeConstraint: return "Remove Constraint"
         case .setGameAsset: return "Edit Game Asset"
+        case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
@@ -637,7 +640,8 @@ public enum DocumentReducer {
                             copy.fabric.pinTarget = physics.fabric.pinTarget.map { oldToNewObject[$0] ?? $0 }
                             return copy
                         },
-                        volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 }
+                        volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 },
+                        hair: src.hair
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -2151,6 +2155,13 @@ public enum DocumentReducer {
                 guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
                 try ensureUnlocked(objectID, in: next)
                 next.objects[objectID]?.gameAsset = spec.flatMap { $0.isEmpty ? nil : $0 }
+                affectedObjectIDs = [objectID]
+
+            case .setHairStyle(let objectID, let style):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("A hairstyle needs a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = style?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.hair = style
                 affectedObjectIDs = [objectID]
 
             case .setObjectPhysics(let settings):

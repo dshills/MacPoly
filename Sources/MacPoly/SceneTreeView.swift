@@ -539,14 +539,10 @@ public struct SceneTreeView: View {
             Image(systemName: "folder.fill")
                 .foregroundStyle(.secondary)
             if renamingCollectionID == col.id {
-                TextField("Collection", text: $collectionName)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit {
-                        if editorState.commit(.renameCollection(collectionID: col.id, name: collectionName)) {
-                            renamingCollectionID = nil
-                        }
-                    }
-                    .onExitCommand { renamingCollectionID = nil }
+                RenameField("Collection", name: collectionName) { name in
+                    if let name { _ = editorState.commit(.renameCollection(collectionID: col.id, name: name)) }
+                    if renamingCollectionID == col.id { renamingCollectionID = nil }
+                }
             } else {
                 Text(col.name)
                     .font(.caption.weight(.semibold))
@@ -635,13 +631,11 @@ public struct SceneTreeView: View {
                 .frame(width: 18)
 
             if renamingObjectID == object.id {
-                TextField("Name", text: $renameText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12))
-                    .onSubmit {
-                        _ = editorState.commit(.renameObject(objectID: object.id, newName: renameText))
-                        renamingObjectID = nil
-                    }
+                RenameField("Name", name: renameText) { name in
+                    if let name { _ = editorState.commit(.renameObject(objectID: object.id, newName: name)) }
+                    if renamingObjectID == object.id { renamingObjectID = nil }
+                }
+                .font(.system(size: 12))
             } else {
                 Text(object.name)
                     .font(.system(size: 12, weight: isActive ? .semibold : .regular))
