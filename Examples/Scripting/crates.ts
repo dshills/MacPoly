@@ -1,0 +1,23 @@
+import { all, lastResult, run } from "macpoly";
+
+const between = (low: number, high: number) => low + Math.random() * (high - low);
+
+await run("Ten crates", async (scene) => {
+  for (let i = 0; i < 10; i++) {
+    const size = between(0.6, 1.1);
+    const crate = await scene.add(`Crate ${i + 1}`, "cube", {
+      position: [(i % 5) * 1.5, size / 2, Math.floor(i / 5) * 1.5],
+      degrees: [0, between(0, 90), 0],
+      size: [size, size, size],
+    });
+    // A sunken panel on every side.
+    await crate.mesh.inset(all, { thickness: 0.1, individual: true });
+    await crate.mesh.extrude(lastResult, { distance: -0.04, individual: true });
+    await crate.addBevel({ width: 0.01 });
+    const shade = between(0.8, 1.2);
+    await crate.setMaterial(await scene.addMaterial(`Wood ${i + 1}`, {
+      surfacePattern: "woodGrain", baseColor: [0.55 * shade, 0.35 * shade, 0.2 * shade],
+    }));
+  }
+  console.log("Made 10 crates");
+});

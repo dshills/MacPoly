@@ -41,9 +41,9 @@ final class ScriptsUITests: XCTestCase {
         write("import macpoly, time\nwith macpoly.script('Ball', needs=['document.edit']) as scene:\n    scene.add('Ball', 'sphere')\n", app, window)
         run.click()
         XCTAssertTrue(window.buttons["scripts.allow"].waitForExistence(timeout: 20))
-        XCTAssertFalse(run.exists, "Stop takes the place of Run.")
+        XCTAssertFalse(run.isEnabled, "The question comes first.")
         window.buttons["Don’t Allow"].click()
-        result(window, "not allowed")
+        result(window, "The script was not run")
         XCTAssertFalse(app.staticTexts["Ball"].exists)
 
         run.click()

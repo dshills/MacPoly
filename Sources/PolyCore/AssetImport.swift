@@ -63,7 +63,18 @@ public struct AssetImport: Sendable {
 
     /// `placement` moves the asset from where its extract holds it. `path` is where a link finds the library again.
     public init(_ target: AssetTarget, from source: DocumentSnapshot, path: String, method: AssetMethod, into destination: DocumentSnapshot,
-                placement: simd_double4x4 = matrix_identity_double4x4, slot: Slot? = nil) throws {
+                placement: simd_double4x4 = matrix_identity_double4x4, slot: Slot? = nil, skeleton: SkeletonID? = nil) throws {
+        switch target.kind {
+        case .pose:
+            try self.init(pose: target.id, from: source, into: destination,
+                          onto: skeleton ?? slot.flatMap { destination.objects[$0.objectID]?.kind.meshData?.skinBinding?.skeletonID })
+            return
+        case .nodes:
+            try self.init(nodes: NodeGraphID(rawValue: target.id), from: source, path: path, into: destination, onto: slot?.objectID,
+                          copies: method == .link)
+            return
+        default: break
+        }
         if source.documentID == destination.documentID {
             try self.init(target, in: destination, placement: placement, slot: slot)
             return
@@ -107,8 +118,12 @@ public struct AssetImport: Sendable {
         let root = extract.root.map(plan.namespace.map)
         try self.init(before: destination, after: plan.transition.after, label: "Add “\(extract.name)”", object: root,
                       material: target.kind == .material ? plan.namespace.map(MaterialID(target.id)) : nil, placement: placement,
-                      start: extract.root.flatMap { extract.snapshot.objects[$0]?.transform.matrix }, slot: slot, notes: notes + plan.notes,
-                      renames: method != .link)
+                      start: extract.root.flatMap { extract.snapshot.objects[$0]?.transform.matrix }, slot: slot, notes: notes + plan.notes)
+    }
+
+    init(command: DocumentCommand, notes: [String]) {
+        self.command = command
+        (objectID, materialID, self.notes) = (nil, nil, notes)
     }
 
     /// An asset of the open project itself: another object that shares its mesh, or the same material.
@@ -129,6 +144,7 @@ public struct AssetImport: Sendable {
             try self.init(copying: id, in: document, name: name, placement: placement, start: place.matrix)
         case .world:
             throw LibraryError("This project already uses its own world.")
+        case .pose, .nodes: throw LibraryError("“\(name)” changes something that is already here.")
         case .collection:
             throw LibraryError("“\(name)” is a collection of this project. Drag it into another project.")
         }
@@ -171,14 +187,15 @@ public struct AssetImport: Sendable {
                       placement: placement, start: start, slot: nil, notes: [])
     }
 
-    private init(before: DocumentSnapshot, after: DocumentSnapshot, label: String, object: ObjectID?, material: MaterialID?,
-                 placement: simd_double4x4, start: simd_double4x4?, slot: Slot?, notes: [String], renames: Bool = false) throws {
+    init(before: DocumentSnapshot, after: DocumentSnapshot, label: String, object: ObjectID?, material: MaterialID?,
+                 placement: simd_double4x4, start: simd_double4x4?, slot: Slot?, notes: [String]) throws {
         var after = after
         if let object, var root = after.objects[object] {
             var local = placement * (start ?? matrix_identity_double4x4)
             if let scene = after.placementTransform(for: root.collectionID) { local = scene.matrix.inverse * local }
             root.transform = try Transform.decompose(matrix: local)
-            if renames { root.name = before.unusedName(root.name, for: object) }
+            // An update of a link keeps a name that was given here.
+            root.name = before.unusedName(root.name, for: object)
             after.objects[object] = root
         }
         if let slot, let material {
@@ -200,10 +217,6 @@ extension DocumentSnapshot {
 
     /// "Chair" becomes "Chair.001" when another object is already called that.
     fileprivate func unusedName(_ name: String, for id: ObjectID) -> String {
-        let used = Set(objects.values.filter { $0.id != id }.map(\.name))
-        guard used.contains(name) else { return name }
-        var number = 1
-        while used.contains(name + String(format: ".%03d", number)) { number += 1 }
-        return name + String(format: ".%03d", number)
+        NumberedName.unused(name, among: Set(objects.values.filter { $0.id != id }.map(\.name)))
     }
 }

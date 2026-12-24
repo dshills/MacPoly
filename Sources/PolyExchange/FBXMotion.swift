@@ -320,14 +320,14 @@ extension FBXImporter {
             let holds = samples.map(curve.holds)
             for target in shapeTargets[channel] ?? [] {
                 let values = samples.map { curve.value(at: $0).x / target.full }
-                outside = outside || values.contains { $0 < -1e-4 || $0 > 1 + 1e-4 }
+                outside = outside || values.contains { !ShapeKey.limits.contains($0) }
                 let rest = snapshot.objects[target.object]?.kind.meshData?.shapeKeys.first { $0.id == target.key }?.weight ?? 0
-                made.numbers(.shapeKeyWeight(target.object, target.key), values.map { max(0, min(1, $0)) }, holds, rest: rest)
+                made.numbers(.shapeKeyWeight(target.object, target.key), values.map(ShapeKey.arriving), holds, rest: rest)
             }
         }
         addSettings(motion, at: samples, to: &made)
         made.closeLoop()
-        if outside { note("Shape keys work from 0 to 100 percent. Values beyond that in ‘\(motion.name)’ were limited.") }
+        if outside { note("Shape keys work from -1000 to 1000 percent. Values beyond that in ‘\(motion.name)’ were limited.") }
         if !lost.isEmpty { note("The changing size of \(Self.list(lost.map { nodes[$0].model.name })) in ‘\(motion.name)’ was left out, because it turns the bone inside out.") }
         if !slanted.isEmpty { note("Slanted scale cannot be kept on \(Self.list(slanted.map { nodes[$0].model.name })) in ‘\(motion.name)’.") }
         guard !made.isEmpty else {
@@ -336,5 +336,6 @@ extension FBXImporter {
         }
         made.clip.name = clipNames.allocate(made.clip.name, fallback: "Animation")
         made.add(to: &snapshot)
+        snapshot.widenShapeKeysToMotion()
     }
 }

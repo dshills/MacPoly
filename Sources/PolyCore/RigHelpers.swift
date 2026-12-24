@@ -18,4 +18,13 @@ public extension DocumentSnapshot {
         }
         return result
     }
+
+    /// What Select All takes: everything that is seen and not locked. The points that hands and feet follow belong to their figure.
+    var selectableObjects: [ObjectID] {
+        let quiet = quietHelpers
+        return objectOrder.filter { quiet[$0] == nil && effectiveViewportVisible(objectID: $0) && !effectiveLocked(objectID: $0) }
+    }
+
+    /// How many objects a person sees in the project. A character counts as one thing.
+    var countedObjects: Int { objects.count - quietHelpers.count }
 }

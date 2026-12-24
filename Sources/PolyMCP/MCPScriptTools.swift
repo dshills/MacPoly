@@ -8,6 +8,7 @@ public final class MCPScriptTools: ScriptTools {
     /// They belong to an agent's session, or open, save or step through projects.
     static let leftOut: Set<String> = [
         "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands", "automation_run",
+        "script_run", "script_wait", "script_guide",
         "scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_go", "action_adjust"
     ]
     static let schemas = MCPToolRegistry.allSchemas.filter { !leftOut.contains($0.name) }
@@ -47,13 +48,15 @@ public final class MCPScriptTools: ScriptTools {
         if tool == "volume_bake", given["wait"]?.boolValue == false {
             throw ScriptError(.invalidCommand, "A script waits for its bake, so leave out 'wait'.")
         }
+        try Self.refuseUnlistedPlaces(in: given, of: schema)
         let known = schema.inputSchema["properties"]?.objectValue ?? [:]
         var folders = [URL]()
         for (name, value) in given.sorted(by: { $0.key < $1.key }) {
             // Another tool may use the same word for a list of points.
-            let kind = known[name].flatMap(Self.kind), isList = kind == "array" && known[name]?["items"]?["type"]?.stringValue == "string"
-            guard kind == "string" || isList else { continue }
-            let texts = (isList ? value.arrayValue ?? [] : [value]).compactMap(\.stringValue).filter { !$0.isEmpty }
+            guard known[name].map(Self.holdsText) == true else { continue }
+            // Go by what was given: a tool may take one text where it describes a list.
+            let isList = value.arrayValue != nil
+            let texts = (value.arrayValue ?? [value]).compactMap(\.stringValue).filter { !$0.isEmpty }
             guard !texts.isEmpty else { continue }
             if Self.nameSettings.contains(name) {
                 guard texts.allSatisfy({ !$0.contains("/") && $0 != ".." }) else { throw ScriptError(.invalidCommand, "'\(name)' is a name, so it cannot hold '/'.") }
@@ -68,9 +71,64 @@ public final class MCPScriptTools: ScriptTools {
         return (try JSONEncoder().encode(JSONValue.object(given)), folders)
     }
 
+    // MARK: Places
+
+    /// These speak of files but hold a name or a word.
+    private static let harmless: Set<String> = ["asset_library.catalog", "image_add.name"]
+    private static let placeWords: Set<String> = ["path", "paths", "file", "files", "filename", "dir", "directory", "folder", "folders", "url", "urls"]
+    private static let placeText = #"\bfiles?\b|\bfile ?names?\b|\bfolders?\b|\bdirector(y|ies)\b|\bon disk\b|\bpath to\b|\burls?\b|\.(png|jpe?g|heic|tiff?|exr|hdr|ies|obj|stl|ply|usd[acz]?|glb|gltf|fbx|abc|vdb|json|csv|mp4|mov|wav|html)\b"#
+
     /// The type of a setting. One that also takes null is still a text.
     static func kind(_ setting: JSONValue) -> String? {
         setting["type"]?.stringValue ?? setting["type"]?.arrayValue?.compactMap(\.stringValue).first { $0 != "null" }
+    }
+
+    /// Whether a setting can hold a text or a list of texts, in any of the ways a schema can say so.
+    static func holdsText(_ setting: JSONValue) -> Bool {
+        let choices = (setting["anyOf"]?.arrayValue ?? []) + (setting["oneOf"]?.arrayValue ?? [])
+        return kind(setting) == "string" || kind(setting) == "array" && setting["items"].flatMap(kind) == "string" || choices.contains(where: holdsText)
+    }
+
+    /// Settings that look like a file or folder but are in none of the lists above, and those inside another setting, which nothing here checks.
+    static func unlistedPlaces(of schema: MCPToolSchema) -> (settings: Set<String>, inside: Set<String>) {
+        let listed = fileSettings.union(folderSettings).union(nameSettings)
+        func isPlace(_ name: String, _ setting: JSONValue) -> Bool {
+            guard holdsText(setting), setting["enum"] == nil, !harmless.contains("\(schema.name).\(name)") else { return false }
+            let last = name.replacing(#/([a-z0-9])([A-Z])/#) { "\($0.1) \($0.2)" }.lowercased().split { !$0.isLetter }.last.map(String.init) ?? ""
+            return placeWords.contains(last) || (setting["description"]?.stringValue ?? "").range(of: placeText, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        func properties(_ setting: JSONValue) -> [String: JSONValue] { setting["properties"]?.objectValue ?? [:] }
+        var settings = Set<String>(), inside = Set<String>()
+        func look(into setting: JSONValue) {
+            for (name, value) in properties(setting) {
+                if listed.contains(name) && holdsText(value) || isPlace(name, value) { inside.insert(name) }
+                look(into: value)
+            }
+            for part in [setting["items"]].compactMap({ $0 }) + (setting["anyOf"]?.arrayValue ?? []) + (setting["oneOf"]?.arrayValue ?? []) { look(into: part) }
+        }
+        for (name, value) in properties(schema.inputSchema) {
+            if !listed.contains(name), isPlace(name, value) { settings.insert(name) }
+            look(into: value)
+        }
+        return (settings, inside)
+    }
+
+    private static let unlisted = Dictionary(schemas.map { ($0.name, unlistedPlaces(of: $0)) }, uniquingKeysWith: { first, _ in first })
+
+    /// Nobody has decided yet what a script may do with these, so it may do nothing.
+    static func refuseUnlistedPlaces(in given: [String: JSONValue], of schema: MCPToolSchema) throws {
+        let places = unlisted[schema.name] ?? unlistedPlaces(of: schema)
+        guard !places.settings.isEmpty || !places.inside.isEmpty else { return }
+        func holds(_ value: JSONValue) -> String? {
+            if let object = value.objectValue {
+                return object.sorted { $0.key < $1.key }.lazy.compactMap { places.inside.contains($0.key) && !$0.value.isNull ? $0.key : holds($0.value) }.first
+            }
+            return value.arrayValue?.lazy.compactMap(holds).first
+        }
+        for (name, value) in given.sorted(by: { $0.key < $1.key }) where !value.isNull {
+            guard let place = places.settings.contains(name) ? name : holds(value) else { continue }
+            throw ScriptError(.notPermitted, "'\(place)' of \(schema.name) may name a file, and scripts cannot use it yet. Leave it out.")
+        }
     }
 
     private func place(_ path: String) throws -> URL {

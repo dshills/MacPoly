@@ -1,156 +1,103 @@
 import Foundation
 import simd
 
-/// Light scattered once by air, haze and ozone around the Earth, plus an estimate of the light scattered again.
-/// Values are linear sRGB. The brightness of the day is evened out, so a low sun gives a glowing sky and not a dark one.
-public struct SkyLight: Sendable {
-    private static let ground = 6_360_000.0, top = 6_420_000.0
-    private static let rayleigh = SIMD3(5.802e-6, 13.558e-6, 33.1e-6), ozone = SIMD3(0.650e-6, 1.881e-6, 0.085e-6)
-    private static let rows = 64, columns = 48
+/// The sun or moon of a built-in sky, and the ground that suits it.
+public struct SkyLight: Sendable, Equatable {
+    /// Toward the light, as the sky is drawn without rotation. Low suns stand a little higher here, or shadows would never end.
+    public var toSun: SIMD3<Double>
+    public var color: SIMD3<Double>
+    /// Lux.
+    public var intensity: Double
+    /// Linear color of the ground on the working canvas.
+    public var ground: SIMD3<Double>
 
-    public let toSun: SIMD3<Double>
-    /// Color and strength of direct sunlight. White light of 1 stands for a high sun in clear air.
-    public let sunlight: SIMD3<Double>
-    private let mie: Double
-    private let table: [SIMD3<Float>]
-    private let flatSun: SIMD3<Double>
-
-    public init(_ sky: SunSky) {
-        self.init(toSun: sky.directionToSun, haze: sky.haze)
+    init(_ toSun: SIMD3<Double>, _ color: SIMD3<Double>, _ intensity: Double, ground: SIMD3<Double>) {
+        self.toSun = simd_normalize(toSun)
+        self.color = color
+        self.intensity = intensity
+        self.ground = ground
     }
 
-    public init(toSun: SIMD3<Double>, haze: Double) {
-        self.toSun = toSun
-        mie = Self.mie(haze)
-        let flat = SIMD3(toSun.x, 0, toSun.z)
-        flatSun = simd_length(flat) > 1e-9 ? simd_normalize(flat) : SIMD3(0, 0, -1)
+    /// Turns the sky so that its sun stands to the left of the usual view and a little toward it. Shapes get a light and a dark side.
+    public var suggestedRotation: Double {
+        let turn = (atan2(toSun.z, toSun.x) - atan2(0.30, -0.80)) * 180 / .pi
+        return (turn < 0 ? turn + 360 : turn).rounded()
+    }
 
-        // Evens out the day: keeps part of the real change in brightness only.
-        let level = Self.level(height: toSun.y)
-        sunlight = Self.sunlight(toSun: toSun, haze: haze)
+    /// Toward the light in the world, with the sky turned by so many degrees.
+    public func direction(rotation: Double) -> SIMD3<Double> {
+        let turn = -rotation * .pi / 180
+        return SIMD3(toSun.x * cos(turn) - toSun.z * sin(turn), toSun.y, toSun.x * sin(turn) + toSun.z * cos(turn))
+    }
 
-        var cells = [SIMD3<Float>](repeating: .zero, count: Self.rows * Self.columns)
-        let mie = mie, sunHeight = toSun.y, sunFlat = (max(0, 1 - toSun.y * toSun.y)).squareRoot()
-        cells.withUnsafeMutableBufferPointer { buffer in
-            nonisolated(unsafe) let out = buffer
-            DispatchQueue.concurrentPerform(iterations: Self.rows) { row in
-                // More rows near the horizon, where the colors change fastest.
-                let place = Double(row) / Double(Self.rows - 1), y = place * place
-                for column in 0..<Self.columns {
-                    let turn = Double(column) / Double(Self.columns - 1) * .pi
-                    let cosine = y * sunHeight + (max(0, 1 - y * y)).squareRoot() * sunFlat * cos(turn)
-                    out[row * Self.columns + column] = SIMD3<Float>(Self.scatter(up: y, cosine: cosine, sunHeight: sunHeight, mie: mie) * level * 15)
-                }
-            }
+    var data: LightData { LightData(kind: .directional, color: color, intensity: intensity, castsShadows: true) }
+
+    /// A light shines along its own -Z.
+    func turned(rotation: Double) -> Quatd {
+        let to = direction(rotation: rotation)
+        return .fromEulerXYZDegrees(SIMD3(-asin(to.y) * 180 / .pi, atan2(to.x, to.z) * 180 / .pi, 0))
+    }
+}
+
+extension EnvironmentPreset {
+    /// Nil for the studio and for no sky at all.
+    public var light: SkyLight? {
+        switch self {
+        case .studio, .transparent: nil
+        case .keyFillRim: SkyLight(SIMD3(0.50, 0.75, 0.45), SIMD3(1, 0.97, 0.93), 4.2, ground: SIMD3(0.10, 0.10, 0.11))
+        case .daylight: SkyLight(SIMD3(0.44, 0.62, 0.65), SIMD3(1, 0.95, 0.86), 4.4, ground: SIMD3(0.36, 0.32, 0.26))
+        case .sunset: SkyLight(SIMD3(0.72, 0.30, 0.68), SIMD3(1, 0.58, 0.30), 4.8, ground: SIMD3(0.16, 0.10, 0.085))
+        case .courtyard: SkyLight(SIMD3(0.52, 0.72, 0.46), SIMD3(1, 0.94, 0.84), 4.0, ground: SIMD3(0.40, 0.34, 0.27))
+        case .auroraNight: SkyLight(SIMD3(-0.52, 0.48, -0.70), SIMD3(0.50, 0.88, 0.84), 2.8, ground: SIMD3(0.05, 0.09, 0.12))
+        case .cosmicNebula: SkyLight(SIMD3(-0.50, 0.55, 0.45), SIMD3(0.82, 0.66, 1), 2.2, ground: SIMD3(0.06, 0.05, 0.10))
+        case .marsDustSky: SkyLight(SIMD3(0.58, 0.32, -0.78), SIMD3(1, 0.74, 0.54), 3.8, ground: SIMD3(0.36, 0.17, 0.09))
+        case .emeraldForest: SkyLight(SIMD3(0.54, 0.45, -0.73), SIMD3(1, 0.93, 0.72), 3.8, ground: SIMD3(0.13, 0.17, 0.08))
+        case .alpineDawn: SkyLight(SIMD3(0.44, 0.32, -0.88), SIMD3(1, 0.68, 0.52), 4.2, ground: SIMD3(0.34, 0.26, 0.30))
+        case .imperialTwilight: SkyLight(SIMD3(-0.46, 0.42, -0.80), SIMD3(0.72, 0.70, 1), 2.4, ground: SIMD3(0.11, 0.07, 0.10))
+        case .tropicalLagoon: SkyLight(SIMD3(0.36, 0.50, -0.80), SIMD3(1, 0.96, 0.88), 4.4, ground: SIMD3(0.42, 0.38, 0.29))
+        case .cyberRainStorm: SkyLight(SIMD3(0.45, 0.60, -0.50), SIMD3(0.76, 0.60, 1), 2.2, ground: SIMD3(0.05, 0.05, 0.09))
+        case .andeanCloudSea: SkyLight(SIMD3(0.54, 0.34, -0.81), SIMD3(1, 0.82, 0.62), 4.2, ground: SIMD3(0.38, 0.32, 0.27))
+        case .goldenSaharaDunes: SkyLight(SIMD3(-0.38, 0.32, -0.91), SIMD3(1, 0.66, 0.38), 4.8, ground: SIMD3(0.46, 0.28, 0.15))
+        case .bioluminescentTwilight: SkyLight(SIMD3(-0.24, 0.45, -0.91), SIMD3(0.56, 0.80, 1), 2.2, ground: SIMD3(0.04, 0.09, 0.12))
+        case .sunlitCoralAtoll: SkyLight(SIMD3(0.42, 0.50, -0.77), SIMD3(1, 0.97, 0.90), 4.6, ground: SIMD3(0.48, 0.44, 0.35))
+        case .snowyMountainPeak: SkyLight(SIMD3(0.55, 0.52, -0.65), SIMD3(1, 0.95, 0.88), 4.2, ground: SIMD3(0.62, 0.67, 0.76))
+        case .enchantedBiolumForest: SkyLight(SIMD3(-0.32, 0.56, -0.76), SIMD3(0.58, 0.88, 0.96), 2.2, ground: SIMD3(0.03, 0.08, 0.07))
         }
-        table = cells
+    }
+}
+
+extension EnvironmentSettings {
+    /// Chooses a sky the way a person means it: it can be seen, and its sun comes from the side.
+    /// A rotation that somebody set stays. The studio and no sky have nothing to see.
+    public mutating func choose(_ next: EnvironmentPreset) {
+        if hdriRotationDegrees == 0 || hdriRotationDegrees == preset.light?.suggestedRotation { hdriRotationDegrees = next.light?.suggestedRotation ?? 0 }
+        preset = next
+        sunSky = nil
+        hdriVisibleInBackground = next.light != nil
     }
 
-    /// Direct sunlight alone, which is quick to work out.
-    public static func sunlight(toSun: SIMD3<Double>, haze: Double) -> SIMD3<Double> {
-        guard toSun.y > -0.0145 else { return .zero }
-        let direct = transmittance(from: ground + 2, along: toSun.y, mie: mie(haze)), noon = transmittance(from: ground + 2, along: 1, mie: 4e-6)
-        return direct / noon.max() * level(height: toSun.y) * disc(toSun.y)
+    /// The light that belongs to this sky. A sky nobody can see, a calculated sky and a picture of their own have none.
+    var sun: (data: LightData, rotation: Quatd)? {
+        guard sunSky == nil, hdriVisibleInBackground, hdriImageID == nil, let light = preset.light else { return nil }
+        return (light.data, light.turned(rotation: hdriRotationDegrees))
     }
+}
 
-    private static func mie(_ haze: Double) -> Double { 2e-6 + 42e-6 * haze * haze }
+extension DocumentSnapshot {
+    private static let keyLight = (data: LightData(kind: .directional, color: SIMD3(1, 0.98, 0.95), intensity: 5, castsShadows: true),
+                                   rotation: Quatd.fromEulerXYZDegrees(SIMD3(-45, 35, 0)))
 
-    /// Color of the sky, or of the ground below the horizon, without the disc of the sun.
-    public func color(_ direction: SIMD3<Double>) -> SIMD3<Double> {
-        guard direction.y < 0 else { return sky(direction) }
-        // The ground takes the light of the sky just above the horizon, so there is no seam.
-        let near = sky(SIMD3(direction.x, 0, direction.z)), fade = min(1, -direction.y * 7)
-        let lit = (sky(SIMD3(0, 1, 0)) * 0.9 + sunlight * max(0, toSun.y) * 0.75) * SIMD3(0.30, 0.27, 0.23)
-        return near + (lit - near) * (fade * fade * (3 - 2 * fade))
-    }
-
-    /// Color with the disc of the sun, for the picture behind the scene.
-    public func colorWithSun(_ direction: SIMD3<Double>, discDegrees: Double = 0.8) -> SIMD3<Double> {
-        let base = color(direction)
-        guard direction.y > -0.01 else { return base }
-        let angle = acos(min(1, max(-1, simd_dot(direction, toSun)))) * 180 / .pi
-        let edge = min(1, max(0, (discDegrees - angle) / 0.35 + 0.5))
-        return base + sunlight * (22 * edge)
-    }
-
-    private func sky(_ direction: SIMD3<Double>) -> SIMD3<Double> {
-        let y = min(1, max(0, direction.y))
-        let flat = SIMD3(direction.x, 0, direction.z), length = simd_length(flat)
-        let cosine = length > 1e-9 ? min(1, max(-1, simd_dot(flat / length, flatSun))) : 1
-        let r = y.squareRoot() * Double(Self.rows - 1), c = acos(cosine) / .pi * Double(Self.columns - 1)
-        let r0 = min(Int(r), Self.rows - 2), c0 = min(Int(c), Self.columns - 2)
-        let fr = Float(r - Double(r0)), fc = Float(c - Double(c0))
-        func cell(_ row: Int, _ column: Int) -> SIMD3<Float> { table[row * Self.columns + column] }
-        let low = simd_mix(cell(r0, c0), cell(r0, c0 + 1), SIMD3(repeating: fc)), high = simd_mix(cell(r0 + 1, c0), cell(r0 + 1, c0 + 1), SIMD3(repeating: fc))
-        // Starlight, so that night is never pure black.
-        return SIMD3<Double>(simd_mix(low, high, SIMD3(repeating: fr))) + SIMD3(0.003, 0.005, 0.012)
-    }
-
-    /// The disc sinks below the horizon over about half a degree.
-    private static func disc(_ height: Double) -> Double { min(1, max(0, (height + 0.0145) / 0.012)) }
-
-    /// 1 for a high sun, rising a little as it sets and falling again through dusk into night.
-    private static func level(height: Double) -> Double {
-        let day = 1 + 0.9 * exp(-max(0, height) * 6)
-        return height >= 0 ? day : day * exp(height * 5) * (1 + min(8, -height * 40))
-    }
-
-    private static func distance(_ radius: Double, _ cosine: Double, to shell: Double) -> Double {
-        let inside = radius * radius * (cosine * cosine - 1) + shell * shell
-        return inside < 0 ? -1 : -radius * cosine + inside.squareRoot()
-    }
-
-    private static func densities(_ height: Double) -> SIMD3<Double> {
-        SIMD3(exp(-height / 8000), exp(-height / 1200), max(0, 1 - abs(height - 25_000) / 15_000))
-    }
-
-    private static func extinction(_ depth: SIMD3<Double>, mie: Double) -> SIMD3<Double> {
-        let total = rayleigh * depth.x + SIMD3(repeating: mie * 1.11 * depth.y) + ozone * depth.z
-        return SIMD3(exp(-total.x), exp(-total.y), exp(-total.z))
-    }
-
-    /// Light left after crossing the air from `radius` toward a direction with this cosine to straight up.
-    private static func transmittance(from radius: Double, along cosine: Double, mie: Double) -> SIMD3<Double> {
-        // Rays that dip a little below the horizon still pass over the edge of the Earth. Deeper ones do not.
-        let lowest = radius * (max(0, 1 - cosine * cosine)).squareRoot()
-        var shadow = 1.0
-        if cosine < 0, lowest < ground { shadow = max(0, 1 - (ground - lowest) / 9000); if shadow == 0 { return .zero } }
-        let length = distance(radius, cosine, to: top), steps = 12
-        guard length > 0 else { return SIMD3(1, 1, 1) }
-        var depth = SIMD3<Double>.zero
-        for i in 0..<steps {
-            // Short steps where the air is dense.
-            let a = pow(Double(i) / Double(steps), 2) * length, b = pow(Double(i + 1) / Double(steps), 2) * length, t = (a + b) / 2
-            let height = max(0, (radius * radius + t * t + 2 * radius * t * cosine).squareRoot() - ground)
-            depth += densities(height) * (b - a)
-        }
-        return extinction(depth, mie: mie) * shadow
-    }
-
-    private static func scatter(up: Double, cosine: Double, sunHeight: Double, mie: Double) -> SIMD3<Double> {
-        let start = ground + 200, length = distance(start, up, to: top), steps = 24
-        let rayleighPhase = 3 / (16 * Double.pi) * (1 + cosine * cosine)
-        let g = 0.78, miePhase = 3 / (8 * Double.pi) * (1 - g * g) * (1 + cosine * cosine) / ((2 + g * g) * pow(1 + g * g - 2 * g * cosine, 1.5))
-        var depth = SIMD3<Double>.zero, sum = SIMD3<Double>.zero
-        let sunFlat = (max(0, 1 - sunHeight * sunHeight)).squareRoot(), flat = (max(0, 1 - up * up)).squareRoot()
-        let turn = sunFlat * flat > 1e-9 ? (cosine - up * sunHeight) / (sunFlat * flat) : 0
-        for i in 0..<steps {
-            let a = pow(Double(i) / Double(steps), 2) * length, b = pow(Double(i + 1) / Double(steps), 2) * length, t = (a + b) / 2
-            // The point in a frame with up along y and the view along x.
-            let x = flat * t, y = start + up * t, radius = (x * x + y * y).squareRoot()
-            let density = densities(max(0, radius - ground)), step = b - a
-            let seen = extinction(depth + density * (step / 2), mie: mie)
-            depth += density * step
-            let sunUp = (x * sunFlat * turn + y * sunHeight) / radius
-            let lit = transmittance(from: radius, along: sunUp, mie: mie)
-            // Light that arrives after more than one turn comes from everywhere.
-            // It is as warm as the sunlight that started it, and turns blue as the sun sinks away.
-            let warm = SIMD3(lit.x.squareRoot(), lit.y.squareRoot(), lit.z.squareRoot())
-            let again = SIMD3(0.034, 0.036, 0.040) * (warm * 0.75 + SIMD3(0.13, 0.16, 0.24)) * exp(min(0, sunUp) * 14)
-            let air = rayleigh * density.x, dust = SIMD3(repeating: mie * density.y)
-            let once = lit * (air * rayleighPhase + dust * miePhase), more = again * (air + dust) * 0.55
-            sum += seen * (once + more) * step
-        }
-        return sum
+    /// Sets the environment. The key light of a new project becomes the sun of the sky, and a key light again without one,
+    /// so that finished pictures get the same light as the canvas. A light that somebody changed or added stays as it is.
+    public func settingEnvironment(_ next: EnvironmentSettings) -> DocumentCommand {
+        let change = DocumentCommand.updateEnvironment(next)
+        let old = environment.sun ?? Self.keyLight, new = next.sun ?? Self.keyLight
+        let lights = objects.values.filter { if case .light = $0.kind { true } else { false } }
+        guard lights.count == 1, let lamp = lights.first, case .light(let data) = lamp.kind, old.data != new.data || old.rotation != new.rotation,
+              [old, Self.keyLight].contains(where: { $0.data == data && $0.rotation == lamp.transform.rotation }) else { return change }
+        var transform = lamp.transform
+        transform.rotation = new.rotation
+        return .batch(commands: [change, .updateLight(objectID: lamp.id, light: new.data), .setTransform(objectID: lamp.id, transform: transform)],
+                      label: "Edit Environment")
     }
 }

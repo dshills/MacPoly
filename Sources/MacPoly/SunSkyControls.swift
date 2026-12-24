@@ -201,7 +201,7 @@ struct SkyDome: View {
     private static func paint(_ sky: SunSky) -> CGImage? {
         var level = sky
         level.northDegrees = 0
-        let light = SkyLight(level)
+        let light = ScatteredSky(level)
         return CGImage.opaque(columns: columns, rows: rows) { column, row in
             let up = elevation(1 - (Double(row) + 0.5) / Double(rows)) * .pi / 180
             let turn = (Double(column) + 0.5) / Double(columns) * 2 * .pi

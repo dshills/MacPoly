@@ -480,10 +480,14 @@ final class ArtistToolTests: XCTestCase {
         var smooth = GeometryNode.fresh(.shadeSmooth), muted = moving()
         smooth.parameters["smooth"] = .bool(true)
         muted.muted = true
-        let scene = try running([smooth, muted], made)
+        var paint = GeometryNode.fresh(.storeValue)
+        paint.parameters.merge(["name": .string("Coat"), "pointColors": .bool(true)]) { $1 }
+        paint.fields = .init(nodes: [.init("red", .constant, value: .color(SIMD4(1, 0, 0, 1)))], outputs: ["value": "red"])
+        let scene = try running([smooth, muted, paint], made)
         for format in ["GLB", "FBX"] {
             let copy = try file(format, scene, made.body, frame: nil)
             XCTAssertTrue(copy.objects.values.contains { $0.kind.meshData?.skinBinding != nil }, format)
+            XCTAssertTrue(copy.meshes.values.contains { mesh in mesh.colorLayers.contains { mesh.cornerColors(layerID: $0.id)?.first == SIMD4(1, 0, 0, 1) } }, "\(format) keeps the stored color")
             for frame in [0, 12] {
                 XCTAssertLessThan(try gap(scene, made.body, copy, frame: frame, fileFrame: frame), 2e-3, "\(format) at \(frame)")
             }

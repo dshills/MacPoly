@@ -203,14 +203,9 @@ extension MCPToolRegistry {
         if let profile = try curveProfile(args, tube: curve.bevelRadius, host: nil, in: snapshot) { curve.profile = profile }
         let material = try args["material"].map { value in
             guard let name = value.stringValue else { throw invalid("'material' must be a name or UUID.") }
-            guard let found = snapshot.materials.values.sorted(by: { $0.id < $1.id }).first(where: { $0.id.uuidString == name || $0.name == name }) else {
-                throw MCPToolError(code: "MATERIAL_NOT_FOUND", message: "No material is called ‘\(name)’.")
-            }
-            return found.id
+            return try resolveMaterial(name, in: snapshot).id
         } ?? snapshot.materials.keys.sorted().first
-        let names = Set(snapshot.objects.values.map(\.name))
-        var name = args["name"]?.stringValue ?? "Curve", count = 1
-        while args["name"] == nil, names.contains(name) { count += 1; name = "Curve \(count)" }
+        let name = makeUniqueName(base: args["name"]?.stringValue ?? "Curve", in: snapshot)
         let object = SceneObject(name: name, collectionID: snapshot.sceneLayout?.activeScene?.placements.keys.sorted().first ?? snapshot.rootCollectionID,
                                  transform: Transform(translation: origin), kind: .mesh(MeshObjectData(meshID: MeshID(), materialSlots: [material])))
         let result = try await host.applyCommand(.addGeometry(object: object, source: .curve(curve)), label: "Draw Curve")

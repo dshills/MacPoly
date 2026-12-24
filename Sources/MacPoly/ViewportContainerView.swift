@@ -106,11 +106,14 @@ struct ViewportContainerView: View {
 
                 LightHandlesOverlay(editor: editorState).coordinateSpace(name: "lights")
                 if editorState.agent?.isQuiet != true {
+                    if let bone = editorState.boneAttach.label(editorState, in: geo.size) { BoneNameTag(name: bone.name).position(bone.at) }
                     if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }
                     if let pointer = editorState.toolPointer, let session = editorState.modalSession {
                         ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
                     }
                     if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
+
+                    if !editorState.shapes.shown(editorState).isEmpty { FaceControlOverlay(editor: editorState) }
 
                     StudioCanvasControls(editor: editorState, chrome: chrome) {
                         if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
@@ -128,12 +131,17 @@ struct ViewportContainerView: View {
                         }
                         if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState, few: geo.size.height < 900 ? 2 : 4).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
                         if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
+                        if ShapeKeyHUD.owns(editorState) { ShapeKeyHUD(editor: editorState) }
                         if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                         VolumeHUD(editor: editorState)
                         if let id = editorState.cameraView.active(in: editorState), case .camera(let camera)? = editorState.snapshot.objects[id]?.kind {
                             CameraViewfinderBar(editor: editorState, id: id, camera: camera)
                         }
                         if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
+                        if editorState.boneAttach.owns(editorState) { BoneAttachHUD(editor: editorState) }
+                        if let held = editorState.boneAttach.shownObject(editorState) {
+                            HeldObjectCard(editor: editorState, object: held.object, constraint: held.constraint, attachment: held.attachment)
+                        }
                         if editorState.rig.owns(editorState) || editorState.rig.job != nil {
                             // Below the bars of the top row and beside the view controls, without pushing either.
                             RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
@@ -148,6 +156,7 @@ struct ViewportContainerView: View {
                             VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
                         }
                     }
+                    PoseKeyCard(editor: editorState, area: geo.size)
                 } else {
                     fixableErrors.padding(12)
                 }
@@ -304,6 +313,7 @@ struct ViewportContainerView: View {
             .buttonStyle(.studioPrimary)
             .controlSize(.small)
             .keyboardShortcut(.return, modifiers: [])
+            .disabled(editorState.isBudgetRefused)
             .accessibilityIdentifier("macpoly.modal.apply")
 
             Button("Cancel") {
@@ -355,6 +365,8 @@ struct ViewportContainerView: View {
             return String(format: "Slide %.3f", factor)
         case .tool(let tool, let values, _):
             return editorState.meshToolSummary(tool, values)
+        case .budget(let budget):
+            return budget.summary
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
         }

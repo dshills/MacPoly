@@ -8,14 +8,17 @@ import { Tools } from "./tools.ts";
 export type Vector = readonly [number, number, number];
 /** x, y, z, w */
 export type Quaternion = readonly [number, number, number, number];
-/** Red, green, blue and opacity, from 0 to 1. */
-export type Color = readonly [number, number, number, number];
+/** Red, green, blue and opacity, from 0 to 1. The opacity can be left out. */
+export type Color = readonly [number, number, number] | readonly [number, number, number, number];
 export type Json = Record<string, unknown>;
 
 /** A position, rotation and scale. Parts that are left out stay as they are. */
 export interface Place {
   position?: Vector;
-  rotation?: Quaternion;
+  /** Degrees around x, y and z, or a quaternion. */
+  rotation?: Vector | Quaternion;
+  /** Degrees around x, y and z, in place of rotation. */
+  degrees?: Vector;
   scale?: Vector;
 }
 
@@ -62,6 +65,8 @@ export const newID = (): string => randomUUID();
 function encode(_: string, value: unknown): unknown {
   if (ArrayBuffer.isView(value)) return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64");
   if (typeof value === "number" && !Number.isFinite(value)) throw new ScriptError("invalid_command", "Numbers must be finite.");
+  // Lets a tool take an object or a material where it wants a name or an ID.
+  if (value !== null && typeof value === "object" && "scene" in value && "id" in value) return value.id;
   return value;
 }
 
@@ -101,7 +106,15 @@ export class Connection {
 
   /** Calls that are not awaited still run in order. */
   call(method: string, params: Json): Promise<Json> {
-    const next = this.last.then(() => this.send(method, params));
+    const caller = new Error();
+    const next = this.last.then(() => this.send(method, params)).catch((error) => {
+      // Shows the line of the script that called, not this file.
+      const frames = (caller.stack ?? "").split("\n").slice(1);
+      const library = frames[0]?.match(/file:.*\//)?.[0] ?? "(none)";
+      const lines = frames.filter((frame) => !frame.includes(library));
+      if (error instanceof ScriptError && lines.length > 0) error.stack = `${error.name}: ${error.message}\n${lines.join("\n")}`;
+      throw error;
+    });
     this.last = next.catch(() => {});
     return next;
   }
@@ -192,6 +205,9 @@ export async function pages(next: (page: { offset: number; count: number }) => P
 
 export function only(records: readonly Json[], kind: string, name: string): string {
   const found = records.filter((record) => record.name === name);
-  if (found.length !== 1) throw new Error(`${found.length} ${kind}s are named "${name}".`);
+  if (found.length !== 1) {
+    const hint = found.length > 1 ? ` Use the ID of the one you mean: ${found.slice(0, 8).map((record) => record.id).join(", ")}` : "";
+    throw new Error(`${found.length || "No"} ${kind}s are named "${name}".${hint}`);
+  }
   return String(found[0]!.id);
 }

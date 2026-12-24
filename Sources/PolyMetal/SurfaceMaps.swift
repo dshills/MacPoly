@@ -8,6 +8,7 @@ import PolyEvaluation
 /// Shared shader ABI for raster, picking, shadow and path tracing. Each map
 /// stores the per-vertex UV offset, the first tile index, the tile count and
 /// the single-image slice. A sentinel offset uses the native render UV.
+/// closure.w is zero, or one more than the index of a real size record in the tile table.
 struct SurfaceMapUniforms: Sendable {
     static let empty = SIMD4<UInt32>(.max, 0, 0, .max)
     var base = empty
@@ -16,6 +17,8 @@ struct SurfaceMapUniforms: Sendable {
     var emission = empty
     var occlusion = empty
     var closure = SIMD4<Float>.zero
+    /// x: where the corner colors start.
+    var pointColor = empty
 }
 
 enum MapRole: Int, CaseIterable {
@@ -56,6 +59,8 @@ final class SurfaceMaps: @unchecked Sendable {
     let warnings: [String]
     let hasBlend: Bool
     let supportsStudioLighting: Bool
+    /// Where the corner colors of each mesh start. See `PointColors`.
+    let pointColors: [String: UInt32]
 
     private let paintSlices: [ImageID: [(MapRole, Int)]]
 
@@ -78,6 +83,7 @@ final class SurfaceMaps: @unchecked Sendable {
         var records: [MaterialID: SurfaceMapUniforms] = [:]
         var tiles: [SIMD2<UInt32>] = []
         var blend = false
+        var sized = false
         var studio = true
         for id in Set(used.keys.map(\.material)).sorted() {
             guard var mat = resolved[id] else { continue }
@@ -162,8 +168,30 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.combined.x = try offset(mat.metallicRoughnessTexture)
             layout.emission.x = try offset(mat.emissiveTexture)
             layout.occlusion.x = try offset(mat.occlusionTexture)
+            if let size = mat.realSize {
+                let maps = [mat.baseColorTexture, mat.metallicRoughnessTexture, mat.normalTexture].compactMap { $0 }
+                if mat.alphaMode != .opaque || maps.isEmpty || maps.contains(where: { $0.udimTiles != nil }) {
+                    warnings.insert("\(mat.name) follows its UV map. Real size needs an opaque material with ordinary pictures.")
+                } else {
+                    sized = true
+                    layout.closure.w = Float(tiles.count + 1)
+                    tiles += size.record(extent: mesh.localBounds.max - mesh.localBounds.min)
+                }
+            }
             layouts[key] = layout
         }
+        var pointColors = [String: UInt32](), seen = Set<String>()
+        for mesh in packet.meshes.values where mesh.meshHandle.renderColorLayerID != nil && seen.insert(mesh.renderCacheKey).inserted {
+            guard let stream = PointColors.stream(mesh) else { continue }
+            guard stream.count <= Int(UInt32.max) - 2 - packed.count,
+                  packed.count + stream.count <= cache.device.maxBufferLength / MemoryLayout<SIMD2<Float>>.stride else {
+                throw PolyMetalError.unsupportedFeature("Point colors exceed the device buffer limit.")
+            }
+            pointColors[mesh.renderCacheKey] = UInt32(packed.count)
+            packed.append(contentsOf: stream)
+        }
+        for key in layouts.keys { layouts[key]?.pointColor.x = pointColors[key.hash] ?? .max }
+        self.pointColors = pointColors
         self.layouts = layouts
         self.materials = resolved
         self.warnings = warnings.sorted()
@@ -175,7 +203,7 @@ final class SurfaceMaps: @unchecked Sendable {
         textures = try MapRole.allCases.map { role in
             let list = images[role.rawValue]
             guard let commandBuffer, list.contains(where: { painting.contains($0.id) }) else {
-                return try cache.mapArray(list, srgb: role.srgb)
+                return try cache.mapArray(list, srgb: role.srgb, smaller: sized && role != .emission && role != .occlusion)
             }
             // Copy the already resident, content-deduplicated atlas once on
             // the GPU. Never write into a cached texture or an undo source.
@@ -237,13 +265,20 @@ final class SurfaceMaps: @unchecked Sendable {
 
     func texture(_ role: MapRole) -> any MTLTexture { textures[role.rawValue] }
 
+    /// For surfaces without a material of the scene, which can still have point colors.
+    func plainLayout(hash: String) -> SurfaceMapUniforms {
+        var layout = SurfaceMapUniforms()
+        layout.pointColor.x = pointColors[hash] ?? .max
+        return layout
+    }
+
     private let surfaces = OSAllocatedUnfairLock<[SurfaceKey: SurfaceBinding]>(initialState: [:])
 
     /// Shader inputs for a material that is not part of the scene.
     func surface(_ finish: MaterialResource, hash: String, cache: GPUResourceCache) -> SurfaceBinding {
         let key = SurfaceKey(hash: hash, material: finish.id)
         if let known = surfaces.withLock({ $0[key] }) { return known }
-        let made = SurfaceBinding(material: finish, layout: SurfaceMapUniforms(), cache: cache)
+        let made = SurfaceBinding(material: finish, layout: plainLayout(hash: hash), cache: cache)
         surfaces.withLock { $0[key] = made }
         return made
     }
@@ -253,7 +288,7 @@ final class SurfaceMaps: @unchecked Sendable {
         let key = SurfaceKey(hash: hash, material: id ?? SurfaceBinding.defaultMaterial.id)
         if let known = surfaces.withLock({ $0[key] }) { return known }
         let material = materials[key.material] ?? SurfaceBinding.defaultMaterial
-        let layout = layouts[SurfaceKey(hash: hash, material: material.id)] ?? SurfaceMapUniforms()
+        let layout = layouts[SurfaceKey(hash: hash, material: material.id)] ?? plainLayout(hash: hash)
         let made = SurfaceBinding(material: material, layout: layout, cache: cache)
         surfaces.withLock { $0[key] = made }
         return made

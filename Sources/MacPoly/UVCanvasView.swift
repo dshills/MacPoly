@@ -21,21 +21,13 @@ public struct UVCanvasView: View {
     public var body: some View {
         @Bindable var tool = editorState.uv
         VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    StudioSegments(items: [
-                        .init(value: UVPickMode.point, title: "Points", systemImage: nil, help: "Select points (1)"),
-                        .init(value: .edge, title: "Edges", systemImage: nil, help: "Select edges (2)"),
-                        .init(value: .face, title: "Faces", systemImage: nil, help: "Select faces (3)"),
-                        .init(value: .island, title: "Pieces", systemImage: nil, help: "Select whole pieces (4)")
-                    ], selection: tool.pickMode, height: 22) { tool.pickMode = $0 }
-                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel("What to Select")
-                        .accessibilityIdentifier("macpoly.uv.pickMode")
-                    MeshLayerControls(editor: editorState, tile: $tool.tile)
-                }.controlSize(.small).padding(.horizontal, 10).padding(.vertical, 8)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { modes; MeshLayerControls(editor: editorState, tile: $tool.tile) }
+                VStack(alignment: .leading, spacing: 6) { modes; HStack(spacing: 8) { MeshLayerControls(editor: editorState, tile: $tool.tile) } }
+                ScrollView(.horizontal) { HStack(spacing: 8) { modes; MeshLayerControls(editor: editorState, tile: $tool.tile) } }
             }
+            .controlSize(.small).padding(.horizontal, 10).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
 
             UVCanvasSurface(editor: editorState, colors: colors)
@@ -57,6 +49,19 @@ public struct UVCanvasView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("2D UV Editor Canvas")
         .accessibilityIdentifier("macpoly.uv.canvas")
+    }
+
+    private var modes: some View {
+        StudioSegments(items: [
+            .init(value: UVPickMode.point, title: "Points", systemImage: nil, help: "Select points (1)"),
+            .init(value: .edge, title: "Edges", systemImage: nil, help: "Select edges (2)"),
+            .init(value: .face, title: "Faces", systemImage: nil, help: "Select faces (3)"),
+            .init(value: .island, title: "Pieces", systemImage: nil, help: "Select whole pieces (4)")
+        ], selection: tool.pickMode, height: 22) { tool.pickMode = $0 }
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("What to Select")
+            .accessibilityIdentifier("macpoly.uv.pickMode")
     }
 
     // MARK: Tools

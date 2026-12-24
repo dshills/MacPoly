@@ -515,7 +515,8 @@ public final class SceneEvaluator: Sendable {
             let curves = snapshot.rigCurves
             for id in snapshot.skeletons.keys.sorted() {
                 guard let skeleton = snapshot.skeletons[id] else { continue }
-                let result = try SkinningEvaluator.checkedSkeleton(
+                // One that carries objects was solved between them.
+                let result = try plan.skeletons[id] ?? SkinningEvaluator.checkedSkeleton(
                     skeleton, pose: pose, objectWorldMatrices: worldMatrices, curves: curves)
                 evaluatedSkeletons.append(result)
                 evaluatedSkeletonsByID[id] = result
@@ -965,6 +966,11 @@ public final class SceneEvaluator: Sendable {
                 usedReducedViewportLevel: stackResult.usedViewportReducedLevel,
                 editCageContentKey: editCageKey
             ))
+            // Every detail level splits each face into four, in order.
+            if editCageKey != nil, snapshot.sculpts[meshData.meshID] != nil, meshData.geometryGraph == nil, !meshData.modifiers.contains(where: \.enabled) {
+                let fine = stackResult.mesh.faceCount, coarse = max(1, baseMesh.faceCount)
+                if let levels = (1...6).first(where: { coarse << (2 * $0) == fine }) { instances[instances.count - 1].facesPerCageFace = 1 << (2 * levels) }
+            }
         }
 
         // Smoke, fire and fog count for framing and shadows like the objects of this quality.
@@ -1201,7 +1207,8 @@ public final class SceneEvaluator: Sendable {
             } else {
                 deformation = .computed
                 let deformed = SkinningEvaluator.deformForEvaluation(
-                    baseMesh: baseMesh, meshWorldMatrix: worldMatrix, shapeKeys: meshData.shapeKeys,
+                    baseMesh: baseMesh, meshWorldMatrix: worldMatrix,
+                    shapeKeys: sculpt?.carrying(meshData.shapeKeys, cage: cage, onto: baseMesh) ?? meshData.shapeKeys,
                     skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton)
                 effectiveBaseMesh = deformed.mesh
@@ -1338,7 +1345,7 @@ public final class SceneEvaluator: Sendable {
                     evaluated.instanceSets = geoResult.instanceSets
                     evaluated.realizedSources = geoResult.realizedSources
                     if case .success(let scene) = nodeScene { evaluated.materialSlots = scene.materialSlots }
-                case .failure(let problem) where geoGraph.readsMissingSource(in: snapshot):
+                case .failure(let problem) where geoGraph.readsMissingSource(in: snapshot) || geoGraph.awaitsSource:
                     // The nodes do nothing. The modifiers below them still run.
                     evaluated = ModifierStackEvaluator.evaluateStages(
                         baseMesh: effectiveBaseMesh, modifiers: meshData.modifiers, quality: quality, maxTriangles: maxTriangles,
@@ -1481,11 +1488,11 @@ public final class SceneEvaluator: Sendable {
         // Graphs read solved cloth and soft bodies as they stand at this frame.
         let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clip, tick: tick, reference: mode == .reference)
         let projected = moved.snapshot
-        let matrices = try ConstraintEvaluator.resolve(snapshot: projected, pose: pose, previous: nil).matrices
+        let plan = try ConstraintEvaluator.resolve(snapshot: projected, pose: pose, previous: nil), matrices = plan.matrices
         var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
         let curves = projected.rigCurves
         for (id, skeleton) in projected.skeletons {
-            skeletons[id] = try SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices, curves: curves)
+            skeletons[id] = try plan.skeletons[id] ?? SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices, curves: curves)
         }
         let epoch = state.withLock { $0.epoch }
         let scope = snapshot.documentID.uuidString + ":"
@@ -1877,7 +1884,7 @@ public final class SceneEvaluator: Sendable {
             var intensity = lightData.shaping.exposureStops == 0 ? authored : authored * lightData.shaping.gain
             var color = lightData.effectiveColor
             if let sky = snapshot.environment.sunSky, sky.sunLightID == oid, case .directional = lightData.kind {
-                let toSun = sky.directionToSun, sunlight = SkyLight.sunlight(toSun: toSun, haze: sky.haze)
+                let toSun = sky.directionToSun, sunlight = ScatteredSky.sunlight(toSun: toSun, haze: sky.haze)
                 worldDir = -toSun
                 color *= sunlight
                 if sunlight == .zero { intensity = 0 }

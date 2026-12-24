@@ -483,7 +483,7 @@ mp_scene *mp_open(unsigned needs) {
     mp_put_text(&w, "token", token, true);
     mp_put_long(&w, "protocol", MP_PROTOCOL);
     mp_put_text(&w, "client", "c", true);
-    mp_put_texts(&w, "permissions", permissions, true);
+    if (permissions.count) mp_put_texts(&w, "permissions", permissions, true);
     call(scene, "session.open", mp_end(&w), NULL);
     return scene;
 }
@@ -530,53 +530,135 @@ mp_parts mp_edges(const int *numbers, size_t count) { return (mp_parts){.edges =
 mp_parts mp_vertices(const int *numbers, size_t count) { return (mp_parts){.vertices = {numbers, count}}; }
 
 mp_object mp_add(mp_scene *scene, const char *name, const char *shape) {
+    return mp_add_sized(scene, name, shape, (mp_vector){0});
+}
+
+mp_object mp_add_sized(mp_scene *scene, const char *name, const char *shape, mp_vector size) {
     mp_object object = {.scene = scene};
     char mesh[37];
     mp_new_id(object.id);
     mp_new_id(mesh);
-    mp_cmd_object_add(scene, (mp_object_add_fields){.id = object.id, .mesh_id = mesh, .name = name, .primitive = shape});
+    mp_cmd_object_add(scene, (mp_object_add_fields){.id = object.id, .mesh_id = mesh, .name = name, .primitive = shape, .size = size});
     return object;
 }
 
-mp_objects mp_list(mp_scene *scene) {
-    mp_object *items = NULL;
-    const char **names = NULL;
-    size_t count = 0;
-    for (long total = 1; (long)count < total;) {
-        mp_objects_list_result page = mp_cmd_objects_list(scene, (mp_objects_list_fields){.offset = mp_int((long)count), .count = mp_int(1024)});
-        if (scene->failed || !page.objects || !page.objects->count) break;
-        total = page.total;
-        size_t added = page.objects->count;
-        items = need(realloc(items, (count + added) * sizeof *items));
-        names = need(realloc(names, (count + added) * sizeof *names));
-        for (size_t i = 0; i < added; i++, count++) {
-            items[count].scene = scene;
-            snprintf(items[count].id, sizeof items->id, "%s", mp_text(mp_get(&page.objects->items[i], "id")));
-            names[count] = mp_text(mp_get(&page.objects->items[i], "name"));
+/* What a list of things holds: the ID and the name of each. */
+typedef struct { const char **ids, **names; size_t count, room; } found_list;
+
+static void collect(found_list *list, const mp_json *records) {
+    for (size_t i = 0; records && i < records->count; i++) {
+        if (list->count == list->room) {
+            list->room = list->room ? list->room * 2 : 64;
+            list->ids = need(realloc(list->ids, list->room * sizeof *list->ids));
+            list->names = need(realloc(list->names, list->room * sizeof *list->names));
         }
+        list->ids[list->count] = mp_text(mp_get(&records->items[i], "id"));
+        list->names[list->count++] = mp_text(mp_get(&records->items[i], "name"));
     }
+}
+
+/* Reads a list to its end, one page after another. */
+#define ALL_PAGES(list, command, key) \
+    for (long total = 1; (long)list.count < total;) { \
+        mp_##command##_result page = mp_cmd_##command(scene, (mp_##command##_fields){.offset = mp_int((long)list.count), .count = mp_int(1024)}); \
+        if (scene->failed || !page.key || !page.key->count) break; \
+        total = page.total; \
+        collect(&list, page.key); \
+    }
+
+/* Turns it into a list that lives as long as the scene. `owner` is what the things belong to. */
+#define KEEP(out, list, type, owner, value) do { \
+        if (list.count) { \
+            size_t size = list.count * sizeof *out.items; \
+            char *items = mp_keep(scene, size); \
+            for (size_t i = 0; i < list.count; i++) { \
+                type item = {.owner = value}; \
+                snprintf(item.id, sizeof item.id, "%s", list.ids[i]); \
+                memcpy(items + i * sizeof item, &item, sizeof item); \
+            } \
+            out.items = (void *)items; \
+            out.names = memcpy(mp_keep(scene, list.count * sizeof *list.names), list.names, list.count * sizeof *list.names); \
+            out.count = list.count; \
+        } \
+        free(list.ids); \
+        free(list.names); \
+    } while (0)
+
+/* Where the one thing with this name is. Without it, the script fails. */
+static size_t only(mp_scene *scene, const char *kind, const char *name, const char *const *names, size_t count, const void *items, size_t size, size_t id) {
+    size_t found = 0, matches = 0, used = 0;
+    char ids[320] = "", message[640];
+    for (size_t i = 0; i < count; i++) {
+        if (strcmp(names[i], name)) continue;
+        if (!matches++) found = i;
+        if (matches <= 8) used += (size_t)snprintf(ids + used, sizeof ids - used, "%s%s", used ? ", " : "", (const char *)items + i * size + id);
+    }
+    if (matches == 1 || scene->failed) return found;
+    if (matches) snprintf(message, sizeof message, "%zu %s are named \"%.200s\". Use the ID of the one you mean: %s", matches, kind, name, ids);
+    else snprintf(message, sizeof message, "No %s are named \"%.200s\".", kind, name);
+    mp_fail(scene, message);
+    return found;
+}
+#define ONLY(kind, all, name) only(scene, kind, name, all.names, all.count, all.items, sizeof *all.items, offsetof(__typeof__(*all.items), id))
+
+mp_objects mp_list_objects(mp_scene *scene) {
+    found_list list = {0};
     mp_objects out = {0};
-    if (count) {
-        out.items = memcpy(mp_keep(scene, count * sizeof *items), items, count * sizeof *items);
-        out.names = memcpy(mp_keep(scene, count * sizeof *names), names, count * sizeof *names);
-        out.count = count;
-    }
-    free(items);
-    free(names);
+    ALL_PAGES(list, objects_list, objects)
+    KEEP(out, list, mp_object, scene, scene);
+    return out;
+}
+mp_materials mp_list_materials(mp_scene *scene) {
+    found_list list = {0};
+    mp_materials out = {0};
+    ALL_PAGES(list, materials_list, materials)
+    KEEP(out, list, mp_material, scene, scene);
+    return out;
+}
+mp_collections mp_list_collections(mp_scene *scene) {
+    found_list list = {0};
+    mp_collections out = {0};
+    ALL_PAGES(list, collections_list, collections)
+    KEEP(out, list, mp_collection, scene, scene);
+    return out;
+}
+mp_modifiers mp_list_modifiers(mp_object object) {
+    mp_scene *scene = object.scene;
+    found_list list = {0};
+    mp_modifiers out = {0};
+    collect(&list, mp_cmd_modifiers_list(scene, (mp_modifiers_list_fields){.id = object.id}).modifiers);
+    KEEP(out, list, mp_modifier, object, object);
     return out;
 }
 
 mp_object mp_find(mp_scene *scene, const char *name) {
-    mp_object found = {.scene = scene};
-    mp_objects all = mp_list(scene);
-    size_t matches = 0;
-    for (size_t i = 0; i < all.count; i++) if (!strcmp(all.names[i], name)) { found = all.items[i]; matches++; }
-    if (matches != 1 && !scene->failed) {
-        char message[320];
-        snprintf(message, sizeof message, "%zu objects are named \"%.200s\".", matches, name);
-        mp_fail(scene, message);
+    mp_objects all = mp_list_objects(scene);
+    size_t index = ONLY("objects", all, name);
+    return all.count ? all.items[index] : (mp_object){.scene = scene};
+}
+mp_material mp_find_material(mp_scene *scene, const char *name) {
+    mp_materials all = mp_list_materials(scene);
+    size_t index = ONLY("materials", all, name);
+    return all.count ? all.items[index] : (mp_material){.scene = scene};
+}
+mp_collection mp_find_collection(mp_scene *scene, const char *name) {
+    mp_collections all = mp_list_collections(scene);
+    size_t index = ONLY("collections", all, name);
+    return all.count ? all.items[index] : (mp_collection){.scene = scene};
+}
+
+mp_objects mp_selection(mp_scene *scene) {
+    mp_texts ids = mp_cmd_selection_get(scene).ids;
+    mp_objects out = {0};
+    if (scene->failed || !ids.count) return out;
+    mp_object *items = mp_keep(scene, ids.count * sizeof *items);
+    for (size_t i = 0; i < ids.count; i++) {
+        items[i] = (mp_object){.scene = scene};
+        snprintf(items[i].id, sizeof items[i].id, "%s", ids.items[i]);
     }
-    return found;
+    out.items = items;
+    out.count = ids.count;
+    return out;
 }
 
 void mp_select(mp_scene *scene, const mp_object *objects, size_t count) {
@@ -585,9 +667,63 @@ void mp_select(mp_scene *scene, const mp_object *objects, size_t count) {
     mp_cmd_selection_set(scene, (mp_selection_set_fields){.ids = {ids, count}});
 }
 
-void mp_move(mp_object object, mp_place place) {
-    mp_cmd_object_transform(object.scene, (mp_object_transform_fields){.id = object.id, .translation = place.position, .rotation = place.rotation, .scale = place.scale});
+void mp_place_object(mp_object object, mp_place place) {
+    mp_cmd_object_transform(object.scene, (mp_object_transform_fields){.id = object.id, .translation = place.position, .rotation = place.rotation,
+        .degrees = place.degrees, .scale = place.scale});
 }
+mp_object_get_result mp_read(mp_object object) { return mp_cmd_object_get(object.scene, (mp_object_get_fields){.id = object.id}); }
+void mp_show(mp_object object, bool visible) {
+    const char *id = object.id;
+    mp_cmd_object_visibility(object.scene, (mp_object_visibility_fields){.ids = {&id, 1}, .visible = visible});
+}
+void mp_lock(mp_object object, bool locked) {
+    const char *id = object.id;
+    mp_cmd_object_lock(object.scene, (mp_object_lock_fields){.ids = {&id, 1}, .locked = locked});
+}
+void mp_clear_parent(mp_object object) { mp_cmd_object_parent(object.scene, (mp_object_parent_fields){.id = object.id}); }
+void mp_clear_material(mp_object object) { mp_cmd_material_unassign(object.scene, (mp_material_unassign_fields){.id = object.id}); }
+
+void mp_rename_material(mp_material material, const char *name) {
+    mp_cmd_material_set(material.scene, (mp_material_set_fields){.material_id = material.id, .name = name});
+}
+mp_material mp_copy_material(mp_material material) {
+    mp_material copy = {.scene = material.scene};
+    mp_new_id(copy.id);
+    mp_cmd_material_copy(material.scene, (mp_material_copy_fields){.material_id = material.id, .new_material_id = copy.id});
+    return copy;
+}
+void mp_clear_texture(mp_material material, const char *channel) {
+    mp_cmd_material_clear_texture(material.scene, (mp_material_clear_texture_fields){.material_id = material.id, .channel = channel});
+}
+void mp_remove_material(mp_material material) { mp_cmd_material_remove(material.scene, (mp_material_remove_fields){.material_id = material.id}); }
+void mp_remove_unused_materials(mp_scene *scene) { mp_cmd_materials_remove_unused(scene); }
+
+mp_collection mp_add_collection(mp_scene *scene, const char *name) {
+    mp_collection made = {.scene = scene};
+    mp_new_id(made.id);
+    mp_cmd_collection_add(scene, (mp_collection_add_fields){.collection_id = made.id, .name = name});
+    return made;
+}
+void mp_set_collection(mp_object object, mp_collection collection) {
+    const char *id = object.id;
+    mp_cmd_object_collection(object.scene, (mp_object_collection_fields){.ids = {&id, 1}, .collection_id = collection.id});
+}
+void mp_rename_collection(mp_collection collection, const char *name) {
+    mp_cmd_collection_set(collection.scene, (mp_collection_set_fields){.collection_id = collection.id, .name = name});
+}
+void mp_show_collection(mp_collection collection, bool visible) {
+    mp_cmd_collection_set(collection.scene, (mp_collection_set_fields){.collection_id = collection.id, .visible = visible ? mp_yes : mp_no});
+}
+void mp_lock_collection(mp_collection collection, bool locked) {
+    mp_cmd_collection_set(collection.scene, (mp_collection_set_fields){.collection_id = collection.id, .locked = locked ? mp_yes : mp_no});
+}
+void mp_set_collection_parent(mp_collection collection, mp_collection parent) {
+    mp_cmd_collection_set(collection.scene, (mp_collection_set_fields){.collection_id = collection.id, .parent_collection_id = parent.id});
+}
+void mp_look_at(mp_object object, mp_vector point) {
+    mp_cmd_object_look_at(object.scene, (mp_object_look_at_fields){.id = object.id, .look_at = point});
+}
+
 void mp_rename(mp_object object, const char *name) { mp_cmd_object_rename(object.scene, (mp_object_rename_fields){.id = object.id, .name = name}); }
 void mp_remove(mp_object object) {
     const char *id = object.id;
@@ -610,22 +746,46 @@ mp_mesh mp_read_mesh(mp_object object) {
     return (mp_mesh){points, count, data.counts.items, data.counts.count, data.indices.items, data.indices.count};
 }
 
+static mp_doubles positions(mp_scene *scene, mp_mesh mesh) {
+    double *numbers = mp_keep(scene, (mesh.point_count + 1) * 3 * sizeof *numbers);
+    for (size_t i = 0; i < mesh.point_count; i++) {
+        numbers[i * 3] = mesh.points[i].x;
+        numbers[i * 3 + 1] = mesh.points[i].y;
+        numbers[i * 3 + 2] = mesh.points[i].z;
+    }
+    return (mp_doubles){numbers, mesh.point_count * 3};
+}
 mp_object mp_add_mesh(mp_scene *scene, const char *name, mp_mesh mesh) {
     mp_object object = {.scene = scene};
     char id[37];
     mp_new_id(object.id);
     mp_new_id(id);
-    double *positions = mp_keep(scene, (mesh.point_count + 1) * 3 * sizeof *positions);
-    for (size_t i = 0; i < mesh.point_count; i++) {
-        positions[i * 3] = mesh.points[i].x;
-        positions[i * 3 + 1] = mesh.points[i].y;
-        positions[i * 3 + 2] = mesh.points[i].z;
-    }
-    mp_cmd_mesh_add(scene, (mp_mesh_add_fields){.id = object.id, .mesh_id = id, .name = name, .positions = {positions, mesh.point_count * 3},
+    mp_cmd_mesh_add(scene, (mp_mesh_add_fields){.id = object.id, .mesh_id = id, .name = name, .positions = positions(scene, mesh),
         .counts = {mesh.counts, mesh.face_count}, .indices = {mesh.indices, mesh.index_count}});
     return object;
 }
+void mp_replace_mesh(mp_object object, mp_mesh mesh) {
+    mp_cmd_mesh_replace(object.scene, (mp_mesh_replace_fields){.id = object.id, .positions = positions(object.scene, mesh),
+        .counts = {mesh.counts, mesh.face_count}, .indices = {mesh.indices, mesh.index_count}});
+}
 
-void mp_apply(mp_modifier modifier) {
+void mp_reduce_mesh(mp_object object, long triangles) {
+    mp_cmd_mesh_reduce(object.scene, (mp_mesh_reduce_fields){.id = object.id, .triangles = triangles});
+}
+
+static void change(mp_modifier modifier, mp_modifier_set_fields fields) {
+    fields.id = modifier.object.id;
+    fields.modifier_id = modifier.id;
+    mp_cmd_modifier_set(modifier.object.scene, fields);
+}
+void mp_rename_modifier(mp_modifier modifier, const char *name) { change(modifier, (mp_modifier_set_fields){.name = name}); }
+void mp_enable_modifier(mp_modifier modifier, bool enabled) { change(modifier, (mp_modifier_set_fields){.enabled = enabled ? mp_yes : mp_no}); }
+void mp_move_modifier(mp_modifier modifier, int index) {
+    mp_cmd_modifier_move(modifier.object.scene, (mp_modifier_move_fields){.id = modifier.object.id, .modifier_id = modifier.id, .index = index});
+}
+void mp_remove_modifier(mp_modifier modifier) {
+    mp_cmd_modifier_remove(modifier.object.scene, (mp_modifier_remove_fields){.id = modifier.object.id, .modifier_id = modifier.id});
+}
+void mp_apply_modifier(mp_modifier modifier) {
     mp_cmd_modifier_apply(modifier.object.scene, (mp_modifier_apply_fields){.id = modifier.object.id, .modifier_id = modifier.id});
 }

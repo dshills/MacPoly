@@ -566,7 +566,7 @@ public enum HDRILoader {
 
     /// A calculated clear sky as an equirectangular picture, with the disc of the sun in it.
     public static func sky(_ sky: SunSky, width w: Int = 1024, height h: Int = 512) -> HDRIImageBuffer {
-        let light = SkyLight(sky)
+        let light = ScatteredSky(sky)
         var float32 = [Float](repeating: 1, count: w * h * 4)
         var float16 = [Float16](repeating: 1, count: w * h * 4)
         let turns = (0..<w).map { px -> SIMD2<Double> in
@@ -617,6 +617,11 @@ public enum HDRILoader {
         let sx = 1.0 - smoothstep(halfWidth - edgeSoftness, halfWidth + edgeSoftness, abs(u))
         let sy = 1.0 - smoothstep(halfHeight - edgeSoftness, halfHeight + edgeSoftness, abs(v))
         return sx * sy
+    }
+
+    /// One direction of a built-in sky, without rotation.
+    static func dome(_ preset: EnvironmentPreset, _ direction: SIMD3<Float>) -> SIMD3<Float> {
+        simd_max(evaluateProceduralDome(preset: preset, dir: simd_normalize(direction)), .zero)
     }
 
     private static func evaluateProceduralDome(preset: EnvironmentPreset, dir: SIMD3<Float>) -> SIMD3<Float> {

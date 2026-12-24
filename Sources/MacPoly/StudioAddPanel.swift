@@ -151,37 +151,66 @@ struct AddPanel: View {
     ]
 
     private func matching(_ entries: [Entry]) -> [Entry] {
-        let query = search.trimmingCharacters(in: .whitespaces)
-        return query.isEmpty ? entries : entries.filter { "\($0.title) \($0.keywords)".localizedCaseInsensitiveContains(query) }
+        entries.filter { "\($0.title) \($0.keywords)".hasWords(of: search) }
+    }
+
+    /// The parts of the panel that a button above the pictures leads to.
+    private enum Part: String, CaseIterable { case shapes = "Shapes", curves = "Curves", characters = "Characters", lights = "Lights", effects = "Effects" }
+
+    private func parts(_ scroll: ScrollViewProxy) -> some View {
+        HStack(spacing: 6) {
+            ForEach(Part.allCases, id: \.self) { part in
+                Button {
+                    // A search hides the other parts. They have to be back before there is something to scroll to.
+                    search = ""
+                    Task { withAnimation(.easeOut(duration: 0.2)) { scroll.scrollTo(part, anchor: .top) } }
+                } label: {
+                    Text(part.rawValue).font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                        .frame(maxWidth: .infinity).frame(height: 24)
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Go to \(part.rawValue)")
+                .accessibilityLabel("Go to \(part.rawValue)")
+                .accessibilityIdentifier("macpoly.add.part.\(part.rawValue.lowercased())")
+            }
+        }
     }
 
     var body: some View {
         StudioPanelFrame("Add to Scene", subtitle: "Click a picture to place it at the center of the scene.", width: 432) {
-            StudioSearchField(prompt: "Search shapes, characters and lights", text: $search)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    group("Shapes", matching(Self.shapes), columns: 6, height: 56)
-                    if search.isEmpty {
-                        StudioSection("Shape with an Exact Size", systemImage: "ruler") {
-                            ExactShapeForm(editor: editor, close: close)
+            StudioSearchField(prompt: "Search shapes, characters, lights and effects", text: $search)
+            ScrollViewReader { scroll in
+                VStack(alignment: .leading, spacing: 10) {
+                    parts(scroll)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            group("Shapes", matching(Self.shapes), columns: 6, height: 56).id(Part.shapes)
+                            if search.isEmpty {
+                                StudioSection("Shape with an Exact Size", systemImage: "ruler") {
+                                    ExactShapeForm(editor: editor, close: close)
+                                }
+                            }
+                            group("Smooth Surfaces", matching(Self.surfaces), columns: 6, height: 56)
+                            group("Curves and Text", matching(Self.curves), columns: 6, height: 56).id(Part.curves)
+                            group("Characters That Move", matching(Self.characters), columns: 5, height: 84).id(Part.characters)
+                            group("Detailed Characters That Move", matching(Self.detailed), columns: 5, height: 84)
+                            group("Lights and Camera", matching(Self.lights), columns: 4, height: 48).id(Part.lights)
+                            group("Smoke, Fire and Fog", matching(Self.volumes), columns: 3, height: 48,
+                                  hint: "Smoke and fire rise from the selected shape, or from a small source of their own.")
+                                .id(Part.effects)
+                            group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
+                            group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
+                            if [Self.shapes, Self.curves, Self.surfaces, Self.characters, Self.detailed, Self.lights, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                                Text("Nothing matches “\(search)”. The Library has more models.")
+                                    .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
+                            }
                         }
                     }
-                    group("Smooth Surfaces", matching(Self.surfaces), columns: 6, height: 56)
-                    group("Curves and Text", matching(Self.curves), columns: 6, height: 56)
-                    group("Characters That Move", matching(Self.characters), columns: 5, height: 84)
-                    group("Detailed Characters That Move", matching(Self.detailed), columns: 5, height: 84)
-                    group("Lights and Camera", matching(Self.lights), columns: 4, height: 48)
-                    group("Smoke, Fire and Fog", matching(Self.volumes), columns: 3, height: 48,
-                          hint: "Smoke and fire rise from the selected shape, or from a small source of their own.")
-                    group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
-                    group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                    if [Self.shapes, Self.curves, Self.surfaces, Self.characters, Self.detailed, Self.lights, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
-                        Text("Nothing matches “\(search)”. The Library has more models.")
-                            .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
-                    }
+                    .frame(maxHeight: 436)
                 }
             }
-            .frame(maxHeight: 470)
         }
     }
 
@@ -247,12 +276,14 @@ struct StudioSymbolTile: View {
 
 struct StudioSearchField: View {
     let prompt: String
+    /// What VoiceOver calls the field. The prompt goes away with the first letter.
+    var label: String?
     @Binding var text: String
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(.secondary)
-            TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 13))
+            TextField(prompt, text: $text).textFieldStyle(.plain).font(.system(size: 13)).accessibilityLabel(label ?? prompt)
             if !text.isEmpty {
                 Button("Clear Search", systemImage: "xmark.circle.fill") { text = "" }
                     .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)

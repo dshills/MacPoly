@@ -33,7 +33,7 @@ final class SunSkyTests: XCTestCase {
     func testSkyIsBrightestAtTheSunWarmAtSunsetAndNeverBroken() {
         for haze in [0.0, 0.5, 1] {
             for elevation in stride(from: -90.0, through: 90, by: 7.5) {
-                let light = SkyLight(SunSky(placement: .angles(elevation: elevation, azimuth: 30), haze: haze))
+                let light = ScatteredSky(SunSky(placement: .angles(elevation: elevation, azimuth: 30), haze: haze))
                 for i in 0..<400 {
                     let y = 1 - 2 * (Double(i) + 0.5) / 400, r = (1 - y * y).squareRoot(), a = Double(i) * 2.399963
                     let color = light.colorWithSun([r * cos(a), y, r * sin(a)])
@@ -42,7 +42,7 @@ final class SunSkyTests: XCTestCase {
                 XCTAssertEqual(light.sunlight == .zero, elevation < -0.85)
             }
         }
-        let sunset = SkyLight(SunSky(placement: .angles(elevation: 2, azimuth: 0)))
+        let sunset = ScatteredSky(SunSky(placement: .angles(elevation: 2, azimuth: 0)))
         XCTAssertGreaterThan(sunset.sunlight.x, sunset.sunlight.z * 4)
         let toward = sunset.color(simd_normalize([0, 0.05, -1])), away = sunset.color(simd_normalize([0, 0.05, 1]))
         XCTAssertGreaterThan(toward.x, away.x)

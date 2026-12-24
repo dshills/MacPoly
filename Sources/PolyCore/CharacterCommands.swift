@@ -118,7 +118,9 @@ public extension DocumentSnapshot {
         return rig.name
     }
 
-    private func onlyMoves(_ rig: SkeletonResource, in clip: AnimationClip) -> Bool {
+    /// Cues for picking up and letting go are curves in the clip as well.
+    internal func onlyMoves(_ rig: SkeletonResource, in clip: AnimationClip) -> Bool {
+        guard propertyAnimation?.curves.contains(where: { $0.clipID == clip.id }) != true else { return false }
         let goals = Set(rig.ikConstraints.flatMap(\.objectIDs))
         return clip.action?.layers.isEmpty ?? true && clip.tracks.allSatisfy { track in
             switch track.target {

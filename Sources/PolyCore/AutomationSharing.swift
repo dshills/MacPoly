@@ -140,6 +140,9 @@ enum AutomationSharing {
     private static func place(_ settings: [String: AutomationValue]?, id: ObjectID, scene: DocumentSnapshot, context: String) throws -> Transform {
         var s = AutomationSettings(settings, context: context)
         let world = try s.flag("world", false)
+        if world, let object = scene.objects[id], object.isAttachedToBone {
+            throw AutomationError("\(context): a bone holds “\(object.name)”, so where it is in the world depends on the frame. Leave 'world' out to place it on its bone, or take it off the bone first.")
+        }
         var cells = try SharedTransformFields(scene: scene, objects: [id], world: world)
         for (part, name, unit) in [(SharedTransformFields.Part.position, "position", " m"), (.rotation, "rotation", ""), (.scale, "scale", "")] {
             for axis in 0..<3 {
@@ -152,7 +155,7 @@ enum AutomationSharing {
         }
     }
 
-    private static func light(_ light: LightData, _ settings: [String: AutomationValue]?, context: String) throws -> LightData {
+    static func light(_ light: LightData, _ settings: [String: AutomationValue]?, context: String) throws -> LightData {
         var s = AutomationSettings(settings, context: context), next = light
         next.color = try s.vector3("color", light.color, in: 0...1)
         next.intensity = try s.number("intensity", light.intensity, in: 0...1e9)
@@ -170,9 +173,11 @@ enum AutomationSharing {
         return next
     }
 
-    private static func camera(_ camera: CameraData, _ settings: [String: AutomationValue]?, context: String) throws -> CameraData {
+    static func camera(_ camera: CameraData, _ settings: [String: AutomationValue]?, context: String) throws -> CameraData {
         var s = AutomationSettings(settings, context: context), next = camera
         if let lens = try s.optionalNumber("focalLength", in: 1...10_000) { next.projection = .perspective(focalLengthMM: lens) }
+        // Without perspective, as wide as this in meters.
+        if let width = try s.optionalNumber("orthographicWidth", in: 0.001...1e6) { next.projection = .orthographic(width: width) }
         next.optics.sensorWidthMM = try s.number("sensorWidth", camera.optics.sensorWidthMM, in: CameraOptics.sensorRange)
         next.optics.sensorHeightMM = try s.number("sensorHeight", camera.optics.sensorHeightMM, in: CameraOptics.sensorRange)
         next.optics.shiftX = try s.number("shiftRight", camera.optics.shiftX, in: CameraOptics.shiftRange)

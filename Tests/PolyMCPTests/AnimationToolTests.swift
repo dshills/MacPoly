@@ -200,4 +200,18 @@ final class AnimationToolTests: XCTestCase {
         let back = await host.readSnapshot()
         XCTAssertEqual(back.semanticHash(), doc.semanticHash())
     }
+
+    func testDeletingTellsWhatChangedOnOthers() async throws {
+        var doc = await host.readSnapshot()
+        let other = try XCTUnwrap(doc.objects.values.first { $0.name == "Other" }).id
+        doc.objects[other]?.constraints = [.init(kind: .copyLocation(targetObjectID: box, useX: true, useY: true, useZ: true, offset: .zero))]
+        host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let reply = try await call("object_delete", ["object": .string("Crate")])
+        XCTAssertEqual(reply["notes"]?.arrayValue?.compactMap(\.stringValue), ["‘Other’ no longer follows ‘Crate’."])
+        let link = reply["changedLinks"]?.arrayValue?.first?.objectValue
+        XCTAssertEqual(link?["kind"]?.stringValue, "constraint")
+        XCTAssertEqual(link?["owner"]?.stringValue, "Other")
+        XCTAssertEqual(link?["removed"]?.boolValue, true)
+    }
 }

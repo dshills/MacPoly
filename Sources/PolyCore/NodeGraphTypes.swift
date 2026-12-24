@@ -134,6 +134,8 @@ public enum GeometryNodeKind: String, CaseIterable, Codable, Sendable, Hashable 
     case setPosition, deleteGeometry, separateGeometry, switchGeometry
     case translateInstances, rotateInstances, scaleInstances
     case boundingBox, convexHull, triangulate, flipFaces, shadeSmooth
+    /// Gives parts a named value for later nodes. See GeometryStoredValue.swift.
+    case storeValue, storeOnPoints, storeOnCurve
     /// Other nodes as one. See GeometryNodeGroups.swift.
     case group
 }
@@ -150,6 +152,8 @@ public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
     public var group: NodeGroupID?
     /// What goes in or out, on the input and output of a group.
     public var ports: [GeometryGroupPort]?
+    /// Runs the group once for every part of what comes in. See GeometryEachPart.swift.
+    public var each: GeometryEachPart?
 
     public init(
         id: NodeID = NodeID(),
@@ -160,7 +164,8 @@ public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
         fields: GeometryFieldProgram? = nil,
         muted: Bool = false,
         group: NodeGroupID? = nil,
-        ports: [GeometryGroupPort]? = nil
+        ports: [GeometryGroupPort]? = nil,
+        each: GeometryEachPart? = nil
     ) {
         self.id = id
         self.name = name
@@ -171,6 +176,7 @@ public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
         self.muted = muted
         self.group = group
         self.ports = ports
+        self.each = each
     }
 
     public init(from decoder: any Decoder) throws {
@@ -182,7 +188,8 @@ public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
                   fields: try c.decodeIfPresent(GeometryFieldProgram.self, forKey: .fields),
                   muted: try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false,
                   group: try c.decodeIfPresent(NodeGroupID.self, forKey: .group),
-                  ports: try c.decodeIfPresent([GeometryGroupPort].self, forKey: .ports))
+                  ports: try c.decodeIfPresent([GeometryGroupPort].self, forKey: .ports),
+                  each: try c.decodeIfPresent(GeometryEachPart.self, forKey: .each))
     }
 }
 

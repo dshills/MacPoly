@@ -26,17 +26,45 @@ extension InterfacePicture {
         let quietRows = SceneTreeIndex(scene, filter: .init(), selected: [], showsHelpers: false), all = SceneTreeIndex(scene, filter: .init(), selected: [])
         let few: Int = quietRows.total, every: Int = all.total
         try expect(few == before + 1, "helpers stay out of the list until somebody poses")
-        try expect(every == scene.objects.count && every == few + quiet.count && every > few, "posing brings them back")
-        let search = SceneTreeIndex(scene, filter: .init(query: "IK"), selected: [], showsHelpers: false)
-        try expect(search.matched == quiet.count, "a search finds the helpers")
-        let more = try scene.humanMovesCommand(.init(moves: [.frontFlip, .swordSlash], replaces: true), skeletonID: scene.skeletons.keys.first!)
+        try expect(every == few && all.rows.count == quietRows.rows.count + quiet.count && !quiet.isEmpty, "posing lists them, and a figure still counts as one thing")
+        try expect(few == scene.countedObjects, "the list and the status bar count the same")
+        try expect(state.shadingMode != .solid, "a first figure shows its colors")
+        state.selectAll()
+        try expect(state.selection.selectedObjectIDs.count == few, "Select All takes \(state.selection.selectedObjectIDs.count) of \(few) things")
         // The window's undo manager joins everything that happens between two events, and here there are none.
         let manager = state.undoManager
         state.undoManager = nil
         defer { state.undoManager = manager }
+        let first = state.boxes(of: [hero.id])[hero.id] ?? .empty
+        state.duplicate([hero.id], linked: false)
+        let copy = state.selection.activeObjectID, second = copy.flatMap { state.boxes(of: [$0])[$0] } ?? .empty
+        try expect(second.isValid && second.min.x >= first.max.x, "a copy stands beside the first figure")
+        try expect(copy.flatMap { state.snapshot.objects[$0]?.name } == "Hero.001", "the copy has a number")
+        state.duplicate([hero.id], linked: false)
+        let third = state.selection.activeObjectID.flatMap { state.boxes(of: [$0])[$0] } ?? .empty
+        try expect(third.isValid && third.min.x >= second.max.x, "the next copy does not stand in the one before")
+        state.performUndo()
+        state.performUndo()
+        try expect(state.snapshot.objects.count == scene.objects.count, "each copy is one step to undo")
+        state.updateSelection { $0.selectedObjectIDs = [hero.id]; $0.activeObjectID = hero.id }
+        let search = SceneTreeIndex(scene, filter: .init(query: "IK"), selected: [], showsHelpers: false)
+        try expect(search.matched == quiet.count, "a search finds the helpers")
+        let more = try scene.humanMovesCommand(.init(moves: [.idle, .frontFlip], replaces: true), skeletonID: scene.skeletons.keys.first!)
         let isAdded = state.addMoves(more), label = state.undoLabel ?? "", shown = state.snapshot.renderSettings.activeClipID
         try expect(isAdded && label == "Add Moves", "moves are added in one step, not \(label)")
-        try expect(shown == more.moves[0].clipID, "the first new move is shown")
+        let flip = more.moves.first { $0.motion.move == .frontFlip }
+        try expect(shown != nil && shown == flip?.clipID, "the move that is new is shown, not one that was there")
+        try expect(state.isPlaying, "and it plays")
+        let still = state.evaluatedBounds([hero.id]), moving = state.boundsInMotion([hero.id])
+        try expect(moving.max.y > still.max.y + 0.2 && moving.max.y < still.max.y * 2.5, "framing leaves room for the top of the flip: \(moving.max.y) over \(still.max.y)")
+        // Framed while it stood still. Then the move begins, and the timeline takes a part of the canvas.
+        state.stopPlayback()
+        state.frameSelection()
+        state.startPlayback()
+        let whole = state.viewportSizePoints, part = CGSize(width: whole.width, height: whole.height * 0.6)
+        state.resizeCanvas(to: part, from: whole)
+        try expect(state.isInView([hero.id], inMotion: true), "the top of the flip stays in view when the timeline opens")
+        state.resizeCanvas(to: whole, from: nil)
         state.performUndo()
         let now = state.snapshot
         try expect(now.clips == scene.clips && now.renderSettings == scene.renderSettings,
@@ -45,10 +73,21 @@ extension InterfacePicture {
         state.showClip(run.id)
         try expect(state.undoLabel == "Show \(run.name)", "undo names the clip that was shown")
         state.frameVisibleScene()
-        let shapes = state.evaluatedBounds(state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id))
+        let shapes = state.boundsInMotion(state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id))
         try expect(simd_distance(state.editorCamera.target, shapes.center) < 0.01, "Fit All frames the shapes, not the camera and the light")
         state.stopPlayback()
         state.frameSelection()
+        let full = state.viewportSizePoints, low = CGSize(width: full.width, height: full.height * 0.55), was = state.editorCamera
+        state.resizeCanvas(to: low, from: full)
+        try expect(state.editorCamera.distance > was.distance && state.editorCamera.target == was.target && state.editorCamera.yaw == was.yaw, "a lower canvas keeps the figure in view")
+        state.resizeCanvas(to: full, from: low)
+        state.editorCamera = was
+        state.editorCamera.distance *= 0.3
+        let near = state.editorCamera.distance
+        state.resizeCanvas(to: low, from: full)
+        try expect(state.editorCamera.distance == near, "a close look stays close")
+        state.editorCamera = was
+        state.resizeCanvas(to: full, from: nil)
         let host = NSHostingController(rootView: RigToolsCard(editor: state, skeletonID: scene.skeletons.keys.first, dualQuaternion: false).padding(8).frame(width: 236)
             .background(state.preferences.appearance.palette(scheme: light ? .light : .dark).sidebar))
         let window = NSWindow(contentViewController: host)
@@ -57,6 +96,128 @@ extension InterfacePicture {
         window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 762, y: InterfaceSnapshots.origin.y + 50, width: 236, height: 130), display: true)
         window.isReleasedWhenClosed = false
         window.orderFront(nil)
+    }
+
+    /// Clicks and boxes while figures walk, with the newest frames always a little behind, as on a real screen.
+    private static func selectWhilePlaying(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        // The window's undo manager would join the steps, since no events arrive here.
+        state.undoManager = nil
+        state.addCharacter(.hero)
+        guard let first = state.selection.activeObjectID, state.isPlaying else { return try expect(false, "a first figure that moves") }
+        state.duplicate([first], linked: false)
+        guard let second = state.selection.activeObjectID, second != first else { return try expect(false, "a second figure") }
+        state.addShape(.gear(), name: "Gear", title: "Gear")
+        guard let gear = state.selection.activeObjectID, state.commit(.setTransform(objectID: gear, transform: Transform(translation: [0, 0, -30]))) else { return try expect(false, "a third thing far away") }
+        state.updateSelection { $0.selectedObjectIDs = [first, second]; $0.activeObjectID = first }
+        state.frameSelection()
+        try await Task.sleep(for: .seconds(1))
+        let view = try await view(controller)
+        func send(_ type: NSEvent.EventType, _ p: NSPoint, _ flags: NSEvent.ModifierFlags) throws {
+            guard let event = NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: flags, timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
+                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { throw CheckFailure(description: "No event") }
+            switch type {
+            case .leftMouseDown: view.mouseDown(with: event)
+            case .leftMouseUp: view.mouseUp(with: event)
+            default: view.mouseDragged(with: event)
+            }
+        }
+        /// The clip goes on while the button is down. The frame on screen is the one from before.
+        func timePasses() async throws {
+            let tick = state.currentPacket?.evaluatedTick
+            try await wait("the clip to go on") { state.currentPacket?.evaluatedTick != tick }
+        }
+        func gesture(_ points: [NSPoint], _ flags: NSEvent.ModifierFlags = [], meanwhile: () -> Void = {}) async throws {
+            view.renderer.treatCurrentFrameAsDisplayed()
+            try await timePasses()
+            try send(.leftMouseDown, points[0], flags)
+            for p in points.dropFirst() { try send(.leftMouseDragged, p, flags); try await timePasses() }
+            meanwhile()
+            try send(.leftMouseUp, points[points.count - 1], flags)
+        }
+        func around(_ ids: [ObjectID]) throws -> (NSPoint, NSPoint) {
+            let box = state.boundsInMotion(ids)
+            var low = NSPoint(x: CGFloat.infinity, y: .infinity), high = NSPoint(x: -CGFloat.infinity, y: -.infinity)
+            for i in 0..<8 {
+                let p = try screen(SIMD3(i & 1 == 0 ? box.min.x : box.max.x, i & 2 == 0 ? box.min.y : box.max.y, i & 4 == 0 ? box.min.z : box.max.z), view, state)
+                low = NSPoint(x: min(low.x, p.x), y: min(low.y, p.y)); high = NSPoint(x: max(high.x, p.x), y: max(high.y, p.y))
+            }
+            return (NSPoint(x: low.x - 6, y: low.y - 6), NSPoint(x: high.x + 6, y: high.y + 6))
+        }
+        func box(_ ids: [ObjectID]) throws -> [NSPoint] {
+            let (a, b) = try around(ids)
+            return [a, NSPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), b]
+        }
+        func chest(_ id: ObjectID) throws -> NSPoint {
+            let bounds = state.evaluatedBounds([id])
+            return try screen([bounds.center.x, bounds.min.y + (bounds.max.y - bounds.min.y) * 0.68, bounds.center.z], view, state)
+        }
+        var chosen: Set<ObjectID> { Set(state.selection.selectedObjectIDs) }
+        for tool in [GizmoToolKind.select, .translate] {
+            state.setActiveGizmoTool(tool)
+            state.clearSelection()
+            try await gesture(box([first, second]))
+            try expect(chosen.isSuperset(of: [first, second]), "a box around two walking figures selects both with \(tool): \(chosen.count)")
+            state.clearSelection()
+            try await gesture([chest(first)])
+            try expect(chosen == [first], "a click selects a walking figure with \(tool)")
+            try await gesture([chest(second)], .shift)
+            try expect(chosen == [first, second], "Shift adds the other one with \(tool)")
+            try await gesture([chest(second)], .shift)
+            try expect(chosen == [first], "and takes it out again with \(tool)")
+            state.clearSelection()
+            try await gesture(box([first, second]), .shift)
+            try expect(chosen.isSuperset(of: [first, second]), "a box with Shift adds with \(tool)")
+            state.clearSelection()
+            state.updateSelection { $0.selectedObjectIDs = [gear]; $0.activeObjectID = gear }
+            let before = state.snapshot.objects.count
+            try await gesture(box([first, second])) {
+                _ = state.commit(.deleteObjects(objectIDs: [second], keepChildren: false))
+                view.renderer.treatCurrentFrameAsDisplayed()
+            }
+            try expect(state.snapshot.objects.count < before && chosen == [gear], "a box is dropped when something was deleted meanwhile with \(tool)")
+            state.performUndo()
+            state.clearSelection()
+            try await gesture(box([first, second])) {
+                _ = state.commit(.setTransform(objectID: gear, transform: Transform(translation: [0, 0, -31])))
+                view.renderer.treatCurrentFrameAsDisplayed()
+            }
+            try expect(chosen.isSuperset(of: [first, second]), "a box counts when something else was only moved meanwhile with \(tool)")
+            state.performUndo()
+        }
+        // Faces of a figure that plays.
+        state.setActiveGizmoTool(.select)
+        state.updateSelection { $0.selectedObjectIDs = [first]; $0.activeObjectID = first }
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(.face)
+        state.updateSelection { $0.clearComponentSelection() }
+        if !state.isPlaying { state.startPlayback() }
+        try await gesture(box([first]))
+        let faces = state.selection.components(for: first)[.face].count
+        try expect(faces > 10, "a box selects faces while the clip plays: \(faces)")
+        state.stopPlayback()
+        state.setInteractionMode(.object)
+        state.updateSelection { $0.selectedObjectIDs = [first, second]; $0.activeObjectID = first }
+    }
+
+    /// Delete takes a character away at once, with its bones, moves and helpers, and one undo brings all of it back.
+    private static func deletedCharacter(_ state: DocumentEditorState) throws {
+        guard let hero = state.snapshot.objects.values.first(where: { $0.kind.meshData?.skinBinding != nil }) else { return try expect(false, "a figure to delete") }
+        let manager = state.undoManager, before = state.snapshot, chosen = state.selection.selectedObjectIDs
+        state.undoManager = nil
+        defer { state.undoManager = manager }
+        _ = state.commit(.selectObjects(ids: [hero.id]))
+        state.deleteSelection()
+        let left = state.snapshot
+        try expect(state.deletionReview == nil, "a character goes without a question")
+        try expect(left.objects[hero.id] == nil && left.skeletons.isEmpty && left.clips.isEmpty && left.quietHelpers.isEmpty,
+                   "nothing of it is left: \(left.skeletons.count) armatures, \(left.clips.count) clips")
+        try expect(state.undoLabel == "Delete \(hero.name)", "undo names it, not \(state.undoLabel ?? "nothing")")
+        state.performUndo()
+        try expect(state.snapshot.objects == before.objects && state.snapshot.skeletons == before.skeletons && state.snapshot.clips == before.clips, "one undo brings it back")
+        _ = state.commit(.selectObjects(ids: chosen))
     }
 
     /// A smooth standing body in an A pose, made of round limbs.
@@ -105,7 +266,7 @@ extension InterfacePicture {
         return try MeshHandle.buildFromRaw(positions: positions, faceCornerCounts: counts, faceVertexIndices: indices).get().mesh
     }
 
-    private static func wait(_ what: String, _ ready: () -> Bool) async throws {
+    static func wait(_ what: String, _ ready: () -> Bool) async throws {
         for _ in 0..<600 { if ready() { return }; try await Task.sleep(for: .milliseconds(100)) }
         throw CheckFailure(description: "Timed out: \(what)")
     }
@@ -122,7 +283,7 @@ extension InterfacePicture {
         return (state, object.id)
     }
 
-    private static func rigged(_ controller: StudioWindowController) async throws -> (DocumentEditorState, ObjectID) {
+    static func rigged(_ controller: StudioWindowController) async throws -> (DocumentEditorState, ObjectID) {
         let (state, id) = try placeBody(controller)
         state.rig.startHuman(editor: state)
         try await wait("markers") { state.rig.human.markers != nil }
@@ -138,7 +299,7 @@ extension InterfacePicture {
     }
 
     /// Sends one gesture through the canvas. `stop` leaves the button down.
-    private static func gesture(_ points: [NSPoint], _ view: ViewportMTKView, flags: NSEvent.ModifierFlags = [], start: Bool = true, stop: Bool = true) async throws {
+    static func gesture(_ points: [NSPoint], _ view: ViewportMTKView, flags: NSEvent.ModifierFlags = [], start: Bool = true, stop: Bool = true) async throws {
         // The canvas ignores a press until it shows the current scene, and off screen nothing reports that.
         view.renderer.treatCurrentFrameAsDisplayed()
         func send(_ type: NSEvent.EventType, _ local: NSPoint) throws {
@@ -156,14 +317,14 @@ extension InterfacePicture {
         state.performUndo()
     }
 
-    private static func escape(_ view: ViewportMTKView) throws {
+    static func escape(_ view: ViewportMTKView) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
                                            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53)
         else { throw CheckFailure(description: "No key") }
         view.keyDown(with: event)
     }
 
-    private static func view(_ controller: StudioWindowController) async throws -> ViewportMTKView {
+    static func view(_ controller: StudioWindowController) async throws -> ViewportMTKView {
         func find(_ view: NSView) -> ViewportMTKView? { (view as? ViewportMTKView) ?? view.subviews.lazy.compactMap(find).first }
         guard let view = controller.window?.contentView.flatMap(find) else { throw CheckFailure(description: "No canvas") }
         try await Task.sleep(for: .milliseconds(200))
@@ -171,7 +332,7 @@ extension InterfacePicture {
         return view
     }
 
-    private static func screen(_ p: SIMD3<Double>, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
+    static func screen(_ p: SIMD3<Double>, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
         guard let camera = state.currentPacket?.activeCamera,
               let at = CameraMath.project(worldPoint: p, viewProjection: camera.viewProjMatrix, viewportSize: SIMD2(Double(view.bounds.width), Double(view.bounds.height)))
         else { throw CheckFailure(description: "No camera") }
@@ -179,7 +340,7 @@ extension InterfacePicture {
     }
 
     /// Finds where a gizmo handle can be grabbed.
-    private static func grip(_ handle: GizmoHandle, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
+    static func grip(_ handle: GizmoHandle, _ view: ViewportMTKView, _ state: DocumentEditorState) throws -> NSPoint {
         guard let pivot = state.computeCurrentPivotWorld(), let camera = state.currentPacket?.activeCamera else { throw CheckFailure(description: "No gizmo") }
         let middle = try screen(pivot, view, state)
         for dy in stride(from: -130.0, through: 130, by: 3) { for dx in stride(from: -130.0, through: 130, by: 3) {
@@ -375,7 +536,7 @@ extension InterfacePicture {
         print("RIG CHECK passed")
     }
 
-    private static func pose(_ state: DocumentEditorState) throws {
+    static func pose(_ state: DocumentEditorState) throws {
         for (name, turn) in [("Chest", -12.0), ("Head", 18)] {
             var rig = state.snapshot.skeletons[state.rig.skeletonID!]!
             let bone = rig.joints.first { $0.name == name }!
@@ -405,6 +566,115 @@ extension InterfacePicture {
         state.rig.choose(try bone("Hand.L", state).jointID, toggle: false, editor: state)
         state.rig.trails.isOn = true
         state.rig.trails.ghostsPerSide = 3
+    }
+
+    /// A project without a figure, and a file that was cut off.
+    private static func emptyMoveTransfer(light: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer-empty" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 900) { controller in
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("cut-\(UUID().uuidString).bvh")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try Data("HIERARCHY\nROOT Hips\n{\n".utf8).write(to: file)
+            // The button gives a figure to somebody who has none.
+            let state = controller.macPolyDocument.editorState, model = MoveTransferModel(state)
+            try expect(model.figures.isEmpty && model.targetRig == nil, "no figure at first")
+            model.addCharacter()
+            try expect(model.targetRig != nil, "a figure to bring the move to")
+            if state.isPlaying { state.stopPlayback() }
+            try await nextEvent()
+            state.performUndo()
+            // A file that is being read must survive the panel's first look at the project.
+            model.read(file)
+            model.refresh()
+            try await wait("the file") { !model.isBusy }
+            try expect(model.problem?.contains("incomplete") == true && model.detail != nil, "plain words for a broken file")
+            controller.presentMoveTransfer(source: file)
+            try await Task.sleep(for: .milliseconds(600))
+        }
+    }
+
+    private static func nextEvent() async throws {
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
+    private static func show(_ model: MoveTransferModel, light: Bool, on controller: StudioWindowController) {
+        let host = NSHostingController(rootView: MoveTransferView(model: model, showsBones: true, lit: model.targetRig.flatMap { BodyParts($0)[.leftUpperArm] }) {}), window = NSWindow(contentViewController: host)
+        window.styleMask = [.borderless]
+        window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+        let size = host.sizeThatFits(in: NSSize(width: 700, height: 720))
+        window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 10, width: size.width, height: size.height), display: true)
+        window.isReleasedWhenClosed = false
+        window.orderFront(nil)
+    }
+
+    /// A detailed figure: the preview is there at once, and every frame is looked at while it plays. The words at the bottom are long.
+    private static func detailedMoveTransfer(light: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer-detail" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 700) { controller in
+            let state = controller.macPolyDocument.editorState
+            for (build, detail, moves) in [(CharacterBody.Build.tall, CharacterBody.Detail.lowPoly, [HumanMove.walk]), (.hero, .high, [])] {
+                let made = try state.snapshot.characterCommand(CharacterBody(build, detail: detail), name: build.title, at: [build == .tall ? 0 : 1.2, 0, 0], moves: .init(moves: moves))
+                try expect(state.commit(made.command), "a figure")
+            }
+            let model = MoveTransferModel(state, target: state.snapshot.skeletons.values.first { $0.name.hasPrefix(CharacterBody.Build.hero.title) }?.id), clock = ContinuousClock(), start = clock.now
+            model.refresh()
+            try await wait("the preview") { model.result != nil }
+            print("PREVIEW after", clock.now - start)
+            try expect(clock.now - start < .seconds(2), "a preview within two seconds")
+            try expect(model.isChecking && model.refusal == nil && model.result?.made.check == nil, "a move to bring while it is looked at")
+            guard let rig = model.targetRig, let source = model.source else { return }
+            // Another move takes the words of the last one away at once.
+            model.source = nil
+            try expect(model.result == nil && !model.isChecking, "no words about the move before")
+            model.source = source
+            try expect(model.result == nil && model.isBusy, "a new start")
+            for part in [BodyPart.leftHand, .leftForearm, .head] { if let bone = BodyParts(rig)[part] { model.correct(bone, nil) } }
+            try await wait("the corrected preview") { model.result != nil && !model.isBusy }
+            try expect(model.isChecking && model.result?.made.concerns.count == 1, "what is missing, before the look at every frame")
+            show(model, light: light, on: controller)
+        }
+    }
+
+    /// The panel that brings a move, with a small figure that learns the walk of a tall one.
+    private static func moveTransfer(light: Bool, bones: Bool) -> InterfacePicture {
+        InterfacePicture("move-transfer" + (bones ? "-bones" : "") + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
+            let state = controller.macPolyDocument.editorState
+            for (build, moves) in [(CharacterBody.Build.tall, [HumanMove.walk]), (.small, [])] {
+                let made = try state.snapshot.characterCommand(CharacterBody(build), name: build.title, at: [build == .tall ? 0 : 1.2, 0, 0], moves: .init(moves: moves))
+                try expect(state.commit(made.command), "a figure")
+            }
+            if !bones {
+                // The way a person opens it.
+                controller.bringMoveAction(nil)
+                try await wait("the sheet") { controller.window?.attachedSheet != nil }
+                return
+            }
+            let model = MoveTransferModel(state, target: state.snapshot.skeletons.values.first { $0.name.hasPrefix(CharacterBody.Build.small.title) }?.id)
+            model.refresh()
+            try await wait("the move") { model.result != nil && !model.isBusy && !model.isChecking }
+            try expect(model.result?.made.check?.findings.isEmpty == true, "a move that looks good")
+            // Bringing it adds one clip and one undo step. Undo takes it away again.
+            // Edits of one event are undone together, so the figures get an event of their own.
+            try await nextEvent()
+            let before = state.committedSnapshot
+            try expect(model.bring() && state.committedSnapshot.clips.count == before.clips.count + 1, "a new clip")
+            if state.isPlaying { state.stopPlayback() }
+            try await nextEvent()
+            state.performUndo()
+            let after = state.committedSnapshot
+            try expect(after.clips.count == before.clips.count && after.objects.count == before.objects.count, "one undo step, clips \(before.clips.count) to \(after.clips.count), objects \(before.objects.count) to \(after.objects.count)")
+            // A corrected bone changes the match, and a file takes the place of the clip.
+            guard let rig = model.targetRig, let head = BodyParts(rig)[.head] else { return }
+            model.correct(head, nil)
+            try await wait("the correction") { model.result != nil && !model.isBusy && !model.isChecking }
+            try expect(model.match?.sources[head] == nil && model.isCorrected && model.result?.made.concerns.first?.contains("head") == true, "a corrected match that says what is missing")
+            // The dark picture shows how a gap looks, the light one a good match.
+            guard let arm = BodyParts(rig)[.leftUpperArm] else { return }
+            model.forgetCorrections()
+            if !light { model.correct(arm, nil) }
+            try await wait("the move again") { model.result != nil && !model.isBusy && !model.isChecking }
+            show(model, light: light, on: controller)
+        }
     }
 
     /// A popover of the HUD in a window of its own.
@@ -453,6 +723,16 @@ extension InterfacePicture {
                     let made = try state.snapshot.humanMovesCommand(.init(replaces: true), skeletonID: state.rig.skeletonID!)
                     _ = state.commit(made.command)
                 },
+                moveTransfer(light: light, bones: false),
+                emptyMoveTransfer(light: light),
+                detailedMoveTransfer(light: light),
+                InterfacePicture("rig-section" + end, size: NSSize(width: 1024, height: 740), appearance: look) { controller in
+                    let defaults = UserPreferences.shared.defaults, sections = ["Transform", "Modifiers", "Skeleton and Skin"]
+                    for section in sections { defaults.set(section == sections[2], forKey: "macpoly.section.open.\(section)") }
+                    controller.macPolyDocument.editorState.addCharacter(.hero)
+                    if controller.macPolyDocument.editorState.isPlaying { controller.macPolyDocument.editorState.stopPlayback() }
+                },
+                moveTransfer(light: light, bones: true),
                 InterfacePicture("characters" + end, size: size, appearance: look, settle: 2500) { controller in
                     let state = controller.macPolyDocument.editorState
                     let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
@@ -467,7 +747,9 @@ extension InterfacePicture {
                 },
                 InterfacePicture("character-first" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 2500) { controller in
                     try firstCharacter(controller, light: light)
+                    try deletedCharacter(controller.macPolyDocument.editorState)
                 },
+                InterfacePicture("character-select" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 1500) { try await selectWhilePlaying($0) },
                 InterfacePicture("characters-detailed" + end, size: size, appearance: look, settle: 4000) { controller in
                     let state = controller.macPolyDocument.editorState
                     let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
@@ -488,6 +770,208 @@ extension InterfacePicture {
                 rigPanel("between", .between, light: light) { _ in },
                 rigPanel("tools", .tools, light: light) { $0.rig.startWeights(editor: $0) }
             ]
+        }
+    }
+
+    // MARK: - Objects on bones
+
+    /// A posed character beside a sword that lies near its hand.
+    private static func armed(_ controller: StudioWindowController) async throws -> (state: DocumentEditorState, sword: ObjectID) {
+        let (state, _) = try await rigged(controller)
+        let hand = try bone("Hand.L", state)
+        state.rig.stop(editor: state)
+        let blade = MeshHandle.cube(size: [0.05, 0.7, 0.02])
+        let sword = SceneObject(name: "Sword", collectionID: state.snapshot.rootCollectionID,
+                                transform: Transform(translation: hand.tailWorld + [0.05, 0.25, 0.05], rotation: .fromEulerXYZDegrees([0, 0, -20])),
+                                kind: .mesh(MeshObjectData(meshID: blade.meshID, materialSlots: [state.snapshot.materials.keys.sorted().first])))
+        try expect(state.commit(.batch(commands: [.addObject(object: sword, mesh: blade), .selectObjects(ids: [sword.id])], label: "Add Sword")), "a sword")
+        return (state, sword.id)
+    }
+
+    /// A low-poly character from the library with its walk, and a sword whose handle lies in its right fist.
+    private static func knight(_ controller: StudioWindowController) throws -> (state: DocumentEditorState, sword: ObjectID, hand: BoneAttachTool.Choice, clip: AnimationClip) {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        let made = try state.snapshot.characterCommand(CharacterBody(.hero), name: "Hero", turn: 25, moves: .init(moves: [.walk]))
+        try expect(state.commit(made.command), "a character that walks")
+        state.stopPlayback()
+        state.currentFrame = 0
+        guard let clip = state.snapshot.clips[made.moves[0].clipID], let rig = state.snapshot.skeletons[made.skeletonID], let grip = try state.snapshot.weaponGrip(skeletonID: rig.id),
+              let shown = state.currentPacket, let hand = rig.joints.first(where: { $0.name == grip.bone }), let solved = shown.skeletons.first(where: { $0.id == rig.id }),
+              let now = solved.jointWorldMatrices[hand.id] else { throw CheckFailure(description: "No fist") }
+        // The grip is given for the rest pose. The hand carries it to where the fist is at this frame.
+        let carried = now * hand.inverseBindMatrix, middle = carried.transformPoint(grip.position), blade = simd_normalize(carried.transformDirection(grip.direction))
+        let turn = simd_quatd(from: [0, 1, 0], to: blade)
+        let parts: [(String, SIMD3<Double>, Double, SIMD4<Double>)] = [("Sword", [0.05, 0.62, 0.014], 0.43, [0.78, 0.82, 0.88, 1]), ("Guard", [0.2, 0.035, 0.05], 0.1, [0.85, 0.6, 0.2, 1]), ("Handle", [0.034, 0.2, 0.034], 0, [0.35, 0.2, 0.12, 1])]
+        var commands = [DocumentCommand](), sword: ObjectID?
+        for (name, size, up, color) in parts {
+            let mesh = MeshHandle.cube(size: size), material = MaterialResource(name: name, baseColorFactor: color, metallicFactor: name == "Handle" ? 0 : 0.6, roughnessFactor: 0.4)
+            let place = sword == nil ? Transform(translation: middle + blade * up, rotation: Quatd(x: turn.imag.x, y: turn.imag.y, z: turn.imag.z, w: turn.real)) : Transform(translation: [0, up - parts[0].2, 0])
+            let object = SceneObject(name: name, collectionID: state.snapshot.rootCollectionID, parentID: sword, transform: place, kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id])))
+            commands += [.createMaterial(material: material), .addObject(object: object, mesh: mesh)]
+            sword = sword ?? object.id
+        }
+        guard let sword else { throw CheckFailure(description: "No sword") }
+        try expect(state.commit(.batch(commands: commands + [.selectObjects(ids: state.snapshot.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.map(\.id))], label: "Add Sword")), "a sword")
+        state.frameSelection()
+        _ = state.commit(.selectObjects(ids: [sword]))
+        guard let choice = state.boneAttach.choices(state).flatMap(\.bones).first(where: { $0.jointID == hand.id }) else { throw CheckFailure(description: "No hand") }
+        return (state, sword, choice, clip)
+    }
+
+    /// Picked up at the start of the walk.
+    private static func carrying(_ controller: StudioWindowController) throws -> (state: DocumentEditorState, sword: ObjectID, hand: BoneAttachTool.Choice, clip: AnimationClip) {
+        let made = try knight(controller), link = BoneLink(skeletonID: made.hand.skeletonID, jointID: made.hand.jointID, characterID: made.state.snapshot.character(of: made.hand.skeletonID))
+        try expect(made.state.commit(.changeAttachments(BoneAttachmentMotion.pickUp([made.sword], with: link, in: made.state.snapshot, at: .init(clipID: made.clip.id, frame: 0)))), "picked up")
+        return made
+    }
+
+    /// Both were duplicated together, and the copy walks with a sword of its own while the first hero rests.
+    private static func copiedKnight(_ controller: StudioWindowController, pasted: Bool = false) throws {
+        let made = try knight(controller), state = made.state
+        state.executeCommand(id: "object.attachToBone")
+        state.boneAttach.choose(made.hand, editor: state)
+        guard let hero = state.snapshot.character(of: made.hand.skeletonID) else { throw CheckFailure(description: "No hero") }
+        let known = Set(state.snapshot.clips.keys)
+        let pieces = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.parentID == made.sword }
+        if pasted {
+            let copy = try BoneAttachmentMotion.copy([hero, made.sword], in: state.snapshot, at: state.attachmentMoment)
+            let paste = try state.snapshot.paste(copy, offset: [1.4, 0, 0])
+            try expect(state.commit(paste.command), "pasted")
+            guard let sword = zip(copy.objects, paste.objects).first(where: { $0.0 == made.sword })?.1 else { throw CheckFailure(description: "No pasted sword") }
+            _ = state.commit(.selectObjects(ids: [sword]))
+        } else {
+            try expect(state.commit(.duplicateObjects(objectIDs: [hero] + pieces + [made.sword], linked: false, offset: [1.4, 0, 0])), "duplicated")
+        }
+        guard let blade = state.selection.selectedObjectIDs.last, let clip = state.snapshot.clips.values.first(where: { !known.contains($0.id) }),
+              let twin = state.snapshot.objects[blade]?.constraints.first?.kind.attachment?.bone.characterID, twin != hero else { throw CheckFailure(description: "The copy has empty hands") }
+        _ = state.commit(.selectObjects(ids: [hero, twin]))
+        state.frameSelection()
+        _ = state.commit(.selectObjects(ids: [blade]))
+        var settings = state.snapshot.renderSettings
+        settings.activeClipID = clip.id
+        try expect(state.commit(.updateRenderSettings(settings)), "the copy's walk")
+        state.currentFrame = clip.startFrame + (clip.endFrame - clip.startFrame) / 2
+    }
+
+    /// The click, the highlight and the label follow a hero that was moved, turned and made smaller.
+    private static func movedHeroCheck(_ controller: StudioWindowController) async throws {
+        let made = try knight(controller), state = made.state
+        guard let hero = state.snapshot.character(of: made.hand.skeletonID) else { throw CheckFailure(description: "No hero") }
+        try expect(state.commit(.setTransform(objectID: hero, transform: Transform(translation: [1.2, 0, -0.6], rotation: Quatd(axis: [0, 1, 0], angleDegrees: -30), scale: SIMD3(repeating: 0.7)))), "moved")
+        _ = state.commit(.selectObjects(ids: [hero]))
+        state.frameSelection()
+        _ = state.commit(.selectObjects(ids: [made.sword]))
+        state.executeCommand(id: "object.attachToBone")
+        let canvas = try await view(controller)
+        guard let solved = state.currentPacket?.skeletons.first(where: { $0.id == made.hand.skeletonID }), let bone = solved.bones.first(where: { $0.jointID == made.hand.jointID }),
+              let world = solved.jointWorldMatrices[bone.jointID] else { throw CheckFailure(description: "No hand") }
+        try expect(simd_distance(bone.headWorld, world.transformPoint(.zero)) < 1e-9 && abs(bone.headWorld.x) > 0.5, "the bone stands where the hero went")
+        let spot = try screen((bone.headWorld + bone.tailWorld) / 2, canvas, state)
+        try expect(canvas.bounds.contains(spot), "the hand is in view")
+        try await gesture([spot], canvas)
+        try expect(state.boneAttach.holder(of: made.sword, state)?.jointID == made.hand.jointID, "a click where the hand is now attaches the sword")
+        let ends = state.buildOverlayContext()
+        try expect(ends.gizmo != nil, "the arrows are back")
+    }
+
+    private static func boneAttachCheck(_ controller: StudioWindowController) async throws {
+        let (state, sword) = try await armed(controller)
+        state.undoManager = nil
+        let canvas = try await view(controller)
+        func place() -> SIMD3<Double>? { state.currentPacket?.worldMatrices[sword]?.transformPoint(.zero) }
+        let start = place()
+        state.executeCommand(id: "object.attachToBone")
+        try expect(state.boneAttach.owns(state), "the command asks for a bone")
+        try escape(canvas)
+        try expect(!state.boneAttach.owns(state) && state.snapshot.objects[sword]?.isAttachedToBone == false, "Escape changes nothing")
+        state.executeCommand(id: "object.attachToBone")
+        try await gesture([NSPoint(x: 30, y: canvas.bounds.height - 60)], canvas)
+        try expect(state.boneAttach.owns(state) && state.selection.selectedObjectIDs == [sword], "a click beside every bone keeps asking")
+        try expect(state.buildOverlayContext().gizmo == nil && state.hidesSkeletons, "nothing lies over the bones to choose from")
+        guard let hand = state.currentPacket?.skeletons.first?.bones.first(where: { $0.name == "Hand.L" }) else { throw CheckFailure(description: "No hand") }
+        try await gesture([screen((hand.headWorld + hand.tailWorld) / 2, canvas, state)], canvas)
+        try expect(state.snapshot.objects[sword]?.constraints.last?.kind.attachment?.bone.jointID == hand.jointID, "a click on the hand attaches")
+        try expect(!state.boneAttach.owns(state), "and the tool is done")
+        if let a = start, let b = place() { try expect(simd_distance(a, b) < 1e-6, "the sword does not jump") } else { throw CheckFailure(description: "No sword") }
+        try expect(state.boneAttach.holder(of: sword, state)?.jointID == hand.jointID, "the link is known")
+        try expect(state.buildOverlayContext().gizmo != nil && state.hidesSkeletons, "the arrows are back, and only the holding bone shows")
+        // With the arm turned, the handles still move the sword along the arrows, and turn it about its own place.
+        guard var rig = state.snapshot.skeletons.values.first, let upper = rig.joints.first(where: { $0.name == "Upper Arm.L" }) ?? rig.joints.first(where: { $0.name.contains("Arm") && $0.name.hasSuffix(".L") })
+        else { throw CheckFailure(description: "No arm") }
+        var turned = upper.restLocalTransform
+        turned.rotation = turned.rotation * Quatd(axis: [0, 0, 1], angleDegrees: 70)
+        rig.poseOverrides[upper.id] = turned
+        // Without its goal, or the hand would stay where the goal is.
+        for index in rig.ikConstraints.indices { rig.ikConstraints[index].weight = 0 }
+        let still = place()
+        try expect(state.commit(.updateSkeleton(skeleton: rig)), "the arm turns")
+        state.executeCommand(id: "viewport.frameSelection")
+        state.setActiveGizmoTool(.translate)
+        _ = try await view(controller)
+        guard let before = place() else { throw CheckFailure(description: "No sword") }
+        if let still { try expect(simd_distance(before, still) > 0.1, "the sword goes with the arm") }
+        let arrow = try grip(.xAxis, canvas, state)
+        try await gesture([arrow, NSPoint(x: arrow.x + 20, y: arrow.y), NSPoint(x: arrow.x + 50, y: arrow.y)], canvas)
+        guard let after = place() else { throw CheckFailure(description: "No sword") }
+        try expect(abs(after.x - before.x) > 0.01 && abs(after.y - before.y) < 1e-6 && abs(after.z - before.z) < 1e-6, "the arrow moves it along its own direction: \(after - before)")
+        try expect(state.boneAttach.holder(of: sword, state)?.jointID == hand.jointID, "and the hand still holds it")
+        try await undo(state)
+        try await undo(state)
+        state.executeCommand(id: "object.detachFromBone")
+        try expect(state.snapshot.objects[sword]?.isAttachedToBone == false, "detach frees it")
+        try await undo(state)
+        try expect(state.snapshot.objects[sword]?.isAttachedToBone == true, "one undo puts it back")
+        try await undo(state)
+        try expect(state.snapshot.objects[sword]?.isAttachedToBone == false, "another undoes attaching")
+        try await movedHeroCheck(controller)
+        print("BONE ATTACH CHECK passed")
+    }
+
+    static var boneAttachments: [InterfacePicture] {
+        [InterfacePicture("bone-attach-check", size: NSSize(width: 1280, height: 800), prepare: boneAttachCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
+            [NSSize(width: 1024, height: 700), NSSize(width: 1680, height: 1050)].flatMap { size -> [InterfacePicture] in
+                let look: StudioAppearance = light ? .light : .dark, end = (size.width < 1100 ? "-small" : "") + (light ? "-light" : "")
+                return [
+                    InterfacePicture("bone-attach-pick" + end, size: size, appearance: look) { controller in
+                        let made = try knight(controller)
+                        made.state.executeCommand(id: "object.attachToBone")
+                        made.state.boneAttach.hover(made.hand.jointID, made.state)
+                    },
+                    InterfacePicture("bone-attach-held" + end, size: size, appearance: look) { controller in
+                        StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Follow and Limit")
+                        let made = try knight(controller)
+                        made.state.executeCommand(id: "object.attachToBone")
+                        made.state.boneAttach.choose(made.hand, editor: made.state)
+                        try expect(made.state.snapshot.objects[made.sword]?.isAttachedToBone == true, "the hand holds the sword")
+                    },
+                    // In the middle of a step, with the sword still in the fist.
+                    InterfacePicture("bone-attach-walk" + end, size: size, appearance: look) { controller in
+                        let made = try carrying(controller)
+                        made.state.currentFrame = made.clip.startFrame + (made.clip.endFrame - made.clip.startFrame) / 2
+                    },
+                    // The hero was moved, turned and made smaller after it took the sword.
+                    InterfacePicture("bone-attach-moved" + end, size: size, appearance: look) { controller in
+                        let made = try carrying(controller), state = made.state
+                        guard let hero = state.snapshot.character(of: made.hand.skeletonID) else { throw CheckFailure(description: "No hero") }
+                        try expect(state.commit(.setTransform(objectID: hero, transform: Transform(translation: [1.6, 0, -0.8], rotation: Quatd(axis: [0, 1, 0], angleDegrees: -50), scale: SIMD3(repeating: 0.7)))), "moved")
+                        _ = state.commit(.selectObjects(ids: [hero]))
+                        state.frameSelection()
+                        _ = state.commit(.selectObjects(ids: [made.sword]))
+                        state.currentFrame = made.clip.startFrame + (made.clip.endFrame - made.clip.startFrame) / 2
+                    },
+                    InterfacePicture("bone-attach-copy" + end, size: size, appearance: look) { try copiedKnight($0) },
+                    InterfacePicture("bone-attach-paste" + end, size: size, appearance: look) { try copiedKnight($0, pasted: true) },
+                    // Let go a few frames ago: the sword stays where the hand left it, and the hand goes on.
+                    InterfacePicture("bone-attach-drop" + end, size: size, appearance: look) { controller in
+                        let made = try carrying(controller), length = made.clip.endFrame - made.clip.startFrame, cue = made.clip.startFrame + length / 4
+                        try expect(made.state.commit(.changeAttachments(BoneAttachmentMotion.letGo([made.sword], in: made.state.snapshot, at: .init(clipID: made.clip.id, frame: cue)))), "let go")
+                        made.state.currentFrame = cue + length / 4
+                        try expect(made.state.boneAttach.holder(of: made.sword, made.state) == nil, "nothing holds it now")
+                    }
+                ]
+            }
         }
     }
 }
