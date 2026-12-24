@@ -2701,6 +2701,10 @@ PGStatus bevelAttempt(
         // edges determine the miter, regardless of the intervening triangulation.
         // The width at the edge that leaves a corner.
         auto widthAt = [&](uint32_t corner) {
+            if (shape.shares) {
+                const auto share = shape.shares->find(mesh->corners[corner].edgeID);
+                return share == shape.shares->end() ? 0 : width * double(share->second);
+            }
             return shape.weighted ? width * double(bevelWeight(mesh->edges[mesh->edgeIndex.at(mesh->corners[corner].edgeID)].flags)) : width;
         };
         auto computeCornerOffset = [&](uint32_t fi, uint32_t ci, bool prevBeveled, bool outBeveled,

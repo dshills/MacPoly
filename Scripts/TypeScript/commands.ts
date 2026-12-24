@@ -356,6 +356,32 @@ export interface MeshRemoveLayerFields {
   layerID: number;
 }
 
+/** The fields of mesh.paintColors. */
+export interface MeshPaintColorsFields {
+  id: string;
+  positions: Float64Array;
+  radius: number;
+  color?: Vector;
+  strength?: number;
+  hardness?: number;
+  mode?: "paint" | "erase" | "smooth";
+  wholeFaces?: boolean;
+  mirror?: boolean;
+  faces?: readonly number[];
+}
+
+/** What mesh.paintColors returns. */
+export interface MeshPaintColorsResult {
+  corners: number;
+}
+
+/** The fields of mesh.fillColors. */
+export interface MeshFillColorsFields {
+  id: string;
+  color: Vector;
+  faces?: readonly number[];
+}
+
 /** The fields of physics.refine. */
 export interface PhysicsRefineFields {
   id: string;
@@ -612,7 +638,7 @@ export interface CurveEditFields {
   frame?: number;
   value?: number;
   vector?: Vector;
-  channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "jointAngle" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "geometryInput" | "shaderInput" | "custom";
+  channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "jointAngle" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "modifierNumber" | "geometryInput" | "shaderInput" | "custom";
   boneID?: string;
   elementID?: string;
   key?: string;
@@ -766,6 +792,7 @@ export interface TexturesCombineResult {
   materialID: string;
   images: Json;
   notes: string[];
+  sets: Json[];
 }
 
 /** The fields of textures.bake. */
@@ -781,6 +808,7 @@ export interface TexturesBakeResult {
   materialID: string;
   images: Json;
   notes: string[];
+  sets: Json[];
 }
 
 /** The fields of modifiers.list. */
@@ -1106,10 +1134,29 @@ export interface BevelModifier {
   earlierCorners?: boolean;
 }
 
+/** For object.addBody. Settings that are left out use the values MacPoly starts with. */
+export interface BodyModifier {
+  radius?: number;
+  detail?: number;
+  smoothing?: number;
+}
+
 /** For object.addBoolean. Settings that are left out use the values MacPoly starts with. */
 export interface BooleanModifier {
   targetObject: string;
   booleanOp?: "union" | "difference" | "intersection";
+}
+
+/** For object.addBuild. Settings that are left out use the values MacPoly starts with. */
+export interface BuildModifier {
+  progress?: number;
+  seconds?: number;
+  start?: number;
+  order?: "rise" | "scatter" | "asMade";
+  axis?: "x" | "y" | "z";
+  reversed?: boolean;
+  wholeParts?: boolean;
+  seed?: number;
 }
 
 /** For object.addCurve. Settings that are left out use the values MacPoly starts with. */
@@ -1147,12 +1194,45 @@ export interface DisplaceModifier {
   seed?: number;
 }
 
+/** For object.addFollow. Settings that are left out use the values MacPoly starts with. */
+export interface FollowModifier {
+  targetObject?: string;
+  manner?: "surface" | "cage" | "object";
+  smoothing?: number;
+  strength?: number;
+  reach?: number;
+  fit?: string;
+}
+
+/** For object.addHide. Settings that are left out use the values MacPoly starts with. */
+export interface HideModifier {
+}
+
 /** For object.addMirror. Settings that are left out use the values MacPoly starts with. */
 export interface MirrorModifier {
   axis?: "x" | "y" | "z";
   weldCenter?: boolean;
   weldTolerance?: number;
   bisect?: boolean;
+}
+
+/** For object.addProject. Settings that are left out use the values MacPoly starts with. */
+export interface ProjectModifier {
+  source?: string;
+  width?: number;
+  aspect?: number;
+  roll?: number;
+  uvLayer?: number;
+}
+
+/** For object.addRelief. Settings that are left out use the values MacPoly starts with. */
+export interface ReliefModifier {
+  image?: string;
+  height?: number;
+  level?: number;
+  repeats?: number;
+  direction?: "outward" | "x" | "y" | "z";
+  uvLayer?: number;
 }
 
 /** For object.addRemesh. Settings that are left out use the values MacPoly starts with. */
@@ -1201,6 +1281,19 @@ export interface SolidifyModifier {
   createRim?: boolean;
 }
 
+/** For object.addSpan. Settings that are left out use the values MacPoly starts with. */
+export interface SpanModifier {
+  from?: string;
+  to?: string;
+  axis?: "x" | "y" | "z";
+  leaving?: "-Z" | "+Z" | "+X" | "-X" | "+Y" | "-Y";
+  arriving?: "-Z" | "+Z" | "+X" | "-X" | "+Y" | "-Y";
+  stretch?: boolean;
+  bend?: number;
+  sag?: number;
+  roll?: number;
+}
+
 /** For object.addSubdivide. Settings that are left out use the values MacPoly starts with. */
 export interface SubdivideModifier {
   levels?: number;
@@ -1214,6 +1307,23 @@ export interface TransferModifier {
   targetObject: string;
   transferChannel?: "uv" | "mask" | "normal" | "materialSlot";
   maxDistance?: number;
+}
+
+/** For object.addTriangulate. Settings that are left out use the values MacPoly starts with. */
+export interface TriangulateModifier {
+}
+
+/** For object.addWaves. Settings that are left out use the values MacPoly starts with. */
+export interface WavesModifier {
+  shape?: "rows" | "rings";
+  up?: "x" | "y" | "z";
+  center?: string;
+  height?: number;
+  length?: number;
+  speed?: number;
+  shift?: number;
+  angle?: number;
+  fade?: number;
 }
 
 /** For object.addWeightedNormal. Settings that are left out use the values MacPoly starts with. */
@@ -1402,6 +1512,16 @@ export class Commands extends Session {
   /** Removes a UV map or color layer. */
   async meshRemoveLayer(fields: MeshRemoveLayerFields): Promise<void> {
     await this.command("mesh.removeLayer", fields);
+  }
+
+  /** Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+  async meshPaintColors(fields: MeshPaintColorsFields): Promise<MeshPaintColorsResult> {
+    return (await this.command("mesh.paintColors", fields)) as unknown as MeshPaintColorsResult;
+  }
+
+  /** Fills a mesh, or some of its faces, with one linear color. */
+  async meshFillColors(fields: MeshFillColorsFields): Promise<void> {
+    await this.command("mesh.fillColors", fields);
   }
 
   /** Splits the faces of cloth or a soft body that has too few to bend. */
@@ -1594,7 +1714,7 @@ export class Commands extends Session {
     await this.command("material.clearTexture", fields);
   }
 
-  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
   async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
     return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
   }
@@ -1817,10 +1937,24 @@ export class SceneObject {
     return made;
   }
 
+  /** Adds a modifier after the others. Builds a round body around the edges. */
+  async addBody(settings: BodyModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "body", settings });
+    return made;
+  }
+
   /** Adds a modifier after the others. Adds, cuts out or keeps the overlap with another object. */
   async addBoolean(settings: BooleanModifier): Promise<Modifier> {
     const made = new Modifier(newID(), this);
     await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "boolean", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Lets the faces appear one after another. */
+  async addBuild(settings: BuildModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "build", settings });
     return made;
   }
 
@@ -1852,10 +1986,38 @@ export class SceneObject {
     return made;
   }
 
+  /** Adds a modifier after the others. Moves with another object, such as clothing with a body. */
+  async addFollow(settings: FollowModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "follow", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Leaves out part of the mesh. */
+  async addHide(settings: HideModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "hide", settings });
+    return made;
+  }
+
   /** Adds a modifier after the others. Mirrors the object. */
   async addMirror(settings: MirrorModifier = {}): Promise<Modifier> {
     const made = new Modifier(newID(), this);
     await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "mirror", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Places pictures on the object as a projector would. */
+  async addProject(settings: ProjectModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "project", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Raises the surface by the brightness of a picture. */
+  async addRelief(settings: ReliefModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "relief", settings });
     return made;
   }
 
@@ -1901,6 +2063,13 @@ export class SceneObject {
     return made;
   }
 
+  /** Adds a modifier after the others. Bends the object between two others, like a cable. */
+  async addSpan(settings: SpanModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "span", settings });
+    return made;
+  }
+
   /** Adds a modifier after the others. Makes the surface smooth and round. */
   async addSubdivide(settings: SubdivideModifier = {}): Promise<Modifier> {
     const made = new Modifier(newID(), this);
@@ -1912,6 +2081,20 @@ export class SceneObject {
   async addTransfer(settings: TransferModifier): Promise<Modifier> {
     const made = new Modifier(newID(), this);
     await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "transfer", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Splits faces into triangles. */
+  async addTriangulate(settings: TriangulateModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "triangulate", settings });
+    return made;
+  }
+
+  /** Adds a modifier after the others. Makes waves or ripples that move with time. */
+  async addWaves(settings: WavesModifier = {}): Promise<Modifier> {
+    const made = new Modifier(newID(), this);
+    await this.scene.modifierAdd({ id: this.id, modifierID: made.id, kind: "waves", settings });
     return made;
   }
 

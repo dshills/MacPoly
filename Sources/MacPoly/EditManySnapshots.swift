@@ -123,10 +123,27 @@ extension InterfacePicture {
         select(room.ids("Lamp 1", "Lamp 2", "Lamp 3"), state)
     }
 
+    /// Two stools with Waves of different heights, one of them limited to a group.
+    private static func waves(_ state: DocumentEditorState) throws {
+        let stools = try room(state).ids("Stool 1", "Stool 2")
+        for (id, height) in zip(stools, [0.02, 0.05]) {
+            guard state.commit(.addModifier(objectID: id, modifier: ModifierSpec(kind: .shape(.waves(.init(height: height, length: 0.4)))))) else { throw CheckFailure(description: "No waves") }
+        }
+        select(stools, state)
+        guard let own = state.snapshot.objects[stools[1]]?.kind.meshData?.modifiers.last,
+              state.addGroup(to: stools[1], name: "Seat", weights: .empty, limiting: own) != nil else { throw CheckFailure(description: "No group") }
+        func read(_ id: ObjectID) -> ModifierSpec? { state.snapshot.objects[id]?.kind.meshData?.modifiers.last }
+        guard let mine = read(stools[1]) else { return }
+        state.changeModifier(mine, on: stools[1]) { $0[number: "length"] = 0.3 }
+        try must(read(stools[0])?[number: "length"] == 0.3 && read(stools[0])?[number: "height"] == 0.02, "a typed length reaches both and the heights stay")
+        try must(read(stools[0])?.reach == nil && read(stools[1])?.reach != nil, "the group stays with its object")
+    }
+
     static let editMany: [InterfacePicture] = pictures.map { var picture = $0; picture.scene = roomScene; return picture }
 
     private static let pictures: [InterfacePicture] = both("many-lights", lamps) + both("many-meshes", stools) + [tall("many-materials", .material, stools), tall("many-materials", .material, light: true, stools),
-        tall("many-objects", .object, stools), tall("many-types", .object, mixedLights)] + both("list-order", dragging)
+        tall("many-objects", .object, stools), tall("many-types", .object, mixedLights),
+        tall("many-modifiers", .object, waves), tall("many-modifiers", .object, light: true, waves)] + both("list-order", dragging)
         + both("list-parent", parenting) + [InterfacePicture("list-refused", size: NSSize(width: 1024, height: 728), settle: 1500) { try refused($0.macPolyDocument.editorState) },
                                             InterfacePicture("edit-many-check", settle: 1500, prepare: checkMany)]
 

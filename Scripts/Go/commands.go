@@ -559,6 +559,44 @@ func (s *Scene) MeshRemoveLayer(fields MeshRemoveLayerFields) error {
 	return s.Command("mesh.removeLayer", fields, nil)
 }
 
+// MeshPaintColorsFields are the fields of mesh.paintColors.
+type MeshPaintColorsFields struct {
+	ID         string   `json:"id"`
+	Positions  Float64s `json:"positions"`
+	Radius     float64  `json:"radius"`
+	Color      *Vector  `json:"color,omitempty"`
+	Strength   *float64 `json:"strength,omitempty"`
+	Hardness   *float64 `json:"hardness,omitempty"`
+	Mode       *string  `json:"mode,omitempty"` // paint, erase, smooth
+	WholeFaces *bool    `json:"wholeFaces,omitempty"`
+	Mirror     *bool    `json:"mirror,omitempty"`
+	Faces      []int    `json:"faces,omitempty"`
+}
+
+// MeshPaintColorsResult is what mesh.paintColors returns.
+type MeshPaintColorsResult struct {
+	Corners int `json:"corners"`
+}
+
+// MeshPaintColors: Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+func (s *Scene) MeshPaintColors(fields MeshPaintColorsFields) (MeshPaintColorsResult, error) {
+	var result MeshPaintColorsResult
+	err := s.Command("mesh.paintColors", fields, &result)
+	return result, err
+}
+
+// MeshFillColorsFields are the fields of mesh.fillColors.
+type MeshFillColorsFields struct {
+	ID    string `json:"id"`
+	Color Vector `json:"color"`
+	Faces []int  `json:"faces,omitempty"`
+}
+
+// MeshFillColors: Fills a mesh, or some of its faces, with one linear color.
+func (s *Scene) MeshFillColors(fields MeshFillColorsFields) error {
+	return s.Command("mesh.fillColors", fields, nil)
+}
+
 // PhysicsRefineFields are the fields of physics.refine.
 type PhysicsRefineFields struct {
 	ID string `json:"id"`
@@ -1186,12 +1224,13 @@ type TexturesCombineFields struct {
 
 // TexturesCombineResult is what textures.combine returns.
 type TexturesCombineResult struct {
-	MaterialID string         `json:"materialID"`
-	Images     map[string]any `json:"images"`
-	Notes      []string       `json:"notes"`
+	MaterialID string           `json:"materialID"`
+	Images     map[string]any   `json:"images"`
+	Notes      []string         `json:"notes"`
+	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
 func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
 	var result TexturesCombineResult
 	err := s.Command("textures.combine", fields, &result)
@@ -1208,9 +1247,10 @@ type TexturesBakeFields struct {
 
 // TexturesBakeResult is what textures.bake returns.
 type TexturesBakeResult struct {
-	MaterialID string         `json:"materialID"`
-	Images     map[string]any `json:"images"`
-	Notes      []string       `json:"notes"`
+	MaterialID string           `json:"materialID"`
+	Images     map[string]any   `json:"images"`
+	Notes      []string         `json:"notes"`
+	Sets       []map[string]any `json:"sets"`
 }
 
 // TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
@@ -2192,6 +2232,18 @@ func (o Object) AddBevel(settings BevelModifier) (Modifier, error) {
 	return o.addModifier("bevel", settings)
 }
 
+// BodyModifier is for Object.AddBody. Settings that are left out use the values MacPoly starts with.
+type BodyModifier struct {
+	Radius    *float64 `json:"radius,omitempty"`
+	Detail    *int     `json:"detail,omitempty"`
+	Smoothing *int     `json:"smoothing,omitempty"`
+}
+
+// AddBody adds a modifier after the others. Builds a round body around the edges.
+func (o Object) AddBody(settings BodyModifier) (Modifier, error) {
+	return o.addModifier("body", settings)
+}
+
 // BooleanModifier is for Object.AddBoolean. Settings that are left out use the values MacPoly starts with.
 type BooleanModifier struct {
 	TargetObject string  `json:"targetObject"`
@@ -2201,6 +2253,23 @@ type BooleanModifier struct {
 // AddBoolean adds a modifier after the others. Adds, cuts out or keeps the overlap with another object.
 func (o Object) AddBoolean(settings BooleanModifier) (Modifier, error) {
 	return o.addModifier("boolean", settings)
+}
+
+// BuildModifier is for Object.AddBuild. Settings that are left out use the values MacPoly starts with.
+type BuildModifier struct {
+	Progress   *float64 `json:"progress,omitempty"`
+	Seconds    *float64 `json:"seconds,omitempty"`
+	Start      *float64 `json:"start,omitempty"`
+	Order      *string  `json:"order,omitempty"` // rise, scatter, asMade
+	Axis       *string  `json:"axis,omitempty"`  // x, y, z
+	Reversed   *bool    `json:"reversed,omitempty"`
+	WholeParts *bool    `json:"wholeParts,omitempty"`
+	Seed       *int     `json:"seed,omitempty"`
+}
+
+// AddBuild adds a modifier after the others. Lets the faces appear one after another.
+func (o Object) AddBuild(settings BuildModifier) (Modifier, error) {
+	return o.addModifier("build", settings)
 }
 
 // CurveModifier is for Object.AddCurve. Settings that are left out use the values MacPoly starts with.
@@ -2258,6 +2327,30 @@ func (o Object) AddDisplace(settings DisplaceModifier) (Modifier, error) {
 	return o.addModifier("displace", settings)
 }
 
+// FollowModifier is for Object.AddFollow. Settings that are left out use the values MacPoly starts with.
+type FollowModifier struct {
+	TargetObject *string  `json:"targetObject,omitempty"`
+	Manner       *string  `json:"manner,omitempty"` // surface, cage, object
+	Smoothing    *int     `json:"smoothing,omitempty"`
+	Strength     *float64 `json:"strength,omitempty"`
+	Reach        *float64 `json:"reach,omitempty"`
+	Fit          *string  `json:"fit,omitempty"`
+}
+
+// AddFollow adds a modifier after the others. Moves with another object, such as clothing with a body.
+func (o Object) AddFollow(settings FollowModifier) (Modifier, error) {
+	return o.addModifier("follow", settings)
+}
+
+// HideModifier is for Object.AddHide. Settings that are left out use the values MacPoly starts with.
+type HideModifier struct {
+}
+
+// AddHide adds a modifier after the others. Leaves out part of the mesh.
+func (o Object) AddHide(settings HideModifier) (Modifier, error) {
+	return o.addModifier("hide", settings)
+}
+
 // MirrorModifier is for Object.AddMirror. Settings that are left out use the values MacPoly starts with.
 type MirrorModifier struct {
 	Axis          *string  `json:"axis,omitempty"` // x, y, z
@@ -2269,6 +2362,35 @@ type MirrorModifier struct {
 // AddMirror adds a modifier after the others. Mirrors the object.
 func (o Object) AddMirror(settings MirrorModifier) (Modifier, error) {
 	return o.addModifier("mirror", settings)
+}
+
+// ProjectModifier is for Object.AddProject. Settings that are left out use the values MacPoly starts with.
+type ProjectModifier struct {
+	Source  *string  `json:"source,omitempty"`
+	Width   *float64 `json:"width,omitempty"`
+	Aspect  *float64 `json:"aspect,omitempty"`
+	Roll    *float64 `json:"roll,omitempty"`
+	UVLayer *int     `json:"uvLayer,omitempty"`
+}
+
+// AddProject adds a modifier after the others. Places pictures on the object as a projector would.
+func (o Object) AddProject(settings ProjectModifier) (Modifier, error) {
+	return o.addModifier("project", settings)
+}
+
+// ReliefModifier is for Object.AddRelief. Settings that are left out use the values MacPoly starts with.
+type ReliefModifier struct {
+	Image     *string  `json:"image,omitempty"`
+	Height    *float64 `json:"height,omitempty"`
+	Level     *float64 `json:"level,omitempty"`
+	Repeats   *float64 `json:"repeats,omitempty"`
+	Direction *string  `json:"direction,omitempty"` // outward, x, y, z
+	UVLayer   *int     `json:"uvLayer,omitempty"`
+}
+
+// AddRelief adds a modifier after the others. Raises the surface by the brightness of a picture.
+func (o Object) AddRelief(settings ReliefModifier) (Modifier, error) {
+	return o.addModifier("relief", settings)
 }
 
 // RemeshModifier is for Object.AddRemesh. Settings that are left out use the values MacPoly starts with.
@@ -2347,6 +2469,24 @@ func (o Object) AddSolidify(settings SolidifyModifier) (Modifier, error) {
 	return o.addModifier("solidify", settings)
 }
 
+// SpanModifier is for Object.AddSpan. Settings that are left out use the values MacPoly starts with.
+type SpanModifier struct {
+	From     *string  `json:"from,omitempty"`
+	To       *string  `json:"to,omitempty"`
+	Axis     *string  `json:"axis,omitempty"`     // x, y, z
+	Leaving  *string  `json:"leaving,omitempty"`  // -Z, +Z, +X, -X, +Y, -Y
+	Arriving *string  `json:"arriving,omitempty"` // -Z, +Z, +X, -X, +Y, -Y
+	Stretch  *bool    `json:"stretch,omitempty"`
+	Bend     *float64 `json:"bend,omitempty"`
+	Sag      *float64 `json:"sag,omitempty"`
+	Roll     *float64 `json:"roll,omitempty"`
+}
+
+// AddSpan adds a modifier after the others. Bends the object between two others, like a cable.
+func (o Object) AddSpan(settings SpanModifier) (Modifier, error) {
+	return o.addModifier("span", settings)
+}
+
 // SubdivideModifier is for Object.AddSubdivide. Settings that are left out use the values MacPoly starts with.
 type SubdivideModifier struct {
 	Levels             *int  `json:"levels,omitempty"`
@@ -2370,6 +2510,33 @@ type TransferModifier struct {
 // AddTransfer adds a modifier after the others. Copies surface data from another object.
 func (o Object) AddTransfer(settings TransferModifier) (Modifier, error) {
 	return o.addModifier("transfer", settings)
+}
+
+// TriangulateModifier is for Object.AddTriangulate. Settings that are left out use the values MacPoly starts with.
+type TriangulateModifier struct {
+}
+
+// AddTriangulate adds a modifier after the others. Splits faces into triangles.
+func (o Object) AddTriangulate(settings TriangulateModifier) (Modifier, error) {
+	return o.addModifier("triangulate", settings)
+}
+
+// WavesModifier is for Object.AddWaves. Settings that are left out use the values MacPoly starts with.
+type WavesModifier struct {
+	Shape  *string  `json:"shape,omitempty"` // rows, rings
+	Up     *string  `json:"up,omitempty"`    // x, y, z
+	Center *string  `json:"center,omitempty"`
+	Height *float64 `json:"height,omitempty"`
+	Length *float64 `json:"length,omitempty"`
+	Speed  *float64 `json:"speed,omitempty"`
+	Shift  *float64 `json:"shift,omitempty"`
+	Angle  *float64 `json:"angle,omitempty"`
+	Fade   *float64 `json:"fade,omitempty"`
+}
+
+// AddWaves adds a modifier after the others. Makes waves or ripples that move with time.
+func (o Object) AddWaves(settings WavesModifier) (Modifier, error) {
+	return o.addModifier("waves", settings)
 }
 
 // WeightedNormalModifier is for Object.AddWeightedNormal. Settings that are left out use the values MacPoly starts with.

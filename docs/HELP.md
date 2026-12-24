@@ -132,6 +132,10 @@ Drop pictures, models or projects on the window, or use the **File** menu.
 
 Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Array** and set **Arrange** to **Along a curve**. **Add Curve** makes a guide if the scene has none. See [Curve tools](CURVE_TOOLS.md).
 
+### Shape with modifiers
+
+**Add** in the Modifiers section shows every modifier as a picture of what it does. Use **Where** on its card to limit it to a selection, a painted area, a height, or the surroundings of another object. See [Modifiers and groups](MODIFIERS.md).
+
 ### Add wear and dirt
 
 **Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).
@@ -147,6 +151,17 @@ Select, drag, relax, stitch, straighten and pack UVs directly on the map in **UV
 ### Paint in layers
 
 Open **UV & Materials → Paint** and drag on the object to paint color, roughness, metal and height in layers. **Remove All** brings the original back. See [Texture painting](TEXTURE_PAINTING.md).
+
+### Color a shape without images
+
+Open **UV & Materials → Paint** and choose **On Points and Faces**. The colors belong to the shape, so it needs no unwrapping. They suit low-poly game models and go along to GLB and FBX.
+
+- **Whole Faces** keeps every face one flat color. **Points, Softly** lets colors run into each other.
+- Select several shapes to paint them in one stroke. **Mirror left and right** paints both sides of each shape.
+- Option-click takes a color from the shape. The bracket keys change the brush size. Escape puts the brush away.
+- Colors tint the material, so a white or light gray material shows them best. **Erase** brings the plain material back.
+
+For now the colors show while this brush is on. Other views and final pictures do not draw them yet.
 
 ### Sculpt with stamps and face sets
 

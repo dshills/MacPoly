@@ -381,7 +381,12 @@ struct SurfacePanelView: View {
 
     // MARK: - Paint
 
-    private var paintTask: some View { PaintPanel(editor: editorState, paint: editorState.paint) }
+    @ViewBuilder
+    private var paintTask: some View {
+        PaintKindPicker(editor: editorState)
+        if editorState.colorPaint.isChosen { ColorPaintPanel(editor: editorState, paint: editorState.colorPaint) }
+        else { PaintPanel(editor: editorState, paint: editorState.paint) }
+    }
 
     // MARK: - Unwrap
 

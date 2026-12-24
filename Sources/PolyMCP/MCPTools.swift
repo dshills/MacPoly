@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4530,6 +4530,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_reshape", "mesh_open", "mesh_simplify": return try await handleMeshTools(name, arguments)
             case "edge_set_values": return try await handleEdgeValues(arguments)
+            case "modifier_shape", "modifier_limit", "modifier_copy", "group_edit": return try await handleModifierAreas(name, arguments)
             case "object_set_shape": return try await handleShape(arguments)
             case "surface_edit": return try await handleSurface(arguments)
             case "build_steps": return try await runBuildSteps(arguments)
@@ -4671,6 +4672,7 @@ internal struct MCPToolRegistry: Sendable {
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
             case "object_physics": return try await handleObjectPhysics(arguments)
             case "camera_edit": return try await handleCameraEdit(arguments)
+            case "mesh_paint_colors": return try await handleColorPaint(arguments)
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)

@@ -49,6 +49,7 @@ public enum AutomationRegistry {
         .merging(AutomationTextures.fields) { first, _ in first }
         .merging(AutomationOrganizing.fields) { first, _ in first }
         .merging(AutomationRigging.fields) { first, _ in first }
+        .merging(AutomationColors.fields) { first, _ in first }
         .merging(AutomationVolumes.fields) { first, _ in first }
         .merging(AutomationSharing.fields) { first, _ in first }
         .merging(AutomationAnimation.fields) { first, _ in first }
@@ -109,6 +110,11 @@ public enum AutomationRegistry {
         let layer: String?
         let layerID: Int?
         let active, render: Bool?
+        // Colors on points
+        let radius, strength, hardness: Double?
+        let color: [Double]?
+        let mode: String?
+        let wholeFaces, mirror: Bool?
         // Many objects at once
         let part, place: String?
         let collectionIDs: [CollectionID]?
@@ -420,6 +426,7 @@ public enum AutomationRegistry {
                 }
             default:
                 let outcome = try AutomationOrganizing.perform(a, scene: scene)
+                    ?? AutomationColors.perform(a, scene: scene, cancelled: cancelled)
                     ?? AutomationVolumes.perform(a, scene: scene)
                     ?? AutomationSharing.perform(a, scene: scene)
                     ?? AutomationAnimation.perform(a, scene: scene)

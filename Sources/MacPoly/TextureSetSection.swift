@@ -171,7 +171,7 @@ struct TextureSetSection: View {
         } else {
             flow(looks, objects: ids.count, sets: sets)
             if sets > 1 {
-                StudioHint("One material cannot hold a different \(plan.differences), so this makes \(sets) sets in one step.")
+                StudioHint("The materials differ in \(plan.differences), so this makes \(sets) sets in one step.")
                     .accessibilityIdentifier("macpoly.materials.textureSet.sets")
             }
             sizes(set.size) { set.size = $0 }
