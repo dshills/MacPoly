@@ -12,6 +12,8 @@ struct ProfileMesh {
     var points = [SIMD3<Double>]()
     var counts = [UInt32]()
     var indices = [UInt32]()
+    /// One linear color for each point, or empty.
+    var colors = [SIMD4<Float>]()
 
     static func check(_ valid: Bool, _ message: String = "Invalid geometry or exchange budget exceeded.") throws {
         if !valid { throw ExchangeError.invalidInput(message) }
@@ -78,6 +80,10 @@ public enum AdditionalExchange {
             partial.insert(.normals)
         case .ply:
             note = "PLY 1.0 binary little endian output and binary little endian or ASCII polygon input."
+            if direction == .read {
+                note += " Colors on points become a color layer."
+                partial.insert(.colors)
+            }
         case .abc:
             return .init(format: format, direction: direction, units: "m", axes: axes,
                          native: [.geometry, .normals, .uvSets, .hierarchy, .caches, .timing], partial: [.animation, .cameras],
@@ -318,8 +324,10 @@ public enum AdditionalExchange {
             default: throw ExchangeError.unsupportedFeature(format.rawValue)
             }
             try geometry.validate()
-            mesh = try MeshHandle.buildFromRaw(id: id, positions: geometry.points, faceCornerCounts: geometry.counts,
-                                               faceVertexIndices: geometry.indices).get().mesh
+            let shape = try MeshHandle.buildFromRaw(id: id, positions: geometry.points, faceCornerCounts: geometry.counts,
+                                                    faceVertexIndices: geometry.indices).get().mesh
+            mesh = geometry.colors.isEmpty ? shape
+                : try shape.addingColorLayer(name: "Color", colors: geometry.indices.map { geometry.colors[Int($0)] })
         }
         let object = SceneObject(id: ObjectID(), name: name, collectionID: snapshot.rootCollectionID,
                                  parentID: nil, childOrder: 0, transform: .identity,
@@ -329,6 +337,7 @@ public enum AdditionalExchange {
         snapshot.collections[snapshot.rootCollectionID]?.objectIDs = [object.id]
         snapshot.meshes[id] = mesh
         snapshot.meshNames[id] = name
+        snapshot.addMaterialUnderPointColors()
         return .init(snapshot: snapshot, bounds: mesh.bounds,
                      report: .init(informationalNotes: description.notes))
     }

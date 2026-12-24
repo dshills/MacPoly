@@ -213,3 +213,34 @@ Local timings in milliseconds against 4bed2c9. The plane has 10,000 quads. Separ
 | Join | 17.0772 | 11.7126 |
 
 The earlier geometry results failed the layer check in all eleven cases. The editor guarded against committing missing layers and blocked layered joins and separations. These measurements exclude the editor and undo history. Small cube operations are particularly sensitive to timing noise. The comparison ran during a local build.
+
+## Speed targets
+
+`speed.py` measures what people wait for in the reference scenes and says pass or miss for each target in `speed_targets.json`. Build the MacPoly scheme in Release first. Run it on a Mac on power that nobody else is using.
+
+```sh
+python3 Scripts/Performance/speed.py measure --cli .build/dd/Build/Products/Release/macpoly --output .build/speed/run
+python3 Scripts/Performance/speed.py report .build/speed/run
+```
+
+A run can be stopped and started again with the same command. Finished parts are kept. `--scenes`, `--parts` and `--runs` limit the work, and `--quick` only tries the script. Put a command that takes turns on a shared Mac after `--wrap`. Every part runs alone in a fresh process. Its result records the load, how busy the graphics chip was just before, and the processor use of other programs, and is marked quiet only when both were low.
+
+| Part | What is timed |
+| --- | --- |
+| live | Opening until the first picture, turning the view for 100 frames, and dragging a material, light and position, at 2560 by 1440. Then the same turn without effects and with a quarter of the pixels. |
+| traced | The ray traced view after the view turned: the first picture, then 1 to 64 samples. |
+| reference | The 4,096 sample picture without denoising that final pictures are compared with. Made once. |
+| final | 1920 by 1080 pictures with 16 samples and then twice as many each time, once with and once without the denoiser, until each is clean or stops getting better. After three plain pictures it goes straight to the samples that should be clean. Then 3840 by 2160 and three animation frames with those samples. |
+
+Things to know when reading the numbers:
+
+- The live view is the app's own canvas without a window. Each time ends when the graphics chip has finished. The wait for the display and for the app's panels comes on top.
+- Opening does not include starting the app. The file is usually already in memory, so a first open after a restart takes longer.
+- Clean means a similarity (SSIM) of at least 0.98 at full size. For judging light in the ray traced view it means 0.95 against the same view after 256 samples, with both reduced to a quarter of the width and height. Look at the pictures too: a score does not see every blotch.
+- 4K and animation reuse the samples that were clean at 1080p. Flicker is not measured.
+
+Before merging, `guard` measures two Release builds in turns and reports each wait that got more than 5 percent slower and each picture that changed.
+
+```sh
+python3 Scripts/Performance/speed.py guard --before OLD/macpoly --after NEW/macpoly --output .build/speed/guard
+```

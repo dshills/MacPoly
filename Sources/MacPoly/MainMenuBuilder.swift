@@ -121,6 +121,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Import…", action: #selector(StudioWindowController.importSceneAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Save Blender Scene Copy…", action: #selector(StudioWindowController.saveBlenderSceneCopy(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Inspect Blender Project…", action: #selector(StudioWindowController.migrateBlendAction(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Bring a Move…", action: #selector(StudioWindowController.bringMoveAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Motion Capture (BVH)…", action: #selector(StudioWindowController.motionCaptureAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Exchange Profiles…", action: #selector(StudioWindowController.exchangeProfilesAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Import GLB (glTF 2.0)…", action: #selector(StudioWindowController.importGLBAction(_:)), keyEquivalent: "")
@@ -380,6 +381,12 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Apply Scale", action: #selector(StudioWindowController.objectApplyScale(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Apply Rotation", action: #selector(StudioWindowController.objectApplyRotation(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Make Mesh Unique", action: #selector(StudioWindowController.objectMakeUnique(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        for (title, id) in [("Attach to Bone…", "object.attachToBone"), ("Pick Up at This Frame…", "object.pickUpHere"),
+                            ("Let Go at This Frame", "object.letGoHere"), ("Detach from Bone", "object.detachFromBone")] {
+            let entry = menu.addItem(withTitle: title, action: #selector(StudioWindowController.assetCommand(_:)), keyEquivalent: "")
+            entry.representedObject = id
+        }
 
         item.submenu = menu
         return item

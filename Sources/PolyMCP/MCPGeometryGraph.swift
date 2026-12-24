@@ -13,7 +13,7 @@ extension MCPToolRegistry {
                 inputSchema: S.object(properties: ["search": S.string("Words that the node's name, purpose or group must contain.")])),
             MCPToolSchema(name: "geo_nodes_get", description: "Read an object's geometry node graph: nodes, settings, links, and the inputs it shows on the object with their values.",
                 inputSchema: S.object(properties: ["object": object], required: ["object"])),
-            MCPToolSchema(name: "geo_nodes_apply_starter", description: "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.",
+            MCPToolSchema(name: "geo_nodes_apply_starter", description: "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.",
                 inputSchema: S.object(properties: [
                     "object": object, "starter": S.string("Starter graph", enumValues: GeometryStarter.allCases.map(\.rawValue)),
                     "source": S.string("Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene."),
@@ -25,6 +25,9 @@ extension MCPToolRegistry {
                     "steps": .object(["type": .string("array"), "description": .string("""
                         Up to 256 steps. Name nodes by name or UUID. \
                         {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, \
+                        {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. \
+                        Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, \
+                        and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. \
                         {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, \
                         {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, \
                         {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. \
@@ -241,6 +244,12 @@ extension MCPToolRegistry {
         case "mute":
             guard let muted = step["muted"]?.boolValue else { throw graphProblem("“mute” needs “muted”.") }
             graph.nodes[try row("node")].muted = muted
+        case "addForEach":
+            let id = try graph.addForEachPart(at: SIMD2((graph.nodes.map(\.canvasPosition.x).max() ?? 0) + 260, 120))
+            if let name = step["name"]?.stringValue, !name.isEmpty, let i = graph.nodes.firstIndex(where: { $0.id == id }) { graph.nodes[i].name = name }
+        case "forEach":
+            let i = try row("node")
+            try graph.setParts(try eachPart(step, of: graph.nodes[i], in: graph), of: graph.nodes[i].id)
         case "connect":
             let from = graph.nodes[try row("from")], to = graph.nodes[try row("to")]
             let output = try socket("fromSocket", graph.outputSockets(of: from), from)
@@ -331,8 +340,10 @@ extension MCPToolRegistry {
         return .object([
             "graphID": .string(graph.id.uuidString), "name": .string(graph.name),
             "nodes": .array(used.nodes.map { node in
-                .object(["id": .string(node.id.uuidString), "name": .string(node.name), "kind": .string(node.kind.rawValue), "muted": .bool(node.muted),
-                         "hasFields": .bool(node.fields != nil), "settings": .object(node.parameters.mapValues(\.fieldJSON))])
+                var item: [String: JSONValue] = ["id": .string(node.id.uuidString), "name": .string(node.name), "kind": .string(node.kind.rawValue), "muted": .bool(node.muted),
+                         "hasFields": .bool(node.fields != nil), "settings": .object(node.parameters.mapValues(\.fieldJSON))]
+                if let each = node.each { item["forEach"] = describeParts(each) }
+                return .object(item)
             }),
             "links": .array(graph.links.map { link in
                 .string("\(names[link.fromNodeID] ?? "?").\(link.fromSocket) → \(names[link.toNodeID] ?? "?").\(link.toSocket)")

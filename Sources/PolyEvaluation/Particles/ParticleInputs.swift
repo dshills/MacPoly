@@ -94,6 +94,8 @@ struct ParticleInputs: Sendable {
             (object.viewportVisible, object.renderVisible, object.locked) = (true, true, false)
             try feed(object)
         }
+        // The bones that carry the emitter or a force, such as a hand with a torch.
+        for rig in snapshot.carryingRigs(reading).sorted() { if let rig = snapshot.skeletons[rig] { try feed(rig) } }
         if let clip { for own in snapshot.ownClips(behind: reading, while: clip) { if let own = snapshot.clips[own] { try feed(own) } } }
         if let animation = snapshot.propertyAnimation, !animation.isEmpty { hash.update(data: try animation.encoded()) }
         return Data(hash.finalize()).base64EncodedString()
