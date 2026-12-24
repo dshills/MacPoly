@@ -83,7 +83,7 @@ public enum AutomationRegistry {
         let meshID: MeshID?
         let nodeID: NodeID?
         let ids: [ObjectID]?
-        let property, name, primitive: String?
+        let property, name, primitive, gun: String?
         let value: Double?
         let translation, rotation, scale, size: [Double]?
         let visible, renderVisible, locked, preserveWorld, muted: Bool?
@@ -106,6 +106,7 @@ public enum AutomationRegistry {
         let height, head, legs, width, turnDegrees, speed: Double?
         let skin, hair, top, bottom, shoes, eyes, lips, belt, eyeWhites, pupils, brows, mouth: [Double]?
         let expressions: Bool?
+        let blinks: Bool?
         let detail: String?
         let moves: [String]?
         let finish: String?
