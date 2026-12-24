@@ -76,7 +76,7 @@ struct MeshLayerControls: View {
                     Button { moveLayer(item.id, to: index+1) } label: { Image(systemName: "chevron.down") }
                         .disabled(index+1 == list.count).help("Move down")
                     Button {
-                        edit("Remove Layer") { try $0.removingLayer(item.id, color: color) }
+                        if color { editor.colorPaint.removeLayer(item.id, editor: editor) } else { edit("Remove Layer") { try $0.removingLayer(item.id) } }
                     } label: { Image(systemName: "minus.circle") }
                     .disabled(!color && list.count == 1).help("Remove this layer")
                 }
@@ -97,7 +97,7 @@ struct MeshLayerControls: View {
                         let added = try source.addingUVLayer(name: name)
                         return try added.activatingUVLayer(added.uvLayers.last!.id)
                     }
-                }.disabled(name.isEmpty || list.count >= 8)
+                }.disabled(name.isEmpty || list.count >= 8 || color && !mesh.canAddColorLayer)
             }
             if color, let layer = mesh.activeColorLayerID {
                 HStack {
@@ -150,15 +150,19 @@ struct MeshLayerControls: View {
               let space = NSColorSpace(cgColorSpace: linear),
               let color = NSColor(fill).usingColorSpace(space) else { return }
         let rgba = SIMD4(Float(color.redComponent), Float(color.greenComponent), Float(color.blueComponent), Float(color.alphaComponent))
-        edit("Fill Corner Colors") { source in
-            let ids = selectedCorners(source)
-            guard var colors = source.cornerColors(layerID: layer), !selectionOnly || !ids.isEmpty else {
-                throw PolyCoreError.invalidOperation("Select faces or corners to fill.")
-            }
-            let corners = source.corners
+        guard let object = editor.selection.activeObjectID, let shown = editor.activeMeshHandle else { return }
+        do {
+            let ids = selectedCorners(shown)
+            guard !selectionOnly || !ids.isEmpty else { throw PolyCoreError.invalidOperation("Select faces or corners to fill.") }
+            // The plain color of the material goes under the paint, so the fill is the color that was picked.
+            let shapes = try ColorPainting.shapes([object], in: editor.committedSnapshot)
+            guard let shape = shapes.first, var colors = shape.mesh.cornerColors(layerID: layer) else { return }
+            let corners = shape.mesh.corners
             for index in colors.indices where !selectionOnly || ids.contains(corners[index].id) { colors[index] = rgba }
-            return try source.replacingColorLayer(layer, colors: colors)
-        }
+            let filled = try shape.mesh.replacingColorLayer(layer, colors: colors)
+            _ = editor.commit(.batch(commands: try ColorPainting.whitening(shapes, in: editor.committedSnapshot)
+                + [.replaceMesh(meshID: shape.meshID, newMesh: filled, label: "Fill Corner Colors")], label: "Fill Corner Colors"))
+        } catch { editor.reportTransientError(error.localizedDescription) }
     }
 
     private func move(_ mesh: MeshHandle, rotate: Bool) {

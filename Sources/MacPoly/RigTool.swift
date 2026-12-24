@@ -692,6 +692,25 @@ final class RigTool {
 
     static let highlight = SIMD4<Float>(1, 0.55, 0.12, 1)
 
+    /// Draws one bone as a bright solid.
+    static func addBone(_ bone: EvaluatedBoneSegment, fill alpha: Float = 0.5, to overlay: inout SketchOverlayState) {
+        overlay.points.append(.init([bone.headWorld, bone.tailWorld], color: highlight, size: 7))
+        let axis = bone.tailWorld - bone.headWorld, length = simd_length(axis)
+        guard length > 1e-9 else { return }
+        var faces = [SIMD3<Double>](), edges = [SIMD3<Double>](), fill = highlight
+        let way = axis / length, side = simd_cross(way, abs(way.y) < 0.9 ? [0, 1, 0] : [1, 0, 0]).normalized() ?? [1, 0, 0]
+        let up = simd_cross(way, side), wide = min(max(length * 0.10, 0.015), 0.18), base = bone.headWorld + axis * 0.2
+        let ring = [side, up, -side, -up].map { base + $0 * wide }
+        for i in 0..<4 {
+            let a = ring[i], b = ring[(i + 1) % 4]
+            faces += [bone.headWorld, a, b, bone.tailWorld, b, a]
+            edges += [bone.headWorld, a, a, b, a, bone.tailWorld]
+        }
+        fill.w = alpha
+        overlay.triangles.append(.init(faces, color: fill))
+        overlay.lines.append(.init(edges, color: highlight))
+    }
+
     func brushCursor(in editor: DocumentEditorState) -> BrushCursorOverlayState? {
         owns(editor) && isPainting ? weights.cursor : nil
     }
@@ -708,25 +727,9 @@ final class RigTool {
         guard let found = editor.currentPacket?.skeletons.first(where: { $0.id == skeletonID }) else { return nil }
         var overlay = SketchOverlayState()
         overlay.isOnTop = true
-        var faces = [SIMD3<Double>](), edges = [SIMD3<Double>](), ends = [SIMD3<Double>]()
         for bone in found.bones where stage == .weights ? bone.jointID == weights.joint : bones.contains(bone.jointID) {
-            let axis = bone.tailWorld - bone.headWorld, length = simd_length(axis)
-            ends += [bone.headWorld, bone.tailWorld]
-            guard length > 1e-9 else { continue }
-            let way = axis / length, side = simd_cross(way, abs(way.y) < 0.9 ? [0, 1, 0] : [1, 0, 0]).normalized() ?? [1, 0, 0]
-            let up = simd_cross(way, side), wide = min(max(length * 0.10, 0.015), 0.18), base = bone.headWorld + axis * 0.2
-            let ring = [side, up, -side, -up].map { base + $0 * wide }
-            for i in 0..<4 {
-                let a = ring[i], b = ring[(i + 1) % 4]
-                faces += [bone.headWorld, a, b, bone.tailWorld, b, a]
-                edges += [bone.headWorld, a, a, b, a, bone.tailWorld]
-            }
+            Self.addBone(bone, fill: stage == .weights ? 0.25 : 0.5, to: &overlay)
         }
-        var fill = Self.highlight
-        fill.w = stage == .weights ? 0.25 : 0.5
-        overlay.triangles = [.init(faces, color: fill)]
-        overlay.lines = [.init(edges, color: Self.highlight)]
-        overlay.points = [.init(ends, color: Self.highlight, size: 7)]
         if !editor.overlayOptions.showIcons, !editor.overlayOptions.showOutlines {
             overlay.lines.append(.init(found.bones.flatMap { [$0.headWorld, $0.tailWorld] }, color: SIMD4(0.22, 0.74, 0.97, 1)))
         }

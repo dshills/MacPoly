@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -216,7 +216,7 @@ internal struct MCPToolRegistry: Sendable {
                 "position": MCPSchemaBuilder.vec3("Light world position [x,y,z]."),
                 "target": MCPSchemaBuilder.vec3("Target point [x,y,z] the light aims toward (default [0,0,0])."),
                 "color": MCPSchemaBuilder.vec3("Linear RGB color [r,g,b] (default [1,1,1])."),
-                "intensity": MCPSchemaBuilder.number("Intensity (lux for directional, candela for point/spot)."),
+                "intensity": MCPSchemaBuilder.number("Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene."),
                 "range": MCPSchemaBuilder.number("Optional finite attenuation range in meters for punctual lights."),
                 "innerConeDegrees": MCPSchemaBuilder.number("Spot light inner cone angle in degrees (default 20)."),
                 "outerConeDegrees": MCPSchemaBuilder.number("Spot light outer cone angle in degrees (default 35)."),
@@ -249,10 +249,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.",
+            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
+                    "alongside": MCPSchemaBuilder.array(items: MCPSchemaBuilder.string("Object name or UUID."), description: "List what belongs to it, such as a held sword or a horse, so the copies stay together."),
                     "linked": MCPSchemaBuilder.boolean("Share base mesh data with source object (default false)."),
                     "newName": MCPSchemaBuilder.string("Optional name for the duplicated object."),
                     "offset": MCPSchemaBuilder.vec3("Translation offset [dx,dy,dz] applied to the duplicate.")
@@ -573,7 +574,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "environment_set",
-            description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
+            description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
@@ -4230,6 +4231,7 @@ internal struct MCPToolRegistry: Sendable {
                     "object": MCPSchemaBuilder.string("Constrained object name or UUID."),
                     "kind": MCPSchemaBuilder.string("Constraint kind.", enumValues: ["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"]),
                     "targetObject": MCPSchemaBuilder.string("Target name or UUID, required for a new Child Of."),
+                    "targetBone": MCPSchemaBuilder.string("Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone."),
                     "constraintID": MCPSchemaBuilder.string("Edit the specified Child Of instead of adding one."),
                     "inverse": MCPSchemaBuilder.string("Child Of inverse operation. Defaults to set on creation and keep on edit.", enumValues: ["set", "keep", "clear"]),
                     "frame": MCPSchemaBuilder.integer("Set Inverse at this frame of the active clip (default 0)."),
@@ -4587,6 +4589,7 @@ internal struct MCPToolRegistry: Sendable {
                  "material_nodes_update", "material_nodes_remove": return try await handleMaterialNodes(name, arguments)
             case "mesh_groom": return try await handleGroom(arguments)
             case "asset_library": return try await handleAssetLibrary(arguments)
+            case "object_attach_to_bone": return try await handleBoneAttachment(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
@@ -4624,6 +4627,7 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_voxel_remesh": return try await handleMeshVoxelRemesh(arguments)
             case "mesh_quad_remesh": return try await handleMeshQuadRemesh(arguments)
             case "mesh_decimate": return try await handleMeshDecimate(arguments)
+            case "mesh_budget": return try await handleTriangleBudget(arguments)
             case "object_add_curve_sweep": return try await handleObjectAddCurveSweep(arguments)
             case "object_add_lathe": return try await handleObjectAddLathe(arguments)
             case "object_add_3d_text": return try await handleObjectAdd3DText(arguments)
@@ -4655,6 +4659,7 @@ internal struct MCPToolRegistry: Sendable {
             case "geo_nodes_catalog", "geo_nodes_get", "geo_nodes_apply_starter", "geo_nodes_edit_graph", "geo_nodes_set_inputs", "geo_nodes_share",
                  "geo_nodes_key_input":
                 return try await handleGeometryGraph(name, arguments)
+            case "building_add": return try await handleBuilding(arguments)
             case "geo_group_list", "geo_group_get", "geo_group_create", "geo_group_edit", "geo_group_use", "geo_group_ungroup":
                 return try await handleGeometryGroup(name, arguments)
             case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
@@ -5755,9 +5760,16 @@ internal struct MCPToolRegistry: Sendable {
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let linked = args["linked"]?.boolValue ?? false
         let offset = args["offset"]?.vec3Value ?? .zero
+        var others = [ObjectID]()
+        if let list = args["alongside"], !list.isNull {
+            guard let names = list.arrayValue, names.allSatisfy({ $0.stringValue != nil }) else {
+                throw MCPToolError(code: "INVALID_ARGUMENT", message: "'alongside' must be a list of object names or UUIDs.")
+            }
+            others = try names.compactMap(\.stringValue).map { try resolveObject($0, in: snapshot).id }.filter { $0 != obj.id }
+        }
 
         let (afterDup, dupSelection, _) = try await host.applyCommand(
-            .duplicateObjects(objectIDs: [obj.id], linked: linked, offset: offset),
+            .duplicateObjects(objectIDs: others + [obj.id], linked: linked, offset: offset),
             label: nil
         )
         guard let newID = dupSelection.activeObjectID ?? dupSelection.selectedObjectIDs.last else {
@@ -5769,16 +5781,30 @@ internal struct MCPToolRegistry: Sendable {
             finalSnap = renamedSnap
         }
         let created = finalSnap.objects[newID]
-        let rig = created?.kind.meshData?.skinBinding.flatMap { finalSnap.skeletons[$0.skeletonID] }.flatMap { snapshot.skeletons[$0.id] == nil ? $0 : nil }
-        return .json(.object([
+        var result: [String: JSONValue] = [
             "objectID": .string(newID.uuidString),
             "name": .string(created?.name ?? ""),
             "linked": .bool(linked),
             "translation": .from(created?.transform.translation ?? .zero)
-        ].merging(rig.map { rig in
+        ]
+        if let id = created?.kind.meshData?.skinBinding?.skeletonID, snapshot.skeletons[id] == nil, let rig = finalSnap.skeletons[id] {
             // A copied character has bones and moves of its own.
-            ["skeleton": .string(rig.name), "clips": .array(finalSnap.clips.values.filter { snapshot.clips[$0.id] == nil }.map(\.name).sorted().map { .string($0) })]
-        } ?? [:]) { a, _ in a }))
+            let moves = finalSnap.clips.values.filter { clip in
+                snapshot.clips[clip.id] == nil && clip.tracks.contains { track in
+                    switch track.target {
+                    case .jointTranslation(id, _), .jointRotation(id, _), .jointScale(id, _): true
+                    default: false
+                    }
+                }
+            }
+            result["skeleton"] = .string(rig.name)
+            result["clips"] = .array(moves.map(\.name).sorted().map { .string($0) })
+        }
+        if !others.isEmpty {
+            let copies = dupSelection.selectedObjectIDs.filter { $0 != newID }.compactMap { finalSnap.objects[$0]?.name }
+            result["alongside"] = .array(copies.map { .string($0) })
+        }
+        return .json(.object(result))
     }
 
     private func handleObjectReparent(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -5811,12 +5837,19 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot = await host.readSnapshot()
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let keepChildren = args["keepChildren"]?.boolValue ?? false
-        let (nextSnap, _, _) = try await host.applyCommand(.deleteObjects(objectIDs: [obj.id], keepChildren: keepChildren), label: nil)
-        return .json(.object([
+        // A character takes its bones and moves along, as in the app.
+        let character = FigureRemoval(of: [obj.id], in: snapshot)
+        let (nextSnap, _, _) = try await host.applyCommand(character.command(deleting: [obj.id], keepChildren: keepChildren, in: snapshot), label: nil)
+        var result: [String: JSONValue] = [
             "deletedObjectID": .string(obj.id.uuidString),
             "deletedName": .string(obj.name),
             "remainingObjectCount": .int(Int64(nextSnap.objects.count))
-        ]))
+        ]
+        if !character.isEmpty {
+            result["deletedSkeletons"] = .array(character.skeletons.compactMap { snapshot.skeletons[$0]?.name }.sorted().map { .string($0) })
+            result["deletedClips"] = .array(character.clips.compactMap { snapshot.clips[$0]?.name }.sorted().map { .string($0) })
+        }
+        return .json(.object(result))
     }
 
     private func handleObjectRename(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
@@ -6588,7 +6621,7 @@ internal struct MCPToolRegistry: Sendable {
                     suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, or transparent."
                 )
             }
-            env.preset = preset
+            env.choose(preset)
         }
         if let bg = args["backgroundColor"]?.vec3Value {
             env.backgroundColor = bg
@@ -6609,7 +6642,7 @@ internal struct MCPToolRegistry: Sendable {
             env.hdriVisibleInBackground = vis
         }
 
-        _ = try await host.applyCommand(.updateEnvironment(env), label: nil)
+        _ = try await host.applyCommand(snapshot.settingEnvironment(env), label: nil)
         return .json(.object([
             "preset": .string(env.preset.rawValue),
             "backgroundColor": .from(env.backgroundColor),
@@ -9064,10 +9097,12 @@ internal struct MCPToolRegistry: Sendable {
                     return clip
                 }
             }
+            let names = snapshot.clips.values.map(\.name).sorted(), more = names.count > 20 ? " and \(names.count - 20) more" : ""
             throw MCPToolError(
                 code: "CLIP_NOT_FOUND",
                 message: "Animation clip '\(identifier)' was not found.",
-                suggestedAction: "Create a clip with clip_create or inspect clips with scene_inspect."
+                suggestedAction: names.isEmpty ? "This project has no clips. Create one with clip_create."
+                    : "Clips: \(names.prefix(20).map { "'\($0)'" }.joined(separator: ", "))\(more)."
             )
         }
         if let active = snapshot.renderSettings.activeClipID, let clip = snapshot.clips[active] {
@@ -15394,7 +15429,16 @@ internal struct MCPToolRegistry: Sendable {
             throw MCPToolError(code: "INVALID_CONSTRAINT_KIND", message: "Unsupported constraint kind '\(kindStr)'.")
         }
 
-        let constraint = ObjectConstraint(influence: influence, kind: kind)
+        var constraint = ObjectConstraint(influence: influence, kind: kind)
+        if let bone = args["targetBone"], !bone.isNull {
+            guard let name = bone.stringValue, kind.canTargetBone else {
+                throw MCPToolError(code: "INVALID_CONSTRAINT", message: "Only trackTo, copyLocation, copyRotation and copyScale can follow a bone.")
+            }
+            guard let targetID, let rig = snapshot.objects[targetID]?.kind.meshData?.skinBinding.flatMap({ snapshot.skeletons[$0.skeletonID] }) else {
+                throw MCPToolError(code: "INVALID_TARGET", message: "targetBone needs the character it belongs to. Give a mesh with an armature as targetObject.")
+            }
+            constraint = constraint.following(BoneLink(skeletonID: rig.id, jointID: try resolveJoint(name, in: rig).id, characterID: targetID))
+        }
         _ = try await host.applyCommand(.addConstraint(objectID: obj.id, constraint: constraint), label: "Add \(kind.displayName)")
         return .json(.object([
             "constraintID": .string(constraint.id.uuidString),
@@ -15480,6 +15524,12 @@ internal struct MCPToolRegistry: Sendable {
             if case .childOf(let target, let inverse) = c.kind {
                 fields["targetObjectID"] = .string(target.uuidString)
                 fields["inverse"] = .array(inverse.values.map(JSONValue.double))
+            }
+            if let link = c.bone {
+                fields["skeletonID"] = .string(link.skeletonID.uuidString)
+                fields["boneID"] = .string(link.jointID.uuidString)
+                fields["bone"] = .string(snapshot.boneName(link))
+                if let character = link.characterID { fields["characterID"] = .string(character.uuidString) }
             }
             return .object(fields)
         }

@@ -49,7 +49,7 @@ public enum SkinningEvaluator {
                 EvaluatedBoneSegment(jointID: $0.jointID, name: $0.name, headWorld: place.transformPoint($0.headWorld),
                                      tailWorld: place.transformPoint($0.tailWorld), isEndEffector: $0.isEndEffector)
             }, jointWorldMatrices: solved.jointWorldMatrices.mapValues { place * $0 },
-               jointInverseBindMatrices: solved.jointInverseBindMatrices.mapValues { $0 * back }, place: place, missing: solved.missing)
+               jointInverseBindMatrices: solved.jointInverseBindMatrices.mapValues { $0 * back }, place: place, carrier: skeleton.carrier, missing: solved.missing)
         }
         let orderedIndices = try topologicalJointOrder(joints: skeleton.joints)
         let jointByID = Dictionary(uniqueKeysWithValues: skeleton.joints.map { ($0.id, $0) })
@@ -137,6 +137,7 @@ public enum SkinningEvaluator {
             bones: bones,
             jointWorldMatrices: worldByID,
             jointInverseBindMatrices: inverseBindMatrices,
+            carrier: skeleton.carrier,
             missing: missing
         )
     }

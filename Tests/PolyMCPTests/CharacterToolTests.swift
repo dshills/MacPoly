@@ -53,6 +53,21 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertEqual(after.semanticHash(), before.semanticHash())
     }
 
+    func testAnAgentDeletesACharacterWithItsBonesAndMoves() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["walk","attack"]}"#)
+        let whole = await host.readSnapshot()
+        for settings in [#"{"object":"Hero"}"#, #"{"object":"Hero","keepChildren":true}"#] {
+            let reply = try await call("object_delete", settings)
+            XCTAssertEqual(reply["deletedSkeletons"]?.arrayValue?.compactMap(\.stringValue), ["Hero Rig"])
+            XCTAssertEqual(reply["deletedClips"]?.arrayValue?.count, 2)
+            let left = await host.readSnapshot()
+            XCTAssertTrue(left.objects.isEmpty && left.skeletons.isEmpty && left.clips.isEmpty)
+            _ = try await host.undo()
+            let back = await host.readSnapshot()
+            XCTAssertEqual(back.semanticHash(), whole.semanticHash())
+        }
+    }
+
     /// An agent places a figure, then moves, turns and resizes it. It keeps its shape and its moves, and a game gets it at the origin.
     func testAFigureKeepsItsMovesWhereverAnAgentPutsIt() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk","attack"],"translation":[1,0,2],"turnDegrees":90}"#)

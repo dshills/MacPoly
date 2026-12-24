@@ -69,6 +69,16 @@ def studio(package):
     return {k: mesh[k] for k in ("positions", "counts", "indices")}, *([[round(x, 6) for x in o[k]] for k in ("translation", "rotation", "scale")] for o in (ball, light))
 
 
+def start(file, folder):
+    """Runs one of the first examples in a folder of its own, from an empty project."""
+    folder.mkdir()
+    copy = folder / file.name
+    copy.write_bytes(file.read_bytes())
+    command = [CLI, "script", "run", copy, "--output", folder / "made.macpoly", "--libraries", ROOT / "Scripts", "--json",
+               "--allow", ALLOW + ",tools.run", "--files", folder]
+    return subprocess.run(command, capture_output=True, text=True, timeout=300)
+
+
 def main():
     # The clients are written from these files, so an old file would make old clients look current.
     for file, options in {"scripting-v1.json": [], "tools-v1.json": ["--tools"]}.items():
@@ -83,6 +93,9 @@ def main():
         jobs = {**{kind: pool.submit(script, ROOT / f"Examples/Scripting/stool.{kind}", place / f"{kind}.macpoly", "4") for kind in LANGUAGES},
                 **{f"light {kind}": pool.submit(script, ROOT / f"Examples/Scripting/light.{kind}", place / f"light-{kind}.macpoly", allow="document.edit,tools.run")
                    for kind in LANGUAGES},
+                # Without a project, and from a copy, because hero writes a file beside itself.
+                **{f"{name}.{kind}": pool.submit(start, ROOT / f"Examples/Scripting/{name}.{kind}", place / f"{name}-{kind}")
+                   for name in ("crates", "hero") for kind in ("py", "ts")},
                 "no tools": pool.submit(script, ROOT / "Examples/Scripting/light.py", place / "no tools.macpoly"),
                 "refused": pool.submit(script, ROOT / "Examples/Scripting/stool.py", place / "refused.macpoly", allow="document.edit"),
                 "crash": pool.submit(script, crash, place / "crash.macpoly")}
@@ -100,6 +113,10 @@ def main():
         studios = list(pool.map(studio, [place / f"light-{kind}.macpoly" for kind in LANGUAGES]))
         for kind, made in zip(LANGUAGES, studios):
             assert made == studios[0], f"{LANGUAGES[kind]} got something else from the tools"
+        for name, words in (("crates", "Made 10 crates"), ("hero", "robin.glb")):
+            for kind in ("py", "ts"):
+                made = done[f"{name}.{kind}"]
+                assert made.returncode == 0 and words in made.stderr + made.stdout, (name, kind, made.stdout, made.stderr)
         assert "not allowed" in done["refused"].stderr and "stop here" in done["crash"].stderr
         for name in ("refused", "crash", "no tools"):
             assert done[name].returncode == 3 and not (place / f"{name}.macpoly").exists(), done[name]
