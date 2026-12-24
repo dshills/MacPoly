@@ -59,7 +59,7 @@ Every untrusted package and import is checked against these hard bounds before a
 | Catmull–Clark Subdivision modifier levels | `0..3` levels |
 | Bevel segments | `1..8` segments |
 | Loop cut count | `1..32` cuts |
-| Offline render image dimensions | `16..4,096 px` per side (even or odd) |
+| Offline render image dimensions | `16..4,096 px` per side (even or odd). Single path traced pictures: up to `16,384 px`, in tiles, with up to 1 GB of memory on top of the scene |
 | Offline render spatial samples | `1×` or `4×` |
 | Animation frame rate | `1..120` integer fps (clock: `27,720,000` ticks/sec) |
 | Undo history memory budget | `512 MiB` (≥ 100 ordinary reference-prop edits) |
@@ -121,9 +121,11 @@ A project has the required feature `camera-optics.v1` when one of its cameras ha
 
 Blender 5.3 frames cameras from MacPoly's FBX and Alembic files the same way, except that it has no squeeze and always fits the sensor by its longer side. It also reads three values in units of its own, so set them again there: a focus that moves in FBX, any focus in Alembic, and the width of orthographic cameras in FBX.
 
-### 2.7 Motion caches and moving aims need reader 1.17.0
+### 2.7 Motion caches, moving aims and large pictures need reader 1.17.0
 
 A rig whose elbows or knees aim at an object that moves has the required feature `moving-poles.v1`. Flips and weapon moves use it. Earlier versions of MacPoly refuse to open such a project. Rigs without it are written as before.
+
+A project whose picture size is more than 4,096 pixels a side has the required feature `large-pictures.v1`. Earlier versions of MacPoly refuse to open it, because they cannot render that size. Projects with smaller pictures are written as before.
 
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 

@@ -218,6 +218,8 @@ public struct RenderJobProgress: Sendable, Equatable {
     public var diagnostics: [DiagnosticItem]
     public var errorMessage: String?
     public var failedFrame: Int?
+    /// How much of the current picture is finished, from 0 to 1. Only large pictures tell.
+    public var pictureProgress = 0.0
 
     public init(
         id: RenderJobID,
@@ -253,7 +255,7 @@ public struct RenderJobProgress: Sendable, Equatable {
 
     public var fractionCompleted: Double {
         guard totalFrames > 0 else { return 0.0 }
-        return min(1.0, max(0.0, Double(completedFrames) / Double(totalFrames)))
+        return min(1.0, max(0.0, (Double(completedFrames) + pictureProgress) / Double(totalFrames)))
     }
 }
 

@@ -577,7 +577,7 @@
       ],
       "properties": {
         "kind": { "const": "render" },
-        "mode": { "type": "string", "enum": ["single", "sequence"] },
+        "mode": { "type": "string", "enum": ["single", "sequence", "movie", "estimate"] },
         "cameraID": { "$ref": "#/$defs/nullableUUID" },
         "cameraName": {
           "oneOf": [{ "type": "string" }, { "type": "null" }]
@@ -586,8 +586,8 @@
         "clipName": {
           "oneOf": [{ "type": "string" }, { "type": "null" }]
         },
-        "width": { "type": "integer", "minimum": 16, "maximum": 4096 },
-        "height": { "type": "integer", "minimum": 16, "maximum": 4096 },
+        "width": { "type": "integer", "minimum": 16, "maximum": 16384 },
+        "height": { "type": "integer", "minimum": 16, "maximum": 16384 },
         "samples": { "type": "integer", "enum": [1, 4] },
         "transparentBackground": { "type": "boolean" },
         "framesRendered": { "type": "integer", "minimum": 0 },
@@ -596,6 +596,8 @@
         "manifestPath": {
           "oneOf": [{ "type": "string" }, { "type": "null" }]
         },
+        "estimatedSeconds": { "type": "number", "minimum": 0, "description": "Only for pictures of more than 4096 pixels a side." },
+        "estimatedMemoryBytes": { "type": "integer", "minimum": 0, "description": "At most, on top of the scene. Only for pictures of more than 4096 pixels a side." },
         "elapsedSeconds": { "type": "number", "minimum": 0 }
       },
       "additionalProperties": true

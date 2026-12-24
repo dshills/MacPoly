@@ -2499,11 +2499,13 @@ export interface RenderFrameTool {
   readonly denoise?: boolean;
   /** Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). */
   readonly engine?: "raster" | "pathtracer";
+  /** Only tell how long a picture of more than 4096 pixels a side takes, and how much memory. Ask this before a large render (default false). */
+  readonly estimateOnly?: boolean;
   /** Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's. */
   readonly focusDistance?: number;
   /** Animation frame to render (default 0). */
   readonly frame?: number;
-  /** Render height in pixels (16-4096, default 512). */
+  /** Render height in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath. */
   readonly height?: number;
   /** Include inline MCP image content block (default true). */
   readonly includeBase64Image?: boolean;
@@ -2515,11 +2517,13 @@ export interface RenderFrameTool {
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
+  /** Picture size by name, instead of width and height. 8K and 16K need the pathtracer engine and an outputPath. */
+  readonly size?: "HD" | "4K" | "8K" | "16K";
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
   /** Transparent alpha background (default false). */
   readonly transparent?: boolean;
-  /** Render width in pixels (16-4096, default 512). */
+  /** Render width in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath. */
   readonly width?: number;
 }
 

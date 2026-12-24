@@ -22,6 +22,7 @@ struct RenderWorkspaceView: View {
     @State private var showTimeline = false
     @State private var showingShaderPasses = false
     @State private var showingCompositorStudio: Bool = false
+    @State private var measuring: Task<Void, Never>?
 
     private var settings: RenderSettings { editorState.snapshot.renderSettings }
 
@@ -37,6 +38,11 @@ struct RenderWorkspaceView: View {
         if !editorState.isMetalAvailable { return "This Mac cannot render because Metal is not available." }
         if editorState.requiresRepair { return "Fix the missing or damaged images first." }
         if cameras.isEmpty { return "Add a camera first. It decides what the picture shows." }
+        if settings.isLarge {
+            if isMovie { return "Movies can have up to 4,096 pixels a side. Choose a smaller size." }
+            if editorState.renderEngine != .pathTracer { return "This size needs Realistic quality. Quick pictures can have up to 4,096 pixels a side." }
+            if editorState.pathTracerSettings.enableAOVExport { return "This size cannot save color, normal and depth layers. Turn them off under More Options." }
+        }
         return nil
     }
 
@@ -199,7 +205,7 @@ struct RenderWorkspaceView: View {
             get: { settings[keyPath: key] },
             set: { pixels in
                 updateSettings {
-                    $0[keyPath: key] = min(max(pixels, RenderSettings.minDimension), RenderSettings.maxDimension)
+                    $0[keyPath: key] = min(max(pixels, RenderSettings.minDimension), RenderSettings.maxLargeDimension)
                 }
             }
         ), format: .number.grouping(.never))
@@ -238,6 +244,7 @@ struct RenderWorkspaceView: View {
 
     private static let sizes: [(name: String, width: Int, height: Int)] = [
         ("HD, 1920 × 1080", 1920, 1080), ("4K, 3840 × 2160", 3840, 2160),
+        ("8K, 7680 × 4320", 7680, 4320), ("16K, 15360 × 8640", 15360, 8640),
         ("Square, 1080 × 1080", 1080, 1080), ("Vertical, 1080 × 1920", 1080, 1920), ("Small, 1280 × 720", 1280, 720)
     ]
 
@@ -454,7 +461,7 @@ struct RenderWorkspaceView: View {
             }
             .controlSize(.large)
             .buttonStyle(.studioPrimary)
-            .disabled(renderBlocker != nil)
+            .disabled(renderBlocker != nil || measuring != nil)
             .accessibilityLabel(submission.label)
             .accessibilityIdentifier(submission.identifier)
         }
@@ -462,7 +469,7 @@ struct RenderWorkspaceView: View {
     }
 
     private var submission: (title: String, label: String, identifier: String, action: () -> Void) {
-        if !isMovie { return ("Render Image…", "Render Current Frame", "macpoly.render.submitFrame", submitSingleFrame) }
+        if !isMovie { return ("Render Image…", "Render Current Frame", "macpoly.render.submitFrame", settings.isLarge ? submitLargePicture : submitSingleFrame) }
         if outputFormat == .pngSequence {
             return ("Render Images…", "Render PNG Sequence", "macpoly.render.submitSequence", submitSequence)
         }
@@ -492,7 +499,9 @@ struct RenderWorkspaceView: View {
                 .controlSize(.small)
 
             HStack {
-                Text("\(job.completedFrames)/\(job.totalFrames) frames · \(String(format: "%.1fs", job.elapsedSeconds))")
+                Text(job.pictureProgress > 0 && !job.state.isTerminal
+                    ? "\(Int(job.fractionCompleted * 100)) percent · \(String(format: "%.0fs", job.elapsedSeconds))"
+                    : "\(job.completedFrames)/\(job.totalFrames) frames · \(String(format: "%.1fs", job.elapsedSeconds))")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -643,6 +652,30 @@ struct RenderWorkspaceView: View {
             return "Cancelled"
         case .failed:
             return exportJob.format.displayName
+        }
+    }
+
+    /// Says how long a large picture takes before it starts.
+    private func submitLargePicture() {
+        let request = RenderJobRequest(
+            snapshot: editorState.committedSnapshot,
+            target: .singleFrame(frame: editorState.currentFrame, outputURL: FileManager.default.temporaryDirectory.appendingPathComponent("Estimate.png")))
+        let tracing = editorState.pathTracerSettings, size = "\(settings.width) × \(settings.height)"
+        submissionFeedback = "Working out how long this picture takes…"
+        measuring = Task {
+            defer { measuring = nil }
+            do {
+                let estimate = try await Task.detached(priority: .userInitiated) { try RenderJobRunner.estimate(request, tracing: tracing) }.value
+                submissionFeedback = nil
+                let alert = NSAlert()
+                alert.messageText = "Render a picture of \(size) pixels?"
+                alert.informativeText = estimate.summary + " You can keep working meanwhile, but keep MacPoly open: quitting it loses the unfinished picture."
+                alert.addButton(withTitle: "Render…")
+                alert.addButton(withTitle: "Cancel")
+                if alert.runModal() == .alertFirstButtonReturn { submitSingleFrame() }
+            } catch {
+                submissionFeedback = error.localizedDescription
+            }
         }
     }
 

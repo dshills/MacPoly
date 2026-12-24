@@ -123,7 +123,7 @@ internal enum RenderCommand {
         // 3. Validate explicit dimension overrides
         var effectiveSettings = snapshot.renderSettings
         if let w = options.width {
-            guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(w) else {
+            guard (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(w) else {
                 let env = CLIEnvelope(
                     command: .render,
                     status: .error,
@@ -133,8 +133,8 @@ internal enum RenderCommand {
                         CLIDiagnostic(
                             code: "cli.invalid_dimensions",
                             severity: .error,
-                            message: "Render width \(w) is outside supported range (\(RenderSettings.minDimension)...\(RenderSettings.maxDimension)).",
-                            suggestedAction: "Specify '--width' between \(RenderSettings.minDimension) and \(RenderSettings.maxDimension)."
+                            message: "Render width \(w) is outside supported range (\(RenderSettings.minDimension)...\(RenderSettings.maxLargeDimension)).",
+                            suggestedAction: "Specify '--width' between \(RenderSettings.minDimension) and \(RenderSettings.maxLargeDimension)."
                         )
                     ]
                 )
@@ -144,7 +144,7 @@ internal enum RenderCommand {
             effectiveSettings.width = w
         }
         if let h = options.height {
-            guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(h) else {
+            guard (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(h) else {
                 let env = CLIEnvelope(
                     command: .render,
                     status: .error,
@@ -154,8 +154,8 @@ internal enum RenderCommand {
                         CLIDiagnostic(
                             code: "cli.invalid_dimensions",
                             severity: .error,
-                            message: "Render height \(h) is outside supported range (\(RenderSettings.minDimension)...\(RenderSettings.maxDimension)).",
-                            suggestedAction: "Specify '--height' between \(RenderSettings.minDimension) and \(RenderSettings.maxDimension)."
+                            message: "Render height \(h) is outside supported range (\(RenderSettings.minDimension)...\(RenderSettings.maxLargeDimension)).",
+                            suggestedAction: "Specify '--height' between \(RenderSettings.minDimension) and \(RenderSettings.maxLargeDimension)."
                         )
                     ]
                 )
@@ -455,7 +455,7 @@ internal enum RenderCommand {
         }
 
         let collisionPolicy: RenderCollisionPolicy
-        if movieStagingDir != nil {
+        if movieStagingDir != nil || options.estimateOnly {
             collisionPolicy = .overwrite
         } else if options.overwrite {
             collisionPolicy = .overwrite
@@ -488,7 +488,8 @@ internal enum RenderCommand {
         do {
             preflight = try RenderJobRunner.preflight(
                 request: request,
-                evaluator: evaluator
+                evaluator: evaluator,
+                largestSide: backend.largestSide
             )
         } catch let jobErr as RenderJobError {
             let mapped = mapRenderJobError(jobErr)
@@ -516,8 +517,38 @@ internal enum RenderCommand {
             return .ioOrPermission
         }
 
+        // A large picture can take hours, so its time and memory are known before it starts.
+        var estimate: LargePictureEstimate?
+        if effectiveSettings.isLarge || options.estimateOnly {
+            do {
+                guard effectiveSettings.isLarge else {
+                    throw RenderJobError.invalidDimensions("An estimate is only for pictures of more than \(RenderSettings.maxDimension) pixels a side.")
+                }
+                let measured = try RenderJobRunner.estimate(request, tracing: tracing, cancellationToken: cancellationToken)
+                CLIIO.writeStderr("\(effectiveSettings.width) x \(effectiveSettings.height) in tiles. \(measured.summary)\n")
+                estimate = measured
+            } catch {
+                let mapped = mapRenderJobError(error is CancellationError ? .cancelled : (error as? RenderJobError) ?? .gpuRenderFailure(frame: 0, message: error.localizedDescription))
+                CLIIO.emitEnvelope(CLIEnvelope(command: .render, status: mapped.exitCode == .interrupted ? .cancelled : .error, exitCode: mapped.exitCode,
+                                               documentHash: documentHash, outputs: [], warnings: [], errors: mapped.errors), jsonMode: options.json)
+                return mapped.exitCode
+            }
+        }
+        if options.estimateOnly, let estimate {
+            var payload = RenderResultPayload(
+                mode: "estimate", engine: options.engine.rawValue, cameraID: preflight.resolvedCameraID?.uuidString, cameraName: preflight.resolvedCameraName,
+                clipID: preflight.resolvedClipID?.uuidString, clipName: preflight.resolvedClipName, width: effectiveSettings.width,
+                height: effectiveSettings.height, samples: effectiveSettings.samplesPerPixel, transparentBackground: effectiveSettings.transparentBackground,
+                framesRendered: 0, framesReused: 0, framesFailed: 0, manifestPath: nil, elapsedSeconds: 0)
+            payload.estimatedSeconds = estimate.seconds
+            payload.estimatedMemoryBytes = LargePictureEstimate.memoryLimit
+            CLIIO.emitEnvelope(CLIEnvelope(command: .render, status: .ok, exitCode: .ok, documentHash: documentHash, outputs: [], warnings: [], errors: [],
+                                           result: .render(payload)), jsonMode: options.json) { "ESTIMATE \(effectiveSettings.width)x\(effectiveSettings.height): \(estimate.summary)" }
+            return .ok
+        }
+
         // 9. Execute render job with progress routed strictly to stderr
-        let lastReported = OSAllocatedUnfairLock<(completed: Int, current: Int?)>(initialState: (-1, nil))
+        let lastReported = OSAllocatedUnfairLock<(completed: Int, current: Int?, percent: Int)>(initialState: (-1, nil, 0))
         let totalFrames = preflight.totalFrames
 
         if preflight.verifiedFramesToSkip.count > 0 {
@@ -534,16 +565,16 @@ internal enum RenderCommand {
             onProgress: { update in
                 switch update.state {
                 case .running:
+                    let pct = Int(update.fractionCompleted * 100)
                     let shouldEmit = lastReported.withLock { state -> Bool in
-                        if state.completed == update.completedFrames && state.current == update.currentFrame {
+                        if state.completed == update.completedFrames && state.current == update.currentFrame && pct == state.percent {
                             return false
                         }
-                        state = (update.completedFrames, update.currentFrame)
+                        state = (update.completedFrames, update.currentFrame, pct)
                         return true
                     }
                     guard shouldEmit else { return }
                     if let frame = update.currentFrame {
-                        let pct = totalFrames > 0 ? Int((Double(update.completedFrames) / Double(totalFrames) * 100.0).rounded()) : 0
                         CLIIO.writeStderr("Rendering frame \(frame) (\(update.completedFrames)/\(totalFrames), \(pct)%)...\n")
                     }
                 case .completed:
@@ -1003,7 +1034,7 @@ internal enum RenderCommand {
             manifestDisplayPath = nil
         }
 
-        let resultPayload = RenderResultPayload(
+        var resultPayload = RenderResultPayload(
             mode: outputTarget.isSequence ? "sequence" : "single",
             engine: engineLabel,
             cameraID: preflight.resolvedCameraID?.uuidString,
@@ -1023,6 +1054,8 @@ internal enum RenderCommand {
             manifestPath: manifestDisplayPath,
             elapsedSeconds: progress.elapsedSeconds
         )
+        resultPayload.estimatedSeconds = estimate?.seconds
+        resultPayload.estimatedMemoryBytes = estimate.map { _ in LargePictureEstimate.memoryLimit }
 
         var warnings: [CLIDiagnostic] = []
         var errors: [CLIDiagnostic] = []
@@ -1268,7 +1301,7 @@ internal enum RenderCommand {
         case .invalidFrameRange(let msg):
             return (.invalidInput, [CLIDiagnostic(code: "render.invalid_frame_range", severity: .error, message: msg, suggestedAction: "Provide a valid non-negative frame or ascending range.")])
         case .invalidDimensions(let msg):
-            return (.invalidInput, [CLIDiagnostic(code: "render.invalid_dimensions", severity: .error, message: msg, suggestedAction: "Use width/height in 16...4096 and samples 1 or 4.")])
+            return (.invalidInput, [CLIDiagnostic(code: "render.invalid_dimensions", severity: .error, message: msg, suggestedAction: "Use sides of 16...4096 pixels, or up to 16384 with '--engine pathtracer --frame N', and samples 1 or 4.")])
         case .missingOrCorruptAsset(let msg):
             return (.invalidInput, [CLIDiagnostic(code: "doc.corrupt_image", severity: .error, message: msg, suggestedAction: "Relink or replace missing/corrupt resources in MacPoly before rendering.")])
         case .staleResumeManifest(let msg):

@@ -510,12 +510,12 @@ public enum PackageCodec {
         }
 
         guard let width = dict["width"]?.intValue,
-              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width) else {
-            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'width' (must be 16...4096).")
+              (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(width) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'width' (must be 16...16384).")
         }
         guard let height = dict["height"]?.intValue,
-              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
-            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'height' (must be 16...4096).")
+              (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(height) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'height' (must be 16...16384).")
         }
         guard let samples = dict["samples"]?.intValue, samples == 1 || samples == 4 else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'samples' (must be 1 or 4).")

@@ -101,6 +101,41 @@ public extension MetalPathTracer {
     }
 }
 
+public extension MetalPathTracer {
+    /// Measures nine small parts of a large picture and works out how long all of it takes.
+    func estimateLarge(packet: RenderPacket, plan: LargePicturePlan, settings: PathTracerSettings,
+                       isCancelled: @escaping @Sendable () -> Bool = { false }) throws -> LargePictureEstimate {
+        try plan.validate()
+        let settings = settings.focused(by: packet.activeCamera)
+        let recovery = TraceRecovery(wait: recoveryWait), start = Date()
+        let prepared = try prepareScene(packet: packet, forRender: true, recovery: recovery, isCancelled: isCancelled)
+        let preparation = Date().timeIntervalSince(start)
+        let tracer = HalfTracer(tracer: self, packet: packet, prepared: prepared, settings: settings,
+                                transparent: plan.transparentBackground || packet.environment.preset == .transparent, nextCamera: nil, recovery: recovery)
+        let film = SIMD2(plan.width, plan.height), width = min(256, plan.width), height = min(plan.rows, plan.height)
+        func trace(_ part: Int, samples: Int) throws -> (FilmHalf, FilmHalf) {
+            try tracer.trace(film: film, left: (plan.width - width) * (part % 3) / 2, top: (plan.height - height) * (part / 3) / 2,
+                             width: width, height: height, samples: samples, isCancelled: isCancelled)
+        }
+        // The first commands also load the shaders and the scene.
+        let warm = try trace(4, samples: 2)
+        let samples = 4, tracing = Date()
+        for part in 0..<9 { _ = try trace(part, samples: samples) }
+        let sample = Date().timeIntervalSince(tracing) / Double(9 * width * height * samples)
+        var pixel = 0.0
+        if settings.enableDenoiser {
+            let denoiser = try FilmDenoiser(device: device)
+            for _ in 0..<2 {
+                let cleaning = Date()
+                _ = try denoiser.denoise(warm.0, warm.1, width: width, height: height)
+                pixel = Date().timeIntervalSince(cleaning) / Double(width * height)
+            }
+        }
+        let pixels = Double(plan.width) * Double(plan.height)
+        return LargePictureEstimate(seconds: preparation + pixels * (sample * Double(max(2, settings.samplesPerPixel)) + pixel))
+    }
+}
+
 /// Traces a part of a picture in two halves: even samples in one and odd samples in the other.
 ///
 /// The tracer averages by the number of samples a half already has, and picks its random path by the number of the sample in the

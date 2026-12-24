@@ -445,6 +445,9 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
     let framesFailed: Int
     let manifestPath: String?
     let elapsedSeconds: Double
+    /// Known before a large picture starts.
+    var estimatedSeconds: Double?
+    var estimatedMemoryBytes: Int?
 
     init(
         mode: String,
@@ -506,7 +509,7 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
         case framesReused
         case framesFailed
         case manifestPath
-        case elapsedSeconds
+        case elapsedSeconds, estimatedSeconds, estimatedMemoryBytes
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -530,6 +533,8 @@ internal struct RenderResultPayload: Sendable, Codable, Equatable {
         try container.encode(framesFailed, forKey: .framesFailed)
         if let manifestPath { try container.encode(manifestPath, forKey: .manifestPath) } else { try container.encodeNil(forKey: .manifestPath) }
         try container.encode(elapsedSeconds, forKey: .elapsedSeconds)
+        try container.encodeIfPresent(estimatedSeconds, forKey: .estimatedSeconds)
+        try container.encodeIfPresent(estimatedMemoryBytes, forKey: .estimatedMemoryBytes)
     }
 }
 

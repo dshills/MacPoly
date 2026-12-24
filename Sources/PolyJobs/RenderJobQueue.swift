@@ -123,7 +123,8 @@ public actor RenderJobQueue {
             try RenderJobRunner.preflight(
                 request: request,
                 fileSystem: fs,
-                evaluator: eval
+                evaluator: eval,
+                largestSide: resolvedBackend.largestSide
             )
         }.value
 

@@ -47,6 +47,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
     case movingPoles = "moving-poles.v1"
+    case largePictures = "large-pictures.v1"
     case physics = "physics.v1"
     case animationEditing = "animation-editing.v1"
     case assetMarks = "asset-marks.v1"
@@ -62,7 +63,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles: return "1.17.0"
+        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .largePictures: return "1.17.0"
         case .physics: return "1.15.0"
         case .vertexGroups: return "1.17.0"
         case .modelingTools, .geometryGroups: return "1.17.0"
@@ -105,6 +106,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
         case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
+        case .largePictures: return "Render pictures of more than 4,096 pixels a side."
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
@@ -184,6 +186,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
+        if snapshot.renderSettings.isLarge { features.append(.largePictures) }
         if snapshot.usesPhysics { features.append(.physics) }
         if try snapshot.usesVertexGroups() { features.append(.vertexGroups) }
         try snapshot.validateMeshCaches()

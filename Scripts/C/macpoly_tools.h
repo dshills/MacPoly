@@ -3111,17 +3111,19 @@ typedef struct {
     const char *clip; /* Optional clip name or UUID. */
     mp_flag denoise; /* Enable À-Trous wavelet denoiser for path tracer (default true). */
     const char *engine; /* Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer. */
+    mp_flag estimate_only; /* Only tell how long a picture of more than 4096 pixels a side takes, and how much memory. Ask this before a large render (default false). */
     mp_number focus_distance; /* Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's. */
     mp_integer frame; /* Animation frame to render (default 0). */
-    mp_integer height; /* Render height in pixels (16-4096, default 512). */
+    mp_integer height; /* Render height in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath. */
     mp_flag include_base64_image; /* Include inline MCP image content block (default true). */
     const char *output_path; /* Optional file path to save the rendered PNG. */
     const char *quality; /* Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_integer samples; /* Raster spatial supersampling count: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
+    const char *size; /* Picture size by name, instead of width and height. 8K and 16K need the pathtracer engine and an outputPath. One of: HD, 4K, 8K, 16K. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_flag transparent; /* Transparent alpha background (default false). */
-    mp_integer width; /* Render width in pixels (16-4096, default 512). */
+    mp_integer width; /* Render width in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath. */
 } mp_tool_render_frame_settings;
 /* Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection. */
 static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render_frame_settings settings) {
@@ -3133,6 +3135,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_text(&w, "clip", settings.clip);
     mp_set_flag(&w, "denoise", settings.denoise);
     mp_set_text(&w, "engine", settings.engine);
+    mp_set_flag(&w, "estimateOnly", settings.estimate_only);
     mp_set_number(&w, "focusDistance", settings.focus_distance);
     mp_set_integer(&w, "frame", settings.frame);
     mp_set_integer(&w, "height", settings.height);
@@ -3141,6 +3144,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_text(&w, "quality", settings.quality);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_text(&w, "size", settings.size);
     mp_set_integer(&w, "spp", settings.spp);
     mp_set_flag(&w, "transparent", settings.transparent);
     mp_set_integer(&w, "width", settings.width);

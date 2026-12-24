@@ -3678,11 +3678,13 @@ type RenderFrameTool struct {
 	Denoise *bool `json:"denoise,omitempty"`
 	// Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
+	// Only tell how long a picture of more than 4096 pixels a side takes, and how much memory. Ask this before a large render (default false).
+	EstimateOnly *bool `json:"estimateOnly,omitempty"`
 	// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// Animation frame to render (default 0).
 	Frame *int `json:"frame,omitempty"`
-	// Render height in pixels (16-4096, default 512).
+	// Render height in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath.
 	Height *int `json:"height,omitempty"`
 	// Include inline MCP image content block (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
@@ -3694,11 +3696,13 @@ type RenderFrameTool struct {
 	Samples *int `json:"samples,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
+	// Picture size by name, instead of width and height. 8K and 16K need the pathtracer engine and an outputPath. One of: HD, 4K, 8K, 16K.
+	Size *string `json:"size,omitempty"`
 	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
 	Spp *int `json:"spp,omitempty"`
 	// Transparent alpha background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
-	// Render width in pixels (16-4096, default 512).
+	// Render width in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath.
 	Width *int `json:"width,omitempty"`
 }
 

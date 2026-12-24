@@ -9163,6 +9163,10 @@
             ],
             "type" : "string"
           },
+          "estimateOnly" : {
+            "description" : "Only tell how long a picture of more than 4096 pixels a side takes, and how much memory. Ask this before a large render (default false).",
+            "type" : "boolean"
+          },
           "focusDistance" : {
             "description" : "Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.",
             "type" : "number"
@@ -9172,7 +9176,7 @@
             "type" : "integer"
           },
           "height" : {
-            "description" : "Render height in pixels (16-4096, default 512).",
+            "description" : "Render height in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath.",
             "type" : "integer"
           },
           "includeBase64Image" : {
@@ -9207,6 +9211,16 @@
             ],
             "type" : "string"
           },
+          "size" : {
+            "description" : "Picture size by name, instead of width and height. 8K and 16K need the pathtracer engine and an outputPath.",
+            "enum" : [
+              "HD",
+              "4K",
+              "8K",
+              "16K"
+            ],
+            "type" : "string"
+          },
           "spp" : {
             "description" : "Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.",
             "type" : "integer"
@@ -9216,7 +9230,7 @@
             "type" : "boolean"
           },
           "width" : {
-            "description" : "Render width in pixels (16-4096, default 512).",
+            "description" : "Render width in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath.",
             "type" : "integer"
           }
         },

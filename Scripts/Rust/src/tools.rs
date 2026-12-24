@@ -4285,11 +4285,13 @@ pub struct RenderFrameTool<'a> {
     pub denoise: Option<bool>,
     /// Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
+    /// Only tell how long a picture of more than 4096 pixels a side takes, and how much memory. Ask this before a large render (default false).
+    pub estimate_only: Option<bool>,
     /// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
     pub focus_distance: Option<f64>,
     /// Animation frame to render (default 0).
     pub frame: Option<i64>,
-    /// Render height in pixels (16-4096, default 512).
+    /// Render height in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath.
     pub height: Option<i64>,
     /// Include inline MCP image content block (default true).
     pub include_base64_image: Option<bool>,
@@ -4301,11 +4303,13 @@ pub struct RenderFrameTool<'a> {
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
+    /// Picture size by name, instead of width and height. 8K and 16K need the pathtracer engine and an outputPath. One of: HD, 4K, 8K, 16K.
+    pub size: Option<&'a str>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
     /// Transparent alpha background (default false).
     pub transparent: Option<bool>,
-    /// Render width in pixels (16-4096, default 512).
+    /// Render width in pixels (16-4096, default 512). Up to 16384 with the pathtracer engine and an outputPath.
     pub width: Option<i64>,
 }
 impl Fields for RenderFrameTool<'_> {
@@ -4317,6 +4321,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("clip", &self.clip);
         out.optional("denoise", &self.denoise);
         out.optional("engine", &self.engine);
+        out.optional("estimateOnly", &self.estimate_only);
         out.optional("focusDistance", &self.focus_distance);
         out.optional("frame", &self.frame);
         out.optional("height", &self.height);
@@ -4325,6 +4330,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("quality", &self.quality);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
+        out.optional("size", &self.size);
         out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
         out.optional("width", &self.width);
