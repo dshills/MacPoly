@@ -29,8 +29,9 @@ extension MCPToolRegistry {
                     "onlyObjects": S.array(items: S.string("Object name or UUID"), description: "The light falls on these objects only. An empty list means none."),
                     "exceptObjects": S.array(items: S.string("Object name or UUID"), description: "The light falls on everything but these. An empty list means everything."),
                     "group": optional("string", "Name shared by lights that are mixed together after rendering. null leaves the group."),
-                    "profile": optional("string", "How a real lamp spreads its light: a path to an .ies file, or " + LightProfile.builtIn.map(\.name).joined(separator: ", ") + ". For point, spot and area lights. null is plain."),
-                    "picture": optional("string", "PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it. null removes it.")
+                    "profile": optional("string", "How a real lamp spreads its light: " + LightProfile.builtIn.map(\.name).joined(separator: ", ") + ". For point, spot and area lights. null shines evenly again."),
+                    "profilePath": S.string("Path to an .ies file from a lamp maker, instead of profile."),
+                    "picturePath": S.string("Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.")
                 ], required: ["action", "light"])),
             MCPToolSchema(name: "sky_edit",
                 description: "Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.",
@@ -201,23 +202,25 @@ extension MCPToolRegistry {
             guard let name = raw.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else { throw fail("Give 'group' as a name.") }
             light.shaping.group = name
         }
-        guard args["profile"] == nil || args["picture"] == nil else { throw fail("Use a profile or a picture, not both.") }
+        guard ["profile", "profilePath", "picturePath"].filter({ args[$0] != nil }).count < 2 else { throw fail("Use one of profile, profilePath and picturePath.") }
         var added: ImageResource?
-        if args["profile"] == .null || args["picture"] == .null { light.shaping.pattern = nil }
-        if let raw = args["profile"], raw != .null {
+        if args["profile"] == .null { light.shaping.pattern = nil } else if let raw = args["profile"] ?? args["profilePath"] {
             if case .directional = light.kind { throw fail("A sun has no profile. Use a point, spot or area light.") }
-            guard let name = raw.stringValue, !name.isEmpty else { throw fail("Give 'profile' as a name or an .ies file.") }
-            if let known = LightProfile.builtIn.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+            guard let name = raw.stringValue, !name.isEmpty else { throw fail("Give a profile name, or 'profilePath' as an .ies file.") }
+            if args["profile"] != nil {
+                guard let known = LightProfile.builtIn.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+                    throw fail("No light profile is called '\(name)'. Use a name from the list, or profilePath for an .ies file.")
+                }
                 light.shaping.pattern = .profile(known)
             } else {
                 let url = resolvePathURL(name)
-                guard url.pathExtension.lowercased() == "ies" else { throw fail("No light profile is called '\(name)'. Pass an .ies file or a name from the list.") }
+                guard url.pathExtension.lowercased() == "ies" else { throw fail("Give 'profilePath' as an .ies file.") }
                 light.shaping.pattern = .profile(try await Task.detached { try LightProfile(contentsOf: url) }.value)
             }
         }
-        if let raw = args["picture"], raw != .null {
+        if let raw = args["picturePath"] {
             switch light.kind { case .spot, .area: break; default: throw fail("Only spot and area lights can shine with a picture.") }
-            guard let path = raw.stringValue, !path.isEmpty else { throw fail("Give 'picture' as an image file.") }
+            guard let path = raw.stringValue, !path.isEmpty else { throw fail("Give 'picturePath' as an image file.") }
             let url = resolvePathURL(path), image = try await Task.detached { try ReferenceImageFile.load(from: url) }.value
             // The same file is kept once.
             let known = snapshot.images.values.first { $0.sha256 == image.sha256 && !$0.isMissingOrCorrupt }

@@ -71,7 +71,7 @@ struct LightPatternRow: View {
         guard var next = editor.snapshot.objects[object.id]?.kind.lightData else { return }
         next.shaping.pattern = pattern
         let update = DocumentCommand.updateLight(objectID: object.id, light: next)
-        _ = editor.commit(image.map { .batch(commands: [.addImage(image: $0), update], label: "Change Light Pattern") } ?? update)
+        editor.sharing.change(update, after: image.map { [.addImage(image: $0)] } ?? [], in: editor)
     }
 
     private enum File { case lamp, picture }

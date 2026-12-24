@@ -12,14 +12,16 @@ public enum SkinningEvaluator {
     // MARK: - Skeleton Forward & Inverse Kinematics
 
     /// Evaluates a skeleton's world joint matrices and visual bone segments for a given pose and scene object transforms.
+    /// With `inOwnSpace`, everything stays in the space of the rest pose, wherever an object has carried the armature.
     public static func evaluateSkeleton(
         _ skeleton: SkeletonResource,
         pose: EvaluatedPose = EvaluatedPose(),
         objectWorldMatrices: [ObjectID: simd_double4x4] = [:],
-        curves: [ObjectID: CurveSource] = [:]
+        curves: [ObjectID: CurveSource] = [:],
+        inOwnSpace: Bool = false
     ) -> EvaluatedSkeleton {
         do {
-            return try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices, curves: curves)
+            return try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices, curves: curves, inOwnSpace: inOwnSpace)
         } catch {
             return EvaluatedSkeleton(id: skeleton.id, name: skeleton.name, bones: [],
                 jointWorldMatrices: [:], jointInverseBindMatrices: [:], failure: error.diagnostic)
@@ -28,8 +30,27 @@ public enum SkinningEvaluator {
 
     static func checkedSkeleton(
         _ skeleton: SkeletonResource, pose: EvaluatedPose,
-        objectWorldMatrices: [ObjectID: simd_double4x4], curves: [ObjectID: CurveSource] = [:]
+        objectWorldMatrices: [ObjectID: simd_double4x4], curves: [ObjectID: CurveSource] = [:], inOwnSpace: Bool = false
     ) throws(WorldEvaluationError) -> EvaluatedSkeleton {
+        // Solved where the armature was made, with the things it follows brought there, and placed in the world last.
+        if let place = skeleton.place(in: objectWorldMatrices) {
+            let back = place.inverse
+            guard place.isFinite, back.isFinite else {
+                throw WorldEvaluationError("EVAL_INVALID_RIG", skeleton.id, "The object that carries '\(skeleton.name)' has no usable size.")
+            }
+            var own = skeleton, near = [ObjectID: simd_double4x4]()
+            own.carrier = nil
+            for id in skeleton.ikConstraints.flatMap(\.objectIDs) + skeleton.relations.compactMap(\.kind.objectID) + skeleton.relations.compactMap(\.kind.curveID) {
+                near[id] = objectWorldMatrices[id].map { back * $0 }
+            }
+            let solved = try checkedSkeleton(own, pose: pose, objectWorldMatrices: near, curves: curves)
+            if inOwnSpace { return solved }
+            return EvaluatedSkeleton(id: solved.id, name: solved.name, bones: solved.bones.map {
+                EvaluatedBoneSegment(jointID: $0.jointID, name: $0.name, headWorld: place.transformPoint($0.headWorld),
+                                     tailWorld: place.transformPoint($0.tailWorld), isEndEffector: $0.isEndEffector)
+            }, jointWorldMatrices: solved.jointWorldMatrices.mapValues { place * $0 },
+               jointInverseBindMatrices: solved.jointInverseBindMatrices.mapValues { $0 * back }, place: place, missing: solved.missing)
+        }
         let orderedIndices = try topologicalJointOrder(joints: skeleton.joints)
         let jointByID = Dictionary(uniqueKeysWithValues: skeleton.joints.map { ($0.id, $0) })
 
@@ -60,17 +81,18 @@ public enum SkinningEvaluator {
         }
 
         // 2. Forward kinematics, IK and relations. Bones without relations keep the authored IK order.
+        let (rig, missing) = skeleton.skippingMissingTargets(objects: objectWorldMatrices)
         let worldByID: [JointID: simd_double4x4]
-        if skeleton.relations.contains(where: \.isActive) {
-            worldByID = try solveRelations(skeleton, jointByID: jointByID,
+        if rig.relations.contains(where: \.isActive) {
+            worldByID = try solveRelations(rig, jointByID: jointByID,
                                            inputs: .init(objects: objectWorldMatrices, curves: curves), locals: &localTransforms)
         } else {
             func forward() -> [JointID: simd_double4x4] {
                 computeWorldMatrices(orderedIndices: orderedIndices, joints: skeleton.joints, localTransforms: localTransforms)
             }
             var solved = forward()
-            for constraint in skeleton.ikConstraints where constraint.weight != 0 {
-                try solveIK(constraint, skeleton: skeleton, jointByID: jointByID, objectWorldMatrices: objectWorldMatrices,
+            for constraint in rig.ikConstraints where constraint.weight != 0 {
+                try solveIK(constraint, skeleton: rig, jointByID: jointByID, objectWorldMatrices: objectWorldMatrices,
                             localTransforms: &localTransforms, worldByID: solved)
                 solved = forward()
             }
@@ -114,7 +136,8 @@ public enum SkinningEvaluator {
             name: skeleton.name,
             bones: bones,
             jointWorldMatrices: worldByID,
-            jointInverseBindMatrices: inverseBindMatrices
+            jointInverseBindMatrices: inverseBindMatrices,
+            missing: missing
         )
     }
 
@@ -149,6 +172,7 @@ public enum SkinningEvaluator {
             throw WorldEvaluationError("EVAL_INVALID_IK", skeleton.id, "Invalid target for '\(constraint.name)'.")
         }
 
+        let pole = constraint.polePosition(objects: objectWorldMatrices)
         let chain = buildIKChain(
             endEffectorID: constraint.endEffectorJointID,
             chainLength: constraint.chainLength,
@@ -169,7 +193,7 @@ public enum SkinningEvaluator {
                 mid: chain[1],
                 tip: chain[2],
                 targetPos: targetPos,
-                poleTargetPos: constraint.poleTargetPosition,
+                poleTargetPos: pole,
                 weight: weight,
                 localTransforms: &localTransforms,
                 worldByID: worldByID
@@ -178,7 +202,7 @@ public enum SkinningEvaluator {
             try solveFABRIK(
                 chain: chain,
                 targetPos: targetPos,
-                poleTargetPos: constraint.poleTargetPosition,
+                poleTargetPos: pole,
                 weight: weight,
                 maxIterations: constraint.maxIterations,
                 localTransforms: &localTransforms,
@@ -273,7 +297,7 @@ public enum SkinningEvaluator {
                     let invBind: simd_double4x4
                     if let skel = skeleton, j < skel.joints.count {
                         jointID = skel.joints[j].id
-                        invBind = skel.joints[j].inverseBindMatrix
+                        invBind = evalSkel.place == nil ? skel.joints[j].inverseBindMatrix : evalSkel.jointInverseBindMatrices[jointID] ?? skel.joints[j].inverseBindMatrix
                     } else {
                         jointID = evalSkel.bones[j].jointID
                         invBind = evalSkel.jointInverseBindMatrices[jointID] ?? matrix_identity_double4x4
@@ -931,7 +955,7 @@ public enum SkinningEvaluator {
         SIMD3<Double>(m.columns.3.x, m.columns.3.y, m.columns.3.z)
     }
 
-    static func extractRotation(_ m: simd_double4x4) -> Quatd {
+    public static func extractRotation(_ m: simd_double4x4) -> Quatd {
         let c0 = SIMD3<Double>(m.columns.0.x, m.columns.0.y, m.columns.0.z)
         let c1 = SIMD3<Double>(m.columns.1.x, m.columns.1.y, m.columns.1.z)
         let c2 = SIMD3<Double>(m.columns.2.x, m.columns.2.y, m.columns.2.z)

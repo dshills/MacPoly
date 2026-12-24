@@ -363,7 +363,7 @@ struct LensPanel: View {
     }
 }
 
-private struct LensButton: View {
+struct LensButton: View {
     let length: Int
     let name: String
     let chosen: Bool
@@ -373,7 +373,7 @@ private struct LensButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 1) {
-                Text("\(length) mm").font(.system(size: 12, weight: .semibold).monospacedDigit())
+                Text("\(length)").font(.system(size: 12, weight: .semibold).monospacedDigit())
                 Text(name).font(.system(size: 10.5)).opacity(0.75)
             }
             .foregroundStyle(chosen ? colors.onAccent : .primary)
@@ -458,121 +458,6 @@ struct SoftSelectPanel: View {
             }
             .font(.system(size: 11)).foregroundStyle(.secondary)
         }
-    }
-}
-
-struct MeshToolsPanel: View {
-    let editor: DocumentEditorState
-    let close: () -> Void
-
-    var body: some View {
-        StudioPanelFrame("More Tools", subtitle: "Each one works on what is selected.", width: 340) {
-            section("Cut", [("Knife", "scissors", { editor.executeCommand(id: "model.knifePath") })])
-            section("Faces", [
-                ("Poke", "star", { editor.pokeSelectedFaces(offset: 0) }), ("Spike", "pyramid", { editor.pokeSelectedFaces(offset: 0.25) }),
-                ("Divide in 2", "square.grid.2x2", { editor.subdivideSelectedFaces(cuts: 1) }),
-                ("Divide in 3", "square.grid.3x3", { editor.subdivideSelectedFaces(cuts: 2) }),
-                ("Spin Around Y", "arrow.triangle.2.circlepath", { editor.spinSelectedFaces(axis: .y, angleDegrees: 360, steps: 8) })
-            ])
-            section("Points", [
-                ("Smooth", "drop", { editor.smoothSelectedVertices(factor: 0.5, iterations: 4) }),
-                ("Round", "circle", { editor.toSphereSelectedVertices(factor: 1) }),
-                ("Inflate", "arrow.up.left.and.arrow.down.right", { editor.shrinkFattenSelectedVertices(distance: 0.08) }),
-                ("Deflate", "arrow.down.right.and.arrow.up.left", { editor.shrinkFattenSelectedVertices(distance: -0.08) })
-            ])
-            section("Whole Object", [
-                ("Mirror +X to −X", "arrow.left", { editor.symmetrizeActiveMesh(axis: .x, positiveToNegative: true) }),
-                ("Mirror −X to +X", "arrow.right", { editor.symmetrizeActiveMesh(axis: .x, positiveToNegative: false) })
-            ])
-            Text("The Mesh menu has every editing tool.").font(.system(size: 11)).foregroundStyle(.secondary)
-        }
-    }
-
-    private func section(_ title: String, _ items: [(String, String, () -> Void)]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            StudioCaption(title)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                ForEach(items.indices, id: \.self) { index in
-                    let item = items[index]
-                    Button { item.2(); close() } label: {
-                        Label(item.0, systemImage: item.1).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .help(item.0 == "Knife" ? "Click a line across the surface to cut it" : "")
-                    .accessibilityIdentifier(item.0 == "Knife" ? "macpoly.meshTools.knife" : "")
-                }
-            }
-        }
-    }
-}
-
-struct SnappingPanel: View {
-    @Bindable var editor: DocumentEditorState
-
-    var body: some View {
-        StudioPanelFrame("Snapping", subtitle: "Objects jump into place as you move them.", width: 320) {
-            Toggle("Snapping", isOn: $editor.snapSettings.enabled).toggleStyle(.switch).labelsHidden()
-        } content: {
-            VStack(alignment: .leading, spacing: 7) {
-                StudioCaption("Snap To")
-                target("Grid, every 0.1 m", .grid)
-                target("Points", .vertex)
-                target("Edge middles", .edgeMidpoint)
-                target("Surfaces", .faceSurface)
-                Picker("On", selection: $editor.snapSettings.targetObjectID) {
-                    Text("Any visible object").tag(ObjectID?.none)
-                    ForEach(editor.snapshot.objectOrder, id: \.self) { id in
-                        if let object = editor.snapshot.objects[id], object.kind.meshData != nil,
-                           !editor.selection.selectedObjectIDs.contains(id),
-                           editor.snapshot.effectiveViewportVisible(objectID: id) {
-                            Text(object.name).tag(Optional(id))
-                        }
-                    }
-                }
-                .accessibilityIdentifier("macpoly.snap.target")
-                if editor.snapSettings.targets.contains(.faceSurface) {
-                    LabeledContent("Gap (m)") {
-                        TextField("Gap", value: Binding(
-                            get: { editor.snapSettings.surfaceOffsetMeters ?? 0 },
-                            set: { if $0.isFinite { editor.snapSettings.surfaceOffsetMeters = $0 } }), format: .number)
-                            .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 80)
-                            .accessibilityIdentifier("macpoly.snap.offset")
-                    }
-                    if editor.selection.mode == .object {
-                        Toggle("Tilt to match the surface", isOn: $editor.snapSettings.alignToSurfaceNormal)
-                    }
-                }
-            }
-            Divider()
-            VStack(alignment: .leading, spacing: 7) {
-                StudioCaption("Move Along")
-                Picker("Move along", selection: $editor.transformSpace) {
-                    Text("World").tag(TransformSpace.world)
-                    Text("Object").tag(TransformSpace.local)
-                    Text("Custom").tag(TransformSpace.custom).disabled(!editor.hasCustomOrientation)
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                if editor.selection.mode == .edit && editor.selection.domain == .face {
-                    Button("Use the Selected Face") { editor.captureOrientation() }
-                        .disabled(editor.selection.selectedFaceIDs.isEmpty || editor.hasActivePreview)
-                }
-                LabeledContent("Turn around") {
-                    Picker("Turn around", selection: $editor.pivotMode) {
-                        Text("Middle of selection").tag(PivotMode.median)
-                        Text("Each object’s center").tag(PivotMode.individualOrigins)
-                        Text("3D cursor").tag(PivotMode.cursor3D)
-                        Text("Last selected").tag(PivotMode.activeElement)
-                    }
-                    .labelsHidden()
-                }
-            }
-        }
-        .font(.system(size: 12))
-    }
-
-    private func target(_ title: String, _ kind: SnapTargetKind) -> some View {
-        Toggle(title, isOn: Binding(get: { editor.snapSettings.targets.contains(kind) }, set: { on in
-            if on { editor.snapSettings.targets.insert(kind) } else { editor.snapSettings.targets.remove(kind) }
-        }))
     }
 }
 

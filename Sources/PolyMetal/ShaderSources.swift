@@ -404,6 +404,9 @@ inline float interleavedGradientNoise(float2 pos) {
     return fract(52.9829189f * fract(dot(pos, float2(0.06711056f, 0.00583715f))));
 }
 
+// True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
+constant bool kStage [[function_constant(1)]];
+
 // 16-tap Vogel-disk rotated soft PCF with slope-scaled bias
 inline float sampleShadowPCF(
     float3 worldPos,
@@ -433,8 +436,34 @@ inline float sampleShadowPCF(
     float bias = clamp(frame.shadowParams.z * (1.0f + 0.85f * tanSlope), frame.shadowParams.z, frame.shadowParams.z * 8.0f);
     float compareDepth = ndc.z - bias;
     float filterRadius = frame.shadowParams.y * 2.25f;
+    float2 slope = float2(0.0f);
+
+    // Only the working stage asks for this: the edge gets softer the farther the caster is.
+    if (kStage) {
+        constexpr sampler plain(coord::normalized, address::clamp_to_edge, filter::nearest);
+        float softness = frame.hdriParams.y, search = max(softness * 0.25f, filterRadius);
+        float turn = (interleavedGradientNoise(fragCoord) + frame.shadowParams.x) * (2.0f * kPI), blockers = 0.0f, found = 0.0f;
+        // Depth change of the surface's own plane across the map. A wide search on a slanted face would find the face itself.
+        float4x4 m = frame.lightViewProjMatrix;
+        float3 ax = float3(m[0][0], m[1][0], m[2][0]), ay = float3(m[0][1], m[1][1], m[2][1]), az = float3(m[0][2], m[1][2], m[2][2]);
+        float facing = dot(geomNormal, az) / dot(az, az);
+        if (abs(facing) > 1e-6f) {
+            slope = -float2(2.0f * dot(geomNormal, ax) / dot(ax, ax), -2.0f * dot(geomNormal, ay) / dot(ay, ay)) / facing;
+            // At a grazing angle the plane would run through the whole map.
+            slope *= min(1.0f, 4.0f / max(length(slope), 1e-6f));
+        }
+        for (int k = 0; k < 12; ++k) {
+            float r = sqrt((float(k) + 0.5f) / 12.0f), a = float(k) * 2.39996323f + turn;
+            float2 offset = float2(cos(a), sin(a)) * (r * search);
+            float depth = shadowMap.sample(plain, uv + offset);
+            if (depth < compareDepth + dot(slope, offset)) { blockers += depth; found += 1.0f; }
+        }
+        if (found < 0.5f) { return 1.0f; }
+        filterRadius = clamp(max(compareDepth - blockers / found, 0.0f) * softness, filterRadius, search);
+    }
 
     float rotAngle = interleavedGradientNoise(fragCoord) * (2.0f * kPI);
+    if (kStage) { rotAngle += frame.shadowParams.x * (2.0f * kPI); }
     const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
 
@@ -442,7 +471,7 @@ inline float sampleShadowPCF(
         float r = sqrt((float(k) + 0.5f) / 16.0f);
         float theta = float(k) * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
-        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, compareDepth);
+        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, kStage ? compareDepth + dot(slope, offset) : compareDepth);
     }
     return visibility * (1.0f / 16.0f);
 }
@@ -2696,6 +2725,10 @@ fragment float4 pbr_fragment_instanced(
     texture2d_array<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
+#if MACPOLY_VOLUMES
+    constant SmokeLight& smokeLight [[buffer(8)]],
+    texture3d<float> smokeMap [[texture(7)]],
+#endif
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
@@ -2852,6 +2885,9 @@ fragment float4 pbr_fragment_instanced(
                 L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
                 if (!shadowUsed && light.spotParams.z > 0.5f) {
                     shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
+#if MACPOLY_VOLUMES
+                    shadowFactor *= smokeShade(smokeLight, smokeMap, in.worldPos);
+#endif
                     shadowUsed = true;
                 }
             } else if (kind == 3u) {
@@ -3512,7 +3548,7 @@ kernel void post_ssao_kernel(
     float viewDist = max(abs(centerPos.z), 0.1f);
     float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f, 36.0f);
 
-    float rotAngle = postHash21(gid) * 2.0f * kPI;
+    float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
     const uint kSamples = 12u;
     const float kGoldenAngle = 2.39996323f;

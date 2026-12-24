@@ -1,0 +1,204 @@
+import SwiftUI
+import PolyCore
+import PolyEvaluation
+
+extension DocumentEditorState {
+    /// Adds a figure that can already stand, walk, run, jump and attack, beside the ones that are there.
+    func addCharacter(_ build: CharacterBody.Build, detail: CharacterBody.Detail = .lowPoly) {
+        let isFirst = snapshot.clips.isEmpty, id = ObjectID()
+        let scene = snapshot, name = uniqueObjectName(build.title), body = CharacterBody(build, detail: detail), place = freePlace(height: body.height)
+        let make: @Sendable () throws -> DocumentCommand = { try scene.characterCommand(body, name: name, objectID: id, at: place).command }
+        func finish(_ command: DocumentCommand) {
+            guard commit(.batch(commands: [command, .selectObjects(ids: [id])], label: "Add \(build.title)")) else { return }
+            // The first figure in a project comes alive at once. Otherwise the clip on show stays.
+            if isFirst, !isPlaying { startPlayback() }
+        }
+        guard detail != .lowPoly else {
+            do { finish(try make()) } catch { reportTransientError(error.localizedDescription) }
+            return
+        }
+        // Many points take a moment, and the window stays free meanwhile.
+        Task {
+            do { finish(try await Task.detached(priority: .userInitiated, operation: make).value) } catch { reportTransientError(error.localizedDescription) }
+        }
+    }
+}
+
+extension DocumentEditorState {
+    /// Shows another clip. The undo step says which.
+    func showClip(_ id: ClipID?) {
+        var render = snapshot.renderSettings
+        guard render.activeClipID != id else { return }
+        render.activeClipID = id
+        _ = commit(.batch(commands: [.updateRenderSettings(render)], label: id.flatMap { snapshot.clips[$0] }.map { "Show \($0.name)" } ?? "Show No Animation"))
+    }
+
+    /// Adds ready moves and shows the first one, so that the change is seen. One step to undo.
+    func addMoves(_ made: (command: DocumentCommand, moves: [MadeMove])) -> Bool {
+        var render = snapshot.renderSettings
+        render.activeClipID = made.moves.first?.clipID ?? render.activeClipID
+        guard commit(.batch(commands: [made.command, .updateRenderSettings(render)], label: made.moves.count == 1 ? "Add Move" : "Add Moves")) else { return false }
+        if !isPlaying { startPlayback() }
+        return true
+    }
+
+    /// Where a figure can stand without touching anything: in the middle, else in a row to both sides, else anywhere near.
+    private func freePlace(height: Double) -> SIMD3<Double> {
+        let taken = currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? []
+        func room(_ x: Double) -> BoundingBox3d { .init(min: [x - height * 0.35, 0, height * -0.25], max: [x + height * 0.35, height, height * 0.25]) }
+        for step in 0...30 { for side in step == 0 ? [1.0] : [1, -1] {
+            let x = Double(step) * side * height * 0.2
+            if RestingPlace.offset(for: room(x), among: taken) == .zero { return [x, 0, 0] }
+        } }
+        return RestingPlace.offset(for: room(0), among: taken)
+    }
+}
+
+/// Ready moves for the chosen armature, and a look at how well its clips move.
+struct CharacterMovesPanel: View {
+    @Bindable var editor: DocumentEditorState
+    let skeletonID: SkeletonID?
+    @Environment(\.studioColors) private var colors
+    @State private var moves = Set(HumanMove.basic)
+    @State private var style = HumanMove.Style.natural
+    @State private var speed = 1.0
+    @State private var checks: [MotionCheck]?
+    @State private var revision: UInt64?
+
+    private var rig: SkeletonResource? { skeletonID.flatMap { editor.snapshot.skeletons[$0] } }
+
+    var body: some View {
+        let problem = problem, busy = editor.rig.job != nil
+        StudioCaption(rig.map { "Moves for \($0.name)" } ?? "Ready Moves")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 8) {
+            ForEach(HumanMove.allCases) { move in
+                StudioSymbolTile(title: move.short, symbol: move.symbol, height: 34, chosen: moves.contains(move), help: move.hint) {
+                    if moves.remove(move) == nil { moves.insert(move) }
+                }
+                .accessibilityIdentifier("macpoly.character.move.\(move.rawValue)")
+            }
+        }
+        Picker("Feel", selection: $style) { ForEach(HumanMove.Style.allCases) { Text($0.title).tag($0) } }
+            .pickerStyle(.segmented).accessibilityIdentifier("macpoly.character.style")
+        StudioSlider(title: "Pace", value: speed, range: 0.5...1.8, format: { "\(Int(($0 * 100).rounded()))%" }) { speed = $0 }
+        HStack {
+            Button("Add Moves") { add() }.buttonStyle(.studioPrimary).disabled(problem != nil || moves.isEmpty || busy)
+                .help(problem ?? (moves.isEmpty ? "Choose at least one move" : "Write one clip for each chosen move")).accessibilityIdentifier("macpoly.character.addMoves")
+            Button("Check Motion") { check() }.disabled(rig == nil || busy)
+                .help("Look for sliding feet, loops that jump and gaps at joints").accessibilityIdentifier("macpoly.character.check")
+        }
+        if let problem { StudioHint(problem) }
+        else if let checks, revision == editor.snapshot.revision { results(checks) }
+        else { StudioHint("Each move is worked out for this body, so its feet stay flat and do not slide. Clips with the same names are made anew.") }
+    }
+
+    private var problem: String? {
+        guard let rig else { return "Add a character or a human rig first." }
+        do { _ = try HumanBones(rig); return nil } catch { return error.localizedDescription }
+    }
+
+    @ViewBuilder private func results(_ checks: [MotionCheck]) -> some View {
+        if checks.isEmpty { StudioHint("No clip moves this armature yet.") }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(checks, id: \.clipID) { check in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: check.findings.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(check.findings.isEmpty ? Color.green : Color.orange).accessibilityLabel(check.findings.isEmpty ? "Good" : "Needs a look")
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(check.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                Spacer()
+                                if let speed = check.speed, speed != 0 { Text(String(format: "%.2f m/s", speed)).monospacedDigit().foregroundStyle(.secondary).help("How fast the game moves the character in this clip") }
+                            }
+                            ForEach(check.findings.map(\.message), id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: 210).fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("macpoly.character.results")
+    }
+
+    private func add() {
+        guard let rig else { return }
+        let settings = HumanMoveSettings(moves: HumanMove.allCases.filter(moves.contains), style: style, speed: speed, replaces: true), scene = editor.committedSnapshot
+        editor.rig.calculate("Making Moves", editor: editor) { _, _ in try scene.humanMovesCommand(settings, skeletonID: rig.id) } then: { made in
+            guard editor.addMoves(made) else { return }
+            check()
+        }
+    }
+
+    private func check() {
+        guard let rig else { return }
+        let scene = editor.committedSnapshot
+        editor.rig.calculate("Checking Motion", editor: editor) { work, report in
+            let clips = MotionCheck.clips(of: rig, in: scene), figure = try MotionCheck.Figure(rig.id, in: scene)
+            return try clips.enumerated().map { index, clip in
+                report(Double(index) / Double(clips.count))
+                return try MotionCheck(clip, of: figure, in: scene, cancelled: { work.isCancelled })
+            }
+        } then: { found in
+            checks = found
+            revision = scene.revision
+        }
+    }
+}
+
+private extension HumanMove {
+    var symbol: String {
+        switch self {
+        case .idle: "figure.stand"
+        case .walk: "figure.walk"
+        case .run: "figure.run"
+        case .jump: "figure.jumprope"
+        case .attack: "figure.boxing"
+        case .frontFlip: "arrow.clockwise"
+        case .backFlip: "arrow.counterclockwise"
+        case .sideFlip: "figure.gymnastics"
+        case .swordReady: "figure.martial.arts"
+        case .swordSlash: "figure.fencing"
+        case .twoHandReady: "figure.hockey"
+        case .twoHandChop: "figure.baseball"
+        case .bowReady: "scope"
+        case .bowShot: "figure.archery"
+        case .staffReady: "figure.taichi"
+        case .staffStrike: "figure.lacrosse"
+        }
+    }
+    var hint: String {
+        switch self {
+        case .idle: "Stand and breathe"
+        case .walk: "Walk on the spot, for the game to move along"
+        case .run: "Run on the spot, for the game to move along"
+        case .jump: "Crouch, leap and land"
+        case .attack: "Strike from above with the right hand"
+        case .frontFlip: "Leap, tuck and turn over forward"
+        case .backFlip: "Leap, tuck and turn over backward"
+        case .sideFlip: "Leap, tuck and turn over to the side"
+        case .swordReady: "Stand ready with a sword in the right hand"
+        case .swordSlash: "Slash across with a sword in the right hand"
+        case .twoHandReady: "Stand ready with a long sword in both hands"
+        case .twoHandChop: "Chop down with a long sword in both hands"
+        case .bowReady: "Stand ready with a bow in the left hand"
+        case .bowShot: "Draw the bow to the chin, aim and let go"
+        case .staffReady: "Stand ready with a staff in both hands"
+        case .staffStrike: "Bring the staff down in front"
+        }
+    }
+    /// The title where there is little room.
+    var short: String {
+        switch self {
+        case .swordReady: "Sword"
+        case .swordSlash: "Slash"
+        case .twoHandReady: "Two Hands"
+        case .twoHandChop: "Chop"
+        case .bowReady: "Bow"
+        case .bowShot: "Shoot"
+        case .staffReady: "Staff"
+        case .staffStrike: "Strike"
+        default: title
+        }
+    }
+}

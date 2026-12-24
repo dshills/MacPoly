@@ -1,12 +1,35 @@
 import PolyCore
 
 public extension AutomationServices {
-    /// Lets a client apply modifiers with the evaluator the editor uses, at the
+    /// Lets a client apply modifiers and match IK with the evaluator the editor uses, at the
     /// frame the MCP `modifier_apply_through` tool bakes.
     static func evaluated(images: [ImageID: ImageResource] = [:]) -> Self {
         .init(bakeModifiers: { object, modifier, scene, maxTriangles in
             try ModifierStackEvaluator.applyThrough(modifierID: modifier, on: object, snapshot: scene,
                 clipID: scene.renderSettings.activeClipID, frame: 0, maxTriangles: maxTriangles).mesh
+        }, combineTextures: { ids, settings, scene in
+            try TextureSetMaker.combine(ids, settings: settings, in: scene)
+        }, bakeTextures: { pairs, settings, scene in
+            try TextureSetMaker.bake(pairs, settings: settings, in: scene)
+        }, matchIK: { rig, ik, weight, scene in
+            try SkinningEvaluator.matchIK(rig, constraintID: ik, weight: weight,
+                objectWorldMatrices: scene.objects.keys.reduce(into: [:]) { $0[$1] = scene.worldMatrix(objectID: $1) }, curves: scene.rigCurves)
+        }, checkMotion: { rig, only, speed, scene in
+            guard let armature = scene.skeletons[rig] else { return [] }
+            let figure = try MotionCheck.Figure(rig, in: scene)
+            return try MotionCheck.clips(of: armature, in: scene).filter { only == nil || $0.id == only }.map { clip in
+                let check = try MotionCheck(clip, of: figure, in: scene, speed: speed, cancelled: { Task.isCancelled })
+                var item: [String: Any] = ["clipID": clip.id.uuidString, "name": clip.name, "ok": check.findings.isEmpty, "loops": check.loops, "seconds": check.seconds, "travel": check.travel]
+                item["speed"] = check.speed
+                item["slide"] = check.slide
+                item["flight"] = check.flight.map { ["firstFrame": $0.first, "lastFrame": $0.last, "seconds": $0.seconds, "rise": $0.rise, "gravity": $0.gravity] as [String: Any] }
+                item["findings"] = check.findings.map { finding in
+                    var entry: [String: Any] = ["problem": finding.problem.rawValue, "message": finding.message, "fix": finding.fix]
+                    entry["frame"] = finding.frame
+                    return entry
+                }
+                return item
+            }
         }, images: images)
     }
 }

@@ -8,6 +8,7 @@ struct LightSection: View {
     let editor: DocumentEditorState
     let object: SceneObject
     let light: LightData
+    @Environment(\.shared) private var shared
 
     private enum Kind: Hashable { case sun, point, spot, area }
     private var kind: Kind {
@@ -22,7 +23,7 @@ struct LightSection: View {
                 .init(value: .point, title: "Point", systemImage: nil, help: "Shines in every direction, like a bulb."),
                 .init(value: .spot, title: "Spot", systemImage: nil, help: "Shines in a cone, like a stage light."),
                 .init(value: .area, title: "Area", systemImage: nil, help: "A glowing panel, like a window or softbox.")
-            ], selection: kind, fill: true, choose: setKind)
+            ], selection: kind, fill: true, choose: setKind).shared("kind", type: true)
             brightness
             Divider()
             color
@@ -30,10 +31,10 @@ struct LightSection: View {
             shadows
             if case .spot(let inner, let outer) = light.kind { cone(inner, outer) }
             if kind != .sun { reach }
-            if kind != .sun { LightPatternRow(editor: editor, object: object, light: light) }
+            if kind != .sun { LightPatternRow(editor: editor, object: object, light: light).shared("shaping.pattern") }
             Divider()
-            LightReachRow(editor: editor, object: object, light: light) { reach in edit { $0.shaping.reach = reach } }
-            LightGroupRow(editor: editor, group: light.shaping.group) { name in edit { $0.shaping.group = name } }
+            LightReachRow(editor: editor, object: object, light: light) { reach in edit { $0.shaping.reach = reach } }.shared("shaping.reach")
+            LightGroupRow(editor: editor, group: light.shaping.group) { name in edit { $0.shaping.group = name } }.shared("shaping.group")
         }
     }
 
@@ -41,7 +42,7 @@ struct LightSection: View {
         var next = light
         change(&next)
         guard next != light else { return }
-        _ = editor.commit(.updateLight(objectID: object.id, light: next))
+        editor.sharing.change(.updateLight(objectID: object.id, light: next), in: editor)
     }
 
     private func setKind(_ next: Kind) {
@@ -61,16 +62,18 @@ struct LightSection: View {
     @ViewBuilder private var brightness: some View {
         let top = max(100, light.intensity)
         // Equal steps on the slider look like equal steps in brightness.
-        StudioSlider(title: "Brightness", value: (light.intensity / top).squareRoot(), range: 0...1, format: { _ in Self.short(light.intensity) }) { value in
+        StudioSlider(title: "Brightness", value: (light.intensity / top).squareRoot(), range: 0...1, dragging: shared.drag, format: { _ in Self.short(light.intensity) }) { value in
             edit { $0.intensity = value * value * top }
         }
         .help(kind == .sun ? "Strength of the sun, in lux" : "Strength of the light, in candela")
         .accessibilityIdentifier("macpoly.light.brightness")
-        StudioSlider(title: "Exposure", value: light.shaping.exposureStops, range: -6...6, format: { abs($0) < 0.05 ? "0" : String(format: "%+.1f", $0) }) { value in
+        .shared("intensity")
+        StudioSlider(title: "Exposure", value: light.shaping.exposureStops, range: -6...6, dragging: shared.drag, format: { abs($0) < 0.05 ? "0" : String(format: "%+.1f", $0) }) { value in
             edit { $0.shaping.exposureStops = abs(value) < 0.05 ? 0 : value }
         }
         .help("Each step up doubles the light. Each step down halves it.")
         .accessibilityIdentifier("macpoly.light.exposure")
+        .shared("shaping.exposureStops")
     }
 
     // MARK: Color
@@ -84,13 +87,15 @@ struct LightSection: View {
         }), supportsOpacity: false)
         .font(.system(size: 12))
         .accessibilityIdentifier("macpoly.light.color")
+        .shared("color")
         let kelvin = light.shaping.temperatureKelvin
-        StudioSlider(title: "Warmth", value: 1e6 / (kelvin ?? LightShaping.neutralKelvin), range: 1e6 / 12_000...1e6 / 1700,
+        StudioSlider(title: "Warmth", value: 1e6 / (kelvin ?? LightShaping.neutralKelvin), range: 1e6 / 12_000...1e6 / 1700, dragging: shared.drag,
                      format: { _ in kelvin.map { "\(Int($0.rounded())) K" } ?? "Off" }) { value in
             edit { $0.shaping.temperatureKelvin = (1e6 / value / 50).rounded() * 50 }
         }
         .help("Warm to the right, cool to the left. 6,500 K leaves the color as it is.")
         .accessibilityIdentifier("macpoly.light.warmth")
+        .shared("shaping.temperatureKelvin")
         HStack(spacing: 5) {
             ForEach(Self.warmths, id: \.kelvin) { item in
                 let chosen = kelvin == item.kelvin
@@ -115,20 +120,23 @@ struct LightSection: View {
     @ViewBuilder private var shadows: some View {
         Toggle("Shadows", isOn: Binding(get: { light.castsShadows }, set: { on in edit { $0.castsShadows = on } }))
             .toggleStyle(.switch).controlSize(.small).font(.system(size: 12))
+            .shared("castsShadows")
         switch light.kind {
         case .directional:
             size("Softness", light.shaping.sunAngleDegrees, 0.05, 30, { $0 == 0 ? "Hard" : String(format: "%.1f°", $0) }) { $0.shaping.sunAngleDegrees = $1 }
                 .help("How wide the sun looks in the sky. The real sun is about half a degree. Haze makes it wider.")
+                .shared("shaping.sunAngleDegrees")
         case .point, .spot:
             size("Softness", light.shaping.sourceRadius * 2, 0.01, 4, { $0 == 0 ? "Hard" : Self.length($0) }) { $0.shaping.sourceRadius = $1 / 2 }
                 .help("How wide the light itself is. Larger lights give softer shadows.")
+                .shared("shaping.sourceRadius")
         case .area(let width, let height):
-            size("Width", width, 0.05, 20, Self.length, hard: false) { $0.kind = .area(width: $1, height: height) }
-            size("Height", height, 0.05, 20, Self.length, hard: false) { $0.kind = .area(width: width, height: $1) }
+            size("Width", width, 0.05, 20, Self.length, hard: false) { $0.kind = .area(width: $1, height: height) }.shared("kind.area.width")
+            size("Height", height, 0.05, 20, Self.length, hard: false) { $0.kind = .area(width: width, height: $1) }.shared("kind.area.height")
             StudioSegments(items: [
                 .init(value: LightOutline.rectangle, title: "Rectangle", systemImage: "rectangle"),
                 .init(value: .ellipse, title: "Round", systemImage: "circle")
-            ], selection: light.shaping.outline, fill: true) { outline in edit { $0.shaping.outline = outline } }
+            ], selection: light.shaping.outline, fill: true) { outline in edit { $0.shaping.outline = outline } }.shared("shaping.outline")
             StudioHint("A larger panel gives softer shadows.")
         }
     }
@@ -136,30 +144,33 @@ struct LightSection: View {
     /// Small sizes need the most precision, so the slider moves in equal ratios. The far left is zero when `hard`.
     private func size(_ title: String, _ value: Double, _ low: Double, _ high: Double, _ format: @escaping (Double) -> String, hard: Bool = true,
                       change: @escaping (inout LightData, Double) -> Void) -> some View {
-        StudioSlider(title: title, value: value < low ? 0 : log(min(value, high) / low) / log(high / low) * 0.98 + 0.02, range: 0...1, format: { _ in format(value) }) { place in
+        StudioSlider(title: title, value: value < low ? 0 : log(min(value, high) / low) / log(high / low) * 0.98 + 0.02, range: 0...1, dragging: shared.drag, format: { _ in format(value) }) { place in
             edit { change(&$0, place < 0.02 ? (hard ? 0 : low) : low * pow(high / low, (place - 0.02) / 0.98)) }
         }
         .accessibilityIdentifier("macpoly.light.\(title.lowercased())")
     }
 
     @ViewBuilder private func cone(_ inner: Double, _ outer: Double) -> some View {
-        StudioSlider(title: "Cone", value: outer, range: 2...89, format: { "\(Int($0.rounded()))°" }) { value in
+        StudioSlider(title: "Cone", value: outer, range: 2...89, dragging: shared.drag, format: { "\(Int($0.rounded()))°" }) { value in
             edit { $0.kind = .spot(innerConeDegrees: outer > 0 ? min(inner / outer * value, value) : 0, outerConeDegrees: value) }
         }
-        StudioSlider(title: "Edge fade", value: outer > 0 ? 1 - inner / outer : 0, range: 0...1, format: { "\(Int(($0 * 100).rounded()))%" }) { value in
+        .shared("kind.spot.outerConeDegrees")
+        StudioSlider(title: "Edge fade", value: outer > 0 ? 1 - inner / outer : 0, range: 0...1, dragging: shared.drag, format: { "\(Int(($0 * 100).rounded()))%" }) { value in
             edit { $0.kind = .spot(innerConeDegrees: outer * (1 - value), outerConeDegrees: outer) }
         }
+        .shared("kind.spot.innerConeDegrees")
     }
 
     /// The far right is no limit.
     private var reach: some View {
         let low = 0.2, high = 100.0
-        return StudioSlider(title: "Reach", value: light.range.map { log(min(max($0, low), high) / low) / log(high / low) * 0.97 } ?? 1, range: 0...1,
+        return StudioSlider(title: "Reach", value: light.range.map { log(min(max($0, low), high) / low) / log(high / low) * 0.97 } ?? 1, range: 0...1, dragging: shared.drag,
                             format: { _ in light.range.map(Self.length) ?? "No limit" }) { place in
             edit { $0.range = place > 0.985 ? nil : LightHandleLayout.tidy(low * pow(high / low, min(1, place / 0.97))) }
         }
         .help("Fades the light out at this distance. Real lights have no limit.")
         .accessibilityIdentifier("macpoly.light.reachDistance")
+        .shared("range")
     }
 
     static func length(_ meters: Double) -> String {

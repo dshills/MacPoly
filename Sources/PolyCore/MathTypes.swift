@@ -778,6 +778,23 @@ public struct BoundingBox3d: Sendable, Hashable, Codable {
         isValid ? (min + max) * 0.5 : .zero
     }
 
+    /// The box around the main subject of a scene. A wide, flat ground is left out, and so is
+    /// whatever reaches far beyond most of the pieces, such as distant hills or a sky dome.
+    public static func subject(of boxes: [BoundingBox3d]) -> BoundingBox3d {
+        func around(_ boxes: [BoundingBox3d]) -> BoundingBox3d { boxes.reduce(.empty) { $0.union($1) } }
+        let all = boxes.filter(\.isValid)
+        func isFlat(_ box: BoundingBox3d) -> Bool { box.extents.y <= 0.03 * Swift.max(box.extents.x, box.extents.z) }
+        let raised = around(all.filter { !isFlat($0) })
+        guard raised.isValid else { return around(all) }
+        let pieces = all.filter { !isFlat($0) || Swift.max($0.extents.x, $0.extents.z) < 2 * raised.diagonal }
+        guard pieces.count >= 4 else { return around(pieces) }
+        func middle(_ axis: Int) -> Double { pieces.map { $0.center[axis] }.sorted()[pieces.count / 2] }
+        let heart = SIMD3(middle(0), middle(1), middle(2))
+        let reach = pieces.map { simd_length(simd_max(simd_abs($0.min - heart), simd_abs($0.max - heart))) }
+        let limit = 2.5 * reach.sorted()[(pieces.count - 1) * 3 / 4]
+        return around(zip(pieces, reach).filter { $1 <= limit }.map(\.0))
+    }
+
     public var extents: SIMD3<Double> {
         isValid ? (max - min) : .zero
     }
@@ -898,14 +915,16 @@ public enum CameraMath {
         focalLengthMM: Double,
         aspectRatio: Double,
         near: Double,
-        far: Double
+        far: Double,
+        optics: CameraOptics = .standard
     ) -> simd_double4x4 {
         let f = Swift.max(focalLengthMM, 1e-3)
         let aspect = Swift.max(aspectRatio, 1e-6)
         let n = Swift.max(near, 1e-6)
         let fa = Swift.max(far, n + 1e-4)
 
-        let tanHalfHFOV = (horizontalSensorMM * 0.5) / f
+        let tanHalfHFOV = (optics.horizontalSpanMM(aspectRatio: aspect) * 0.5) / f
+        let shift = optics.pictureShift(aspectRatio: aspect) * 2
         let xScale = 1.0 / tanHalfHFOV
         let yScale = xScale * aspect
         let zScale = fa / (n - fa)
@@ -914,7 +933,7 @@ public enum CameraMath {
         return simd_double4x4(columns: (
             SIMD4<Double>(xScale, 0.0, 0.0, 0.0),
             SIMD4<Double>(0.0, yScale, 0.0, 0.0),
-            SIMD4<Double>(0.0, 0.0, zScale, -1.0),
+            SIMD4<Double>(shift.x, shift.y, zScale, -1.0),
             SIMD4<Double>(0.0, 0.0, wzScale, 0.0)
         ))
     }
@@ -924,12 +943,14 @@ public enum CameraMath {
         width: Double,
         aspectRatio: Double,
         near: Double,
-        far: Double
+        far: Double,
+        optics: CameraOptics = .standard
     ) -> simd_double4x4 {
         let w = Swift.max(width, 1e-6)
         let aspect = Swift.max(aspectRatio, 1e-6)
         let halfW = w * 0.5
         let halfH = halfW / aspect
+        let shift = optics.pictureShift(aspectRatio: aspect) * 2
         let depthSpan = near - far
         let invDepth = abs(depthSpan) > 1e-9 ? (1.0 / depthSpan) : -1.0
 
@@ -937,7 +958,7 @@ public enum CameraMath {
             SIMD4<Double>(1.0 / halfW, 0.0, 0.0, 0.0),
             SIMD4<Double>(0.0, 1.0 / halfH, 0.0, 0.0),
             SIMD4<Double>(0.0, 0.0, invDepth, 0.0),
-            SIMD4<Double>(0.0, 0.0, near * invDepth, 1.0)
+            SIMD4<Double>(0.0 - shift.x, 0.0 - shift.y, near * invDepth, 1.0)
         ))
     }
 

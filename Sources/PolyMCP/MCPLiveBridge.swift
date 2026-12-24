@@ -62,6 +62,16 @@ private enum UnixSocketHelpers {
         _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
     }
 
+    /// The process at the other end, or nil when it belongs to another user.
+    static func sameUserProcess(fd: Int32) -> Int32? {
+        var user: uid_t = 0, group: gid_t = 0
+        guard getpeereid(fd, &user, &group) == 0, user == getuid() else { return nil }
+        var process: pid_t = 0
+        var size = socklen_t(MemoryLayout<pid_t>.size)
+        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &process, &size) == 0 else { return nil }
+        return process
+    }
+
     static func writeAll(fd: Int32, data: Data) throws {
         try data.withUnsafeBytes { rawBuf in
             guard let base = rawBuf.baseAddress else { return }
@@ -140,7 +150,8 @@ public final class MCPLiveBridgeServer: Sendable {
     }
 
     public let socketPath: String
-    private let handler: @Sendable (String) async -> String?
+    /// Gets each message with the process that sent it.
+    private let handler: @Sendable (String, Int32) async -> String?
 
     private struct State: Sendable {
         var running = false
@@ -157,9 +168,16 @@ public final class MCPLiveBridgeServer: Sendable {
     private let clientQueue: DispatchQueue
     private let acceptGroup = DispatchGroup()
 
-    public init(
+    public convenience init(
         socketPath: String = MCPLiveBridgeServer.defaultSocketPath,
         handler: @escaping @Sendable (String) async -> String?
+    ) {
+        self.init(socketPath: socketPath) { message, _ in await handler(message) }
+    }
+
+    public init(
+        socketPath: String = MCPLiveBridgeServer.defaultSocketPath,
+        handler: @escaping @Sendable (String, Int32) async -> String?
     ) {
         self.socketPath = socketPath
         self.handler = handler
@@ -296,7 +314,7 @@ public final class MCPLiveBridgeServer: Sendable {
 
     private static func runAcceptLoop(
         listenFD: Int32, wakeReadFD: Int32, state: OSAllocatedUnfairLock<State>,
-        clientQueue: DispatchQueue, handler: @escaping @Sendable (String) async -> String?
+        clientQueue: DispatchQueue, handler: @escaping @Sendable (String, Int32) async -> String?
     ) {
         while state.withLock({ $0.running }) {
             var pollFDs: [pollfd] = [
@@ -317,6 +335,11 @@ public final class MCPLiveBridgeServer: Sendable {
                 let clientFD = Darwin.accept(listenFD, nil, nil)
                 if clientFD >= 0 {
                     UnixSocketHelpers.disableSigPipe(fd: clientFD)
+                    // The file's permissions keep others out already. This also holds if they change.
+                    guard let process = UnixSocketHelpers.sameUserProcess(fd: clientFD) else {
+                        Darwin.close(clientFD)
+                        continue
+                    }
                     let admitted = state.withLock { s in
                         guard s.running else { return false }
                         s.clients.insert(clientFD)
@@ -327,7 +350,7 @@ public final class MCPLiveBridgeServer: Sendable {
                         break
                     }
                     clientQueue.async {
-                        handleClient(fd: clientFD, handler: handler)
+                        handleClient(fd: clientFD, process: process, handler: handler)
                         state.withLock { _ = $0.clients.remove(clientFD) }
                         Darwin.close(clientFD)
                     }
@@ -336,7 +359,7 @@ public final class MCPLiveBridgeServer: Sendable {
         }
     }
 
-    private static func handleClient(fd: Int32, handler: @escaping @Sendable (String) async -> String?) {
+    private static func handleClient(fd: Int32, process: Int32, handler: @escaping @Sendable (String, Int32) async -> String?) {
         var lines = LineReader(fd: fd)
 
         while true {
@@ -353,7 +376,7 @@ public final class MCPLiveBridgeServer: Sendable {
             let resultBox = OSAllocatedUnfairLock<String?>(initialState: nil)
             let sem = DispatchSemaphore(value: 0)
             Task {
-                let resp = await handler(trimmed)
+                let resp = await handler(trimmed, process)
                 resultBox.withLock { $0 = resp }
                 sem.signal()
             }
@@ -381,14 +404,19 @@ public final class MCPLiveBridgeClient: Sendable {
     }
 
     public static func isServerReachable(socketPath: String = MCPLiveBridgeServer.defaultSocketPath) -> Bool {
-        guard FileManager.default.fileExists(atPath: socketPath) else { return false }
+        server(at: socketPath) != nil
+    }
+
+    /// The process that answers at this socket.
+    private static func server(at socketPath: String) -> Int32? {
+        guard FileManager.default.fileExists(atPath: socketPath) else { return nil }
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
+        guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
         UnixSocketHelpers.disableSigPipe(fd: fd)
 
         guard let sockAddr = try? UnixSocketHelpers.makeSockAddr(path: socketPath) else {
-            return false
+            return nil
         }
         var addr = sockAddr.addr
         let addrLen = sockAddr.length
@@ -397,7 +425,7 @@ public final class MCPLiveBridgeClient: Sendable {
                 Darwin.connect(fd, sockPtr, addrLen)
             }
         }
-        return status == 0
+        return status == 0 ? UnixSocketHelpers.sameUserProcess(fd: fd) : nil
     }
 
     public func sendRequest(_ jsonLine: String) throws -> String? {
@@ -430,30 +458,94 @@ public final class MCPLiveBridgeClient: Sendable {
         return try lines.next()
     }
 
-    public func runStdioProxyLoop() async -> Int32 {
-        guard Self.isServerReachable(socketPath: socketPath) else {
+    /// Passes an agent's messages to the app. What the helper knows itself, such as the tool list, it answers without the app,
+    /// so an agent can start before MacPoly runs. The first tool call opens MacPoly.
+    public func runStdioProxyLoop(app: URL? = nil, listsAllTools: Bool = false) async -> Int32 {
+        guard app != nil || Self.isServerReachable(socketPath: socketPath) else {
             MacPolyMCPServer.logStderr("Live MacPoly app MCP socket not reachable at '\(socketPath)'. Launch MacPoly and enable Live MCP Bridge first.")
             return 1
         }
-        MacPolyMCPServer.logStderr("Connected to live MacPoly MCP bridge at '\(socketPath)'.")
-
+        let helper = MacPolyMCPServer(host: InMemoryMCPDocumentHost(), listsAllTools: listsAllTools)
         let reader = POSIXLineReader(fd: STDIN_FILENO)
+        var greeting: String?, greeted = false
+        // The app that has the agent's project. Another start of MacPoly knows nothing of it.
+        var home: Int32?
         while let line = await reader.readNextLine() {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
+            let message = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !message.isEmpty else { continue }
+            let parsed = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8))
+            let method = parsed?["method"]?.stringValue
+            if method == "initialize" { (greeting, greeted) = (message, false) }
+            guard method == "tools/call" || method == "resources/read" else {
+                if let reply = await helper.handleJSONRPCMessage(message) { MacPolyMCPServer.writeLineToStdout(reply) }
+                continue
+            }
             do {
-                if let response = try sendRequest(trimmed) {
-                    MacPolyMCPServer.writeLineToStdout(response)
+                var now = Self.server(at: socketPath)
+                if let known = home, known != now {
+                    let tool = Self.tool(in: parsed)
+                    if tool == "tools_find" || tool == "build_commands" {
+                        if let reply = await helper.handleJSONRPCMessage(message) { MacPolyMCPServer.writeLineToStdout(reply) }
+                        continue
+                    }
+                    // The agent hears that its project is gone, and picks the next one itself.
+                    guard tool == "scene_new" || tool == "scene_open" else {
+                        if let reply = Self.closedReply(to: parsed) { MacPolyMCPServer.writeLineToStdout(reply) }
+                        continue
+                    }
+                    greeted = false
                 }
+                if now == nil {
+                    try await openApp(app)
+                    now = Self.server(at: socketPath)
+                    greeted = false
+                }
+                // The app learns the agent's name before its first call.
+                if !greeted, let greeting { _ = try sendRequest(greeting) }
+                greeted = true
+                home = now
+                guard let reply = try sendRequest(message) else {
+                    throw MCPLiveBridgeError.ioFailed("MacPoly closed before it answered. Look at the scene before you repeat this call.")
+                }
+                MacPolyMCPServer.writeLineToStdout(reply)
             } catch {
-                // Each request opens its own connection, so later ones can still succeed.
+                // Never sent twice: the app may have done the work before the connection ended.
                 MacPolyMCPServer.logStderr("Live bridge error: \(error.localizedDescription)")
-                if let reply = Self.errorReply(to: trimmed, message: error.localizedDescription) {
-                    MacPolyMCPServer.writeLineToStdout(reply)
-                }
+                if let reply = Self.errorReply(to: message, message: error.localizedDescription) { MacPolyMCPServer.writeLineToStdout(reply) }
             }
         }
         return 0
+    }
+
+    private static func tool(in message: JSONValue?) -> String? {
+        let call = message?["params"], name = call?["name"]?.stringValue
+        return name == "tools_run" ? call?["arguments"]?["tool"]?.stringValue : name
+    }
+
+    /// The answer to every call after MacPoly closed, until the agent starts or opens a project.
+    static func closedReply(to message: JSONValue?) -> String? {
+        guard let message, let id = message["id"] else { return nil }
+        let text = "MacPoly was closed, so the project you were working in is no longer open. Nothing was changed."
+        guard message["method"]?.stringValue == "tools/call" else { return errorReply(to: message.toCompactJSONString(), message: text) }
+        let result = MCPToolCallResult.error(code: "APP_CLOSED", message: text,
+            suggestedAction: "Ask the person before you go on. scene_open opens a saved project and scene_new starts one, and both open MacPoly again if needed. Work that was not saved may be offered to the person when MacPoly opens.")
+        return JSONValue.object(["jsonrpc": .string("2.0"), "id": id, "result": result.jsonValue]).toCompactJSONString()
+    }
+
+    /// Opens MacPoly behind the program the person is using.
+    private func openApp(_ app: URL?) async throws {
+        guard let app else { throw MCPLiveBridgeError.connectFailed(path: socketPath, errno: ENOENT) }
+        let open = Process()
+        open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        open.arguments = ["-g", app.path, "--args", "--for-agent"]
+        open.standardOutput = FileHandle.nullDevice
+        try open.run()
+        let limit = ContinuousClock.now + .seconds(30)
+        while ContinuousClock.now < limit {
+            if Self.isServerReachable(socketPath: socketPath) { return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        throw MCPLiveBridgeError.ioFailed("MacPoly did not answer. Ask the person to open MacPoly and turn on agents in Settings, Agents.")
     }
 
     /// A JSON-RPC error for a request that never reached the app, or nil for notifications.

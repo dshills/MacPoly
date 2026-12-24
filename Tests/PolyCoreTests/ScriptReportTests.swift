@@ -2,6 +2,40 @@ import XCTest
 @testable import PolyCore
 
 final class ScriptReportTests: XCTestCase {
+    func testErrorsAndOutputNeverPushEachOtherOutOfTheLog() {
+        let error = Data("File \"script.py\", line 2 é\n".utf8), line = Data("line\n".utf8)
+        for first in [true, false] {
+            var log = ScriptLog(limit: 1000)
+            if first { log.add(.error, error) }
+            for _ in 0..<5000 { log.add(.output, line) }
+            if !first { log.add(.error, error) }
+            XCTAssertTrue(log.isCut)
+            XCTAssertEqual(log.errors, String(decoding: error, as: UTF8.self))
+            XCTAssertEqual(log.text.utf8.count, 1000)
+            XCTAssertEqual(log.pieces.count, 2)
+            XCTAssertEqual(log.pieces.first?.stream, first ? .error : .output, "The order stays.")
+        }
+        // Errors without end leave room for the newest output, and keep their own end.
+        var log = ScriptLog(limit: 1000)
+        log.add(.output, Data(repeating: 111, count: 5000))
+        for i in 0..<5000 { log.add(.error, Data("error \(i)\n".utf8)) }
+        XCTAssertEqual(log.errors.utf8.count, 750)
+        XCTAssertTrue(log.errors.hasSuffix("error 4999\n"))
+        XCTAssertEqual(log.text.utf8.count, 1000)
+        // Both mixed, and one piece larger than everything.
+        for i in 0..<5000 { log.add(i % 2 == 0 ? .output : .error, line) }
+        XCTAssertEqual(log.text.utf8.count, 1000)
+        XCTAssertLessThan(log.pieces.count, 200)
+        log.add(.error, Data(repeating: 101, count: 9000))
+        XCTAssertEqual(log.errors, String(repeating: "e", count: 750))
+        // Short output is kept whole.
+        var short = ScriptLog(limit: 1000)
+        short.add(.output, line)
+        short.add(.error, error)
+        XCTAssertFalse(short.isCut)
+        XCTAssertEqual(short.pieces.map(\.stream), [.output, .error])
+    }
+
     private func run(_ commands: String, on snapshot: DocumentSnapshot) throws -> DocumentSnapshot {
         let request = Data(#"{"version":1,"commands":[\#(commands)]}"#.utf8)
         let plan = try AutomationRegistry.prepare(request, snapshot: snapshot, selection: .init())
@@ -39,8 +73,16 @@ final class ScriptReportTests: XCTestCase {
         XCTAssertEqual(ScriptReport.line(in: python, file: "stool.py"), 4)
         XCTAssertEqual(ScriptReport.line(in: "# command-line-arguments\n./stool.go:12:3: undefined: x\n./stool.go:20:1: y", file: "stool.go"), 12)
         XCTAssertEqual(ScriptReport.line(in: "goroutine 1:\n\t/tmp/x/stool.go:31 +0x1d", file: "stool.go"), 31)
+        XCTAssertEqual(ScriptReport.line(in: "/x/stool.c:4:7: warning: unused\n/x/stool.c:9:1: error: no", file: "stool.c"), 9)
+        XCTAssertEqual(ScriptReport.line(in: "thread 'main' panicked at /x/stool.rs:7:5:\nboom", file: "stool.rs"), 7)
         XCTAssertNil(ScriptReport.line(in: "footstool.go:3: no", file: "stool.go"))
         XCTAssertNil(ScriptReport.line(in: "failed", file: "stool.py"))
+    }
+
+    func testMeasuresIndentation() {
+        XCTAssertEqual(TextLineMap("a\n    b\n\tc\r\n  \td\n\t e\n   ").indentation, [0, 4, 4, 4, 5, 3])
+        XCTAssertEqual(TextLineMap("").indentation, [0])
+        XCTAssertEqual(TextLineMap("a\n").indentation, [0, 0])
     }
 
     func testColorsGo() {
@@ -52,5 +94,15 @@ final class ScriptReportTests: XCTestCase {
         // An unfinished string reaches the end and no further.
         XCTAssertEqual(TextLineMap("`ab", language: .go).tokens.map(\.0), [NSRange(location: 0, length: 3)])
         XCTAssertTrue(TextLineMap("a / b", language: .go).tokens.isEmpty)
+    }
+
+    func testColorsRustAndC() {
+        func words(_ source: String, _ language: TextLineMap.Language) -> [String] {
+            TextLineMap(source, language: language).tokens.map { (source as NSString).substring(with: $0.0) }
+        }
+        XCTAssertEqual(words("fn f<'a>(x: &'a str) { ('b', '\\n', \"a\nb\") } // c", .rust), ["fn", "'b'", "'\\n'", "\"a\nb\"", "// c"])
+        XCTAssertEqual(words("fn f(x: &'", .rust), ["fn"])
+        XCTAssertEqual(words("/* a\n*/ int x = 'c'; # 2", .c), ["/* a\n*/", "int", "'c'", "2"])
+        XCTAssertEqual(words("auto x = \"a", .cpp), ["auto", "\"a"])
     }
 }

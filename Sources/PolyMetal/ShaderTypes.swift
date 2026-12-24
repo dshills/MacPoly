@@ -343,6 +343,8 @@ public struct ViewportOverlayContext: Sendable {
     public var backdrop: ViewportBackdrop? = nil
     /// Pictures to model against. Only the interactive viewport draws them.
     public var references: [ReferenceOverlay] = []
+    /// Blurs what the camera has out of focus.
+    public var showsCameraBlur = false
     /// Collision shapes, joints and pins. Nil in a scene without them.
     public var physics: PhysicsOverlayState?
     public var options: OverlayOptions
@@ -357,7 +359,15 @@ public struct ViewportOverlayContext: Sendable {
     public var sculptTint: SIMD2<Float>?
     /// The skin in weight colors while weights are painted.
     public var weights: WeightSurfaceOverlay?
+    /// Edit mode works on curve points, so the tube shows no vertices or edges.
+    public var hidesEditCage = false
+    /// While a tool shows its result, dots on the faces would cover the corners being shaped.
+    public var hidesFaceDots = false
     public var show3DCursor: Bool
+    /// The stage hides bones until someone works on them.
+    public var showsSkeletons = true
+    /// Armatures that only hint at their bones, so that the figure around them is seen.
+    public var quietSkeletons = Set<SkeletonID>()
     public var highContrast: Bool
 
     public init(

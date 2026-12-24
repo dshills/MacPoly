@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 import PolyCore
+import PolyMCP
 
 /// Write a script, run it, and see what it did, beside the scene it changes.
 struct ScriptDeskView: View {
@@ -25,7 +26,7 @@ struct ScriptDeskView: View {
                     .frame(minHeight: 160)
                     .layoutPriority(1)
                 if let question = desk.question { ask(question) }
-                if let result = desk.result { report(result) }
+                if let result = desk.shownResult { report(result) }
                 console
             }
             .padding([.horizontal, .bottom], 14)
@@ -34,8 +35,9 @@ struct ScriptDeskView: View {
         .background(colors.sidebar)
         .environment(\.studioColors, colors)
         .tint(colors.accent)
+        .task { await desk.findPythons() }
         .animation(.easeOut(duration: 0.18), value: desk.question)
-        .animation(.easeOut(duration: 0.18), value: desk.result)
+        .animation(.easeOut(duration: 0.18), value: desk.shownResult)
         .alert("Save your changes to \(desk.name)?", isPresented: Binding(get: { next != nil }, set: { if !$0 { next = nil } }), presenting: next) { step in
             Button("Save") { if save() { take(step) } }
             Button("Don’t Save", role: .destructive) { take(step) }
@@ -74,6 +76,7 @@ struct ScriptDeskView: View {
             .disabled(desk.isRunning)
             .accessibilityIdentifier("scripts.file")
             Spacer(minLength: 8)
+            if desk.language == .python { pythonMenu }
             Button("Save") { save() }.keyboardShortcut("s").disabled(desk.isRunning || (desk.file != nil && !desk.isEdited))
             if desk.isRunning {
                 Button("Stop", systemImage: "stop.fill") { desk.stop() }
@@ -90,6 +93,42 @@ struct ScriptDeskView: View {
         .padding(.horizontal, 14).padding(.vertical, 10)
     }
 
+    private var pythonMenu: some View {
+        Menu {
+            Picker("Python", selection: Binding(get: { desk.python }, set: { desk.choose($0) })) {
+                Text(desk.pythons?.first.map { "Automatic, \($0.title)" } ?? "Automatic").tag(InstalledPython?.none)
+                ForEach(others) { Text($0.title).tag(Optional($0)) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+            Divider()
+            Button("Other…") { pickPython() }
+        } label: {
+            Text((desk.python ?? desk.pythons?.first).map { "Python \($0.version)" } ?? (desk.pythons == nil ? "Python" : "No Python found"))
+                .font(.system(size: 12)).lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(desk.isRunning)
+        .help("The Python that runs your scripts")
+        .accessibilityLabel("Python")
+        .accessibilityIdentifier("scripts.python")
+    }
+
+    /// Every one that was found, and the chosen one when it is somewhere else.
+    private var others: [InstalledPython] {
+        let found = desk.pythons ?? []
+        return found + (desk.python.map { found.contains($0) ? [] : [$0] } ?? [])
+    }
+
+    private func pickPython() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a Python program, such as bin/python3 in a virtual environment."
+        panel.showsHiddenFiles = true
+        // A virtual environment's Python is a link, and it only works by its own name.
+        panel.resolvesAliases = false
+        if let program = choose(panel) { Task { await desk.choosePython(at: program) } }
+    }
+
     private func ask(_ question: ScriptDesk.Question) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "hand.raised.fill").foregroundStyle(colors.accent).font(.system(size: 15)).accessibilityHidden(true)
@@ -101,6 +140,9 @@ struct ScriptDeskView: View {
                 case .permissions(let permissions):
                     Text("\(desk.name) wants to work on this project").font(.system(size: 13, weight: .semibold))
                     StudioHint(Self.sentence(permissions))
+                case .folder(let folder):
+                    Text("\(desk.name) wants to use files in “\(folder.lastPathComponent)”").font(.system(size: 13, weight: .semibold))
+                    StudioHint("Its tools can read files in \((folder.path as NSString).abbreviatingWithTildeInPath), write new ones and replace old ones. Undo does not bring files back.")
                 }
                 HStack {
                     Button(question == .trust ? "Run Script" : "Allow") { desk.answer(true) }
@@ -186,8 +228,8 @@ struct ScriptDeskView: View {
         case .open:
             let panel = NSOpenPanel()
             panel.allowedContentTypes = Self.types
-            panel.message = "Choose a Python or Go script."
-            if panel.runModal() == .OK, let file = panel.url { desk.open(file) }
+            panel.message = "Choose a Python, TypeScript, Go, Rust, C++ or C script."
+            if let file = choose(panel) { desk.open(file) }
         }
     }
 
@@ -197,8 +239,17 @@ struct ScriptDeskView: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = desk.name
         panel.allowedContentTypes = desk.language.flatMap { UTType(filenameExtension: $0.rawValue) }.map { [$0] } ?? Self.types
-        guard panel.runModal() == .OK, let file = panel.url else { return false }
+        guard let file = choose(panel) else { return false }
         return desk.save(to: file)
+    }
+
+    /// The project's window becomes active after a file panel, so this gives the keys back to the script.
+    private func choose(_ panel: NSSavePanel) -> URL? {
+        defer {
+            let window = NSApp.windows.first { ($0 as? ScriptWindow)?.desk === desk }
+            Task { window?.makeKeyAndOrderFront(nil) }
+        }
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     private static let types = ScriptDesk.Language.allCases.compactMap { UTType(filenameExtension: $0.rawValue) }
@@ -219,6 +270,9 @@ struct ScriptDeskView: View {
         func list(_ words: [String]) -> String {
             words.count < 2 ? words.joined() : words.dropLast().joined(separator: ", ") + " and " + words[words.count - 1]
         }
+        if permissions.contains(.tools) {
+            return "It asks to use all of MacPoly’s tools, so it can change anything in this project. You can undo everything it does in one step. It asks again before a tool uses files."
+        }
         let parts = [reads.isEmpty ? nil : "look at \(list(reads))", edits.isEmpty ? nil : "add, change and remove \(list(edits))"].compactMap { $0 }
         return "It asks to \(parts.joined(separator: ", and to ")). You can undo everything it does in one step."
     }
@@ -229,7 +283,7 @@ final class ScriptWindow: NSPanel {
     let desk: ScriptDesk
 
     init(editor: DocumentEditorState) {
-        desk = ScriptDesk(editor: editor, defaults: UserPreferences.shared.defaults)
+        desk = ScriptDesk(editor: editor, defaults: UserPreferences.shared.defaults, tools: { MCPScriptTools(folder: $0) })
         super.init(contentRect: NSRect(x: 0, y: 0, width: 560, height: 640), styleMask: [.titled, .closable, .resizable],
                    backing: .buffered, defer: false)
         title = "Scripts"
@@ -237,8 +291,36 @@ final class ScriptWindow: NSPanel {
         hidesOnDeactivate = false
         collectionBehavior = [.fullScreenAuxiliary]
         contentViewController = NSHostingController(rootView: ScriptDeskView(desk: desk, editor: editor))
-        contentMinSize = NSSize(width: 480, height: 420)
+        contentMinSize = ScriptDesk.smallest
         setContentSize(NSSize(width: 560, height: 640))
+    }
+
+    private var opened: (at: ScriptDesk.Place, saved: ScriptDesk.Place?)?
+
+    /// Opens at the lower left, or where the person left it.
+    func place(over project: NSWindow, sidebar: Double, inspector: Double) {
+        let saved = desk.place
+        setFrame(ScriptDesk.frame(saved, size: frame.size, project: project.frame, sidebar: sidebar, inspector: inspector,
+                                   screens: NSScreen.screens.map(\.visibleFrame)), display: false)
+        opened = (offset(from: project), saved)
+        for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification] {
+            NotificationCenter.default.removeObserver(self, name: name, object: self)
+            NotificationCenter.default.addObserver(self, selector: #selector(moved), name: name, object: self)
+        }
+    }
+
+    private func offset(from project: NSWindow) -> ScriptDesk.Place {
+        .init(x: frame.maxX - project.frame.maxX, y: frame.maxY - project.frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    /// Remembers a place that the person chose. This window also moves along with its project, which changes nothing.
+    @objc private func moved() {
+        // The project's own frame may still be the old one now.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let opened, let project = parent else { return }
+            let now = offset(from: project)
+            desk.place = now == opened.at ? opened.saved : now
+        }
     }
 
     /// Undo in the text is about the text, not the scene.
@@ -263,11 +345,14 @@ extension StudioWindowController {
     @objc func scriptsAction(_ sender: Any?) {
         guard let window else { return }
         let panel = scriptWindow ?? ScriptWindow(editor: macPolyDocument.editorState)
-        if scriptWindow == nil {
-            scriptWindow = panel
-            panel.setFrameTopLeftPoint(NSPoint(x: window.frame.maxX - panel.frame.width - 24, y: window.frame.maxY - 92))
+        scriptWindow = panel
+        if panel.parent == nil {
+            let editor = macPolyDocument.editorState
+            let shows = !editor.viewportOnly
+            panel.place(over: window, sidebar: shows && editor.showLeftSidebar ? editor.preferences.leftSidebarWidth : 0,
+                        inspector: shows && editor.showInspector ? editor.preferences.inspectorWidth : 0)
+            window.addChildWindow(panel, ordered: .above)
         }
-        if panel.parent == nil { window.addChildWindow(panel, ordered: .above) }
         panel.makeKeyAndOrderFront(nil)
     }
 }

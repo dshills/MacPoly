@@ -14,9 +14,12 @@ final class StudioThumbnails {
     static let shared = StudioThumbnails()
 
     enum Subject: Sendable {
-        case mesh(@Sendable () throws -> MeshHandle)
+        /// Clay in a deep tone stands out on a light tile, and in a pale tone on a dark one.
+        case mesh(@Sendable () throws -> MeshHandle, deep: Bool = false)
         case material(MaterialResource, images: [ImageID: PolyCore.ImageResource] = [:])
         case sky(EnvironmentPreset)
+        /// Two balls, one matte and one like a mirror, that show what light a world gives.
+        case world(EnvironmentSettings, images: [ImageID: PolyCore.ImageResource])
         case scene(@Sendable () throws -> DocumentSnapshot)
         /// A scene with one ball, seen as closely as a material.
         case ball(@Sendable () throws -> DocumentSnapshot)
@@ -76,15 +79,28 @@ final class StudioThumbnails {
         }
     }
 
+    /// The picture an asset is kept with.
+    func assetPicture(_ target: AssetTarget, in scene: DocumentSnapshot) async throws -> PolyCore.ImageResource {
+        let subject: Subject
+        if target.kind == .material {
+            guard let material = scene.materials[MaterialID(target.id)] else { throw LibraryError("This material is gone.") }
+            subject = .material(material, images: scene.images)
+        } else if target.kind == .world {
+            subject = .world(scene.environment, images: scene.images)
+        } else { subject = .scene { try AssetExtract(target, from: scene).snapshot } }
+        guard let image = try await artist.draw(subject, side: 384) else { throw LibraryError("There is nothing to see.") }
+        return try .assetPicture(image)
+    }
+
     private actor Artist {
         private var renderer: OffscreenRenderer?
         private let evaluator = SceneEvaluator()
 
-        func draw(_ subject: Subject) throws -> CGImage? {
+        func draw(_ subject: Subject, side: Int = 224) throws -> CGImage? {
             let renderer = try self.renderer ?? OffscreenRenderer()
             self.renderer = renderer
             var scene = DocumentSnapshot.makeEmpty(name: "Picture")
-            var size = (width: 224, height: 224)
+            var size = (width: side, height: side)
             var shading = ShadingMode.materialPreview
             var eye = SIMD3<Double>(0.52, 0.40, 0.82)
             var target = SIMD3<Double>.zero
@@ -102,8 +118,8 @@ final class StudioThumbnails {
             }
 
             switch subject {
-            case .mesh(let make):
-                add(try make(), MaterialResource(name: "Clay", baseColorFactor: SIMD4(0.62, 0.66, 0.74, 1),
+            case .mesh(let make, let deep):
+                add(try make(), MaterialResource(name: "Clay", baseColorFactor: deep ? SIMD4(0.075, 0.11, 0.18, 1) : SIMD4(0.62, 0.66, 0.74, 1),
                                                  metallicFactor: 0, roughnessFactor: 0.55))
             case .material(let material, let images):
                 scene.images = images
@@ -115,6 +131,22 @@ final class StudioThumbnails {
                 scene = try make()
                 lens = 70
                 margin = 0.66
+            case .world(let environment, let images):
+                scene.environment = environment
+                scene.images = images
+                add(MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32),
+                    MaterialResource(name: "Matte", baseColorFactor: SIMD4(0.7, 0.7, 0.7, 1), metallicFactor: 0, roughnessFactor: 0.7))
+                let mirror = MeshHandle.uvSphere(radius: 0.6, segments: 64, rings: 32), chrome = MaterialResource(name: "Mirror", metallicFactor: 1, roughnessFactor: 0.04)
+                let ball = SceneObject(name: "Mirror", collectionID: scene.rootCollectionID, transform: Transform(translation: SIMD3(0.9, -0.4, 0.9)),
+                                       kind: .mesh(MeshObjectData(meshID: mirror.meshID, materialSlots: [chrome.id])))
+                scene.meshes[mirror.meshID] = mirror
+                scene.materials[chrome.id] = chrome
+                scene.objects[ball.id] = ball
+                scene.objectOrder.append(ball.id)
+                shading = .sceneLit
+                transparent = false
+                lens = 50
+                margin = 0.8
             case .sky(let preset):
                 scene.environment.preset = preset
                 scene.environment.hdriVisibleInBackground = true
@@ -184,6 +216,8 @@ struct StudioTile: View {
     var help = ""
     /// Narrow tiles give long names a second line.
     var lines = 1
+    /// How dark the tile is behind the picture. Pale shapes need more of it on a light panel.
+    var backdrop = 0.055
     let subject: () -> StudioThumbnails.Subject
     let action: () -> Void
     @State private var hovering = false
@@ -194,13 +228,13 @@ struct StudioTile: View {
                 StudioThumbnail(key: key, group: group, symbol: symbol, fills: fills, subject: subject)
                     .padding(fills ? 0 : 4)
                     .frame(height: height)
-                    .background(Color.primary.opacity(hovering ? 0.11 : 0.055))
+                    .background(Color.primary.opacity(backdrop + (hovering ? 0.055 : 0)))
                     .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .strokeBorder(chosen ? colors.accent : Color.primary.opacity(hovering ? 0.22 : 0.07), lineWidth: chosen ? 2.5 : 1)
                     }
-                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium))
+                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium)).minimumScaleFactor(0.8)
                     .lineLimit(lines, reservesSpace: lines > 1).multilineTextAlignment(.center)
                     .foregroundStyle(chosen || hovering ? .primary : .secondary)
             }

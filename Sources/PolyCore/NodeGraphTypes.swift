@@ -134,6 +134,8 @@ public enum GeometryNodeKind: String, CaseIterable, Codable, Sendable, Hashable 
     case setPosition, deleteGeometry, separateGeometry, switchGeometry
     case translateInstances, rotateInstances, scaleInstances
     case boundingBox, convexHull, triangulate, flipFaces, shadeSmooth
+    /// Other nodes as one. See GeometryNodeGroups.swift.
+    case group
 }
 
 public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
@@ -144,6 +146,10 @@ public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
     public var parameters: [String: NodeValue]
     public var fields: GeometryFieldProgram?
     public var muted: Bool
+    /// The group that a group node stands for.
+    public var group: NodeGroupID?
+    /// What goes in or out, on the input and output of a group.
+    public var ports: [GeometryGroupPort]?
 
     public init(
         id: NodeID = NodeID(),
@@ -152,7 +158,9 @@ public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
         canvasPosition: SIMD2<Double> = .zero,
         parameters: [String: NodeValue] = [:],
         fields: GeometryFieldProgram? = nil,
-        muted: Bool = false
+        muted: Bool = false,
+        group: NodeGroupID? = nil,
+        ports: [GeometryGroupPort]? = nil
     ) {
         self.id = id
         self.name = name
@@ -161,6 +169,8 @@ public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
         self.parameters = parameters
         self.fields = fields
         self.muted = muted
+        self.group = group
+        self.ports = ports
     }
 
     public init(from decoder: any Decoder) throws {
@@ -170,7 +180,9 @@ public struct GeometryNode: Sendable, Hashable, Codable, Identifiable {
                   canvasPosition: try c.decode(SIMD2<Double>.self, forKey: .canvasPosition),
                   parameters: try c.decode([String: NodeValue].self, forKey: .parameters),
                   fields: try c.decodeIfPresent(GeometryFieldProgram.self, forKey: .fields),
-                  muted: try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false)
+                  muted: try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false,
+                  group: try c.decodeIfPresent(NodeGroupID.self, forKey: .group),
+                  ports: try c.decodeIfPresent([GeometryGroupPort].self, forKey: .ports))
     }
 }
 
@@ -184,8 +196,10 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
     public var inputs: [GeometryGraphInput]
     /// What this object chose for those settings. A missing entry uses the default.
     public var inputValues: [String: NodeValue]
+    /// The groups that its nodes use, and those that these use.
+    public var groups: [GeometryNodeGroup]
 
-    private enum CodingKeys: String, CodingKey { case id, name, nodes, links, formatVersion, inputs, inputValues }
+    private enum CodingKeys: String, CodingKey { case id, name, nodes, links, formatVersion, inputs, inputValues, groups }
 
     public init(
         id: NodeGraphID = NodeGraphID(),
@@ -194,7 +208,8 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
         links: [NodeLink] = [],
         formatVersion: Int = 2,
         inputs: [GeometryGraphInput] = [],
-        inputValues: [String: NodeValue] = [:]
+        inputValues: [String: NodeValue] = [:],
+        groups: [GeometryNodeGroup] = []
     ) {
         self.id = id
         self.name = name
@@ -203,6 +218,7 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
         self.formatVersion = formatVersion
         self.inputs = inputs
         self.inputValues = inputValues
+        self.groups = groups
     }
 
     /// Graphs without exposed settings encode as they always have, so their
@@ -216,6 +232,7 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
         try c.encode(formatVersion, forKey: .formatVersion)
         if !inputs.isEmpty { try c.encode(inputs, forKey: .inputs) }
         if !inputValues.isEmpty { try c.encode(inputValues, forKey: .inputValues) }
+        if !groups.isEmpty { try c.encode(groups, forKey: .groups) }
     }
 
     public init(from decoder: any Decoder) throws {
@@ -225,10 +242,14 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
                   links: try c.decode([NodeLink].self, forKey: .links),
                   formatVersion: try c.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1,
                   inputs: try c.decodeIfPresent([GeometryGraphInput].self, forKey: .inputs) ?? [],
-                  inputValues: try c.decodeIfPresent([String: NodeValue].self, forKey: .inputValues) ?? [:])
+                  inputValues: try c.decodeIfPresent([String: NodeValue].self, forKey: .inputValues) ?? [:],
+                  groups: try c.decodeIfPresent([GeometryNodeGroup].self, forKey: .groups) ?? [])
         // References to objects are text inside node settings, so a library has to be followed by hand.
         if let namespace = decoder.userInfo[LibraryCoding.namespaceKey] as? LibraryNamespace {
             self = remappingReferences(object: { namespace.map($0) }, collection: { namespace.map($0) })
+        }
+        if let found = decoder.userInfo[LibraryReferences.key] as? LibraryReferences {
+            _ = remappingReferences(object: { found.add($0); return $0 }, collection: { found.add($0); return $0 })
         }
         try validateForEvaluation()
     }

@@ -46,6 +46,13 @@ public enum AutomationRegistry {
     public static let operations = fields.keys.sorted()
 
     private static let fields = documentFields.merging(AutomationAuthoring.fields) { first, _ in first }
+        .merging(AutomationTextures.fields) { first, _ in first }
+        .merging(AutomationOrganizing.fields) { first, _ in first }
+        .merging(AutomationRigging.fields) { first, _ in first }
+        .merging(AutomationColors.fields) { first, _ in first }
+        .merging(AutomationVolumes.fields) { first, _ in first }
+        .merging(AutomationSharing.fields) { first, _ in first }
+        .merging(AutomationAnimation.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
         "object.add": ["id","meshID","primitive","name"], "object.rename": ["id","name"],
@@ -77,17 +84,61 @@ public enum AutomationRegistry {
         let property, name, primitive: String?
         let value: Double?
         let translation, rotation, scale: [Double]?
-        let visible, preserveWorld, muted: Bool?
+        let visible, renderVisible, locked, preserveWorld, muted: Bool?
         let offset, count: Int?
         let positions, counts, indices: Data?
         // Mesh, material and modifier authoring
         let uvs, colors, materials: Data?
         let include: [String]?
-        let materialID: MaterialID?
+        let materialID, newMaterialID: MaterialID?
+        let collectionID, parentCollectionID: CollectionID?
         let modifierID: ModifierID?
+        // Armatures and mesh layers
+        let skeletonID: SkeletonID?
+        let boneID, parentBoneID: JointID?
+        let poseID, ikID: UUID?
+        let shapeKeyID: ShapeKeyID?
+        let falloffDegrees: Double?
+        // Characters
+        let build, style: String?
+        let height, head, legs, width, turnDegrees, speed: Double?
+        let skin, hair, top, bottom, shoes, eyes, lips, belt, eyeWhites, pupils: [Double]?
+        let detail: String?
+        let moves: [String]?
+        let fps: Int?
+        let replace: Bool?
+        let clipID: ClipID?
+        let layer: String?
+        let layerID: Int?
+        let active, render: Bool?
+        // Colors on points
+        let radius, strength, hardness: Double?
+        let color: [Double]?
+        let mode: String?
+        let wholeFaces, mirror: Bool?
+        // Many objects at once
+        let part, place: String?
+        let collectionIDs: [CollectionID]?
+        let toCollectionID: CollectionID?
+        // Smoke, fire and fog
+        let sourceID: ObjectID?
+        let keep: [String]?
+        // Keys, curves, markers and clips
+        let ownerID, elementID, markerID: UUID?
+        let cameraID, toObjectID: ObjectID?
+        let toClipID: ClipID?
+        let curves, keys: [String]?
+        let fromFrame, toFrame, frames, frame, toTimeFrame, pivotFrame, factor, slope, weight: Double?
+        let startFrame, endFrame, axis: Int?
+        let axes: [Int]?
+        let vector: [Double]?
+        let side, interpolation, ease, direction, extrapolation, key: String?
+        let aligned, clearCamera: Bool?
         let imageID: ImageID?
         let operation, target, channel, kind: String?
         let vertices, edges, faces: [Int]?
+        let pairs: [AutomationTextures.Pair]?
+        let maps: [String]?
         let slot, index: Int?
         let enabled: Bool?
         let settings: [String:AutomationValue]?
@@ -306,6 +357,8 @@ public enum AutomationRegistry {
                     case "cylinder": kind = .cylinder()
                     case "cone": kind = .cone()
                     case "torus": kind = .torus()
+                    case "circle": kind = .circle()
+                    case "geoSphere": kind = .geoSphere()
                     default: throw invalid
                     }
                     command = .addPrimitive(name: title, kind: kind, objectID: id, meshID: mid)
@@ -373,7 +426,13 @@ public enum AutomationRegistry {
                     command = .setGeometryGraph(objectID: obj.id, graph: graph)
                 }
             default:
-                let outcome = try AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
+                let outcome = try AutomationOrganizing.perform(a, scene: scene)
+                    ?? AutomationColors.perform(a, scene: scene, cancelled: cancelled)
+                    ?? AutomationVolumes.perform(a, scene: scene)
+                    ?? AutomationSharing.perform(a, scene: scene)
+                    ?? AutomationAnimation.perform(a, scene: scene)
+                    ?? AutomationTextures.perform(a, scene: scene, services: services)
+                    ?? AutomationRigging.perform(a, scene: scene, services: services) ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
                                                               services: services, cancelled: cancelled)
                 output.merge(outcome.output) { _,new in new }
                 command = outcome.command
