@@ -532,9 +532,17 @@ final class VolumeRenderTests: XCTestCase {
             packets.append(try stage(.fire, glow: 1e-6, wall: true).packet())
         }
         // Every engine shows the same smoke. Metal comes last, because a Mac without ray tracing hardware skips it.
-        let small = 16
+        // Tracers average over each whole pixel and raster looks through its middle, which differs at the steep edge of the smoke. So raster
+        // draws eight times as fine, and its pixels are averaged over the same areas.
+        let small = 16, fine = 8
+        let canvases = try packets.map { packet in
+            let pixels = try picture(.raster, packet, side: small * fine)
+            return (0..<small * small).map { i in
+                (0..<fine * fine).reduce(Float(0)) { $0 + pixels[(i / small * fine + $1 / fine) * small * fine + i % small * fine + $1 % fine] } / Float(fine * fine)
+            }
+        }
         for engine in [Engine.cpu, .metal] { for (i, packet) in packets.enumerated() {
-            let raster = try picture(.raster, packet, side: small), traced = try picture(engine, packet, side: small, samples: 64)
+            let raster = canvases[i], traced = try picture(engine, packet, side: small, samples: engine == .cpu ? 128 : 256)
             for row in small / 2..<small {
                 let range = row * small + small / 4..<row * small + small * 3 / 4
                 XCTAssertEqual(mean(Array(traced[range])).value, mean(Array(raster[range])).value, accuracy: 0.04, "\(engine) row \(row), source \(i)")
