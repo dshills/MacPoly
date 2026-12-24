@@ -11,12 +11,97 @@ extension InterfacePicture {
         for look in StageLook.allCases {
             for appearance in [StudioAppearance.dark, .light] { pictures += moments(look, appearance) }
         }
+        // The same cabin under every sky, and what choosing a sunset did before skies had a stage.
+        func cabin(_ name: String, _ prepare: @escaping @MainActor (DocumentEditorState) -> Void) -> InterfacePicture {
+            moment(.goldenHour, .dark, "cabin-\(name)", scene: { logCabin() }) { state in
+                state.frameNewScene(margin: 0.02)
+                prepare(state)
+            }
+        }
+        pictures.append(cabin("none") { _ in })
+        pictures.append(cabin("sunset-before") { state in
+            var next = state.snapshot.environment
+            next.preset = .sunset
+            _ = state.commit(.updateEnvironment(next))
+            state.shadingMode = .materialPreview
+            state.reevaluateScene()
+        })
+        for preset in EnvironmentPreset.allCases {
+            for (ending, shading) in [("", ShadingMode.materialPreview), ("-lit", .sceneLit)] {
+                pictures.append(cabin(preset.rawValue + ending) { state in
+                    var next = state.snapshot.environment
+                    next.choose(preset)
+                    _ = state.commit(state.snapshot.settingEnvironment(next))
+                    guard ending == "-lit" else { return }
+                    state.shadingMode = shading
+                    state.reevaluateScene()
+                })
+            }
+        }
         return pictures
     }
 
-    private static func moments(_ look: StageLook, _ appearance: StudioAppearance) -> [InterfacePicture] {
-        func picture(_ moment: String, scene: @escaping @MainActor () throws -> DocumentSnapshot,
-                     _ prepare: @escaping @MainActor (DocumentEditorState) -> Void) -> InterfacePicture {
+    /// A small log cabin with a porch light's worth of detail, made of basic shapes like an agent's first draft.
+    private static func logCabin() -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeDefault(name: "Cabin")
+        for object in scene.objects.values where object.kind.meshData != nil { scene.objects[object.id] = nil }
+        scene.objectOrder.removeAll { scene.objects[$0] == nil }
+        scene.collections[scene.rootCollectionID]?.objectIDs.removeAll { scene.objects[$0] == nil }
+        scene.meshes = [:]
+        scene.meshNames = [:]
+        scene.materials = [:]
+        func paint(_ name: String, _ color: SIMD3<Double>, _ roughness: Double) -> MaterialID {
+            var material = MaterialResource(name: name)
+            material.baseColorFactor = SIMD4(color, 1)
+            material.roughnessFactor = roughness
+            scene.materials[material.id] = material
+            return material.id
+        }
+        let wood = paint("Logs", SIMD3(0.36, 0.19, 0.09), 0.75), dark = paint("Roof", SIMD3(0.13, 0.09, 0.08), 0.8)
+        let stone = paint("Stone", SIMD3(0.36, 0.35, 0.33), 0.9), glass = paint("Window", SIMD3(0.10, 0.13, 0.16), 0.08)
+        let leaf = paint("Pine", SIMD3(0.05, 0.14, 0.07), 0.85)
+        func add(_ name: String, _ kind: PrimitiveKind, _ material: MaterialID, _ at: SIMD3<Double>, _ turn: SIMD3<Double> = .zero) {
+            let id = MeshID()
+            guard let mesh = try? kind.makeMesh(id: id) else { return }
+            let object = SceneObject(name: name, collectionID: scene.rootCollectionID, childOrder: scene.objectOrder.count,
+                                     transform: Transform(translation: at, rotation: .fromEulerXYZDegrees(turn), scale: SIMD3(1, 1, 1)),
+                                     kind: .mesh(MeshObjectData(meshID: id, materialSlots: [material])))
+            scene.meshes[id] = mesh
+            scene.meshNames[id] = name
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        add("Base", .cube(size: SIMD3(4.4, 0.3, 3.4)), stone, SIMD3(0, 0.15, 0))
+        for row in 0..<8 {
+            let y = 0.43 + Double(row) * 0.25
+            for side in [-1.0, 1] {
+                add("Log", .cylinder(radius: 0.13, height: 4.2, segments: 20), wood, SIMD3(0, y, side * 1.4), SIMD3(0, 0, 90))
+                add("Log", .cylinder(radius: 0.13, height: 3.2, segments: 20), wood, SIMD3(side * 1.85, y, 0), SIMD3(90, 0, 0))
+            }
+        }
+        for side in [-1.0, 1] { add("Roof", .cube(size: SIMD3(4.8, 0.12, 2.3)), dark, SIMD3(0, 2.98, side * 0.92), SIMD3(side * 35, 0, 0)) }
+        for (row, width) in [2.4, 1.7, 1.0, 0.4].enumerated() {
+            for side in [-1.0, 1] {
+                add("Gable", .cylinder(radius: 0.13, height: width, segments: 20), wood, SIMD3(side * 1.85, 2.43 + Double(row) * 0.24, 0), SIMD3(90, 0, 0))
+            }
+        }
+        add("Door", .cube(size: SIMD3(0.8, 1.6, 0.1)), dark, SIMD3(0.6, 1.1, 1.54))
+        add("Window", .cube(size: SIMD3(0.8, 0.7, 0.1)), glass, SIMD3(-0.9, 1.4, 1.54))
+        add("Chimney", .cube(size: SIMD3(0.55, 3.8, 0.55)), stone, SIMD3(-1.2, 1.9, -1.2))
+        for (x, z, size) in [(-4.2, -1.6, 1.0), (3.9, -2.2, 1.25), (4.6, 0.9, 0.75)] {
+            add("Trunk", .cylinder(radius: 0.12 * size, height: 0.8 * size, segments: 16), wood, SIMD3(x, 0.4 * size, z))
+            for level in 0..<3 {
+                let step = Double(level)
+                add("Pine", .cone(radiusBottom: (1 - 0.24 * step) * size, radiusTop: 0, height: 1.3 * size, segments: 24), leaf,
+                    SIMD3(x, (1.2 + 0.75 * step) * size, z))
+            }
+        }
+        return scene
+    }
+
+    private static func moment(_ look: StageLook, _ appearance: StudioAppearance, _ moment: String, scene: @escaping @MainActor () throws -> DocumentSnapshot,
+                               _ prepare: @escaping @MainActor (DocumentEditorState) -> Void) -> InterfacePicture {
             var picture = InterfacePicture("beauty-\(look.rawValue)-\(moment)-\(appearance.rawValue)", appearance: appearance, settle: 1500) { controller in
                 BeautifulView.shared.look = look
                 BeautifulView.shared.plainCanvas = moment.hasSuffix("-old") ? 1 : 0.42
@@ -35,6 +120,12 @@ extension InterfacePicture {
             }
             picture.scene = scene
             return picture
+    }
+
+    private static func moments(_ look: StageLook, _ appearance: StudioAppearance) -> [InterfacePicture] {
+        func picture(_ name: String, scene: @escaping @MainActor () throws -> DocumentSnapshot,
+                     _ prepare: @escaping @MainActor (DocumentEditorState) -> Void) -> InterfacePicture {
+            moment(look, appearance, name, scene: scene, prepare)
         }
         return [
             picture("start", scene: { try StarterScene.make(look: look) }) { $0.frameNewScene(margin: 0.12) },

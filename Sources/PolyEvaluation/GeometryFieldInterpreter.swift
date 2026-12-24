@@ -327,6 +327,7 @@ private final class FieldScope {
             let source = node.domain ?? domain
             let values = try resolve(node.inputs["value"]!, on: source)
             return try ctx.adapt(values, from: source, to: domain)
+        case .storedValue: return try ctx.stored(node, domain: domain)
         case .attribute: return try resolve(captures[node.key!]!, on: domain)
         case .group, .repeatZone, .simulationZone:
             let body = run.groups[node.key!]!

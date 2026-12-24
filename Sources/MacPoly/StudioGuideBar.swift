@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import PolyCore
+import PolyEvaluation
 import PolyJobs
 
 /// The line at the bottom of the window: what is selected, what to do next, and how the scene is doing.
@@ -8,7 +9,6 @@ struct StudioGuideBar: View {
     @Bindable var editor: DocumentEditorState
     @Bindable var chrome: StudioChrome
     let jobs: RenderJobManager
-    let bridge: LiveMCPBridgeCoordinator
     @Environment(\.studioColors) private var colors
 
     private var guide: StudioGuide {
@@ -40,6 +40,8 @@ struct StudioGuideBar: View {
             case nil: nil
             }
         }
+        now.shapeKey = editor.shapes.shapedKey(editor)?.name
+        now.hasFaceSliders = !editor.shapes.shown(editor).isEmpty
         if editor.curve.draw.isActive {
             now.curve = .drawing(points: editor.curve.draw.pointCount, freehand: editor.curve.draw.settings.mode == .freehand)
         } else if editor.curve.isAdjusting {
@@ -54,6 +56,7 @@ struct StudioGuideBar: View {
         now.physicsRun = editor.physics.state.runTitle.map { $0 == "Try Again" ? "Simulate" : $0 }
         now.hasPhysics = editor.activeObject?.physics != nil
         if let id = editor.activeVolume?.id, !editor.volumes.isRunning {
+            now.hasVolumeOffer = editor.volumes.offer(of: id, in: editor.snapshot) != nil
             now.volumeRun = editor.volumes.state(of: id, in: editor.snapshot)?.bakeTitle.map { $0 == "Try Again" ? "Bake" : $0 }
         }
         now.canPin = editor.activeObject?.physics?.isDeformable == true
@@ -127,26 +130,28 @@ struct StudioGuideBar: View {
         if let job = jobs.primaryActiveJob {
             HStack(spacing: 8) {
                 ProgressView(value: job.fractionCompleted).frame(width: 80).controlSize(.small)
-                Text("Rendering frame \(min(job.completedFrames + 1, job.totalFrames)) of \(job.totalFrames)").monospacedDigit()
+                if let notice = jobs.resetNotices[job.id], notice.isShown {
+                    Text("Continuing after a graphics reset").help(notice.text)
+                } else {
+                    Text("Rendering frame \(min(job.completedFrames + 1, job.totalFrames)) of \(job.totalFrames)").monospacedDigit()
+                }
                 Button("Cancel") { jobs.cancel(jobID: job.id) }.controlSize(.small)
             }
             .font(.system(size: 11.5))
             .accessibilityIdentifier("macpoly.status.renderProgress")
         }
         if chrome.width >= 1240 {
-            Text(StudioGuide.countText(objects: editor.snapshot.objects.count, faces: visibleFaces))
-                .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
-                .accessibilityIdentifier("macpoly.status.sceneStats")
+            SceneCount(editor: editor)
         }
-        if bridge.isListening {
+        if let agent = LiveAgents.shared.all.last(where: \.isConnected) {
             Button { (NSApp.delegate as? AppDelegate)?.openSettingsWindow(tab: .mcp) } label: {
                 HStack(spacing: 5) {
                     Circle().fill(.green).frame(width: 6, height: 6)
-                    Text("Assistant connected").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Text("\(agent.session.name) connected").font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
             }
             .buttonStyle(.plain).fixedSize()
-            .help("Other apps can work in this scene through MCP. Click for settings.")
+            .help("It can work in your projects. Click for settings.")
             .accessibilityIdentifier("macpoly.status.mcpPill")
         }
         history
@@ -159,13 +164,6 @@ struct StudioGuideBar: View {
             .fixedSize()
             .help(editor.showTimeline ? "Hide the timeline" : "Show the timeline")
             .accessibilityLabel("Timeline")
-        }
-    }
-
-    private var visibleFaces: Int {
-        editor.snapshot.objects.values.reduce(0) { total, object in
-            guard object.viewportVisible, let data = object.kind.meshData else { return total }
-            return total + (editor.snapshot.meshes[data.meshID]?.faceCount ?? 0)
         }
     }
 
@@ -196,5 +194,36 @@ struct StudioGuideBar: View {
         .help("Check the scene")
         .accessibilityIdentifier("macpoly.status.diagnosticsBadge")
         .studioPanel(.problems, editor: editor, chrome: chrome, edge: .top)
+    }
+}
+
+/// On its own, because its count changes with every frame that plays.
+private struct SceneCount: View {
+    let editor: DocumentEditorState
+
+    var body: some View {
+        Text(StudioGuide.countText(objects: editor.snapshot.countedObjects, faces: shown ?? edited, edited: edited))
+            .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+            .help("Faces on screen, with modifiers")
+            .accessibilityIdentifier("macpoly.status.sceneStats")
+    }
+
+    private var edited: Int {
+        editor.snapshot.objects.values.reduce(0) { total, object in
+            guard object.viewportVisible, let data = object.kind.meshData else { return total }
+            return total + (editor.snapshot.meshes[data.meshID]?.faceCount ?? 0)
+        }
+    }
+
+    private var shown: Int? {
+        guard let packet = editor.currentPacket else { return nil }
+        var total = 0
+        for instance in packet.instances where instance.viewportVisible { total += faces(instance, in: packet) }
+        for batch in packet.instanceBatches where batch.prototype.viewportVisible { total += faces(batch.prototype, in: packet) * batch.placements.count }
+        return total
+    }
+
+    private func faces(_ instance: RenderInstance, in packet: RenderPacket) -> Int {
+        packet.meshes[instance.contentKey]?.meshHandle.faceCount ?? 0
     }
 }

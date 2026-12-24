@@ -137,6 +137,19 @@ enum WaitBenchmark {
             return encoding
         }
 
+        /// Waits until the ray traced view has counted its picture, which it does on the main thread after the graphics chip has
+        /// finished. Call it outside the measured time. The view asks for more pictures meanwhile, and none may be drawn.
+        func settle(_ samples: Int) throws {
+            let delegate = view.delegate, limit = Date(timeIntervalSinceNow: 5)
+            view.delegate = nil
+            defer { view.delegate = delegate }
+            while renderer.pathTraceSampleCount < samples, Date() < limit {
+                RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01))
+            }
+            let count = renderer.pathTraceSampleCount
+            guard count == samples else { throw Failure("The ray traced view has \(count) samples and not \(samples). It fell back to the plain view or started again.") }
+        }
+
         /// The last frame as RGBA.
         func pixels() throws -> [UInt8] {
             guard let texture = view.shown?.texture, let command = queue.makeCommandBuffer(), let blit = command.makeBlitCommandEncoder(),
@@ -310,7 +323,7 @@ enum WaitBenchmark {
         canvas.renderer.shadingMode = .pathTraced
         canvas.renderer.adaptsToMotion = false
         report.timings["tracedSwitchOn"] = .init(samples: [try milliseconds { try canvas.draw(packet) }])
-        guard canvas.renderer.pathTraceSampleCount == 1 else { throw Failure("The canvas fell back to the plain view.") }
+        try canvas.settle(1)
 
         // Turning the view starts the picture again, so this is the usual wait for a first picture.
         let path = orbit(packet)
@@ -320,6 +333,7 @@ enum WaitBenchmark {
                 packet = evaluator.reproject(packet, cameraOverride: path(Double(i) / 40))
                 try canvas.draw(packet)
             })
+            try canvas.settle(1)
         }
         report.timings["tracedFirstPicture"] = .init(samples: first)
 
@@ -333,6 +347,7 @@ enum WaitBenchmark {
                 canvas.renderer.currentPacket = ahead
                 try canvas.draw(packet)
             }
+            try canvas.settle(1)
             if i > 3 { moving.append(time) }
         }
         report.timings["tracedTurn"] = .init(samples: moving)
@@ -346,7 +361,7 @@ enum WaitBenchmark {
                 let step = try milliseconds { try canvas.draw(packet) }
                 elapsed += step
                 steps.append(step)
-                guard canvas.renderer.pathTraceSampleCount == i else { throw Failure("The ray traced view restarted.") }
+                try canvas.settle(i)
                 if i <= shown, i & (i - 1) == 0 { kept.append((i, elapsed, try canvas.pixels())) }
             }
         }

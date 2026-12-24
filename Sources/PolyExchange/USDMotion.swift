@@ -519,11 +519,11 @@ extension USDSceneBuilder {
                 let all = samples.numbers(property, at: sample.time) ?? []
                 return all.indices.contains(item.index) && all[item.index].isFinite ? all[item.index] : 0
             }
-            outside = outside || values.contains { $0 < -1e-4 || $0 > 1 + 1e-4 }
+            outside = outside || values.contains { !ShapeKey.limits.contains($0) }
             let rest = snapshot.objects[item.object]?.kind.meshData?.shapeKeys.first { $0.id == item.key }?.weight ?? 0
-            made.numbers(.shapeKeyWeight(item.object, item.key), values.map { min(1, max(0, $0)) }, rest: rest)
+            made.numbers(.shapeKeyWeight(item.object, item.key), values.map(ShapeKey.arriving), rest: rest)
         }
-        if outside { warn("Shape keys work from 0 to 100 percent. Values beyond that were limited.") }
+        if outside { warn("Shape keys work from -1000 to 1000 percent. Values beyond that were limited.") }
         if !stretched.isEmpty { warn("Bones cannot change size over time. Scaling of \(FBXImporter.list(stretched)) was left out.") }
         if !slanted.isEmpty { warn("Slanted scale cannot be kept while \(FBXImporter.list(slanted)) moves.") }
         for item in movers {
@@ -539,5 +539,6 @@ extension USDSceneBuilder {
         // A clip without keys still gives moving points their place on the timeline.
         guard !made.isEmpty || !snapshot.meshCaches.isEmpty else { return }
         made.add(to: &snapshot)
+        snapshot.widenShapeKeysToMotion()
     }
 }

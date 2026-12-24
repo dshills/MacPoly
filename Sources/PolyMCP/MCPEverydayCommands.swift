@@ -23,6 +23,12 @@ extension MCPToolRegistry {
                 "objects": S.array(items: S.string("Object name or UUID."), description: "Copy and cut: the objects. Default: the current selection."),
                 "offset": S.array(items: S.number("Meters."), description: "Paste: how far to move the copy, as x, y and z. Default: none.")
             ], required: ["action"])),
+        MCPToolSchema(name: "objects_join",
+            description: "Join two or more mesh objects into one. Every part keeps its place and materials. The first keeps its name, pivot and modifiers, the others are gone. Touching parts are not fused; use mesh_boolean.",
+            inputSchema: S.object(properties: [
+                "objects": S.array(items: S.string("Object name or UUID."), description: "Two or more mesh objects. The others go into the first one."),
+                "newName": S.string("Name for the joined object. Default: the name of the first one.")
+            ], required: ["objects"])),
         MCPToolSchema(name: "action_adjust",
             description: "Read or change the values of the newest Add, Duplicate or mesh tool within its own undo step, or repeat it for the current selection.",
             inputSchema: S.object(properties: [
@@ -54,6 +60,37 @@ extension MCPToolRegistry {
                 "covered": S.boolean("Also select what other surfaces cover. Default: false.")
             ], required: ["outline"]))]
     }()
+
+    func handleObjectsJoin(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let scene = await host.readSnapshot()
+        guard let given = args["objects"]?.arrayValue, given.allSatisfy({ $0.stringValue != nil }) else {
+            throw MCPToolError(code: "INVALID_ARGUMENTS", message: "'objects' has to be a list of names.")
+        }
+        var ids = [ObjectID]()
+        for name in given.compactMap(\.stringValue) {
+            let id = try resolveObject(name, in: scene).id
+            if !ids.contains(id) { ids.append(id) }
+        }
+        guard ids.count > 1, let first = ids.first else { throw MCPToolError(code: "INVALID_ARGUMENTS", message: "Name at least two different objects to join.") }
+        let names = ids.dropFirst().compactMap { scene.objects[$0]?.name }
+        var command: DocumentCommand
+        do {
+            command = try MeshEditOperation.join(snapshot: scene, selection: SelectionState(selectedObjectIDs: ids, activeObjectID: first))
+        } catch {
+            let modified = ids.dropFirst().contains { scene.objects[$0]?.kind.meshData?.modifiers.isEmpty == false }
+            throw MCPToolError(code: "JOIN_FAILED", message: "\(error.localizedDescription) Nothing was changed.",
+                               suggestedAction: modified ? "modifier_apply_through applies the modifiers of an object." : nil)
+        }
+        if let name = args["newName"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            command = .batch(commands: [command, .renameObject(objectID: first, newName: name)], label: "Join Meshes")
+        }
+        let (after, _, _) = try await host.applyCommand(command, label: "Join Meshes")
+        guard let object = after.objects[first], let data = object.kind.meshData, let mesh = after.meshes[data.meshID] else {
+            throw MCPToolError(code: "JOIN_FAILED", message: "The joined object could not be read back.")
+        }
+        return .json(.object(["objectID": .string(first.uuidString), "name": .string(object.name), "joined": .array(names.map { .string($0) }),
+                              "faceCount": .int(Int64(mesh.faceCount)), "materialSlots": .int(Int64(data.materialSlots.count))]))
+    }
 
     func handleActionAdjust(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         func invalid(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_ARGUMENTS", message: message) }

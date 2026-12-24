@@ -53,21 +53,21 @@ public struct RadialPieMenuView: View {
             return [
                 PieMenuSlice(
                     id: "edit.vertex",
-                    title: "Vertex",
+                    title: "Points",
                     systemImage: "circle.fill",
                     shortcutBadge: "1",
                     isActive: editorState.selection.domain == .vertex
                 ),
                 PieMenuSlice(
                     id: "edit.edge",
-                    title: "Edge",
+                    title: "Edges",
                     systemImage: "line.diagonal",
                     shortcutBadge: "2",
                     isActive: editorState.selection.domain == .edge
                 ),
                 PieMenuSlice(
                     id: "edit.face",
-                    title: "Face",
+                    title: "Faces",
                     systemImage: "square.fill",
                     shortcutBadge: "3",
                     isActive: editorState.selection.domain == .face
@@ -132,14 +132,14 @@ public struct RadialPieMenuView: View {
                 ),
                 PieMenuSlice(
                     id: "obj.sceneLit",
-                    title: "Scene Lit",
+                    title: "Scene Light",
                     systemImage: "sun.max.fill",
                     shortcutBadge: "4",
                     isActive: editorState.shadingMode == .sceneLit
                 ),
                 PieMenuSlice(
                     id: "obj.pathTraced",
-                    title: "Path Traced",
+                    title: "Ray Traced",
                     systemImage: "rays",
                     shortcutBadge: "5",
                     isActive: editorState.shadingMode == .pathTraced

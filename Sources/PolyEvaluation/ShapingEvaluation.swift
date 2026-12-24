@@ -9,8 +9,11 @@ public struct ShapingScene: Sendable {
     public var places: [ObjectID: simd_double4x4] = [:]
     /// Surfaces of those objects, in their own space.
     public var surfaces: [ObjectID: MeshHandle] = [:]
-    /// Those surfaces as bones, shape keys and simulation left them. Filled for objects that are followed.
-    public var posed: [ObjectID: MeshHandle] = [:]
+    /// The surfaces that are followed, with their own modifiers. A cage may need the plain mesh where a surface does not.
+    var followed: [Followed: FollowedMesh.Shape] = [:]
+    struct Followed: Hashable, Sendable {
+        let object: ObjectID, manner: FollowSettings.Manner
+    }
     public var cameras: [ObjectID: CameraData] = [:]
     public var pictureAspect = 16.0 / 9
     public var pictures: [ImageID: ImageResource] = [:]
@@ -18,7 +21,7 @@ public struct ShapingScene: Sendable {
     public var down = SIMD3<Double>(0, -1, 0)
 
     static func make(modifiers: [ModifierSpec], host: ObjectID, snapshot: DocumentSnapshot, world: simd_double4x4,
-                     matrices: [ObjectID: simd_double4x4], poses: PosedMeshes? = nil) -> ShapingScene? {
+                     matrices: [ObjectID: simd_double4x4], seconds: Double, poses: PosedMeshes? = nil) -> ShapingScene? {
         let used = modifiers.filter { $0.enabled && ($0.kind.shaping != nil || $0.reach?.source.isMeasured == true) }
         guard !used.isEmpty else { return nil }
         var scene = ShapingScene()
@@ -30,7 +33,10 @@ public struct ShapingScene: Sendable {
             if case .camera(let camera) = snapshot.objects[id]?.kind { scene.cameras[id] = camera }
         }
         for case .follow(let s)? in used.map(\.kind.shaping) {
-            if let id = s.target, id != host { scene.posed[id] = poses?.posed(id) ?? scene.surfaces[id] }
+            guard let id = s.target, id != host else { continue }
+            let plain = poses ?? PosedMeshes(rest: { _ in nil }, posed: { _ in nil })
+            scene.followed[Followed(object: id, manner: s.manner)] = FollowedMesh.shape(of: id, manner: s.manner, snapshot: snapshot, matrices: matrices, seconds: seconds,
+                                                                                       poses: plain.waiting(host))
         }
         scene.pictureAspect = snapshot.renderSettings.aspectRatio
         for id in Set(used.flatMap(\.imageIDs)) { scene.pictures[id] = snapshot.images[id] }
@@ -45,7 +51,11 @@ public struct ShapingScene: Sendable {
             guard let place = places[id] else { tag("missing"); continue }
             for c in 0..<4 { for r in 0..<3 { number(place[c][r]) } }
             if case .near = modifier.reach?.source { tag(surfaces[id]?.contentHashHex ?? "point") }
-            if case .follow? = modifier.kind.shaping { tag(surfaces[id]?.contentHashHex ?? "point"); tag(posed[id]?.contentHashHex ?? "point") }
+            if case .follow(let s)? = modifier.kind.shaping {
+                let shape = followed[Followed(object: id, manner: s.manner)]
+                tag(shape?.rest.contentHashHex ?? "point")
+                tag(shape?.posed.contentHashHex ?? "point")
+            }
             if let camera = cameras[id] { tag("\(camera.projection)"); number(pictureAspect) }
         }
         for id in modifier.imageIDs { tag(pictures[id]?.sha256 ?? "missing") }
@@ -103,7 +113,8 @@ public struct ShapingScene: Sendable {
         case .follow(let s):
             guard let target = s.target else { throw PolyCoreError.invalidOperation("Choose the object to follow.") }
             guard let place = places[target] else { throw PolyCoreError.invalidOperation("The followed object is gone. Choose another one.") }
-            return try .moved(FollowEvaluation.positions(of: mesh, settings: s, place: place, rest: surfaces[target], posed: posed[target]))
+            let shape = followed[Followed(object: target, manner: s.manner)]
+            return try .moved(FollowEvaluation.positions(of: mesh, settings: s, place: place, rest: shape?.rest, posed: shape?.posed))
         case .body(let s):
             guard mesh.edgeCount > 0 else { throw PolyCoreError.invalidOperation("Body from Edges needs a mesh with edges.") }
             return try .made(mesh.bodyAroundEdges(radius: s.radius, detail: UInt32(s.detail), smoothing: UInt32(s.smoothing), weights: weights).get().mesh)
@@ -256,4 +267,17 @@ private extension MeshHandle {
 struct PosedMeshes {
     let rest: (ObjectID) -> MeshHandle?
     let posed: (ObjectID) -> MeshHandle?
+    /// Objects whose own shape waits for these meshes.
+    var chain: Set<ObjectID> = []
+
+    init(rest: @escaping (ObjectID) -> MeshHandle?, posed: @escaping (ObjectID) -> MeshHandle?) {
+        self.rest = rest
+        self.posed = posed
+    }
+
+    func waiting(_ id: ObjectID) -> Self {
+        var result = self
+        result.chain.insert(id)
+        return result
+    }
 }

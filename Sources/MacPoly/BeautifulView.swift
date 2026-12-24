@@ -50,6 +50,8 @@ extension DocumentEditorState {
         get { .init(shading: shadingMode, xRay: xRayEnabled) }
         set { shadingMode = newValue.shading; xRayEnabled = newValue.xRay }
     }
+    /// Whether the canvas shows the stage under a sky, which a project remembers.
+    var showsStage: Bool { standsOnStage && view == ViewSwitch.first(staged: true) }
     private var standsOnStage: Bool { currentPacket.map(ViewStage.suits) ?? true }
 
     /// Bones show while animating, or when the shape they move is selected.
@@ -84,10 +86,27 @@ extension DocumentEditorState {
         return kind.scaled(by: RestingPlace.scale(for: shape.bounds, among: currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? []))
     }
 
+    /// When the light somebody makes takes the scene off the stage, the canvas shows it in that light. The Material view
+    /// would fall back to plain white lamps. Coming back to the stage brings the view back too.
+    func followLight() {
+        let staged = standsOnStage
+        defer { stoodOnStage = staged }
+        guard BeautifulView.shared.look != nil, !xRayEnabled, stoodOnStage != staged else { return }
+        if !staged, stoodOnStage == true, shadingMode == .materialPreview {
+            shadingMode = .sceneLit
+            leftStage = true
+        } else if staged, leftStage {
+            if shadingMode == .sceneLit { shadingMode = .materialPreview }
+            leftStage = false
+        }
+    }
+
     /// A project opens in its best light, with nothing selected, once a look is chosen. Until then it opens as it always has.
     func startBeautiful() {
         guard BeautifulView.shared.look != nil else { return }
-        view = ViewSwitch.first(staged: standsOnStage)
+        // A project saved with a sky opens in its own light, as it always has, unless it was left on the stage.
+        let remembered = LastViews.wasOnStage(snapshot.documentID) && standsOnStage
+        view = ViewSwitch.first(staged: remembered || (currentPacket.map(ViewStage.opensOnStage) ?? true))
         setSelectionDirectly(SelectionState())
     }
 

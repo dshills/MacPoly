@@ -171,4 +171,17 @@ final class PaintTargetTests: XCTestCase {
         }
         XCTAssertThrowsError(try PaintTarget.faces([987_654], of: id, in: levels))
     }
+
+    /// Its pattern does not follow the UV map, so painting it would change how it looks everywhere.
+    func testARealSizeAsksToBeTurnedOffFirst() throws {
+        var oak = MaterialResource(name: "Oak")
+        oak.realSize = RealSize(meters: 1)
+        let mesh = try MeshHandle.cube().uvSmartUnwrap().get().mesh
+        var (doc, id) = scene(mesh, oak)
+        XCTAssertEqual(try PaintTarget.inspect(objectID: id, slot: 0, in: doc).obstacle?.contains("Real Size"), true)
+        XCTAssertThrowsError(try PaintTarget(objectID: id, slot: 0, in: doc, size: 256))
+        doc.materials[oak.id]?.realSize = nil
+        XCTAssertNil(try PaintTarget.inspect(objectID: id, slot: 0, in: doc).obstacle)
+        XCTAssertNoThrow(try PaintTarget(objectID: id, slot: 0, in: doc, size: 256))
+    }
 }

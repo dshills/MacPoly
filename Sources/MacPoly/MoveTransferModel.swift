@@ -7,7 +7,7 @@ import PolyExchange
 /// What the panel "Bring a Move" knows: a move, the figure that gets it, and what comes out. Nothing changes in the project until it is brought.
 @MainActor @Observable
 final class MoveTransferModel {
-    enum Source: Hashable { case clip(SkeletonID, ClipID), file(ClipID) }
+    enum Source: Hashable { case clip(SkeletonID, ClipID), file(ClipID), video }
     struct Result: Sendable {
         var made: BroughtMove
         let source: SkeletonMotion, target: SkeletonMotion
@@ -18,6 +18,14 @@ final class MoveTransferModel {
 
     let editor: DocumentEditorState
     private(set) var file: MotionFile?
+    private(set) var video: VideoTake?
+    /// The part of the video that becomes the move, in seconds.
+    var trim = 0.0...0.0 { didSet { if trim != oldValue, source == .video { refresh() } } }
+    /// The shortest part that still holds a move.
+    static let shortest = 0.3
+    /// What is seen while a video is looked through.
+    struct Watching { let name: String; var share = 0.0; var preview: VideoTake.Preview?; var body: SeenBody? }
+    private(set) var watching: Watching?
     var source: Source? { didSet { if source != oldValue { corrections = [:]; typedName = nil; result = nil; refresh() } } }
     var target: SkeletonID? { didSet { if target != oldValue { corrections = [:]; typedName = nil; result = nil; refresh() } } }
     var settings = MotionTransferSettings() { didSet { if settings != oldValue { refresh() } } }
@@ -52,6 +60,7 @@ final class MoveTransferModel {
         switch source {
         case .clip(let rig, _): scene.skeletons[rig]
         case .file: file.flatMap { $0.scene.skeletons[$0.skeletonID] }
+        case .video: result?.source.skeleton
         case nil: nil
         }
     }
@@ -66,6 +75,7 @@ final class MoveTransferModel {
         switch source {
         case .clip(_, let clip): scene.clips[clip]?.name ?? ""
         case .file(let clip): file?.clips.first { $0.id == clip }?.name ?? ""
+        case .video: video?.name ?? ""
         case nil: ""
         }
     }
@@ -89,8 +99,12 @@ final class MoveTransferModel {
     func correct(_ bone: JointID, _ other: JointID?) { corrections[bone] = .some(other); refresh() }
     func forgetCorrections() { corrections = [:]; refresh() }
 
+    static func canRead(_ url: URL) -> Bool { (MotionFile.formats + VideoFile.formats).contains(url.pathExtension.lowercased()) }
+
     func read(_ url: URL) {
+        if VideoFile.formats.contains(url.pathExtension.lowercased()) { watch(url); return }
         reading?.cancel()
+        watching = nil
         isReading = true
         problem = nil
         reading = Task {
@@ -112,6 +126,54 @@ final class MoveTransferModel {
         }
     }
 
+    /// Finds the person in a video, picture by picture. The pictures are shown while they are looked at.
+    private func watch(_ url: URL) {
+        reading?.cancel()
+        isReading = true
+        problem = nil
+        watching = Watching(name: url.deletingPathExtension().lastPathComponent)
+        let turn = UUID()
+        watchTurn = turn
+        reading = Task {
+            let work = Task.detached(priority: .userInitiated) { [weak self] in
+                try await VideoFile.read(url, previews: true, progress: { share, preview, body in
+                    guard let preview else { return }
+                    Task { @MainActor in
+                        guard let self, self.watchTurn == turn, self.watching != nil else { return }
+                        self.watching?.share = share
+                        self.watching?.preview = preview
+                        self.watching?.body = body
+                    }
+                }, cancelled: { Task.isCancelled })
+            }
+            do {
+                let found = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+                guard !Task.isCancelled else { return }
+                isReading = false
+                watching = nil
+                source = nil
+                video = found
+                trim = found.best
+                source = .video
+            } catch {
+                guard !Task.isCancelled else { return }
+                let words = VideoFile.words(for: error)
+                isReading = false
+                watching = nil
+                problem = words.title
+                detail = words.detail
+            }
+        }
+    }
+    @ObservationIgnored private var watchTurn: UUID?
+
+    /// Leaves the video. The move that was chosen before stays.
+    func stopWatching() {
+        reading?.cancel()
+        isReading = false
+        watching = nil
+    }
+
     /// Works the move out again a moment after the last change.
     func refresh() {
         task?.cancel()
@@ -125,7 +187,7 @@ final class MoveTransferModel {
             problem = "This move is already on this figure. Choose another figure."
             return
         }
-        let scene = scene, file = file, corrections = corrections, settings = settings
+        let scene = scene, file = file, video = video, trim = trim, corrections = corrections, settings = settings
         isWorking = true
         task = Task {
             try? await Task.sleep(for: .milliseconds(120))
@@ -139,6 +201,9 @@ final class MoveTransferModel {
                 case .file(let id):
                     guard let file else { throw PolyCoreError.invalidOperation("Choose a motion file.") }
                     motion = try file.motion(id, cancelled: { Task.isCancelled })
+                case .video:
+                    guard let video else { throw PolyCoreError.invalidOperation("Choose a video.") }
+                    motion = try video.motion(trim, cancelled: { Task.isCancelled })
                 }
                 // Only a look, so the name has to clash with nothing.
                 let made = try scene.bringMove(motion, to: target, corrections: corrections, settings: settings, name: UUID().uuidString, checks: false, cancelled: { Task.isCancelled })

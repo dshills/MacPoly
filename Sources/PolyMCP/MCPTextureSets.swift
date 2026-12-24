@@ -7,18 +7,21 @@ extension MCPToolRegistry {
     static let textureSetSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
         let names = S.string("Mesh object name or UUID.")
-        let size = S.integer("Width and height of every shared image, \(TextureSetSettings.sizes.lowerBound) to \(TextureSetSettings.sizes.upperBound) (default 2048).")
+        let size = S.integer("Width of every shared image, and its height unless trim makes it flatter, \(TextureSetSettings.sizes.lowerBound) to \(TextureSetSettings.sizes.upperBound) (default 2048).")
         let padding = S.integer("Pixels kept free around each piece, \(TextureSetSettings.paddings.lowerBound) to \(TextureSetSettings.paddings.upperBound) (default 8).")
+        let trim = S.boolean("Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.")
+        let cut = S.boolean("Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.")
         return [
-            MCPToolSchema(name: "texture_set", description: "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.",
+            MCPToolSchema(name: "texture_set", description: "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.",
                 inputSchema: S.object(properties: [
                     "objects": S.array(items: names, description: "1 to \(TextureSetSettings.maximumObjects) objects. Include every object that uses the same mesh."),
                     "name": S.string("Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material."),
                     "size": size, "padding": padding,
                     "detail": S.string("even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even).", enumValues: TextureSetSettings.Detail.allCases.map(\.rawValue)),
-                    "rotation": S.string("How pieces may turn to fit (default quarter).", enumValues: UVPackSettings.Rotation.allCases.map(\.rawValue)),
+                    "rotation": S.string("How pieces may turn to fit (default any).", enumValues: UVPackSettings.Rotation.allCases.map(\.rawValue)),
                     "sharePlaces": S.boolean("Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light."),
-                    "keepMaps": S.boolean("Keep the earlier UV maps beside the new one (default true).")
+                    "keepMaps": S.boolean("Keep the earlier UV maps beside the new one (default true)."),
+                    "trim": trim, "cut": cut
                 ], required: ["objects"])),
             MCPToolSchema(name: "detail_bake", description: "Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.",
                 inputSchema: S.object(properties: [
@@ -32,7 +35,8 @@ extension MCPToolRegistry {
                     "size": size, "padding": padding,
                     "distance": S.number("How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size."),
                     "occlusionSamples": S.integer("Rays for each occlusion pixel, \(DetailBakeSettings.sampleCounts.lowerBound) to \(DetailBakeSettings.sampleCounts.upperBound) (default 32)."),
-                    "pack": S.boolean("Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.")
+                    "pack": S.boolean("Give all low-poly objects a new shared UV map first. By default true for several objects and false for one."),
+                    "trim": trim, "cut": cut
                 ], required: []))
         ]
     }()
@@ -69,6 +73,8 @@ extension MCPToolRegistry {
         settings.rotation = try choice("rotation", args) ?? settings.rotation
         settings.sharesPlaces = try read("sharePlaces", args, "true or false") { $0.boolValue } ?? settings.sharesPlaces
         settings.keepsMaps = try read("keepMaps", args, "true or false") { $0.boolValue } ?? settings.keepsMaps
+        settings.trims = try read("trim", args, "true or false") { $0.boolValue } ?? settings.trims
+        settings.splits = try read("cut", args, "true or false") { $0.boolValue } ?? settings.splits
         return try await commit(try TextureSetMaker.combine(ids, settings: settings, in: snapshot), madeFrom: snapshot)
     }
 
@@ -94,6 +100,8 @@ extension MCPToolRegistry {
         settings.padding = try read("padding", args, "a whole number") { $0.intValue } ?? settings.padding
         settings.distance = try read("distance", args, "a number") { $0.doubleValue }
         settings.occlusionSamples = try read("occlusionSamples", args, "a whole number") { $0.intValue } ?? settings.occlusionSamples
+        settings.trims = try read("trim", args, "true or false") { $0.boolValue } ?? settings.trims
+        settings.splits = try read("cut", args, "true or false") { $0.boolValue } ?? settings.splits
         if let maps = try read("maps", args, "a list of maps", { $0.arrayValue }) {
             settings.maps = Set(try maps.map {
                 guard let map = $0.stringValue.flatMap(DetailMap.init) else { throw problem("Maps are \(DetailMap.allCases.map(\.rawValue).joined(separator: ", ")).") }
@@ -113,8 +121,14 @@ extension MCPToolRegistry {
             "images": .object(result.images.mapValues { .string($0.uuidString) }),
             "objects": .array(result.objectIDs.map { .string(output.objects[$0]?.name ?? $0.uuidString) }),
             "materialsBefore": .int(Int64(result.materialsBefore)), "coverage": .double(result.coverage),
+            "width": .int(Int64(result.width)), "height": .int(Int64(result.height)),
             "pixelsPerMeter": .double(result.pointsPerMeter), "notes": .array(result.notes.map { .string($0) })
         ]
+        report["sets"] = .array(result.sets.map { set in
+            .object(["materialID": .string(set.materialID.uuidString), "material": .string(set.name), "images": .object(set.images.mapValues { .string($0.uuidString) }),
+                     "objects": .array(set.objectIDs.map { .string(output.objects[$0]?.name ?? $0.uuidString) }), "coverage": .double(set.coverage),
+                     "width": .int(Int64(set.width)), "height": .int(Int64(set.height)), "pixelsPerMeter": .double(set.pointsPerMeter)])
+        })
         if baked { report["missedShare"] = .double(result.missed) }
         return .json(.object(report))
     }

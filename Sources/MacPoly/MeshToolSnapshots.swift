@@ -13,6 +13,7 @@ extension InterfacePicture {
                 InterfacePicture("tool-rip" + suffix, size: size, appearance: look) { try tool($0, .rip, .edge, drag: 90) },
                 InterfacePicture("tool-push" + suffix, size: size, appearance: look) { try tool($0, .pushPull, .face, drag: 120) },
                 InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) },
+                InterfacePicture("inset-each" + suffix, size: size, appearance: look) { insetEach($0) },
                 InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
                 InterfacePicture("bevel-corners" + suffix, size: size, appearance: look) { bevelCorners($0) },
                 InterfacePicture("tool-rip-side" + suffix, size: size, appearance: look) { try ripSide($0) },
@@ -35,6 +36,20 @@ extension InterfacePicture {
             ]
         }
     }()
+
+    /// Every face of a divided cube with a border of its own, sunk into the cube.
+    private static func insetEach(_ controller: StudioWindowController) {
+        let state = controller.macPolyDocument.editorState
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }), let data = cube.kind.meshData,
+              let mesh = try? state.snapshot.meshes[data.meshID]?.subdivideFaces(faceIDs: nil, cuts: 2).get() else { return }
+        _ = state.commit(.replaceMesh(meshID: data.meshID, newMesh: mesh, label: "Divide"))
+        state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(.face)
+        state.updateSelection { var parts = MeshComponentSelection(); parts.faces = Set(mesh.faces.map(\.id)); $0.setComponents(parts, for: cube.id) }
+        state.frameSelection()
+        state.beginInsetPreview(initialThickness: 0.07, depth: -0.08)
+    }
 
     private static func bevelModifier(_ controller: StudioWindowController) throws {
         let state = controller.macPolyDocument.editorState

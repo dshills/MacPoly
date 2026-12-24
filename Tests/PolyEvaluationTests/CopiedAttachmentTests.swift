@@ -100,6 +100,83 @@ final class CopiedAttachmentTests: XCTestCase {
         }
     }
 
+    /// A copied character keeps both what it holds and its face, also when the face is a mesh of its own on the same bones.
+    func testAHeroKeepsItsSwordAndItsFace() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let hero = try add("Hero", to: &scene), sword = try addSword(in: hero, to: &scene)
+        scene = try attach(sword, hero, scene)
+        let rig = try XCTUnwrap(scene.skeletons[hero.rig]), bone = try XCTUnwrap(rig.joints.firstIndex { $0.name.hasPrefix("Head") })
+        let cube = MeshHandle.cube(size: SIMD3(repeating: 0.2)), weight = VertexSkinInfluence(jointIndices: [UInt16(bone), 0, 0, 0], weights: [1, 0, 0, 0])
+        let mask = SceneObject(name: "Mask", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: cube.meshID,
+            skinBinding: .init(skeletonID: hero.rig, vertexWeights: Dictionary(uniqueKeysWithValues: cube.vertices.map { ($0.id, weight) })))))
+        scene = try apply(.addObject(object: mask, mesh: cube), to: scene)
+        let talk = AnimationClip(name: "Talk", startFrame: 0, endFrame: 24)
+        scene.clips[talk.id] = talk
+        var sliders = [ObjectID: FaceControl](), shapes = [ObjectID: [ShapeKeyID]]()
+        for id in [hero.id, mask.id] {
+            guard case .mesh(var data) = scene.objects[id]?.kind, let mesh = scene.meshes[data.meshID] else { return XCTFail("No mesh") }
+            let tall = ShapeKey(name: "Tall", vertexDeltas: Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3(0, 0.1, 0)) }), range: -1...2)
+            let grin = ShapeKey(name: "Grin", vertexDeltas: tall.vertexDeltas, isMuted: true, basis: tall.id), slider = FaceControl(name: "Tall", position: .zero, links: [.init(tall.id, .up)], value: .zero)
+            data.shapeKeys = [tall, grin]
+            data.faceControls = [slider]
+            scene.objects[id]?.kind = .mesh(data)
+            sliders[id] = slider
+            shapes[id] = [tall.id, grin.id]
+            for clip in [hero.clip, talk.id] {
+                for (frame, value) in [(0, 0.0), (14, 1.0)] {
+                    let tick = try XCTUnwrap(scene.clips[clip]).tick(atFrame: frame)
+                    scene = try apply(scene.movingFaceControl(slider.id, of: id, to: [0, value], key: (clip, tick)), to: scene)
+                }
+            }
+        }
+        func face(_ id: ObjectID, _ clip: ClipID, _ frame: Int, _ scene: DocumentSnapshot) throws -> [SIMD3<Double>] {
+            let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: clip, frame: frame, quality: .full)
+            XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics)")
+            let instance = try XCTUnwrap(packet.instances.first { $0.objectID == id }), mesh = try XCTUnwrap(packet.meshes[instance.contentKey]).displayMesh
+            return withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(Double($0.position.x), Double($0.position.y), Double($0.position.z)) } }
+        }
+        func off(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) -> Double { a.count == b.count && !a.isEmpty ? zip(a, b).map { simd_distance($0, $1) }.max()! : .infinity }
+
+        let ids = [hero.id, sword, mask.id], names = ["Hero.001", "Sword.001", "Mask.001"]
+        let paste = try scene.paste(try scene.copyObjects(ids), offset: step), pasted = try apply(paste.command, to: scene)
+        let ways: [(String, (scene: DocumentSnapshot, copies: [ObjectID: ObjectID]))] = [("duplicated", try copy(ids, in: scene)),
+                    ("pasted", (pasted, try Dictionary(uniqueKeysWithValues: zip(ids, names.map { name in try XCTUnwrap(paste.objects.first { pasted.objects[$0]?.name == name }) }))))]
+        // The first face with its slider at rest, to see that the slider does something. Without keys the slider shows its own last value.
+        var still = scene
+        still.propertyAnimation = nil
+        for id in [hero.id, mask.id] {
+            guard case .mesh(var data) = still.objects[id]?.kind else { return XCTFail("No mesh") }
+            for i in data.faceControls.indices { data.faceControls[i].value = .zero }
+            still.objects[id]?.kind = .mesh(data)
+        }
+        for (way, made) in ways {
+            let second = try twin(of: hero, made, from: scene), blade = try XCTUnwrap(made.copies[sword])
+            let said = made.scene.clips.values.filter { $0.name == "Hero.001 Talk" }
+            XCTAssertEqual(said.count, 1, way)
+            XCTAssertEqual(made.scene.objects[blade]?.constraints.first?.kind.attachment?.bone, BoneLink(skeletonID: second.rig, jointID: second.hand, characterID: second.id), way)
+            for frame in frames { assertSamePlace(try world(blade, second.clip, frame, made.scene), beside(try world(sword, hero.clip, frame, scene)), 1e-8, "\(way), frame \(frame)") }
+            for id in [hero.id, mask.id] {
+                let new = try XCTUnwrap(made.copies[id]), data = try XCTUnwrap(made.scene.objects[new]?.kind.meshData), tall = try XCTUnwrap(data.shapeKeys.first)
+                XCTAssertEqual(data.shapeKeys.map(\.name), ["Tall", "Grin"], way)
+                XCTAssertEqual(tall.range, -1...2, way)
+                XCTAssertEqual(data.shapeKeys.last?.isMuted, true, way)
+                XCTAssertEqual(data.shapeKeys.last?.basis, tall.id, way)
+                XCTAssertTrue(Set(data.shapeKeys.map(\.id)).isDisjoint(with: shapes[id]!), way)
+                XCTAssertEqual(data.faceControls.map { $0.links.map(\.shapeKeyID) }, [[tall.id]], way)
+                let curves = made.scene.propertyAnimation?.curves.filter { $0.target.owner == new.rawValue && $0.target.channel.isFaceControl } ?? []
+                XCTAssertEqual(Set(curves.map(\.clipID)), [second.clip, try XCTUnwrap(said.first).id], "\(way): the copy talks in clips of its own.")
+                XCTAssertEqual(Set(curves.map(\.target.element)), [data.faceControls[0].id], way)
+                for frame in frames { XCTAssertLessThan(off(try face(new, second.clip, frame, made.scene), try face(id, hero.clip, frame, scene)), 2e-5, "\(way), frame \(frame)") }
+                XCTAssertGreaterThan(off(try face(new, second.clip, 14, made.scene), try face(id, hero.clip, 14, still)), 0.05, way)
+                // The first one talks on without the copy.
+                let tick = try XCTUnwrap(scene.clips[hero.clip]).tick(atFrame: 14)
+                let later = try apply(made.scene.movingFaceControl(sliders[id]!.id, of: id, to: [0, 0], key: (hero.clip, tick)), to: made.scene)
+                XCTAssertLessThan(off(try face(new, second.clip, 14, later), try face(new, second.clip, 14, made.scene)), 1e-9, way)
+                XCTAssertGreaterThan(off(try face(id, hero.clip, 14, later), try face(id, hero.clip, 14, made.scene)), 0.05, way)
+            }
+        }
+    }
+
     func testOnlyTheSwordOrOnlyTheHero() throws {
         var scene = DocumentSnapshot.makeEmpty()
         let hero = try add("Hero", at: [1, 0, 2], turn: 40, to: &scene), sword = try addSword(in: hero, to: &scene)

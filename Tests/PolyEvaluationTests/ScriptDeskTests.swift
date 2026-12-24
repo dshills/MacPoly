@@ -10,7 +10,7 @@ extension DocumentEditorState {
     func performUndo() { _ = history.undo(); reevaluateScene() }
     func performRedo() { _ = history.redo(); reevaluateScene() }
     func setSelectionDirectly(_ selection: SelectionState) { history.updateSelection(selection) }
-    func execute(_ outcome: ScriptOutcome) throws {
+    func execute(_ outcome: ScriptOutcome, author: String? = nil, label: String? = nil) throws {
         if case .failed(let error)? = outcome.apply(to: history) { throw error }
     }
 }
@@ -51,6 +51,7 @@ extension DocumentEditorState {
 
     func testRunAsksOnceAppliesOneStepAndUndoes() async throws {
         let desk = desk(), before = editor.committedSnapshot
+        desk.text += "# mine\n"
         desk.start()
         try await wait("question") { desk.question != nil }
         XCTAssertEqual(desk.question, .permissions([.edit]))
@@ -72,12 +73,33 @@ extension DocumentEditorState {
         XCTAssertFalse(desk.canUndoResult)
         // Another script starts with nothing allowed.
         desk.start(.python)
+        desk.text += "# mine\n"
         desk.start()
         try await wait("new question") { desk.question != nil }
         desk.stop()
         try await wait("stop") { !desk.isRunning }
         XCTAssertNil(desk.question)
         XCTAssertEqual(editor.committedSnapshot.objects.count, before.objects.count + 1)
+    }
+
+    func testMacPolysOwnFirstScriptRunsWithoutAQuestion() async throws {
+        let desk = desk(), before = editor.committedSnapshot
+        desk.start()
+        XCTAssertNil(desk.question)
+        try await wait("end") { !desk.isRunning }
+        XCTAssertEqual(desk.result, .changed("Added 1 object.", revision: editor.committedSnapshot.revision))
+        // That was no yes to anything written since then.
+        desk.text += "# mine\n"
+        desk.start()
+        XCTAssertEqual(desk.question, .permissions([.edit]))
+        desk.answer(false)
+        XCTAssertEqual(editor.committedSnapshot.objects.count, before.objects.count + 1)
+        // The same words in a file are the person's own.
+        desk.start(.python)
+        XCTAssertTrue(desk.save(to: folder.appending(path: "mine.py")))
+        desk.start()
+        XCTAssertEqual(desk.question, .permissions([.edit]))
+        desk.answer(false)
     }
 
     private func run(_ desk: ScriptDesk) async throws {
@@ -183,8 +205,7 @@ extension DocumentEditorState {
             desk.start(language)
             XCTAssertFalse(desk.isEdited)
             desk.start()
-            try await wait("\(language.title) question") { desk.question != nil || !desk.isRunning }
-            desk.answer(true)
+            XCTAssertNil(desk.question, language.title)
             try await wait("\(language.title) end") { !desk.isRunning }
             XCTAssertEqual(desk.output.map(\.text), ["Added a sphere\n"], language.title)
             XCTAssertEqual(editor.committedSnapshot.objects.count, count + 1, language.title)
@@ -192,8 +213,7 @@ extension DocumentEditorState {
         // A mistake shows its line in the script, not in the library.
         desk.start(.c)
         desk.text = desk.text.replacingOccurrences(of: "mp_move(ball", with: "mp_move(bell")
-        desk.start()
-        try await wait("mistake") { !desk.isRunning }
+        try await run(desk)
         guard case .failed(_, line: 8) = desk.result else { return XCTFail("\(String(describing: desk.result))") }
     }
 
@@ -208,12 +228,26 @@ extension DocumentEditorState {
 
     func testRefusedFailedAndLateScriptsChangeNothing() async throws {
         let desk = desk(), before = editor.committedSnapshot
+        desk.text += "# mine\n"
         desk.start()
         try await wait("question") { desk.question != nil }
         desk.answer(false)
         try await wait("end") { !desk.isRunning }
-        guard case .failed = desk.result else { return XCTFail("\(String(describing: desk.result))") }
+        XCTAssertEqual(desk.result, .unchanged("The script was not run."))
         XCTAssertEqual(editor.committedSnapshot.revision, before.revision)
+
+        // Without a list of its own, it asks for what its text needs. A list worked out while it runs is asked for then.
+        for (needs, certain) in [("", true), (", needs=['document' + '.edit']", false)] {
+            desk.text = "import macpoly\nwith macpoly.script('A'\(needs)) as scene:\n    scene.selection = []\n"
+            desk.start()
+            try await wait("question") { desk.question != nil }
+            XCTAssertEqual(desk.needs?.isCertain, certain)
+            XCTAssertEqual(desk.isRunning, !certain)
+            XCTAssertEqual(desk.question, .permissions([.edit]))
+            desk.answer(false)
+            try await wait("end") { !desk.isRunning }
+            XCTAssertEqual(editor.committedSnapshot.revision, before.revision)
+        }
 
         desk.text = "import macpoly\nwith macpoly.script('A', needs=['document.edit']) as scene:\n    scene.add('B')\n    nothing()\n"
         desk.start()
@@ -291,8 +325,7 @@ extension DocumentEditorState {
         XCTAssertEqual(first.pythons?.isEmpty, false)
         await first.choosePython(at: program)
         XCTAssertEqual(first.python?.version, "3.12.1")
-        first.start()
-        try await wait("end") { !first.isRunning }
+        try await run(first)
         XCTAssertEqual(first.output.map(\.text), ["mine\n"])
 
         let second = desk()

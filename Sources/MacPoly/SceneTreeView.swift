@@ -97,12 +97,14 @@ struct SceneTreeIndex {
                 }
             case .object(let oid):
                 guard let object = scene.objects[oid] else { continue }
-                objectCount += 1
+                // Without a search, a figure counts as one thing even while the points that its hands and feet follow are listed.
+                let counts = filter.isActive || helpers[oid] == nil
+                if counts { objectCount += 1 }
                 let rest = remaining.filter { !object.name.localizedStandardContains($0) }
                 matches = rest.isEmpty && filter.kind.matches(object.kind)
                     && (!filter.selectedOnly || selected.contains(oid))
                     && filter.visibility.matches(oid, in: scene)
-                if matches { matchCount += 1 }
+                if matches, counts { matchCount += 1 }
                 if let childIDs = children[oid] {
                     let sorted = childIDs.sorted { lhs, rhs in
                         let a = scene.objects[lhs]?.childOrder ?? 0
@@ -339,7 +341,7 @@ public struct SceneTreeView: View {
             let rows = index.visibleRows(collapsed: collapsed), below = SceneListDrag.firstBelow(rows)
             List(rows) { row in
                 treeRow(row, index: index)
-                    .modifier(dragging(row, first: below[row.id], index: index))
+                    .modifier(dragging(row, first: below[row.id]))
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
@@ -476,41 +478,78 @@ public struct SceneTreeView: View {
             case .collection(let id):
                 if let collection = editorState.snapshot.collections[id] {
                     branch(row, name: collection.name)
-                    collectionHeaderRow(collection)
+                    collectionHeaderRow(collection, row, index)
                 }
             case .object(let id):
                 if let object = editorState.snapshot.objects[id] {
                     branch(row, name: object.name)
                     let instances = object.kind.meshData.flatMap { index.instances[$0.meshID] } ?? 1
                     SceneObjectHover { hovering in
-                        objectRow(object: object, isHovered: hovering, instanceCount: instances, context: !row.matches)
+                        objectRow(object: object, isHovered: hovering, instanceCount: instances, context: !row.matches, row, index)
                     }
                 }
             }
         }
         .padding(.leading, indent(row))
+        .overlay(alignment: .leading) { margin(row, index) }
+    }
+
+    /// The space left of an object works like its name. An arrow in it stays a button. Ends where the row's own handle begins.
+    @ViewBuilder private func margin(_ row: SceneTreeIndex.Row, _ index: SceneTreeIndex) -> some View {
+        let width = indent(row) + (row.hasChildren ? 0 : 16)
+        if width > 0, case .object(let id) = row.id, let object = editorState.snapshot.objects[id] {
+            handle(row, index) { click(object, $0) }.frame(width: width)
+        }
     }
 
     private func indent(_ row: SceneTreeIndex.Row) -> CGFloat { CGFloat(min(row.depth, 6)) * 9 }
 
-    private func dragging(_ row: SceneTreeIndex.Row, first: SceneListItem?, index: SceneTreeIndex) -> SceneListRowDrag {
-        let scene = editorState.snapshot
-        var title = "", symbol = "folder.fill", canMove = SceneListDrag.mayArrange(editorState), isTop = false
-        switch row.id {
-        case .collection(let id):
-            title = scene.collections[id]?.name ?? ""
-            isTop = row.depth == 0
-            canMove = canMove && !isTop && renamingCollectionID != id && !scene.collectionChainLocked(id)
-        case .object(let id):
-            title = scene.objects[id]?.name ?? ""
-            symbol = scene.objects[id].map(iconName) ?? "cube.fill"
-            canMove = canMove && renamingObjectID != id && !scene.effectiveLocked(objectID: id)
-        }
+    private func dragging(_ row: SceneTreeIndex.Row, first: SceneListItem?) -> SceneListRowDrag {
+        var isTop = false
+        if case .collection = row.id { isTop = row.depth == 0 }
         return SceneListRowDrag(editor: editorState, drag: drag,
                                 row: .init(item: row.id, first: first, isTop: isTop, isClosed: row.hasChildren && collapsed.contains(row.id), indent: indent(row)),
-                                title: title, symbol: symbol, canMove: canMove,
-                                items: { SceneListDrag.items(from: row.id, rows: index.rows, selected: editorState.selection.selectedObjectIDs) },
                                 open: { var ids = collapsed; ids.remove(row.id); setCollapsed(ids) })
+    }
+
+    /// Lies over a row and takes both its clicks and its drags. Objects that cannot be dragged now still take clicks.
+    @ViewBuilder private func handle(_ row: SceneTreeIndex.Row, _ index: SceneTreeIndex, click: ((NSEvent.ModifierFlags) -> Void)? = nil) -> some View {
+        let scene = editorState.snapshot
+        let (title, symbol, isFree, isNamed) = switch row.id {
+        case .collection(let id):
+            (scene.collections[id]?.name ?? "", "folder.fill", row.depth > 0 && !scene.collectionChainLocked(id), renamingCollectionID == id)
+        case .object(let id):
+            (scene.objects[id]?.name ?? "", scene.objects[id].map(iconName) ?? "cube.fill", !scene.effectiveLocked(objectID: id), renamingObjectID == id)
+        }
+        let canMove = isFree && SceneListDrag.mayArrange(editorState)
+        if !isNamed, canMove || click != nil {
+            SceneListHandle(drag: drag, title: title, symbol: symbol,
+                            items: { canMove ? SceneListDrag.items(from: row.id, rows: index.rows, selected: editorState.selection.selectedObjectIDs) : [] },
+                            click: click ?? { _ in })
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func click(_ object: SceneObject, _ keys: NSEvent.ModifierFlags) {
+        guard !editorState.snapshot.effectiveLocked(objectID: object.id) else { return }
+        let additive = !keys.isDisjoint(with: [.shift, .command])
+        editorState.updateSelection { sel in
+            if additive {
+                if let idx = sel.selectedObjectIDs.firstIndex(of: object.id) {
+                    sel.selectedObjectIDs.remove(at: idx)
+                    if sel.activeObjectID == object.id {
+                        sel.activeObjectID = sel.selectedObjectIDs.last
+                    }
+                } else {
+                    sel.selectedObjectIDs.append(object.id)
+                    sel.activeObjectID = object.id
+                }
+            } else {
+                sel.selectSingleObject(object.id)
+            }
+        }
+        // The click left the keyboard with this list, which would swallow Tab and the other modeling keys.
+        editorState.workspaceSplit.focusViewport()
     }
 
     /// The same with the menu, for the keyboard and screen readers.
@@ -543,26 +582,24 @@ public struct SceneTreeView: View {
         return selected.contains(object.id) ? selected : [object.id]
     }
 
-    private func collectionHeaderRow(_ col: CollectionNode) -> some View {
+    private func collectionHeaderRow(_ col: CollectionNode, _ row: SceneTreeIndex.Row, _ index: SceneTreeIndex) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "folder.fill")
                 .foregroundStyle(.secondary)
             if renamingCollectionID == col.id {
-                TextField("Collection", text: $collectionName)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit {
-                        if editorState.commit(.renameCollection(collectionID: col.id, name: collectionName)) {
-                            renamingCollectionID = nil
-                        }
-                    }
-                    .onExitCommand { renamingCollectionID = nil }
+                RenameField("Collection", name: collectionName) { name in
+                    if let name { _ = editorState.commit(.renameCollection(collectionID: col.id, name: name)) }
+                    if renamingCollectionID == col.id { renamingCollectionID = nil }
+                }
             } else {
                 Text(col.name)
                     .font(.caption.weight(.semibold))
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-
+        }
+        .overlay { handle(row, index).padding(.vertical, -4) }
+        .followed(spacing: 4) {
             // Independent Viewport Visibility / Render Inclusion / Lock toggles (SCN-02)
             Button {
                 _ = editorState.commit(.setCollectionFlags(collectionID: col.id, viewportVisible: !col.viewportVisible))
@@ -629,7 +666,8 @@ public struct SceneTreeView: View {
         .accessibilityIdentifier("macpoly.sceneTree.collection.\(col.name)")
     }
 
-    private func objectRow(object: SceneObject, isHovered: Bool, instanceCount: Int, context: Bool) -> some View {
+    private func objectRow(object: SceneObject, isHovered: Bool, instanceCount: Int, context: Bool,
+                           _ row: SceneTreeIndex.Row, _ index: SceneTreeIndex) -> some View {
         let isSelected = editorState.selection.selectedObjectIDs.contains(object.id)
         let isActive = editorState.selection.activeObjectID == object.id
         let effectiveVis = editorState.snapshot.effectiveViewportVisible(objectID: object.id)
@@ -644,13 +682,11 @@ public struct SceneTreeView: View {
                 .frame(width: 18)
 
             if renamingObjectID == object.id {
-                TextField("Name", text: $renameText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12))
-                    .onSubmit {
-                        _ = editorState.commit(.renameObject(objectID: object.id, newName: renameText))
-                        renamingObjectID = nil
-                    }
+                RenameField("Name", name: renameText) { name in
+                    if let name { _ = editorState.commit(.renameObject(objectID: object.id, newName: name)) }
+                    if renamingObjectID == object.id { renamingObjectID = nil }
+                }
+                .font(.system(size: 12))
             } else {
                 Text(object.name)
                     .font(.system(size: 12, weight: isActive ? .semibold : .regular))
@@ -682,7 +718,10 @@ public struct SceneTreeView: View {
             }
 
             Spacer(minLength: 2)
-
+        }
+        // The whole row up to the buttons, or up to its end when it shows none.
+        .overlay { handle(row, index) { click(object, $0) }.padding(.vertical, -3.5).padding(.leading, -6).padding(.trailing, showFlags ? 0 : -6) }
+        .followed(spacing: 6) {
             // Serene hover-reveal visibility / render / lock flags (always visible if overridden!)
             if showFlags {
                 objectFlagButtons(
@@ -691,6 +730,11 @@ public struct SceneTreeView: View {
                     effectiveRender: effectiveRender,
                     effectiveLocked: effectiveLocked
                 )
+                // The space around the buttons selects too. It ends where the handle begins, so a press never counts twice.
+                .background {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { click(object, NSEvent.modifierFlags) }
+                        .padding(.horizontal, -6).padding(.vertical, -3.5)
+                }
             }
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -709,27 +753,6 @@ public struct SceneTreeView: View {
                 .stroke(isActive ? colors.accent.opacity(0.65) : Color.clear, lineWidth: editorState.preferences.effectiveHighContrast ? 2 : 0.9)
         )
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard !effectiveLocked else { return }
-            let additive = NSEvent.modifierFlags.contains(.shift) || NSEvent.modifierFlags.contains(.command)
-            editorState.updateSelection { sel in
-                if additive {
-                    if let idx = sel.selectedObjectIDs.firstIndex(of: object.id) {
-                        sel.selectedObjectIDs.remove(at: idx)
-                        if sel.activeObjectID == object.id {
-                            sel.activeObjectID = sel.selectedObjectIDs.last
-                        }
-                    } else {
-                        sel.selectedObjectIDs.append(object.id)
-                        sel.activeObjectID = object.id
-                    }
-                } else {
-                    sel.selectSingleObject(object.id)
-                }
-            }
-            // The click left the keyboard with this list, which would swallow Tab and the other modeling keys.
-            editorState.workspaceSplit.focusViewport()
-        }
         .contextMenu {
             Button("Rename") {
                 renameText = object.name
@@ -739,10 +762,10 @@ public struct SceneTreeView: View {
                 Button("Batch Rename…", action: editorState.beginBatchRename)
             }
             Button("Duplicate") {
-                _ = editorState.commit(.duplicateObjects(objectIDs: [object.id], linked: false, offset: SIMD3<Double>(0.5, 0, 0)))
+                editorState.duplicate([object.id], linked: false)
             }
             Button("Duplicate Linked") {
-                _ = editorState.commit(.duplicateObjects(objectIDs: [object.id], linked: true, offset: SIMD3<Double>(0.5, 0, 0)))
+                editorState.duplicate([object.id], linked: true)
             }
             if instanceCount > 1 {
                 Button("Make Mesh Unique") {

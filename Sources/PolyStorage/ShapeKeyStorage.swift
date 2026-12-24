@@ -1,0 +1,93 @@
+import Foundation
+import PolyCore
+
+extension DocumentSnapshot {
+    /// Whether the project needs a version of MacPoly that knows the shape key tools. Plain keys do not.
+    func validateShapeKeyTools() throws -> Bool {
+        var needed = false
+        for object in objects.values {
+            guard let data = object.kind.meshData, !data.shapeKeys.isEmpty || !data.faceControls.isEmpty else { continue }
+            if !data.shapeKeys.isEmpty, sculpts[data.meshID] != nil { needed = true }
+            guard data.shapeKeys.contains(where: \.usesShapeTools) || !data.faceControls.isEmpty else { continue }
+            do {
+                try data.shapeKeys.validateShapeKeys()
+                try data.validateFaceControls()
+            } catch {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Object '\(object.name)': \(error.localizedDescription)")
+            }
+            needed = true
+        }
+        let isOutside = { (frame: Keyframe) in if case .scalar(let v) = frame.value { return !(0...1).contains(v) }; return false }
+        let curves = propertyAnimation?.curves ?? []
+        if curves.contains(where: { $0.target.channel == .shapeWeight && $0.keys.contains(where: isOutside) }) { return true }
+        return needed || clips.values.contains { clip in
+            clip.tracks.contains { track in
+                guard case .shapeKeyWeight = track.target else { return false }
+                return track.keyframes.contains(where: isOutside)
+            }
+        }
+    }
+}
+
+extension ShapeKey {
+    /// Settings at their default are left out, so projects without them keep their bytes.
+    func packTools(into result: inout [String: CanonicalJSONValue]) {
+        if range.lowerBound != 0 { result["minimum"] = .double(range.lowerBound) }
+        if range.upperBound != 1 { result["maximum"] = .double(range.upperBound) }
+        if isMuted { result["muted"] = .bool(true) }
+        if isSolo { result["solo"] = .bool(true) }
+        if let basis { result["basis"] = .string(basis.uuidString) }
+    }
+
+    static func unpackTools(_ object: [String: CanonicalJSONValue], member: String) throws
+        -> (range: ClosedRange<Double>, muted: Bool, solo: Bool, basis: ShapeKeyID?) {
+        func fail(_ field: String) -> StorageError { .schemaValidationFailed(member: member, detail: "ShapeKey has invalid '\(field)'.") }
+        func number(_ field: String, _ fallback: Double) throws -> Double {
+            guard let value = object[field] else { return fallback }
+            guard let number = value.doubleValue, limits.contains(number) else { throw fail(field) }
+            return number
+        }
+        func flag(_ field: String) throws -> Bool {
+            guard let value = object[field] else { return false }
+            guard let flag = value.boolValue else { throw fail(field) }
+            return flag
+        }
+        let low = try number("minimum", 0), high = try number("maximum", 1)
+        guard low < high else { throw fail("minimum") }
+        var basis: ShapeKeyID?
+        if let value = object["basis"] {
+            guard let id = value.stringValue.flatMap(ShapeKeyID.init(uuidString:)) else { throw fail("basis") }
+            basis = id
+        }
+        return (low...high, try flag("muted"), try flag("solo"), basis)
+    }
+}
+
+extension FaceControl {
+    var packed: CanonicalJSONValue {
+        .object([
+            "id": .string(id.uuidString), "name": .string(name), "position": .vec3(position),
+            "value": .array([.double(value.x), .double(value.y)]),
+            "links": .array(links.map {
+                .object(["shapeKeyID": .string($0.shapeKeyID.uuidString), "direction": .string($0.direction.rawValue), "amount": .double($0.amount)])
+            }),
+        ])
+    }
+
+    static func unpack(_ value: CanonicalJSONValue?, member: String) throws -> [FaceControl] {
+        guard let value, !value.isNull else { return [] }
+        let invalid = StorageError.schemaValidationFailed(member: member, detail: "Invalid face slider.")
+        guard let list = value.arrayValue else { throw invalid }
+        return try list.map { item in
+            guard let o = item.objectValue, let id = o["id"]?.stringValue.flatMap(UUID.init(uuidString:)), let name = o["name"]?.stringValue,
+                  let position = try o["position"]?.asVec3(member: member, path: "faceControls.position"),
+                  let knob = o["value"]?.arrayValue, knob.count == 2, let x = knob[0].doubleValue, let y = knob[1].doubleValue,
+                  let links = o["links"]?.arrayValue else { throw invalid }
+            return FaceControl(id: id, name: name, position: position, links: try links.map {
+                guard let l = $0.objectValue, let key = l["shapeKeyID"]?.stringValue.flatMap(ShapeKeyID.init(uuidString:)),
+                      let direction = l["direction"]?.stringValue.flatMap(Direction.init(rawValue:)), let amount = l["amount"]?.doubleValue else { throw invalid }
+                return Link(key, direction, amount: amount)
+            }, value: [x, y])
+        }
+    }
+}

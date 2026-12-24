@@ -21,9 +21,13 @@ public struct ColorBrush: Sendable, Hashable {
     public var wholeFaces: Bool
     /// Paints the other side too, across the X axis of the object.
     public var mirrored: Bool
+    /// Where no point lies under a soft brush, it takes the nearest one of the face that is pointed at.
+    public var findsPoints = false
+    /// The palette color that is painted with. It only ties the paint to the palette; `color` is what gets painted.
+    public var paletteSlot: Int?
 
     public init(radius: Double = 0.1, strength: Double = 1, hardness: Double = 0.5, color: SIMD3<Double> = .init(0.8, 0.2, 0.15),
-                mode: Mode = .paint, wholeFaces: Bool = false, mirrored: Bool = false) {
+                mode: Mode = .paint, wholeFaces: Bool = false, mirrored: Bool = false, paletteSlot: Int? = nil) {
         self.radius = radius
         self.strength = strength
         self.hardness = hardness
@@ -31,10 +35,13 @@ public struct ColorBrush: Sendable, Hashable {
         self.mode = mode
         self.wholeFaces = wholeFaces
         self.mirrored = mirrored
+        self.paletteSlot = paletteSlot
     }
 
-    /// White leaves the material as it is, so erasing means white.
+    /// White leaves the material as it is, so erasing means white, or the color that lay under the paint.
     var ink: SIMD4<Float> { mode == .erase ? .one : SIMD4(Float(color.x), Float(color.y), Float(color.z), 1) }
+
+    var key: SIMD4<Float> { mode == .paint ? paletteSlot.map(PaletteKeys.key) ?? PaletteKeys.outside : PaletteKeys.outside }
 
     func share(at distance: Double) -> Float {
         let u = distance / radius, edge = min(1, max(0, hardness))
@@ -59,6 +66,8 @@ public final class ColorStroke {
     public private(set) var mesh: MeshHandle
     /// Linear RGBA of every corner, as painted so far.
     public private(set) var colors: [SIMD4<Float>]
+    /// Ties the colors to the palette. Nil until palette paint is there.
+    public private(set) var keys: [SIMD4<Float>]?
     /// World place of every corner, posed when a pose was given.
     public let cornerPositions: [SIMD3<Double>]
     /// Triangles between corners, for showing the colors.
@@ -77,10 +86,13 @@ public final class ColorStroke {
     private let nodeStarts: [Int32], nodeCorners: [Int32]
     private let faceStarts: [Int32]
     private let allowed: [Bool]?
+    private let ground: [SIMD4<Float>]?
+    private let groundKeys: [SIMD4<Float>]?
     private let mirror: simd_double4x4
     private let mirrorNormal: simd_double3x3
     /// Colors when the stroke began, and how much of the brush each corner has taken since.
     private var before: [SIMD4<Float>]
+    private var keysBefore: [SIMD4<Float>]?
     private var covered: [Int32: Float] = [:]
     private var last: SIMD3<Double>?
     private var lastNormal: SIMD3<Double>?
@@ -97,6 +109,10 @@ public final class ColorStroke {
         let corners = mesh.corners, faces = mesh.faces
         colors = mesh.activeColorLayerID.flatMap { mesh.cornerColors(layerID: $0) } ?? Array(repeating: .one, count: corners.count)
         before = colors
+        ground = mesh.groundColors
+        groundKeys = mesh.groundLayerID.flatMap { mesh.paletteKeys(layerID: $0) }
+        keys = mesh.activeColorLayerID.flatMap { mesh.paletteKeys(layerID: $0) }
+        keysBefore = keys
         let vertexNode = Dictionary(uniqueKeysWithValues: zip(graph.ids, graph.nodeOfVertex))
         let owners = corners.map { vertexNode[$0.vertexID] ?? 0 }
         cornerNode = owners
@@ -162,6 +178,7 @@ public final class ColorStroke {
     /// Starts a stroke. What was painted before becomes what the new stroke covers.
     public func begin() {
         before = colors
+        keysBefore = keys
         covered = [:]
         last = nil
         lastNormal = nil
@@ -224,21 +241,37 @@ public final class ColorStroke {
                 }
             }
         }
-        let ink = brush.ink
+        if shares.isEmpty, brush.findsPoints, !brush.wholeFaces, let face = faces(from: b, to: b, radius: brush.radius, onlyPointed: true).first {
+            let range = Int(faceStarts[face])..<Int(faceStarts[face + 1])
+            if let near = range.min(by: { simd_distance_squared(cornerPositions[$0], b) < simd_distance_squared(cornerPositions[$1], b) }) {
+                let node = Int(cornerNode[near]), share = Float(min(1, max(0, brush.strength)))
+                for i in Int(nodeStarts[node])..<Int(nodeStarts[node + 1]) where isOpen(Int(nodeCorners[i]), facing) { shares.append((Int(nodeCorners[i]), share)) }
+            }
+        }
+        let plain = brush.ink, under = brush.mode == .erase ? ground : nil, plainKey = brush.key, underKeys = brush.mode == .erase ? groundKeys : nil
+        if keys == nil, plainKey != PaletteKeys.outside || underKeys != nil {
+            keys = Array(repeating: PaletteKeys.outside, count: colors.count)
+            keysBefore = keys
+        }
         for (corner, share) in shares where share > covered[Int32(corner)] ?? 0 {
             covered[Int32(corner)] = share
-            let value = before[corner] + (ink - before[corner]) * share
+            let key = underKeys?[corner] ?? plainKey, ink = under?[corner] ?? plain, value = share == 1 ? ink : before[corner] + (ink - before[corner]) * share
             if value != colors[corner] { colors[corner] = value; changed.insert(corner) }
+            if let old = keysBefore?[corner] {
+                // Two palette colors can look the same now and differ in another look.
+                let value = share == 1 ? key : old + (key - old) * share
+                if value != keys![corner] { keys![corner] = value; changed.insert(corner) }
+            }
         }
     }
 
     /// Faces with their middle under the brush, and the one that the pointer is on however large it is.
-    private func faces(from a: SIMD3<Double>, to b: SIMD3<Double>, radius: Double) -> Set<Int> {
+    private func faces(from a: SIMD3<Double>, to b: SIMD3<Double>, radius: Double, onlyPointed: Bool = false) -> Set<Int> {
         var found = Set<Int>()
         let half = simd_distance(a, b) / 2
-        centers.within(radius + half, of: (a + b) / 2) { face, _ in
+        if !onlyPointed { centers.within(radius + half, of: (a + b) / 2) { face, _ in
             if Self.distance(centers.points[face], a, b) <= radius { found.insert(face) }
-        }
+        } }
         let steps = min(32, max(1, Int((half * 2 / radius).rounded(.up))))
         for i in 0...steps {
             let place = a + (b - a) * (Double(i) / Double(steps))
@@ -252,6 +285,20 @@ public final class ColorStroke {
         return found
     }
 
+    /// The place on this mesh that belongs to a place on its finished surface, which modifiers have moved. Nil when it is farther away than `reach`.
+    public func place(near p: SIMD3<Double>, reach: Double) -> SIMD3<Double>? {
+        var best: SIMD3<Double>?, distance = reach * reach
+        centers.within(faceReach * 1.001 + reach, of: p) { face, _ in
+            let start = Int(faceStarts[face]), end = Int(faceStarts[face + 1])
+            guard end - start >= 3 else { return }
+            for k in start + 1..<end - 1 {
+                let q = Self.nearest(p, cornerPositions[start], cornerPositions[k], cornerPositions[k + 1]), d = simd_distance_squared(p, q)
+                if d < distance { best = q; distance = d }
+            }
+        }
+        return best
+    }
+
     private func surfaceDistance(_ p: SIMD3<Double>, _ face: Int) -> Double {
         let start = Int(faceStarts[face]), end = Int(faceStarts[face + 1])
         guard end - start >= 3 else { return .infinity }
@@ -263,27 +310,31 @@ public final class ColorStroke {
     }
 
     private func smooth(_ place: SIMD3<Double>, _ facing: [SIMD3<Double>], _ brush: ColorBrush, _ changed: inout Set<Int>) {
-        func mean(_ node: Int) -> SIMD4<Float> {
+        func mean(_ node: Int, _ values: [SIMD4<Float>]) -> SIMD4<Float> {
             let range = Int(nodeStarts[node])..<Int(nodeStarts[node + 1])
             guard !range.isEmpty else { return .one }
-            return range.reduce(SIMD4<Float>.zero) { $0 + colors[Int(nodeCorners[$1])] } / Float(range.count)
+            return range.reduce(SIMD4<Float>.zero) { $0 + values[Int(nodeCorners[$1])] } / Float(range.count)
         }
-        var next = [(Int, SIMD4<Float>)]()
+        var next = [(Int, SIMD4<Float>)](), nextKeys = [(Int, SIMD4<Float>)]()
         nodes.within(brush.radius, of: place) { node, distance in
             let share = brush.share(at: distance), around = graph.adjacent(node)
             guard share > 1e-6, !around.isEmpty else { return }
-            let goal = around.reduce(mean(node)) { $0 + mean(Int($1)) } / Float(around.count + 1)
+            func goal(_ values: [SIMD4<Float>]) -> SIMD4<Float> { around.reduce(mean(node, values)) { $0 + mean(Int($1), values) } / Float(around.count + 1) }
+            let color = goal(colors), key = keys.map(goal)
             for i in Int(nodeStarts[node])..<Int(nodeStarts[node + 1]) {
                 let corner = Int(nodeCorners[i])
-                if isOpen(corner, facing) { next.append((corner, colors[corner] + (goal - colors[corner]) * share)) }
+                guard isOpen(corner, facing) else { continue }
+                next.append((corner, colors[corner] + (color - colors[corner]) * share))
+                if let key, let keys { nextKeys.append((corner, keys[corner] + (key - keys[corner]) * share)) }
             }
         }
         for (corner, value) in next where value != colors[corner] { colors[corner] = value; changed.insert(corner) }
+        for (corner, value) in nextKeys where value != keys![corner] { keys![corner] = value; changed.insert(corner) }
     }
 
     /// The mesh with everything painted so far. A mesh without colors gets its first layer. Later strokes go on from it.
     public func finished() throws -> MeshHandle {
-        mesh = try mesh.settingActiveColors(colors)
+        mesh = try mesh.settingActiveColors(colors, keys: keys)
         return mesh
     }
 
@@ -293,6 +344,19 @@ public final class ColorStroke {
         let line = b - a, length = simd_length_squared(line)
         let t = length > 0 ? min(1, max(0, simd_dot(p - a, line) / length)) : 0
         return simd_distance(p, a + line * t)
+    }
+
+    private static func nearest(_ p: SIMD3<Double>, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> SIMD3<Double> {
+        let ab = b - a, ac = c - a, normal = simd_cross(ab, ac), area = simd_length_squared(normal)
+        if area > 1e-60 {
+            let ap = p - a, v = simd_dot(simd_cross(ap, ac), normal) / area, w = simd_dot(simd_cross(ab, ap), normal) / area
+            if v >= 0, w >= 0, v + w <= 1 { return a + ab * v + ac * w }
+        }
+        func onLine(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
+            let line = b - a, length = simd_length_squared(line)
+            return a + line * (length > 0 ? min(1, max(0, simd_dot(p - a, line) / length)) : 0)
+        }
+        return [onLine(a, b), onLine(b, c), onLine(c, a)].min { simd_distance_squared($0, p) < simd_distance_squared($1, p) }!
     }
 
     private static func distance(_ p: SIMD3<Double>, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> Double {
@@ -308,24 +372,28 @@ public final class ColorStroke {
 
 public extension MeshHandle {
     /// Puts colors in the layer that is being edited, or in a new one when the mesh has none.
-    func settingActiveColors(_ colors: [SIMD4<Float>]) throws -> MeshHandle {
-        if let id = activeColorLayerID { return try replacingColorLayer(id, colors: colors) }
-        if let id = colorLayers.first?.id { return try replacingColorLayer(id, colors: colors).activatingColorLayer(id) }
-        return try addingColorLayer(name: ColorStroke.layerName, colors: colors)
+    internal func settingActiveColors(_ colors: [SIMD4<Float>], keys: [SIMD4<Float>]?) throws -> MeshHandle {
+        if let id = activeColorLayerID { return try settingColors(colors, keys: keys, layerID: id) }
+        if let id = colorLayers.first?.id { return try settingColors(colors, keys: keys, layerID: id).activatingColorLayer(id) }
+        let made = try addingColorLayer(name: ColorStroke.layerName, colors: colors)
+        guard let id = made.activeColorLayerID else { return made }
+        return try made.settingColors(colors, keys: keys, layerID: id)
     }
 
     /// Fills all faces, or only some, with one linear color.
-    func fillingColor(_ color: SIMD3<Double>, faces only: Set<UInt64>? = nil) throws -> MeshHandle {
+    func fillingColor(_ color: SIMD3<Double>, faces only: Set<UInt64>? = nil, paletteSlot: Int? = nil) throws -> MeshHandle {
         guard color.isFinite, color.min() >= 0, color.max() <= 1 else { throw PolyCoreError.invalidOperation("A color needs three numbers from 0 to 1.") }
         var colors = activeColorLayerID.flatMap { cornerColors(layerID: $0) } ?? Array(repeating: .one, count: cornerCount)
-        let ink = SIMD4<Float>(SIMD3<Float>(color), 1)
+        var keys = activeColorLayerID.flatMap { paletteKeys(layerID: $0) }
+        if keys == nil, paletteSlot != nil { keys = Array(repeating: PaletteKeys.outside, count: colors.count) }
+        let ink = SIMD4<Float>(SIMD3<Float>(color), 1), key = paletteSlot.map(PaletteKeys.key) ?? PaletteKeys.outside
         var found = 0
         for face in faces where only?.contains(face.id) ?? true {
             found += 1
-            for i in Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount) { colors[i] = ink }
+            for i in Int(face.cornerStart)..<Int(face.cornerStart) + Int(face.cornerCount) { colors[i] = ink; keys?[i] = key }
         }
         guard found > 0, found == only?.count ?? found else { throw PolyCoreError.invalidOperation("Some of these faces are not on the mesh. Read its faces again.") }
-        return try settingActiveColors(colors)
+        return try settingActiveColors(colors, keys: keys)
     }
 }
 
@@ -360,9 +428,9 @@ public enum ColorPainting {
         try brush.validate()
         guard (1...4096).contains(places.count), places.allSatisfy(\.isFinite) else { throw PolyCoreError.invalidOperation("A stroke needs 1 to 4096 places.") }
         var commands = [DocumentCommand](), corners = 0
-        for (id, mesh) in try targets(ids, in: scene) {
-            guard let data = scene.objects[id]?.kind.meshData else { continue }
-            let stroke = try ColorStroke(mesh: mesh, world: scene.worldMatrix(objectID: id), faces: faces)
+        var painted = [Shape]()
+        for shape in try shapes(ids, in: scene) {
+            let stroke = try ColorStroke(mesh: shape.mesh, world: scene.worldMatrix(objectID: shape.object), faces: faces)
             var changed = Set<Int>()
             for place in places {
                 if isCancelled() { throw CancellationError() }
@@ -370,19 +438,20 @@ public enum ColorPainting {
             }
             guard !changed.isEmpty else { continue }
             corners += changed.count
-            commands.append(.replaceMesh(meshID: data.meshID, newMesh: try stroke.finished(), label: "Paint Colors"))
+            painted.append(shape)
+            commands.append(.replaceMesh(meshID: shape.meshID, newMesh: try stroke.finished(), label: "Paint Colors"))
         }
         guard !commands.isEmpty else {
             throw PolyCoreError.invalidOperation("The stroke changed nothing. Give places on the surface in world meters, use a larger radius, or paint whole faces.")
         }
-        return (.batch(commands: commands, label: "Paint Colors"), corners)
+        return (.batch(commands: try whitening(painted, in: scene) + commands, label: "Paint Colors"), corners)
     }
 
     /// One color for whole meshes, or for some faces of one mesh.
-    public static func fill(_ ids: [ObjectID], color: SIMD3<Double>, faces: Set<UInt64>? = nil, in scene: DocumentSnapshot) throws -> DocumentCommand {
-        let list = try targets(ids, in: scene)
+    public static func fill(_ ids: [ObjectID], color: SIMD3<Double>, faces: Set<UInt64>? = nil, paletteSlot: Int? = nil, in scene: DocumentSnapshot) throws -> DocumentCommand {
+        let list = try shapes(ids, in: scene)
         guard faces == nil || list.count == 1 else { throw PolyCoreError.invalidOperation("Faces can only be named for one mesh at a time.") }
-        return .batch(commands: try list.map { .replaceMesh(meshID: $0.mesh.meshID, newMesh: try $0.mesh.fillingColor(color, faces: faces), label: "Fill Colors") },
+        return .batch(commands: try whitening(list, in: scene) + list.map { .replaceMesh(meshID: $0.meshID, newMesh: try $0.mesh.fillingColor(color, faces: faces, paletteSlot: paletteSlot), label: "Fill Colors") },
                       label: "Fill Colors")
     }
 }

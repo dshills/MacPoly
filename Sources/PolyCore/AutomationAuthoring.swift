@@ -201,10 +201,10 @@ enum AutomationAuthoring {
             guard let id = a.materialID, scene.materials[id] == nil else {
                 throw AutomationError("material.add: 'materialID' must be a new UUID.")
             }
-            var material = MaterialResource(id: id, name: try AutomationRegistry.name(a.name))
+            var material = MaterialResource(id: id, name: freeName(try AutomationRegistry.name(a.name), among: scene.materials.values.lazy.map(\.name)))
             try configure(&material, settings: a.settings, context: a.op)
             result.command = .createMaterial(material: material)
-            result.output = ["materialID": id.uuidString]
+            result.output = ["materialID": id.uuidString, "name": material.name]
 
         case "material.set":
             var material = try material()
@@ -447,7 +447,7 @@ extension AutomationAuthoring {
             operation = .extrude(distance: try s.number("distance", in: -1e6...1e6), individual: try s.flag("individual", false))
             growth = 5
         case "inset":
-            operation = .inset(thickness: try s.number("thickness", in: 0...1e6), depth: try s.number("depth", 0, in: -1e6...1e6))
+            operation = .inset(thickness: try s.number("thickness", in: 0...1e6), depth: try s.number("depth", 0, in: -1e6...1e6), individual: try s.flag("individual", false))
             growth = 5
         case "poke":
             operation = .poke(offset: try s.number("offset", 0, in: -1e6...1e6))
@@ -560,6 +560,11 @@ extension AutomationAuthoring {
         }
         try s.finish()
 
+        return try perform(operation, on: components, of: mesh, object: object, scene: scene, label: label, context: context)
+    }
+
+    private static func perform(_ operation: MeshEditOperation, on components: Results.Components, of mesh: MeshHandle, object: SceneObject,
+                                scene: DocumentSnapshot, label: String, context: String) throws -> (MeshHandle, Results.Components?) {
         var selection = SelectionState(mode: .edit, domain: components.domain, selectedObjectIDs: [object.id], activeObjectID: object.id)
         var chosen = MeshComponentSelection()
         chosen[components.domain] = Set(components.ids)
@@ -659,7 +664,7 @@ extension AutomationAuthoring {
     static func configure(_ m: inout MaterialResource, settings: [String: AutomationValue]?, context: String) throws {
         var s = AutomationSettings(settings, context: context)
         let unit = 0.0...1.0
-        m.baseColorFactor = try s.vector4("baseColor", m.baseColorFactor, in: unit)
+        m.baseColorFactor = try s.color("baseColor", m.baseColorFactor)
         m.metallicFactor = try s.number("metallic", m.metallicFactor, in: unit)
         m.roughnessFactor = try s.number("roughness", m.roughnessFactor, in: unit)
         m.normalScale = try s.number("normalScale", m.normalScale, in: 0...100)

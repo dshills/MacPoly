@@ -131,9 +131,12 @@ enum ScriptingModel {
 
     static let concepts: [Concept] = [
         Concept(name: "scene", summary: "The project's scene, on a copy that belongs to this script.", owner: nil, hasID: false, methods: [
-            Method("add", "object.add", "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.", "id=new meshID=new name primitive=shape", returns: .new("object")),
+            Method("add", "object.add", "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide.", "id=new meshID=new name primitive=shape", returns: .new("object")),
+            Method("addSized", "object.add", "Adds a basic shape with this width, height and depth in meters. A plane and a circle have the height 0.", "id=new meshID=new name primitive=shape size!", returns: .new("object")),
             Method("addMesh", "mesh.add", "Adds an object with its own geometry.", "id=new meshID=new name +geometry", returns: .new("object")),
             Method("addMaterial", "material.add", "Adds a material.", "materialID=new name settings:materialSettings", returns: .new("material")),
+            Method("addLight", "light.add", "Adds a light: directional, point, spot or area. It looks at the middle of the scene.", "id=new name kind! settings:lightSettings", returns: .new("object")),
+            Method("addCamera", "camera.add", "Adds a camera that pictures use from then on. It looks at the middle of the scene.", "id=new name settings:cameraSettings", returns: .new("object")),
             Method("objects", "objects.list", "Every object, with its name.", returns: .pages("object", in: "objects")),
             Method("materials", "materials.list", "Every material, with its name.", returns: .pages("material", in: "materials")),
             Method("find", "objects.list", "The one object with this name.", returns: .named("object", in: "objects")),
@@ -148,6 +151,9 @@ enum ScriptingModel {
         Concept(name: "object", summary: "A thing with a place in the scene.", owner: "scene", hasID: true, methods: [
             Method("read", "object.get", "Its name, position, rotation, scale and parent.", "id=self", returns: .result),
             Method("place", "object.transform", "Moves, turns or scales it. Parts that are left out stay as they are.", "id=self +place"),
+            Method("lookAt", "object.lookAt", "Points it at a place. Lights and cameras shine and look there.", "id=self lookAt=point"),
+            Method("changeLight", "light.set", "Changes a light. Settings that are left out stay as they are.", "id=self settings:lightSettings!"),
+            Method("changeCamera", "camera.set", "Changes a camera. Settings that are left out stay as they are.", "id=self settings:cameraSettings!"),
             Method("rename", "object.rename", "Changes its name.", "id=self name"),
             Method("show", "object.visibility", "Shows or hides it in the view.", "ids=[self] visible"),
             Method("lock", "object.lock", "Locks it so that it cannot be changed, or unlocks it.", "ids=[self] locked"),
@@ -191,7 +197,7 @@ enum ScriptingModel {
     /// Values without an identity: the name a script uses, and the field it fills.
     /// Libraries turn geometry into the buffers of `mesh.add`.
     static let values: [String: [String: String]] = [
-        "place": ["position": "translation", "rotation": "rotation", "scale": "scale"],
+        "place": ["position": "translation", "rotation": "rotation", "degrees": "degrees", "scale": "scale"],
         "geometry": ["points": "positions", "faces": "counts indices"]
     ]
 
@@ -201,9 +207,9 @@ enum ScriptingModel {
     /// Commands that scripts use only by their own name.
     static let plain: Set<String> = ["capabilities", "property.get", "property.set", "mesh.positions", "images.list", "material.slots",
                                      "graph.get", "graph.mute", "graph.clear",
-                                     "mesh.layers", "mesh.addLayer", "mesh.setLayer", "mesh.removeLayer", "mesh.paintColors", "mesh.fillColors", "physics.refine", "textures.combine", "textures.bake", "rigs.list", "rig.get",
+                                     "mesh.layers", "mesh.addLayer", "mesh.setLayer", "mesh.removeLayer", "mesh.paintColors", "mesh.fillColors", "palette.get", "palette.edit", "physics.refine", "textures.combine", "textures.bake", "rigs.list", "rig.get",
                                      "rig.remove", "rig.lockBone", "rig.parentBone", "rig.mirrorBone", "rig.removePose", "rig.matchIK", "rig.removeIK",
-                                     "rig.driveShape", "character.add", "character.moves", "motion.check", "motion.transfer",
+                                     "rig.driveShape", "character.add", "character.hair", "character.moves", "motion.check", "motion.transfer",
                                      "object.attachToBone", "object.pickUp", "object.letGo", "object.detachFromBone",
                                      "key.move", "key.scale", "key.handle", "key.remove", "curve.edit", "marker.edit", "clip.set",
                                      "volume.add", "volume.set", "volume.emitter", "volume.obstacle", "volume.removeSource",
