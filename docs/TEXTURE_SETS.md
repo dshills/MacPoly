@@ -1,12 +1,12 @@
 # Shared Textures
 
-A game draws objects faster when they share one material and one set of images. **Shared Textures** in the Materials panel makes such a set in two ways: from the materials the objects have now, or from detailed models.
+A game draws objects faster when they share one material and one set of images. **Shared Textures**, right below the list of materials in the Materials panel, makes such a set in two ways: from the materials the objects have now, or from detailed models.
 
 Both run in the background, can be cancelled, and are one undo step. The old materials stay in the project until you choose Delete Unused Materials and Images.
 
 ## Combine
 
-Select the objects and choose **Combine**. MacPoly packs their UV maps into a new shared one and draws what they show into it. They keep their look.
+Select the objects and choose **Combine**. MacPoly packs their UV maps into a new shared one and draws what they show into it. They keep their look. When other objects use the same mesh as a selected one, a button adds them too.
 
 * **Image size** is the width and height of every shared image.
 * **Even Detail** makes every surface equally sharp. **Detail as Before** gives more room to pieces that had larger images.
@@ -18,7 +18,7 @@ Combining the same objects again updates the material. It draws from the shared 
 
 ## From Detail
 
-Put a detailed model and its light copy in the same place. Name them `Barrel_high` and `Barrel_low`, or select both with the light one last. `Barrel_high_bolts` belongs to `Barrel_low` too. Several pairs can be drawn at once.
+Put a detailed model and its light copy in the same place. Name them `Barrel_high` and `Barrel_low`, or select both with the light one last. `Barrel_high_bolts` belongs to `Barrel_low` too. Several pairs can be drawn at once. When a detailed model stands somewhere else, **Put Them Together** moves it onto its light copy, which is an undo step of its own.
 
 Choose what to take from the detailed models: color, roughness, metal, glow, normal, occlusion, curvature and height. What you leave out keeps the look of the light model. Curvature and height are data for other tools. They join the project's images and never change the material.
 

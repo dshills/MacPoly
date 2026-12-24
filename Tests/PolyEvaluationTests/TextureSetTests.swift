@@ -277,6 +277,39 @@ final class TextureSetTests: XCTestCase {
         XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.doc.semanticHash())
     }
 
+    // MARK: - Help before it starts
+
+    func testDetailedModelsAreMovedOntoTheirLightCopies() throws {
+        var scene = Scene()
+        let turned = Quatd(axis: [0, 1, 0], angleRadians: .pi / 2), mesh = try cube()
+        let group = scene.add("Group", try fresh(mesh), [nil], at: Transform(translation: [3, 0, 0], rotation: turned, scale: [2, 2, 2]))
+        let low = scene.add("Box_low", try fresh(mesh), [nil], at: Transform(translation: [1, 0, 0]))
+        let high = scene.add("Box_high", mesh, [nil], at: Transform(translation: [0.2, 0.1, 0], scale: [0.5, 0.5, 0.5]))
+        let bolt = scene.add("Box_high_bolt", try fresh(mesh), [nil], at: Transform(translation: [0, 0.5, 0], scale: [0.1, 0.1, 0.1]))
+        scene.doc.objects[high]?.parentID = group
+        scene.doc.objects[bolt]?.parentID = high
+        let pairs = DetailPair.matching(in: scene.doc)
+        XCTAssertEqual(pairs, [DetailPair(low: low, high: [high, bolt])])
+        let moves = DetailPair.moves(pairs, in: scene.doc)
+        XCTAssertEqual(Set(moves.keys), [high], "The bolt follows its parent.")
+        let after = try apply(.transformObjects(transforms: moves), scene.doc), place = after.worldMatrix(objectID: high).columns.3
+        XCTAssertLessThan(simd_distance(SIMD3(place.x, place.y, place.z), [1, 0, 0]), 1e-9)
+        XCTAssertTrue(DetailPair.moves(pairs, in: after).isEmpty)
+        // A light copy inside its detailed model would move along.
+        scene.doc.objects[low]?.parentID = high
+        XCTAssertTrue(DetailPair.moves(pairs, in: scene.doc).isEmpty)
+    }
+
+    func testMissingCopiesAreFound() throws {
+        var scene = Scene()
+        let blade = try cube(), other = try fresh(blade)
+        let ids = (0..<4).map { scene.add("Blade \($0)", blade, [nil]) }, crate = scene.add("Crate", other, [nil])
+        XCTAssertEqual(TextureSetSettings.missingCopies([ids[1], crate], in: scene.doc), [ids[0], ids[2], ids[3]])
+        XCTAssertEqual(TextureSetSettings.missingCopies(ids, in: scene.doc), [])
+        XCTAssertThrowsError(try TextureSetMaker.combine([ids[1], crate], settings: settings(), in: scene.doc))
+        XCTAssertNoThrow(try TextureSetMaker.combine([ids[1], crate] + TextureSetSettings.missingCopies([ids[1], crate], in: scene.doc), settings: settings(), in: scene.doc))
+    }
+
     // MARK: - Surface patterns
 
     private func patterned(_ pattern: ProceduralSurfacePattern, scale: Double = 0.6, color: SIMD4<Double> = [0.6, 0.45, 0.3, 1]) -> MaterialResource {

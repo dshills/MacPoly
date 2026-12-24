@@ -444,6 +444,24 @@ struct InterfacePicture {
         state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
     }
 
+    /// Two copies of a selected prop that are not selected.
+    private static func leaveOutCopies(_ state: DocumentEditorState) async throws {
+        guard let id = state.selection.selectedObjectIDs.first else { return }
+        let chosen = state.selection
+        for i in 0..<2 {
+            guard var copy = state.snapshot.objects[id] else { return }
+            copy = SceneObject(name: "Prop 1 Copy \(i + 1)", collectionID: copy.collectionID, kind: copy.kind)
+            copy.transform = Transform(translation: [Double(i) * 1.5 - 3, 0.6, 3])
+            _ = state.commit(.addObject(object: copy, mesh: nil))
+        }
+        state.updateSelection { $0 = chosen }
+    }
+
+    /// The props lie side by side, and only two of them belong together.
+    private static func moveDetailAside(_ state: DocumentEditorState) async throws {
+        state.updateSelection { $0.selectedObjectIDs = Array($0.selectedObjectIDs.prefix(2)); $0.activeObjectID = $0.selectedObjectIDs.last }
+    }
+
     private static func combineProps(_ state: DocumentEditorState) async throws {
         state.textureSets.run(.combine(state.selection.selectedObjectIDs, TextureSetSettings()), in: state)
         while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
@@ -681,6 +699,8 @@ struct InterfacePicture {
         textureSet("offer", .combine), textureSet("offer-light", .combine, light: true),
         textureSet("made", .combine, combineProps), textureSet("made-light", .combine, light: true, combineProps),
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
+        textureSet("copies", .combine, leaveOutCopies), textureSet("copies-light", .combine, light: true, leaveOutCopies),
+        textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
         InterfacePicture("texture-set-before", settle: 9000, stage: .uvMaterials) { try props(editor($0)) },
         InterfacePicture("texture-set-after", settle: 9000, stage: .uvMaterials) { try props(editor($0)); try await combineProps(editor($0)) },
         InterfacePicture("texture-set-patterns-before", settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: false) },

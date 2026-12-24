@@ -119,6 +119,8 @@ struct SurfacePanelView: View {
             }
         }
         .padding(.horizontal, 2).padding(.vertical, 4)
+        // It works on many materials at once, so it follows the list of them and not the one being edited.
+        TextureSetSection(editor: editorState) { selectedMaterialID = $0 }
         if let mat { editor(for: mat) } else { shapeSections }
     }
 
@@ -126,7 +128,6 @@ struct SurfacePanelView: View {
     @ViewBuilder
     private var shapeSections: some View {
         WearSection(editor: editorState) { selectedMaterialID = $0 }
-        TextureSetSection(editor: editorState) { selectedMaterialID = $0 }
     }
 
     private func picture(_ mat: MaterialResource) -> StudioThumbnails.Subject {

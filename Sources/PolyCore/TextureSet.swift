@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// How several textured objects become one material with one shared set of images.
 public struct TextureSetSettings: Sendable, Equatable {
@@ -111,6 +112,60 @@ public struct DetailPair: Sendable, Equatable {
         return lows.compactMap { low, key in
             guard let found = highs[key], wanted.map({ $0.contains(low) || !$0.isDisjoint(with: found) }) ?? true else { return nil }
             return DetailPair(low: low, high: found)
+        }
+    }
+
+    /// Where the detailed objects have to go to lie on their light copies. Empty when all of them are close enough to find.
+    /// Moves only the detailed objects, and those of one pair together.
+    public static func moves(_ pairs: [DetailPair], in snapshot: DocumentSnapshot) -> [ObjectID: Transform] {
+        func box(_ ids: [ObjectID]) -> (center: SIMD3<Double>, size: Double)? {
+            var low = SIMD3(repeating: Double.infinity), high = -low
+            for id in ids {
+                guard let mesh = (snapshot.objects[id]?.kind.meshData?.meshID).flatMap({ snapshot.meshes[$0] }), mesh.vertexCount > 0 else { continue }
+                let bounds = mesh.bounds, world = snapshot.worldMatrix(objectID: id)
+                for i in 0..<8 {
+                    let p = world * SIMD4(i & 1 == 0 ? bounds.min.x : bounds.max.x, i & 2 == 0 ? bounds.min.y : bounds.max.y,
+                                          i & 4 == 0 ? bounds.min.z : bounds.max.z, 1)
+                    low = simd_min(low, SIMD3(p.x, p.y, p.z))
+                    high = simd_max(high, SIMD3(p.x, p.y, p.z))
+                }
+            }
+            return low.x <= high.x ? ((low + high) / 2, simd_length(high - low)) : nil
+        }
+        func ancestors(_ id: ObjectID) -> Set<ObjectID> {
+            var found = Set<ObjectID>(), next = snapshot.objects[id]?.parentID
+            while let id = next, found.insert(id).inserted { next = snapshot.objects[id]?.parentID }
+            return found
+        }
+        func origin(_ id: ObjectID) -> SIMD3<Double> { let m = snapshot.worldMatrix(objectID: id).columns.3; return SIMD3(m.x, m.y, m.z) }
+        var moved = [ObjectID: Transform]()
+        for pair in pairs {
+            guard let main = pair.high.first, let light = box([pair.low]), let detailed = box(pair.high), light.size > 0,
+                  ancestors(pair.low).isDisjoint(with: pair.high) else { continue }
+            var offset = light.center - detailed.center
+            guard simd_length(offset) > light.size * 0.05 else { continue }
+            // Copies have their origins in the same spot, which fits better than the middle when one has more detail on a side.
+            let copy = origin(pair.low) - origin(main)
+            if simd_length(copy - offset) < light.size * 0.1 { offset = copy }
+            for id in pair.high where moved[id] == nil && ancestors(id).isDisjoint(with: pair.high) {
+                guard var place = snapshot.objects[id]?.transform else { continue }
+                let parent = snapshot.worldMatrix(objectID: id) * place.matrix.inverse
+                let step = parent.inverse * SIMD4(offset, 0)
+                place.translation += SIMD3(step.x, step.y, step.z)
+                if place.translation.isFinite { moved[id] = place }
+            }
+        }
+        return moved
+    }
+}
+
+public extension TextureSetSettings {
+    /// Objects outside `ids` that use a mesh of one inside. A set needs all of them, because they get the same new UV map.
+    static func missingCopies(_ ids: [ObjectID], in snapshot: DocumentSnapshot) -> [ObjectID] {
+        let wanted = Set(ids), meshes = Set(ids.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID })
+        return snapshot.objectOrder.filter { id in
+            guard !wanted.contains(id), let mesh = snapshot.objects[id]?.kind.meshData?.meshID else { return false }
+            return meshes.contains(mesh)
         }
     }
 }

@@ -155,6 +155,15 @@ struct TextureSetSection: View {
             Toggle("Equal parts share a place", isOn: $set.sharesPlaces)
                 .help("Copies with the same material use the same part of the image, which leaves more room for everything. Turn it off for baked light.")
                 .accessibilityIdentifier("macpoly.materials.textureSet.share")
+            let missing = TextureSetSettings.missingCopies(ids, in: editor.snapshot)
+            if !missing.isEmpty {
+                advice(missing.count == 1 ? "‘\(name(missing[0]))’ uses the same mesh as a selected object, so both have to join."
+                                          : "\(missing.count) more objects use the same meshes as the selected ones, so all of them have to join.",
+                       action: missing.count == 1 ? "Add It" : "Add \(missing.count) Copies", symbol: "plus.square.on.square",
+                       help: "Selects the missing copies too", identifier: "macpoly.materials.textureSet.addCopies") {
+                    editor.updateSelection { $0.selectedObjectIDs += missing }
+                }
+            }
             if !session.isRunning {
                 Button(ids.count == 1 ? "Make One Material" : "Combine \(ids.count) Objects") {
                     var settings = set
@@ -162,7 +171,8 @@ struct TextureSetSection: View {
                     session.run(.combine(ids, settings), in: editor)
                 }
                 .buttonStyle(.studioPrimary)
-                .help("Draws the shared images and a new UV map. The old materials stay in the project, and one Undo takes everything back.")
+                .disabled(!missing.isEmpty)
+                .help(!missing.isEmpty ? "Add the missing copies first" : "Draws the shared images and a new UV map. The old materials stay in the project, and one Undo takes everything back.")
                 .accessibilityIdentifier("macpoly.materials.textureSet.make")
             }
         }
@@ -231,6 +241,15 @@ struct TextureSetSection: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            let moves = DetailPair.moves(pairs, in: editor.snapshot)
+            if !moves.isEmpty {
+                advice(pairs.count == 1 ? "The detailed model is not in the same place as its light copy, so its detail would be missed."
+                                        : "Some detailed models are not in the same place as their light copies, so their detail would be missed.",
+                       action: "Put Them Together", symbol: "arrow.down.right.and.arrow.up.left",
+                       help: "Moves the detailed model onto its light copy. Undo moves it back.", identifier: "macpoly.materials.textureSet.together") {
+                    _ = editor.commit(.transformObjects(transforms: moves, label: "Put Detail in Place"))
+                }
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(DetailMap.allCases, id: \.self) { chip($0) }
             }
@@ -296,6 +315,20 @@ struct TextureSetSection: View {
     }
 
     // MARK: - Shared parts
+
+    /// Something to put right first, with the button that does it.
+    private func advice(_ text: String, action: String, symbol: String, help: String, identifier: String, perform: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text).font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
+            Button(action, systemImage: symbol, action: perform)
+                .controlSize(.small)
+                .help(help)
+                .accessibilityIdentifier(identifier)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(colors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
 
     private func sizes(_ size: Int, change: @escaping (Int) -> Void) -> some View {
         Picker("Image size", selection: Binding(get: { size }, set: change)) {
