@@ -436,6 +436,7 @@ extension DocumentEditorState {
     func runCameraCommand(_ name: String) {
         if name == "fromView" { return addCameraHere() }
         if let preset = RealisticPreset.builtIn.first(where: { name == "quality.\($0.name)" }) {
+            RealisticPresetStore.choose(preset)
             pathTracerSettings = preset.applied(to: pathTracerSettings)
             renderEngine = .pathTracer
             statusBannerMessage = "Realistic pictures now use \(preset.name.lowercased()) quality."

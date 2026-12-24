@@ -5,12 +5,15 @@ import SwiftUI
 @MainActor
 enum RealisticPresetStore {
     static let key = "macpoly.render.realisticPresets"
+    static let chosenKey = "macpoly.render.chosenRealisticPreset"
     static var own: [RealisticPreset] {
         get {
             UserPreferences.shared.defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([RealisticPreset].self, from: $0) } ?? []
         }
         set { UserPreferences.shared.defaults.set(try? JSONEncoder().encode(newValue), forKey: key) }
     }
+
+    static func choose(_ preset: RealisticPreset) { UserPreferences.shared.defaults.set(preset.name, forKey: chosenKey) }
 
     /// Saves under a name of your choice. A built-in name gets a number, and your own name is replaced.
     static func save(_ name: String, _ settings: PathTracerSettings) {
@@ -19,6 +22,7 @@ enum RealisticPresetStore {
         let taken = RealisticPreset.builtIn.contains { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }
         let preset = RealisticPreset(name: taken ? wanted + " 2" : wanted, from: settings)
         own = own.filter { $0.name != preset.name } + [preset]
+        choose(preset)
     }
 }
 
@@ -26,17 +30,19 @@ enum RealisticPresetStore {
 struct RealisticPresetPicker: View {
     @Bindable var editor: DocumentEditorState
     @State private var own = RealisticPresetStore.own
+    @AppStorage(RealisticPresetStore.chosenKey, store: UserPreferences.shared.defaults) private var chosen = ""
     @State private var naming = false
     @State private var name = ""
 
     private var all: [RealisticPreset] { RealisticPreset.builtIn + own }
-    private var current: String { all.first { $0.matches(editor.pathTracerSettings) }?.name ?? "" }
+    private var current: String { RealisticPreset.shown(for: editor.pathTracerSettings, in: all, chosen: chosen)?.name ?? "" }
 
     var body: some View {
         HStack(spacing: 6) {
             Text("Level").frame(width: 72, alignment: .leading).accessibilityHidden(true)
             Picker("Realistic quality", selection: Binding(get: { current }, set: { name in
                 guard let preset = all.first(where: { $0.name == name }) else { return }
+                RealisticPresetStore.choose(preset)
                 editor.pathTracerSettings = preset.applied(to: editor.pathTracerSettings)
             })) {
                 Text("Draft, fast").tag("Draft")
@@ -53,10 +59,13 @@ struct RealisticPresetPicker: View {
             .accessibilityIdentifier("macpoly.render.realisticPreset")
             Menu {
                 Button("Save as My Quality…") { name = ""; naming = true }
-                if let mine = own.first(where: { $0.name == current }) {
-                    Button("Delete “\(mine.name)”", role: .destructive) {
-                        RealisticPresetStore.own = own.filter { $0 != mine }
-                        own = RealisticPresetStore.own
+                if !own.isEmpty {
+                    Divider()
+                    ForEach(own) { mine in
+                        Button("Delete “\(mine.name)”", role: .destructive) {
+                            RealisticPresetStore.own = own.filter { $0.name != mine.name }
+                            own = RealisticPresetStore.own
+                        }
                     }
                 }
             } label: {

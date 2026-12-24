@@ -238,6 +238,17 @@ extension InterfacePicture {
             try check(state.committedSnapshot.objects[fresh]?.kind.cameraData?.optics.shiftX == 0, "one undo takes the drag back")
         }
 
+        // A level saved without changes is the one shown, also when a built-in one is the same.
+        state.pathTracerSettings = RealisticPreset.builtIn[0].applied(to: state.pathTracerSettings)
+        RealisticPresetStore.save("Mini", state.pathTracerSettings)
+        func level() -> String? {
+            RealisticPreset.shown(for: state.pathTracerSettings, in: RealisticPreset.builtIn + RealisticPresetStore.own,
+                                  chosen: UserPreferences.shared.defaults.string(forKey: RealisticPresetStore.chosenKey) ?? "")?.name
+        }
+        try check(level() == "Mini", "a saved level stays chosen")
+        RealisticPresetStore.own = RealisticPresetStore.own.filter { $0.name != "Mini" }
+        try check(level() == "Draft", "deleting it goes back to the built-in level")
+
         // The menu bar leaves the final shot alone. The Render stage takes it. Both look through the new camera, in one undo step.
         for takesShot in [false, true] {
             try await pause()

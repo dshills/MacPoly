@@ -25,6 +25,13 @@ public struct RealisticPreset: Codable, Hashable, Sendable, Identifiable {
         settings.samplesPerPixel == passes && settings.maxBounces == bounces && settings.enableDenoiser == cleansGrain
     }
 
+    /// The level to show for these settings: the one chosen by name while it still fits, else the first that does.
+    /// Two levels can hold the same settings.
+    public static func shown(for settings: PathTracerSettings, in levels: [RealisticPreset], chosen: String) -> RealisticPreset? {
+        let fitting = levels.filter { $0.matches(settings) }
+        return fitting.first { $0.name == chosen } ?? fitting.first
+    }
+
     public func applied(to settings: PathTracerSettings) -> PathTracerSettings {
         var result = settings
         result.samplesPerPixel = passes
