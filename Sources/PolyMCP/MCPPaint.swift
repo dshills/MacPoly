@@ -118,7 +118,7 @@ extension MCPToolRegistry {
         func picture(_ key: String) throws -> PaintPicture? {
             guard let raw = args[key] else { return nil }
             guard let name = raw.stringValue,
-                  let image = ImageID(uuidString: name).flatMap({ snapshot.images[$0] }) ?? snapshot.images.values.filter({ $0.name == name }).min(by: { $0.id < $1.id }) else {
+                  let image = try ImageID(uuidString: name).flatMap({ snapshot.images[$0] }) ?? oneNamed(name, "images", in: Array(snapshot.images.values), name: \.name, id: \.id.uuidString) else {
                 throw paintError("The project has no image for \(key). Import it first.")
             }
             return try PaintPicture(image)

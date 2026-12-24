@@ -124,7 +124,7 @@ extension MCPToolRegistry {
             return .near(.init(object: try resolveObject(try requireString("near", in: args), in: snapshot).id, full: try number("full", args, 0.2), end: try number("end", args, 1)))
         case "picture":
             let text = try requireString("image", in: args)
-            guard let image = ImageID(uuidString: text).flatMap({ snapshot.images[$0] }) ?? snapshot.images.values.first(where: { $0.name == text }) else {
+            guard let image = try ImageID(uuidString: text).flatMap({ snapshot.images[$0] }) ?? oneNamed(text, "images", in: Array(snapshot.images.values), name: \.name, id: \.id.uuidString) else {
                 throw wrong("There is no picture '\(text)' in the project.")
             }
             let layer = try args["uvLayer"].map { value -> UInt32 in

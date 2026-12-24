@@ -337,7 +337,8 @@ class Scene(Commands):
         matches = [item["id"] for item in items if item["name"] == name]
         if len(matches) != 1:
             close = get_close_matches(name, [item["name"] for item in items], 1)
-            raise LookupError(f"{len(matches) or 'No'} {kind} are named {name!r}." + (f" Did you mean {close[0]!r}?" if close and not matches else ""))
+            hint = f" Use the ID of the one you mean: {', '.join(matches[:8])}" if matches else f" Did you mean {close[0]!r}?" if close else ""
+            raise LookupError(f"{len(matches) or 'No'} {kind} are named {name!r}.{hint}")
         return matches[0]
 
     @property

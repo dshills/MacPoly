@@ -28,6 +28,7 @@ Safe mode in **Edit → Extensions…** also stops scripts.
 - Every basic shape is **2 m** wide, and a cube, sphere, cylinder or cone is 2 m high. A scale of 0.5 makes a cube of 1 m, and at a height of 0.5 it stands on the floor.
 - A rotation is three numbers, the degrees around X, Y and Z, or a quaternion of four: x, y, z, w. Go, Rust, C++ and C take the quaternion.
 - Colors are linear red, green and blue from 0 to 1, not 0 to 255. A fourth number is the opacity.
+- A name that is taken gets a number: a second `Crate` becomes `Crate.001`. The reply holds the name. When two things already share a name, use the ID.
 - In Python, names use underscores, such as `base_color`. In TypeScript they are written as `baseColor`.
 
 ## All of MacPoly's tools

@@ -342,7 +342,7 @@ extension MCPToolRegistry {
     private func boneRelation(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         var rig = try resolveSkeleton(try requireString("skeleton", in: args), in: snapshot)
         let wanted = args["constraint"]?.stringValue
-        let old = wanted.flatMap { name in rig.relations.first { $0.id.uuidString == name } ?? rig.relations.first { $0.name == name } }
+        let old = try wanted.flatMap { name in try rig.relations.first { $0.id.uuidString == name } ?? oneNamed(name, "constraints", in: rig.relations, name: \.name, id: \.id.uuidString) }
         if wanted != nil, old == nil { throw MCPToolError(code: "CONSTRAINT_NOT_FOUND", message: "The armature has no such constraint.") }
         switch try requireString("action", in: args) {
         case "list": break

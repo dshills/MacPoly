@@ -377,7 +377,7 @@ public enum AutomationRegistry {
                 events.append(["kind":"selection","index":index])
             case "object.add", "mesh.add":
                 guard let id = a.id, let mid = a.meshID, scene.objects[id] == nil, scene.meshes[mid] == nil else { throw wrong("'id' and 'meshID' must be new UUIDs.") }
-                let title = try name(a.name)
+                let title = freeName(try name(a.name), among: scene.objects.values.lazy.map(\.name))
                 if a.op == "object.add" {
                     let kind: PrimitiveKind
                     switch a.primitive {
@@ -401,6 +401,7 @@ public enum AutomationRegistry {
                 }
                 output["id"] = id.uuidString
                 output["meshID"] = mid.uuidString
+                output["name"] = title
             case "object.rename": command = .renameObject(objectID: try object().id, newName: try name(a.name))
             case "object.remove": command = .deleteObjects(objectIDs: try selectionIDs(), keepChildren: true)
             case "object.visibility":

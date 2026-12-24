@@ -72,6 +72,20 @@ final class AutomationRegistryTests: XCTestCase {
         }
     }
 
+    func testNewThingsGetTheNextFreeNameAndSayIt() throws {
+        XCTAssertEqual(freeName("Crate", among: ["Box", "Crate.001"]), "Crate")
+        XCTAssertEqual(freeName("Crate", among: ["Crate", "Crate.001", "Crate.003", "Crate.red"]), "Crate.002")
+        func new() -> String { UUID().uuidString }
+        let plan = try AutomationRegistry.prepare(request([
+            ["op": "object.add", "id": new(), "meshID": new(), "name": "Crate", "primitive": "cube"],
+            ["op": "object.add", "id": new(), "meshID": new(), "name": "Crate", "primitive": "cube"],
+            ["op": "material.add", "materialID": new(), "name": "Wood"], ["op": "material.add", "materialID": new(), "name": "Wood"],
+            ["op": "collection.add", "collectionID": new(), "name": "Props"], ["op": "collection.add", "collectionID": new(), "name": "Props"]
+        ]), snapshot: .makeEmpty())
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: plan.reply) as? Action)
+        XCTAssertEqual((json["results"] as? [Action])?.compactMap { $0["name"] as? String }, ["Crate", "Crate.001", "Wood", "Wood.001", "Props", "Props.001"])
+    }
+
     func testInsetsEveryFaceOfACubeOnItsOwn() throws {
         let doc = DocumentSnapshot.makeEmpty(), id = UUID().uuidString
         let add: Action = ["op": "object.add", "id": id, "meshID": UUID().uuidString, "name": "Crate", "primitive": "cube"]

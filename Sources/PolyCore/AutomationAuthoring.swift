@@ -165,10 +165,10 @@ enum AutomationAuthoring {
             guard let id = a.materialID, scene.materials[id] == nil else {
                 throw AutomationError("material.add: 'materialID' must be a new UUID.")
             }
-            var material = MaterialResource(id: id, name: try AutomationRegistry.name(a.name))
+            var material = MaterialResource(id: id, name: freeName(try AutomationRegistry.name(a.name), among: scene.materials.values.lazy.map(\.name)))
             try configure(&material, settings: a.settings, context: a.op)
             result.command = .createMaterial(material: material)
-            result.output = ["materialID": id.uuidString]
+            result.output = ["materialID": id.uuidString, "name": material.name]
 
         case "material.set":
             var material = try material()
