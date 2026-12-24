@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 import XCTest
 import simd
 @testable import PolyExchange
@@ -242,6 +243,19 @@ final class GLBCharacterTests: XCTestCase {
         XCTAssertEqual(skeleton.joints.map(\.name), ["Hips", "Spine", "Head", "Arm"])
         XCTAssertEqual(skeleton.joints[0].restLocalTransform.translation.y, 1, accuracy: 1e-6)
         XCTAssertEqual(result.snapshot.clips.values.first?.tracks.isEmpty, false)
+        // It goes out as motion again.
+        let (data, report) = try GLBExporter.exportGLB(snapshot: result.snapshot, options: .init(approvedLosses: [.lighting]))
+        XCTAssertTrue(report.informationalNotes.contains { $0.contains("only bones and their moves") }, "\(report.informationalNotes)")
+        let again = try GLBImporter.importGLB(data: data, name: "Walk").snapshot, bones = try XCTUnwrap(again.skeletons.values.first)
+        XCTAssertEqual(bones.joints.map(\.name), skeleton.joints.map(\.name))
+        let clip = try XCTUnwrap(result.snapshot.clips.values.first), other = try XCTUnwrap(again.clips.values.first)
+        XCTAssertEqual([other.fps, other.endFrame], [clip.fps, clip.endFrame])
+        for frame in [0, 7, 19] {
+            func heads(_ doc: DocumentSnapshot, _ clip: AnimationClip) throws -> [SIMD3<Double>] {
+                try XCTUnwrap(SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: frame, quality: .full).skeletons.first).bones.map(\.headWorld)
+            }
+            XCTAssertLessThan(try FBXFixture.distance(heads(result.snapshot, clip), heads(again, other)), 1e-4)
+        }
         // One thing that moves on its own is not a skeleton.
         character.moves[0].poses = [1: character.moves[0].poses[1]!]
         let alone = try GLBImporter.importGLB(data: character.data(), name: "Lift")
