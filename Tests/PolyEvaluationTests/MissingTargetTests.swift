@@ -278,9 +278,13 @@ final class MissingTargetTests: XCTestCase {
             let input = GeometryGraphInput(id: "source", name: "Source", kind: .object, value: .string(""), targets: [.init(node.id, key: "object")])
             return wrapped([node], [], inputs: [input], values: ["source": .string(object.uuidString)]).graph
         }
-        func packet(_ graph: GeometryNodeGraph) throws -> RenderPacket {
+        // Taller than the follower, so that nobody takes one for the other.
+        let tall = MeshHandle.cube(size: [1, 2, 1])
+        func packet(_ graph: GeometryNodeGraph, _ modifiers: [ModifierKind]) throws -> RenderPacket {
             try graph.validateForEvaluation()
-            var scene = try modified(doc, [after])
+            var scene = try modified(doc, modifiers)
+            scene.meshes[tall.meshID] = tall
+            scene.objects[box]?.kind = .mesh(.init(meshID: tall.meshID))
             var data = try XCTUnwrap(scene.objects[follower]?.kind.meshData)
             data.geometryGraph = graph
             scene.objects[follower]?.kind = .mesh(data)
@@ -289,13 +293,19 @@ final class MissingTargetTests: XCTestCase {
         let kinds: [(String, (ObjectID) -> GeometryNodeGraph)] = [("group", { wrapped([reader($0)], []).graph }), ("group in a group", deeper),
                                                                   ("setting of the group", chosen)]
         for (name, graph) in kinds {
-            let lost = try packet(graph(ObjectID()))
+            let lost = try packet(graph(ObjectID()), [after])
             XCTAssertEqual(mesh(lost), expected, name)
             XCTAssertEqual(lost.instances.count, 2, name)
             expectReport(lost, "Follower", on: follower.uuidString)
-            // With its object, the same graph works and nothing is reported.
-            let found = try packet(graph(box))
-            XCTAssertFalse(found.diagnostics.contains { $0.severity == .error }, name)
+            // With its object, the same graph shows it where it stands, and nothing is reported. It comes as a copy, which modifiers refuse.
+            let found = try packet(graph(box), [])
+            XCTAssertFalse(found.diagnostics.contains { $0.severity == .error }, "\(name): \(found.diagnostics.map(\.message))")
+            let copies = found.instanceBatches.filter { $0.prototype.objectID == follower }
+            XCTAssertEqual(copies.map(\.placements.count), [1], name)
+            let shown = try XCTUnwrap(copies.first.flatMap { found.meshes[$0.prototype.contentKey]?.meshHandle }, name)
+            XCTAssertEqual(shown.bounds.max - shown.bounds.min, [1, 2, 1], name)
+            XCTAssertEqual(shown.faceCount, tall.faceCount, name)
+            XCTAssertEqual(copies.first?.placements.first?.localMatrix.columns.3.x, -3, "\(name): as far from the follower as the crate")
             XCTAssertEqual(found.missingTargetWarnings.count, 0, name)
         }
     }
