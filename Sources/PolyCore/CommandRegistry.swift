@@ -534,6 +534,17 @@ public final class CommandRegistry: @unchecked Sendable {
             return .enabled
         }
 
+        reg.register(CommandDescriptor(
+            id: "edit.selectAll",
+            title: "Select Everything in Edit Mode",
+            category: "Edit Mode",
+            tooltip: "Select every point, edge or face of the edited shapes.",
+            scope: .editMode,
+            defaultShortcut: KeyShortcut(key: "a")
+        )) { ctx in
+            ctx.mode == .edit ? .enabled : .disabled(reason: "Enter Edit mode first.")
+        }
+
         // Component domains (1, 2, 3)
         reg.register(CommandDescriptor(
             id: "edit.domain.vertex",

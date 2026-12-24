@@ -882,6 +882,8 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if chars == "a", mods.isEmpty, editorState.selection.mode == .edit { editorState.selectAll(); return }
+
         if mods.isEmpty {
             switch chars {
             case "q":

@@ -216,6 +216,8 @@ extension InterfacePicture {
         state.setInteractionMode(.object)
         state.setInteractionMode(.edit)
         try expect(mesh().hiddenFaceCount == seen.count, "they stay hidden after switching modes")
+        try press("a", view)
+        try expect(state.selection.components(for: id).faces.count == mesh().faceCount - seen.count, "A selects everything that is not hidden")
         try press("h", .option, view)
         try expect(mesh().hiddenFaceCount == 0, "Option-H reveals them")
 

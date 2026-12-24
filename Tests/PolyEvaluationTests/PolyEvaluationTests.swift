@@ -788,6 +788,28 @@ final class PolyEvaluationTests: XCTestCase {
         }
     }
 
+    func testEditingPicksTheEditedShapeUnderDetailLevelsAndNodes() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        let data = try XCTUnwrap(scene.objects[id]?.kind.meshData), cage = try XCTUnwrap(scene.meshes[data.meshID])
+        var selection = SelectionState(selectedObjectIDs: [id], activeObjectID: id)
+        let evaluator = SceneEvaluator()
+        func edited(_ scene: DocumentSnapshot) throws -> MeshHandle? {
+            let packet = evaluator.evaluate(snapshot: scene, quality: .viewport, selection: selection)
+            return try XCTUnwrap(packet.instances.first { $0.objectID == id }).editCageContentKey.flatMap { packet.meshes[$0]?.meshHandle }
+        }
+        var detailed = scene
+        detailed.sculpts[data.meshID] = try MultiresSculpt(cage: cage, levels: 2)
+        XCTAssertNil(try edited(detailed), "Only Edit mode needs it.")
+        selection.mode = .edit
+        XCTAssertNil(try edited(scene), "A plain shape is its own.")
+        XCTAssertEqual(try edited(detailed)?.faces.map(\.id), cage.faces.map(\.id))
+        var nodes = data
+        nodes.geometryGraph = GeometryNodeGraph()
+        scene.objects[id]?.kind = .mesh(nodes)
+        XCTAssertEqual(try edited(scene)?.faces.map(\.id), cage.faces.map(\.id))
+    }
+
     func testT10ApplyThroughPrefixReturnsUniqueMeshAndSuffix() throws {
         let baseMesh = MeshHandle.cube(size: SIMD3<Double>(2, 2, 2))
         let mod1 = ModifierSpec(name: "Sub1", kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true))

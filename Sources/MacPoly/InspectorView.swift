@@ -334,7 +334,7 @@ public struct InspectorView: View {
         .onChange(of: editorState.snapshot.displayUnit) { _, _ in syncTransformFields() }
         .onChange(of: useWorldTransformFields) { _, _ in syncTransformFields() }
         .onChange(of: editorState.autoKeyEnabled) { _, _ in syncTransformFields() }
-        .onChange(of: editorState.autoKeyEnabled && !editorState.isPlaying ? editorState.currentFrame : nil) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.isPlaying ? nil : editorState.currentFrame) { _, _ in syncTransformFields() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.root")
     }
@@ -794,8 +794,8 @@ public struct InspectorView: View {
             return
         }
         do {
-            // While recording, the fields show the pose at the playhead, because an edit keys all of it.
-            let scene = editorState.autoKeyEnabled && !editorState.hasActivePreview ? editorState.sceneToMove : editorState.snapshot
+            // Keyed objects show where the playhead puts them, because an edit continues from there.
+            let scene = editorState.hasActivePreview ? editorState.snapshot : editorState.sceneToMove
             transformFields = try InspectorTransformFields(snapshot: scene, object: scene.objects[object.id] ?? object,
                                                            world: useWorldTransformFields)
             transformIssue = nil
@@ -822,12 +822,7 @@ public struct InspectorView: View {
             return
         }
 
-        // ANIM-02: if object has transform animation tracks and Auto Key is OFF, notify user to insert key or revert
-        if editorState.autoKeyEnabled {
-            editorState.pendingTemporaryPoseWarning = nil // the move has its keys
-        } else if editorState.snapshot.hasTransformAnimationTracks(for: obj.id) {
-            editorState.pendingTemporaryPoseWarning = "Modified keyed object '\(obj.name)' with Auto Key OFF. Press K to keyframe."
-        }
+        editorState.noteMove(of: [obj.id])
     }
 
     // MARK: - Shared Mesh Info (SCN-02)
