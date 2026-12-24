@@ -6,7 +6,7 @@
 Set MACPOLY_CHECK_PICTURES to a folder to keep pictures of the live view. The app runs off screen with throwaway settings, recovery files and socket, so it touches nothing of the person's.
 It draws its canvas, so it uses graphics. Exits with 1 when a check fails.
 """
-import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time
+import contextlib, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time
 
 
 class Agent:
@@ -135,40 +135,49 @@ class Folder(type(pathlib.Path())):
         assert words != "picture" or (self / f"{name}.png").exists(), "the agent's window is not in front"
 
 
-def main():
-    app = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".build/dd/Build/Products/Debug/MacPoly.app").resolve()
+@contextlib.contextmanager
+def running_app(app=None):
+    """Runs a copy of the app off screen and hands over its folder and socket."""
+    app = pathlib.Path(app or ".build/dd/Build/Products/Debug/MacPoly.app").resolve()
     # A socket path has to stay short.
     folder = Folder(tempfile.mkdtemp(prefix="mpa", dir="/tmp"))
     path = str(folder / "s")
-    # From an external drive macOS may ask the person for access, so a copy on this one runs.
-    subprocess.run(["ditto", app, folder / "MacPoly.app"], check=True)
-    app = folder / "MacPoly.app"
-    environment = {**os.environ, "MACPOLY_ISOLATED_DEFAULTS": "1", "MACPOLY_OFFSCREEN": "1", "MACPOLY_SKIP_RECOVERY_DIALOG": "1",
-                   "MACPOLY_RECOVERY_DIR": str(folder / "recovery"), "MACPOLY_MCP_SOCKET": path, "MACPOLY_CHECK_DIR": str(folder)}
+    try:
+        # From an external drive macOS may ask the person for access, so a copy on this one runs.
+        subprocess.run(["ditto", app, folder / "MacPoly.app"], check=True)
+        environment = {**os.environ, "MACPOLY_ISOLATED_DEFAULTS": "1", "MACPOLY_OFFSCREEN": "1", "MACPOLY_SKIP_RECOVERY_DIALOG": "1",
+                       "MACPOLY_RECOVERY_DIR": str(folder / "recovery"), "MACPOLY_MCP_SOCKET": path, "MACPOLY_CHECK_DIR": str(folder)}
+        with open(folder / "log", "w") as log:
+            process = subprocess.Popen([folder / "MacPoly.app/Contents/MacOS/MacPoly"], env=environment, stdout=log, stderr=log)
+            try:
+                limit = time.time() + 30
+                while not os.path.exists(path):
+                    if process.poll() is not None or time.time() > limit:
+                        sys.exit("MacPoly did not open its socket:\n" + (folder / "log").read_text()[-2000:])
+                    time.sleep(0.2)
+                yield folder, path
+            finally:
+                process.kill()
+                process.wait()
+    finally:
+        shutil.rmtree(folder)
+
+
+def main():
     failed = 0
-    with open(folder / "log", "w") as log:
-        process = subprocess.Popen([app / "Contents/MacOS/MacPoly"], env=environment, stdout=log, stderr=log)
-        try:
-            limit = time.time() + 30
-            while not os.path.exists(path):
-                if process.poll() is not None or time.time() > limit:
-                    sys.exit("MacPoly did not open its socket:\n" + (folder / "log").read_text()[-2000:])
-                time.sleep(0.2)
-            for check in CHECKS:
-                try:
-                    check(Agent(path), folder)
-                    print("passed", check.__name__)
-                except Exception as problem:  # Report every check, then fail once.
-                    failed += 1
-                    print("FAILED", check.__name__, repr(problem))
-        finally:
-            process.kill()
-            process.wait()
-    pictures = os.environ.get("MACPOLY_CHECK_PICTURES")
-    for picture in folder.glob("*.png") if pictures else []:
-        shutil.copy(picture, pictures)
-    shutil.rmtree(folder)
+    with running_app(sys.argv[1] if len(sys.argv) > 1 else None) as (folder, path):
+        for check in CHECKS:
+            try:
+                check(Agent(path), folder)
+                print("passed", check.__name__)
+            except Exception as problem:  # Report every check, then fail once.
+                failed += 1
+                print("FAILED", check.__name__, repr(problem))
+        pictures = os.environ.get("MACPOLY_CHECK_PICTURES")
+        for picture in folder.glob("*.png") if pictures else []:
+            shutil.copy(picture, pictures)
     sys.exit(1 if failed else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()
