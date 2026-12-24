@@ -119,6 +119,14 @@ extension InterfacePicture {
                 InterfacePicture("physics-canvas-pins" + suffix, appearance: look) { try banner($0.macPolyDocument.editorState) }
             ]
         } + [
+            // A smaller window, where the joint starts below the visible part of the inspector.
+            InterfacePicture("physics-canvas-reveal", size: NSSize(width: 1440, height: 760), settle: 1500) { controller in
+                let state = controller.macPolyDocument.editorState, shop = try workshop(state)
+                choose(state, [shop["Door"]])
+                look(state, at: ["Door", "Post"], shop)
+                try await Task.sleep(for: .milliseconds(600))
+                state.selectedPhysicsJointID = shop.joints["Door Hinge"]?.id
+            },
             workshopPicture("move") { state, shop in
                 choose(state, [shop["Lamp"]])
                 state.selectedPhysicsJointID = shop.joints["Lamp Swivel"]?.id

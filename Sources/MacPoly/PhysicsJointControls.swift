@@ -104,8 +104,12 @@ struct PhysicsJointList: View {
     var body: some View {
         ForEach(joints) { joint in
             PhysicsJointRow(editor: editor, joint: joint, isOpen: editor.selectedPhysicsJointID == joint.id)
+                .id(Self.place(of: joint.id))
         }
     }
+
+    /// Where the inspector scrolls to show a joint.
+    static func place(of joint: UUID) -> String { "joint-\(joint)" }
 }
 
 private struct PhysicsJointRow: View {

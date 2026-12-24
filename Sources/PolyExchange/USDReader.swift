@@ -44,6 +44,8 @@ struct USDReader {
     private(set) var assets = [Range<Int>]()
     /// The layer needs opinions from other layers, or chooses between several.
     private(set) var isComposed = false
+    /// Parts that come in several versions.
+    private(set) var variantSets = [(path: String, name: String, options: [String])]()
 
     static let maximumPrims = 1_000_000
 
@@ -60,6 +62,7 @@ struct USDReader {
         }
         prims = parser.prims
         isComposed = parser.isComposed
+        variantSets = parser.variantSets
         assets = parser.assets
     }
 
@@ -184,17 +187,30 @@ struct USDReader {
     }
 
     /// The value at the first time in a set of samples.
-    func firstSample(_ range: Range<Int>) -> Range<Int>? {
+    func firstSample(_ range: Range<Int>) -> Range<Int>? { samples(range, limit: 1).first?.value }
+
+    /// The values of a set of samples with their times, in the order of the file. Times without a value are left out.
+    func samples(_ range: Range<Int>, limit: Int = .max) -> [(time: Double, value: Range<Int>)] {
         data.withUnsafeBytes { bytes in
-            var parser = Parser(bytes: bytes.bindMemory(to: UInt8.self))
+            var parser = Parser(bytes: bytes.bindMemory(to: UInt8.self)), result = [(time: Double, value: Range<Int>)]()
             parser.at = range.lowerBound + 1
-            parser.space()
-            while parser.at < range.upperBound, parser.bytes[parser.at] != 58 { parser.at += 1 }
-            guard parser.at < range.upperBound - 1 else { return nil }
-            parser.at += 1
-            parser.space()
-            return try? parser.value()
+            while result.count < limit {
+                parser.space()
+                let start = parser.at
+                while parser.at < range.upperBound, parser.bytes[parser.at] != 58 { parser.at += 1 }
+                guard parser.at < range.upperBound - 1, let time = numbers(start..<parser.at, limit: 1).first else { break }
+                parser.at += 1
+                parser.space()
+                guard let value = try? parser.value() else { break }
+                if time.isFinite, value.count != 4 || !parser.bytes[value].elementsEqual("None".utf8) { result.append((time, value)) }
+            }
+            return result
         }
+    }
+
+    /// Whether two values are written the same way.
+    func same(_ a: Range<Int>, _ b: Range<Int>) -> Bool {
+        a.count == b.count && data.withUnsafeBytes { memcmp($0.baseAddress! + a.lowerBound, $0.baseAddress! + b.lowerBound, a.count) == 0 }
     }
 }
 
@@ -208,6 +224,7 @@ private struct Parser {
     var prims = [String: USDPrim]()
     var assets = [Range<Int>]()
     var isComposed = false
+    var variantSets = [(path: String, name: String, options: [String])]()
 
     init(bytes: UnsafeBufferPointer<UInt8>) { self.bytes = bytes }
 
@@ -379,12 +396,14 @@ private struct Parser {
             case "variantSet":
                 isComposed = true
                 space()
+                let start = at + 1
                 try quoted()
+                let name = string(start..<max(start, at - 1))
                 space()
                 guard next == 61 else { throw fail("A USD variant set is malformed.") }
                 at += 1
                 space()
-                _ = try value()
+                variantSets.append((prim.path, name, try options()))
             case "reorder":
                 while at < bytes.count, bytes[at] != 61 { at += 1 }
                 at += 1
@@ -392,6 +411,26 @@ private struct Parser {
                 _ = try value()
             default: try property(first, of: prim)
             }
+        }
+    }
+
+    /// The names of the versions in a variant set. Their contents are left to the converter.
+    private mutating func options() throws -> [String] {
+        guard next == 123 else { throw fail("A USD variant set is malformed.") }
+        at += 1
+        var names = [String]()
+        while true {
+            space()
+            if next == 125 { at += 1; return names }
+            guard next == 34 || next == 39 else { throw fail("A USD variant set is malformed.") }
+            let start = at + 1
+            try quoted()
+            let name = string(start..<max(start, at - 1))
+            if name.wholeMatch(of: /[\w|.\-]+/) != nil { names.append(name) }
+            space()
+            if next == 40 { _ = try value(); space() }
+            guard next == 123 else { throw fail("A USD variant is malformed.") }
+            _ = try value()
         }
     }
 

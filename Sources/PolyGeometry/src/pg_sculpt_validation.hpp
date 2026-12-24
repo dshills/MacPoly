@@ -1,14 +1,16 @@
 #pragma once
 
-#include "pg_mesh_internal.hpp"
+#include "pg_folds.hpp"
 
 namespace pg {
 
 // Both callers start with pg_mesh_clone(source) and write only positions and
 // masks. Element IDs, layers, face cycles, incidence and the shared topology
 // retain the source's validation. Never use this for a topology edit.
-inline bool validSculptClone(const PGMeshOpaque& source, const PGMeshOpaque& mesh) {
-    if (!source.validated.load() || source.sharedTopo != mesh.sharedTopo ||
+// With `folds`, for detail levels, folded quads are allowed and reported.
+inline bool validSculptClone(const PGMeshOpaque& source, const PGMeshOpaque& mesh, bool* folds = nullptr) {
+    if (folds) *folds = false;
+    if (!(source.validated.load() || (folds && source.folded)) || source.sharedTopo != mesh.sharedTopo ||
         source.vertices.size() != mesh.vertices.size()) return false;
 
     AABB3d before, after;
@@ -27,7 +29,8 @@ inline bool validSculptClone(const PGMeshOpaque& source, const PGMeshOpaque& mes
         return box.valid() ? std::max(1e-9, length(sub(box.max, box.min)) * 1e-10) : 1e-9;
     };
     const double tol = tolerance(after), areaTol = tol * tol;
-    const bool all = tol != tolerance(before);
+    const bool all = tol != tolerance(before) || source.folded;
+    FoldEdges taken;
     for (const auto& edge : mesh.edges) {
         const auto a = mesh.vertIndex.at(edge.v0), b = mesh.vertIndex.at(edge.v1);
         if ((all || moved[a] || moved[b]) &&
@@ -45,26 +48,28 @@ inline bool validSculptClone(const PGMeshOpaque& source, const PGMeshOpaque& mes
         for (uint32_t j = 0; j < face.cornerCount; ++j) {
             points.push_back(mesh.vertices[indices[j]].position);
         }
-        const auto normal = computeNewellNormal(points);
-        if (lengthSq(normal) < 0.5 || computePolygonArea(points, normal) < areaTol ||
-            isPolygonSelfCrossing2D(points, normal, tol) ||
-            !triangulateFaceLocal(points, normal, triangles)) return false;
-        for (const auto& t : triangles) {
-            auto x = sub(points[t[1]], points[t[0]]);
-            auto y = sub(points[t[2]], points[t[0]]);
-            if (0.5 * length(cross(x, y)) < areaTol) return false;
-        }
+        if (soundFace(points, tol, areaTol, triangles)) continue;
+        if (!folds || foldCut(mesh, face, areaTol, taken) < 0) return false;
+        *folds = true;
     }
     return true;
 }
 
 inline PGStatus publishSculptClone(const PGMeshOpaque& source, std::unique_ptr<PGMeshOpaque> candidate,
-                                   PGMeshRef* out, PGDiagnosticList* diagnostics) {
+                                   PGMeshRef* out, PGDiagnosticList* diagnostics, bool level = false) {
     // The general validator remains authoritative for failures and diagnostics.
-    if (!candidate || !validSculptClone(source, *candidate)) {
+    bool folds = false;
+    if (!candidate || !validSculptClone(source, *candidate, level ? &folds : nullptr)) {
+        if (candidate && level) {
+            const auto status = validateLevel(candidate.get(), diagnostics);
+            *out = status == PG_OK ? candidate.release() : nullptr;
+            return status;
+        }
+        if (candidate) candidate->folded = false;
         return validateAndPublish(candidate.release(), out, diagnostics);
     }
-    candidate->validated.store(true);
+    candidate->validated.store(!folds);
+    candidate->folded = folds;
     if (diagnostics) *diagnostics = {};
     *out = candidate.release();
     return PG_OK;

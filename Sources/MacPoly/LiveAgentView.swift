@@ -1,0 +1,158 @@
+import SwiftUI
+import PolyMCP
+
+/// The caption under the canvas while an agent is connected: who is building, what is happening, and how to step in.
+struct LiveAgentCaption: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.studioColors) private var colors
+    @Bindable var agent: LiveAgent
+    let editor: DocumentEditorState
+    @State private var showsSteps = true
+
+    private var session: AgentSession { agent.session }
+    /// The smoke that this agent bakes, also after its call has ended.
+    private var bake: String? {
+        guard editor.volumes.starter.isAgent(agent), let id = editor.volumes.running else { return nil }
+        return editor.snapshot.objects[id]?.name ?? "smoke"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if showsSteps, !session.steps.isEmpty { AgentStepList(steps: session.steps) }
+            HStack(spacing: 12) {
+                AgentPulse(isBusy: (session.current != nil || bake != nil) && session.control.agentMayBuild)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 13, weight: .semibold))
+                    Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                        .contentTransition(.opacity)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("macpoly.agent.status")
+                Spacer(minLength: 16)
+                if let bake {
+                    Button("Stop Bake", systemImage: "stop.fill") { editor.volumes.cancel() }
+                        .labelStyle(.iconOnly)
+                        .help("Stop baking \(bake). Nothing changes")
+                        .accessibilityIdentifier("macpoly.agent.stopBake")
+                }
+                if agent.isQuiet {
+                    Toggle("Follow", systemImage: "viewfinder", isOn: $agent.follows)
+                        .toggleStyle(.button).labelStyle(.iconOnly)
+                        .help("Keep the whole scene in view as it grows")
+                        .onChange(of: agent.follows) { if agent.follows { agent.followWork() } }
+                        .accessibilityIdentifier("macpoly.agent.follow")
+                }
+                if !session.steps.isEmpty {
+                    Toggle("Steps", systemImage: "list.bullet", isOn: $showsSteps)
+                        .toggleStyle(.button).labelStyle(.iconOnly)
+                        .help("Show what \(session.name) did")
+                        .accessibilityIdentifier("macpoly.agent.steps")
+                }
+                buttons
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .frame(maxWidth: 620)
+        .fixedSize(horizontal: false, vertical: true)
+        .studioGlassPanel(cornerRadius: 16)
+        .padding(.horizontal, 16).padding(.bottom, agent.isQuiet ? 16 : 58)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: session.steps.last)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: session.control)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: showsSteps)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Agent")
+        .onChange(of: session.control) { AccessibilityNotification.Announcement(title).post() }
+    }
+
+    private var title: String {
+        switch session.control {
+        case .watching: "\(session.name) is building"
+        case .together: "You and \(session.name)"
+        case .paused: "\(session.name) is paused"
+        case .yours: "You're editing"
+        }
+    }
+
+    private var detail: String {
+        if let bake {
+            if editor.volumes.isHeld { return "\(bake) is baked and waits until \(session.name) goes on" }
+            return "Baking \(bake), \(Int(((editor.volumes.progress ?? 0) * 100).rounded()))%"
+        }
+        return switch session.control {
+        case .watching, .together: session.current?.text ?? (session.steps.isEmpty ? "Ready when you ask for something" : showsSteps ? "Waiting for the next step" : session.steps.last!.text)
+        case .paused: agent.isWaiting ? "Waiting to go on" : "Nothing changes until you resume"
+        case .yours: agent.isWaiting ? "\(session.name) is waiting for you to hand back" : "Hand back when you're ready"
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        switch session.control {
+        case .watching, .together:
+            Button("Pause", systemImage: "pause.fill") { agent.pause() }
+                .help("Stop \(session.name) before its next change")
+                .accessibilityIdentifier("macpoly.agent.pause")
+            if session.control == .watching {
+                Button("Take Over", systemImage: "hand.raised.fill") { agent.takeOver() }
+                    .buttonStyle(.studioPrimary)
+                    .help("Edit by hand while \(session.name) waits")
+                    .accessibilityIdentifier("macpoly.agent.takeOver")
+            }
+        case .paused:
+            Button("Take Over", systemImage: "hand.raised.fill") { agent.takeOver() }
+                .accessibilityIdentifier("macpoly.agent.takeOver")
+            Button("Resume", systemImage: "play.fill") { agent.handBack() }
+                .buttonStyle(.studioPrimary)
+                .accessibilityIdentifier("macpoly.agent.resume")
+        case .yours:
+            if session.returnsTo == .watching {
+                Button("Build Together") { agent.buildTogether() }
+                    .help("\(session.name) goes on while you edit too")
+                    .accessibilityIdentifier("macpoly.agent.together")
+            }
+            Button("Hand Back", systemImage: "arrow.uturn.forward") { agent.handBack() }
+                .buttonStyle(.studioPrimary)
+                .disabled(editor.hasActivePreview)
+                .help(editor.hasActivePreview ? "Finish or cancel your current edit first" : "Let \(session.name) go on from here")
+                .accessibilityIdentifier("macpoly.agent.handBack")
+        }
+    }
+}
+
+/// The last few steps, newest at the bottom, with the agent's own words set apart from what MacPoly saw it do.
+private struct AgentStepList: View {
+    let steps: [AgentStep]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(steps.suffix(4)) { step in
+                HStack(spacing: 8) {
+                    Image(systemName: step.isRemark ? "quote.opening" : step.state == .failed ? "exclamationmark.circle" : "checkmark")
+                        .font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.secondary).frame(width: 14)
+                    Text(step.text).font(step.isRemark ? .system(size: 12).italic() : .system(size: 12)).lineLimit(2)
+                }
+                .foregroundStyle(step.id == steps.last?.id ? .primary : .secondary)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(step.state == .failed ? "Did not work: \(step.text)" : step.text)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .accessibilityIdentifier("macpoly.agent.stepList")
+    }
+}
+
+private struct AgentPulse: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.studioColors) private var colors
+    let isBusy: Bool
+
+    var body: some View {
+        Image(systemName: "sparkles")
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(isBusy ? AnyShapeStyle(colors.accent) : AnyShapeStyle(.secondary))
+            .symbolEffect(.pulse, isActive: isBusy && !reduceMotion)
+            .frame(width: 22)
+            .accessibilityHidden(true)
+    }
+}

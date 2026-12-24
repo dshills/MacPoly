@@ -92,7 +92,7 @@ extension DocumentEditorState: EffectsHost {
 
     /// Deletes the pieces and shows the original again, in one undo step.
     func putBackTogether(_ group: ShatterGroup) {
-        guard let original = snapshot.objects[group.original] else { return reportTransientError("The original object was deleted.") }
+        guard let original = group.original.flatMap({ snapshot.objects[$0] }) else { return reportTransientError("The original object was deleted.") }
         stopPlayback()
         commit(.batch(commands: group.puttingBack(original, in: snapshot), label: "Put Back Together"))
     }

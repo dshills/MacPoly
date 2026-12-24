@@ -16,6 +16,7 @@ public struct USDVariant: Sendable {
 public enum USDLayerExchange {
     /// Part of macOS. Tests point it elsewhere.
     @TaskLocal static var converter = "/usr/bin/usdcat"
+    @TaskLocal static var converterLimit = ConverterLimit()
     static var hasConverter: Bool { FileManager.default.isExecutableFile(atPath: converter) }
     private static let limit = 512 << 20
 
@@ -47,14 +48,17 @@ public enum USDLayerExchange {
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
         try process.run()
-        let deadline = ProcessInfo.processInfo.systemUptime + 45
+        let start = ProcessInfo.processInfo.systemUptime, budget = converterLimit
         while process.isRunning {
-            if Task.isCancelled || ProcessInfo.processInfo.systemUptime > deadline ||
-                ((try? result.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > limit {
+            // A URL remembers the first size it was asked for, so each look takes a new one.
+            let isTooLarge = ((try? URL(fileURLWithPath: result.path).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > limit
+            let reason = isTooLarge ? "This USD file becomes larger than 512 MB when it is read. Save it with less detail or in smaller parts."
+                : budget.reached(by: process.processIdentifier, since: start)
+            if Task.isCancelled || reason != nil {
                 kill(process.processIdentifier, SIGKILL)
                 process.waitUntilExit()
                 try Task.checkCancellation()
-                throw ExchangeError.invalidInput("USD conversion exceeded its time or output budget.")
+                throw ExchangeError.invalidInput(reason ?? "")
             }
             Thread.sleep(forTimeInterval: 0.01)
         }
@@ -66,13 +70,13 @@ public enum USDLayerExchange {
         return try ExchangeFiles.read(result)
     }
 
-    public static func read(from url: URL, authorizedRoot: URL? = nil) throws -> USDImportResult {
+    public static func read(from url: URL, authorizedRoot: URL? = nil, variants: [String: String] = [:]) throws -> USDImportResult {
         let main = try ExchangeFiles.read(url)
         let name = url.deletingPathExtension().lastPathComponent
         if main.starts(with: [0x50, 0x4B, 0x03, 0x04]) || url.pathExtension.lowercased() == "usdz" {
-            return try USDImporter.importUSDZ(data: main, name: name)
+            return try USDImporter.importUSDZ(data: main, name: name, variants: variants)
         }
-        return try compose(main, at: url.standardizedFileURL.resolvingSymlinksInPath(), files: authorizedRoot.map { .folder(try ExchangeRoot($0)) }, name: name)
+        return try compose(main, at: url.standardizedFileURL.resolvingSymlinksInPath(), files: authorizedRoot.map { .folder(try ExchangeRoot($0)) }, name: name, variants: variants)
     }
 
     /// Where a layer may find the files it names.
@@ -110,10 +114,10 @@ public enum USDLayerExchange {
     }
 
     /// Reads one layer with everything it refers to, all of it through `files`.
-    static func compose(_ main: Data, at url: URL, files: Files?, name: String) throws -> USDImportResult {
+    static func compose(_ main: Data, at url: URL, files: Files?, name: String, variants: [String: String] = [:]) throws -> USDImportResult {
         try temporary { folder in
             var remaining = limit - main.count
-            var active = Set<URL>(), names = [URL: String](), images = [String: USDImage](), warnings = [String]()
+            var active = Set<URL>(), names = [URL: String](), images = [String: USDImage](), warnings = [String](), finder = USDVariantFinder()
 
             func parse(_ bytes: Data, _ index: Int) throws -> USDReader {
                 guard remaining >= 0 else { throw ExchangeError.invalidInput("The USD scene is too large.") }
@@ -133,13 +137,16 @@ public enum USDLayerExchange {
                 defer { active.remove(source) }
                 let filename = names[source] ?? "Layer\(names.count).usda"
                 names[source] = filename
-                var text = Data(), last = 0
+                var text = Data(), last = 0, links = [String: String]()
                 for range in layer.assets {
-                    text += layer.data[last..<range.lowerBound] + Data(try entry(layer.text(range), from: source).utf8)
+                    let token = layer.text(range), copy = try entry(token, from: source)
+                    links[token] = copy
+                    text += layer.data[last..<range.lowerBound] + Data(copy.utf8)
                     last = range.upperBound
                 }
                 text += layer.data[last...]
                 try text.write(to: folder.appendingPathComponent(filename))
+                finder.note(layer, as: filename, files: links)
                 return filename
             }
 
@@ -177,11 +184,20 @@ public enum USDLayerExchange {
             names[url] = "Layer0.usda"
             var layer = try parse(main, 0)
             if layer.isComposed {
-                let first = folder.appendingPathComponent(try stage(layer, source: url))
+                let filename = try stage(layer, source: url)
+                var first = folder.appendingPathComponent(filename)
+                let picked = try USDVariantFinder.apply(variants, to: finder.choices(from: filename), main: layer, file: filename)
+                if let text = picked.layer {
+                    first = folder.appendingPathComponent("Choices.usda")
+                    try Data(text.utf8).write(to: first)
+                }
                 layer = try USDReader(convert(first, to: "usda", flatten: true))
                 var builder = USDSceneBuilder(layer: layer, images: images, usesCopies: true, name: name, warnings: warnings)
-                return try builder.build()
+                var result = try builder.build()
+                result.variants = picked.choices
+                return result
             }
+            _ = try USDVariantFinder.apply(variants, to: [], main: layer, file: "")
             active.insert(url)
             var found = [String: USDImage](), tried = Set<String>()
             for range in layer.assets {

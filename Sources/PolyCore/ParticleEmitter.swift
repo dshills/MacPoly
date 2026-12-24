@@ -225,15 +225,25 @@ extension DocumentSnapshot {
         !shatterGroups.isEmpty || objects.values.contains { $0.particles != nil || $0.forceField != nil }
     }
 
+    /// The mesh objects that particles look like when they show this collection.
+    public func particleSources(in collection: CollectionID, of emitter: ObjectID) -> [ObjectID] {
+        objects.values.filter {
+            $0.id != emitter && $0.kind.meshData != nil && ($0.collectionID == collection || isCollection($0.collectionID, inside: collection))
+        }.map(\.id).sorted()
+    }
+
     public func validateEffects() throws {
         for (id, object) in objects {
             try object.particles?.validate(owner: id, in: self)
             try object.forceField?.validate(owner: object)
+            if object.forceField != nil, let volume = object.volume {
+                throw PolyCoreError.invalidOperation("‘\(object.name)’ is \(volume.kind.title.lowercased()) and cannot be a force as well. Add a force of its own.")
+            }
         }
         try ShatterGroup.validate(shatterGroups, in: self)
     }
 
-    /// Drops references to objects and collections that no longer exist.
+    /// Drops references to objects and collections that no longer exist. Every deletion passes through here, and this is the only place that does it.
     mutating func pruneEffects() {
         for (id, object) in objects {
             switch object.particles?.look {
@@ -245,6 +255,14 @@ extension DocumentSnapshot {
             }
         }
         for index in shatterGroups.indices {
+            if let original = shatterGroups[index].original, objects[original] == nil {
+                shatterGroups[index].original = nil
+                // It says how the original was, and nothing can be put back any more.
+                shatterGroups[index].before = nil
+            }
+            if let target = shatterGroups[index].before?.physics?.fabric.pinTarget, objects[target] == nil {
+                shatterGroups[index].before?.physics?.fabric.pinTarget = nil
+            }
             shatterGroups[index].bonds.removeAll { objects[$0.a]?.kind.meshData == nil || objects[$0.b]?.kind.meshData == nil }
         }
         shatterGroups.removeAll { $0.bonds.isEmpty }

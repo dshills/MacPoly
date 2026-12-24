@@ -36,7 +36,7 @@ struct MeshLayerControls: View {
                 Button("Rotate 90°") { move(mesh, rotate: true) }
                 ForEach(UVSelectionTransform.allCases, id: \.self) { action in
                     Button(action.rawValue) {
-                        edit(action.rawValue) { source in
+                        arrange(action.rawValue) { source in
                             try source.transformingUVSelection(action, cornerIDs: selectedCorners(source))
                         }
                     }.disabled(action.isAlignment && (!editor.selection.selectedFaceIDs.isEmpty ||
@@ -117,6 +117,13 @@ struct MeshLayerControls: View {
         edit("Move Layer") { try $0.movingLayer(id, color: color, to: index) }
     }
 
+    /// An edit that moves the map, and any paint on it.
+    private func arrange(_ label: String, transform: @escaping (MeshHandle) throws -> MeshHandle) {
+        guard let id = editor.activeMeshHandle?.meshID,
+              editor.mayMovePaint(on: [id], change: { arrange(label, transform: transform) }) else { return }
+        edit(label, transform: transform)
+    }
+
     private func edit(_ label: String, transform: (MeshHandle) throws -> MeshHandle) {
         guard let mesh = editor.activeMeshHandle, editor.snapshot.meshes[mesh.meshID] == mesh else { return }
         do {
@@ -161,7 +168,7 @@ struct MeshLayerControls: View {
         let center = (points.reduce(first, simd_min) + points.reduce(first, simd_max)) * 0.5
         let tileOrigin = SIMD2<Float>(Float((tile-1001)%10), Float((tile-1001)/10))
         let delta = tileOrigin - SIMD2(center.x.rounded(.down), center.y.rounded(.down))
-        edit(rotate ? "Rotate UVs" : "Move UVs to Tile") {
+        arrange(rotate ? "Rotate UVs" : "Move UVs to Tile") {
             try $0.uvTransformCorners(cornerIDs: selection.sorted(), translate: rotate ? .zero : delta,
                                       rotationRadians: rotate ? .pi/2 : 0, scale: .one, pivot: center).get().mesh
         }

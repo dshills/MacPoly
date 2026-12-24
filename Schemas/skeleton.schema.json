@@ -30,7 +30,8 @@
           "endEffectorJointID": { "$ref": "#/$defs/id" },
           "chainLength": { "type": "integer", "minimum": 1, "maximum": 32 },
           "maxIterations": { "type": "integer", "minimum": 1, "maximum": 64 },
-          "weight": { "$ref": "#/$defs/unit" }
+          "weight": { "$ref": "#/$defs/unit" },
+          "poleObjectID": { "$ref": "#/$defs/id" }
         }
       }
     },
@@ -42,7 +43,10 @@
         "mode": { "enum": ["edit", "pose", "weight"] },
         "bindRevision": { "type": "integer", "minimum": 0 },
         "collections": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"] } },
-        "poses": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"] } },
+        "poses": { "type": "array", "items": { "type": "object", "required": ["id", "name", "joints"], "properties": {
+          "goals": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["jointID", "offset"], "properties": {
+            "jointID": { "$ref": "#/$defs/id" }, "offset": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } } } } }
+        } } },
         "connectedJoints": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
         "lockedJoints": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
         "constraints": { "type": "array", "items": {
@@ -50,6 +54,26 @@
           "properties": {
             "space": { "enum": ["local", "parent", "world"] },
             "influence": { "$ref": "#/$defs/unit" }
+          }
+        } },
+        "relations": { "type": "array", "minItems": 1, "maxItems": 512, "items": {
+          "type": "object", "required": ["id", "name", "jointID", "kind", "influence", "enabled"],
+          "properties": {
+            "id": { "$ref": "#/$defs/id" },
+            "name": { "type": "string", "minLength": 1 },
+            "jointID": { "$ref": "#/$defs/id" },
+            "influence": { "$ref": "#/$defs/unit" },
+            "enabled": { "type": "boolean" },
+            "kind": {
+              "type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": false,
+              "properties": {
+                "dampedTrack": { "type": "object", "required": ["target", "axis"] },
+                "limitRotation": { "type": "object", "required": ["minDegrees", "maxDegrees"] },
+                "copyRotation": { "type": "object", "required": ["source", "fromRest"] },
+                "stretchTo": { "type": "object", "required": ["target", "keepVolume"] },
+                "splineIK": { "type": "object", "required": ["curve", "chainLength", "stretch", "twistDegrees"] }
+              }
+            }
           }
         } },
         "correctives": { "type": "array", "items": {

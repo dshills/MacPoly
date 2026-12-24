@@ -40,6 +40,7 @@ enum PlacementExport {
             case .metaballs: kind = "Metaball"
             case .text: kind = "Text"
             case .volume: kind = "Volume"
+            case .surface: kind = "Smooth surface"
             case .splats: kind = "Gaussian splat proxy"
             }
             groups[kind, default: []].append(object.name)

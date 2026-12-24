@@ -161,7 +161,7 @@ private struct ShatteredPiece: View {
     let group: ShatterGroup
 
     var body: some View {
-        let count = group.pieces.count, original = editor.snapshot.objects[group.original]
+        let count = group.pieces.count, original = group.original.flatMap { editor.snapshot.objects[$0] }
         StudioHint("One of \(count) pieces\(original.map { " of \($0.name)" } ?? ""). They hold together until something hits them hard enough.")
         ShatterStrength(strength: group.strength) { value in
             if value != group.strength { editor.commit(.setShatterStrength(group: group.id, strength: value)) }

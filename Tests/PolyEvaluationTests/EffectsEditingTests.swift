@@ -429,11 +429,11 @@ final class EffectsEditingTests: XCTestCase {
         for (physics, mass) in [(nil, 300), (ObjectPhysics(), 300), (ObjectPhysics(mass: 7), 7), (ObjectPhysics(kind: .obstacle, mass: 9), 9), (ObjectPhysics(isEnabled: false, mass: 5), 5)] as [(ObjectPhysics?, Double)] {
             let (doc, group) = try await shattered(box, physics, at: [0, 3, 0])
             XCTAssertEqual(group.mass(in: doc), mass, accuracy: mass * 1e-6)
-            let original = try XCTUnwrap(doc.objects[group.original])
+            let original = try XCTUnwrap(group.original.flatMap { doc.objects[$0] })
             XCTAssertEqual(try XCTUnwrap(Shatter.mass(of: original, in: doc, settings: .init())), mass, accuracy: mass * 1e-6, "the panel says so before")
         }
         // The strength does not change what it weighs.
-        let (doc, group) = try await shattered(box, nil, at: .zero), original = try XCTUnwrap(doc.objects[group.original])
+        let (doc, group) = try await shattered(box, nil, at: .zero), original = try XCTUnwrap(group.original.flatMap { doc.objects[$0] })
         for feel in ShatterFeel.allCases { XCTAssertEqual(try XCTUnwrap(Shatter.mass(of: original, in: doc, settings: .init(strength: feel.strength))), 300, accuracy: 1e-3) }
         for (size, mass) in [(0.01, 0.05), (10, 100_000)] {
             let (doc, group) = try await shattered(.cube(size: [size, size, size]), ObjectPhysics(), at: .zero)

@@ -101,10 +101,9 @@ struct FBXExporter {
         var notes = [String]()
         report.errors += PlacementExport.preflight(.fbx, snapshot: snapshot, packet: packet, ids: Set(order), frame: options.frame, notes: &notes)
         if options.frame == nil {
-            var motion = snapshot
-            // Sampled joints already contain the IK result.
-            if !snapshot.clips.isEmpty { for id in snapshot.skeletons.keys { motion.skeletons[id]?.ikConstraints = [] } }
-            report.errors += ConstrainedMotion.unsupportedMotion(motion, ids: included)
+            // Sampled joints already contain the result of IK and bone relations.
+            report.errors += ConstrainedMotion.unsupportedMotion(
+                snapshot, ids: included, sampledJoints: !snapshot.clips.isEmpty, basePose: true)
             for object in included.compactMap({ snapshot.objects[$0] }) where snapshot.clips.isEmpty && ConstrainedMotion.timeDriven(object) {
                 fail("Add a clip for ‘\(object.name)’ or export a single pose.", object.id.rawValue)
             }
@@ -445,7 +444,8 @@ struct FBXExporter {
                     guard let node = jointIndex[joint.id] else { continue }
                     let rest = joint.restLocalTransform
                     transforms[node, default: []].append(Transform(translation: pose.jointTranslations[joint.id] ?? rest.translation,
-                                                                   rotation: pose.jointRotations[joint.id] ?? rest.rotation, scale: rest.scale))
+                                                                   rotation: pose.jointRotations[joint.id] ?? rest.rotation,
+                                                                   scale: pose.jointScales[joint.id] ?? rest.scale))
                 }
                 for (i, entry) in shapeKeys.enumerated() {
                     for (k, key) in entry.keys.enumerated() {
@@ -509,6 +509,7 @@ struct FBXExporter {
         if options.selection == nil, source.environment.preset != .transparent { lights.append("Environment") }
         lose(.lighting, "Lighting and environment omitted. GLB carries punctual lights.", lights)
         lose(.optics, "Cameras omitted.", cameras)
+        if options.frame == nil { report.losses += CameraCutLoss.items(source, clips: Array(source.clips.values), exporting: Set(order)) }
         lose(.materials, "FBX materials carry base color, opacity, emission, and base color, normal and emission textures. Set metallic, roughness, occlusion and other surface values again in the engine.",
              (lossy["Materials"] ?? []).sorted())
         lose(.materials, "HDR and UDIM textures omitted.", (lossy["HDR and UDIM textures"] ?? []).sorted())
@@ -524,11 +525,15 @@ struct FBXExporter {
         } else {
             let controlled = skeletonIDs.compactMap { source.skeletons[$0] }.filter {
                 $0.ikConstraints.contains { $0.weight > 0 } || !$0.poseOverrides.isEmpty || $0.rigAuthoring?.constraints.isEmpty == false
+                    || $0.relations.contains(where: \.isActive)
                     || $0.rigAuthoring?.correctives.isEmpty == false
             }.map(\.name)
             let driven = source.propertyAnimation?.isEmpty == false ? ["Property drivers and curves"] : []
             lose(.animation, source.clips.isEmpty ? "Without an animation range only the rest rig and default shape weights are exported."
-                : "IK, constraints, correctives and drivers are sampled. Their editable controls are omitted.", controlled + driven)
+                : ExchangeLossItem.sampledForFBX, controlled + driven)
+            let paths = (source.propertyAnimation?.curves.map(\.target) ?? []) + (source.propertyAnimation?.drivers.map(\.target) ?? [])
+            let shaped = Set(paths.filter { $0.channel == .geometryInput }.map { ObjectID(rawValue: $0.owner) }).intersection(order)
+            lose(.animation, "Keyed geometry node properties keep one shape.", shaped.compactMap { source.objects[$0]?.name }.sorted())
         }
         MeshMotionExport.appendLoss(source, ids: Set(order), format: "FBX", frame: options.frame, to: &report.losses)
         let extras = ExchangeRegistry.authoringResources(source, carriesGameAssets: true)

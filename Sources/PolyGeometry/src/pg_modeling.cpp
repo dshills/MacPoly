@@ -1,4 +1,5 @@
 #include "pg_mesh_internal.hpp"
+#include "pg_rework.hpp"
 #include <cmath>
 #include <numeric>
 #include <queue>
@@ -344,13 +345,25 @@ PGStatus pg_mesh_transform_vertices(
         const double minZ = selBox.min.z - proportionalRadius;
         const double maxZ = selBox.max.z + proportionalRadius;
 
+        // The falloff leaves points alone that only hidden faces use.
+        auto isHidden = [&](uint32_t vi) {
+            if (vi >= mesh->vertexCorners.size()) return false;
+            bool any = false;
+            for (uint32_t ci : mesh->vertexCorners[vi]) {
+                const uint32_t fi = mesh->cornerFace[ci];
+                if (fi == kInvalidIdx) continue;
+                if (!(mesh->faces[fi].flags & PG_FACE_SCULPT_HIDDEN)) return false;
+                any = true;
+            }
+            return any;
+        };
         FalloffSearch search(selPositions);
         for (uint32_t vi = 0; vi < vCount; ++vi) {
             double w = 0.0;
             const PGVec3d& p = mesh->vertices[vi].position;
             if (isSelected[vi]) {
                 w = 1.0;
-            } else if (useProp && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY && p.z >= minZ && p.z <= maxZ) {
+            } else if (useProp && !isHidden(vi) && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY && p.z >= minZ && p.z <= maxZ) {
                 const double minDSq = search.distanceSquared(p, propRSq);
                 if (minDSq < propRSq) {
                     w = evalFalloff(std::sqrt(minDSq), proportionalRadius, falloff);
@@ -1672,7 +1685,90 @@ bool validTriangleDeformation(const PGMeshOpaque& mesh) {
     return true;
 }
 
+// True when a quad is strictly convex in the validator's own projection, by a
+// margin far above its tolerances. Its outline then cannot cross, and both
+// ways to cut it give triangles above the area limit.
+bool clearlyConvex(const std::vector<PGVec3d>& pts, const PGVec3d& normal, double tol) {
+    int u, v;
+    double flip;
+    buildProjectionBasis(normal, u, v, flip);
+    Vec2d p[4];
+    for (size_t i = 0; i < 4; ++i) p[i] = project2D(pts[i], u, v, flip);
+    const double shortest = std::max(1e-6, tol * 1e5);
+    double turn = 0;
+    for (size_t i = 0; i < 4; ++i) {
+        const Vec2d &a = p[i], &b = p[(i + 1) % 4], &c = p[(i + 2) % 4];
+        const double x1 = b.x - a.x, y1 = b.y - a.y, x2 = c.x - b.x, y2 = c.y - b.y;
+        const double l1 = std::sqrt(x1 * x1 + y1 * y1), l2 = std::sqrt(x2 * x2 + y2 * y2), area = x1 * y2 - x2 * y1;
+        if (!(l1 > shortest) || !(std::abs(area) > 1e-3 * l1 * l2) || area * turn < 0) return false;
+        turn = area;
+    }
+    return true;
+}
+
+// The predicates of pg_mesh_validate that depend on positions, for faces of any size.
+bool validDeformation(const PGMeshOpaque& mesh) {
+    if (mesh.cornerVert.size() != mesh.corners.size() || mesh.edgeCorners.size() != mesh.edges.size()) return false;
+    const double tol = mesh.tolerance, areaTol = tol * tol;
+    if (!std::isfinite(areaTol)) return false;
+    // Slices only read the mesh. The answer is whether every element passes, so their order does not matter.
+    std::atomic<bool> valid{true};
+    auto each = [&](size_t count, auto&& passes) {
+        auto range = [&](uint32_t first, uint32_t last) {
+            auto check = passes();
+            for (uint32_t i = first; i < last; ++i) {
+                if ((i & 255) == 0 && !valid.load(std::memory_order_relaxed)) return;
+                if (!check(i)) { valid.store(false, std::memory_order_relaxed); return; }
+            }
+        };
+        runGeometryRanges(uint32_t(count), 8192, range);
+        return valid.load();
+    };
+    if (!each(mesh.vertices.size(), [&] { return [&](uint32_t i) {
+        return isFinite(mesh.vertices[i].position) && isFinite(mesh.vertices[i].mask);
+    }; })) return false;
+    if (!each(mesh.edges.size(), [&] { return [&](uint32_t i) {
+        const auto& e = mesh.edges[i];
+        const auto a = mesh.vertIndex.find(e.v0), b = mesh.vertIndex.find(e.v1);
+        return a != mesh.vertIndex.end() && b != mesh.vertIndex.end() &&
+            !(dist(mesh.vertices[a->second].position, mesh.vertices[b->second].position) < tol);
+    }; })) return false;
+    return each(mesh.faces.size(), [&] { return [&, pts = std::vector<PGVec3d>(), cut = std::vector<std::array<uint32_t, 3>>()](uint32_t at) mutable {
+        const auto& f = mesh.faces[at];
+        pts.resize(f.cornerCount);
+        for (size_t i = 0; i < f.cornerCount; ++i) pts[i] = mesh.vertices[mesh.cornerVert[f.cornerStart + i]].position;
+        const auto normal = computeNewellNormal(pts);
+        if (!(lengthSq(normal) >= 0.5) || !(computePolygonArea(pts, normal) >= areaTol)) return false;
+        if (f.cornerCount == 4 && clearlyConvex(pts, normal, tol)) return true;
+        if (isPolygonSelfCrossing2D(pts, normal, tol)) return false;
+        triangulateFaceLocal(pts, normal, cut);
+        for (const auto& t : cut)
+            if (0.5 * length(cross(sub(pts[t[1]], pts[t[0]]), sub(pts[t[2]], pts[t[0]]))) < areaTol) return false;
+        return true;
+    }; });
+}
+
 } // namespace
+
+PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size_t count, PGMeshRef* outMesh) {
+    if (outMesh) *outMesh = nullptr;
+    if (!mesh || !outMesh || mesh->readOnlyPreview || count != mesh->vertices.size() || (count && !positions)) return PG_ERR_INVALID_ARGUMENT;
+    // Topology is proved once for the source and shared by every frame. A source
+    // that is not valid itself can still be moved into a valid shape.
+    if (!mesh->validated.load() && pg_mesh_validate(mesh, nullptr) != PG_OK)
+        return pg_mesh_replace_positions(mesh, positions, count, outMesh, nullptr);
+    try {
+        std::unique_ptr<PGMeshOpaque> candidate(pg_mesh_clone(mesh));
+        if (!candidate) return PG_ERR_OUT_OF_MEMORY;
+        for (size_t i = 0; i < count; ++i) candidate->vertices[i].position = positions[i];
+        candidate->refreshBounds();
+        if (!validDeformation(*candidate)) return PG_ERR_DEGENERATE_GEOMETRY;
+        candidate->validated.store(true);
+        *outMesh = candidate.release();
+        return PG_OK;
+    } catch (const std::exception& e) { return handleStdException(e, nullptr); }
+    catch (...) { return handleUnknownException(nullptr); }
+}
 
 bool pg_mesh_supports_triangle_deform(PGMeshRef mesh) {
     if (!mesh || mesh->readOnlyPreview || mesh->faces.empty() ||
@@ -2188,12 +2284,264 @@ struct BevelProbe {
 // `strict` also refuses results with a face turned over. Selections that only
 // use corners supported before open borders and corners of four or more edges
 // are let through by the modifier, so that saved scenes keep their shape.
+// Fractions along the two legs of a corner, from A (1, 0) to B (0, 1). The corner
+// itself is at (1, 1). A half is the circle of the superellipse family.
+// Around a point the curves of two faces run along the same edge. A conic with the
+// same middle leaves the edge at once, so the two never touch.
+PGVec2d profileAt(double profile, double t, bool conic) {
+    const double reach = 2 * std::sqrt(profile) - 1, high = 0.5 * (1 + std::abs(reach)); // the middle is at (high, high)
+    double x = 1 - t, y = t;
+    if (conic) {
+        const double w = (2 * high - 1) / std::max(0.1, 2 - 2 * high), k0 = (1 - t) * (1 - t), k1 = 2 * t * (1 - t) * w, k2 = t * t;
+        x = (k0 + k1) / (k0 + k1 + k2);
+        y = (k1 + k2) / (k0 + k1 + k2);
+    } else if (high > 0.999999) {
+        x = std::min(1.0, 2 - 2 * t);
+        y = std::min(1.0, 2 * t);
+    } else if (high > 0.500001) {
+        const double r = -std::log(2.0) / std::log(high);
+        // Follow the smaller fraction, which changes evenly on each half.
+        const double small = 2 * high * std::min(t, 1 - t), large = std::pow(1 - std::pow(small, r), 1 / r);
+        x = t < 0.5 ? large : small;
+        y = t < 0.5 ? small : large;
+    }
+    return reach < 0 ? PGVec2d{1 - y, 1 - x} : PGVec2d{x, y};
+}
+
+// Every corner turns the same way.
+bool isConvexQuad(const std::vector<PGVec3d>& p) {
+    const auto up = computeNewellNormal(p);
+    for (size_t i = 0; i < 4; ++i) if (!(dot(cross(sub(p[(i + 1) % 4], p[i]), sub(p[(i + 2) % 4], p[(i + 1) % 4])), up) > 0)) return false;
+    return true;
+}
+
+// The curve between A and B. `at` runs evenly along it, except for the circle,
+// which keeps the steps of its formula.
+class BevelCurve {
+public:
+    BevelCurve(const PGVec3d& corner, const PGVec3d& a, const PGVec3d& b, uint32_t segments, double profile, bool conic)
+        : origin_(sub(add(a, b), corner)), a_(a), b_(b), halves_(segments % 2 == 0), circle_(profile == 0.5) {
+        if (circle_) return;
+        for (int i = 0; i <= kSteps; ++i) {
+            curve_.push_back(profileAt(profile, double(i) / kSteps, conic));
+            along_.push_back(i ? along_.back() + dist(place(curve_[i - 1]), place(curve_[i])) : 0);
+        }
+    }
+    // Shares of the two legs.
+    PGVec2d shares(double t) const {
+        t = std::clamp(t, 0.0, 1.0);
+        if (circle_) {
+            const double k0 = (1 - t) * (1 - t), k1 = 2 * t * (1 - t) * 0.70710678, k2 = t * t, whole = k0 + k1 + k2;
+            return {(k0 + k1) / whole, (k1 + k2) / whole};
+        }
+        // Both legs get half of the points, so that a square corner stays exact.
+        const double middle = along_[kSteps / 2];
+        const double want = !halves_ ? along_.back() * t : t > 0.5 ? middle + (along_.back() - middle) * (2 * t - 1) : middle * 2 * t;
+        const size_t i = std::clamp<size_t>(size_t(std::lower_bound(along_.begin(), along_.end(), want) - along_.begin()), 1, kSteps);
+        const double step = along_[i] - along_[i - 1], u = step > 0 ? (want - along_[i - 1]) / step : 0;
+        return {std::lerp(curve_[i - 1].x, curve_[i].x, u), std::lerp(curve_[i - 1].y, curve_[i].y, u)};
+    }
+    PGVec3d at(double t) const { return place(shares(t)); }
+private:
+    static constexpr int kSteps = 128;
+    PGVec3d place(const PGVec2d& p) const { return add(origin_, add(mul(sub(a_, origin_), p.x), mul(sub(b_, origin_), p.y))); }
+    PGVec3d origin_, a_, b_;
+    bool halves_, circle_;
+    std::vector<PGVec2d> curve_;
+    std::vector<double> along_;
+};
+
+// Points between A and B, evenly spaced along the curve.
+std::vector<PGVec3d> profilePoints(const PGVec3d& corner, const PGVec3d& a, const PGVec3d& b, uint32_t segments, double profile, bool conic) {
+    const BevelCurve curve(corner, a, b, segments, profile, conic);
+    std::vector<PGVec3d> out;
+    for (uint32_t s = 1; s < segments; ++s) out.push_back(curve.at(double(s) / segments));
+    return out;
+}
+
+// The surface inside a corner where three or more rounded edges meet. Side j runs
+// from places[j] to places[j + 1] around the edge that passes through crests[j].
+class BevelCorner {
+public:
+    BevelCorner(const PGVec3d& apex, std::vector<PGVec3d> places, const std::vector<PGVec3d>& crests, uint32_t segments, double profile)
+        : apex_(apex), places_(std::move(places)), bulge_(2 * std::sqrt(profile) - 1), segments_(segments),
+          even_({1, 1, 0}, {1, 0, 0}, {0, 1, 0}, segments, profile, false) {
+        for (size_t j = 0; j < places_.size(); ++j) {
+            sides_.emplace_back(crests[j], places_[j], places_[(j + 1) % places_.size()], segments, profile, false);
+            along_.push_back(sub(apex, crests[j]));
+            const double size = length(along_.back());
+            sound_ &= size > 1e-9;
+            if (size > 0) along_.back() = mul(along_.back(), 1 / size);
+        }
+    }
+
+    // The strips run on until they meet, in creases that end in one sharp point.
+    bool preparePoint() {
+        const size_t n = places_.size();
+        if (!sound_) return false;
+        tip_ = {0, 0, 0};
+        for (size_t j = 0; j < n; ++j) {
+            if (!(length(cross(along_[(j + n - 1) % n], along_[j])) > 0.05)) return false;
+            tip_ = add(tip_, mul(meet(j, 0), 1.0 / n));
+        }
+        return isFinite(tip_);
+    }
+    PGVec3d tip() const { return tip_; }
+    // The crease from places[j], at 1, to the tip, at 0.
+    PGVec3d crease(size_t j, double out) const {
+        return add(meet(j, out), mul(sub(tip_, meet(j, 0)), (1 - out) * (1 - out)));
+    }
+    // Where the line that starts at `t` on side j reaches the plane `up` at `level`.
+    bool reach(size_t j, double t, const PGVec3d& up, double level, PGVec3d& place) const {
+        const auto base = strip(j, t);
+        const double climb = dot(up, along_[j]), way = (level - dot(up, base)) / climb;
+        place = add(base, mul(along_[j], way));
+        return climb > 0.05 && way > 0;
+    }
+
+    // One plane across the pointed corner, just beyond the middles of the curves.
+    // `outs` receives where it crosses each crease.
+    bool cut(PGVec3d& up, double& level, std::vector<double>& outs) const {
+        up = computeNewellNormal(places_);
+        if (dot(up, sub(apex_, places_[0])) < 0) up = mul(up, -1);
+        double low = -std::numeric_limits<double>::infinity();
+        for (size_t j = 0; j < sides_.size(); ++j) low = std::max(low, dot(up, strip(j, 0.5)));
+        const double room = dot(up, tip_) - low;
+        if (!(room > 0)) return false;
+        level = low + 0.15 * std::min(1.0, 4 * bulge_) * room;
+        for (size_t j = 0; j < places_.size(); ++j) {
+            double a = 0, b = 1; // above the plane, below it
+            if (!(dot(up, places_[j]) < level)) return false;
+            for (int i = 0; i < 50; ++i) (dot(up, crease(j, (a + b) / 2)) > level ? a : b) = (a + b) / 2;
+            outs[j] = (a + b) / 2;
+        }
+        return true;
+    }
+
+    // The surface of a corner of three edges is part of one superellipsoid, which is
+    // a sphere for a round profile.
+    bool prepareRound() {
+        if (places_.size() != 3) return false;
+        power_ = -std::log(2.0) / std::log(0.5 * (1 + bulge_));
+        middle_ = mul(sub(add(add(places_[0], places_[1]), places_[2]), apex_), 0.5);
+        for (size_t i = 0; i < 3; ++i) axes_[i] = sub(places_[i], middle_);
+        const double volume = dot(axes_[0], cross(axes_[1], axes_[2])), size = length(axes_[0]) * length(axes_[1]) * length(axes_[2]);
+        for (size_t j = 0; j < 3; ++j) for (uint32_t c = 0; c < segments_; ++c) {
+            const auto from = sides_[j].at(double(c) / segments_);
+            const auto up = normalize(cross(sub(sides_[j].at(double(c + 1) / segments_), from), along_[j]));
+            if (isFinite(up) && length(up) > 0.5) lids_.push_back({up, dot(up, from)});
+        }
+        // Nearly flat corners have no such middle.
+        return size > 0 && std::abs(volume) > 0.05 * size;
+    }
+    PGVec3d round(const std::array<double, 3>& share) const {
+        std::array<double, 3> way;
+        double most = 0, whole = 0;
+        for (size_t i = 0; i < 3; ++i) most = std::max(most, way[i] = even_.shares(share[i]).y);
+        for (double& w : way) whole += std::pow(w /= most, power_);
+        auto result = middle_;
+        for (size_t i = 0; i < 3; ++i) result = add(result, mul(axes_[i], way[i] * std::pow(whole, -1 / power_)));
+        // Edges of different angles or widths have curves of their own.
+        for (size_t i = 0; i < 3; ++i) {
+            const size_t next = (i + 1) % 3;
+            const double both = share[i] + share[next];
+            if (!(both > 1e-12)) continue;
+            const double at = share[next] / both;
+            const auto [x, y] = even_.shares(at);
+            const auto own = sub(sides_[i].at(at), add(middle_, add(mul(axes_[i], x), mul(axes_[next], y))));
+            result = add(result, mul(own, both * both));
+        }
+        // The flat faces of the strips lie a little below a square curve, and the
+        // corner stays below them.
+        if (bulge_ > 0) {
+            double scale = 1;
+            for (const auto& [up, level] : lids_) {
+                const double height = dot(up, sub(result, middle_)), most = level - dot(up, middle_);
+                if (most > 0 && height * scale > most) scale = most / height;
+            }
+            result = lerp(middle_, result, scale);
+        }
+        return result;
+    }
+
+private:
+    // On the flat faces of the strip, which only touch the curve.
+    PGVec3d strip(size_t j, double t) const {
+        const double at = std::clamp(t, 0.0, 1.0) * segments_, from = std::min(std::floor(at + 1e-9), segments_ - 1.0);
+        return lerp(sides_[j].at(from / segments_), sides_[j].at((from + 1) / segments_), std::max(0.0, at - from));
+    }
+    // Where the strips on both sides of places[j] cross, `out` of the way from the tip.
+    PGVec3d meet(size_t j, double out) const {
+        const size_t n = places_.size(), before = (j + n - 1) % n;
+        const auto p = strip(before, 0.5 + 0.5 * out), q = strip(j, 0.5 - 0.5 * out);
+        const auto &d = along_[before], &e = along_[j];
+        const auto gap = sub(q, p);
+        const double turn = dot(d, e), rest = 1 - turn * turn;
+        const double u = (dot(gap, d) - dot(gap, e) * turn) / rest, v = (dot(gap, d) * turn - dot(gap, e)) / rest;
+        return lerp(add(p, mul(d, u)), add(q, mul(e, v)), 0.5);
+    }
+    PGVec3d apex_;
+    std::vector<PGVec3d> places_;
+    double bulge_, power_ = 2;
+    uint32_t segments_;
+    bool sound_ = true;
+    BevelCurve even_;
+    std::vector<BevelCurve> sides_;
+    std::vector<PGVec3d> along_;
+    PGVec3d tip_{0, 0, 0}, middle_{0, 0, 0};
+    std::array<PGVec3d, 3> axes_{};
+    std::vector<std::pair<PGVec3d, double>> lids_;
+};
+
+// Keeps textures and colors in place around a bevel. Strips blend between the
+// faces beside them, or unfold from the first one where a seam runs along the edge.
+struct BevelCarry {
+    const PGMeshOpaque& mesh;
+    const std::unordered_map<uint64_t, PGVec3d>& at;
+
+    bool same(uint32_t a, uint32_t b) const {
+        auto equal = [](const PGVec2f& u, const PGVec2f& v) { return std::abs(u.x - v.x) + std::abs(u.y - v.y) < 1e-6f; };
+        if (!equal(mesh.corners[a].uv, mesh.corners[b].uv)) return false;
+        if (mesh.layers) for (const auto& map : mesh.layers->uv.maps) if (map.data && !equal(map.data->uv[a], map.data->uv[b])) return false;
+        return true;
+    }
+    // A corner between two bevels can slide past the edge of its own face.
+    Mix on(uint32_t fi, uint64_t vertex) const { return sampleFace(mesh, fi, at.at(vertex), true); }
+
+    // `a` and `b` run from the first face to the second at the ends of the edge.
+    std::vector<std::pair<uint64_t, Mix>> strip(uint32_t ei, const std::vector<uint64_t>& a, const std::vector<uint64_t>& b) const {
+        const uint32_t c0 = mesh.edgeCorners[ei][0], c1 = mesh.edgeCorners[ei][1];
+        const uint32_t f0 = mesh.cornerFace[c0], f1 = mesh.cornerFace[c1];
+        const bool joined = same(c0, mesh.cornerNext[c1]) && same(mesh.cornerNext[c0], c1);
+        const auto way = sub(mesh.vertices[mesh.cornerVert[mesh.cornerNext[c0]]].position, mesh.vertices[mesh.cornerVert[c0]].position);
+        const auto up = computeNewellNormal(facePoints(mesh, f0));
+        const auto outward = normalize(cross(way, up));
+        const bool flat = dot(up, computeNewellNormal(facePoints(mesh, f1))) > 1 - 1e-9;
+        std::vector<std::pair<uint64_t, Mix>> out;
+        for (const auto* arc : {&a, &b}) {
+            const auto first = on(f0, arc->front()), last = on(f1, arc->back());
+            double run = 0, whole = 0;
+            for (size_t s = 1; s < arc->size(); ++s) whole += dist(at.at((*arc)[s - 1]), at.at((*arc)[s]));
+            for (size_t s = 0; s < arc->size(); ++s) {
+                if (s) run += dist(at.at((*arc)[s - 1]), at.at((*arc)[s]));
+                const double part = whole > 0 ? run / whole : double(s) / double(arc->size() - 1);
+                const auto& p = at.at((*arc)[s]);
+                out.push_back({(*arc)[s], joined && flat ? Mix::lerp(sampleFace(mesh, f0, p, true), sampleFace(mesh, f1, p, true), part)
+                    : joined ? Mix::lerp(first, last, part)
+                    : s == 0 ? first : sampleFace(mesh, f0, add(at.at(arc->front()), mul(outward, run)), true)});
+            }
+        }
+        return out;
+    }
+};
+
 PGStatus bevelAttempt(
     PGMeshRef mesh,
     const uint64_t* edgeIDs,
     size_t edgeCount,
     double width,
     uint32_t segments,
+    const BevelShape& shape,
     bool strict,
     BevelProbe& probe,
     PGMeshRef* outMesh,
@@ -2206,7 +2554,7 @@ PGStatus bevelAttempt(
         remap.discardedSplitNormals = meshHasSplitNormals(*mesh);
 
         std::unordered_set<uint32_t> bevelEdges;
-        for (size_t i = 0; i < edgeCount; ++i) {
+        for (size_t i = 0; i < edgeCount && !shape.vertices; ++i) {
             auto eit = mesh->edgeIndex.find(edgeIDs[i]);
             if (eit == mesh->edgeIndex.end()) {
                 db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, edgeIDs[i], "Edge ID not found");
@@ -2229,10 +2577,20 @@ PGStatus bevelAttempt(
             vertBevelEdges[mesh->vertIndex.at(e.v0)].push_back(ei);
             vertBevelEdges[mesh->vertIndex.at(e.v1)].push_back(ei);
         }
+        if (shape.vertices) for (size_t i = 0; i < edgeCount; ++i) {
+            const auto found = mesh->vertIndex.find(edgeIDs[i]);
+            if (found == mesh->vertIndex.end() || mesh->vertexCorners[found->second].empty()) {
+                db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, edgeIDs[i], found == mesh->vertIndex.end() ? "Vertex ID not found" : "This vertex has no faces to bevel");
+                db.flush(outDiagnostics);
+                return PG_ERR_INVALID_ARGUMENT;
+            }
+            vertBevelEdges[found->second] = {};
+        }
 
         // Corners of four or more beveled edges and corners on an open border
         // use a stricter width limit than the original one to three edge corners.
-        bool extended = false;
+        const bool custom = shape.custom(segments), square = shape.profile > 0.9999 && segments > 1;
+        bool extended = custom || shape.weighted;
         std::unordered_set<uint32_t> borderVerts;
         for (const auto& [vi, bList] : vertBevelEdges) {
             if (bList.size() > 3) extended = true;
@@ -2323,11 +2681,13 @@ PGStatus bevelAttempt(
         std::unordered_map<uint64_t, PGVec3d> vertPosMap;
         for (const auto& v : mesh->vertices) vertPosMap[v.id] = v.position;
 
+        uint64_t workingOn = 0; // the vertex that is being replaced
         auto createVert = [&](const PGVec3d& p, float mask) -> uint64_t {
             uint64_t nid = nextID++;
             newVerts.push_back({nid, p, mask});
             vertPosMap[nid] = p;
             remap.createdVertices.push_back(nid);
+            if (shape.sources) shape.sources->push_back({nid, workingOn, 1.0});
             return nid;
         };
 
@@ -2339,6 +2699,10 @@ PGStatus bevelAttempt(
 
         // A planar sector may span several triangles after a Boolean. Its two boundary
         // edges determine the miter, regardless of the intervening triangulation.
+        // The width at the edge that leaves a corner.
+        auto widthAt = [&](uint32_t corner) {
+            return shape.weighted ? width * double(bevelWeight(mesh->edges[mesh->edgeIndex.at(mesh->corners[corner].edgeID)].flags)) : width;
+        };
         auto computeCornerOffset = [&](uint32_t fi, uint32_t ci, bool prevBeveled, bool outBeveled,
                                        uint32_t lastCorner = kInvalidIdx) -> PGVec3d {
             uint32_t vi = mesh->cornerVert[ci];
@@ -2355,15 +2719,23 @@ PGStatus bevelAttempt(
                 // Project the displacement onto each inward normal to get exactly width.
                 // At a straight split (opposite edge directions) both normals coincide.
                 const double denominator = 1.0 + dot(nPrev, nOut);
+                if (shape.weighted) {
+                    // Keep each edge at its own distance, or use the middle one
+                    // where two edges run nearly straight on.
+                    const double turn = dot(nPrev, nOut), wPrev = widthAt(prevC), wOut = widthAt(lastCorner == kInvalidIdx ? ci : lastCorner), rest = 1 - turn * turn;
+                    if (rest > 0.03) return add(p, add(mul(nPrev, (wPrev - turn * wOut) / rest), mul(nOut, (wOut - turn * wPrev) / rest)));
+                    const double middle = 0.5 * (wPrev + wOut);
+                    return denominator > 1e-8 ? add(p, mul(add(nPrev, nOut), middle / denominator)) : add(p, mul(normalize(add(dOut, dPrev)), middle));
+                }
                 if (denominator > 1e-8)
                     return add(p, mul(add(nPrev, nOut), width / denominator));
                 return add(p, mul(normalize(add(dOut, dPrev)), width));
             } else if (outBeveled) {
                 // Slide along prev edge by width
-                return add(p, mul(dPrev, width));
+                return add(p, mul(dPrev, widthAt(lastCorner == kInvalidIdx ? ci : lastCorner)));
             } else if (prevBeveled) {
                 // Slide along out edge by width
-                return add(p, mul(dOut, width));
+                return add(p, mul(dOut, widthAt(prevC)));
             }
             return p;
         };
@@ -2402,6 +2774,7 @@ PGStatus bevelAttempt(
             std::vector<std::vector<uint64_t>> arcs;
             PGVec3d facing;
             std::vector<PGVec3d> sides; // faces beside arcs[s]
+            std::vector<PGVec3d> crests; // on the edge under arcs[s]
         };
         std::vector<CornerPatchN> cornerPatchesN;
         // Two or more beveled edges at a border keep the border vertex and close
@@ -2411,7 +2784,7 @@ PGStatus bevelAttempt(
             uint32_t source;
             std::vector<uint64_t> chain;
         };
-        std::vector<BorderFan> borderFans;
+        std::vector<BorderFan> borderFans, vertexGaps;
         // The part of an unselected edge that a sliding corner leaves behind.
         struct Stub { uint64_t a, b; uint32_t flags; };
         std::vector<Stub> stubs;
@@ -2436,11 +2809,13 @@ PGStatus bevelAttempt(
 
         // Build circular arc points between pA and pB around original vertex pOrig
         auto makeArcPoints = [&](const PGVec3d& pOrig, const PGVec3d& pA, const PGVec3d& pB, float mask,
-                                 uint64_t idA, uint64_t idB) -> std::vector<uint64_t> {
+                                 uint64_t idA, uint64_t idB, double profile) -> std::vector<uint64_t> {
             std::vector<uint64_t> ids;
             ids.reserve(segments + 1);
             ids.push_back(idA);
-            if (segments > 1) {
+            if (segments > 1 && profile != 0.5) {
+                for (const auto& p : profilePoints(pOrig, pA, pB, segments, profile, shape.vertices)) ids.push_back(createVert(p, mask));
+            } else if (segments > 1) {
                 // Quadratic Bezier / circular blend with control point pulled toward pOrig
                 // For a 90-degree fillet, circular arc weight w_mid ~ sqrt(2)/2; quadratic Bezier control = pOrig gives smooth convex curve
                 for (uint32_t s = 1; s < segments; ++s) {
@@ -2471,6 +2846,7 @@ PGStatus bevelAttempt(
             float vMask = mesh->vertices[vi].mask;
             PGVec3d pOrig = mesh->vertices[vi].position;
             const uint64_t vID = mesh->vertices[vi].id;
+            workingOn = vID;
             auto toward = [&](uint32_t vertex) {
                 return normalize(sub(mesh->vertices[mesh->cornerVert[vertex]].position, pOrig));
             };
@@ -2484,6 +2860,45 @@ PGStatus bevelAttempt(
                 const bool forward = mesh->edgeCorners[ei][0] == cOut;
                 edgeEndArcs[{ei, vi}] = forward ? arc : std::vector<uint64_t>(arc.rbegin(), arc.rend());
             };
+
+            if (shape.vertices) {
+                // One point on every edge around the vertex. Each face then runs from
+                // the point on its incoming edge to the one on its outgoing edge.
+                const bool open = borderVerts.count(vi) > 0;
+                std::vector<uint64_t> points;
+                std::vector<std::vector<uint64_t>> arcs;
+                std::vector<PGVec3d> sides;
+                PGVec3d facing{0, 0, 0};
+                if (open) points.push_back(createVert(add(pOrig, mul(toward(mesh->cornerPrev[fan.front()]), width)), vMask));
+                for (uint32_t c : fan) points.push_back(createVert(add(pOrig, mul(toward(mesh->cornerNext[c]), width)), vMask));
+                // Where an open border turns, only the border itself is curved. Curves
+                // between its faces as well would run into it.
+                const auto turn = open ? cross(sub(vertPosMap.at(points.back()), pOrig), sub(vertPosMap.at(points.front()), pOrig)) : PGVec3d{0, 0, 0};
+                const bool turned = open && valence > 1 && segments > 1 && length(turn) > 1e-6 * width * width;
+                for (size_t i = 0; i < valence; ++i) {
+                    const uint64_t a = points[open ? i : (i + valence - 1) % valence], b = points[open ? i + 1 : i];
+                    // Two faces back to back share one curve.
+                    if (!open && valence == 2 && i == 1) arcs.push_back({arcs[0].rbegin(), arcs[0].rend()});
+                    else if (turned) arcs.push_back({a, b});
+                    else arcs.push_back(makeArcPoints(pOrig, vertPosMap.at(a), vertPosMap.at(b), vMask, a, b, shape.profile));
+                    cornerReplacement[fan[i]] = arcs[i];
+                    sides.push_back(faceNormals[mesh->cornerFace[fan[i]]]);
+                    facing = add(facing, sides[i]);
+                }
+                if (open && valence > 1) {
+                    std::vector<uint64_t> chain = {points.front()};
+                    for (const auto& arc : arcs) chain.insert(chain.end(), arc.begin() + 1, arc.end());
+                    if (turned) {
+                        const auto edge = makeArcPoints(pOrig, vertPosMap.at(points.back()), vertPosMap.at(points.front()), vMask,
+                                                        points.back(), points.front(), std::max(0.25, shape.profile));
+                        chain.insert(chain.end(), edge.begin() + 1, edge.end() - 1);
+                    }
+                    vertexGaps.push_back({vID, fan.front(), std::move(chain)});
+                } else if (!open && valence > 2) {
+                    cornerPatchesN.push_back({vi, fan.front(), std::move(points), std::move(arcs), normalize(facing), std::move(sides)});
+                }
+                continue;
+            }
 
             // Identify indices in `fan` whose outgoing edge is beveled
             std::vector<size_t> bevPos;
@@ -2505,7 +2920,7 @@ PGStatus bevelAttempt(
                 });
                 if (planar) return computeCornerOffset(face, first, true, true, last);
                 // The two planes meet along the intervening unselected edge.
-                if (secCorners.size() == 2) return computeCornerOffset(face, first, true, false);
+                if (secCorners.size() == 2 && !shape.weighted) return computeCornerOffset(face, first, true, false);
                 return lerp(computeCornerOffset(face, first, true, false),
                             computeCornerOffset(mesh->cornerFace[last], last, false, true), 0.5);
             };
@@ -2513,9 +2928,10 @@ PGStatus bevelAttempt(
             if (borderVerts.count(vi)) {
                 // The end sectors slide along the border, far enough to keep the
                 // strip `width` away from the beveled edge.
+                auto widthOf = [&](uint32_t end) { return widthAt(mesh->cornerPrev[end]); };
                 auto alongBorder = [&](uint32_t end, uint32_t beveled) {
                     const auto border = toward(end), edge = toward(beveled);
-                    return add(pOrig, mul(border, width / std::max(0.25, length(cross(border, edge)))));
+                    return add(pOrig, mul(border, widthOf(beveled) / std::max(0.25, length(cross(border, edge)))));
                 };
                 const size_t count = bevPos.size();
                 std::vector<uint64_t> ids;
@@ -2537,7 +2953,7 @@ PGStatus bevelAttempt(
                     // With one beveled edge the arc is the new border, so a
                     // straight border stays straight.
                     const auto control = count == 1 ? pOrig : crest(places[s], places[s + 1], toward(mesh->cornerNext[cOut]));
-                    const auto arc = makeArcPoints(control, places[s], places[s + 1], vMask, ids[s], ids[s + 1]);
+                    const auto arc = makeArcPoints(control, places[s], places[s + 1], vMask, ids[s], ids[s + 1], shape.profile);
                     cap.chain.insert(cap.chain.end(), arc.begin() + 1, arc.end());
                     storeArc(cOut, arc);
                 }
@@ -2575,8 +2991,9 @@ PGStatus bevelAttempt(
                 // Where the edge ends against a straight run of edges, a cap from
                 // the vertex would have no area. The arc then runs through it.
                 const auto run = sub(pIn, pOut);
-                const bool straight = valence > 3 && dot(sub(pOrig, pOut), run) > 0 && dot(sub(pIn, pOrig), run) > 0 &&
-                    length(cross(sub(pOrig, pOut), run)) <= 1e-7 * lengthSq(run);
+                // The same goes for a square profile, which leads to the vertex.
+                const bool straight = valence > 3 && (square || (dot(sub(pOrig, pOut), run) > 0 && dot(sub(pIn, pOrig), run) > 0 &&
+                    length(cross(sub(pOrig, pOut), run)) <= 1e-7 * lengthSq(run)));
                 // Create arc from idOut -> idIn (matches cOut's face -> cIn's face)
                 std::vector<uint64_t> arc;
                 if (straight) {
@@ -2589,7 +3006,7 @@ PGStatus bevelAttempt(
                     }
                     arc.push_back(idIn);
                 } else {
-                    arc = makeArcPoints(pOrig, pOut, pIn, vMask, idOut, idIn);
+                    arc = makeArcPoints(pOrig, pOut, pIn, vMask, idOut, idIn, shape.profile);
                 }
 
                 // Store arc oriented from edgeCorners[bEi][0]'s face to edgeCorners[bEi][1]'s face
@@ -2666,8 +3083,9 @@ PGStatus bevelAttempt(
 
                 // Three-edge corners keep their first patch in selections that were
                 // always supported. That patch can overlap itself on a flat sheet.
-                const bool rounded = numSectors > 3 || (extended && numSectors == 3);
+                const bool rounded = numSectors > 3 || ((extended || shape.carry) && numSectors == 3);
                 std::vector<std::vector<uint64_t>> cornerArcs;
+                std::vector<PGVec3d> crests;
                 std::vector<PGVec3d> arcSides;
                 // Now build arcs across each beveled edge bevPos[s] between sector (s - 1) and sector s!
                 // Note: fan[bevPos[s]] belongs to sector (s - 1), and fan[(bevPos[s] + 1) % valence] belongs to sector s!
@@ -2694,10 +3112,13 @@ PGStatus bevelAttempt(
                     } else {
                         const auto control = rounded
                             ? crest(sectorPos[prevSec], sectorPos[s], toward(mesh->cornerNext[cOut])) : pOrig;
-                        arc = makeArcPoints(control, sectorPos[prevSec], sectorPos[s], vMask, idA, idB);
+                        // Fully hollow strips would all meet in one point at a corner.
+                        arc = makeArcPoints(control, sectorPos[prevSec], sectorPos[s], vMask, idA, idB,
+                                            rounded ? std::max(0.01, shape.profile) : shape.profile);
                     }
                     if (rounded) {
                         cornerArcs.push_back(arc);
+                        crests.push_back(crest(sectorPos[prevSec], sectorPos[s], toward(mesh->cornerNext[cOut])));
                         arcSides.push_back(normalize(add(faceNormals[fOut], faceNormals[mesh->cornerFace[fan[(bevPos[s] + 1) % valence]]])));
                     }
 
@@ -2713,7 +3134,7 @@ PGStatus bevelAttempt(
                 if (rounded) {
                     PGVec3d facing{0, 0, 0};
                     for (uint32_t c : fan) facing = add(facing, faceNormals[mesh->cornerFace[c]]);
-                    cornerPatchesN.push_back({vi, mesh->vertexCorners[vi][0], sectorVert, std::move(cornerArcs), normalize(facing), std::move(arcSides)});
+                    cornerPatchesN.push_back({vi, mesh->vertexCorners[vi][0], sectorVert, std::move(cornerArcs), normalize(facing), std::move(arcSides), std::move(crests)});
                 } else if (numSectors == 3) {
                     // Record 3-edge corner patch!
                     // Winding check: around vi, going from fan[i] to fan[i+1] goes in the direction of twin(cOut) = CW around vi!
@@ -2756,7 +3177,7 @@ PGStatus bevelAttempt(
         std::vector<ColorSource> generatedColors;
         std::vector<uint32_t> terminalColors;
         for (const auto& [vi, bList] : vertBevelEdges) {
-            if (bList.size() != 1 || borderVerts.count(vi) || flatEnds.count(vi)) continue;
+            if (shape.vertices || bList.size() != 1 || borderVerts.count(vi) || flatEnds.count(vi)) continue;
             auto fan = getVertexFan(vi);
             if (fan.size() <= 3) continue;
             uint32_t bEi = bList[0];
@@ -2808,6 +3229,22 @@ PGStatus bevelAttempt(
             }
         }
 
+        for (const auto& gap : vertexGaps) {
+            const auto& f = mesh->faces[mesh->cornerFace[gap.source]];
+            FaceSpec tf;
+            tf.id = nextID++;
+            probe.made[tf.id] = {PG_DOMAIN_VERTEX, gap.vertex};
+            tf.materialSlot = f.materialSlot;
+            tf.flags = f.flags;
+            tf.vertexIDs.assign(gap.chain.rbegin(), gap.chain.rend());
+            tf.uvs.resize(gap.chain.size());
+            tf.cornerFlags.resize(gap.chain.size());
+            remap.createdFaces.push_back(tf.id);
+            remap.selectedResult.push_back(tf.id);
+            if (painted) terminalColors.insert(terminalColors.end(), gap.chain.size(), gap.source);
+            extraCapFaces.push_back(std::move(tf));
+        }
+
         // Every sliding corner moves in proportion to the width, so the width at
         // which a side of a face shrinks to nothing follows from this one.
         auto refuse = [&](PGDomain domain, uint64_t element) {
@@ -2850,6 +3287,15 @@ PGStatus bevelAttempt(
             if (EdgeKey(a, b) == EdgeKey(e.v0, e.v1) || bevelEdges.count(mesh->edgeIndex.at(e.id))) continue;
             preservedEdges.erase(EdgeKey(e.v0, e.v1));
             preservedEdges[EdgeKey(a, b)] = {e.id, e.flags};
+        }
+        // A crease goes to both sides of the strip and a seam to the far one.
+        if (shape.carry) for (uint32_t ei : bevelEdges) {
+            const auto& e = mesh->edges[ei];
+            const uint32_t c0 = mesh->edgeCorners[ei][0], crease = e.flags & ~kEdgeMarks;
+            const auto &a = edgeEndArcs.at({ei, mesh->cornerVert[c0]}), &b = edgeEndArcs.at({ei, mesh->cornerVert[mesh->cornerNext[c0]]});
+            if (crease) preservedEdges.emplace(EdgeKey(a.front(), b.front()), std::make_pair(uint64_t(0), crease));
+            if (crease || (e.flags & PG_EDGE_SEAM))
+                preservedEdges.emplace(EdgeKey(a.back(), b.back()), std::make_pair(uint64_t(0), crease | (e.flags & PG_EDGE_SEAM)));
         }
         for (const auto& stub : stubs) {
             if (stub.flags) preservedEdges.emplace(EdgeKey(stub.a, stub.b), std::make_pair(uint64_t(0), stub.flags));
@@ -3011,6 +3457,7 @@ PGStatus bevelAttempt(
                 return std::vector<uint64_t>(raw.rbegin(), raw.rend());
             };
 
+            workingOn = mesh->vertices[cp.vi].id;
             uint64_t c0 = cp.cornerVerts[0];
             uint64_t c1 = cp.cornerVerts[2];
             uint64_t c2 = cp.cornerVerts[1];
@@ -3120,7 +3567,15 @@ PGStatus bevelAttempt(
         // 4. Corners of four or more edges. A flat single-segment corner is one
         // face. Otherwise one triangular grid per side meets at a center point,
         // on a dome that is a sphere where the corner is even.
+        // Corners that had to be made in another way than the one chosen.
+        struct Others {
+            std::array<size_t, 3> count{};
+            uint64_t first = 0;
+            void add(int kind, uint64_t vertex) { ++count[kind]; if (!first) first = vertex; }
+        } other;
+        enum { cutStraight, noFlatFace, noPoint };
         for (const auto& cp : cornerPatchesN) {
+            workingOn = mesh->vertices[cp.vi].id;
             const size_t n = cp.sectors.size();
             const auto& sourceFace = mesh->faces[mesh->cornerFace[cp.source]];
             const uint64_t vertexID = mesh->vertices[cp.vi].id;
@@ -3158,6 +3613,219 @@ PGStatus bevelAttempt(
                 remap.selectedResult.push_back(face.id);
                 newFaces.push_back(std::move(face));
             };
+            if (shape.carry && !cp.crests.empty() && segments > 1 && (!square || segments % 2 == 1)) {
+                std::vector<PGVec3d> crests;
+                for (size_t j = 0; j < n; ++j) crests.push_back(cp.crests[(n - j) % n]);
+                BevelCorner form(apex, places, crests, segments, std::max(0.01, shape.profile));
+                auto loopOf = [&](size_t j) { const auto& arc = cp.arcs[(n - j) % n]; return std::vector<uint64_t>(arc.rbegin(), arc.rend()); };
+                auto upright = [&](const PGVec3d& a, const PGVec3d& b, const PGVec3d& c, size_t j) {
+                    const auto up = cross(sub(b, a), sub(c, a));
+                    const double size = length(up);
+                    return size > 1e-9 * reach * reach && (dot(up, cp.facing) > 1e-4 * size || dot(up, cp.sides[(n - j) % n]) > 1e-4 * size);
+                };
+                const float mask = mesh->vertices[cp.vi].mask;
+                const bool flat = shape.corner == PG_BEVEL_CORNER_FLAT, pointed = shape.corner == PG_BEVEL_CORNER_POINT;
+                // Every strip runs on until it meets its neighbors, or the flat face.
+                auto runOn = [&](bool flat) {
+                    std::vector<double> outs(n, 0);
+                    PGVec3d up{0, 0, 0};
+                    double level = 0;
+                    if (!form.preparePoint() || (flat && !form.cut(up, level, outs))) return false;
+                    struct Spot { PGVec3d place; PGVec2f uv; uint64_t id; };
+                    std::vector<Spot> spots; // the places themselves come first
+                    std::vector<std::vector<uint64_t>> loops;
+                    for (size_t j = 0; j < n; ++j) {
+                        loops.push_back(loopOf(j));
+                        spots.push_back({places[j], rimUV(double(j), 1), loops[j][0]});
+                    }
+                    auto spot = [&](const PGVec3d& place, const PGVec2f& uv, uint64_t id = 0) { spots.push_back({place, uv, id}); return spots.size() - 1; };
+                    std::vector<size_t> ends;
+                    if (!flat) ends.assign(n, spot(form.tip(), rimUV(0, 0)));
+                    else for (size_t j = 0; j < n; ++j) ends.push_back(spot(form.crease(j, outs[j]), rimUV(double(j), outs[j])));
+                    // Both strips beside a crease end in the same points.
+                    std::vector<std::vector<size_t>> creases(n);
+                    for (size_t j = 0; j < n; ++j) for (uint32_t c = 0; c <= segments / 2; ++c) {
+                        const double out = 1 - 2.0 * c / segments;
+                        if (c && out < outs[j] + 0.02) break;
+                        creases[j].push_back(c ? spot(form.crease(j, out), rimUV(double(j), out)) : j);
+                    }
+                    std::vector<std::vector<size_t>> made;
+                    std::vector<size_t> sideOf, rim;
+                    for (size_t j = 0; j < n; ++j) {
+                        const size_t next = (j + 1) % n;
+                        std::vector<size_t> outer{j};
+                        for (uint32_t c = 1; c < segments; ++c) outer.push_back(spot(vertPosMap.at(loops[j][c]), rimUV(double(j) + double(c) / segments, 1), loops[j][c]));
+                        outer.push_back(next);
+                        // What each line ends in. Between two lines the outline can turn at `ends`.
+                        const uint32_t first = uint32_t(creases[j].size()), last = segments + 1 - uint32_t(creases[next].size());
+                        std::vector<std::vector<size_t>> inner(segments + 1);
+                        for (uint32_t c = 0; c <= segments; ++c) {
+                            if (c < first) { inner[c] = {creases[j][c]}; continue; }
+                            if (c >= last) { inner[c] = {creases[next][segments - c]}; continue; }
+                            const double t = double(c) / segments, from = 0.5 - 0.5 * outs[j], to = 0.5 + 0.5 * outs[next];
+                            if (!flat || t <= from + 0.01) { inner[c] = {ends[j]}; continue; }
+                            if (t >= to - 0.01) { inner[c] = {ends[next]}; continue; }
+                            PGVec3d place;
+                            if (!form.reach(j, t, up, level, place)) return false;
+                            const auto a = spots[ends[j]].uv, b = spots[ends[next]].uv;
+                            const float part = float((t - from) / (to - from));
+                            inner[c] = {spot(place, {std::lerp(a.x, b.x, part), std::lerp(a.y, b.y, part)})};
+                        }
+                        if (flat) {
+                            rim.push_back(ends[j]);
+                            for (uint32_t c = first; c < last; ++c) if (inner[c][0] != ends[j] && inner[c][0] != ends[next]) rim.push_back(inner[c][0]);
+                        }
+                        for (uint32_t c = 0; c < segments; ++c) {
+                            std::vector<size_t> face{outer[c], outer[c + 1]};
+                            auto put = [&](size_t s) { if (std::find(face.begin(), face.end(), s) == face.end()) face.push_back(s); };
+                            put(inner[c + 1][0]);
+                            if (c + 1 == last) put(ends[next]);
+                            if (c + 1 == first) put(ends[j]);
+                            put(inner[c][0]);
+                            made.push_back(std::move(face));
+                            sideOf.push_back(j);
+                        }
+                    }
+                    auto placesOf = [&](const std::vector<size_t>& face) { std::vector<PGVec3d> out; for (size_t s : face) out.push_back(spots[s].place); return out; };
+                    if (flat) {
+                        const auto outline = placesOf(rim);
+                        const auto facing = computeNewellNormal(outline);
+                        if (!(dot(facing, cp.facing) > 0) || isPolygonSelfCrossing2D(outline, facing, 1e-9 * reach)) return false;
+                        made.push_back(rim);
+                        sideOf.push_back(n);
+                    }
+                    // Strips that do not meet exactly leave bent faces, which are split.
+                    std::vector<std::vector<size_t>> faces;
+                    for (size_t f = 0; f < made.size(); ++f) {
+                        const auto& face = made[f];
+                        const auto outline = placesOf(face);
+                        const auto facing = computeNewellNormal(outline);
+                        bool level = true;
+                        for (const auto& p : outline) level &= std::abs(dot(facing, sub(p, outline[0]))) < 1e-7 * reach;
+                        if (sideOf[f] == n || (level && !isPolygonSelfCrossing2D(outline, facing, 1e-9 * reach))) {
+                            if (sideOf[f] < n && !(dot(facing, cp.facing) > 1e-4 || dot(facing, cp.sides[(n - sideOf[f]) % n]) > 1e-4)) return false;
+                            faces.push_back(face);
+                            continue;
+                        }
+                        for (size_t i = 1; i + 1 < face.size(); ++i) {
+                            if (!upright(outline[0], outline[i], outline[i + 1], sideOf[f])) return false;
+                            faces.push_back({face[0], face[i], face[i + 1]});
+                        }
+                    }
+                    for (const auto& face : faces) {
+                        std::vector<uint64_t> ids;
+                        std::vector<PGVec2f> uvs;
+                        for (size_t s : face) {
+                            if (!spots[s].id) spots[s].id = createVert(spots[s].place, mask);
+                            ids.push_back(spots[s].id);
+                            uvs.push_back(spots[s].uv);
+                        }
+                        emit(std::move(ids), std::move(uvs));
+                    }
+                    return true;
+                };
+                // An odd number of segments cuts the edge off a square profile.
+                if (square && runOn(false)) continue;
+                if ((pointed || (flat && shape.profile > 0.25 + 1e-6)) && runOn(flat)) continue;
+                if (!pointed && !flat && form.prepareRound()) {
+                    // An even three-sided grid from places[0] down to the side between the others.
+                    const std::array<std::vector<uint64_t>, 3> loops{loopOf(0), loopOf(1), loopOf(2)};
+                    std::vector<PGVec3d> spots;
+                    std::vector<PGVec2f> uvs;
+                    std::vector<uint64_t> ids;
+                    auto index = [](uint32_t r, uint32_t c) { return r * (r + 1) / 2 + c; };
+                    for (uint32_t r = 0; r <= segments; ++r) for (uint32_t c = 0; c <= r; ++c) {
+                        const std::array<double, 3> share{double(segments - r) / segments, double(r - c) / segments, double(c) / segments};
+                        ids.push_back(c == 0 ? loops[0][r] : c == r ? loops[2][segments - r] : r == segments ? loops[1][c] : 0);
+                        spots.push_back(ids.back() ? vertPosMap.at(ids.back()) : form.round(share));
+                        PGVec2f uv{0, 0};
+                        for (int i = 0; i < 3; ++i) { const auto rim = rimUV(i, 1); uv.x += float(share[i]) * rim.x; uv.y += float(share[i]) * rim.y; }
+                        uvs.push_back(uv);
+                    }
+                    using Triangle = std::array<uint32_t, 3>;
+                    std::vector<Triangle> triangles;
+                    for (uint32_t r = 0; r < segments; ++r) for (uint32_t c = 0; c <= r; ++c) {
+                        triangles.push_back({index(r, c), index(r + 1, c), index(r + 1, c + 1)});
+                        if (c < r) triangles.push_back({index(r, c), index(r + 1, c + 1), index(r, c + 1)});
+                    }
+                    auto stands = [&](const Triangle& t) {
+                        for (size_t j = 0; j < 3; ++j) if (upright(spots[t[0]], spots[t[1]], spots[t[2]], j)) return true;
+                        return false;
+                    };
+                    // Turn the edges that would leave a notch in a round corner, or a ridge in a hollow one.
+                    const double way = shape.profile < 0.25 ? -1 : 1;
+                    double notch = 0; // sine of the deepest one left
+                    for (uint32_t pass = 0; pass < 2 * segments; ++pass) {
+                        bool turned = false;
+                        notch = 0;
+                        std::unordered_map<uint64_t, std::pair<size_t, uint32_t>> across; // directed edge to its triangle and third corner
+                        for (size_t t = 0; t < triangles.size(); ++t) for (int k = 0; k < 3; ++k)
+                            across[(uint64_t(triangles[t][k]) << 32) | triangles[t][(k + 1) % 3]] = {t, triangles[t][(k + 2) % 3]};
+                        std::vector<bool> touched(triangles.size(), false);
+                        for (size_t t = 0; t < triangles.size(); ++t) for (int k = 0; k < 3 && !touched[t]; ++k) {
+                            const uint32_t a = triangles[t][k], b = triangles[t][(k + 1) % 3], c = triangles[t][(k + 2) % 3];
+                            const auto other = across.find((uint64_t(b) << 32) | a);
+                            if (other == across.end() || touched[other->second.first]) continue;
+                            const uint32_t d = other->second.second;
+                            const double rise = way * dot(cross(sub(spots[b], spots[a]), sub(spots[c], spots[a])), sub(spots[d], spots[a]));
+                            if (!(rise > 1e-9 * reach * reach * reach)) continue;
+                            const Triangle one{a, d, c}, two{d, b, c};
+                            const uint64_t made = (uint64_t(c) << 32) | d, back = (uint64_t(d) << 32) | c;
+                            if (!stands(one) || !stands(two) || across.count(made) || across.count(back)) {
+                                const auto up = normalize(cross(sub(spots[b], spots[a]), sub(spots[c], spots[a])));
+                                const auto beside = normalize(cross(sub(spots[a], spots[b]), sub(spots[d], spots[b])));
+                                notch = std::max(notch, dot(up, beside) > 0 ? length(cross(up, beside)) : 1.0);
+                                continue;
+                            }
+                            across[made] = across[back] = {t, a};
+                            const size_t o = other->second.first;
+                            triangles[t] = one;
+                            triangles[o] = two;
+                            touched[t] = touched[o] = turned = true;
+                        }
+                        if (!turned) break;
+                    }
+                    if ((shape.profile < 0.5 || notch < 0.2) && std::all_of(triangles.begin(), triangles.end(), stands)) {
+                        for (size_t i = 0; i < ids.size(); ++i) if (!ids[i]) ids[i] = createVert(spots[i], mask);
+                        for (const auto& [a, b, c] : triangles) emit({ids[a], ids[b], ids[c]}, {uvs[a], uvs[b], uvs[c]});
+                        continue;
+                    }
+                }
+                // A nearly square curve can be too tight for a slanted corner. Cut
+                // straight, it looks almost the same. The dome over four or more edges
+                // gets notches a little later.
+                if (shape.profile > (n == 3 ? 0.5 : 0.65) && !pointed && !flat && (runOn(true) || runOn(false))) {
+                    other.add(cutStraight, vertexID);
+                    continue;
+                }
+            }
+            if (shape.corner == PG_BEVEL_CORNER_FLAT) {
+                // One face across the corner, and one that closes each curve.
+                const double bulge = shape.vertices || segments == 1 ? 0 : 2 * std::sqrt(shape.profile) - 1;
+                std::vector<std::pair<std::vector<uint64_t>, PGVec3d>> flat;
+                std::vector<uint64_t> middle;
+                for (size_t j = 0; j < n; ++j) {
+                    const auto& arc = cp.arcs[(n - j) % n];
+                    if (bulge > 1e-6) {
+                        middle.push_back(arc.back());
+                        flat.push_back({{arc.rbegin(), arc.rend()}, cp.sides[(n - j) % n]});
+                    } else middle.insert(middle.end(), arc.rbegin(), arc.rend() - 1);
+                }
+                flat.push_back({middle, cp.facing});
+                const bool fits = std::all_of(flat.begin(), flat.end(), [&](const auto& face) {
+                    std::vector<PGVec3d> points;
+                    for (uint64_t id : face.first) points.push_back(vertPosMap.at(id));
+                    const auto up = computeNewellNormal(points);
+                    return dot(up, face.second) > 1e-6 && !isPolygonSelfCrossing2D(points, up, 1e-9 * reach);
+                });
+                if (fits) {
+                    for (auto& [loop, up] : flat) {
+                        std::vector<PGVec2f> uvs(loop.size());
+                        emit(std::move(loop), std::move(uvs));
+                    }
+                    continue;
+                }
+            }
             if (segments == 1 && uneven <= 0.05 * reach && dot(normal, cp.facing) > 0 &&
                 !isPolygonSelfCrossing2D(places, normal, 1e-9 * reach)) {
                 std::vector<PGVec2f> uvs;
@@ -3181,11 +3849,51 @@ PGStatus bevelAttempt(
                 sides.push_back({j, std::vector<uint64_t>(arc.rbegin(), arc.rend()), cp.sides[(n - j) % n]});
             }
             bool placed = false;
+            // Other profiles change the height of the dome, and hollow ones turn it
+            // over. `bottom` then takes the place of the original vertex.
+            const double bulge = 2 * std::sqrt(shape.profile) - 1;
+            double peak = slope / (1 + slope);
+            PGVec3d bottom = apex;
+            if (custom && shape.vertices) {
+                peak = 1 - std::pow(1 - std::abs(bulge), 1.5);
+                if (bulge < 0) { peak = -peak; bottom = sub(mean, rise); }
+            } else if (custom && shape.profile != 0.5) {
+                const double high = 0.5 * (1 + std::abs(bulge));
+                const double cube = high > 0.999999 ? 1 : 1.5 * (std::pow(3.0, std::log2(high)) - 1.0 / 3);
+                const double round = 1.5 * (std::sqrt(1.0 / 3) - 1.0 / 3);
+                peak = cube <= round ? peak * cube / round : std::lerp(peak, 1.0, (cube - round) / (1 - round));
+                if (bulge < 0) { peak *= -0.5; bottom = sub(mean, mul(rise, 0.5)); }
+            }
+            const double pull = std::min(0.98, std::abs(bulge));
+            const double tension = !custom ? 1 : pull / (1 - pull) / (std::sqrt(2.0) / 2);
             // Try the dome, then a flat patch, then the original vertex, which
             // suits corners that are hollow on one side and raised on another.
             for (const double round : {1.0, 0.0, -1.0}) {
-                const auto center = round < 0 ? apex : domed ? add(mean, mul(rise, round * slope / (1 + slope))) : mean;
+                const auto center = round < 0 ? apex : domed ? add(mean, mul(rise, round * (custom ? peak : slope / (1 + slope)))) : mean;
                 auto dome = [&](const PGVec3d& rim, double t) {
+                    if (custom) {
+                        const double height = dot(sub(bottom, rim), axis), drop = dot(sub(center, rim), axis);
+                        if (!domed || round <= 0 || std::abs(height) <= 1e-9 * reach || drop * height <= 0) return lerp(center, rim, t);
+                        const auto control = lerp(rim, bottom, std::clamp(drop / height, 0.0, 1.0));
+                        const double whole = dist(rim, center);
+                        const double w = whole > 0 ? tension * std::sqrt(std::max(0.0, 1 - drop * drop / (whole * whole))) : 1;
+                        auto point = [&](double u) {
+                            const double k0 = (1 - u) * (1 - u), k1 = 2 * u * (1 - u) * w, k2 = u * u;
+                            return mul(add(add(mul(center, k0), mul(control, k1)), mul(rim, k2)), 1 / (k0 + k1 + k2));
+                        };
+                        // Even steps along the curve.
+                        constexpr int kSteps = 24;
+                        std::array<PGVec3d, kSteps + 1> curve;
+                        std::array<double, kSteps + 1> along{};
+                        for (int i = 0; i <= kSteps; ++i) {
+                            curve[i] = point(double(i) / kSteps);
+                            if (i) along[i] = along[i - 1] + dist(curve[i - 1], curve[i]);
+                        }
+                        int i = 1;
+                        while (i < kSteps && along[i] < t * along[kSteps]) ++i;
+                        const double step = along[i] - along[i - 1];
+                        return lerp(curve[i - 1], curve[i], step > 0 ? (t * along[kSteps] - along[i - 1]) / step : 0);
+                    }
                     const double height = dot(sub(apex, rim), axis);
                     if (!domed || round <= 0 || height <= 1e-9 * reach) return lerp(center, rim, t);
                     // Leave the center level and arrive along the line from the
@@ -3196,6 +3904,50 @@ PGStatus bevelAttempt(
                     const double k0 = (1 - t) * (1 - t), k1 = 2 * t * (1 - t) * w, k2 = t * t;
                     return mul(add(add(mul(center, k0), mul(control, k1)), mul(rim, k2)), 1 / (k0 + k1 + k2));
                 };
+                // Curves that bulge toward the corner need rays from the center to
+                // every point of the rim. A square profile then keeps its edges.
+                if (custom && (square || (shape.vertices && bulge > 1e-6))) {
+                    const uint32_t rings = square ? 1 : (segments + 1) / 2;
+                    const size_t around = n * segments;
+                    std::vector<std::vector<PGVec3d>> spots(rings + 1);
+                    std::vector<PGVec3d> facings;
+                    for (const auto& side : sides) for (uint32_t c = 0; c < segments; ++c) {
+                        facings.push_back(side.facing);
+                        for (uint32_t r = 1; r <= rings; ++r) spots[r].push_back(r == rings ? vertPosMap.at(side.loop[c]) : dome(vertPosMap.at(side.loop[c]), double(r) / rings));
+                    }
+                    auto level = [&](const PGVec3d& a, const PGVec3d& b, const PGVec3d& c, size_t k) {
+                        const auto up = cross(sub(b, a), sub(c, a));
+                        return dot(up, cp.facing) > 0 || dot(up, facings[k]) > 0;
+                    };
+                    bool folded = false;
+                    for (size_t k = 0; k < around; ++k) {
+                        const size_t next = (k + 1) % around;
+                        folded |= !level(center, spots[1][k], spots[1][next], k);
+                        for (uint32_t r = 1; r < rings; ++r)
+                            folded |= !level(spots[r][k], spots[r + 1][k], spots[r + 1][next], k) || !level(spots[r][k], spots[r + 1][next], spots[r][next], k);
+                    }
+                    if (folded) continue;
+                    const float mask = mesh->vertices[cp.vi].mask;
+                    const uint64_t middle = createVert(center, mask);
+                    std::vector<std::vector<uint64_t>> ids(rings + 1);
+                    for (uint32_t r = 1; r < rings; ++r) for (const auto& p : spots[r]) ids[r].push_back(createVert(p, mask));
+                    for (const auto& side : sides) ids[rings].insert(ids[rings].end(), side.loop.begin(), side.loop.end() - 1);
+                    auto uv = [&](size_t k, uint32_t r) { return rimUV(double(k) / segments, double(r) / rings); };
+                    for (size_t k = 0; k < around; ++k) {
+                        const size_t next = (k + 1) % around;
+                        emit({middle, ids[1][k], ids[1][next]}, {uv(k, 0), uv(k, 1), uv(k + 1, 1)});
+                        for (uint32_t r = 1; r < rings; ++r) {
+                            const std::vector<PGVec3d> quad{spots[r][k], spots[r + 1][k], spots[r + 1][next], spots[r][next]};
+                            // Slivers near the ends of the curves can be too bent for one face.
+                            if (isPolygonSelfCrossing2D(quad, computeNewellNormal(quad), 1e-9 * reach) || !isConvexQuad(quad)) {
+                                emit({ids[r][k], ids[r + 1][k], ids[r + 1][next]}, {uv(k, r), uv(k, r + 1), uv(k + 1, r + 1)});
+                                emit({ids[r][k], ids[r + 1][next], ids[r][next]}, {uv(k, r), uv(k + 1, r + 1), uv(k + 1, r)});
+                            } else emit({ids[r][k], ids[r + 1][k], ids[r + 1][next], ids[r][next]}, {uv(k, r), uv(k, r + 1), uv(k + 1, r + 1), uv(k + 1, r)});
+                        }
+                    }
+                    placed = true;
+                    break;
+                }
                 // Work out the grid before creating anything, to test it first.
                 std::vector<PGVec3d> spokes(n * segments);
                 for (size_t j = 0; j < n; ++j)
@@ -3242,6 +3994,10 @@ PGStatus bevelAttempt(
                 break;
             }
             if (!placed) return refuse(PG_DOMAIN_VERTEX, vertexID);
+            if (shape.carry && segments > 1 && !square) {
+                if (shape.corner == PG_BEVEL_CORNER_FLAT) other.add(noFlatFace, vertexID);
+                else if (shape.corner == PG_BEVEL_CORNER_POINT && !shape.vertices) other.add(noPoint, vertexID);
+            }
         }
 
         for (auto& ef : extraCapFaces) {
@@ -3262,7 +4018,89 @@ PGStatus bevelAttempt(
         if (candidate->vertices.size() != builtVertices || candidate->edges.size() != builtEdges)
             candidate->rebuildTopology();
 
-        if (mesh->layers) {
+        if (shape.carry) {
+            if (mesh->layers && !mesh->layers->withinBudget(candidate->corners.size())) throw std::length_error("Layer memory budget exceeded");
+            const BevelCarry carry{*mesh, vertPosMap};
+            std::vector<Mix> mixes;
+            auto put = [&](Mix mix) { mixes.push_back(std::move(mix)); };
+            // What the curves around a vertex take, for the faces that fill it.
+            struct Rim { bool joined, flat; uint32_t source; std::vector<std::pair<uint64_t, Mix>> known; };
+            std::unordered_map<uint32_t, Rim> rims;
+            auto rimOf = [&](uint32_t vi) -> const Rim& {
+                auto [it, fresh] = rims.try_emplace(vi);
+                auto& rim = it->second;
+                if (!fresh) return rim;
+                const auto& uses = mesh->vertexCorners[vi];
+                rim.source = uses[0];
+                rim.joined = std::all_of(uses.begin(), uses.end(), [&](uint32_t c) { return carry.same(c, uses[0]); });
+                rim.flat = std::all_of(uses.begin(), uses.end(), [&](uint32_t c) {
+                    return dot(faceNormals[mesh->cornerFace[c]], faceNormals[mesh->cornerFace[uses[0]]]) > 1 - 1e-9;
+                });
+                rim.known.push_back({mesh->vertices[vi].id, Mix::of(uses[0])});
+                for (uint32_t c : uses) for (uint64_t id : cornerReplacement[c])
+                    if (id != mesh->vertices[vi].id) rim.known.push_back({id, carry.on(mesh->cornerFace[c], id)});
+                for (uint32_t ei : vertBevelEdges.at(vi)) {
+                    const auto& arc = edgeEndArcs.at({ei, vi});
+                    for (auto& entry : carry.strip(ei, arc, arc)) rim.known.push_back(std::move(entry));
+                }
+                return rim;
+            };
+            std::unordered_map<uint32_t, std::vector<std::pair<uint64_t, Mix>>> strips;
+            for (size_t index = 0; index < newFaces.size(); ++index) {
+                const auto& face = newFaces[index];
+                if (index < mesh->faces.size()) {
+                    const auto& f = mesh->faces[index];
+                    for (uint32_t c = f.cornerStart; c < f.cornerStart + f.cornerCount; ++c) for (uint64_t id : cornerReplacement[c])
+                        put(id == mesh->corners[c].vertexID ? Mix::of(c) : carry.on(uint32_t(index), id));
+                    continue;
+                }
+                const auto origin = probe.made.at(face.id);
+                if (origin.domain == PG_DOMAIN_EDGE) {
+                    const uint32_t ei = mesh->edgeIndex.at(origin.element), c0 = mesh->edgeCorners[ei][0];
+                    const uint32_t va = mesh->cornerVert[c0], vb = mesh->cornerVert[mesh->cornerNext[c0]];
+                    auto [it, fresh] = strips.try_emplace(ei);
+                    if (fresh) it->second = carry.strip(ei, edgeEndArcs.at({ei, va}), edgeEndArcs.at({ei, vb}));
+                    const auto& known = it->second;
+                    for (uint64_t id : face.vertexIDs) {
+                        const auto found = std::find_if(known.begin(), known.end(), [&](const auto& k) { return k.first == id; });
+                        if (found != known.end()) { put(found->second); continue; }
+                        // The original vertex in the middle of a single flat end.
+                        const size_t half = known.size() / 2, from = id == mesh->vertices[va].id ? 0 : half;
+                        put(Mix::lerp(known[from].second, known[from + half - 1].second, 0.5));
+                    }
+                    continue;
+                }
+                const uint32_t vi = mesh->vertIndex.at(origin.element);
+                const auto& rim = rimOf(vi);
+                const uint32_t base = mesh->cornerFace[rim.source];
+                const auto& anchor = mesh->vertices[vi].position;
+                for (uint64_t id : face.vertexIDs) {
+                    const auto& p = vertPosMap.at(id);
+                    if (!rim.joined) {
+                        // Unfold from one face, and keep the distance to the vertex.
+                        const auto off = sub(p, anchor), flat = sub(off, mul(faceNormals[base], dot(off, faceNormals[base])));
+                        put(sampleFace(*mesh, base, add(anchor, mul(normalize(flat), length(off))), true));
+                        continue;
+                    }
+                    const auto found = std::find_if(rim.known.begin(), rim.known.end(), [&](const auto& k) { return k.first == id; });
+                    if (found != rim.known.end()) { put(found->second); continue; }
+                    if (rim.flat) { put(sampleFace(*mesh, base, p, true)); continue; }
+                    Mix blend;
+                    double sum = 0;
+                    for (size_t k = 1; k < rim.known.size(); ++k) sum += 1 / std::max(1e-300, lengthSq(sub(p, vertPosMap.at(rim.known[k].first))));
+                    for (size_t k = 1; k < rim.known.size(); ++k)
+                        blend.add(rim.known[k].second, 1 / std::max(1e-300, lengthSq(sub(p, vertPosMap.at(rim.known[k].first)))) / sum);
+                    put(std::move(blend));
+                }
+            }
+            if (mixes.size() != candidate->corners.size()) throw std::invalid_argument("Incomplete bevel corner map");
+            std::vector<uint32_t> source(mixes.size());
+            for (uint32_t i = 0; i < mixes.size(); ++i) {
+                source[i] = kMixed | i;
+                writeMix(*mesh, mixes[i], candidate->corners[i]);
+            }
+            carryMixes(*mesh, *candidate, source, mixes);
+        } else if (mesh->layers) {
             const size_t n = candidate->corners.size();
             if (!mesh->layers->withinBudget(n)) throw std::length_error("Layer memory budget exceeded");
             auto layers = std::make_shared<PGMeshLayers>(*mesh->layers);
@@ -3301,8 +4139,19 @@ PGStatus bevelAttempt(
             candidate->layers = std::move(layers);
         }
         PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
-        if (st == PG_OK) remap.flush(outRemap);
-        else probe.tooWide = st != PG_ERR_OUT_OF_MEMORY;
+        if (st == PG_OK) {
+            remap.flush(outRemap);
+            DiagBuilder notes;
+            auto note = [&](int kind, const char* one, const char* many) {
+                const size_t count = other.count[kind];
+                if (count) notes.add(PG_OK, PG_DOMAIN_VERTEX, other.first, count == 1 ? std::string(one) : std::to_string(count) + many);
+            };
+            note(cutStraight, "1 corner is cut straight. Lower the profile toward 0.5 to round it.",
+                 " corners are cut straight. Lower the profile toward 0.5 to round them.");
+            note(noFlatFace, "1 corner is rounded, because one flat face does not fit there.", " corners are rounded, because one flat face does not fit there.");
+            note(noPoint, "1 corner is rounded, because its edges do not meet in one clean point.", " corners are rounded, because their edges do not meet in one clean point.");
+            if (!notes.items.empty() && outDiagnostics) { pg_diagnostic_list_free(outDiagnostics); notes.flush(outDiagnostics); }
+        } else probe.tooWide = st != PG_ERR_OUT_OF_MEMORY;
         return st;
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
@@ -3314,18 +4163,20 @@ PGStatus bevelAttempt(
 
 PGStatus pg::bevelMeshEdges(
     PGMeshRef mesh, const uint64_t* edgeIDs, size_t edgeCount, double width, uint32_t segments, bool strict,
-    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics, const BevelShape& shape
 ) {
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     DiagBuilder db;
-    if (!isFinite(width) || width <= 1e-9 || segments < 1 || segments > 8 || !edgeIDs || edgeCount == 0) {
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, width, 1e-9, "Bevel requires width > 0, segments in 1..8, and non-empty edge selection");
+    if (!isFinite(width) || width <= 1e-9 || segments < 1 || segments > (shape.carry ? 32 : 8) || !(shape.profile >= 0 && shape.profile <= 1) || !edgeIDs || edgeCount == 0) {
+        db.add(PG_ERR_INVALID_ARGUMENT, shape.vertices ? PG_DOMAIN_VERTEX : PG_DOMAIN_EDGE, 0, width, 1e-9,
+               shape.carry ? "Bevel requires width > 0, segments in 1..32, a profile in 0..1, and a selection"
+                           : "Bevel requires width > 0, segments in 1..8, and non-empty edge selection");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
     BevelProbe probe;
     PGDiagnosticList found{};
-    const auto status = bevelAttempt(mesh, edgeIDs, edgeCount, width, segments, strict, probe, outMesh, outRemap, &found);
+    const auto status = bevelAttempt(mesh, edgeIDs, edgeCount, width, segments, shape, strict, probe, outMesh, outRemap, &found);
     // Damage that was there before the bevel keeps its own diagnosis.
     if (!probe.tooWide || (!mesh->validated.load() && pg_mesh_validate(mesh, nullptr) != PG_OK)) {
         if (outDiagnostics) *outDiagnostics = found;
@@ -3353,8 +4204,10 @@ PGStatus pg::bevelMeshEdges(
     // halving finds the rest, with fewer steps on a heavy mesh.
     auto works = [&](double candidate) {
         BevelProbe scratch;
+        BevelShape quiet = shape;
+        quiet.sources = nullptr;
         PGMeshRef result = nullptr;
-        const auto st = bevelAttempt(mesh, edgeIDs, edgeCount, candidate, segments, strict, scratch, &result, nullptr, nullptr);
+        const auto st = bevelAttempt(mesh, edgeIDs, edgeCount, candidate, segments, quiet, strict, scratch, &result, nullptr, nullptr);
         if (result) pg_mesh_release(result);
         return st == PG_OK;
     };
@@ -3379,9 +4232,20 @@ PGStatus pg::bevelMeshEdges(
     if (best > 0) {
         std::snprintf(message, sizeof(message), "A bevel of %.4g m is too wide at %s %llu, where a face would close up or fold over. "
                       "The largest width that works is %.4g m.", width, place, (unsigned long long)probe.element, best);
+    } else if (BevelShape rounder = shape; shape.vertices && shape.profile > 0.5 && (rounder.profile = 0.5, rounder.sources = nullptr, [&] {
+        BevelProbe unused;
+        PGMeshRef made = nullptr;
+        PGDiagnosticList ignored{};
+        const bool ok = bevelAttempt(mesh, edgeIDs, edgeCount, width, segments, rounder, strict, unused, &made, nullptr, &ignored) == PG_OK;
+        pg_diagnostic_list_free(&ignored);
+        pg_mesh_release(made);
+        return ok;
+    }())) {
+        std::snprintf(message, sizeof(message), "This profile folds over at vertex %llu, which lies on a straight side of a face. "
+                      "Lower the profile toward 0.5, or use an even number of segments.", (unsigned long long)probe.element);
     } else {
-        std::snprintf(message, sizeof(message), "These edges cannot be beveled at %s %llu, because a face there would fold over at any width. "
-                      "Leave that place out of the selection.", place, (unsigned long long)probe.element);
+        std::snprintf(message, sizeof(message), "These %s cannot be beveled at %s %llu, because a face there would fold over at any width. "
+                      "Leave that place out of the selection.", shape.vertices ? "vertices" : "edges", place, (unsigned long long)probe.element);
     }
     RemapBuilder remap;
     remap.maxFeasibleWidth = best;
@@ -3397,6 +4261,20 @@ PGStatus pg_mesh_bevel_edges(
     PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
 ) {
     return pg::bevelMeshEdges(mesh, edgeIDs, edgeCount, width, segments, true, outMesh, outRemap, outDiagnostics);
+}
+
+PGStatus pg_mesh_bevel(PGMeshRef mesh, PGDomain domain, const uint64_t* ids, size_t count, PGBevelOptions options, PGToolResult* out) {
+    return runTool(mesh, out, "Mesh.bevel", [&] {
+        const char* prompt = "Select edges or vertices to bevel.";
+        if (domain != PG_DOMAIN_VERTEX && domain != PG_DOMAIN_EDGE) refuseTool(domain, 0, prompt, PG_ERR_INVALID_ARGUMENT);
+        toolSelection(*mesh, domain, ids, count, prompt);
+        std::vector<PGVertexSource> sources;
+        const double profile = domain == PG_DOMAIN_VERTEX && options.profile > kSquarestPointProfile && options.profile <= 1 ? kSquarestPointProfile : options.profile;
+        const BevelShape shape{profile, options.corner, domain == PG_DOMAIN_VERTEX, true, &sources};
+        const auto status = bevelMeshEdges(mesh, ids, count, options.width, options.segments, true, &out->mesh, &out->remap, &out->diagnostics, shape);
+        if (status == PG_OK) out->sources = makeSources(sources);
+        return status;
+    });
 }
 
 // ============================================================================
@@ -3762,8 +4640,7 @@ PGStatus applyVertexMergeMap(
             preservedEdges.emplace(ek, std::make_pair(e.id, e.flags));
         } else {
             auto& prior = it->second.second;
-            prior = ((prior | e.flags) & kEdgeMarks) |
-                    creaseBits(std::max(creaseWeight(prior), creaseWeight(e.flags)));
+            prior = joinEdgeFlags(prior, e.flags);
             remap.edgeRemaps.push_back({e.id, it->second.first});
         }
     }
@@ -4232,8 +5109,14 @@ PGStatus pg_mesh_split_edges(
             newFaces.push_back(std::move(fs));
         }
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, true);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, true));
+        if (mesh->layers) {
+            // Faces and corners keep their order. Only points and edges are doubled.
+            std::vector<uint32_t> source;
+            for (const auto& f : mesh->faces) for (uint32_t k = 0; k < f.cornerCount; ++k) source.push_back(f.cornerStart + k);
+            transferMapLayers(*mesh, *candidate, source);
+        }
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {
@@ -4929,6 +5812,32 @@ float pg_edge_crease_weight(uint32_t flags) {
     return creaseWeight(flags);
 }
 
+float pg_edge_bevel_weight(uint32_t flags) {
+    return bevelWeight(flags);
+}
+
+PGStatus pg_mesh_set_edge_bevel_weights(PGMeshRef mesh, const uint64_t* edgeIDs,
+                                        const float* weights, size_t count, PGMeshRef* outMesh) {
+    if (!outMesh) return PG_ERR_INVALID_ARGUMENT;
+    *outMesh = nullptr;
+    if (!mesh || (count && (!edgeIDs || !weights))) return PG_ERR_INVALID_ARGUMENT;
+    if (mesh->readOnlyPreview) return PG_ERR_UNSUPPORTED_OPERATION;
+    try {
+        std::unique_ptr<PGMeshOpaque> copy(pg_mesh_clone(mesh));
+        if (!copy) return PG_ERR_OUT_OF_MEMORY;
+        for (size_t i = 0; i < count; ++i) {
+            auto it = copy->edgeIndex.find(edgeIDs[i]);
+            if (it == copy->edgeIndex.end() || !(weights[i] >= 0 && weights[i] <= 1)) return PG_ERR_INVALID_ARGUMENT;
+            auto& flags = copy->edges[it->second].flags;
+            flags = (flags & kEdgeMarks) | edgeWeightBits(creaseWeight(flags), weights[i]);
+        }
+        *outMesh = copy.release();
+        return PG_OK;
+    } catch (...) {
+        return PG_ERR_OUT_OF_MEMORY;
+    }
+}
+
 PGStatus pg_mesh_set_edge_creases(PGMeshRef mesh, const uint64_t* edgeIDs,
                                   const float* weights, size_t count, PGMeshRef* outMesh) {
     if (!outMesh) return PG_ERR_INVALID_ARGUMENT;
@@ -4943,7 +5852,7 @@ PGStatus pg_mesh_set_edge_creases(PGMeshRef mesh, const uint64_t* edgeIDs,
             if (it == copy->edgeIndex.end() || !(weights[i] >= 0 && weights[i] <= 1))
                 return PG_ERR_INVALID_ARGUMENT;
             auto& flags = copy->edges[it->second].flags;
-            flags = (flags & kEdgeMarks) | creaseBits(weights[i]);
+            flags = (flags & kEdgeMarks) | edgeWeightBits(weights[i], bevelWeight(flags));
         }
         *outMesh = copy.release();
         return PG_OK;
@@ -4966,12 +5875,16 @@ PGStatus pg_mesh_set_edge_flags(
     try {
         PGMeshRef copy = pg_mesh_clone(mesh);
         if (!copy) return PG_ERR_OUT_OF_MEMORY;
-        if ((setFlags | clearFlags) & PG_EDGE_CREASE) clearFlags |= ~kEdgeMarks;
+        const bool crease = (setFlags | clearFlags) & PG_EDGE_CREASE;
+        const float weight = setFlags & PG_EDGE_CREASE ? 1.0f : 0.0f;
+        if (crease) { clearFlags &= kEdgeMarks; setFlags &= kEdgeMarks; }
         if (edgeIDs) {
             for (size_t i = 0; i < edgeCount; ++i) {
                 auto it = copy->edgeIndex.find(edgeIDs[i]);
                 if (it != copy->edgeIndex.end()) {
-                    copy->edges[it->second].flags = (copy->edges[it->second].flags & ~clearFlags) | setFlags;
+                    auto& flags = copy->edges[it->second].flags;
+                    flags = (flags & ~clearFlags) | setFlags;
+                    if (crease) flags = (flags & kEdgeMarks) | edgeWeightBits(weight, bevelWeight(flags));
                 }
             }
         }

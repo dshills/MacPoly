@@ -164,7 +164,7 @@ final class EffectToolTests: XCTestCase {
         XCTAssertFalse(select.isError)
         let doc = await stage.host.readSnapshot(), selection = await stage.host.readSelection()
         XCTAssertEqual(selection.selectedObjectIDs, doc.shatterGroups[0].pieces)
-        _ = try await stage.host.applyCommand(.deleteObjects(objectIDs: [doc.shatterGroups[0].original], keepChildren: true), label: nil)
+        _ = try await stage.host.applyCommand(.deleteObjects(objectIDs: [try XCTUnwrap(doc.shatterGroups[0].original)], keepChildren: true), label: nil)
         let before = await stage.host.readSnapshot().revision
         let result = await stage.call("object_shatter", "restore", ["object": .string("Box Piece 1")])
         XCTAssertTrue(result.isError)

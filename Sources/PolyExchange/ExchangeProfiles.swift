@@ -95,6 +95,17 @@ public struct ExchangeRoot: Sendable {
         return payload
     }
 
+    /// The bytes stay on disk and come into memory as they are used. The file must not be changed in place meanwhile.
+    public func map(_ reference: String, relativeTo source: URL) throws -> Data {
+        let (handle, _, size) = try openFile(reference, source: source)
+        defer { try? handle.close() }
+        guard size > 0 else { return Data() }
+        guard let start = mmap(nil, size, PROT_READ, MAP_PRIVATE, handle.fileDescriptor, 0), start != MAP_FAILED else {
+            throw ExchangeError.ioFailure("The file cannot be read: \(String(cString: strerror(errno))).")
+        }
+        return Data(bytesNoCopy: start, count: size, deallocator: .unmap)
+    }
+
     private func openFile(_ reference: String, source: URL) throws -> (FileHandle, URL, Int) {
         let invalid = ExchangeError.invalidInput("Reference must name a regular local file under the authorized root.")
         guard source.isFileURL, (1...4096).contains(reference.utf8.count),

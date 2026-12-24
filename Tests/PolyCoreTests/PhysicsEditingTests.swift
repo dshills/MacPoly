@@ -64,6 +64,30 @@ final class PhysicsEditingTests: XCTestCase {
         XCTAssertFalse(isSmooth(sheet, try run(flat, PhysicsSelection(flat, selected: [ids[0]], active: nil).command(choosing: .cloth, in: flat))))
     }
 
+    func testAOneFaceSheetIsMadeFinerForCloth() throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let sheet = MeshHandle.plane(width: 2, depth: 1), corner = sheet.vertices[0].id
+        let object = SceneObject(name: "Sheet", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: sheet.meshID)))
+        doc = try run(doc, .addObject(object: object, mesh: sheet))
+        func chosen(_ doc: DocumentSnapshot) -> PhysicsSelection { PhysicsSelection(doc, selected: [object.id], active: nil) }
+        for kind in [ObjectPhysics.Kind.rigid, .obstacle] {
+            let solid = try run(doc, .setObjectPhysics(settings: [object.id: ObjectPhysics(kind: kind)]))
+            XCTAssertNil(chosen(solid).coarseNote(in: solid))
+            XCTAssertNil(try chosen(solid).refining(in: solid))
+        }
+        doc = try run(doc, .setObjectPhysics(settings: [object.id: ObjectPhysics(kind: .cloth, fabric: .init(pinnedVertexIDs: [corner]))]))
+        XCTAssertEqual(chosen(doc).coarseNote(in: doc), "It has only 1 face, so it cannot bend.")
+        let fine = try run(doc, XCTUnwrap(chosen(doc).refining(in: doc))), mesh = try XCTUnwrap(fine.meshes[sheet.meshID])
+        XCTAssertEqual(mesh.faceCount, 256)
+        XCTAssertEqual(mesh.vertices.count, 17 * 17, "The faces stay connected.")
+        XCTAssertTrue(mesh.faces.allSatisfy { $0.flags & UInt32(PG_FACE_SMOOTH.rawValue) != 0 })
+        XCTAssertEqual(fine.objects[object.id]?.physics?.fabric.pinnedVertexIDs, [corner])
+        let old = sheet.vertices[0].position, new = try XCTUnwrap(mesh.vertices.first { $0.id == corner }).position
+        XCTAssertEqual([old.x, old.y, old.z], [new.x, new.y, new.z], "The pin holds the same corner.")
+        XCTAssertNil(chosen(fine).coarseNote(in: fine))
+        XCTAssertNil(try chosen(fine).refining(in: fine))
+    }
+
     func testMixedValuesAndSharedEdits() throws {
         let (doc, ids) = try pair(ObjectPhysics(mass: 2, bounce: 0.3), ObjectPhysics(mass: 5, bounce: 0.3))
         let chosen = PhysicsSelection(doc, selected: ids, active: ids[0])

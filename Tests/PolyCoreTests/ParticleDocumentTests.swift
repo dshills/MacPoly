@@ -110,14 +110,16 @@ final class ParticleDocumentTests: XCTestCase {
         let fewer = try apply(.deleteObjects(objectIDs: [pieces[0]], keepChildren: false), doc).snapshot
         XCTAssertEqual(fewer.shatterGroups[0].bonds.map(\.area), [2])
         XCTAssertTrue(try apply(.deleteObjects(objectIDs: [pieces[1]], keepChildren: false), doc).snapshot.shatterGroups.isEmpty)
-        XCTAssertEqual(try apply(.deleteObjects(objectIDs: [original], keepChildren: false), doc).snapshot.shatterGroups, doc.shatterGroups)
+        // Without the original the pieces still hold, but nothing can be put back.
+        let orphans = try apply(.deleteObjects(objectIDs: [original], keepChildren: false), doc).snapshot.shatterGroups
+        XCTAssertEqual(orphans.map(\.bonds), doc.shatterGroups.map(\.bonds))
+        XCTAssertNil(orphans[0].original)
+        XCTAssertNil(orphans[0].before)
     }
 
     /// Commands hold several objects on the stack at once, so rare settings stay behind a pointer.
     func testRareSettingsDoNotMakeEveryObjectLarger() throws {
-        XCTAssertEqual(MemoryLayout<Boxed<ParticleEmitter>>.size, 8)
-        XCTAssertEqual(MemoryLayout<Boxed<ForceField>>.size, 8)
-        XCTAssertLessThanOrEqual(MemoryLayout<SceneObject>.size, 840)
+        XCTAssertLessThanOrEqual(MemoryLayout<SceneObject>.stride, 512)
         let (start, ids) = try boxes(["A", "B"])
         let failure = OSAllocatedUnfairLock<String?>(initialState: "It never ran.")
         let thread = Thread {

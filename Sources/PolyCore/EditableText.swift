@@ -13,18 +13,21 @@ public struct TextSource: Codable, Sendable, Hashable {
     public var depth: Double
     public var bevelSize: Double
     public var baseline: CurveSource?
+    /// The curve that `baseline` is a copy of. The copy follows it after every command.
+    public var baselineLink: MeshID?
     public var alignment: Alignment
     public var offsetMeters: Double
 
     public init(text: String, fontName: String = "Helvetica Neue Bold", heightMeters: Double = 1,
                 depth: Double = 0.2, bevelSize: Double = 0.02, baseline: CurveSource? = nil,
-                alignment: Alignment = .center, offsetMeters: Double = 0) {
+                alignment: Alignment = .center, offsetMeters: Double = 0, baselineLink: MeshID? = nil) {
         self.text = text
         self.fontName = fontName
         self.heightMeters = heightMeters
         self.depth = depth
         self.bevelSize = bevelSize
         self.baseline = baseline
+        self.baselineLink = baselineLink
         self.alignment = alignment
         self.offsetMeters = offsetMeters
     }
@@ -35,6 +38,9 @@ public struct TextSource: Codable, Sendable, Hashable {
               heightMeters.isFinite, heightMeters > 1e-4, depth.isFinite, depth > 1e-5,
               bevelSize.isFinite, bevelSize >= 0, offsetMeters.isFinite else {
             throw PolyCoreError.invalidOperation("Check the text, font, height, depth, bevel and baseline offset.")
+        }
+        guard baselineLink == nil || baseline != nil else {
+            throw PolyCoreError.invalidOperation("Linked text needs a copy of the curve it follows.")
         }
         try baseline?.validate()
     }

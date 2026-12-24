@@ -9,6 +9,10 @@ final class GeometryFieldContext {
     let mesh: MeshHandle?
     let positions: [SIMD3<Double>]
     let pointIDs: [UInt64]
+    /// One tangent and one parameter per point, when the points lie on a curve.
+    var tangents: [SIMD3<Double>]?
+    var parameters: [Double]?
+    var lookups: GeometrySurfaceLookups?
     private var idsByDomain: [Domain: [UInt64]] = [:]
     private var remaining = 128_000_000
     private var allocated = 0
@@ -54,6 +58,11 @@ final class GeometryFieldContext {
     func source(_ op: GeometryFieldOperation, domain: Domain) throws -> FieldColumn {
         guard let mesh else {
             if op == .position { return .vectors(positions) }
+            if op == .curveTangent, let tangents { return .vectors(tangents) }
+            if op == .curveParameter, let parameters { return .floats(parameters) }
+            if op == .curveTangent || op == .curveParameter {
+                throw PolyCoreError.invalidOperation("\(op.title) needs points on a curve. Use it after Curve to Points or in Set Curve Radius.")
+            }
             throw PolyCoreError.invalidOperation("Missing \(op.rawValue) on scattered points.")
         }
         func position(_ i: Int) -> SIMD3<Double> {
@@ -98,6 +107,8 @@ final class GeometryFieldContext {
                 if op == .faceArea { return .float(simd_length(area) * 0.5) }
                 return .vec3(simd_length_squared(area) > 0 ? simd_normalize(area) : .zero)
             }
+        case .curveTangent, .curveParameter:
+            throw PolyCoreError.invalidOperation("\(op.title) needs points on a curve. Use it after Curve to Points or in Set Curve Radius.")
         default: throw PolyCoreError.invalidOperation("Unsupported field source.")
         }
         let result = try adapt(column, from: base, to: domain)

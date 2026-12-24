@@ -309,7 +309,7 @@ extension MCPToolRegistry {
                 return .json(shatterReport([group], in: snapshot))
             }
             if action == "restore" {
-                guard let original = snapshot.objects[group.original] else { throw EffectArguments.fail("The original object was deleted, so the pieces cannot be put back together.") }
+                guard let original = group.original.flatMap({ snapshot.objects[$0] }) else { throw EffectArguments.fail("The original object was deleted, so the pieces cannot be put back together.") }
                 let label = "Put Back Together"
                 let now = try await host.applyCommand(.batch(commands: group.puttingBack(original, in: snapshot), label: label), label: label).snapshot
                 let gone = group.before?.insideMaterial.flatMap { now.materials[$0] == nil ? snapshot.materials[$0]?.name : nil }
@@ -371,7 +371,7 @@ extension MCPToolRegistry {
 
     private func shatterReport(_ groups: [ShatterGroup], in snapshot: DocumentSnapshot) -> JSONValue {
         .object(["revision": .int(Int64(snapshot.revision)), "groups": .array(groups.map { group in
-            .object(["original": snapshot.objects[group.original].map { .string($0.name) } ?? .null, "strength": .double(group.strength), "mass": .double(group.mass(in: snapshot)), "bonds": .int(Int64(group.bonds.count)),
+            .object(["original": group.original.flatMap { snapshot.objects[$0] }.map { .string($0.name) } ?? .null, "strength": .double(group.strength), "mass": .double(group.mass(in: snapshot)), "bonds": .int(Int64(group.bonds.count)),
                      "pieces": .array(group.pieces.map { .string(snapshot.objects[$0]?.name ?? $0.uuidString) })])
         })])
     }

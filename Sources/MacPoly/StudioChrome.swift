@@ -5,7 +5,7 @@ import PolyCore
 /// The panels that open from the toolbar and the canvas. Only one is open at a time.
 enum StudioPanel: String, CaseIterable {
     case add, library, views, lighting, materials, effects, lens, photo, export
-    case softSelect, meshTools, snapping, viewOptions, problems
+    case softSelect, meshTools, snapping, viewOptions, problems, history
 }
 
 /// What one document window shows around its canvas.
@@ -26,7 +26,10 @@ final class StudioChrome {
     /// Takes files dropped anywhere but on the canvas. The window controller sets it.
     @ObservationIgnored var receive: @MainActor ([URL]) -> Bool = { _ in false }
 
-    init(editor: DocumentEditorState) { photo = StudioPhotoDesk(editor: editor) }
+    init(editor: DocumentEditorState) {
+        photo = StudioPhotoDesk(editor: editor)
+        editor.onBrowseAssets = { [weak self] in DispatchQueue.main.async { self?.openLibrary(.assets) } }
+    }
 
     /// The page the Library shows, remembered while the window is open.
     var libraryPage = AssetLibraryView.LibraryTab.examples
@@ -69,6 +72,7 @@ struct StudioPanelContent: View {
             case .snapping: SnappingPanel(editor: editor)
             case .viewOptions: ViewOptionsPanel(editor: editor)
             case .problems: ProblemsPanel(editor: editor, close: close)
+            case .history: HistoryPanel(editor: editor)
             }
         }
         .environment(\.studioColors, editor.preferences.appearance.palette(scheme: scheme))
@@ -144,13 +148,14 @@ struct StudioSlider: View {
     let value: Double
     let range: ClosedRange<Double>
     var labelWidth: CGFloat = 84
+    var dragging: @MainActor (Bool) -> Void = { _ in }
     let format: (Double) -> String
     let change: @MainActor (Double) -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             Text(title).font(.system(size: 12)).frame(width: labelWidth, alignment: .leading).lineLimit(1)
-            Slider(value: Binding(get: { value }, set: { change($0) }), in: range).controlSize(.small).accessibilityLabel(title)
+            Slider(value: Binding(get: { value }, set: { change($0) }), in: range, onEditingChanged: { dragging($0) }).controlSize(.small).accessibilityLabel(title)
             Text(format(value)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary)
                 .frame(width: 46, alignment: .trailing)
         }

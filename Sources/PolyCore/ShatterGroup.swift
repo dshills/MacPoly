@@ -32,8 +32,8 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var id: UUID
-    /// The object that was shattered. It is hidden, and may have been deleted since.
-    public var original: ObjectID
+    /// The object that was shattered. It is hidden. Nil once it is deleted.
+    public var original: ObjectID?
     public var bonds: [Bond]
     /// The pull that a bond withstands, in N/m². A bond breaks at `strength × sizeFactor × area`.
     public var strength: Double
@@ -43,7 +43,7 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
     /// The original as it was, to put it back together. `DocumentCommand.shatter` fills it in. Nil when nobody noted it.
     public var before: Before?
 
-    public init(id: UUID = UUID(), original: ObjectID, bonds: [Bond], strength: Double = Self.defaultStrength, sizeFactor: Double? = nil, before: Before? = nil) {
+    public init(id: UUID = UUID(), original: ObjectID?, bonds: [Bond], strength: Double = Self.defaultStrength, sizeFactor: Double? = nil, before: Before? = nil) {
         self.id = id
         self.original = original
         self.bonds = bonds
@@ -73,6 +73,7 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
         }
         guard Set(groups.map(\.id)).count == groups.count else { throw fail("Two groups have the same ID.") }
         for group in groups {
+            if let original = group.original, snapshot.objects[original] == nil { throw fail("The original that they belong to does not exist.") }
             guard strengthRange.contains(group.strength) else { throw fail("Strength must be from 0 to 1,000,000,000,000 N/m².") }
             if let factor = group.sizeFactor, !sizeFactorRange.contains(factor) { throw fail("The size factor must be from 1e-12 to 1e12.") }
             guard !group.bonds.isEmpty else { throw fail("A group needs at least one bond.") }
@@ -88,6 +89,21 @@ public struct ShatterGroup: Codable, Hashable, Sendable, Identifiable {
                 }
             }
         }
+    }
+}
+
+extension ShatterGroup {
+    /// The bonds between copied pieces, with the same ID. `map` gives the copy of an object, or nil when it stays behind.
+    /// Without the original nothing can be put back together. Nil when no bond is left.
+    func copied(_ map: (ObjectID) -> ObjectID?) -> Self? {
+        var copy = self
+        copy.bonds = bonds.compactMap { bond in
+            guard let a = map(bond.a), let b = map(bond.b) else { return nil }
+            return Bond(a: a, b: b, area: bond.area)
+        }
+        copy.original = original.flatMap(map)
+        if copy.original == nil { copy.before = nil }
+        return copy.bonds.isEmpty ? nil : copy
     }
 }
 

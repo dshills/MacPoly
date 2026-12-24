@@ -62,6 +62,13 @@ final class StudioInterfaceTests: XCTestCase {
         XCTAssertTrue(guide { $0.knifePoints = 3; $0.toolPreview = "Bevel" }[0].contains("Bevel"))
     }
 
+    func testSculptOutlineSaysWhatItDoes() {
+        let steps = guide { $0.mode = .sculpt; $0.sculptOutline = "cut it away" }
+        XCTAssertTrue(steps[0].contains("cut it away"))
+        XCTAssertEqual(steps.last, "Done")
+        XCTAssertTrue(guide { $0.mode = .sculpt }[0].contains("Drag on the surface"))
+    }
+
     func testCountsReadAsSentences() {
         XCTAssertTrue(StudioGuide.countText(objects: 1, faces: 1).hasSuffix("1 face"))
         XCTAssertTrue(StudioGuide.countText(objects: 2, faces: 0).hasPrefix("2 objects"))

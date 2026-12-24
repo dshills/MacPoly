@@ -1,0 +1,92 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import simd
+import XCTest
+@testable import PolyExchange
+
+/// Motion in USD files, compared with positions that the USD library worked out.
+final class USDMotionTests: XCTestCase {
+    private struct Shape: Decodable { let name: String, points: [Double] }
+
+    private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("Fixtures/Parity/usd")
+
+    private func points(_ doc: DocumentSnapshot, seconds: Double) throws -> [(name: String, points: [SIMD3<Double>])] {
+        let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: doc.renderSettings.activeClipID, tick: TimeClock.secondsToTicks(seconds), quality: .full)
+        XCTAssertEqual(packet.diagnostics.filter { $0.severity == .error }.map(\.message), [])
+        return try packet.instances.map { instance in
+            let mesh = try XCTUnwrap(packet.meshes[instance.contentKey]).displayMesh
+            return (instance.name, withExtendedLifetime(mesh) {
+                var seen = Set<UInt64>()
+                return mesh.vertices.filter { seen.insert($0.vertexID).inserted }.sorted { $0.vertexID < $1.vertexID }
+                    .map { instance.worldMatrix.transformPoint([Double($0.position.x), Double($0.position.y), Double($0.position.z)]) }
+            })
+        }
+    }
+
+    func testEveryPointMatchesTheLibraryAtSeveralTimes() throws {
+        let result = try USDImporter.importUSD(data: Data(contentsOf: Self.folder.appendingPathComponent("motion.usda"))), doc = result.snapshot
+        let expected = try JSONDecoder().decode([String: [Shape]].self, from: Data(contentsOf: Self.folder.appendingPathComponent("motion.json")))
+        XCTAssertEqual(expected.count, 6)
+        let clip = try XCTUnwrap(doc.clips.values.first)
+        XCTAssertEqual([clip.fps, clip.startFrame, clip.endFrame], [24, 0, 48])
+        for (time, shapes) in expected.sorted(by: { Double($0.key)! < Double($1.key)! }) {
+            let made = try points(doc, seconds: Double(time)! / 48)
+            XCTAssertEqual(made.count, shapes.count)
+            for shape in shapes {
+                let wanted = stride(from: 0, to: shape.points.count, by: 3).map { SIMD3(shape.points[$0], shape.points[$0 + 1], shape.points[$0 + 2]) }
+                let error = made.map { FBXFixture.distance($0.points, wanted) }.min() ?? .infinity
+                // Between its samples the library slants this block a little, by blending matrices. Objects here keep right angles.
+                XCTAssertLessThan(error, shape.name == "Block" ? 1e-4 : 2e-5, "\(shape.name) at \(time)")
+            }
+        }
+        // One rig for each copy, and none for the stand-in.
+        XCTAssertEqual(doc.skeletons.count, 2)
+        XCTAssertEqual(result.warnings, [])
+        try doc.validateActions()
+    }
+
+    func testCamerasAndLightsChange() throws {
+        let doc = try USDImporter.importUSD(data: Data(contentsOf: Self.folder.appendingPathComponent("motion.usda"))).snapshot
+        let lens = try XCTUnwrap(doc.objects.values.first { $0.name == "Lens" }), lamp = try XCTUnwrap(doc.objects.values.first { $0.name == "Lamp" })
+        let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: doc.renderSettings.activeClipID, tick: TimeClock.secondsToTicks(0.5))
+        // The file's 24 mm sensor is kept, so its lens is too. On a full frame this is a 45 mm lens.
+        XCTAssertEqual(lens.kind.cameraData?.optics.sensorWidthMM, 24)
+        XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[lens.id]), 30, accuracy: 1e-4)
+        XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[lamp.id]), 20, accuracy: 1e-4)
+    }
+
+    func testGapsAndDamageAreReported() throws {
+        let text = """
+        #usda 1.0
+        ( startTimeCode = 5 )
+        def Xform "Box"
+        {
+            token visibility.timeSamples = { 0: "inherited", 4: "invisible" }
+            double3 xformOp:translate.timeSamples = { 0: (0, 0, 0), 5: None, 10: (10, 0, 0), }
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            def Mesh "Shape" (prepend apiSchemas = ["SkelBindingAPI"])
+            {
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0, 1, 2]
+                point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                int[] primvars:skel:jointIndices = [0, 0, 0] (elementSize = 1 interpolation = "vertex")
+                float[] primvars:skel:jointWeights = [1, 1, 1] (elementSize = 1 interpolation = "vertex")
+                rel skel:skeleton = </Nowhere>
+            }
+            def Skeleton "Bones"
+            {
+                uniform token[] joints = ["a", "a/b"]
+                uniform matrix4d[] bindTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )]
+            }
+        }
+
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8)), box = try XCTUnwrap(result.snapshot.objects.values.first)
+        for part in ["appear or disappear", "skeleton is missing", "‘Bones’ is damaged"] { XCTAssertTrue(result.warnings.contains { $0.contains(part) }, "\(part) in \(result.warnings)") }
+        let pose = AnimationEvaluator.evaluate(snapshot: result.snapshot, clipID: result.snapshot.clips.keys.first, tick: TimeClock.secondsToTicks(7.0 / 24))
+        XCTAssertEqual(try XCTUnwrap(pose.objectTransforms[box.id]).translation.x, 7, accuracy: 1e-5)
+        XCTAssertEqual(result.snapshot.clips.values.first?.startFrame, 5)
+    }
+}

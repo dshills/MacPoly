@@ -66,8 +66,8 @@ public enum AdditionalExchange {
             return .init(format: format, direction: direction, units: "UnitScaleFactor", axes: "Any, converted to right handed +Y up",
                          native: [.geometry, .normals, .uvSets, .colors, .hierarchy, .skin, .morph, .instances, .compressed],
                          partial: [.animation, .timing, .materials, .alpha, .visibility],
-                         notes: ["Binary FBX 7.3 to 7.7 with hierarchy, pivots, materials, skeletons, the four strongest skin weights, shape keys and one clip per animation stack. Curves are sampled at every frame.",
-                                 "PNG and JPEG textures are read from inside the file, or from a folder you choose. Lower detail levels and engine collision meshes are skipped. Cameras and lights become empty objects."])
+                         notes: ["Binary FBX 7.3 to 7.7 with hierarchy, pivots, materials, skeletons, the four strongest skin weights, shape keys, cameras, lights and one clip per animation stack with its layers blended. Curves are sampled at every frame.",
+                                 "PNG and JPEG textures are read from inside the file, or from a folder you choose. Lower detail levels and engine collision meshes are skipped."])
         }
         var note: String, units = "m", axes = "Right handed, +Y up"
         var available = true, partial: Set<ExchangeCapability> = [.geometry]
@@ -79,8 +79,12 @@ public enum AdditionalExchange {
         case .ply:
             note = "PLY 1.0 binary little endian output and binary little endian or ASCII polygon input."
         case .abc:
-            note = "Alembic via Apple Model I/O, first mesh sample on input. No animation range."
-            partial.insert(.caches)
+            return .init(format: format, direction: direction, units: "m", axes: axes,
+                         native: [.geometry, .normals, .uvSets, .hierarchy, .caches, .timing], partial: [.animation, .cameras],
+                         notes: direction == .write ? ["Alembic with hierarchy, cameras and the evaluated points of every frame. A chosen frame freezes the pose. Written to disk frame by frame, so length does not matter.",
+                                                       "Materials and lights are omitted. Curve objects are written as the mesh they show."]
+                             : ["Alembic (Ogawa) with hierarchy, meshes, subdivision surfaces, curves and cameras. Moving points become a motion cache that plays from disk.",
+                                "A mesh whose faces change over time keeps its first shape. Particles and NURBS surfaces are skipped."], available: true)
         case .svg:
             axes = "XY plane, +Y down"
             units = "mm or 96 dpi CSS px"
@@ -229,6 +233,10 @@ public enum AdditionalExchange {
         return result
     }
 
+    private static func alembic(_ snapshot: DocumentSnapshot, _ selection: SelectionState?, _ frame: Int?, _ expand: Bool) -> AlembicExporter {
+        AlembicExporter(snapshot, selection: selection.map { Set($0.selectedObjectIDs) }, expandSelection: expand, frame: frame)
+    }
+
     private static func fbx(_ snapshot: DocumentSnapshot, _ selection: SelectionState?, _ frame: Int?, _ expand: Bool,
                             _ convention: GameAssetConvention?) -> FBXExporter {
         FBXExporter(snapshot, options: .init(selection: selection.map { Set($0.selectedObjectIDs) }, expandSelection: expand, frame: frame,
@@ -238,6 +246,7 @@ public enum AdditionalExchange {
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot, selection: SelectionState?,
                                  frame: Int?, expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil) -> ExchangeConversionReport {
         if format == .fbx { return fbx(snapshot, selection, frame, expandObjectSelection, gameAssets).report }
+        if format == .abc { return alembic(snapshot, selection, frame, expandObjectSelection).report }
         return plan(format, snapshot, selection, frame).report
     }
 
@@ -252,6 +261,14 @@ public enum AdditionalExchange {
             try ExchangeFiles(url).publish(try export.scene.encoded(), overwrite: overwrite)
             return export.report
         }
+        if format == .abc {
+            let export = alembic(snapshot, selection, frame, expandObjectSelection)
+            if export.report.isBlocked { throw ExchangeError.blocked(export.report) }
+            let missing = export.report.requiredLossCodes.subtracting(approved)
+            if !missing.isEmpty { throw ExchangeError.unapprovedLosses(missing, export.report) }
+            try export.write(to: url, overwrite: overwrite)
+            return export.report
+        }
         let plan = plan(format, snapshot, selection, frame)
         if plan.report.isBlocked { throw ExchangeError.blocked(plan.report) }
         let missing = plan.report.requiredLossCodes.subtracting(approved)
@@ -261,28 +278,31 @@ public enum AdditionalExchange {
         case .stl: bytes = try plan.mesh.stl()
         case .ply: bytes = plan.mesh.ply()
         case .svg: bytes = try plan.mesh.svg()
-        case .abc: bytes = try plan.mesh.alembic()
         case .vdb:
             guard let grid = plan.grid else { throw ExchangeError.invalidInput("Missing volume.") }
             bytes = try GridBridge.encode(grid)
-        // FBX returned above. Other formats have their own writers.
-        case .fbx, .glb, .gltf, .obj, .usd, .usda, .usdc, .usdz, .spz: throw ExchangeError.unsupportedFeature(format.rawValue)
+        // FBX and Alembic returned above. Other formats have their own writers.
+        case .fbx, .abc, .glb, .gltf, .obj, .usd, .usda, .usdc, .usdz, .spz: throw ExchangeError.unsupportedFeature(format.rawValue)
         }
         try ProfileMesh.check(!bytes.isEmpty && bytes.count <= ProfileMesh.bytes)
         try ExchangeFiles(url).publish(bytes, overwrite: overwrite)
         return plan.report
     }
 
-    public static func read(_ format: ExchangeFormat, from url: URL, authorizedRoot: URL?, fbx: FBXImportOptions = .init()) throws -> ExchangeImportResult {
+    public static func read(_ format: ExchangeFormat, from url: URL, authorizedRoot: URL?, options: SceneReadOptions = .init()) throws -> ExchangeImportResult {
         let description = profile(format, direction: .read)
         try ProfileMesh.check(description.available, description.notes.last ?? "Profile unavailable.")
         // No sidecar reads. Pin the bytes before handing off to platform decoders.
         try ProfileMesh.check(url.isFileURL, "Choose a local file.")
         let root = try ExchangeRoot(url.deletingLastPathComponent().resolvingSymlinksInPath())
         let reference = url.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        if format == .abc {
+            let result = try AlembicImporter.importAlembic(data: root.map(reference, relativeTo: url), name: url.deletingPathExtension().lastPathComponent, scale: options.scale)
+            return options.staticOnly ? .init(snapshot: result.snapshot.withoutMotion(), bounds: result.bounds, report: result.report) : result
+        }
         let bytes = try root.read(reference, relativeTo: url, maximumBytes: format == .fbx ? FBXReader.fileLimit : ProfileMesh.bytes)
         let id = MeshID(), name = url.deletingPathExtension().lastPathComponent
-        if format == .fbx { return try FBXImporter.importFBX(data: bytes, name: name, options: fbx, source: url, authorizedRoot: authorizedRoot) }
+        if format == .fbx { return try FBXImporter.importFBX(data: bytes, name: name, options: .init(staticOnly: options.staticOnly), source: url, authorizedRoot: authorizedRoot) }
         var snapshot = DocumentSnapshot.makeEmpty(name: name)
         let mesh: MeshHandle
         if format == .vdb {
@@ -294,7 +314,6 @@ public enum AdditionalExchange {
             switch format {
             case .stl: geometry = try .readSTL(bytes)
             case .ply: geometry = try .readPLY(bytes)
-            case .abc: geometry = try .readAlembic(bytes)
             case .svg: geometry = try .readSVG(bytes)
             default: throw ExchangeError.unsupportedFeature(format.rawValue)
             }

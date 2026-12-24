@@ -178,6 +178,7 @@ public enum GLBExporter {
         options: GLBExportOptions
     ) -> ExportPlan {
         var losses: [ExchangeLossItem] = []
+        var lensCameras: [String] = []
         var informationalNotes: [String] = []
         var warnings: [DiagnosticItem] = []
         var errors: [DiagnosticItem] = []
@@ -264,7 +265,7 @@ public enum GLBExporter {
         for oid in allOrderedIDs where scopeIDs.contains(oid) {
             guard let obj = snapshot.objects[oid] else { continue }
             let renderVis = snapshot.effectiveRenderVisible(objectID: oid)
-            let viewportVis = snapshot.effectiveViewportVisible(objectID: oid)
+            let viewportVis = snapshot.viewportVisibleIgnoringIsolation(objectID: oid)
 
             if case .light(let light) = obj.kind,
                PunctualLight(light, intensity: light.intensity, calibrated: snapshot.calibratedLighting == true) == nil {
@@ -375,13 +376,10 @@ public enum GLBExporter {
             snapshot: snapshot, ids: constrained, frame: options.currentPoseFrame))
         let moving = constrained.compactMap { snapshot.objects[$0] }.filter(ConstrainedMotion.timeDriven)
         if options.currentPoseFrame == nil {
-            // The sampled action captures IK as local joint channels. Keep all other
+            // The sampled action captures IK and bone relations as local joint channels. Keep all other
             // time-dependent geometry checks, including the no-clip IK diagnostic.
-            var motionScope = snapshot
-            if !snapshot.clips.isEmpty {
-                for id in snapshot.skeletons.keys { motionScope.skeletons[id]?.ikConstraints = [] }
-            }
-            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(motionScope, ids: includedIDs))
+            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(
+                snapshot, ids: includedIDs, sampledJoints: !snapshot.clips.isEmpty, basePose: true))
             if !moving.isEmpty && !snapshot.clips.isEmpty && !options.useMotionPivots {
                 informationalNotes.append("Constrained motion is baked. Coarse import resampling can change the path. For the Windmill orbit use 240 fps in Godot and verify other assets separately.")
             }
@@ -489,7 +487,10 @@ public enum GLBExporter {
                     if !data.castsShadows { shadowlessLights.append(obj.name) }
 
                 case .camera(let cam):
-                    cameraData = cam
+                    var lens = cam
+                    lens.optics = CameraOptics.evaluated(cam.optics, of: oid, pose: packet.evaluatedPose, worldMatrices: packet.worldMatrices)
+                    cameraData = lens
+                    if lens.optics.shiftX != 0 || lens.optics.shiftY != 0 || lens.optics.focus?.isEnabled == true { lensCameras.append(obj.name) }
                     if case .perspective(let restFL) = cam.projection {
                         if options.currentPoseFrame != nil {
                             evaluatedFocalLength = packet.evaluatedPose.cameraFocalLengths[oid] ?? restFL
@@ -534,6 +535,8 @@ public enum GLBExporter {
                         break
                     }
 
+                    // Geometry nodes can bring materials along with other objects.
+                    materialSlots = instance.materialSlots
                     if instance.hasInvalidModifier {
                         let failModName = instance.firstFailingModifierID
                             .flatMap { mid in meshData.modifiers.first(where: { $0.id == mid })?.name }
@@ -644,7 +647,7 @@ public enum GLBExporter {
                     }
 
                     // Validate materials & embedded images referenced by this object
-                    for slot in meshData.materialSlots {
+                    for slot in materialSlots {
                         guard let matID = slot else { continue }
                         guard let mat = snapshot.materials[matID] else {
                             errors.append(DiagnosticItem(
@@ -697,9 +700,7 @@ public enum GLBExporter {
                             || mat.baseColorFactor.z < 0 || mat.baseColorFactor.z > 1
                             || mat.baseColorFactor.w < 0 || mat.baseColorFactor.w > 1
                         let emissiveOutOfRange = !mat.emissiveFactor.isFinite
-                            || mat.emissiveFactor.x < 0 || mat.emissiveFactor.x > 1
-                            || mat.emissiveFactor.y < 0 || mat.emissiveFactor.y > 1
-                            || mat.emissiveFactor.z < 0 || mat.emissiveFactor.z > 1
+                            || mat.emissiveFactor.min() < 0
                         let pbrOutOfRange = !mat.metallicFactor.isFinite || mat.metallicFactor < 0 || mat.metallicFactor > 1
                             || !mat.roughnessFactor.isFinite || mat.roughnessFactor < 0 || mat.roughnessFactor > 1
                             || !mat.normalScale.isFinite
@@ -793,7 +794,7 @@ public enum GLBExporter {
         if !unsupportedMaterialEntities.isEmpty {
             losses.append(ExchangeLossItem(
                 code: .materials,
-                message: "Core glTF 2.0 requires clamping out-of-range material factors (e.g., HDR emissive/base color or scalar parameters outside [0, 1]).",
+                message: "Core glTF 2.0 requires clamping out-of-range material factors (e.g., base color above 1, negative glow or scalar parameters outside [0, 1]).",
                 affectedEntities: unsupportedMaterialEntities
             ))
         }
@@ -808,6 +809,18 @@ public enum GLBExporter {
             informationalNotes.append(
                 "Removed native UV pin flags during export for \(meshesWithUVPins.joined(separator: ", ")); UV pins remain in the native project."
             )
+        }
+
+        // A scene with nothing but skeletons and their moves is a motion file.
+        if nodes.isEmpty, options.currentPoseFrame == nil, !snapshot.clips.isEmpty, !snapshot.objects.values.contains(where: { $0.kind.meshData != nil }) {
+            for skeleton in snapshot.skeletons.values.sorted(by: { ($0.name, $0.id) < ($1.name, $1.id) }) where !skeleton.joints.isEmpty && seenSkeletonIDs.insert(skeleton.id).inserted {
+                do { try skeleton.validateRig() } catch {
+                    errors.append(DiagnosticItem(code: "GLB_INVALID_ARMATURE", severity: .error, message: error.localizedDescription, targetEntity: skeleton.id.uuidString))
+                    continue
+                }
+                referencedSkeletonIDs.append(skeleton.id)
+            }
+            if !referencedSkeletonIDs.isEmpty { informationalNotes.append("The scene has no mesh, so the file holds only bones and their moves.") }
         }
 
         // 5. Inspect & bake animations (IO-01 / ANIM-01)
@@ -835,7 +848,7 @@ public enum GLBExporter {
         }
         let controlled = referencedSkeletonIDs.compactMap { snapshot.skeletons[$0] }.filter { skeleton in
             skeleton.ikConstraints.contains(where: { $0.weight > 0 }) || !skeleton.poseOverrides.isEmpty ||
-                skeleton.rigAuthoring?.constraints.isEmpty == false || skeleton.rigAuthoring?.correctives.isEmpty == false
+                skeleton.rigAuthoring?.constraints.isEmpty == false || skeleton.relations.contains(where: \.isActive) || skeleton.rigAuthoring?.correctives.isEmpty == false
         }
         let driven = snapshot.propertyAnimation?.isEmpty == false
         if options.currentPoseFrame == nil {
@@ -845,10 +858,11 @@ public enum GLBExporter {
                     affectedEntities: controlled.map(\.name)))
             } else if !controlled.isEmpty || driven || sortedClips.contains(where: \.requiresActionBake) {
                 losses.append(ExchangeLossItem(code: .animation,
-                    message: "Actions, IK, constraints and pose correctives are sampled at the clip frame rate. glTF omits editable controls, custom properties and drivers outside TRS and morph channels.",
+                    message: ExchangeLossItem.sampledForGLTF,
                     affectedEntities: controlled.map(\.name)))
             }
         }
+        if options.currentPoseFrame == nil { losses.append(contentsOf: CameraCutLoss.items(snapshot, clips: sortedClips, exporting: includedIDs)) }
         for original in sortedClips {
             let bake = options.currentPoseFrame == nil && (!controlled.isEmpty || driven || original.requiresActionBake)
             var clip: AnimationClip
@@ -884,7 +898,7 @@ public enum GLBExporter {
                     let entityName = snapshot.objects[oid]?.name ?? oid.uuidString
                     opticsTrackEntities.append("\(clip.name):\(entityName)")
                 case .objectTranslation, .objectRotation, .objectScale,
-                     .jointTranslation, .jointRotation, .shapeKeyWeight:
+                     .jointTranslation, .jointRotation, .jointScale, .shapeKeyWeight:
                     break
                 }
             }
@@ -994,14 +1008,14 @@ public enum GLBExporter {
                             ))
                         }
 
-                    case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID):
+                    case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID), .jointScale(let skelID, let jointID):
                         guard seenSkeletonIDs.contains(skelID),
                               let skel = snapshot.skeletons[skelID],
                               let joint = skel.joints.first(where: { $0.id == jointID }) else { continue }
 
                         // The rest node already stores the fixed offset. Passing
                         // through inactive translations would detach the head.
-                        if case .jointTranslation = track.target, skel.isConnected(jointID) { continue }
+                        if case .jointTranslation = track.target, skel.isConnected(jointID), !skel.headsMovedByRelations.contains(jointID) { continue }
                         if case .jointRotation = track.target {
                             for key in track.keyframes where key.interpolation == .cubicHermite {
                                 errors.append(DiagnosticItem(
@@ -1075,6 +1089,11 @@ public enum GLBExporter {
             }
         }
 
+        if !lensCameras.isEmpty {
+            losses.append(ExchangeLossItem(code: .optics,
+                message: "glTF has no lens shift or depth of field. MacPoly reads them back from this file, but other apps show the picture without them.",
+                affectedEntities: lensCameras.sorted()))
+        }
         if !opticsTrackEntities.isEmpty {
             losses.append(ExchangeLossItem(
                 code: .optics,
@@ -1167,7 +1186,7 @@ public enum GLBExporter {
             case .objectTranslation(let oid), .objectRotation(let oid), .objectScale(let oid),
                  .shapeKeyWeight(let oid, _):
                 relevant = includedIDs.contains(oid)
-            case .jointTranslation(let skelID, _), .jointRotation(let skelID, _):
+            case .jointTranslation(let skelID, _), .jointRotation(let skelID, _), .jointScale(let skelID, _):
                 relevant = referencedSkeletonIDs.contains(skelID)
             case .lightIntensity, .cameraFocalLength:
                 relevant = false
@@ -1187,6 +1206,7 @@ public enum GLBExporter {
         case .objectScale(let oid): return (.object(oid), "scale")
         case .jointTranslation(let skelID, let jointID): return (.joint(skelID, jointID), "translation")
         case .jointRotation(let skelID, let jointID): return (.joint(skelID, jointID), "rotation")
+        case .jointScale(let skelID, let jointID): return (.joint(skelID, jointID), "scale")
         case .shapeKeyWeight(let oid, _): return (.object(oid), "weights")
         case .lightIntensity, .cameraFocalLength:
             throw ExchangeError.unsupportedFeature("Non-transform track cannot be exported to glTF.")
@@ -1231,7 +1251,7 @@ public enum GLBExporter {
             }
 
             switch track.target {
-            case .objectTranslation, .objectScale, .jointTranslation:
+            case .objectTranslation, .objectScale, .jointTranslation, .jointScale:
                 var vals: [SIMD3<Float>] = []
                 vals.reserveCapacity(keys.count)
                 for k in keys {
@@ -1364,7 +1384,7 @@ public enum GLBExporter {
         }
 
         switch track.target {
-        case .objectTranslation, .objectScale, .jointTranslation:
+        case .objectTranslation, .objectScale, .jointTranslation, .jointScale:
             let isTranslation = (path == "translation")
             let tolerance = isTranslation ? translationBakeTolerance : scaleBakeTolerance
 
@@ -2289,10 +2309,12 @@ public enum GLBExporter {
                 matObj["occlusionTexture"] = occInfo
             }
 
+            // A glow brighter than white keeps its color, and an extension carries how bright it is.
+            let glow = mat.emissiveFactor.isFinite ? mat.emissiveFactor.max() : 0, strength = max(1, glow)
             let em = SIMD3<Double>(
-                clamp01(mat.emissiveFactor.x),
-                clamp01(mat.emissiveFactor.y),
-                clamp01(mat.emissiveFactor.z)
+                clamp01(mat.emissiveFactor.x / strength),
+                clamp01(mat.emissiveFactor.y / strength),
+                clamp01(mat.emissiveFactor.z / strength)
             )
             if let emTex = ensureTexture(mat.emissiveTexture) {
                 matObj["emissiveTexture"] = info(emTex, mat.emissiveTexture)
@@ -2327,6 +2349,10 @@ public enum GLBExporter {
                 }
                 matExtensions["KHR_materials_clearcoat"] = clearcoatExt
                 extensionsUsed.insert("KHR_materials_clearcoat")
+            }
+            if strength > 1 {
+                matExtensions["KHR_materials_emissive_strength"] = ["emissiveStrength": strength]
+                extensionsUsed.insert("KHR_materials_emissive_strength")
             }
             if mat.transmissionFactor.isFinite && mat.transmissionFactor > 0.0 {
                 matExtensions["KHR_materials_transmission"] = [
@@ -2494,7 +2520,8 @@ public enum GLBExporter {
                 switch camData.projection {
                 case .perspective(let restFL):
                     let fl = nodePlan.evaluatedFocalLengthMM ?? restFL
-                    let yfov = CameraMath.verticalFOVRadians(focalLengthMM: fl, aspectRatio: renderAspect)
+                    let yfov = CameraMath.verticalFOVRadians(
+                        focalLengthMM: camData.optics.fullFrameFocalLengthMM(fl, aspectRatio: renderAspect), aspectRatio: renderAspect)
                     camObj["type"] = "perspective"
                     camObj["perspective"] = [
                         "aspectRatio": renderAspect,
@@ -2513,6 +2540,8 @@ public enum GLBExporter {
                         "zfar": zfar
                     ]
                 }
+
+                if let extras = GLBCameraLens.extras(camData.optics) { camObj["extras"] = extras }
 
                 let camIdx = camerasJSON.count
                 camerasJSON.append(camObj)

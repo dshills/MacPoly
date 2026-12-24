@@ -58,10 +58,10 @@ public enum PropertyDriverEvaluator {
                         guard sample.tick.magnitude <= 1 << 61 else {
                             throw DriverError(target.description, "Sample time is outside the supported tick range.")
                         }
-                        let t = AnimationEvaluator.remapTickForExtrapolation(sample.tick, keyframes: curve.keys,
-                                                                            extrapolation: curve.extrapolation)
-                        let value = AnimationEvaluator.sampleScalar(keyframes: curve.keys, at: t, defaultValue: base,
-                            trackID: curve.id, diagnostics: &diagnostics, channel: curve.channel)
+                        var value = AnimationEvaluator.sampleScalar(keyframes: curve.keys, at: sample.tick, defaultValue: base,
+                            trackID: curve.id, diagnostics: &diagnostics, channel: curve.channel, extrapolation: curve.extrapolation)
+                        // Back and Elastic leave the range of the keys, and so may noise and a continued slope.
+                        if curve.usesAnimationEditing { value = target.channel.nearestValid(value) }
                         values[target] = sample.blend(value, over: base)
                     }
                 }
@@ -137,15 +137,21 @@ public extension EvaluatedPose {
             case .geometryInput:
                 if var data = doc.objects[object]?.kind.meshData, let key = path.key,
                    let i = data.geometryGraph?.nodes.firstIndex(where: { $0.id.rawValue == path.element }) {
-                    data.geometryGraph?.nodes[i].parameters[key] = .float(value)
+                    // Newer nodes refuse what is outside their range. A curve may overshoot it between keys.
+                    let node = data.geometryGraph!.nodes[i], range = node.kind.needsSceneGraph ? node.kind.parameter(key)?.range : nil
+                    data.geometryGraph!.nodes[i].parameters[key] = .float(range.map { min($0.upperBound, max($0.lowerBound, value)) } ?? value)
+                    doc.objects[object]?.kind = .mesh(data)
+                } else if var data = doc.objects[object]?.kind.meshData, let key = path.key,
+                          data.geometryGraph?.id.rawValue == path.element {
+                    data.geometryGraph?.animate(key, to: value)
                     doc.objects[object]?.kind = .mesh(data)
                 }
             case .bevelWidth, .thickness, .deformFactor:
                 guard var data = doc.objects[object]?.kind.meshData,
                       let i = data.modifiers.firstIndex(where: { $0.id.rawValue == path.element }) else { continue }
                 switch data.modifiers[i].kind {
-                case .bevel(_, let segments, let filter, let angle):
-                    data.modifiers[i].kind = .bevel(width: value, segments: segments, filter: filter, angleDegrees: angle)
+                case .bevel(_, let segments, let filter, let angle, let shape):
+                    data.modifiers[i].kind = .bevel(width: value, segments: segments, filter: filter, angleDegrees: angle, shape: shape)
                 case .solidify(_, let offset, let rim):
                     data.modifiers[i].kind = .solidify(thickness: value, offset: offset, createRim: rim)
                 case .simpleDeform(let mode, let axis, let degrees, _):

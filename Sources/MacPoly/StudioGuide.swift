@@ -18,7 +18,11 @@ struct StudioGuide: Equatable {
         }
     }
 
-    enum Subject: Equatable { case nothing, mesh, camera, light, picture, lockedPicture, joint, spring, force(turns: Bool), other }
+    enum Subject: Equatable { case nothing, mesh, curve, camera, light, picture, lockedPicture, joint, spring, fog, smoke, force(turns: Bool), other }
+
+    enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), human }
+
+    enum Curve: Equatable { case drawing(points: Int, freehand: Bool), adjusting, editing(CurveSituation) }
 
     struct Situation {
         var workspace: WorkspaceKind = .model
@@ -30,7 +34,15 @@ struct StudioGuide: Equatable {
         var toolPreview: String?
         /// The number of points clicked while the knife is out.
         var knifePoints: Int?
+        /// What releasing the outline does, while a sculpt outline tool is out.
+        var sculptOutline: String?
+        /// Set while the canvas works on a rig.
+        var rig: Rig?
+        /// Set while the canvas draws a curve or shows its points.
+        var curve: Curve?
         var viewingCamera: String?
+        /// Orbiting and panning move that camera.
+        var movesCamera = false
         /// Set while a brush paints color onto the object.
         var isPainting = false
         var isUnwrapping = false
@@ -41,6 +53,8 @@ struct StudioGuide: Equatable {
         var physicsRun: String?
         /// The selected object takes part in physics.
         var hasPhysics = false
+        /// What pressing Bake would do for the selected smoke or fire. Nil when there is no need to.
+        var volumeRun: String?
         /// The edited mesh is cloth or soft, so its points can be pinned.
         var canPin = false
         var shortcut: (String) -> String? = { _ in nil }
@@ -60,10 +74,17 @@ struct StudioGuide: Equatable {
                 + (points > 0 ? [Step("Remove Last", key: "⌫")] : []) + [Step("Cancel", key: "⎋")]
         } else if let object = now.breaking {
             steps = [Step("Click \(object) where it should break the most"), Step("Cancel", key: "⎋")]
+        } else if let result = now.sculptOutline {
+            steps = [Step("Draw an outline over the sculpt to \(result). Hold Option and drag to look around"), Step("Done", key: "⎋")]
+        } else if let rig = now.rig {
+            steps = Self.rigging(rig, now, command)
+        } else if let curve = now.curve, now.workspace != .render {
+            steps = Self.curving(curve, now, command)
         } else if now.workspace == .render {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {
-            steps = [Step("You are looking through \(camera). Turn off Shot Camera, or drag the view, to look around freely")]
+            steps = [Step(now.movesCamera ? "Drag the view to move \(camera). Turn off Shot View to look around without moving it"
+                                          : "You are looking through \(camera). Turn off Shot View, or drag the view, to look around freely")]
         } else if now.workspace == .animate, let run = now.physicsRun, now.hasPhysics || now.subject == .nothing {
             steps = [Step(run == "Update" ? "The physics motion is out of date" : "Physics is set up. Work out the motion to see it"),
                      command(run, "physics.simulate")]
@@ -93,6 +114,8 @@ struct StudioGuide: Equatable {
                 steps = [Step(verb), command("Edit Shape", "mode.toggleEdit"),
                          now.hasPhysics ? now.physicsRun.map { command($0 == "Update" ? "Update Physics" : "Simulate Physics", "physics.simulate") } : nil,
                          command("Frame", "viewport.frameSelection")].compactMap { $0 }
+            case .curve: steps = [Step("Edit the points to bend it, or set its thickness and profile on the right"), command("Edit Points", "mode.toggleEdit"),
+                                  command("Frame", "viewport.frameSelection")]
             case .camera: steps = [Step("Move the camera here, or set its lens on the right"), command("Frame", "viewport.frameSelection")]
             case .light: steps = [Step("Move the light here, or set its brightness on the right"), command("Frame", "viewport.frameSelection")]
             case .picture:
@@ -109,8 +132,45 @@ struct StudioGuide: Equatable {
                 let verb = ["Move": "Drag the arrows to move the force", "Rotate": turns ? "Drag the rings to aim the force" : nil][now.tool] ?? nil
                 steps = [Step(verb ?? (turns ? "Choose Move or Rotate on the left to place and aim the force" : "Choose Move on the left to place the force")),
                          Step("Set its strength and reach on the right"), command("Play", "animate.playPause")]
+            case .fog: steps = [Step("Drag the dots to resize the fog, or set how thick it is on the right"), command("Frame", "viewport.frameSelection")]
+            case .smoke:
+                steps = [Step(now.volumeRun == nil ? "Press Play, or drag the dots to resize the box" : now.volumeRun == "Update" ? "The bake is out of date"
+                              : "Drag the dots to resize the box, then bake it to see it move"),
+                         now.volumeRun.map { command($0, "volume.bake") } ?? command("Play", "animate.playPause"), command("Frame", "viewport.frameSelection")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
             }
+        }
+    }
+
+    private static func curving(_ curve: Curve, _ now: Situation, _ command: (String, String) -> Step) -> [Step] {
+        switch curve {
+        case .adjusting: return [Step("Move the pointer, or type a number"), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
+        case .drawing(_, true): return [Step("Drag to draw. Every line becomes a curve"), Step("Done", key: "⎋")]
+        case .drawing(let points, false):
+            if points == 0 { return [Step("Click where the curve starts. Drag while you click to bend it"), Step("Cancel", key: "⎋")] }
+            let next = points < 3 ? "Click where the curve goes next" : "Click where the curve goes next, or the first point to close it"
+            return [Step(next)] + (points > 1 ? [Step("Finish", key: "↩")] : []) + [Step("Cancel", key: "⎋")]
+        case .editing(let curve):
+            let done = command("Done Editing", "mode.toggleEdit")
+            if curve.chosen.isEmpty { return [Step("Click a point of the curve. Hold Shift to choose more"), done] }
+            let verb = ["Move": "Drag the arrows to move it", "Rotate": "Drag the rings to turn it", "Scale": "Drag the handles to resize it"][now.tool]
+                ?? "Choose Move, Rotate or Scale on the left"
+            // The step that fits the choice best comes first.
+            let own: CurveCommand = curve.choseOnlyEnds ? .extend : .insert
+            return [Step(verb), command(own == .extend ? "Extend" : "Insert Point", own.rawValue), done]
+        }
+    }
+
+    private static func rigging(_ rig: Rig, _ now: Situation, _ command: (String, String) -> Step) -> [Step] {
+        switch rig {
+        case .pose(0): return [Step("Click a bone, or drag around several"), Step("Done", key: "⎋")]
+        case .pose:
+            let verb = ["Move": "Drag the arrows to move it", "Rotate": "Drag the rings to turn it",
+                        "Scale": "Drag the handles to resize it"][now.tool] ?? "Choose Move, Rotate or Scale on the left"
+            return [Step(verb), command("Add Key", "animate.insertKey"), Step("Done", key: "⎋")]
+        case .weights(let gradient):
+            return [Step(gradient ? "Drag from full weight to no weight" : "Drag on the skin to paint. Hold Command and click to choose a bone"), Step("Done", key: "⎋")]
+        case .human: return [Step("Drag each dot into the middle of its joint, then choose Add Rig"), Step("Cancel", key: "⎋")]
         }
     }
 

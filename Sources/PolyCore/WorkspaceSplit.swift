@@ -18,8 +18,11 @@ public struct WorkspaceSplit: Sendable, Equatable {
         guard edge != nil else { return }
         edge = nil
         content = .blank
-        focusRequest &+= 1
+        focusViewport()
     }
+
+    /// Asks the 3D view to take the keyboard, so that its keys work without another click.
+    public mutating func focusViewport() { focusRequest &+= 1 }
 
     public mutating func resize(_ requested: Double, available: Double) {
         guard requested.isFinite, available.isFinite else { return }

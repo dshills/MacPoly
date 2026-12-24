@@ -75,6 +75,7 @@ public final class UserPreferences {
         static let highContrastOverlays = "macpoly.accessibility.highContrastOverlays"
         static let reduceMotionOverride = "macpoly.accessibility.reduceMotionOverride"
         static let mcpBridgeEnabled = "macpoly.mcp.bridgeEnabled"
+        static let snapping = "macpoly.viewport.snapping"
         static let openDocumentsInTabs = "macpoly.window.openDocumentsInTabs"
     }
 
@@ -144,6 +145,15 @@ public final class UserPreferences {
             if let data = try? JSONEncoder().encode(lastEditorCamera) {
                 defaults.set(data, forKey: Keys.editorCamera)
             }
+        }
+    }
+
+    /// New windows start with the snapping that was used last, but never bound to one object.
+    public var snapSettings: SnapSettings {
+        didSet {
+            var kept = snapSettings
+            kept.targetObjectID = nil
+            if let data = try? JSONEncoder().encode(kept) { defaults.set(data, forKey: Keys.snapping) }
         }
     }
 
@@ -217,7 +227,7 @@ public final class UserPreferences {
         self.inspectorWidth = storedRight > 180 ? storedRight : 280.0
 
         let storedTimeline = defaults.double(forKey: Keys.timelineHeight)
-        self.timelineHeight = storedTimeline > 100 ? storedTimeline : 180.0
+        self.timelineHeight = storedTimeline > 100 ? storedTimeline : 280.0
 
         if defaults.object(forKey: Keys.showLeftSidebar) != nil {
             self.showLeftSidebar = defaults.bool(forKey: Keys.showLeftSidebar)
@@ -253,9 +263,13 @@ public final class UserPreferences {
             self.lastEditorCamera = .default
         }
 
+        self.snapSettings = defaults.data(forKey: Keys.snapping).flatMap { try? JSONDecoder().decode(SnapSettings.self, from: $0) } ?? SnapSettings()
+
         if let kmData = defaults.data(forKey: Keys.keymapData),
            let decoded = try? JSONDecoder().decode(Keymap.self, from: kmData) {
-            self.keymap = decoded
+            var keymap = decoded
+            keymap.addNewCommands(from: registry)
+            self.keymap = keymap
         } else {
             self.keymap = Keymap.makeDefault(from: registry)
         }
@@ -291,7 +305,7 @@ public final class UserPreferences {
     public func resetLayoutToDefaults() {
         leftSidebarWidth = 230.0
         inspectorWidth = 280.0
-        timelineHeight = 180.0
+        timelineHeight = 280.0
         showLeftSidebar = true
         showInspector = true
         showTimeline = false

@@ -253,8 +253,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
             cmdBuf.commit()
             cmdBuf.waitUntilCompleted()
             for commands in submitted + [cmdBuf] where commands.status != .completed {
-                throw TraceBatchFailure(cause: commands.error as NSError?,
-                                        message: commands.error?.localizedDescription ?? "\(fallback) (status \(commands.status.rawValue))")
+                let failure = TraceBatchFailure(cause: commands.error as NSError?,
+                                                message: commands.error?.localizedDescription ?? "\(fallback) (status \(commands.status.rawValue))")
+                TraceBatchFailure.report(failure)
+                throw failure
             }
         }
 
@@ -267,6 +269,20 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 shadowMap: shadowTex,
                 forRender: forRender
             )
+        }
+
+        // Volumes take the longest, so each band of them has a command buffer of its own.
+        let smoke = sceneEncoder.volumes.prepare(commandBuffer: cmdBuf, packet: packet, frame: baseSetup.frame, lights: baseSetup.lights, forRender: forRender, shadingMode: shadingMode)
+        func drawVolumes(_ frame: FrameUniforms, _ lights: [LightUniform]) throws {
+            guard let smoke else { return }
+            for rows in VolumeRasterPass.bands(width: width, height: height) {
+                let next = try makeCommands()
+                cmdBuf.commit()
+                submitted.append(cmdBuf)
+                cmdBuf = next
+                sceneEncoder.encodeVolumes(smoke, commandBuffer: cmdBuf, packet: packet, frameUniforms: frame, lights: lights, colorTarget: hdrTex,
+                                           depthTarget: depthTex, shadowMap: shadowMap, forRender: forRender, rows: rows)
+            }
         }
 
         let resolveSource: any MTLTexture
@@ -295,8 +311,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     shadingMode: shadingMode,
                     xRay: false,
                     forRender: forRender,
-                    includeSelectionTint: false
+                    includeSelectionTint: false,
+                    volumes: smoke
                 )
+                try drawVolumes(sampleSetup.frame, sampleSetup.lights)
                 sceneEncoder.encodeAccumulatePass(
                     commandBuffer: cmdBuf,
                     sampleHDR: hdrTex,
@@ -323,8 +341,10 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 shadingMode: shadingMode,
                 xRay: false,
                 forRender: forRender,
-                includeSelectionTint: false
+                includeSelectionTint: false,
+                volumes: smoke
             )
+            try drawVolumes(baseSetup.frame, baseSetup.lights)
             resolveSource = hdrTex
         }
 
@@ -454,7 +474,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
         }
 
         let hdrTex = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .shared, label: "MacPoly.Diagnostic.HDR")
-        let depthTex = try makeTexture(pixelFormat: .depth32Float, width: width, height: height, usage: [.renderTarget], storage: .private, label: "MacPoly.Diagnostic.Depth")
+        let depthTex = try makeTexture(pixelFormat: .depth32Float, width: width, height: height, usage: packet.volumes.isEmpty ? [.renderTarget] : [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Diagnostic.Depth")
 
         let setup = sceneEncoder.buildLightingAndFrame(
             packet: packet,

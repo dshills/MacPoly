@@ -37,6 +37,7 @@ private struct PropertyChoice: Identifiable {
             case .light: add(owner, object.name, [.lightIntensity, .lightRed, .lightGreen, .lightBlue])
             case .camera(let camera):
                 if case .perspective = camera.projection { add(owner, object.name, [.cameraFocalLength]) }
+                add(owner, object.name, CameraOptics.animatedChannels.filter { camera.optics.value(of: $0) != nil })
             case .mesh(let data):
                 for shape in data.shapeKeys {
                     add(owner, object.name + " · " + shape.name, [.shapeWeight], element: shape.id.rawValue)
@@ -50,9 +51,18 @@ private struct PropertyChoice: Identifiable {
                     default: break
                     }
                 }
+                if let graph = data.geometryGraph {
+                    for input in graph.inputs {
+                        for key in GeometryNodeGraph.animationKeys(of: input) {
+                            add(owner, object.name + " · " + input.name, [.geometryInput], element: graph.id.rawValue, key: key)
+                        }
+                    }
+                }
                 for node in data.geometryGraph?.nodes ?? [] {
                     for key in node.parameters.keys.sorted() {
-                        guard case .float = node.parameters[key] else { continue }
+                        // A setting offered on the object is listed there. The node's own copy is not read.
+                        guard case .float = node.parameters[key],
+                              data.geometryGraph?.inputs.contains(where: { $0.targets.contains(.init(node.id, key: key)) }) != true else { continue }
                         add(owner, object.name + " · " + node.name, [.geometryInput], element: node.id.rawValue, key: key)
                     }
                 }

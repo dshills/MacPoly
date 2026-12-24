@@ -36,7 +36,9 @@ public extension AnimationEvaluator {
         }
         var baked = AnimationClip(name: clip.name + " · Baked", fps: clip.fps, startFrame: clip.startFrame,
                                   endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame)
-        if let rate = clip.action?.frameRate { baked.action = ActionSettings(frameRate: rate) }
+        if let action = clip.action, action.frameRate != nil || !action.markers.isEmpty {
+            baked.action = ActionSettings(frameRate: action.frameRate, markers: action.markers)
+        }
         let requested = clip.actionTargets(in: snapshot)
         let objects = snapshot.objects.keys.sorted()
         let skeletons = snapshot.skeletons.keys.sorted().compactMap { snapshot.skeletons[$0] }
@@ -106,6 +108,15 @@ public extension AnimationEvaluator {
                     }
                     if let position = pose.jointTranslations[joint.id] {
                         try append(.jointTranslation(skeleton.id, joint.id), .vec3(position))
+                    }
+                    // The size track starts when a size first differs from rest, with rest on the frames before.
+                    let size = TrackTarget.jointScale(skeleton.id, joint.id), rest = joint.restLocalTransform.scale
+                    let known = trackIndices[size] != nil
+                    guard known || pose.jointScales[joint.id] != nil else { continue }
+                    try append(size, .vec3(pose.jointScales[joint.id] ?? rest))
+                    if !known, frame > clip.startFrame, let index = trackIndices[size] {
+                        let before = (clip.startFrame..<frame).map { Keyframe(tick: clip.tick(atFrame: $0), value: .vec3(rest)) }
+                        baked.tracks[index].keyframes.insert(contentsOf: before, at: 0)
                     }
                 }
             }

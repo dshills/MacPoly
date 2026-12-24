@@ -10,6 +10,140 @@ public enum GeometryFieldOperation: String, CaseIterable, Codable, Sendable, Has
     case random, add, subtract, multiply, divide, minimum, maximum, lessThan, greaterThan, equal
     case and, or, not, select, x, y, z, length, mixColor
     case capture, attribute, group, repeatZone, simulationZone
+    // The operations below came with scene graphs. Older readers cannot open them.
+    case sine, cosine, power, modulo, floor, absolute, clamp, mapRange
+    case dot, cross, normalize, scaleVector, addVectors, subtractVectors, combine
+    case noise, voronoi
+    case curveParameter, curveTangent
+    case nearestPosition, nearestNormal, nearestDistance
+    case raycastPosition, raycastNormal, raycastDistance, raycastHit
+    case sampleNearest
+
+    public var needsSceneGraph: Bool { category != nil }
+
+    /// Reads the finished surface of the object named by the node's key.
+    public var looksUpObject: Bool { category == .surface }
+
+    public enum Category: String, CaseIterable, Sendable {
+        case math = "Math", vector = "Vectors", texture = "Texture", curve = "Curve", surface = "Another Object"
+    }
+
+    /// Nil for the operations that every version 2 graph can hold.
+    public var category: Category? {
+        switch self {
+        case .sine, .cosine, .power, .modulo, .floor, .absolute, .clamp, .mapRange: .math
+        case .dot, .cross, .normalize, .scaleVector, .addVectors, .subtractVectors, .combine: .vector
+        case .noise, .voronoi: .texture
+        case .curveParameter, .curveTangent: .curve
+        case .nearestPosition, .nearestNormal, .nearestDistance, .raycastPosition, .raycastNormal, .raycastDistance,
+             .raycastHit, .sampleNearest: .surface
+        default: nil
+        }
+    }
+
+    /// Plain name for menus.
+    public var title: String {
+        switch self {
+        case .constant: "Value"
+        case .input: "Input"
+        case .index: "Index"
+        case .elementID: "Stable ID"
+        case .position: "Position"
+        case .normal: "Normal"
+        case .mask: "Mask"
+        case .uv: "UV"
+        case .materialIndex: "Material Slot"
+        case .edgeLength: "Edge Length"
+        case .faceArea: "Face Area"
+        case .random: "Random"
+        case .add: "Add"
+        case .subtract: "Subtract"
+        case .multiply: "Multiply"
+        case .divide: "Divide"
+        case .minimum: "Minimum"
+        case .maximum: "Maximum"
+        case .lessThan: "Less Than"
+        case .greaterThan: "Greater Than"
+        case .equal: "Equal"
+        case .and: "And"
+        case .or: "Or"
+        case .not: "Not"
+        case .select: "Choose"
+        case .x: "X"
+        case .y: "Y"
+        case .z: "Z"
+        case .length: "Length"
+        case .mixColor: "Mix Colors"
+        case .capture: "Capture"
+        case .attribute: "Read Captured"
+        case .group: "Group"
+        case .repeatZone: "Repeat"
+        case .simulationZone: "Simulation"
+        case .sine: "Sine"
+        case .cosine: "Cosine"
+        case .power: "Power"
+        case .modulo: "Modulo"
+        case .floor: "Floor"
+        case .absolute: "Absolute"
+        case .clamp: "Clamp"
+        case .mapRange: "Map Range"
+        case .dot: "Dot Product"
+        case .cross: "Cross Product"
+        case .normalize: "Normalize"
+        case .scaleVector: "Scale Vector"
+        case .addVectors: "Add Vectors"
+        case .subtractVectors: "Subtract Vectors"
+        case .combine: "Combine XYZ"
+        case .noise: "Noise"
+        case .voronoi: "Voronoi"
+        case .curveParameter: "Curve Parameter"
+        case .curveTangent: "Curve Tangent"
+        case .nearestPosition: "Nearest Surface Position"
+        case .nearestNormal: "Nearest Surface Normal"
+        case .nearestDistance: "Nearest Surface Distance"
+        case .raycastPosition: "Raycast Position"
+        case .raycastNormal: "Raycast Normal"
+        case .raycastDistance: "Raycast Distance"
+        case .raycastHit: "Raycast Hit"
+        case .sampleNearest: "Sample Nearest Attribute"
+        }
+    }
+
+    /// The input sockets of the operations added with scene graphs.
+    public var scenePorts: [String] {
+        switch self {
+        case .sine, .cosine, .floor, .absolute: ["value"]
+        case .power, .modulo, .dot, .cross, .addVectors, .subtractVectors: ["a", "b"]
+        case .clamp: ["value", "low", "high"]
+        case .mapRange: ["value", "fromLow", "fromHigh", "toLow", "toHigh"]
+        case .normalize: ["vector"]
+        case .scaleVector: ["vector", "scale"]
+        case .combine: ["x", "y", "z"]
+        case .noise, .voronoi: ["vector", "scale", "seed"]
+        case .nearestPosition, .nearestNormal, .nearestDistance, .sampleNearest: ["vector"]
+        case .raycastPosition, .raycastNormal, .raycastDistance, .raycastHit: ["origin", "direction"]
+        default: []
+        }
+    }
+}
+
+/// How Map Range moves between its ends. Stored in the node's key.
+public enum FieldEasing: String, CaseIterable, Sendable {
+    case linear, smooth, smoother
+}
+
+/// What Sample Nearest Attribute reads. Stored in the node's value.
+public enum FieldSurfaceAttribute: String, CaseIterable, Sendable {
+    case position, normal, uv, mask, color, materialIndex
+
+    public var type: GeometryFieldType {
+        switch self {
+        case .position, .normal, .uv: .vec3
+        case .mask: .float
+        case .color: .color
+        case .materialIndex: .int
+        }
+    }
 }
 
 /// The identifier is the link key. A label can be renamed or translated

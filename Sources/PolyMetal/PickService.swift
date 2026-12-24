@@ -580,7 +580,9 @@ public enum PickService {
 
                 let interpDepth = p0.z + (p1.z - p0.z) * t
                 guard interpDepth >= 0.0, interpDepth <= 1.0 else { continue }
-                let worldClosest = w0 + (w1 - w0) * t
+                // The share of the edge on screen is not the share in the world: perspective shortens the far end.
+                let near = (vp * SIMD4<Double>(w0, 1)).w, far = (vp * SIMD4<Double>(w1, 1)).w
+                let worldClosest = w0 + (w1 - w0) * (t * near / (t * near + (1 - t) * far))
                 let screenClosest = a + (b - a) * t
 
                 if !xRay && isPointOccluded(
@@ -619,6 +621,7 @@ public enum PickService {
     /// Selects all visible, unlocked objects whose visible silhouette intersects `rect` (in logical points).
     public static func boxSelectObjects(
         rect: CGRect,
+        region: ScreenRegion? = nil,
         viewport: ViewportMetrics,
         packet: RenderPacket,
         gpuPickBuffer: GPUPickBufferSnapshot? = nil,
@@ -630,7 +633,7 @@ public enum PickService {
             return .stale
         }
 
-        let norm = viewport.normalizeTopLeftRect(rect)
+        let norm = viewport.normalizeTopLeftRect(region?.bounds ?? rect)
         let minX = max(0.0, norm.minX)
         let minY = max(0.0, norm.minY)
         let maxX = min(viewport.boundsWidth, norm.maxX)
@@ -647,11 +650,20 @@ public enum PickService {
             var hitPickIDs = Set<UInt32>()
             for py in py0...py1 {
                 let rowStart = py * gpuBuf.width
-                for px in px0...px1 {
-                    let pid = gpuBuf.ids[rowStart + px]
-                    if pid != 0 {
-                        hitPickIDs.insert(pid)
+                func collect(_ row: ClosedRange<Int>) {
+                    for px in row {
+                        let pid = gpuBuf.ids[rowStart + px]
+                        if pid != 0 {
+                            hitPickIDs.insert(pid)
+                        }
                     }
+                }
+                guard let region else { collect(px0...px1); continue }
+                // Pixels count by their centers.
+                for span in region.spans(y: (Double(py) + 0.5) / viewport.backingScaleY) {
+                    let first = max(px0, Int(ceil(span.lowerBound * viewport.backingScaleX - 0.5)))
+                    let last = min(px1, Int(floor(span.upperBound * viewport.backingScaleX - 0.5)))
+                    if first <= last { collect(first...last) }
                 }
             }
 
@@ -694,12 +706,9 @@ public enum PickService {
                 if let p0 = CameraMath.project(worldPoint: w0, viewProjection: vp, viewportSize: viewport.logicalSize),
                    let p1 = CameraMath.project(worldPoint: w1, viewProjection: vp, viewportSize: viewport.logicalSize),
                    let p2 = CameraMath.project(worldPoint: w2, viewProjection: vp, viewportSize: viewport.logicalSize) {
-                    if triangleIntersectsRect(
-                        SIMD2<Double>(p0.x, p0.y),
-                        SIMD2<Double>(p1.x, p1.y),
-                        SIMD2<Double>(p2.x, p2.y),
-                        minX: minX, minY: minY, maxX: maxX, maxY: maxY
-                    ) {
+                    let a = SIMD2(p0.x, p0.y), b = SIMD2(p1.x, p1.y), c = SIMD2(p2.x, p2.y)
+                    if triangleIntersectsRect(a, b, c, minX: minX, minY: minY, maxX: maxX, maxY: maxY),
+                       region?.intersects(triangle: a, b, c) != false {
                         intersects = true
                         break
                     }
@@ -748,6 +757,7 @@ public enum PickService {
     /// edge midpoints, or face centers (`UI-03`), respecting `xRay` occlusion.
     public static func boxSelectComponents(
         rect: CGRect,
+        region: ScreenRegion? = nil,
         viewport: ViewportMetrics,
         packet: RenderPacket,
         activeObjectID: ObjectID,
@@ -770,7 +780,7 @@ public enum PickService {
         guard let evalMesh = packet.meshes[meshKey] else { return .empty }
         let mesh = evalMesh.meshHandle
 
-        let norm = viewport.normalizeTopLeftRect(rect)
+        let norm = viewport.normalizeTopLeftRect(region?.bounds ?? rect)
         let vp = packet.activeCamera.viewProjMatrix
         let invVP = vp.inverse
         let invWorld = inst.worldMatrix.inverse
@@ -780,7 +790,8 @@ public enum PickService {
         func inside(_ p: SIMD3<Double>) -> Bool {
             p.z >= 0.0 && p.z <= 1.0 &&
             p.x >= norm.minX && p.x <= norm.maxX &&
-            p.y >= norm.minY && p.y <= norm.maxY
+            p.y >= norm.minY && p.y <= norm.maxY &&
+            region?.contains(SIMD2(p.x, p.y)) != false
         }
 
         var result: [UInt64] = []

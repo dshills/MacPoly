@@ -180,8 +180,10 @@ struct BlendSavePlan {
         if doc.objects.values.contains(where: { $0.surfaceWear != nil }) {
             losses.insert("Wear and dirt transfer as images. Their settings stay in MacPoly.")
         }
+        if !doc.paintStacks.isEmpty { losses.insert("Paint layers transfer as flattened images. The layers stay in MacPoly.") }
         if doc.usesPhysics { losses.insert("Physics settings, joints and world stay in MacPoly. Solved keys transfer as ordinary animation.") }
         if source.usesEffects { losses.insert("Particle settings, force fields and the bonds of shattered pieces stay in MacPoly.") }
+        if doc.usesVolumes { losses.insert("\(ExchangeRegistry.volumeLoss(doc)) stay in MacPoly.") }
         var solved = [ExchangeLossItem]()
         MeshMotionExport.appendLoss(source, format: "Blender files", to: &solved)
         ParticleExport.appendLoss(source, format: "Blender files", frame: nil, to: &solved)
@@ -322,7 +324,7 @@ struct BlendSavePlan {
                     errors.insert("Keep mesh coordinates within ten million meters.")
                 }
                 let uv = mesh.uvLayers
-                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge","uv_seam"])
+                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge","bevel_weight_edge","uv_seam"])
                 if uv.count > 8 || Set(uv.map(\.name)).count != uv.count || uv.contains(where:{
                     !validName($0.name,limit:63) || $0.name.hasPrefix(".") || reserved.contains($0.name)
                 }) {
@@ -332,6 +334,7 @@ struct BlendSavePlan {
                     mesh.corners.contains(where:{$0.flags & ~UInt32(PG_CORNER_UV_PINNED.rawValue) != 0}) {
                     losses.insert("Unmapped flags, split normals, color layers and sculpt masks stay in MacPoly.")
                 }
+                if mesh.hasFaceSets { losses.insert("Sculpt face sets stay in MacPoly. Hidden faces are saved with the rest.") }
                 polygons += mesh.faceCount
                 slotsByMesh[data.meshID] = data.materialSlots
                 meshAddresses[mesh.meshID] = 500_000+meshes.count*64

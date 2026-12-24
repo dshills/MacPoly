@@ -204,9 +204,7 @@ public final class ParticleStore: Sendable {
         case .ball: return [.ball]
         case .objects(let ids): return ids.map { .object($0) }
         case .collection(let collection):
-            let ids = snapshot.objects.values.filter {
-                $0.id != emitter && $0.kind.meshData != nil && ($0.collectionID == collection || snapshot.isCollection($0.collectionID, inside: collection))
-            }.map(\.id).sorted()
+            let ids = snapshot.particleSources(in: collection, of: emitter)
             guard ids.count <= ParticleEmitter.maximumSources else {
                 throw SimulationCacheError("The collection that the particles of ‘\(snapshot.objects[emitter]?.name ?? "")’ look like has more than 64 objects. Choose a smaller one.")
             }

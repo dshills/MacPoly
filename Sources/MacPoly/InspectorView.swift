@@ -6,125 +6,13 @@ import PolyCore
 import PolyEvaluation
 import PolyExchange
 
-/// Keep the authored values behind the abbreviated inspector text. Only edited cells are parsed.
-struct InspectorTransformFields {
-    struct Vector {
-        var x, y, z: String
-
-        init(_ values: SIMD3<Double>, format: (Double) -> String) {
-            x = format(values.x)
-            y = format(values.y)
-            z = format(values.z)
-        }
-
-        func edited(_ values: SIMD3<Double>, format: (Double) -> String,
-                    parse: (String) -> Double?) throws -> SIMD3<Double> {
-            var result = values
-            for (axis, text) in [x, y, z].enumerated() where text != format(values[axis]) {
-                guard let value = parse(text.trimmingCharacters(in: .whitespacesAndNewlines)), value.isFinite else {
-                    throw PolyCoreError.invalidOperation("Enter a finite transform value. Positions also accept m, cm and mm.")
-                }
-                result[axis] = value
-            }
-            return result
-        }
-    }
-
-    private let objectID: ObjectID
-    private let revision: UInt64
-    private let unit: LengthUnit
-    private let local: Transform
-    private let displayed: Transform
-    private let parent: simd_double4x4?
-    let world: Bool
-    var position, rotation, scale: Vector
-
-    init(snapshot: DocumentSnapshot, object: SceneObject, world: Bool) throws {
-        objectID = object.id
-        revision = snapshot.revision
-        unit = snapshot.displayUnit
-        local = object.transform
-        self.world = world
-        if world, let id = object.parentID {
-            parent = snapshot.worldMatrix(objectID: id)
-        } else if world, let placement = snapshot.placementTransform(for: object.collectionID), placement != .identity {
-            parent = placement.matrix
-        } else {
-            parent = nil
-        }
-        if let parent {
-            displayed = try Transform.decompose(matrix: parent * local.matrix)
-        } else {
-            displayed = local
-        }
-        position = Vector(displayed.translation, format: Self.lengthFormat(unit))
-        rotation = Vector(displayed.rotation.toEulerXYZDegrees(), format: Self.angleFormat)
-        scale = Vector(displayed.scale, format: Self.scaleFormat)
-    }
-
-    private static func lengthFormat(_ unit: LengthUnit) -> (Double) -> String {
-        { value in
-            let text = unit.format(value, maxFractionDigits: 4, includeUnit: false)
-            return value != 0 && text == "0" ? String(unit.fromMeters(value)) : text
-        }
-    }
-
-    private static func angleFormat(_ degrees: Double) -> String {
-        let text = String(format: "%.2f", degrees)
-        return text == "-0.00" ? "0.00" : text
-    }
-    private static func scaleFormat(_ value: Double) -> String {
-        abs(value) < 0.0001 ? String(value) : String(format: "%.4f", value)
-    }
-
-    func editedTransform() throws -> Transform? {
-        var desired = displayed
-        desired.translation = try position.edited(displayed.translation, format: Self.lengthFormat(unit)) {
-            LengthUnit.parse($0, defaultUnit: unit)
-        }
-        desired.scale = try scale.edited(displayed.scale, format: Self.scaleFormat, parse: Double.init)
-        let originalAngles = displayed.rotation.toEulerXYZDegrees()
-        let angles = try rotation.edited(originalAngles, format: Self.angleFormat, parse: Double.init)
-        if (0..<3).contains(where: { (angles[$0] - originalAngles[$0]).truncatingRemainder(dividingBy: 360) != 0 }) {
-            desired.rotation = Quatd.fromEulerXYZDegrees(angles).ensuredSignContinuity(relativeTo: displayed.rotation)
-        }
-        guard desired != displayed else { return nil }
-        try desired.validate()
-        guard let parent else { return desired }
-
-        // Apply translation as a delta so unaffected local axes do not round-trip through the parent.
-        var result = local
-        if desired.translation != displayed.translation {
-            let inverse = parent.inverse
-            guard inverse.isFinite else { throw TransformError.singularParentMatrix }
-            result.translation += inverse.transformDirection(desired.translation - displayed.translation)
-        }
-        // Scaling a world basis column by a factor scales the same local column by that factor.
-        // This preserves the original quaternion and which local axes were mirrored.
-        result.scale *= desired.scale / displayed.scale
-        if desired.rotation != displayed.rotation {
-            // A rotated basis under nonuniform parent scale may require shear. Keep the local
-            // scale signs on their authored axes instead of moving every reflection to X.
-            let signs = SIMD3<Double>(result.scale.x.sign == .minus ? -1 : 1,
-                                      result.scale.y.sign == .minus ? -1 : 1,
-                                      result.scale.z.sign == .minus ? -1 : 1)
-            desired.scale *= signs
-            let converted = try Transform.reparent(worldMatrix: desired.matrix, newParentWorld: parent)
-            result.rotation = converted.rotation.ensuredSignContinuity(relativeTo: local.rotation)
-            let convertedScale = converted.scale * signs
-            for i in 0..<3 where abs(result.scale[i] - convertedScale[i]) > 32 * result.scale[i].ulp {
-                result.scale[i] = convertedScale[i]
-            }
-        }
-        try result.validate()
-        return result == local ? nil : result
-    }
-
+extension TransformFields {
     @MainActor
     func commit(to editor: DocumentEditorState) throws -> Bool {
-        guard editor.activeObject?.id == objectID, editor.snapshot.revision == revision,
-              editor.snapshot.displayUnit == unit, let transform = try editedTransform() else { return false }
-        return editor.commit(.setTransform(objectID: objectID, transform: transform))
+        guard editor.activeObject?.id == objectID, !editor.hasActivePreview,
+              let transform = try onto(editor.sceneToMove)?.editedTransform() else { return false }
+        guard editor.autoKeyEnabled else { return editor.commit(.setTransform(objectID: objectID, transform: transform)) }
+        return editor.commit(try editor.moveCommand([objectID: transform], label: "Transform Object"))
     }
 }
 
@@ -184,7 +72,7 @@ public struct InspectorView: View {
     @State private var useWorldTransformFields: Bool = false
     @State private var printPrepReport: PrintPrepReport? = nil
     @State private var printPrepExportMessage: String? = nil
-    @State private var transformFields: InspectorTransformFields?
+    @State private var transformFields: TransformFields?
     @State private var transformIssue: String?
 
     // V1.3 Advanced Modeling Card state
@@ -202,6 +90,7 @@ public struct InspectorView: View {
     @State private var bakeResolution: Int = 1024
     @State private var bakeCage: ObjectID?
     @State private var bakeMargin = 4
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bakeUDIM = false
     @State private var bakeReach = 0.15
 
@@ -222,7 +111,7 @@ public struct InspectorView: View {
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
 
-            ScrollView {
+            ScrollViewReader { reader in ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     // Active Live Tool Preview Parameters (always visible regardless of tab!)
                     if let session = editorState.modalSession {
@@ -241,13 +130,19 @@ public struct InspectorView: View {
                                 .help("Align bounds or space selected meshes on a world axis")
                                 .accessibilityIdentifier("macpoly.inspector.arrange")
                             }
+                            if let curve = editorState.curves.active(editorState), curve.id == obj.id {
+                                CurveInspector(editor: editorState, objectID: obj.id, curve: curve.curve).id(obj.id)
+                            }
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
+                                ShapeSection(editor: editorState, object: obj)
+                                SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
                                 PhysicsSection(editor: editorState)
                                 ParticleSection(editor: editorState)
                                 ShatterSection(editor: editorState, object: obj)
+                                MotionCacheSection(editor: editorState, object: obj)
                                 sharedMeshSection(obj: obj, meshData: mData)
                                 shapeKeysSection(obj: obj, meshData: mData)
                                 advancedModelingSection(obj: obj)
@@ -255,11 +150,12 @@ public struct InspectorView: View {
                                 GroomInspector(editor: editorState, host: obj.id).id(obj.id)
                                 riggingAndSkinningSection(activeObject: obj)
                             case .camera(let cam):
-                                cameraSection(obj: obj, camera: cam)
+                                CameraInspector(editor: editorState, id: obj.id, camera: cam).id(obj.id)
                             case .light(let light):
                                 lightSection(obj: obj, light: light)
                             case .empty:
-                                ForceSection(editor: editorState)
+                                if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume) }
+                                else { ForceSection(editor: editorState) }
                             }
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj) }
                             objectConstraintsSection(obj)
@@ -321,13 +217,24 @@ public struct InspectorView: View {
                 .padding(.horizontal, 10).padding(.bottom, 12)
             }
             .groupBoxStyle(AppleStudioGroupBoxStyle())
+            // A joint chosen on the canvas brings its settings into view, once they are laid out.
+            .task(id: editorState.selectedPhysicsJointID) {
+                guard let joint = editorState.selectedPhysicsJointID, (try? await Task.sleep(for: .milliseconds(80))) != nil else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { reader.scrollTo(PhysicsJointList.place(of: joint)) }
+            } }
         }
         .background(colors.sidebar)
         .onAppear { syncTransformFields() }
         .onChange(of: editorState.selection.activeObjectID) { _, _ in syncTransformFields() }
         .onChange(of: editorState.snapshot.revision) { _, _ in syncTransformFields() }
         .onChange(of: editorState.snapshot.displayUnit) { _, _ in syncTransformFields() }
+        // All steps of a drag share one revision, so the place itself counts as well.
+        .onChange(of: editorState.activeObject?.transform) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.hasActivePreview) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.pendingTemporaryPoseWarning == nil) { _, _ in syncTransformFields() }
         .onChange(of: useWorldTransformFields) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.autoKeyEnabled) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.isPlaying ? nil : editorState.currentFrame) { _, _ in syncTransformFields() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.root")
     }
@@ -339,10 +246,11 @@ public struct InspectorView: View {
         let binding = Binding(get: { value }, set: { onChange($0) })
         return HStack {
             Text(title)
-            Slider(value: binding, in: range)
+            Slider(value: binding, in: range).accessibilityLabel(title)
             TextField(title, value: binding, format: .number.precision(.fractionLength(0...5)))
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 72)
+                .accessibilityLabel(title)
         }
     }
 
@@ -401,7 +309,15 @@ public struct InspectorView: View {
                     Stepper("Segments: \(segs)", value: Binding(
                         get: { segs },
                         set: { editorState.updateBevelPreview(width: width, segments: $0) }
-                    ), in: 1...8)
+                    ), in: 1...32)
+                    editFactor("Profile", editorState.bevelProfile, range: 0...1) { editorState.updateBevelShape(profile: $0) }
+                        .help("0 is hollow, 0.25 straight, 0.5 round and 1 square.")
+                    Picker("Corner", selection: Binding(get: { editorState.bevelCorner }, set: { editorState.updateBevelShape(corner: $0) })) {
+                        ForEach(MeshBevelCorner.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .help("How strips meet where three or more edges come together.")
+                case .tool(let tool, let values, _):
+                    MeshToolControls(editor: editorState, tool: tool, values: values)
                 case .knife(let first, let active):
                     editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
                     editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }
@@ -650,13 +566,16 @@ public struct InspectorView: View {
                 case .text: return ("textformat", AppleStudioPalette.meshTint, "Text")
                 case .splats: return ("circle.hexagongrid.fill", AppleStudioPalette.meshTint, "Gaussian splat proxy")
                 case .volume: return ("cube", AppleStudioPalette.meshTint, "Volume")
+                case .surface: return ("skew", AppleStudioPalette.meshTint, "Smooth surface")
                 case .metaballs: return ("circle.hexagongrid", AppleStudioPalette.meshTint, "Metaballs")
                 case nil: return ("cube.fill", AppleStudioPalette.meshTint, "Mesh")
                 }
             case .light: return ("sun.max.fill", AppleStudioPalette.lightTint, "Light")
             case .camera: return ("video.fill", AppleStudioPalette.cameraTint, "Camera")
-            case .empty where obj.forceField != nil: return (obj.forceField?.kind.symbol ?? "wind", AppleStudioPalette.emptyTint, "Force")
-            case .empty: return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
+            case .empty:
+                if let kind = obj.volume?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, kind.title) }
+                if let kind = obj.forceField?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, "Force") }
+                return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
             }
         }()
         return HStack(spacing: 9) {
@@ -750,7 +669,7 @@ public struct InspectorView: View {
         }
     }
 
-    private func vectorRow(label: String, values: Binding<InspectorTransformFields.Vector>) -> some View {
+    private func vectorRow(label: String, values: Binding<TransformFields.Vector>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .font(.system(size: 10.5, weight: .medium))
@@ -788,7 +707,9 @@ public struct InspectorView: View {
             return
         }
         do {
-            transformFields = try InspectorTransformFields(snapshot: editorState.snapshot, object: object,
+            // Keyed objects show where the playhead puts them, because an edit continues from there.
+            let scene = editorState.hasActivePreview ? editorState.snapshot : editorState.sceneToMove
+            transformFields = try TransformFields(snapshot: scene, object: scene.objects[object.id] ?? object,
                                                            world: useWorldTransformFields)
             transformIssue = nil
         } catch TransformError.unrepresentableShear {
@@ -814,14 +735,7 @@ public struct InspectorView: View {
             return
         }
 
-        // ANIM-02: if object has transform animation tracks and Auto Key is OFF, notify user to insert key or revert
-        if editorState.snapshot.hasTransformAnimationTracks(for: obj.id) {
-            if editorState.autoKeyEnabled {
-                editorState.insertKeyframeForActiveSelection()
-            } else {
-                editorState.pendingTemporaryPoseWarning = "Modified keyed object '\(obj.name)' with Auto Key OFF. Press K to keyframe."
-            }
-        }
+        editorState.noteMove(of: [obj.id])
     }
 
     // MARK: - Shared Mesh Info (SCN-02)
@@ -884,6 +798,7 @@ public struct InspectorView: View {
                 } else {
                     EmptyView()
                 }
+                GeometryGraphInspector(editor: editorState, object: obj, graph: graph)
 
                 HStack(spacing: 6) {
                     Button {
@@ -1184,28 +1099,15 @@ public struct InspectorView: View {
                 Text(String(format: "%.2f", offset.x)).font(.caption2.monospacedDigit())
             }
 
-        case .bevel(let width, let segs, let filter, let angle):
-            HStack {
-                Text("Width").font(.caption2)
-                Slider(value: Binding(
-                    get: { width },
-                    set: { w in
-                        var copy = modifier
-                        copy.kind = .bevel(width: w, segments: segs, filter: filter, angleDegrees: angle)
-                        _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
-                    }
-                ), in: 0.005...0.4)
-                Text(String(format: "%.3f", width)).font(.caption2.monospacedDigit())
+        case .bevel(let width, let segs, let filter, let angle, let shape):
+            BevelModifierControls(unit: editorState.snapshot.displayUnit, width: width, segments: segs, filter: filter, angle: angle, shape: shape,
+                                  note: editorState.currentPacket?.diagnostics.first {
+                                      $0.code == ModifierStackEvaluator.bevelNoteCode && $0.targetEntity == modifier.id.uuidString
+                                  }?.message) { kind in
+                var copy = modifier
+                copy.kind = kind
+                _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
             }
-            Stepper("Segments: \(segs)", value: Binding(
-                get: { segs },
-                set: { s in
-                    var copy = modifier
-                    copy.kind = .bevel(width: width, segments: s, filter: filter, angleDegrees: angle)
-                    _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
-                }
-            ), in: 1...8)
-            .font(.caption)
 
         case .solidify(let thickness, let offset, let rim):
             HStack {
@@ -1380,11 +1282,22 @@ public struct InspectorView: View {
         case .surface(let settings):
             let candidates = editorState.snapshot.objectOrder.compactMap { editorState.snapshot.objects[$0] }
                 .filter { $0.id != obj.id && $0.kind.meshData != nil }
-            SurfaceModifierView(operation: settings, candidates: candidates) { next in
+            let onCanvas = editorState.lattice.isEditing(modifier.id, of: obj.id, editor: editorState)
+            SurfaceModifierView(operation: settings, candidates: candidates,
+                                canvasPoint: onCanvas ? editorState.lattice.activePoint(in: editorState) : nil,
+                                choosePoint: { if onCanvas { editorState.lattice.choose($0, editor: editorState) } }) { next in
                 var copy = modifier
                 copy.kind = .surface(next)
                 _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))
             }.id(modifier.id)
+            if case .lattice = settings {
+                Button(onCanvas ? "Done" : "Edit Points") {
+                    if onCanvas { editorState.lattice.stop(editor: editorState) } else { editorState.lattice.start(modifier.id, of: obj.id, editor: editorState) }
+                }
+                .controlSize(.small)
+                .help("Move the lattice points on the canvas")
+                .accessibilityIdentifier("macpoly.inspector.lattice.editPoints")
+            }
         case .boolean(let operation, let targetObjectID):
             let candidates: [SceneObject] = editorState.snapshot.objectOrder.compactMap { oid in
                 guard oid != obj.id, let c = editorState.snapshot.objects[oid], c.kind.meshData != nil else { return nil }
@@ -1924,6 +1837,10 @@ public struct InspectorView: View {
                         .controlSize(.small)
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("macpoly.inspector.smartUVUnwrap")
+                        if let question = editorState.openPaintMoveQuestion {
+                            Text(question.text).font(.caption).fixedSize(horizontal: false, vertical: true)
+                            HStack { PaintMoveButtons(editor: editorState) }.controlSize(.small)
+                        }
                     }
 
                     Divider()
@@ -2104,6 +2021,9 @@ public struct InspectorView: View {
                             }
                         }
                     }
+
+                    RigToolsCard(editor: editorState, skeletonID: effectiveSelectedID,
+                                 dualQuaternion: activeMeshData?.skinBinding?.useDualQuaternion ?? bindUseDualQuaternion)
 
                     // 2. Active Mesh Skinning Controls
                     if let obj = activeObject, let mData = activeMeshData {
@@ -2576,94 +2496,6 @@ public struct InspectorView: View {
     }
 
     // MARK: - Camera & Light Sections (SURF-03)
-
-    private func cameraSection(obj: SceneObject, camera: CameraData) -> some View {
-        let isPersp: Bool = {
-            if case .perspective = camera.projection { return true }
-            return false
-        }()
-
-        return StudioSection("Camera", systemImage: "video", open: true) {
-            VStack(alignment: .leading, spacing: 6) {
-                Picker("Projection", selection: Binding(
-                    get: { isPersp },
-                    set: { persp in
-                        var copy = camera
-                        copy.projection = persp ? .perspective(focalLengthMM: 36.0) : .orthographic(width: 8.0)
-                        _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                    }
-                )) {
-                    Text("Perspective").tag(true)
-                    Text("Parallel").tag(false)
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-
-                switch camera.projection {
-                case .perspective(let fl):
-                    HStack {
-                        Text("Lens").font(.caption)
-                        Slider(value: Binding(
-                            get: { fl },
-                            set: { v in
-                                var copy = camera
-                                copy.projection = .perspective(focalLengthMM: v)
-                                _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                            }
-                        ), in: 12...200)
-                        Text(String(format: "%.0f mm", fl)).font(.caption.monospacedDigit())
-                    }
-                case .orthographic(let w):
-                    HStack {
-                        Text("Width").font(.caption)
-                        Slider(value: Binding(
-                            get: { w },
-                            set: { v in
-                                var copy = camera
-                                copy.projection = .orthographic(width: v)
-                                _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                            }
-                        ), in: 0.5...100)
-                        Text(String(format: "%.1f m", w)).font(.caption.monospacedDigit())
-                    }
-                }
-
-                Toggle("Show the picture edge", isOn: Binding(
-                    get: { camera.showSafeFrame },
-                    set: { v in
-                        var copy = camera
-                        copy.showSafeFrame = v
-                        _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                    }
-                ))
-                .font(.caption)
-
-                Toggle("Camera follows my view", isOn: Binding(
-                    get: { camera.lockedToView },
-                    set: { v in
-                        var copy = camera
-                        copy.lockedToView = v
-                        _ = editorState.commit(.updateCamera(objectID: obj.id, camera: copy))
-                    }
-                ))
-                .font(.caption)
-
-                HStack {
-                    Button(editorState.snapshot.renderSettings.activeCameraID == obj.id ? "Takes the Final Shot" : "Use for the Final Shot") {
-                        _ = editorState.commit(.setActiveCamera(obj.id))
-                    }
-                    .controlSize(.small)
-                    .disabled(editorState.snapshot.renderSettings.activeCameraID == obj.id)
-
-                    Button("Look Through") {
-                        editorState.editorCamera.activeSceneCameraID = obj.id
-                        editorState.reevaluateScene()
-                    }
-                    .controlSize(.small)
-                }
-            }
-        }
-    }
 
     private func lightSection(obj: SceneObject, light: LightData) -> some View {
         let kindIndex: Int = {

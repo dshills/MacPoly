@@ -130,6 +130,7 @@ public enum LibraryArchive {
         try fm.createDirectory(at:stage,withIntermediateDirectories:false)
         defer { if fm.fileExists(atPath:stage.path) { try? fm.removeItem(at:stage) } }
         try fm.createDirectory(at:stage.appending(path:"Libraries"),withIntermediateDirectories:false)
+        var written = Set<DocumentID>()
         for link in snapshot.libraryLinks {
             try Task.checkCancellation()
             guard let url = sources[link.id] else { throw LibraryError("Choose the matching package for \(link.name).") }
@@ -138,6 +139,8 @@ public enum LibraryArchive {
                   source.semanticHash() == link.sourceHash else {
                 throw LibraryError("The source version for \(link.name) changed. Resync or select the pinned generation.")
             }
+            // Several assets of one project share its package.
+            guard written.insert(link.sourceID).inserted else { continue }
             // Write the same identity and generation to the empty staging area.
             source.generation -= 1
             _ = try PackageWriter().write(snapshot:source,to:sourceURL(stage,link))

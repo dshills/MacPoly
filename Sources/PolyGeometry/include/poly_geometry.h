@@ -82,6 +82,75 @@ PGStatus pg_gas_detail_plane(const PGFluidCell* base, size_t count,
                              PGFluidCell* fine, float* signal,
                              const PGGasDetail* settings, int32_t plane);
 
+// Frames of baked smoke. A cell is 4 bytes: a half-float density, then an 8-bit temperature and an 8-bit flame.
+// Cells run along x first, then y, then z. A frame leaves out bricks of 8 x 8 x 8 cells that are empty.
+PGStatus pg_volume_pack(const void* cells, int32_t nx, int32_t ny, int32_t nz, void* out, size_t capacity, size_t* size);
+PGStatus pg_volume_check(const void* frame, size_t size, int32_t nx, int32_t ny, int32_t nz);
+// Check a frame before unpacking it. A short one is refused, but its cells are not looked at again.
+PGStatus pg_volume_unpack(const void* frame, size_t size, int32_t nx, int32_t ny, int32_t nz, void* cells);
+
+// Smoke and fire in a box of nx x ny x nz cells. Velocities sit on cell faces, in metres per second along the axes of the box.
+typedef struct PGGas PGGas;
+
+typedef struct PGGasSettings {
+    int32_t nx, ny, nz;
+    float cell[3];           // size of a cell in metres
+    uint32_t openSides;      // bits: -x, +x, -y, +y, -z, +z
+    float buoyancy, weight;  // metres per second squared
+    float swirl, turbulence, fade, cooling, burn;
+    uint32_t seed;
+} PGGasSettings;
+
+// A triangle mesh in cell units, where the box runs from 0 to nx, ny and nz.
+typedef struct PGGasSource {
+    const double* points;       // x, y, z
+    const float* velocities;    // x, y, z in metres per second for each point, or NULL when it stands still
+    size_t pointCount;
+    const int32_t* triangles;   // three point indices each
+    size_t triangleCount;
+    bool closed;                // fills its inside. Otherwise only the surface counts
+    bool obstacle;
+    float smoke, heat, fuel;    // added per second
+    float speed, inherit;
+} PGGasSource;
+
+// Work that can be split by z. The slices of one pass may run at the same time and in any order with the same result.
+// Finish a pass before the next one. Each pass covers 0..<nz.
+typedef enum PGGasPass {
+    PG_GAS_EMIT = 0,
+    PG_GAS_CURL = 1,
+    PG_GAS_FORCE = 2,
+    PG_GAS_ACCELERATE = 3,
+    PG_GAS_DIVERGENCE = 4,
+    PG_GAS_RED = 5,
+    PG_GAS_BLACK = 6,
+    PG_GAS_RESIDUAL = 7,       // maximum: the largest divergence left, per second
+    PG_GAS_PROJECT = 8,        // maximum: the most cells that any gas crosses per second
+    PG_GAS_TRACE_X = 9,
+    PG_GAS_ADVECT_X = 10,
+    PG_GAS_TRACE_Y = 11,
+    PG_GAS_ADVECT_Y = 12,
+    PG_GAS_TRACE_Z = 13,
+    PG_GAS_ADVECT_Z = 14,
+    PG_GAS_TRACE_SMOKE = 15,
+    PG_GAS_ADVECT_SMOKE = 16,
+    PG_GAS_WRITE = 17          // fills `cells` with 4 bytes for each cell, as pg_volume_pack reads them
+} PGGasPass;
+
+PGStatus pg_gas_create(const PGGasSettings* settings, PGGas** out);
+void pg_gas_destroy(PGGas* gas);
+// Replace all emitters and obstacles: clear, add each one, finish.
+PGStatus pg_gas_clear_sources(PGGas* gas);
+PGStatus pg_gas_add_source(PGGas* gas, const PGGasSource* source);
+PGStatus pg_gas_finish_sources(PGGas* gas);
+// `up` points against gravity in the axes of the box.
+PGStatus pg_gas_begin_step(PGGas* gas, float seconds, double time, const float up[3]);
+PGStatus pg_gas_pass(PGGas* gas, PGGasPass pass, int32_t from, int32_t to, void* cells, double* maximum);
+// Between PG_GAS_DIVERGENCE and PG_GAS_RED: sealed pockets get as much gas as they lose.
+PGStatus pg_gas_balance(PGGas* gas);
+// After PG_GAS_ADVECT_SMOKE: the advected values become the current ones.
+PGStatus pg_gas_end_step(PGGas* gas);
+
 typedef enum PGDomain {
     PG_DOMAIN_VERTEX = 0,
     PG_DOMAIN_EDGE = 1,
@@ -98,7 +167,12 @@ typedef enum PGEdgeFlag {
 
 typedef enum PGFaceFlag {
     PG_FACE_NONE = 0,
-    PG_FACE_SMOOTH = 1 << 0
+    PG_FACE_SMOOTH = 1 << 0,
+    // Bits 8 to 23 hold the sculpt face set, 0 for none. They live in the face
+    // record, so every operation that copies a face keeps its set.
+    PG_FACE_SET_SHIFT = 8,
+    PG_FACE_SET_BITS = 0x00FFFF00,
+    PG_FACE_SCULPT_HIDDEN = 1 << 24
 } PGFaceFlag;
 
 typedef enum PGCornerFlag {
@@ -128,13 +202,22 @@ typedef enum PGSculptBrush {
     PG_BRUSH_TWIST = 10,
     PG_BRUSH_ELASTIC_GRAB = 11,
     PG_BRUSH_SCRAPE = 12,
-    PG_BRUSH_CLOTH_FOLD = 13
+    PG_BRUSH_CLOTH_FOLD = 13,
+    PG_BRUSH_LAYER = 14,
+    PG_BRUSH_BLOB = 15,
+    PG_BRUSH_FILL = 16,
+    PG_BRUSH_NUDGE = 17,
+    PG_BRUSH_SLIDE_RELAX = 18,
+    PG_BRUSH_MULTIPLANE_SCRAPE = 19,
+    PG_BRUSH_POSE = 20,
+    PG_BRUSH_FACE_SET = 21
 } PGSculptBrush;
 
 typedef enum PGBevelFilter {
     PG_BEVEL_FILTER_ALL = 0,
     PG_BEVEL_FILTER_ANGLE = 1,
-    PG_BEVEL_FILTER_SHARP = 2
+    PG_BEVEL_FILTER_SHARP = 2,
+    PG_BEVEL_FILTER_WEIGHT = 3 // edges with a bevel weight, each at its share of the width
 } PGBevelFilter;
 
 typedef enum PGFalloffMode {
@@ -512,6 +595,8 @@ PGMeshRef pg_mesh_create_uv_sphere(const uint8_t uuid[16], double radius, uint32
 PGMeshRef pg_mesh_create_cylinder(const uint8_t uuid[16], double radius, double height, uint32_t segments, bool capEnds);
 PGMeshRef pg_mesh_create_cone(const uint8_t uuid[16], double radiusBottom, double radiusTop, double height, uint32_t segments, bool capEnds);
 PGMeshRef pg_mesh_create_torus(const uint8_t uuid[16], double majorRadius, double minorRadius, uint32_t majorSegments, uint32_t minorSegments);
+PGMeshRef pg_mesh_create_circle(const uint8_t uuid[16], double radius, uint32_t segments, bool fan);
+PGMeshRef pg_mesh_create_geo_sphere(const uint8_t uuid[16], double radius, uint32_t divisions);
 PGMeshRef pg_mesh_create_sinusoid_grid(const uint8_t uuid[16], uint32_t quadsX, uint32_t quadsZ, double sizeX, double sizeZ, double amplitude, uint32_t seed);
 
 // Build from raw indexed polygon soup (OBJ / GLB import).
@@ -643,6 +728,11 @@ PGStatus pg_mesh_replace_positions(
     PGMeshRef mesh, const PGVec3d* positions, size_t count,
     PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
 );
+
+// The same edit for one frame of a moving mesh. Accepts exactly the positions
+// that pg_mesh_replace_positions accepts, but stops at the first bad face and
+// gives no diagnostics.
+PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size_t count, PGMeshRef* outMesh);
 
 // The same edit for a deformer that also turned the authored split normals.
 // One unit normal per corner. Corners without a split normal ignore theirs.
@@ -878,8 +968,12 @@ PGStatus pg_mesh_recalculate_normals(
 );
 
 // Bits 0 and 1 remain independent sharp and seam bits. The upper 30 bits
-// carry a normalized crease. Set/clear PG_EDGE_CREASE resets the whole field.
+// carry a normalized crease and bevel weight. Set/clear PG_EDGE_CREASE replaces
+// the whole crease and keeps the bevel weight.
 float pg_edge_crease_weight(uint32_t flags);
+float pg_edge_bevel_weight(uint32_t flags);
+PGStatus pg_mesh_set_edge_bevel_weights(PGMeshRef mesh, const uint64_t* edgeIDs,
+                                        const float* weights, size_t count, PGMeshRef* outMesh);
 PGStatus pg_mesh_set_edge_creases(PGMeshRef mesh, const uint64_t* edgeIDs,
                                   const float* weights, size_t count, PGMeshRef* outMesh);
 
@@ -1010,6 +1104,76 @@ PGStatus pg_uv_pack_islands(PGMeshRef mesh, uint32_t textureSize, uint32_t paddi
 PGStatus pg_uv_stitch_edges(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 PGStatus pg_uv_analyze(PGMeshRef mesh, PGUVAnalysis* outAnalysis);
 
+typedef struct PGVec2d {
+    double x, y;
+} PGVec2d;
+
+// Return false to cancel.
+typedef bool (*PGUVContinue)(void* context);
+
+typedef enum PGUVRotation {
+    PG_UV_ROTATE_NONE = 0,
+    PG_UV_ROTATE_QUARTER = 1,
+    PG_UV_ROTATE_ANY = 2
+} PGUVRotation;
+
+typedef struct PGUVPackOptions {
+    PGVec2d min, max;  // Area to fill.
+    double gap;        // Distance between pieces and to the edge of the area, in UV units.
+    double pixel;      // Used by pg_uv_pack_islands only.
+    PGUVRotation rotation;
+    bool keepScale;    // Place pieces at their present size, or fail.
+    bool equalize;     // Give every piece the same UV area per surface area first.
+    bool keepStacks;   // Pieces that lie exactly on top of each other stay together.
+} PGUVPackOptions;
+
+// Packs the pieces that own one of the faces, or all without faces. Pinned pieces and all others stay and are avoided.
+PGStatus pg_uv_pack(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, const PGUVPackOptions* options,
+                    PGUVContinue keepGoing, void* context, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// Replaces the active map. Pins, seams and the other maps stay. A corner that changes counts as mapped.
+PGStatus pg_uv_set_coordinates(PGMeshRef mesh, const PGVec2f* uv, size_t count, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// An immutable description of the active map. A point is every corner that shares a mesh vertex, a piece and a place.
+// It may be read from several threads. Arrays live as long as the layout.
+typedef struct PGUVLayoutOpaque* PGUVLayoutRef;
+typedef struct PGUVSolverOpaque* PGUVSolverRef;
+typedef enum PGUVPointFlag {
+    PG_UV_POINT_PINNED = 1 << 0,
+    PG_UV_POINT_BORDER = 1 << 1
+} PGUVPointFlag;
+
+PGStatus pg_uv_layout_create(PGMeshRef mesh, PGUVLayoutRef* outLayout, PGDiagnosticList* outDiagnostics);
+void pg_uv_layout_free(PGUVLayoutRef layout);
+size_t pg_uv_layout_point_count(PGUVLayoutRef layout);
+size_t pg_uv_layout_piece_count(PGUVLayoutRef layout);
+const PGVec2f* pg_uv_layout_points(PGUVLayoutRef layout);
+const uint8_t* pg_uv_layout_point_flags(PGUVLayoutRef layout);
+const uint32_t* pg_uv_layout_corner_points(PGUVLayoutRef layout);
+const uint32_t* pg_uv_layout_face_pieces(PGUVLayoutRef layout);
+const uint32_t* pg_uv_layout_corner_twins(PGUVLayoutRef layout);  // UINT32_MAX on an open edge
+const uint8_t* pg_uv_layout_corner_joined(PGUVLayoutRef layout);  // The edge that leaves the corner continues on its other side.
+
+// Per face stretch for a set of points. Area is log2 of the detail compared with the average, so 0 is even.
+// Angle is 0 for a shape kept exactly and 1 for a collapsed or folded one.
+PGStatus pg_uv_layout_stretch(PGUVLayoutRef layout, const PGVec2f* points, bool angle, float* faceValues);
+
+// Eases one round area. fixedPoints holds one byte per point and may be null. Changes points in place.
+PGStatus pg_uv_layout_relax_brush(PGUVLayoutRef layout, PGVec2f* points, const uint8_t* fixedPoints, PGVec2f center, float radius, float strength);
+
+// As-rigid-as-possible solver for the points marked in movable. All others are anchors.
+PGStatus pg_uv_solver_create(PGUVLayoutRef layout, const PGVec2f* points, const uint8_t* movable, bool fitScale, PGUVSolverRef* outSolver, PGDiagnosticList* outDiagnostics);
+void pg_uv_solver_free(PGUVSolverRef solver);
+// Moves anchors. Free points of the same part follow at once, and the next step settles them.
+PGStatus pg_uv_solver_move(PGUVSolverRef solver, const uint32_t* points, const PGVec2f* positions, size_t count);
+PGStatus pg_uv_solver_step(PGUVSolverRef solver, uint32_t rounds, uint32_t innerRounds, PGUVContinue keepGoing, void* context, double* outMovement);
+// Writes all points. With guard set, a triangle that faced the right way in the starting points never comes out folded.
+void pg_uv_solver_read(PGUVSolverRef solver, bool guard, PGVec2f* points);
+
+// Lays pieces with the same faces and proportions on the piece that owns targetFace. outCounts: stacked, different, pinned.
+PGStatus pg_uv_stack_pieces(PGMeshRef mesh, uint64_t targetFace, const uint64_t* faceIDs, size_t faceCount, double tolerance,
+                            PGUVContinue keepGoing, void* context, PGMeshRef* outMesh, size_t outCounts[3], PGDiagnosticList* outDiagnostics);
+
 // ============================================================================
 // Sculpt Engine (GEO-04)
 // ============================================================================
@@ -1025,6 +1189,12 @@ PGStatus pg_multires_capture(PGMeshRef rest, PGMeshRef deformed, PGMultiresPatch
                              size_t capacity, size_t* written);
 PGStatus pg_multires_restore(PGMeshRef rest, const PGMultiresPatch* patches, size_t count,
                              PGMeshRef* result, PGDiagnosticList* diagnostics);
+// One more level. Unlike the subdivide modifier it takes and gives levels with folded quads.
+PGStatus pg_multires_subdivide(PGMeshRef mesh, uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+// Strokes can fold the quads of a level over themselves. Ordinary validation refuses that, so give everything
+// outside the sculpt the surface with those quads split in two. The points and all other faces stay.
+bool pg_mesh_has_folds(PGMeshRef mesh);
+PGStatus pg_mesh_split_folds(PGMeshRef mesh, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 PGStatus pg_multires_reproject(PGMeshRef rest, PGMeshRef deformed, PGMeshRef target, double tolerance,
                                PGMeshRef* result, PGDiagnosticList* diagnostics);
 PGStatus pg_multires_session_begin(PGMeshRef mesh, const uint32_t* hiddenFaces, size_t hiddenCount,
@@ -1064,6 +1234,110 @@ PGStatus pg_sculpt_session_stroke(
 PGMeshRef pg_sculpt_session_snapshot(PGSculptSessionRef session);
 PGStatus pg_sculpt_session_finish(PGSculptSessionRef session, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 void pg_sculpt_session_cancel(PGSculptSessionRef session);
+
+// Everything below is optional. A session without options behaves as before.
+typedef struct PGSculptStampOpaque* PGSculptStampRef;
+
+// One grayscale picture, 0 to 1, at most 2048 on a side. The pixels are copied.
+PGStatus pg_sculpt_stamp_create(const float* pixels, uint32_t width, uint32_t height, PGSculptStampRef* outStamp);
+void pg_sculpt_stamp_release(PGSculptStampRef stamp);
+
+typedef enum PGSculptAutoMask {
+    PG_AUTOMASK_FACE_SET = 1 << 0,     // the set under the start of the stroke
+    PG_AUTOMASK_CONNECTED = 1 << 1,    // the connected part under the start
+    PG_AUTOMASK_OPEN_BORDERS = 1 << 2,
+    PG_AUTOMASK_CAVITIES = 1 << 3,
+    PG_AUTOMASK_EDGES = 1 << 4
+} PGSculptAutoMask;
+
+typedef enum PGSculptStampMode {
+    PG_STAMP_UPRIGHT = 0, // the same way up for every dab
+    PG_STAMP_ALONG = 1,   // turned with the stroke
+    PG_STAMP_ROLLED = 2   // printed along the stroke like a paint roller
+} PGSculptStampMode;
+
+typedef struct PGSculptOptions {
+    uint32_t autoMask;
+    double creaseAmount;  // 0 to 1, for cavities and edges
+    double planeAngle;    // radians between the two planes of the multi-plane scrape
+    double layerHeight;   // object units, 0 follows the brush size
+    uint32_t faceSet;     // painted by the face set brush
+    PGSculptStampRef stamp;
+    PGSculptStampMode stampMode;
+    double stampScale;    // size of the picture relative to the brush
+    double stampAngle;    // radians
+    double stampJitter;   // random turn, 0 none to 1 any angle
+    PGVec3d stampUp;      // upward direction in object space
+    bool stampWhole;      // keep the picture visible up to the rim
+    uint32_t seed;
+} PGSculptOptions;
+
+PGStatus pg_sculpt_session_set_options(PGSculptSessionRef session, const PGSculptOptions* options);
+// Radial symmetry draws one stroke in several passes. Each keeps its own state.
+PGStatus pg_sculpt_session_set_pass(PGSculptSessionRef session, uint32_t pass);
+// Take back every change of this session and start the stroke again.
+PGStatus pg_sculpt_session_reset(PGSculptSessionRef session);
+
+// What a stroke remembers from its start. Dynamic detail replaces the session
+// for every dab and carries this over.
+typedef struct PGSculptStrokeState {
+    bool started, hasMirror, hasDirection;
+    int32_t startSide; // sign of x at the start with symmetry, 0 on the plane
+    uint32_t faceSet, mirrorFaceSet;
+    uint64_t part, mirrorPart; // lowest vertex ID of the connected part
+    double travelled;
+    uint32_t dabs;
+    PGVec3d direction;
+} PGSculptStrokeState;
+PGSculptStrokeState pg_sculpt_session_stroke_state(PGSculptSessionRef session);
+PGStatus pg_sculpt_session_set_stroke_state(PGSculptSessionRef session, PGSculptStrokeState state);
+
+// One value per face: PG_FACE_SET_BITS and PG_FACE_SCULPT_HIDDEN, nothing else.
+PGStatus pg_mesh_set_face_sets(PGMeshRef mesh, const uint32_t* values, size_t count, PGMeshRef* outMesh);
+bool pg_mesh_has_face_sets(PGMeshRef mesh);
+// The surface without its hidden faces and the listed ones, for display only. Pieces that touch in one point are
+// split there. `previous` may be null or an earlier result: when only points moved, it is updated instead of rebuilt.
+PGStatus pg_mesh_visible_part(PGMeshRef mesh, const uint32_t* hiddenFaces, size_t hiddenCount, PGMeshRef previous,
+                              PGMeshRef* outMesh);
+// Add a ring of faces around one set, or give its outermost ring to the sets next to it.
+PGStatus pg_mesh_face_set_resize(PGMeshRef mesh, uint32_t faceSet, bool grow, uint32_t steps, PGMeshRef* outMesh);
+typedef enum PGFaceSetSource {
+    PG_FACE_SETS_FROM_PARTS = 0,
+    PG_FACE_SETS_FROM_UV = 1,     // UV pieces and marked seams
+    PG_FACE_SETS_FROM_SHARP = 2,  // marked sharp edges and edges above the angle
+    PG_FACE_SETS_FROM_MATERIALS = 3
+} PGFaceSetSource;
+// Writes region numbers from 1 for each face, in face order.
+PGStatus pg_mesh_face_regions(PGMeshRef mesh, PGFaceSetSource source, double angle,
+                              uint32_t* outRegions, size_t count, uint32_t* outRegionCount);
+
+typedef enum PGMaskEdit {
+    PG_MASK_GROW = 0, PG_MASK_SHRINK = 1, PG_MASK_BLUR = 2, PG_MASK_SHARPEN = 3,
+    PG_MASK_CAVITIES = 4, // protect hollows
+    PG_MASK_EDGES = 5     // protect ridges
+} PGMaskEdit;
+PGStatus pg_mesh_mask_edit(PGMeshRef mesh, PGMaskEdit edit, uint32_t steps, PGMeshRef* outMesh);
+
+// An outline drawn on the screen. `toClip` takes object space to clip space, and
+// the outline is in normalized device coordinates. `eye` is the viewer in object
+// space: a point with w 1, or the direction toward the viewer with w 0.
+typedef struct PGScreenOutline {
+    PGMat4d toClip;
+    double eye[4];
+    const double* xy; // pairs
+    size_t count;
+    bool symmetryX;
+} PGScreenOutline;
+PGStatus pg_mesh_mask_outline(PGMeshRef mesh, PGScreenOutline outline, bool frontOnly, bool erase,
+                              PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+// Turn the masked faces into a closed shell. A positive thickness grows outward.
+PGStatus pg_mesh_mask_extract(PGMeshRef mesh, double threshold, double thickness, const uint8_t uuid[16],
+                              PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+// Cut the outline out of a closed triangle mesh, or fill it from front to back.
+// The result is closed. Anything else is refused and leaves no output.
+// `keepGoing` may be null. It is asked often on the calling thread. False ends the work with PG_ERR_CANCELLED.
+PGStatus pg_mesh_trim_outline(PGMeshRef mesh, PGScreenOutline outline, bool fill, uint32_t faceSet,
+                              bool (*keepGoing)(void), PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 
 PGStatus pg_mesh_mask_invert(PGMeshRef mesh, PGMeshRef* outMesh);
 PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh);
@@ -1307,6 +1581,143 @@ PGStatus pg_wear_fingerprint(PGMeshRef mesh, uint64_t outHash[2]);
 // Extend covered RGBA8 texels by `steps` rings, 64 at most. `covered` holds one byte per texel and is updated.
 void pg_dilate_islands(uint8_t* rgba8, uint8_t* covered, uint32_t width, uint32_t height, uint32_t steps);
 
+// MARK: - Surface painting
+
+// Finds the texels of a UV map that lie near a place on the surface, so that a brush measures distance on the
+// object and never in the map. Work is split into square blocks of texels. Positions are in world space.
+#define PG_PAINT_BLOCK 128
+#define PG_PAINT_BLOCK_TEXELS 16384
+
+typedef struct PGPaintSessionOpaque* PGPaintSessionRef;
+typedef struct PGPaintPatchOpaque* PGPaintPatchRef;
+
+typedef struct PGPaintSetup {
+    PGMat4d transform;  // Object to world.
+    uint32_t width;     // Texels in one tile.
+    uint32_t height;
+    uint32_t margin;    // Texels painted past the border of a UV piece, 0...7.
+    bool tiled;         // UDIM tiles. Otherwise only the 0...1 square counts.
+} PGPaintSetup;
+
+typedef struct PGPaintHit {
+    bool hit;
+    double distance;
+    PGVec3d point;
+    PGVec3d normal;     // Faces the ray.
+    uint64_t faceID;
+    uint32_t slot;
+    uint32_t triangle;
+    uint32_t tile;      // UDIM number, or 0 when the place has no texel.
+    uint32_t x;
+    uint32_t y;
+    double texelSize;   // World length of one texel here. Zero where the map is collapsed.
+} PGPaintHit;
+
+typedef struct PGPaintBlock {
+    uint32_t tile;
+    uint16_t x;
+    uint16_t y;
+} PGPaintBlock;
+
+typedef struct PGPaintTexel {
+    float x, y, z;      // Relative to the origin of the patch.
+    float facing;       // Cosine to the normal of the patch, or -2 where the texel is not part of it.
+} PGPaintTexel;
+
+// The mesh may be released after this call. Uses the render UV map.
+PGStatus pg_paint_begin(PGMeshRef mesh, const PGPaintSetup* setup, PGPaintSessionRef* outSession);
+void pg_paint_end(PGPaintSessionRef session);
+// Claims texels for the nearest UV piece. Rows are block rows. Every row of a tile has to be prepared once before
+// patches of that slot are read. Different rows may be prepared at the same time.
+PGStatus pg_paint_tiles(PGPaintSessionRef session, uint32_t slot, uint32_t* outTiles, size_t capacity, size_t* outCount);
+PGStatus pg_paint_prepare(PGPaintSessionRef session, uint32_t slot, uint32_t tile, uint32_t blockRow);
+PGPaintHit pg_paint_raycast(PGPaintSessionRef session, PGVec3d origin, PGVec3d direction);
+// Surface within `radius` of a point that does not face away from `normal`.
+PGStatus pg_paint_near(PGPaintSessionRef session, uint32_t slot, PGVec3d center, PGVec3d normal, double radius, PGPaintPatchRef* outPatch);
+// Whole faces. NULL takes the whole slot.
+PGStatus pg_paint_faces(PGPaintSessionRef session, uint32_t slot, const uint64_t* faceIDs, size_t count, PGPaintPatchRef* outPatch);
+// The UV piece that holds a triangle.
+PGStatus pg_paint_island(PGPaintSessionRef session, uint32_t triangle, PGPaintPatchRef* outPatch);
+void pg_paint_patch_release(PGPaintPatchRef patch);
+size_t pg_paint_patch_blocks(PGPaintPatchRef patch, const PGPaintBlock** outBlocks, PGVec3d* outOrigin);
+// Fills PG_PAINT_BLOCK_TEXELS entries and returns how many are part of the patch. Safe from several threads.
+size_t pg_paint_patch_read(PGPaintPatchRef patch, size_t block, PGPaintTexel* outTexels);
+// `marks` holds one byte per texel of each tile in order, 1 where the color is similar. Connected texels become 2.
+// Follows the surface across the borders of UV pieces.
+PGStatus pg_paint_flood(PGPaintSessionRef session, uint32_t slot, const uint32_t* tiles, size_t tileCount,
+                        uint32_t tile, uint32_t x, uint32_t y, uint8_t* marks);
+
+typedef struct PGPaintPicture {
+    const uint8_t* pixels; // RGBA8, straight alpha.
+    uint32_t width;
+    uint32_t height;
+} PGPaintPicture;
+
+typedef struct PGPaintDab {
+    float center[3];    // Relative to the origin of the patch.
+    float across[3];    // Unit vectors in the plane of the brush, already turned.
+    float down[3];
+    float radius;
+    float hardness;     // 0...1
+    float flow;         // 0...1
+    bool buildUp;       // Passing twice adds up. Otherwise the strongest dab counts.
+    PGPaintPicture tip; // Alpha times brightness shapes the brush. NULL is round.
+} PGPaintDab;
+
+typedef enum PGPaintPlane {
+    PG_PAINT_COLOR = 0,  // sRGB color, coverage
+    PG_PAINT_FINISH = 1, // Roughness, its coverage, metalness, its coverage
+    PG_PAINT_HEIGHT = 2, // 16-bit height, low byte first, coverage
+    PG_PAINT_MASK = 3    // Value in the first byte
+} PGPaintPlane;
+
+// Adds one dab to a block of stroke coverage. `added` receives the share of the new coverage that this dab brought.
+bool pg_paint_stamp(const PGPaintTexel* texels, const PGPaintDab* dab, float* coverage, float* added);
+// Mixes a picture into per-texel paint, four floats each. `projection` holds three rows of four that give u*w, v*w and w.
+// NULL lays the picture over the brush. Color planes convert to linear light. Alpha scales the paint.
+void pg_paint_tint(const PGPaintTexel* texels, const PGPaintDab* dab, const float* projection, PGPaintPicture picture,
+                   PGPaintPlane plane, const float* added, float* paint);
+// Lays a stroke over layer pixels. `paint` is per texel, or `value` is used for all. With `fade`, `paint` belongs to
+// the color plane and only its alpha scales `value`. Values are premultiplied by their coverage.
+void pg_paint_apply(const uint8_t* before, uint8_t* after, PGPaintPlane plane, const float* coverage, const float* paint,
+                    const float value[4], const bool channels[2], float strength, bool erase, bool fade);
+// Coverage and paint of a gradient drawn on screen from `line[0,1]` to `line[2,3]`. `projection` as in pg_paint_tint.
+void pg_paint_gradient(const PGPaintTexel* texels, const float projection[12], const float line[4], bool radial,
+                       const float from[4], const float to[4], float* coverage, float* paint);
+// Sets marks to 1 where a pixel is close to `color`. `tolerance` is the largest difference of one channel, 0...255.
+void pg_paint_similar(const uint8_t* pixels, const uint8_t color[4], uint32_t tolerance, uint8_t* marks, size_t count);
+
+// A square picture of the surface below the brush, for smear, blur and clone. Cells hold four premultiplied values and a weight.
+void pg_paint_gather(const PGPaintTexel* texels, const PGPaintDab* dab, float reach, const uint8_t* pixels, PGPaintPlane plane,
+                     float* cells, uint32_t size);
+void pg_paint_complete(float* cells, uint32_t size, float blur);
+// Pulls layer pixels toward the picture, shifted by `offset` in brush radii.
+bool pg_paint_pull(const PGPaintTexel* texels, const PGPaintDab* dab, float reach, const float* cells, uint32_t size,
+                   const float offset[2], PGPaintPlane plane, const bool channels[2], uint8_t* pixels);
+// Mixes the picture into per-texel paint, like pg_paint_tint.
+void pg_paint_tint_cells(const PGPaintTexel* texels, const PGPaintDab* dab, float reach, const float* cells, uint32_t size,
+                         const float* added, float* paint);
+
+typedef enum PGPaintBlend {
+    PG_PAINT_NORMAL = 0, PG_PAINT_MULTIPLY, PG_PAINT_SCREEN, PG_PAINT_OVERLAY, PG_PAINT_ADD, PG_PAINT_SUBTRACT, PG_PAINT_HUE
+} PGPaintBlend;
+
+// Layer compositing over `count` texels. Color works in linear light with 4 floats, finish with roughness and metalness,
+// height with 1 float where 0.5 is level. `mask` is a mask plane or NULL.
+void pg_paint_read_color(const uint8_t* pixels, const float factor[3], float* out, size_t count);
+void pg_paint_blend(float* below, const uint8_t* layer, const uint8_t* mask, PGPaintPlane plane, PGPaintBlend blend,
+                    float opacity, size_t count);
+void pg_paint_write_color(const float* color, uint8_t* out, size_t count);
+// Green is roughness and blue is metalness. Red and alpha come from `pixels`, or are white.
+void pg_paint_read_finish(const uint8_t* pixels, const float factor[2], float* out, size_t count);
+void pg_paint_write_finish(const float* finish, const uint8_t* pixels, uint8_t* out, size_t count);
+// Bends a tangent-space normal map by the slope of a height field that has one more texel on every side.
+void pg_paint_write_normal(const float* height, const uint8_t* pixels, float scale, const float slope[2], uint8_t* out,
+                           uint32_t width, uint32_t rows);
+// Joins one layer onto the one below it, both as layer pixels.
+void pg_paint_merge(const uint8_t* lower, float lowerOpacity, const uint8_t* lowerMask, const uint8_t* upper, float upperOpacity,
+                    const uint8_t* upperMask, PGPaintPlane plane, PGPaintBlend blend, uint8_t* out, size_t count);
+
 // V1.9 One-Click Mesh Auto-Repair (weld coincident vertices, remove degenerate/duplicate faces,
 // cap open boundary holes up to maxHoleEdges, and orient consistent outward normals).
 typedef struct PGMeshRepairReport {
@@ -1369,6 +1780,99 @@ bool pg_decode_meshopt(uint8_t* output, size_t capacity, const uint8_t* input, s
 // Writes the same characters as printf("%.{precision}g") in the C locale, without
 // a terminator. Returns the length, or zero when the text does not fit.
 size_t pg_format_general(double value, int precision, char* output, size_t capacity);
+
+// ============================================================================
+// Edit tools that return everything in one result
+// ============================================================================
+
+// A vertex of the result and the share it takes from a vertex of the source, for
+// data that is kept by vertex outside the mesh, such as skin weights and shape
+// keys. A surviving vertex is listed only where vertices were merged into it.
+typedef struct PGVertexSource {
+    uint64_t vertexID;
+    uint64_t sourceID;
+    double weight;
+} PGVertexSource;
+
+typedef struct PGVertexSourceList {
+    PGVertexSource* items;
+    size_t count;
+} PGVertexSourceList;
+
+typedef struct PGToolResult {
+    PGMeshRef mesh; // null when refused, then the first diagnostic says why
+    PGRemapTable remap;
+    PGVertexSourceList sources;
+    PGDiagnosticList diagnostics;
+} PGToolResult;
+
+// Frees the lists. The mesh belongs to the caller.
+void pg_tool_result_free(PGToolResult* result);
+
+typedef enum PGBevelCorner {
+    PG_BEVEL_CORNER_SMOOTH = 0, // a rounded patch that continues the profile
+    PG_BEVEL_CORNER_FLAT = 1,   // each strip ends flat and one face closes the corner
+    PG_BEVEL_CORNER_POINT = 2   // the patch rises to the original vertex
+} PGBevelCorner;
+
+typedef struct PGBevelOptions {
+    double width;
+    uint32_t segments; // 1...32
+    double profile;    // 0 hollow, 0.25 straight, 0.5 round, 1 square
+    PGBevelCorner corner;
+} PGBevelOptions;
+
+// Bevel edges, or with PG_DOMAIN_VERTEX cut the vertices themselves. Textures
+// stay in place, unlike pg_mesh_bevel_edges, whose results are kept as recorded.
+PGStatus pg_mesh_bevel(PGMeshRef mesh, PGDomain domain, const uint64_t* ids, size_t count, PGBevelOptions options, PGToolResult* out);
+
+// The bevel modifier with the choices of pg_mesh_bevel. With PG_DOMAIN_VERTEX the
+// filter still names edges, and the corners where those edges meet or turn are cut.
+PGPreflightResult pg_modifier_preflight_bevel_shaped(PGMeshRef mesh, PGDomain domain, uint32_t segments, PGBevelFilter filter, double angleRadians, uint64_t maxTriangles);
+PGStatus pg_modifier_bevel_shaped(PGMeshRef mesh, PGDomain domain, PGBevelOptions options, PGBevelFilter filter, double angleRadians,
+                                  uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
+
+// Tear the surface open along selected edges, or at a vertex along the edges that
+// run straightest through it (`choice` takes the next best pair). The sign of the
+// distance picks the side that moves. `fill` closes the gap with faces.
+PGStatus pg_mesh_rip(PGMeshRef mesh, PGDomain domain, const uint64_t* ids, size_t count, double distance, uint32_t choice, bool fill, PGToolResult* out);
+
+// Shrink every connected group of selected edges or faces to its middle.
+PGStatus pg_mesh_collapse(PGMeshRef mesh, PGDomain domain, const uint64_t* ids, size_t count, PGToolResult* out);
+
+// Join faces and straight edge chains that bend less than the angle. With
+// `keepBorders`, materials, seams, sharp or creased edges and UV borders stay.
+PGStatus pg_mesh_limited_dissolve(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, double angleRadians, bool keepBorders, PGToolResult* out);
+
+// Undo even subdivision, `levels` times.
+PGStatus pg_mesh_unsubdivide(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, uint32_t levels, PGToolResult* out);
+
+// Add an edge loop at `width` on both sides of the selected edges.
+PGStatus pg_mesh_offset_edge_loops(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, double width, PGToolResult* out);
+
+// Turn the selected faces into a closed panel. It grows against the face normals,
+// or along them with a negative thickness. The panel comes free of faces that are
+// not selected, because an edge can have two faces at most.
+PGStatus pg_mesh_solidify_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, double thickness, PGToolResult* out);
+
+// Turn the selected faces into bars along their edges, with an opening in every face.
+PGStatus pg_mesh_wireframe_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, double width, double thickness, PGToolResult* out);
+
+// Remove edge loops and join the faces on both sides. `whole` first extends every
+// edge to the loop that runs through it.
+PGStatus pg_mesh_delete_edge_loops(PGMeshRef mesh, const uint64_t* edgeIDs, size_t count, bool whole, PGToolResult* out);
+
+typedef enum PGIntersectKeep {
+    PG_INTERSECT_CUT = 0,      // keep everything and only cut edges
+    PG_INTERSECT_COMBINE = 1,  // join both parts into one skin
+    PG_INTERSECT_SUBTRACT = 2, // take the selected part out of the rest
+    PG_INTERSECT_OVERLAP = 3   // keep what lies inside both parts
+} PGIntersectKeep;
+
+// Cut edges where the selected faces cross the other faces, or with `within` each
+// other. `separate` also opens the surface along them. Every other choice than
+// PG_INTERSECT_CUT needs closed parts and leaves a closed surface.
+PGStatus pg_mesh_intersect(PGMeshRef mesh, const uint64_t* faceIDs, size_t count, bool within, bool separate, PGIntersectKeep keep, PGToolResult* out);
 
 #ifdef __cplusplus
 }
