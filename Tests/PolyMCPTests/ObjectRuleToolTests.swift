@@ -88,7 +88,7 @@ final class ObjectRuleToolTests: XCTestCase {
             (["rule": .string("keepDistance"), "target": .string("Wheel"), "leans": .bool(true)], "does not use 'leans'"),
             (["rule": .string("keepDistance"), "target": .string("Wheel"), "way": .string("ride")], "rod, rope, bumper"),
             (["rule": .string("matchObject"), "target": .string("Wheel"), "bone": .string("Hand")], "has no bones"), (["rule": .string("limitScale")], "smallest"),
-            (["rule": .string("followMix")], "members"), (["rule": .string("spring")], "no rule 'spring'"), (["colour": .string("red")], "no setting 'colour'"),
+            (["rule": .string("followMix")], "members"), (["rule": .string("spring")], "no rule 'spring'"), (["colour": .string("red")], "no setting named 'colour'"),
             (["rule": .string("moveInStepWith"), "target": .string("Wheel"), "source": .object(["kind": .string("move"), "speed": .int(1)])], "source.speed")
         ] as [([String: JSONValue], String)] {
             let text = await refusal(registry, args.merging(["object": .string("Piston")]) { $1 })
