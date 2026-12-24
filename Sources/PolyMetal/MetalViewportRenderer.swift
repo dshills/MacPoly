@@ -314,7 +314,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public var currentPacket: RenderPacket? {
         didSet {
             guard oldValue?.packetIdentity != currentPacket?.packetIdentity else { return }
-            if oldValue?.sceneIdentity != currentPacket?.sceneIdentity { paintMaps = nil }
+            if oldValue?.sceneIdentity != currentPacket?.sceneIdentity { paintMaps = nil; motion.stop() } else { motion.cameraChanged(at: CACurrentMediaTime()) }
             if let oldValue, oldValue.documentID != currentPacket?.documentID {
                 viewportTable = nil
                 invalidateRenderMode()
@@ -348,6 +348,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             if shadingMode != oldValue {
                 forgetLosses()
                 invalidateRenderMode()
+                motion = MotionDetail()
+                motionTimes = MotionTimes()
                 pathTraceViewportState.resetAccumulation()
                 requestRedraw()
             }
@@ -388,6 +390,21 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     /// What the current shadow map shows, or nil when it must be drawn again.
     private var drawnShadow: ShadowScene?
     private(set) var shadowPassCount = 0
+
+    /// Draws fewer pixels while the camera moves, if that is needed to keep up, and all of them when it stops.
+    public var adaptsToMotion = true {
+        didSet { if adaptsToMotion != oldValue { requestRedraw() } }
+    }
+    var motion = MotionDetail()
+    /// Off only to compare with a sky that is read for every pixel.
+    var preparesSkyLight = true
+    private var motionTimes = MotionTimes()
+    private var motionTargets: MotionTargets?
+    private var awaitsRest = false
+    /// Whether the last frame's soft effects took fewer samples.
+    private(set) var drewFewerSamples = false
+    /// Width of the last drawn scene as a part of the full width.
+    public private(set) var lastSceneScale = 1.0
 
     // Telemetry counters
     private var renderedFrameCount: UInt64 = 0
@@ -754,13 +771,29 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             (pathTracer != nil) && volumesAreReady(packet, device: dev, traced: true)
         let effectiveRasterMode: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
 
-        let refiner = refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
+        let shown = shownStage(for: packet, shading: effectiveRasterMode)
+        motion.hasSoftEffects = !usePathTracing && (shown != nil || packet.environment.postProcess.ssaoEnabled)
+        for time in motionTimes.take() { motion.record(milliseconds: time.milliseconds, step: time.step) }
+        let moves = adaptsToMotion && !isShotPreview && paintStroke == nil && diagnosticMode == .none && motion.moves(at: drawTime)
+        let small = moves && motion.scale < 1 ? smallTargets(width: drawableW, height: drawableH, cache: encoder.cache) : nil
+        // Less detail than at rest. The view needs a last frame in full.
+        let isReduced = moves && motion.step > 0 && (small != nil || motion.scale == 1)
+        let motionStep = isReduced ? motion.step : 0
+        let fewerSamples = isReduced && motion.fewerSamples
+        drewFewerSamples = fewerSamples
+        let sceneW = small?.width ?? drawableW, sceneH = small?.height ?? drawableH
+        let sceneColor = small?.color ?? hdrTex, sceneDepth = small?.depth ?? depthTex
+        lastSceneScale = Double(sceneW) / Double(drawableW)
+
+        // A frame with less detail is never part of the refined picture.
+        if isReduced { stageRefiner?.reset() }
+        let refiner = isReduced ? nil : refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
         averagedPicture = refiner?.count
 
         var setup = encoder.buildLightingAndFrame(
             packet: packet,
-            width: drawableW,
-            height: drawableH,
+            width: sceneW,
+            height: sceneH,
             shadingMode: effectiveRasterMode,
             diagnosticMode: diagnosticMode,
             transparentBackground: false,
@@ -770,14 +803,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             highContrast: !isShotPreview && overlayContext.highContrast
         )
 
-        let stageFrame = shownStage(for: packet, shading: effectiveRasterMode).flatMap { shown -> StageFrame? in
+        let stageFrame = shown.flatMap { shown -> StageFrame? in
             let renderer = stageRenderer.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? StageRenderer(cache: encoder.cache)
             stageRenderer = renderer
-            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, setup: &setup)
+            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples, setup: &setup)
         }
 
         var metrics = SceneRenderEncoder.PassMetrics()
-        var resolvedLinearSource: any MTLTexture = hdrTex
+        var resolvedLinearSource: any MTLTexture = sceneColor
         var shadowUpdate: ShadowScene?
 
         var restsVolumes = false
@@ -796,9 +829,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     commandBuffer: cmdBuf,
                     state: pathTraceViewportState,
                     packet: packet,
-                    width: drawableW,
-                    height: drawableH,
-                    depthTarget: depthTex,
+                    width: sceneW,
+                    height: sceneH,
+                    depthTarget: sceneDepth,
                     forRender: isShotPreview,
                     submitBand: { band in
                         currentPass().track(band: band)
@@ -843,14 +876,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             volumeAverage.pictureChanged(at: CACurrentMediaTime())
             // While the stage pauses after a loss, smoke must not go on with an average of its own.
             let stagePauses = stageFrame != nil && stageRefiner?.average.mayAverage(at: CACurrentMediaTime()) == false
-            restsVolumes = averagedPicture == nil && !stagePauses && volumeAverage.mayAverage(at: CACurrentMediaTime())
+            restsVolumes = !isReduced && averagedPicture == nil && !stagePauses && volumeAverage.mayAverage(at: CACurrentMediaTime())
             metrics = encoder.encodeScenePass(
                 commandBuffer: cmdBuf,
                 packet: packet,
                 frameUniforms: setup.frame,
                 lights: setup.lights,
-                colorTarget: hdrTex,
-                depthTarget: depthTex,
+                colorTarget: sceneColor,
+                depthTarget: sceneDepth,
                 shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
                 shadingMode: effectiveRasterMode,
                 xRay: xRay,
@@ -858,6 +891,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 includeSelectionTint: !isShotPreview && overlayContext.options.showOutlines,
                 backdrop: isShotPreview ? nil : overlayContext.backdrop,
                 stage: stageFrame,
+                preparesSkyLight: preparesSkyLight,
                 viewportTable: drawing,
                 showsVolumes: volumesAreReady(packet, device: dev, traced: false),
                 volumePicture: averagedPicture,
@@ -868,20 +902,22 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             if diagnosticMode == .none &&
                (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
                (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4),
-               ensurePostProcessTargets(width: drawableW, height: drawableH),
-               let pA = postHDRTextureA, let pB = postHDRTextureB,
-               let bA = postBloomHalfA, let bB = postBloomHalfB {
+               small != nil || ensurePostProcessTargets(width: drawableW, height: drawableH),
+               let pA = small?.postA ?? postHDRTextureA, let pB = small?.postB ?? postHDRTextureB,
+               let bA = small?.bloomA ?? postBloomHalfA, let bB = small?.bloomB ?? postBloomHalfB {
                 resolvedLinearSource = encoder.encodeHDRPostProcess(
                     commandBuffer: cmdBuf,
-                    linearSource: hdrTex,
-                    depthSource: depthTex,
+                    linearSource: sceneColor,
+                    depthSource: sceneDepth,
                     postTargetA: pA,
                     postTargetB: pB,
                     bloomHalfA: bA,
                     bloomHalfB: bB,
                     packet: packet,
                     effects: pp,
-                    turn: refiner?.turn ?? 0
+                    turn: refiner?.turn ?? 0,
+                    scale: Float(lastSceneScale),
+                    fewerSamples: fewerSamples
                 )
             }
             if stageFrame != nil, let refiner {
@@ -895,6 +931,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     }
                 }
             }
+        }
+
+        if let small {
+            guard small.enlarge(resolvedLinearSource, commandBuffer: cmdBuf, color: hdrTex, depth: depthTex) else {
+                Self.signposter.endInterval("ViewportFrame", state)
+                return
+            }
+            resolvedLinearSource = hdrTex
         }
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)
@@ -1000,11 +1044,18 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Task { @MainActor [weak self] in self?.presented(submission, at: timestamp) }
         }
         if let shadowUpdate { drawnShadow = shadowUpdate }
+        // Uploads and a new shadow map say nothing about the next frame of the same move.
+        if moves, shadowUpdate == nil {
+            cmdBuf.addCompletedHandler { [motionTimes] buffer in
+                guard buffer.status == .completed else { return }
+                motionTimes.add(milliseconds: (buffer.gpuEndTime - buffer.gpuStartTime) * 1000, step: motionStep)
+            }
+        }
         committed = true
         refineVolumes(after: cmdBuf, shown: restsVolumes && !packet.volumes.isEmpty)
         if let pass {
             // A lost frame may show anything, so a traced one goes to the screen after its work is known to be good.
-            let view = TracedView(packet: packet.packetIdentity, generation: renderGeneration, width: drawableW, height: drawableH)
+            let view = TracedView(packet: packet.packetIdentity, generation: renderGeneration, width: sceneW, height: sceneH)
             nonisolated(unsafe) let drawable = drawable
             pass.track(frame: cmdBuf) { [weak self] outcome in
                 if outcome.isGood { drawable.present() }
@@ -1030,8 +1081,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Task { @MainActor [weak self] in self?.requestRedraw() }
         }
 
+        if isReduced { sharpenAtRest() }
+
         // Continue progressive viewport accumulation while refining below target SPP
-        if let traced, traced.sampleCount < max(1, maxViewportPathTraceSamples) {
+        if small == nil, let traced, traced.sampleCount < max(1, maxViewportPathTraceSamples) {
             Task { @MainActor [weak self] in
                 guard let self, self.shadingMode == .pathTraced else { return }
                 self.requestRedraw()
@@ -1039,6 +1092,29 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         Self.signposter.endInterval("ViewportFrame", state)
+    }
+
+    /// The smaller pictures for the size the last frames asked for.
+    private func smallTargets(width: Int, height: Int, cache: GPUResourceCache) -> MotionTargets? {
+        let w = max(1, Int((Double(width) * motion.scale).rounded())), h = max(1, Int((Double(height) * motion.scale).rounded()))
+        if let kept = motionTargets, kept.cache === cache, kept.width == w, kept.height == h { return kept }
+        let old = motionTargets.flatMap { $0.cache === cache ? $0 : nil }
+        motionTargets = nil
+        motionTargets = MotionTargets(width: w, height: h, cache: cache, reusing: old)
+        return motionTargets
+    }
+
+    /// Draws the view once more in full as soon as it stands still. One wait serves a whole move.
+    private func sharpenAtRest() {
+        guard !awaitsRest else { return }
+        awaitsRest = true
+        Task { @MainActor [weak self] in
+            while let left = self.map({ $0.motion.untilRest(at: CACurrentMediaTime()) }), left > 0 {
+                try? await Task.sleep(for: .seconds(left + 0.002))
+            }
+            self?.awaitsRest = false
+            self?.requestRedraw()
+        }
     }
 
     /// Shows the camera's depth of field while editing. Path-traced frames already have it.
@@ -1587,6 +1663,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         postBloomHalfA = nil
         postBloomHalfB = nil
         postPreFXAATexture = nil
+        motionTargets = nil
         paintMaps = nil
         pathTraceViewportState.releaseTextures()
         cachedTargetWidth = 0

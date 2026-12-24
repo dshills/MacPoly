@@ -29,7 +29,7 @@ public enum SharedShaders {
         var raster: [String: Slot<PipelineCatalog>] = [:]
         var tracer: [UInt64: Slot<TracerPipelines>] = [:]
         var volumes: [UInt64: Slot<VolumePipelines>] = [:]
-        var volumeTracer: [UInt64: Slot<any MTLComputePipelineState>] = [:]
+        var volumeTracer: [UInt64: Slot<TracingKernel>] = [:]
         /// Compiled on the side for a live view, one entry for each device and kind.
         var asked: Set<String> = []
         var waiting: [String: [@Sendable (String?) -> Void]] = [:]
@@ -68,10 +68,10 @@ public enum SharedShaders {
         return try slot.value { try VolumePipelines(device: device) }
     }
 
-    static func volumeTracer(device: any MTLDevice) throws -> any MTLComputePipelineState {
+    static func volumeTracer(device: any MTLDevice) throws -> TracingKernel {
         let slot = state.withLockUnchecked { state in
             if let slot = state.volumeTracer[device.registryID] { return slot }
-            let slot = Slot<any MTLComputePipelineState>()
+            let slot = Slot<TracingKernel>()
             state.volumeTracer[device.registryID] = slot
             return slot
         }

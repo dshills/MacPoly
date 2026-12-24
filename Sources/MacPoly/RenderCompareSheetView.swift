@@ -108,7 +108,7 @@ public struct RenderCompareSheetView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                .help("A higher quality takes longer and shows less grain.")
+                .help("A higher quality takes longer and shows less grain. Compare uses fewer samples than Take a Picture, so that all its pictures appear quickly.")
                 .accessibilityIdentifier("macpoly.compare.quality")
                 .onChange(of: samplesPerPixel) { _, _ in
                     triggerRenderForActiveMode(force: true)
