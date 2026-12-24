@@ -6226,7 +6226,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }

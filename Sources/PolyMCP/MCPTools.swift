@@ -233,7 +233,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_duplicate",
-            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).",
+            description: "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Object name or UUID to duplicate."),
@@ -5735,12 +5735,16 @@ internal struct MCPToolRegistry: Sendable {
             finalSnap = renamedSnap
         }
         let created = finalSnap.objects[newID]
+        let rig = created?.kind.meshData?.skinBinding.flatMap { finalSnap.skeletons[$0.skeletonID] }.flatMap { snapshot.skeletons[$0.id] == nil ? $0 : nil }
         return .json(.object([
             "objectID": .string(newID.uuidString),
             "name": .string(created?.name ?? ""),
             "linked": .bool(linked),
             "translation": .from(created?.transform.translation ?? .zero)
-        ]))
+        ].merging(rig.map { rig in
+            // A copied character has bones and moves of its own.
+            ["skeleton": .string(rig.name), "clips": .array(finalSnap.clips.values.filter { snapshot.clips[$0.id] == nil }.map(\.name).sorted().map { .string($0) })]
+        } ?? [:]) { a, _ in a }))
     }
 
     private func handleObjectReparent(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
