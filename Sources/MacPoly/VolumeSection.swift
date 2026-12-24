@@ -173,7 +173,11 @@ struct VolumeBakeCard: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("macpoly.volume.status")
-            HStack(spacing: 8) { buttons(state) }
+            if !editor.volumes.isRunning, let offer = editor.volumes.offer(of: id, in: editor.snapshot) {
+                self.offer(offer)
+            } else {
+                HStack(spacing: 8) { buttons(state) }
+            }
             if case .running = state, let name = editor.volumes.starter.agentName {
                 StudioHint(editor.volumes.isHeld ? "Finished. \(name) keeps it when you let it go on." : "Started by \(name)")
                     .accessibilityIdentifier("macpoly.volume.starter")
@@ -193,6 +197,25 @@ struct VolumeBakeCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(state.isAlert ? state.tint(colors).opacity(0.13) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .task(id: editor.snapshot.revision) { editor.volumes.refresh(from: editor) }
+    }
+
+    @ViewBuilder private func offer(_ offer: VolumeController.Offer) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(offer.agentName) finished this \(volume.kind.title.lowercased()).").font(.system(size: 12.5, weight: .semibold))
+            if offer.isOutOfDate { StudioHint("Something it depends on changed since, so it will show as out of date.") }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("macpoly.volume.offer")
+        HStack(spacing: 8) {
+            Button("Use It") { editor.volumes.useOffer(of: id, in: editor) }
+                .buttonStyle(.studioPrimary)
+                .disabled(editor.snapshot.isReadOnly || editor.snapshot.effectiveLocked(objectID: id))
+                .help("Keeps the baked frames. One Undo takes them out again.")
+                .accessibilityIdentifier("macpoly.volume.offer.use")
+            Button("Discard") { editor.volumes.discardOffer(of: id) }
+                .help("Throws the baked frames away and changes nothing")
+                .accessibilityIdentifier("macpoly.volume.offer.discard")
+        }
     }
 
     @ViewBuilder private func buttons(_ state: VolumeBakeState) -> some View {

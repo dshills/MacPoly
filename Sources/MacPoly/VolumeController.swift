@@ -57,6 +57,7 @@ final class VolumeController {
     /// How long an agent that waits for its bake is left without an answer while the person has control.
     @ObservationIgnored var patience = Duration.seconds(20)
     private var failures = [ObjectID: Failure]()
+    private var offers = [ObjectID: Offer]()
     private var statuses = [ObjectID: VolumeRun.Status]()
     private var problems = [ObjectID: [PhysicsProblem]]()
 
@@ -82,9 +83,11 @@ final class VolumeController {
     @ObservationIgnored private var serial = 0
     @ObservationIgnored private var check: Task<Void, Never>?
     @ObservationIgnored private var checked: Checked?
+    /// There is something new to look at, though the document is the same.
+    @ObservationIgnored private var looksAgain = false
 
     /// Another document may have the same revision number.
-    private struct Checked: Equatable {
+    fileprivate struct Checked: Equatable {
         let document: DocumentID, revision: UInt64
         init(_ snapshot: DocumentSnapshot) { (document, revision) = (snapshot.documentID, snapshot.revision) }
     }
@@ -95,7 +98,39 @@ final class VolumeController {
         let at: Checked
     }
 
+    /// A finished bake of an agent that left before the person let it go on. The person decides about it.
+    struct Offer {
+        let bake: VolumeBake
+        let agentName: String
+        /// Something it depends on changed since.
+        fileprivate(set) var isOutOfDate = false
+        fileprivate let at: Checked
+    }
+
     var isRunning: Bool { running != nil }
+
+    func offer(of id: ObjectID, in snapshot: DocumentSnapshot) -> Offer? {
+        offers[id].flatMap { $0.at.document == snapshot.documentID ? $0 : nil }
+    }
+
+    /// Stores it as the person's own step.
+    func useOffer(of id: ObjectID, in host: some VolumeHost) {
+        guard !isRunning, let offer = offer(of: id, in: host.volumeDocument) else { return }
+        if let reason = refusal(of: id, in: host) { return fail(.init(message: reason), id, in: host) }
+        failures[id] = nil
+        store(offer.bake, of: id, from: offer.at, at: host.volumeFrame, by: .person, in: host)
+    }
+
+    func discardOffer(of id: ObjectID) { offers[id] = nil }
+
+    /// Why no bake can be stored for this volume now.
+    private func refusal(of id: ObjectID, in host: some VolumeHost) -> String? {
+        let document = host.volumeDocument
+        if host.isVolumeBlocked { return "Apply or cancel the active tool first." }
+        if document.isReadOnly { return "This project is read-only, so a bake cannot be stored. Save an editable copy first." }
+        if document.effectiveLocked(objectID: id) { return "‘\(document.objects[id]?.name ?? "")’ is locked. Unlock it in the scene panel first." }
+        return nil
+    }
 
     /// Nil for fog, which needs no bake.
     func state(of id: ObjectID, in snapshot: DocumentSnapshot) -> VolumeBakeState? {
@@ -115,7 +150,8 @@ final class VolumeController {
     /// Looks at the document again when it has changed. Several views may ask for the same revision.
     func refresh(from host: some VolumeHost, after pause: Duration = .milliseconds(250)) {
         let document = host.volumeDocument, now = Checked(document)
-        guard checked != now else { return }
+        guard checked != now || looksAgain else { return }
+        looksAgain = false
         let isFirst = checked?.document != now.document
         if isFirst { (statuses, problems) = ([:], [:]) }
         checked = now
@@ -126,7 +162,7 @@ final class VolumeController {
             if !statuses.isEmpty || !problems.isEmpty { (statuses, problems) = ([:], [:]) }
             return
         }
-        let engine = engine
+        let engine = engine, offers = offers.filter { $0.value.at.document == now.document }.mapValues(\.bake)
         check = Task { [weak self] in
             // The digest reads the emitters, so it waits for a pause in editing.
             if !isFirst { try? await Task.sleep(for: pause) }
@@ -138,11 +174,18 @@ final class VolumeController {
                     statuses[id] = engine.status(id, document)
                     problems[id] = engine.problems(id, document)
                 }
-                return (statuses, problems)
+                var old = Set<ObjectID>()
+                for (id, bake) in offers where document.objects[id]?.volume?.needsBake == true && !Task.isCancelled {
+                    var other = document
+                    other.volumeBakes[id] = bake
+                    if engine.status(id, other) == .outOfDate { old.insert(id) }
+                }
+                return (statuses, problems, old)
             }
             let found = await withTaskCancellationHandler { await look.value } onCancel: { look.cancel() }
             guard let self, !Task.isCancelled, self.checked == now else { return }
-            (self.statuses, self.problems) = found
+            (self.statuses, self.problems) = (found.0, found.1)
+            for id in offers.keys { self.offers[id]?.isOutOfDate = found.2.contains(id) }
         }
     }
 
@@ -168,6 +211,7 @@ final class VolumeController {
         cancel()
         check?.cancel()
         check = nil
+        offers = [:]
     }
 
     /// `whenDone` is called once. Only what an agent waits for is dropped when the document changed meanwhile.
@@ -176,13 +220,7 @@ final class VolumeController {
         guard !isRunning, let volume = document.objects[id]?.volume, volume.needsBake else { whenDone?(.cancelled); return }
         cancel()
         self.whenDone = whenDone
-        guard !host.isVolumeBlocked else { return fail(.init(message: "Apply or cancel the active tool first."), id, in: host) }
-        guard !document.isReadOnly else {
-            return fail(.init(message: "This project is read-only, so a bake cannot be stored. Save an editable copy first."), id, in: host)
-        }
-        guard !document.effectiveLocked(objectID: id) else {
-            return fail(.init(message: "‘\(document.objects[id]?.name ?? "")’ is locked. Unlock it in the scene panel first."), id, in: host)
-        }
+        if let reason = refusal(of: id, in: host) { return fail(.init(message: reason), id, in: host) }
         self.starter = starter
         let serial = serial, engine = engine, frame = host.volumeFrame
         failures[id] = nil
@@ -228,8 +266,14 @@ final class VolumeController {
             self.job = nil
             (self.running, self.progress, self.isHeld) = (nil, nil, false)
             switch result {
-            case .success where Self.turn(of: starter, in: host) == .never:
-                self.fail(.init(message: "\(starter.agentName ?? "The agent") left while you had control, so its bake was not kept. Bake it again."), id, in: host)
+            case .success(let bake) where Self.turn(of: starter, in: host) == .never:
+                // It can hold minutes of work, and nobody can let the agent go on.
+                if host.volumeDocument.documentID == document.documentID {
+                    self.offers[id] = Offer(bake: bake, agentName: starter.agentName ?? "Your agent", at: Checked(document))
+                    self.looksAgain = true
+                    self.refresh(from: host, after: .zero)
+                }
+                self.finish(.outdated)
             case .failure(is CancellationError): self.finish(.cancelled)
             case .failure where host.volumeDocument.documentID != document.documentID: self.finish(.outdated)
             case .failure(let error): self.fail(error as? PhysicsFailure ?? .about(error.localizedDescription, in: document), id, in: host)
@@ -237,17 +281,17 @@ final class VolumeController {
                 if host.volumeDocument.documentID == document.documentID {
                     self.fail(.init(message: "The project changed during the agent's bake, so it was not kept. Bake it again."), id, in: host, end: .outdated)
                 } else { self.finish(.outdated) }
-            case .success(let bake): self.store(bake, of: id, from: document, at: frame, by: starter, in: host)
+            case .success(let bake): self.store(bake, of: id, from: Checked(document), at: frame, by: starter, in: host)
             }
         }
     }
 
     /// A long bake is not thrown away because the artist kept working. If something it depends on changed, it says "Out of date".
     /// It plays only for an artist who waited for it. Anyone else keeps the frame they work on.
-    private func store(_ bake: VolumeBake, of id: ObjectID, from document: DocumentSnapshot, at frame: Int, by starter: Starter, in host: some VolumeHost) {
+    private func store(_ bake: VolumeBake, of id: ObjectID, from document: Checked, at frame: Int, by starter: Starter, in host: some VolumeHost) {
         let now = host.volumeDocument
         // The object was deleted or became fog, or another document was opened. There is nothing left to bake for.
-        guard now.documentID == document.documentID, now.objects[id]?.volume?.needsBake == true else { return finish(.outdated) }
+        guard now.documentID == document.document, now.objects[id]?.volume?.needsBake == true else { return finish(.outdated) }
         let room = VolumeBake.maximumBytes - now.volumeBytes + (now.volumeBakes[id]?.byteCount ?? 0)
         guard bake.byteCount <= min(room, VolumeBake.maximumBytesPerBake) else {
             let size = VolumeRun.Estimate.bytes(bake.byteCount)
@@ -261,6 +305,7 @@ final class VolumeController {
         guard isStored else {
             return fail(.init(message: "The bake could not be stored in the project."), id, in: host)
         }
+        offers[id] = nil
         statuses[id] = now.revision == document.revision ? .current : nil
         refresh(from: host, after: .zero)
         if plays { host.playVolume(from: bake.startFrame) }
