@@ -49,7 +49,8 @@ public enum TemporalTransport {
         let closing = settings.enableAOVExport && duration > 0 ? try packet(at: start + Int64(duration.rounded())) : nil
         let calibrated = opening.calibratedLighting || plan.calibrated
         let revision = backend == "cpu" ? (calibrated ? "v7" : "v3") : (calibrated ? "v7" : "v2")
-        let identity = "temporal-\(revision)-\(backend)-\(steps)-\(opening.calibratedLighting)"
+        let surfaces = !calibrated && opening.realisticSurfaces ? "-surfaces" : ""
+        let identity = "temporal-\(revision)\(surfaces)-\(backend)-\(steps)-\(opening.calibratedLighting)"
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height

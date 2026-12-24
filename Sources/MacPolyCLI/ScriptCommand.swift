@@ -125,7 +125,7 @@ enum ScriptCommand {
                 let source = try PackageReader().read(at: project)
                 guard !source.requiresRepair else { return fail(.invalidInput, "Repair the project first.") }
                 start = source.snapshot
-            } else { start = .makeEmpty() }
+            } else { start = DocumentSnapshot.makeEmpty().asNewScene() }
             let history = TransactionHistory(initialSnapshot: start)
             var refused = [String]()
             let program = try ScriptProgram(script: options.script, arguments: options.arguments,

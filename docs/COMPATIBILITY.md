@@ -152,6 +152,10 @@ A project with a [material that keeps its real size](REAL_MATERIALS.md) has the 
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
+### 2.11 Realistic surfaces need reader 1.17.0
+
+New projects have the field `realisticSurfaces` in `scene.json` and the required feature `realistic-surfaces.v1`, so earlier versions of MacPoly refuse to open them. Final pictures then use the same surface model as projects with real-world light units, while lamps keep their simple brightness. A project without the field keeps its older look, bit for bit. Turn it on or off in **Film** settings with **Realistic surfaces**, or with `realisticSurfaces` of the tool `configure_post_process`. A project saved with it off opens in earlier versions, unless it needs something else.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

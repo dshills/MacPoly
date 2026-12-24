@@ -8,7 +8,7 @@ import XCTest
 import simd
 
 /// Set MACPOLY_REAL_PICTURES to a folder to keep pictures. MACPOLY_REAL_NAMES picks materials,
-/// MACPOLY_REAL_VIEWS picks from still, wall, close and stage (the canvas in Golden Hour), MACPOLY_REAL_SIZE sets their width and MACPOLY_REAL_TRACE=1 also traces them, with MACPOLY_REAL_BOUNCES light bounces.
+/// MACPOLY_REAL_VIEWS picks from still, wall, close and stage (the canvas in Golden Hour), MACPOLY_REAL_SIZE sets their width and MACPOLY_REAL_TRACE=1 also traces them, with MACPOLY_REAL_BOUNCES light bounces. MACPOLY_REAL_SURFACES=0 traces them as in older projects.
 /// MACPOLY_REAL_WEAR, such as "dust=0.6,drips=0.4;wetness=1", wears the still first, once for each part between semicolons. The name "paint" is a plain material without a real size.
 final class RealSizeRenderTests: XCTestCase {
     /// Low sun, warm horizon and blue sky, as in Golden Hour.
@@ -41,6 +41,7 @@ final class RealSizeRenderTests: XCTestCase {
 
     private func scene(_ parts: [(MeshHandle, Transform)], _ made: (material: MaterialResource, images: [PolyCore.ImageResource]), lit: Bool = true) -> DocumentSnapshot {
         var doc = DocumentSnapshot.makeEmpty(name: "Real size")
+        doc.realisticSurfaces = ProcessInfo.processInfo.environment["MACPOLY_REAL_SURFACES"] != "0"
         doc.materials[made.material.id] = made.material
         for image in made.images { doc.images[image.id] = image }
         func add(_ object: SceneObject) {

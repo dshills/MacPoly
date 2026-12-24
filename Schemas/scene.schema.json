@@ -186,6 +186,7 @@
       }
     },
     "calibratedLighting": { "type": "boolean", "default": false },
+    "realisticSurfaces": { "type": "boolean", "default": false },
     "filmColor": {
       "type": "object",
       "required": ["version", "workingSpace", "display", "view", "look", "roles", "configDigest", "dependencyDigests", "exposure", "dimension", "cube", "cubeDigest"],

@@ -40,21 +40,22 @@ final class RoughReflectionTests: XCTestCase {
 
     /// One ball that fills most of a small square picture. Nothing else is there to be reflected.
     private func ball(_ look: @escaping Look, _ roughness: Double, under sky: PolyCore.ImageResource, lamp: LightData? = nil, from sun: SIMD3<Double> = [0, 0, 1],
-                      ambient: Double = 1, calibrated: Bool = true) -> RenderPacket {
+                      ambient: Double = 1, calibrated: Bool = true, surfaces: Bool = false) -> RenderPacket {
         packet([look], under: sky, columns: [roughness], camera: .lookAt(eye: SIMD3(0, 0, 9), target: .zero, projection: .perspective(focalLengthMM: 294), aspectRatio: 1),
-               lamp: lamp, from: sun, ambient: ambient, calibrated: calibrated)
+               lamp: lamp, from: sun, ambient: ambient, calibrated: calibrated, surfaces: surfaces)
     }
 
     /// Three rows of balls, the first at the top, from smooth on the left to rough on the right. Without a lamp, only the sky lights them.
     private func packet(_ rows: [Look], under sky: PolyCore.ImageResource, columns: [Double] = roughness,
                         camera: CameraOverride = .lookAt(eye: SIMD3(0, 0, 9), target: .zero, aspectRatio: 2),
-                        lamp: LightData? = nil, from sun: SIMD3<Double> = [0, 0, 1], ambient: Double = 1, calibrated: Bool = true) -> RenderPacket {
+                        lamp: LightData? = nil, from sun: SIMD3<Double> = [0, 0, 1], ambient: Double = 1, calibrated: Bool = true, surfaces: Bool = false) -> RenderPacket {
         var doc = DocumentSnapshot.makeEmpty(name: "Rough")
         doc.images[sky.id] = sky
         doc.environment.hdriImageID = sky.id
         doc.environment.hdriVisibleInBackground = true
         doc.environment.ambientIntensity = ambient
         doc.calibratedLighting = calibrated
+        doc.realisticSurfaces = surfaces
         doc.environment.postProcess = PostProcessSettings()
         for (row, look) in rows.enumerated() { for (column, roughness) in columns.enumerated() {
             let material = look(MaterialResource(name: "\(row) \(column)"), roughness)
@@ -146,11 +147,14 @@ final class RoughReflectionTests: XCTestCase {
         let tracer = try MetalPathTracer(device: device), even = sky { _ in SIMD3(repeating: 0.5) }
         for (look, allowed) in Self.plain.map({ ($0, 7.0) }) + Self.layered.map({ ($0, 10.0) }) {
             for roughness in Self.roughness {
-                let packet = ball(look.look, roughness, under: even), canvas = try live(packet, device, Self.tile, Self.tile), traced = try trace(tracer, packet)
+                let shot = ball(look.look, roughness, under: even), canvas = try live(shot, device, Self.tile, Self.tile), traced = try trace(tracer, shot)
+                // Simple light with realistic surfaces, as in new scenes.
+                let simple = try trace(tracer, ball(look.look, roughness, under: even, calibrated: false, surfaces: true))
                 for out in [0.0, 0.7, 0.88] {
-                    let a = level(canvas, out), b = level(traced, out)
-                    print("ROUGH \(look.name) \(roughness) at \(out): live \(Int(a.rounded())), traced \(Int(b.rounded()))")
+                    let a = level(canvas, out), b = level(traced, out), c = level(simple, out)
+                    print("ROUGH \(look.name) \(roughness) at \(out): live \(Int(a.rounded())), traced \(Int(b.rounded())), with simple light \(Int(c.rounded()))")
                     XCTAssertEqual(a, b, accuracy: allowed, "\(look.name), roughness \(roughness), \(out) from the middle")
+                    XCTAssertEqual(c, b, accuracy: 3, "\(look.name), roughness \(roughness), \(out) from the middle, simple light")
                 }
             }
         }
@@ -196,6 +200,24 @@ final class RoughReflectionTests: XCTestCase {
                     XCTAssertEqual(a, b, accuracy: 8, "\(name), roughness \(roughness), at \(x) \(y)")
                 }
             }
+        }
+    }
+
+    /// Realistic surfaces leave the brightness of lamps with simple light alone: chalk looks the same with and without them.
+    @MainActor
+    func testRealisticSurfacesKeepTheBrightnessOfLamps() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), dark = sky { _ in SIMD3(repeating: 1e-6) }
+        let chalk: Look = { var m = $0; m.baseColorFactor = [0.5, 0.5, 0.5, 1]; m.metallicFactor = 0; m.roughnessFactor = $1; return m }
+        for (name, kind, power) in [("sun", LightKind.directional, 1.5), ("softbox", .area(width: 2, height: 2), 6), ("bulb", .point, 20),
+                                    ("spot", .spot(innerConeDegrees: 20, outerConeDegrees: 30), 20)] {
+            let lamp = LightData(kind: kind, intensity: power)
+            let old = try trace(tracer, ball(chalk, 1, under: dark, lamp: lamp, from: [0.3, 0.3, 1], calibrated: false))
+            let new = try trace(tracer, ball(chalk, 1, under: dark, lamp: lamp, from: [0.3, 0.3, 1], calibrated: false, surfaces: true))
+            let a = level(old, 0.1, 0.1), b = level(new, 0.1, 0.1)
+            print("ROUGH chalk under a \(name): simple \(Int(a.rounded())), realistic \(Int(b.rounded()))")
+            XCTAssertGreaterThan(a, 40, name)
+            XCTAssertEqual(a, b, accuracy: 5, name)
         }
     }
 

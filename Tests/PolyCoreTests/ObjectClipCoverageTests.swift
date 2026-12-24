@@ -16,6 +16,7 @@ final class ObjectClipCoverageTests: XCTestCase {
         "textBlocks": "Notes of the project.", "referencePictures": "Pictures beside the scene, not part of an object.",
         "assets": "Marks what the project offers to others. A copy is not offered twice.", "drawing": "Drawings lie beside the objects.",
         "shaderAOVs": "Passes of the render settings.", "filmColor": "The look of the whole picture.", "calibratedLighting": "Light units of the project.",
+        "realisticSurfaces": "How the whole project draws final pictures.",
         "compositeGraph": "Works on the whole picture.", "tracking": "Belongs to a filmed clip.",
         "meshMotions": "A solved run of the whole scene. Physics settings come along and can be run again.",
         "environment": "Light of the whole scene.", "renderSettings": "Settings of the whole picture. Paste only chooses a clip when there is none.",

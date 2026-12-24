@@ -23,6 +23,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case shaderAOVs = "shader-aovs.v1"
     case filmColor = "film-color.v1"
     case calibratedLighting = "calibrated-lighting.v1"
+    case realisticSurfaces = "realistic-surfaces.v1"
     case layeredActions = "layered-actions.v1"
     case connectedBones = "connected-bones.v1"
     case rigAuthoring = "rig-authoring.v1"
@@ -69,7 +70,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .realSize, .realisticSurfaces, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .vertexGroups: return "1.17.0"
         case .modelingTools, .geometryGroups, .geometryValues: return "1.17.0"
@@ -142,6 +143,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .shaderAOVs: return "Preserve named shader passes and their material bindings."
         case .filmColor: return "Use the pinned working space and display transform."
         case .calibratedLighting: return "Use physical light units."
+        case .realisticSurfaces: return "Reflect light the physically right way in final pictures."
         case .layeredActions: return "Evaluate action strips, weighted channels and rational frame rates."
         case .connectedBones: return "Keep connected bone heads attached to their parent tails."
         case .rigAuthoring: return "Keep bone collections, constraints, corrective dependencies and pose libraries."
@@ -255,6 +257,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.filmColor)
         }
         if snapshot.calibratedLighting { features.append(.calibratedLighting) }
+        if snapshot.realisticSurfaces { features.append(.realisticSurfaces) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
         if snapshot.usesAnimationEditing { features.append(.animationEditing) }

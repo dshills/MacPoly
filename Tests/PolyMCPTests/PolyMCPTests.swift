@@ -1138,9 +1138,11 @@ final class PolyMCPTests: XCTestCase {
         let ppRes = try await callTool(server: server, name: "configure_post_process", arguments: [
             "preset": .string("cinema"),
             "bloomIntensity": .double(0.45),
-            "exposureStops": .double(0.25)
+            "exposureStops": .double(0.25),
+            "realisticSurfaces": .bool(false)
         ])
         XCTAssertFalse(ppRes.isError, "configure_post_process failed: \(ppRes.parsedText ?? .null)")
+        XCTAssertEqual(ppRes.parsedText?["realisticSurfaces"]?.boolValue, false)
         XCTAssertEqual(ppRes.parsedText?["isActive"]?.boolValue, true)
         XCTAssertEqual(ppRes.parsedText?["ssaoEnabled"]?.boolValue, true)
         XCTAssertEqual(ppRes.parsedText?["bloomEnabled"]?.boolValue, true)

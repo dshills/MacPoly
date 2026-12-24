@@ -230,7 +230,8 @@ public struct DocumentChangeSet: Sendable {
             record(.document, documentID.rawValue, .renderSettings, .settings)
             domains.insert(.time)
         }
-        if old.shaderAOVs != new.shaderAOVs || old.filmColor != new.filmColor || old.calibratedLighting != new.calibratedLighting {
+        if old.shaderAOVs != new.shaderAOVs || old.filmColor != new.filmColor || old.calibratedLighting != new.calibratedLighting
+            || old.realisticSurfaces != new.realisticSurfaces {
             record(.document, documentID.rawValue, .renderSettings, .shading)
             domains.insert(.settings)
         }

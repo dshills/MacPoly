@@ -34,7 +34,7 @@ extension DocumentEditorState {
             guard let scene, let controller = NSDocumentController.shared as? MacPolyDocumentController else {
                 throw ExchangeError.invalidInput("Cannot open a separate window.")
             }
-            let document = MacPolyDocument(imported: scene)
+            let document = MacPolyDocument(imported: scene.asNewScene())
             target = document.editorState
             dismiss()
             controller.addDocument(document)
