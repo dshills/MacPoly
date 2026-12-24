@@ -441,7 +441,7 @@ struct InterfacePicture {
         scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken)
     ]
 
-    static let all: [InterfacePicture] = [basics, scripts, [sculptDetail], references, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], physics, physicsCanvas, recordedMotion, screenFaults].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], physics, physicsCanvas, recordedMotion, screenFaults].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),

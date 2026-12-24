@@ -230,6 +230,9 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
         if let namespace = decoder.userInfo[LibraryCoding.namespaceKey] as? LibraryNamespace {
             self = remappingReferences(object: { namespace.map($0) }, collection: { namespace.map($0) })
         }
+        if let found = decoder.userInfo[LibraryReferences.key] as? LibraryReferences {
+            _ = remappingReferences(object: { found.add($0); return $0 }, collection: { found.add($0); return $0 })
+        }
         try validateForEvaluation()
     }
 

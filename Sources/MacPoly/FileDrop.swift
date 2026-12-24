@@ -175,16 +175,23 @@ extension ViewportMTKView {
     public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
     public override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        if let drag = assetDrag(sender) { return assetDragMoved(drag, sender) }
         guard let controller = dropController, controller.acceptsDrops else { return [] }
         if !controller.chrome.isDropTarget { controller.chrome.isDropTarget = true }
         return .copy
     }
 
-    public override func draggingExited(_ sender: (any NSDraggingInfo)?) { dropController?.chrome.isDropTarget = false }
-    public override func draggingEnded(_ sender: any NSDraggingInfo) { dropController?.chrome.isDropTarget = false }
+    public override func draggingExited(_ sender: (any NSDraggingInfo)?) { endDrop() }
+    public override func draggingEnded(_ sender: any NSDraggingInfo) { endDrop() }
+
+    private func endDrop() {
+        dropController?.chrome.isDropTarget = false
+        for view in subviews where view is AssetLandingView { view.removeFromSuperview() }
+    }
 
     public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        dropController?.receiveDrop(files(sender), on: dropTarget(at: convert(sender.draggingLocation, from: nil))) ?? false
+        if let drag = assetDrag(sender) { return assetDropped(drag, sender) }
+        return dropController?.receiveDrop(files(sender), on: dropTarget(at: convert(sender.draggingLocation, from: nil))) ?? false
     }
 }
 
