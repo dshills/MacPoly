@@ -48,7 +48,11 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     /// Set when the face blinks by itself.
     public var blinking: Blinking?
     /// Optional procedural geometry node graph (V1.6 / Track C).
-    public var geometryGraph: GeometryNodeGraph?
+    public var geometryGraph: GeometryNodeGraph? {
+        get { graphApart.value }
+        set { graphApart = Apart(newValue) }
+    }
+    private var graphApart: Apart<GeometryNodeGraph>
     /// Named areas that modifiers and other tools can work on.
     public var vertexGroups: [VertexGroup]
 
@@ -71,7 +75,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         self.shapeKeys = shapeKeys
         self.faceControls = faceControls
         self.blinking = blinking
-        self.geometryGraph = geometryGraph
+        self.graphApart = Apart(geometryGraph)
     }
 
     public static let maxMaterialSlots = 4096
@@ -99,7 +103,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
         faceControls = try c.decodeIfPresent([FaceControl].self, forKey: .faceControls) ?? []
         blinking = try c.decodeIfPresent(Blinking.self, forKey: .blinking)
-        geometryGraph = try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph)
+        graphApart = Apart(try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph))
         vertexGroups = try c.decodeIfPresent([VertexGroup].self, forKey: .vertexGroups) ?? []
     }
 

@@ -151,7 +151,7 @@ struct VolumeShapes {
         return result.withLock { $0! }
     }
 
-    private static func triangles(of id: ObjectID, in packet: RenderPacket, name: String) throws -> Triangles {
+    static func triangles(of id: ObjectID, in packet: RenderPacket, name: String) throws -> Triangles {
         var result = Triangles(points: [], indices: [], isClosed: false)
         for instance in packet.instances where instance.objectID == id && !instance.hasInvalidModifier {
             if let mesh = packet.meshes[instance.contentKey]?.meshHandle { append(mesh, moved: instance.worldMatrix, to: &result) }
@@ -159,7 +159,7 @@ struct VolumeShapes {
         for batch in packet.instanceBatches where batch.prototype.objectID == id && !batch.prototype.hasInvalidModifier {
             guard let mesh = packet.meshes[batch.prototype.contentKey]?.meshHandle else { continue }
             guard batch.placements.count <= 4_000_000 / max(1, mesh.vertexCount) else {
-                throw SimulationCacheError("‘\(name)’ has too many copies to give off or stop smoke. Use fewer copies, or pick another object.")
+                throw SimulationCacheError("‘\(name)’ has too many copies for this. Use fewer copies, or pick another object.")
             }
             for placement in batch.placements {
                 let m = placement.localMatrix

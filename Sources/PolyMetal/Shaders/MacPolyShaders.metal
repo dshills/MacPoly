@@ -11,7 +11,11 @@ constant uint kMaxLights = 16;
 
 // In calibrated mode directional intensity is irradiance. Local emitters use
 // total radiant power, normalized by the integral of their emission profile.
+// The library is compiled with safe math, which keeps corner points and random patterns the same in every pass.
+// The light math of the canvas does not need that. Relaxed, it takes about half the time on an M1 Pro, still respects infinities
+// and NaN, and moved at most 163 of 3.7 million pixels, nearly all by one step of 255. New light functions want the same line.
 inline float radiantIntensity(uint kind, float power, float2 profile) {
+#pragma METAL fp math_mode(relaxed)
     if (kind == 1u) return power / (4.0f * M_PI_F);
     if (kind == 2u) {
         // The smoothstep penumbra integrates to half of its cosine interval.
@@ -361,6 +365,7 @@ inline float realRoughness(RealSurface r, float roughness, float amount) {
 
 inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent,
                                  float3 halfVector, float roughness, float anisotropy) {
+#pragma METAL fp math_mode(relaxed)
     float stretch = sqrt(max(0.1f, 1.0f - 0.9f * saturate(anisotropy)));
     float ax = max(0.0025f, roughness * roughness / stretch);
     float ay = max(0.0025f, roughness * roughness * stretch);
@@ -498,6 +503,7 @@ inline float3x3 extractModel3x3(thread const InstanceUniforms& inst) {
 }
 
 inline float3 safeNormalize(float3 v, float3 fallback) {
+#pragma METAL fp math_mode(relaxed)
     float lenSq = dot(v, v);
     if (lenSq > 1e-12f && isfinite(lenSq)) {
         return v * rsqrt(lenSq);
@@ -506,6 +512,7 @@ inline float3 safeNormalize(float3 v, float3 fallback) {
 }
 
 inline void makeOrthoBasis(float3 n, thread float3& t, thread float3& b) {
+#pragma METAL fp math_mode(relaxed)
     float3 up = (abs(n.y) < 0.99f) ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
     t = safeNormalize(cross(up, n), float3(1.0f, 0.0f, 0.0f));
     b = cross(n, t);
@@ -521,6 +528,7 @@ inline float3 fallbackCheckerLinear(float2 uv) {
 }
 
 inline float distributionGGX(float NdotH, float roughness) {
+#pragma METAL fp math_mode(relaxed)
     float a = max(roughness * roughness, 0.002f);
     float a2 = a * a;
     float denom = (NdotH * NdotH) * (a2 - 1.0f) + 1.0f;
@@ -528,16 +536,19 @@ inline float distributionGGX(float NdotH, float roughness) {
 }
 
 inline float geometrySchlickGGX(float NdotV, float roughness) {
+#pragma METAL fp math_mode(relaxed)
     float r = roughness + 1.0f;
     float k = (r * r) * 0.125f;
     return NdotV / max(NdotV * (1.0f - k) + k, 1e-7f);
 }
 
 inline float geometrySmith(float NdotV, float NdotL, float roughness) {
+#pragma METAL fp math_mode(relaxed)
     return geometrySchlickGGX(NdotV, roughness) * geometrySchlickGGX(NdotL, roughness);
 }
 
 inline float distributionCharlie(float NdotH, float roughness) {
+#pragma METAL fp math_mode(relaxed)
     float alpha = max(roughness * roughness, 0.005f);
     float invR = 1.0f / alpha;
     float cos2h = NdotH * NdotH;
@@ -546,6 +557,7 @@ inline float distributionCharlie(float NdotH, float roughness) {
 }
 
 inline float visibilityAshikhmin(float NdotV, float NdotL) {
+#pragma METAL fp math_mode(relaxed)
     return 1.0f / max(4.0f * (NdotL + NdotV - NdotL * NdotV), 1e-5f);
 }
 
@@ -566,6 +578,7 @@ inline float3 sheenBalance(float nv, float roughness, float strength) {
 }
 
 inline float3 fresnelSchlick(float cosTheta, float3 F0) {
+#pragma METAL fp math_mode(relaxed)
     float x = saturate(1.0f - cosTheta);
     float x2 = x * x;
     return F0 + (1.0f - F0) * (x2 * x2 * x);
@@ -573,6 +586,7 @@ inline float3 fresnelSchlick(float cosTheta, float3 F0) {
 
 // Unpolarized reflectance of a clear surface. eta is the incident/transmitted index ratio.
 inline float interfaceReflectance(float cosine, float eta) {
+#pragma METAL fp math_mode(relaxed)
     float c = saturate(cosine);
     float s2 = eta * eta * (1.0f - c * c);
     if (s2 >= 1.0f) return 1.0f;
@@ -603,6 +617,7 @@ inline float3 skyLean(float3 R, float3 N, float nv, float roughness) {
 // What a facet mirrors: the exact share for a clear surface, and the artist's color with a bright edge for metal. Schlick's edge is
 // far too bright on what hardly bends light. The ray tracer uses the same rule for realistic surfaces (ptSurfaceFresnel).
 inline float3 surfaceFresnel(float vh, float3 color, float metallic, float ior) {
+#pragma METAL fp math_mode(relaxed)
     return mix(float3(interfaceReflectance(vh, 1.0f / ior)), fresnelSchlick(vh, color), metallic);
 }
 
@@ -3157,6 +3172,7 @@ fragment float4 pbr_fragment_instanced(
     sampler shadowSampler [[sampler(5)]],
     sampler hdriSampler [[sampler(6)]]
 ) {
+#pragma METAL fp math_mode(relaxed)
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor * placementColor(inst);

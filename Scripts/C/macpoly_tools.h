@@ -153,7 +153,7 @@ static inline mp_tool_reply mp_tool_geo_nodes_edit_graph(mp_scene *scene, mp_too
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *values; /* Required. JSON. Input ID or name to value. Null returns to the default. */
+    const char *values; /* Required. JSON. Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default. */
 } mp_tool_geo_nodes_set_inputs_settings;
 /* Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs. */
 static inline mp_tool_reply mp_tool_geo_nodes_set_inputs(mp_scene *scene, mp_tool_geo_nodes_set_inputs_settings settings) {
@@ -1991,6 +1991,28 @@ static inline mp_tool_reply mp_tool_volume_bake(mp_scene *scene, mp_tool_volume_
 }
 
 typedef struct {
+    mp_texts objects; /* Required. One smoke or fire object, or one or more meshes that become a single fog. */
+    mp_integer detail; /* Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog. */
+    mp_integer frame; /* Scene frame to use. Default 0, or the last baked frame of smoke and fire. */
+    mp_flag hide_source; /* Hide the original (default true). */
+    mp_number keep; /* Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps. */
+    mp_integer smoothing; /* Smoke and fire: how often it is softened first, 0 to 12. Default 2. */
+    mp_number softness; /* Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3. */
+} mp_tool_volume_convert_settings;
+/* Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume. */
+static inline mp_tool_reply mp_tool_volume_convert(mp_scene *scene, mp_tool_volume_convert_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_integer(&w, "detail", settings.detail);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_flag(&w, "hideSource", settings.hide_source);
+    mp_set_number(&w, "keep", settings.keep);
+    mp_set_integer(&w, "smoothing", settings.smoothing);
+    mp_set_number(&w, "softness", settings.softness);
+    return mp_tool(scene, "volume_convert", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. set changes the camera. inspect only reports it. One of: set, inspect. */
     const char *camera; /* Required. Camera name or UUID. */
     mp_flag blur; /* Blur what is out of focus. Shows in Realistic pictures. */
@@ -2192,6 +2214,7 @@ typedef struct {
     const char *nodes; /* mark and unmark: object whose geometry nodes are meant. */
     mp_vector normal; /* use: direction the surface there faces. Default is up. */
     const char *object; /* use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+    mp_flag picture; /* mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
     const char *pose; /* mark and unmark: name or ID of a saved pose of an armature. */
     mp_vector position; /* use: point in world meters that a model stands on. Default is the middle of the ground. */
     const char *search; /* list: words that all have to appear in the name, tags, catalog, author or project. */
@@ -2215,6 +2238,7 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_text(&w, "nodes", settings.nodes);
     mp_set_vector(&w, "normal", settings.normal);
     mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "picture", settings.picture);
     mp_set_text(&w, "pose", settings.pose);
     mp_set_vector(&w, "position", settings.position);
     mp_set_text(&w, "search", settings.search);

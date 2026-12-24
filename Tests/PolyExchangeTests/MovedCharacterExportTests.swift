@@ -56,6 +56,41 @@ final class MovedCharacterExportTests: XCTestCase {
         }
     }
 
+    /// Skin under clothes is left out with Hide Part. The rest keeps its bones, and hidden expressions stay in the list.
+    func testAHiddenPartLeavesTheRestOnItsBones() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (name, heights) in [("middle", 0.5...1.2), ("head", 1.3...9.0)] {
+            var (scene, id, clip) = try moved(spots[0])
+            var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+            let mesh = try XCTUnwrap(scene.meshes[data.meshID])
+            let points = mesh.vertices.filter { heights.contains($0.position.y) }.map(\.id)
+            let group = VertexGroup(name: "Covered", weights: VertexWeights(Dictionary(uniqueKeysWithValues: points.map { ($0, Float(1)) })))
+            data.vertexGroups.append(group)
+            data.modifiers.append(ModifierSpec(kind: .shape(.hide), reach: .init(.group(group.id))))
+            scene.objects[id]?.kind = .mesh(data)
+            let shown = try skin(scene, clip, 0).count
+            XCTAssertLessThan(shown, mesh.vertexCount - 20, name)
+            for format in [ExchangeFormat.glb, .fbx] {
+                let file = folder.appendingPathComponent("\(name).\(format.rawValue)"), chosen = SelectionState(selectedObjectIDs: [id])
+                let report = ExchangeRegistry.preflight(format, snapshot: scene, selection: chosen)
+                XCTAssertEqual(report.errors.map(\.message), [], "\(format) \(name)")
+                try ExchangeRegistry.write(format, snapshot: scene, to: file, selection: chosen, approved: report.requiredLossCodes, overwrite: true)
+                let copy = try ExchangeRegistry.read(format, from: file).snapshot
+                try compare(copy, with: scene, clip, "\(format) \(name)")
+                XCTAssertEqual(copy.skeletons.count, 1, "\(format) \(name)")
+                let back = try XCTUnwrap(copy.objects.values.compactMap(\.kind.meshData).first { $0.skinBinding != nil })
+                XCTAssertEqual(back.shapeKeys.map(\.name), data.shapeKeys.map(\.name), "\(format) \(name)")
+            }
+            // A weight for a point that never existed is still an error.
+            let some = data.skinBinding?.vertexWeights.values.first
+            data.skinBinding?.vertexWeights[UInt64.max - 7] = some
+            scene.objects[id]?.kind = .mesh(data)
+            XCTAssertFalse(ExchangeRegistry.preflight(.glb, snapshot: scene, selection: .init(selectedObjectIDs: [id])).errors.isEmpty)
+        }
+    }
+
     /// USD files hold one pose of a figure with goals for its hands and feet, as before. It stands where the figure stands.
     func testUSDKeepsThePose() throws {
         for spot in spots { for format in [ExchangeFormat.usda, .usdz] {

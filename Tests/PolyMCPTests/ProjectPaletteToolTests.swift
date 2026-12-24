@@ -65,4 +65,28 @@ final class ProjectPaletteToolTests: XCTestCase {
         XCTAssertNotNil(before)
         XCTAssertNotEqual(before, after)
     }
+
+    func testAStreetFollowsTheLook() async throws {
+        let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()), tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func call(_ tool: String, _ json: String) async throws -> MCPToolCallResult {
+            await tools.callTool(name: tool, arguments: try JSONDecoder().decode([String: JSONValue].self, from: Data(json.utf8)))
+        }
+        func walls(_ name: String) async -> NodeValue? {
+            await host.readSnapshot().objects.values.first { $0.name == name }?.kind.meshData?.geometryGraph?.inputValues["wallColor"]
+        }
+        _ = try await call("building_add", #"{"name":"Early"}"#)
+        let made = try await call("project_palette", ##"{"looks":[{"name":"Summer"},{"name":"Winter"}],"look":"Summer","colors":[{"name":"Walls","color":"#ff0000","looks":[{"look":"Winter","color":"#ffffff"}]}]}"##)
+        XCTAssertNotEqual(made.isError, true, "\(made)")
+        let set = try await call("geo_nodes_set_inputs", #"{"object":"Early","values":{"Walls":"walls"}}"#)
+        XCTAssertNotEqual(set.isError, true, "\(set)")
+        // A new building finds the color by its name.
+        _ = try await call("building_add", #"{"name":"Late"}"#)
+        let report = try await call("geo_nodes_get", #"{"object":"Late"}"#)
+        XCTAssertTrue("\(report)".contains("paletteColor"), "\(report)")
+        _ = try await call("project_palette", #"{"look":"Winter"}"#)
+        for name in ["Early", "Late"] { let now = await walls(name); XCTAssertEqual(now, .color(.one), name) }
+        let wrong = try await call("geo_nodes_set_inputs", #"{"object":"Early","values":{"Walls":"Sky"}}"#)
+        XCTAssertEqual(wrong.isError, true)
+        XCTAssertTrue("\(wrong)".contains("Sky"), "\(wrong)")
+    }
 }

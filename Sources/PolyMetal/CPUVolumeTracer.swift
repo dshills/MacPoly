@@ -35,7 +35,7 @@ struct CPUVolumeTracer: Sendable {
         let drawn = EvaluatedVolume.drawn(in: packet, forRender: true, origin: .zero)
         guard !drawn.isEmpty else { return nil }
         volumes = try drawn.map { volume, medium in
-            guard let bake = volume.bake, volume.volume.needsBake else {
+            guard let bake = volume.bake, volume.volume.holdsCells else {
                 return Volume(medium: medium, object: volume.objectID, size: .one, first: Cells(), second: Cells())
             }
             let place = bake.place(at: volume.frame), foot = VolumeTextures.foot(of: volume.volume)
@@ -156,9 +156,13 @@ struct CPUVolumeTracer: Sendable {
     }
 
     private func density(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool) -> Float {
-        if volume.medium.cells.w > 0.5 { return volume.medium.color.w * Self.fog(volume.medium, q) }
+        var full = volume.medium.color.w
+        if volume.medium.cells.w > 0.5 {
+            full *= Self.fog(volume.medium, q)
+            if volume.medium.cells.w < 1.5 || !(full > 0) { return full }
+        }
         let now = sample(volume, q, smooth).x
-        return now > 0 ? volume.medium.color.w * min(now, 65_504) * Self.rim(volume.medium, q) : 0
+        return now > 0 ? full * min(now, 65_504) * Self.rim(volume.medium, q) : 0
     }
 
     /// Waves that are even over a patch or two, as in `smokeWave`.
