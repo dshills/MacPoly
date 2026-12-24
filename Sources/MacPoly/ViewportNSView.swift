@@ -865,6 +865,16 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if editorState.selection.mode == .edit {
+            // A keymap that was saved before this command existed has no say about it.
+            let keymap = editorState.preferences.keymap
+            let bound = keymap.commandScopes["edit.selectAll"] == nil ? KeyShortcut(key: "a") : keymap.shortcut(for: "edit.selectAll")
+            var held: KeyModifiers = []
+            for (flag, modifier) in [(NSEvent.ModifierFlags.command, KeyModifiers.command), (.shift, .shift), (.option, .option), (.control, .control)]
+            where mods.contains(flag) { held.insert(modifier) }
+            if bound == KeyShortcut(key: chars, modifiers: held) { editorState.selectAll(); return }
+        }
+
         if mods.isEmpty {
             switch chars {
             case "q":

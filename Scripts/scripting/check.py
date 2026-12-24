@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""check.py <macpoly> <package.macpoly>  Runs the example in Python and Go and compares the scenes.
+
+Also checks that the clients are current, that refused and failing scripts save
+nothing, and that the project itself never changes. Uses no graphics.
+"""
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CLI, PROJECT = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
+ALLOW = "document.edit,mesh.read,mesh.edit,material.edit,modifier.edit"
+BUFFERS = ["positions", "counts", "indices", "uvs", "materials"]
+
+
+def digest(package):
+    return {str(f.relative_to(package)): hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(package.rglob("*")) if f.is_file()}
+
+
+def script(file, output, *arguments, allow=ALLOW):
+    command = [CLI, "script", "run", file, "--project", PROJECT, "--output", output, "--libraries", ROOT / "Scripts", "--json"]
+    if allow:
+        command += ["--allow", allow]
+    return subprocess.run([*command, "--", *arguments], capture_output=True, text=True, timeout=120)
+
+
+def ask(package, *commands):
+    request = json.dumps({"version": 1, "commands": commands})
+    done = subprocess.run([CLI, "automate", package, "--request", "-", "--preview", "--json"], input=request, capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout
+    return json.loads(done.stdout)["result"]["reply"]["results"]
+
+
+def shape(package):
+    """The new objects without their random IDs."""
+    before = {o["id"] for o in ask(PROJECT, {"op": "objects.list", "count": 4096})[0]["objects"]}
+    listed = [o for o in ask(package, {"op": "objects.list", "count": 4096})[0]["objects"] if o["id"] not in before]
+    materials = {m["id"]: (m["name"], m["settings"]) for m in ask(package, {"op": "materials.list", "count": 4096})[0]["materials"]}
+    scene = {}
+    for item in listed:
+        get, mesh, slots, modifiers = ask(package, {"op": "object.get", "id": item["id"]}, {"op": "mesh.read", "id": item["id"], "include": ["uvs", "materials"]},
+                                          {"op": "material.slots", "id": item["id"]}, {"op": "modifiers.list", "id": item["id"]})
+        scene[item["name"]] = {"place": [[round(x, 12) for x in get[k]] for k in ("translation", "rotation", "scale")],
+                               "mesh": {k: mesh[k] for k in BUFFERS}, "materials": [materials[s] for s in slots["slots"] if s],
+                               "modifiers": [(m["kind"], m["settings"]) for m in modifiers["modifiers"]]}
+    return scene
+
+
+def main():
+    subprocess.run([sys.executable, ROOT / "Scripts/scripting/generate.py", "--check"], check=True)
+    before = digest(PROJECT)
+    with tempfile.TemporaryDirectory() as place, ThreadPoolExecutor(4) as pool:
+        place = Path(place)
+        crash = place / "crash.py"
+        crash.write_text("import macpoly\nwith macpoly.script('Crash', needs=['document.edit']) as scene:\n    scene.add('Half', 'cube')\n    raise RuntimeError('stop here')\n")
+        jobs = {"python": pool.submit(script, ROOT / "Examples/Scripting/stool.py", place / "python.macpoly", "4"),
+                "go": pool.submit(script, ROOT / "Examples/Scripting/stool.go", place / "go.macpoly", "4"),
+                "refused": pool.submit(script, ROOT / "Examples/Scripting/stool.py", place / "refused.macpoly", allow="document.edit"),
+                "crash": pool.submit(script, crash, place / "crash.macpoly")}
+        done = {name: job.result() for name, job in jobs.items()}
+        for name in ("python", "go"):
+            assert done[name].returncode == 0, (name, done[name].stdout, done[name].stderr)
+            assert "Made a stool with 4 legs" in done[name].stderr
+        scenes = list(pool.map(shape, [place / "python.macpoly", place / "go.macpoly"]))
+        assert sorted(scenes[0]) == ["Leg 1", "Leg 2", "Leg 3", "Leg 4", "Seat"], sorted(scenes[0])
+        assert scenes[0] == scenes[1], "Python and Go built different scenes"
+        assert "not allowed" in done["refused"].stderr and "stop here" in done["crash"].stderr
+        for name in ("refused", "crash"):
+            assert done[name].returncode == 3 and not (place / f"{name}.macpoly").exists(), done[name]
+    assert digest(PROJECT) == before, "The project changed"
+    print("Python and Go built the same stool. Refused and failing scripts saved nothing.")
+
+
+main()

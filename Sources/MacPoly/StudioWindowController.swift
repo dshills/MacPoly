@@ -10,6 +10,7 @@ import PolyExchange
 public final class StudioWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
     public unowned let macPolyDocument: MacPolyDocument
     private(set) var previewPanel: NSPanel?
+    var scriptWindow: ScriptWindow?
     private(set) var previewSession: QuickRenderSession?
     private(set) var chrome: StudioChrome
     private var hostingController: NSHostingController<StudioRootView>
@@ -874,7 +875,10 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
 
     public func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow else { return }
-        if closing === window { previewPanel?.close() }
+        if closing === window {
+            previewPanel?.close()
+            scriptWindow?.close()
+        }
         if closing === previewPanel {
             previewSession?.stop()
             closing.parent?.removeChildWindow(closing)

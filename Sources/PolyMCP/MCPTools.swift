@@ -26,7 +26,16 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - Tool Schemas (`tools/list`)
 
-    static let allSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + animationSchemas + physicsSchemas + [
+    /// Every shape that is added at a place reads its scale too, so each of these tools describes it.
+    static let allSchemas: [MCPToolSchema] = listedSchemas.map { tool in
+        guard tool.name.hasPrefix("object_add_"), tool.name != "object_add_spline_curve", case .object(var schema) = tool.inputSchema,
+              var settings = schema["properties"]?.objectValue, settings["translation"] != nil, settings["scale"] == nil else { return tool }
+        settings["scale"] = MCPSchemaBuilder.vec3("Scale [x, y, z].")
+        schema["properties"] = .object(settings)
+        return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
+    }
+
+    private static let listedSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + animationSchemas + physicsSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(

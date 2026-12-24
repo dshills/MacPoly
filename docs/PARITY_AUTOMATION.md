@@ -1,5 +1,7 @@
 # Document automation v1
 
+To write scripts, start with [Scripts](SCRIPTING.md). It runs these same commands from any language.
+
 An automation request is UTF-8 JSON conforming to [automation-v1.schema.json](../Schemas/automation-v1.schema.json). The same request can run in **Edit → Automation Console**, the headless CLI, MCP or Python. Start with this read-only request.
 
 ```json

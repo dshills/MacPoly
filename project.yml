@@ -315,6 +315,11 @@ targets:
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples"
             cp -Rf "${SRCROOT}/Examples/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples/" 2>/dev/null || true
           fi
+          scripting="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Scripting"
+          rm -rf "$scripting"
+          mkdir -p "$scripting/Python/macpoly"
+          cp -f "${SRCROOT}"/Scripts/Python/macpoly/*.py "$scripting/Python/macpoly/"
+          cp -Rf "${SRCROOT}/Scripts/Go" "$scripting/Go"
           if [ -d "${SRCROOT}/docs" ]; then
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs"
             cp -Rf "${SRCROOT}/docs/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/" 2>/dev/null || true
@@ -392,6 +397,8 @@ targets:
       - path: Sources/MacPoly/MaterialNodeEdits.swift
       - path: Sources/MacPoly/MaterialNodeLayout.swift
       - path: Sources/MacPoly/MaterialNodeSession.swift
+      - path: Sources/MacPoly/ScriptDesk.swift
+      - path: Sources/MacPoly/TextStudioBuffer.swift
     dependencies:
       - target: PolyEvaluation
       - target: PolyCore
