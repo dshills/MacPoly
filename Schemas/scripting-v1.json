@@ -310,6 +310,11 @@
             "circle",
             "geoSphere"
           ]
+        },
+        {
+          "name" : "size",
+          "required" : false,
+          "type" : "vector3"
         }
       ],
       "input" : {
@@ -338,6 +343,14 @@
               "geoSphere"
             ],
             "type" : "string"
+          },
+          "size" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
           }
         },
         "required" : [
@@ -360,9 +373,14 @@
           "name" : "meshID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
-      "summary" : "Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."
+      "summary" : "Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."
     },
     {
       "changes" : true,
@@ -1084,6 +1102,11 @@
           "name" : "collectionID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a collection, inside another one if you name it."
@@ -1540,6 +1563,11 @@
           "name" : "meshID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds an object with its own geometry."
@@ -2337,6 +2365,11 @@
           "name" : "id",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."
@@ -3200,7 +3233,7 @@
             ],
             "type" : "string"
           },
-          "eyes" : {
+          "eyeWhites" : {
             "items" : {
               "type" : "number"
             },
@@ -3208,7 +3241,7 @@
             "minItems" : 4,
             "type" : "array"
           },
-          "eyeWhites" : {
+          "eyes" : {
             "items" : {
               "type" : "number"
             },
@@ -3333,6 +3366,11 @@
           "name" : "id",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         },
         {
           "name" : "skeletonID",
@@ -4629,6 +4667,11 @@
           "name" : "materialID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Adds a material."
@@ -4725,6 +4768,11 @@
           "name" : "materialID",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
         }
       ],
       "summary" : "Makes a copy of a material."
@@ -6682,7 +6730,42 @@
               "kind" : "new",
               "type" : "object"
             },
-            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m."
+            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "field" : "meshID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "shape",
+                "field" : "primitive",
+                "from" : "argument"
+              },
+              {
+                "argument" : "size",
+                "field" : "size",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "object.add",
+            "name" : "addSized",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a basic shape with this width, height and depth in meters. A plane and a circle have the height 0."
           },
           {
             "bindings" : [

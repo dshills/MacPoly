@@ -55,7 +55,7 @@ public enum AutomationRegistry {
         .merging(AutomationAnimation.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
-        "object.add": ["id","meshID","primitive","name"], "object.rename": ["id","name"],
+        "object.add": ["id","meshID","primitive","name","size"], "object.rename": ["id","name"],
         "object.transform": ["id","translation","rotation","scale"], "object.remove": ["ids"],
         "object.parent": ["id","parentID","preserveWorld"], "object.visibility": ["ids","visible"],
         "property.get": ["id","property"], "property.set": ["id","property","value"],
@@ -83,7 +83,7 @@ public enum AutomationRegistry {
         let ids: [ObjectID]?
         let property, name, primitive: String?
         let value: Double?
-        let translation, rotation, scale: [Double]?
+        let translation, rotation, scale, size: [Double]?
         let visible, renderVisible, locked, preserveWorld, muted: Bool?
         let offset, count: Int?
         let positions, counts, indices: Data?
@@ -379,18 +379,11 @@ public enum AutomationRegistry {
                 guard let id = a.id, let mid = a.meshID, scene.objects[id] == nil, scene.meshes[mid] == nil else { throw wrong("'id' and 'meshID' must be new UUIDs.") }
                 let title = freeName(try name(a.name), among: scene.objects.values.lazy.map(\.name))
                 if a.op == "object.add" {
-                    let kind: PrimitiveKind
-                    switch a.primitive {
-                    case "cube": kind = .cube()
-                    case "plane": kind = .plane()
-                    case "sphere": kind = .uvSphere()
-                    case "cylinder": kind = .cylinder()
-                    case "cone": kind = .cone()
-                    case "torus": kind = .torus()
-                    case "circle": kind = .circle()
-                    case "geoSphere": kind = .geoSphere()
-                    default: throw wrong("'primitive' must be cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.")
+                    guard let shape = a.primitive, PrimitiveKind.scriptNames.contains(shape) else {
+                        throw wrong("'primitive' must be cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.")
                     }
+                    let kind: PrimitiveKind
+                    do { kind = try PrimitiveKind(shape, size: a.size.map { try vector($0, "size") }) } catch let error as PolyCoreError { throw wrong(error.localizedDescription) }
                     command = .addPrimitive(name: title, kind: kind, objectID: id, meshID: mid)
                 } else {
                     let built = try AutomationAuthoring.buildMesh(a, id: mid, cancelled: cancelled)

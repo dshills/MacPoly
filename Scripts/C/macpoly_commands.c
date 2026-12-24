@@ -59,10 +59,12 @@ mp_object_add_result mp_cmd_object_add(mp_scene *scene, mp_object_add_fields fie
     mp_put_text(&w, "meshID", fields.mesh_id, true);
     mp_put_text(&w, "name", fields.name, true);
     mp_put_text(&w, "primitive", fields.primitive, true);
+    if (fields.size.set) mp_put_numbers(&w, "size", (double[]){fields.size.x, fields.size.y, fields.size.z}, 3);
     const mp_json *reply = mp_command(scene, "object.add", mp_end(&w));
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
     result.mesh_id = mp_text(mp_get(reply, "meshID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -206,6 +208,7 @@ mp_collection_add_result mp_cmd_collection_add(mp_scene *scene, mp_collection_ad
     const mp_json *reply = mp_command(scene, "collection.add", mp_end(&w));
     if (!reply) return result;
     result.collection_id = mp_text(mp_get(reply, "collectionID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -304,6 +307,7 @@ mp_mesh_add_result mp_cmd_mesh_add(mp_scene *scene, mp_mesh_add_fields fields) {
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
     result.mesh_id = mp_text(mp_get(reply, "meshID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -453,6 +457,7 @@ mp_volume_add_result mp_cmd_volume_add(mp_scene *scene, mp_volume_add_fields fie
     const mp_json *reply = mp_command(scene, "volume.add", mp_end(&w));
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -626,6 +631,7 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     const mp_json *reply = mp_command(scene, "character.add", mp_end(&w));
     if (!reply) return result;
     result.id = mp_text(mp_get(reply, "id"));
+    result.name = mp_text(mp_get(reply, "name"));
     result.skeleton_id = mp_text(mp_get(reply, "skeletonID"));
     result.clips = mp_get(reply, "clips");
     result.grip = mp_get(reply, "grip");
@@ -825,6 +831,7 @@ mp_material_add_result mp_cmd_material_add(mp_scene *scene, mp_material_add_fiel
     const mp_json *reply = mp_command(scene, "material.add", mp_end(&w));
     if (!reply) return result;
     result.material_id = mp_text(mp_get(reply, "materialID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 
@@ -847,6 +854,7 @@ mp_material_copy_result mp_cmd_material_copy(mp_scene *scene, mp_material_copy_f
     const mp_json *reply = mp_command(scene, "material.copy", mp_end(&w));
     if (!reply) return result;
     result.material_id = mp_text(mp_get(reply, "materialID"));
+    result.name = mp_text(mp_get(reply, "name"));
     return result;
 }
 

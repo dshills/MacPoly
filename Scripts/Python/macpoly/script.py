@@ -285,14 +285,18 @@ class Scene(Commands):
                     result[key] = _unpack(kind, result[key])
         return results
 
-    def add(self, name: str, shape: str = "cube", *, position: Vector | None = None, rotation: Any = None, scale: Vector | None = None) -> Object:
+    def add(self, name: str, shape: str = "cube", *, position: Vector | None = None, rotation: Any = None, scale: Vector | None = None,
+            size: Vector | float | None = None) -> Object:
         """Adds a cube, plane, sphere, cylinder, cone or torus.
 
-        Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m.
+        `size` is the width, height and depth in meters, or one number for all three. Without it, each is 2 m wide.
+        A plane and a circle have the height 0.
         `position` is in meters, with y up. `rotation` is in degrees around x, y and z, or a quaternion.
         """
+        if isinstance(size, (int, float)):
+            size = (size, 0 if shape in ("plane", "circle") else size, size)
         id = str(uuid4())
-        commands = [{"op": "object.add", "id": id, "meshID": str(uuid4()), "name": name, "primitive": shape}]
+        commands = [{"op": "object.add", "id": id, "meshID": str(uuid4()), "name": name, "primitive": shape, "size": size}]
         if position is not None or rotation is not None or scale is not None:
             commands.append({"op": "object.transform", "id": id, "translation": position, "rotation": rotation, "scale": scale})
         self.run(commands)

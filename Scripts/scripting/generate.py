@@ -230,7 +230,7 @@ def go_method(concept, method):
             value = {"self": own, "owner": owner, "new": "NewID()"}[b["from"]]
             if b.get("list"):
                 value = f"[]string{{{value}}}"
-        if not field["required"] and field["type"] in ("id", "text", "choice", "number", "integer", "flag"):
+        if not field["required"] and field["type"] in ("id", "text", "choice", "number", "integer", "flag", "vector3"):
             value = "&" + value
         literal.append(f"{pascal(field['name'])}: {value}")
     call = "".join(pascal(p) for p in command["name"].split("."))
@@ -651,8 +651,9 @@ def ts_method(concept, method):
         result = ts_class(reply["type"])
         body = [f"const made = {make(reply['type'], 'newID()')};", f"await {call}({passed.replace('newID()', 'made.id', 1)});", "return made;"]
         if method["command"] == "object.add":
-            optional.append("place?: Place")
-            body.insert(2, "if (place) await made.place(place);")
+            optional.append("place?: Place & { size?: Vector }")
+            body[1] = body[1].replace(" }", ", size: place?.size }")
+            body.insert(2, "if (place && (place.position || place.rotation || place.scale)) await made.place(place);")
     elif kind == "ids":
         result, body = ts_class(reply["type"]) + "[]", [f"return (await {call}({passed})).{reply['field']}.map((id) => {make(reply['type'], 'id')});"]
     elif kind == "value":
@@ -705,7 +706,8 @@ def ts():
     out[-1] = "}"
     out.append("")
     for name, concept in CONCEPTS.items():
-        methods = [line for method in concept["methods"] for line in ts_method(name, method)]
+        # add takes the size among its options.
+        methods = [line for method in concept["methods"] if method["name"] != "addSized" for line in ts_method(name, method)]
         out += [f"/** {concept['summary']} */"]
         if name == "scene":
             out += ["export class Scene extends Commands {", *methods[:-1], "}", ""]

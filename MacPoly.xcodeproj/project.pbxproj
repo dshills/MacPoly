@@ -949,6 +949,7 @@
 		95109A31F4EE81555948FE39 /* ParallelWork.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7D98E4FB6E8643504753240 /* ParallelWork.swift */; };
 		953DD6730A8A4080CED1F5CB /* AnimationTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2772A24D857E7F58B156DF /* AnimationTypes.swift */; };
 		9545B71F4CF2A4FACFCD2A5C /* libPolyExchange.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0015875489DF905579CB2744 /* libPolyExchange.a */; };
+		954C4C0DC18369A283A68D8F /* PrimitiveSize.swift in Sources */ = {isa = PBXBuildFile; fileRef = 169AE54A0D055236E5178200 /* PrimitiveSize.swift */; };
 		955A64932FE613176A067D17 /* TriangleDeformationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C902854BC2B311DF1838AC /* TriangleDeformationTests.swift */; };
 		95677A40923BB3D722A2B79D /* AlembicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD8B5823F8BEB2B49935BCC8 /* AlembicTests.swift */; };
 		9573A8D30A7CADB1DFC027C1 /* CoastalLighthouseGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2CB27C7A1C5830F553B9708 /* CoastalLighthouseGenerator.swift */; };
@@ -2376,6 +2377,7 @@
 		161AD16EE19F4769C787DDB3 /* HumanBowStaff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanBowStaff.swift; sourceTree = "<group>"; };
 		1631A228A77D373FCC1F21AD /* ShapingModifierTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShapingModifierTests.swift; sourceTree = "<group>"; };
 		166C1D8AD7406B1F3909F83B /* HumanMoves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanMoves.swift; sourceTree = "<group>"; };
+		169AE54A0D055236E5178200 /* PrimitiveSize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrimitiveSize.swift; sourceTree = "<group>"; };
 		16C7DE38A1DB0517BD0B3600 /* TextBlockTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextBlockTests.swift; sourceTree = "<group>"; };
 		16CAD61DF88904B67BD22ECE /* LastAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LastAction.swift; sourceTree = "<group>"; };
 		17214E5F01A52F5AC8614ABD /* MaterialProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialProgram.swift; sourceTree = "<group>"; };
@@ -5351,6 +5353,7 @@
 				89F1D3704FAED13A051E93A1 /* PoseTools.swift */,
 				29F92554AC649F04A8AB2021 /* PrecisionAction.swift */,
 				5B40E14A443E3D16A1C5EE02 /* PrecisionStructuralGenerators.swift */,
+				169AE54A0D055236E5178200 /* PrimitiveSize.swift */,
 				C0BBF05DA3F54D1C561A4986 /* ProceduralMeshBuilder.swift */,
 				AECD3D0F5ABBA1B049678823 /* ProductDesignGenerators.swift */,
 				83920DFCD5055C6CA54A0489 /* ProjectPackedImport.swift */,
@@ -6964,6 +6967,7 @@
 				014EFE79125E9E5D79D0DA3C /* PoseTools.swift in Sources */,
 				F31451EE722ACDF79A369891 /* PrecisionAction.swift in Sources */,
 				5E29F323955A8DFE20BBAFD5 /* PrecisionStructuralGenerators.swift in Sources */,
+				954C4C0DC18369A283A68D8F /* PrimitiveSize.swift in Sources */,
 				0D306545D855343340159DF5 /* ProceduralMeshBuilder.swift in Sources */,
 				A1BC7047955A9966094EF538 /* ProductDesignGenerators.swift in Sources */,
 				5D6BB3685C5B90D72F28361E /* ProjectPackedImport.swift in Sources */,

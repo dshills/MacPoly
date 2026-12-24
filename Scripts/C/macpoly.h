@@ -107,8 +107,10 @@ void mp_discard(mp_scene *scene);
 void mp_commit(mp_scene *scene, const char *label);
 
 /* Objects. Shapes are cube, plane, sphere, cylinder, cone and torus.
-   Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m. */
+   Each is 2 m wide. mp_add_sized takes the width, height and depth in meters.
+   A plane and a circle have the height 0. */
 mp_object mp_add(mp_scene *scene, const char *name, const char *shape);
+mp_object mp_add_sized(mp_scene *scene, const char *name, const char *shape, mp_vector size);
 mp_object mp_find(mp_scene *scene, const char *name); /* The one object with this name. */
 typedef struct { const mp_object *items; const char *const *names; size_t count; } mp_objects;
 mp_objects mp_list(mp_scene *scene);

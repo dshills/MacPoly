@@ -24,7 +24,7 @@ public:
     mp_objects_list_result objects_list(mp_objects_list_fields fields) const { auto result = mp_cmd_objects_list(raw, fields); check(raw); return result; }
     /// Reads one object's name, position, rotation, scale and parent.
     mp_object_get_result object_get(mp_object_get_fields fields) const { auto result = mp_cmd_object_get(raw, fields); check(raw); return result; }
-    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
+    /// Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     mp_object_add_result object_add(mp_object_add_fields fields) const { auto result = mp_cmd_object_add(raw, fields); check(raw); return result; }
     /// Renames an object.
     void object_rename(mp_object_rename_fields fields) const { mp_cmd_object_rename(raw, fields); check(raw); }

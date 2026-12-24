@@ -140,6 +140,7 @@ pub struct ObjectAddFields<'a> {
     pub name: &'a str,
     /// cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
     pub primitive: &'a str,
+    pub size: Option<Vector>,
 }
 
 impl Fields for ObjectAddFields<'_> {
@@ -148,6 +149,7 @@ impl Fields for ObjectAddFields<'_> {
         out.field("meshID", &self.mesh_id);
         out.field("name", &self.name);
         out.field("primitive", &self.primitive);
+        out.optional("size", &self.size);
     }
 }
 
@@ -156,6 +158,7 @@ impl Fields for ObjectAddFields<'_> {
 pub struct ObjectAddResult {
     pub id: String,
     pub mesh_id: String,
+    pub name: String,
 }
 
 impl FromJson for ObjectAddResult {
@@ -163,6 +166,7 @@ impl FromJson for ObjectAddResult {
         Some(ObjectAddResult {
             id: needed(json, "id")?,
             mesh_id: needed(json, "meshID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -449,12 +453,14 @@ impl Fields for CollectionAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct CollectionAddResult {
     pub collection_id: String,
+    pub name: String,
 }
 
 impl FromJson for CollectionAddResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(CollectionAddResult {
             collection_id: needed(json, "collectionID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -656,6 +662,7 @@ impl Fields for MeshAddFields<'_> {
 pub struct MeshAddResult {
     pub id: String,
     pub mesh_id: String,
+    pub name: String,
 }
 
 impl FromJson for MeshAddResult {
@@ -663,6 +670,7 @@ impl FromJson for MeshAddResult {
         Some(MeshAddResult {
             id: needed(json, "id")?,
             mesh_id: needed(json, "meshID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -981,11 +989,15 @@ impl Fields for VolumeAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct VolumeAddResult {
     pub id: String,
+    pub name: String,
 }
 
 impl FromJson for VolumeAddResult {
     fn from_json(json: &Json) -> Option<Self> {
-        Some(VolumeAddResult { id: needed(json, "id")? })
+        Some(VolumeAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+        })
     }
 }
 
@@ -1313,6 +1325,7 @@ impl Fields for CharacterAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct CharacterAddResult {
     pub id: String,
+    pub name: String,
     pub skeleton_id: String,
     pub clips: Vec<Json>,
     pub grip: Option<Json>,
@@ -1322,6 +1335,7 @@ impl FromJson for CharacterAddResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(CharacterAddResult {
             id: needed(json, "id")?,
+            name: needed(json, "name")?,
             skeleton_id: needed(json, "skeletonID")?,
             clips: needed(json, "clips")?,
             grip: maybe(json, "grip")?,
@@ -1735,12 +1749,14 @@ impl Fields for MaterialAddFields<'_> {
 #[derive(Clone, Debug)]
 pub struct MaterialAddResult {
     pub material_id: String,
+    pub name: String,
 }
 
 impl FromJson for MaterialAddResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(MaterialAddResult {
             material_id: needed(json, "materialID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -1781,12 +1797,14 @@ impl Fields for MaterialCopyFields<'_> {
 #[derive(Clone, Debug)]
 pub struct MaterialCopyResult {
     pub material_id: String,
+    pub name: String,
 }
 
 impl FromJson for MaterialCopyResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(MaterialCopyResult {
             material_id: needed(json, "materialID")?,
+            name: needed(json, "name")?,
         })
     }
 }
@@ -2168,7 +2186,7 @@ impl Scene {
         self.command("object.get", &fields)
     }
 
-    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
+    /// Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     pub fn object_add(&self, fields: ObjectAddFields) -> Result<ObjectAddResult> {
         self.command("object.add", &fields)
     }

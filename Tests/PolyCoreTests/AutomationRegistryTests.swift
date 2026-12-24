@@ -86,6 +86,32 @@ final class AutomationRegistryTests: XCTestCase {
         XCTAssertEqual((json["results"] as? [Action])?.compactMap { $0["name"] as? String }, ["Crate", "Crate.001", "Wood", "Wood.001", "Props", "Props.001"])
     }
 
+    func testShapesComeOutInTheSizeAskedFor() throws {
+        func add(_ shape: String, _ size: [Double]?) throws -> (low: SIMD3<Double>, high: SIMD3<Double>, scale: SIMD3<Double>) {
+            var action: Action = ["op": "object.add", "id": UUID().uuidString, "meshID": UUID().uuidString, "name": "A", "primitive": shape]
+            action["size"] = size
+            let scene = try AutomationRegistry.preview(request([action]), snapshot: .makeEmpty(), selection: .init(), cancelled: { false }).scene
+            let object = try XCTUnwrap(scene.objects.values.first { $0.name == "A" })
+            let box = try XCTUnwrap(object.kind.meshData.flatMap { scene.meshes[$0.meshID] }).bounds
+            return (box.min, box.max, object.transform.scale)
+        }
+        for (shape, size) in [("cube", [1.0, 2, 3]), ("plane", [4, 0, 6]), ("sphere", [1, 1, 1]), ("cylinder", [0.36, 0.04, 0.36]),
+                              ("cone", [0.5, 3, 0.5]), ("torus", [2, 0.4, 2]), ("circle", [3, 0, 3])] {
+            let made = try add(shape, size)
+            for axis in 0..<3 {
+                XCTAssertEqual(made.high[axis] - made.low[axis], size[axis], accuracy: 1e-5, "\(shape) \(axis)")
+                XCTAssertEqual(made.high[axis] + made.low[axis], 0, accuracy: 1e-5, "\(shape) \(axis)")
+            }
+            XCTAssertEqual(made.scale, [1, 1, 1])
+        }
+        let old = try add("cube", nil)
+        XCTAssertEqual(old.high - old.low, [2, 2, 2])
+        for (shape, size, reason) in [("cube", [1.0, 0, 1], "height"), ("plane", [1, 1, 1], "no height"), ("cylinder", [1, 1, 2], "same width"), ("sphere", [1, 2, 1], "three equal"),
+                                      ("torus", [1, 0.6, 1], "twice as wide"), ("cube", [-1, 1, 1], "meters"), ("cube", [1, 1], "3 numbers")] {
+            XCTAssertThrowsError(try add(shape, size)) { XCTAssertTrue("\($0)".contains(reason), "\($0)") }
+        }
+    }
+
     func testInsetsEveryFaceOfACubeOnItsOwn() throws {
         let doc = DocumentSnapshot.makeEmpty(), id = UUID().uuidString
         let add: Action = ["op": "object.add", "id": id, "meshID": UUID().uuidString, "name": "Crate", "primitive": "cube"]

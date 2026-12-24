@@ -30,20 +30,19 @@ int main(int count, char **arguments) {
     return run("Make a stool", needs, [&](Scene &scene) {
         auto oak = scene.add_material("Oak", {.base_color = {0.62, 0.42, 0.24, 1}, .roughness = 0.55, .surface_pattern = "woodGrain"});
 
-        auto seat = scene.add("Seat", "cylinder");
-        seat.move({.position = {0, 0.46, front}, .scale = {0.18, 0.02, 0.18}});
-        seat.inset(faces({highest(seat.read_mesh())}), {.thickness = 0.15});
-        seat.extrude(LastResult, {.distance = -0.4});
-        seat.add_bevel({.width = 0.05, .segments = 3});
+        auto seat = scene.add("Seat", "cylinder", {0.36, 0.04, 0.36});
+        seat.move({.position = {0, 0.46, front}});
+        seat.inset(faces({highest(seat.read_mesh())}), {.thickness = 0.027});
+        seat.extrude(LastResult, {.distance = -0.008});
+        seat.add_bevel({.width = 0.004, .segments = 3});
         seat.set_material(oak);
 
         std::vector parts{seat};
         for (int number = 0; number < legs; number++) {
             const double turn = 2 * M_PI * number / legs, x = std::cos(turn), z = std::sin(turn), lean = 8 * M_PI / 180;
-            auto leg = scene.add("Leg " + std::to_string(number + 1), "cylinder");
+            auto leg = scene.add("Leg " + std::to_string(number + 1), "cylinder", {0.028, 0.45, 0.028});
             leg.move({.position = {0.14 * x, 0.22, front + 0.14 * z},
-                      .rotation = {z * std::sin(lean / 2), 0, -x * std::sin(lean / 2), std::cos(lean / 2)},
-                      .scale = {0.014, 0.225, 0.014}});
+                      .rotation = {z * std::sin(lean / 2), 0, -x * std::sin(lean / 2), std::cos(lean / 2)}});
             leg.set_material(oak);
             parts.push_back(leg);
         }

@@ -25,7 +25,8 @@ Safe mode in **Edit → Extensions…** also stops scripts.
 ## Sizes, turns and colors
 
 - Lengths are in meters and Y is up. An object's position is its origin, which is the middle of a basic shape.
-- Every basic shape is **2 m** wide, and a cube, sphere, cylinder or cone is 2 m high. A scale of 0.5 makes a cube of 1 m, and at a height of 0.5 it stands on the floor.
+- A basic shape takes its size as width, height and depth. A crate with the size `(1, 1, 1)` is 1 m wide, and at a height of 0.5 it stands on the floor. A plane and a circle have the height 0. Without a size, a shape is **2 m** wide.
+- Give a shape its size instead of scaling it, so that insets and bevels come out as wide as you ask for.
 - A rotation is three numbers, the degrees around X, Y and Z, or a quaternion of four: x, y, z, w. Go, Rust, C++ and C take the quaternion.
 - Colors are linear red, green and blue from 0 to 1, not 0 to 255. A fourth number is the opacity.
 - A name that is taken gets a number: a second `Crate` becomes `Crate.001`. The reply holds the name. When two things already share a name, use the ID.
@@ -87,7 +88,7 @@ import macpoly
 
 with macpoly.script("Make a table", needs=["document.edit", "material.edit"]) as scene:
     oak = scene.add_material("Oak", base_color=(0.62, 0.42, 0.24, 1), roughness=0.5)
-    top = scene.add("Top", "cube", position=(0, 0.75, 0), scale=(0.6, 0.02, 0.35))
+    top = scene.add("Top", "cube", position=(0, 0.75, 0), size=(1.2, 0.04, 0.7))
     top.set_material(oak)
 ```
 
@@ -99,8 +100,7 @@ Scripts use the Node on your Mac, version 22.18 or later. You can get it from [n
 import { run } from "macpoly";
 
 await run("Make a table", ["document.edit"], async (scene) => {
-  const top = await scene.add("Top", "cube");
-  await top.place({ position: [0, 0.75, 0], scale: [0.6, 0.02, 0.35] });
+  await scene.add("Top", "cube", { position: [0, 0.75, 0], size: [1.2, 0.04, 0.7] });
 });
 ```
 
@@ -118,11 +118,11 @@ func main() {
 }
 
 func build(scene *macpoly.Scene) error {
-	top, err := scene.Add("Top", "cube")
+	top, err := scene.AddSized("Top", "cube", macpoly.Vector{1.2, 0.04, 0.7})
 	if err != nil {
 		return err
 	}
-	return top.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.75, 0}, Scale: &macpoly.Vector{0.6, 0.02, 0.35}})
+	return top.Place(macpoly.Place{Position: &macpoly.Vector{0, 0.75, 0}})
 }
 ```
 
@@ -135,8 +135,8 @@ use macpoly::*;
 
 fn main() {
     run("Make a table", &[Permission::EditDocument], |scene| {
-        let top = scene.add("Top", "cube")?;
-        top.place(Place { position: Some([0.0, 0.75, 0.0]), scale: Some([0.6, 0.02, 0.35]), ..Default::default() })
+        let top = scene.add_sized("Top", "cube", [1.2, 0.04, 0.7])?;
+        top.place(Place { position: Some([0.0, 0.75, 0.0]), ..Default::default() })
     });
 }
 ```
@@ -150,7 +150,7 @@ Scripts use C++20 and Apple's developer tools. To install them, run `xcode-selec
 
 int main() {
     return macpoly::run("Make a table", macpoly::EditDocument, [](macpoly::Scene &scene) {
-        scene.add("Top", "cube").move({.position = {0, 0.75, 0}, .scale = {0.6, 0.02, 0.35}});
+        scene.add("Top", "cube", {1.2, 0.04, 0.7}).move({.position = {0, 0.75, 0}});
     });
 }
 ```
@@ -164,8 +164,8 @@ C needs the same tools as C++. After an error every later call does nothing, and
 
 int main(void) {
     mp_scene *scene = mp_open(MP_EDIT_DOCUMENT);
-    mp_object top = mp_add(scene, "Top", "cube");
-    mp_move(top, (mp_place){.position = mp_vec(0, 0.75, 0), .scale = mp_vec(0.6, 0.02, 0.35)});
+    mp_object top = mp_add_sized(scene, "Top", "cube", mp_vec(1.2, 0.04, 0.7));
+    mp_move(top, (mp_place){.position = mp_vec(0, 0.75, 0)});
     return mp_finish(scene, "Make a table");
 }
 ```

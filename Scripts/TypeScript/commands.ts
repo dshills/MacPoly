@@ -56,12 +56,14 @@ export interface ObjectAddFields {
   meshID: string;
   name: string;
   primitive: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere";
+  size?: Vector;
 }
 
 /** What object.add returns. */
 export interface ObjectAddResult {
   id: string;
   meshID: string;
+  name: string;
 }
 
 /** The fields of object.rename. */
@@ -184,6 +186,7 @@ export interface CollectionAddFields {
 /** What collection.add returns. */
 export interface CollectionAddResult {
   collectionID: string;
+  name: string;
 }
 
 /** The fields of collection.set. */
@@ -270,6 +273,7 @@ export interface MeshAddFields {
 export interface MeshAddResult {
   id: string;
   meshID: string;
+  name: string;
 }
 
 /** The fields of mesh.replace. */
@@ -404,6 +408,7 @@ export interface VolumeAddFields {
 /** What volume.add returns. */
 export interface VolumeAddResult {
   id: string;
+  name: string;
 }
 
 /** The fields of volume.set. */
@@ -547,6 +552,7 @@ export interface CharacterAddFields {
 /** What character.add returns. */
 export interface CharacterAddResult {
   id: string;
+  name: string;
   skeletonID: string;
   clips: Json[];
   grip?: Json;
@@ -727,6 +733,7 @@ export interface MaterialAddFields {
 /** What material.add returns. */
 export interface MaterialAddResult {
   materialID: string;
+  name: string;
 }
 
 /** The fields of material.set. */
@@ -746,6 +753,7 @@ export interface MaterialCopyFields {
 /** What material.copy returns. */
 export interface MaterialCopyResult {
   materialID: string;
+  name: string;
 }
 
 /** The fields of material.remove. */
@@ -1367,7 +1375,7 @@ export class Commands extends Session {
     return (await this.command("object.get", fields)) as unknown as ObjectGetResult;
   }
 
-  /** Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high. */
+  /** Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high. */
   async objectAdd(fields: ObjectAddFields): Promise<ObjectAddResult> {
     return (await this.command("object.add", fields)) as unknown as ObjectAddResult;
   }
@@ -1776,11 +1784,11 @@ export class Commands extends Session {
 
 /** The project's scene, on a copy that belongs to this script. */
 export class Scene extends Commands {
-  /** Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m. */
-  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere", place?: Place): Promise<SceneObject> {
+  /** Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide. */
+  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere", place?: Place & { size?: Vector }): Promise<SceneObject> {
     const made = new SceneObject(newID(), this);
-    await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape });
-    if (place) await made.place(place);
+    await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape, size: place?.size });
+    if (place && (place.position || place.rotation || place.scale)) await made.place(place);
     return made;
   }
 

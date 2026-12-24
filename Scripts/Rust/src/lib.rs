@@ -202,10 +202,19 @@ impl Scene {
     }
 
     /// Adds a cube, plane, sphere, cylinder, cone or torus.
-    /// Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m.
+    /// Each is 2 m wide. `add_sized` takes a size.
     pub fn add(&self, name: &str, shape: &str) -> Result<Object<'_>> {
+        self.add_shape(name, shape, None)
+    }
+
+    /// Adds a basic shape with this width, height and depth in meters. A plane and a circle have the height 0.
+    pub fn add_sized(&self, name: &str, shape: &str, size: Vector) -> Result<Object<'_>> {
+        self.add_shape(name, shape, Some(size))
+    }
+
+    fn add_shape(&self, name: &str, shape: &str, size: Option<Vector>) -> Result<Object<'_>> {
         let object = Object { id: new_id(), scene: self };
-        self.object_add(ObjectAddFields { id: &object.id, mesh_id: &new_id(), name, primitive: shape })?;
+        self.object_add(ObjectAddFields { id: &object.id, mesh_id: &new_id(), name, primitive: shape, size })?;
         Ok(object)
     }
 

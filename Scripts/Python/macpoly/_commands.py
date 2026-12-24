@@ -38,9 +38,9 @@ class Commands:
         """Reads one object's name, position, rotation, scale and parent."""
         return self.command('object.get', **{"id": id})
 
-    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]) -> dict:
-        """Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
-        return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
+    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"], size: Vector | None = None) -> dict:
+        """Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
+        return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive, "size": size})
 
     def object_rename(self, *, id: str, name: str) -> dict:
         """Renames an object."""

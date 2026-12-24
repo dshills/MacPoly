@@ -37,7 +37,7 @@
         {"properties": {"op": {"enum": ["object.add","mesh.add"]}, "name": {"$ref": "#/$defs/name"},
             "id": {"$ref": "#/$defs/id"}, "meshID": {"$ref": "#/$defs/id"}}, "required": ["id","meshID","name"],
           "if": {"properties": {"op": {"const": "object.add"}}},
-          "then": {"properties": {"primitive": {"enum": ["cube","plane","sphere","cylinder","cone","torus","circle","geoSphere"]}}, "required": ["primitive"]},
+          "then": {"properties": {"primitive": {"enum": ["cube","plane","sphere","cylinder","cone","torus","circle","geoSphere"]}, "size": {"$ref": "#/$defs/vector"}}, "required": ["primitive"]},
           "else": {"properties": {"positions": {"$ref": "#/$defs/blob"}, "counts": {"$ref": "#/$defs/blob"},
             "indices": {"$ref": "#/$defs/blob"}, "uvs": {"$ref": "#/$defs/blob"}, "colors": {"$ref": "#/$defs/blob"},
             "materials": {"$ref": "#/$defs/blob"}}, "required": ["positions","counts","indices"]}},

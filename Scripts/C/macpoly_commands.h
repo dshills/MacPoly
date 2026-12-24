@@ -623,12 +623,14 @@ typedef struct {
     const char *mesh_id;
     const char *name;
     const char *primitive; /* cube, plane, sphere, cylinder, cone, torus, circle, geoSphere */
+    mp_vector size; /* optional */
 } mp_object_add_fields;
 typedef struct {
     const char *id;
     const char *mesh_id;
+    const char *name;
 } mp_object_add_result;
-/* Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high. */
+/* Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high. */
 mp_object_add_result mp_cmd_object_add(mp_scene *scene, mp_object_add_fields fields);
 
 typedef struct {
@@ -752,6 +754,7 @@ typedef struct {
 } mp_collection_add_fields;
 typedef struct {
     const char *collection_id;
+    const char *name;
 } mp_collection_add_result;
 /* Adds a collection, inside another one if you name it. */
 mp_collection_add_result mp_cmd_collection_add(mp_scene *scene, mp_collection_add_fields fields);
@@ -835,6 +838,7 @@ typedef struct {
 typedef struct {
     const char *id;
     const char *mesh_id;
+    const char *name;
 } mp_mesh_add_result;
 /* Adds an object with its own geometry. */
 mp_mesh_add_result mp_cmd_mesh_add(mp_scene *scene, mp_mesh_add_fields fields);
@@ -966,6 +970,7 @@ typedef struct {
 } mp_volume_add_fields;
 typedef struct {
     const char *id;
+    const char *name;
 } mp_volume_add_result;
 /* Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake. */
 mp_volume_add_result mp_cmd_volume_add(mp_scene *scene, mp_volume_add_fields fields);
@@ -1118,6 +1123,7 @@ typedef struct {
 } mp_character_add_fields;
 typedef struct {
     const char *id;
+    const char *name;
     const char *skeleton_id;
     const mp_json *clips;
     const mp_json *grip; /* optional */
@@ -1297,6 +1303,7 @@ typedef struct {
 } mp_material_add_fields;
 typedef struct {
     const char *material_id;
+    const char *name;
 } mp_material_add_result;
 /* Adds a material. */
 mp_material_add_result mp_cmd_material_add(mp_scene *scene, mp_material_add_fields fields);
@@ -1316,6 +1323,7 @@ typedef struct {
 } mp_material_copy_fields;
 typedef struct {
     const char *material_id;
+    const char *name;
 } mp_material_copy_result;
 /* Makes a copy of a material. */
 mp_material_copy_result mp_cmd_material_copy(mp_scene *scene, mp_material_copy_fields fields);

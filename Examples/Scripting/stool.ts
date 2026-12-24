@@ -9,11 +9,10 @@ await run("Make a stool", ["document.edit", "mesh.read", "mesh.edit", "material.
 async function stool(scene: Scene) {
   const oak = await scene.addMaterial("Oak", { baseColor: [0.62, 0.42, 0.24, 1], roughness: 0.55, surfacePattern: "woodGrain" });
 
-  const seat = await scene.add("Seat", "cylinder");
-  await seat.place({ position: [0, 0.46, front], scale: [0.18, 0.02, 0.18] });
-  await seat.mesh.inset(faces(highest(await seat.mesh.read())), { thickness: 0.15 });
-  await seat.mesh.extrude(lastResult, { distance: -0.4 });
-  await seat.addBevel({ width: 0.05, segments: 3 });
+  const seat = await scene.add("Seat", "cylinder", { position: [0, 0.46, front], size: [0.36, 0.04, 0.36] });
+  await seat.mesh.inset(faces(highest(await seat.mesh.read())), { thickness: 0.027 });
+  await seat.mesh.extrude(lastResult, { distance: -0.008 });
+  await seat.addBevel({ width: 0.004, segments: 3 });
   await seat.setMaterial(oak);
 
   const parts = [seat];
@@ -21,11 +20,10 @@ async function stool(scene: Scene) {
     const turn = (2 * Math.PI * number) / legs;
     const [x, z] = [Math.cos(turn), Math.sin(turn)];
     const lean = (8 * Math.PI) / 180;
-    const leg = await scene.add(`Leg ${number + 1}`, "cylinder");
-    await leg.place({
+    const leg = await scene.add(`Leg ${number + 1}`, "cylinder", {
       position: [0.14 * x, 0.22, front + 0.14 * z],
       rotation: [z * Math.sin(lean / 2), 0, -x * Math.sin(lean / 2), Math.cos(lean / 2)],
-      scale: [0.014, 0.225, 0.014],
+      size: [0.028, 0.45, 0.028],
     });
     await leg.setMaterial(oak);
     parts.push(leg);

@@ -530,11 +530,15 @@ mp_parts mp_edges(const int *numbers, size_t count) { return (mp_parts){.edges =
 mp_parts mp_vertices(const int *numbers, size_t count) { return (mp_parts){.vertices = {numbers, count}}; }
 
 mp_object mp_add(mp_scene *scene, const char *name, const char *shape) {
+    return mp_add_sized(scene, name, shape, (mp_vector){0});
+}
+
+mp_object mp_add_sized(mp_scene *scene, const char *name, const char *shape, mp_vector size) {
     mp_object object = {.scene = scene};
     char mesh[37];
     mp_new_id(object.id);
     mp_new_id(mesh);
-    mp_cmd_object_add(scene, (mp_object_add_fields){.id = object.id, .mesh_id = mesh, .name = name, .primitive = shape});
+    mp_cmd_object_add(scene, (mp_object_add_fields){.id = object.id, .mesh_id = mesh, .name = name, .primitive = shape, .size = size});
     return object;
 }
 

@@ -83,19 +83,21 @@ func (s *Scene) ObjectGet(fields ObjectGetFields) (ObjectGetResult, error) {
 
 // ObjectAddFields are the fields of object.add.
 type ObjectAddFields struct {
-	ID        string `json:"id"`
-	MeshID    string `json:"meshID"`
-	Name      string `json:"name"`
-	Primitive string `json:"primitive"` // cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
+	ID        string  `json:"id"`
+	MeshID    string  `json:"meshID"`
+	Name      string  `json:"name"`
+	Primitive string  `json:"primitive"` // cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
+	Size      *Vector `json:"size,omitempty"`
 }
 
 // ObjectAddResult is what object.add returns.
 type ObjectAddResult struct {
 	ID     string `json:"id"`
 	MeshID string `json:"meshID"`
+	Name   string `json:"name"`
 }
 
-// ObjectAdd: Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
+// ObjectAdd: Adds a basic shape around its origin. size is its width, height and depth in meters, with the height 0 for a plane or circle. Without it each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
 func (s *Scene) ObjectAdd(fields ObjectAddFields) (ObjectAddResult, error) {
 	var result ObjectAddResult
 	err := s.Command("object.add", fields, &result)
@@ -290,6 +292,7 @@ type CollectionAddFields struct {
 // CollectionAddResult is what collection.add returns.
 type CollectionAddResult struct {
 	CollectionID string `json:"collectionID"`
+	Name         string `json:"name"`
 }
 
 // CollectionAdd: Adds a collection, inside another one if you name it.
@@ -423,6 +426,7 @@ type MeshAddFields struct {
 type MeshAddResult struct {
 	ID     string `json:"id"`
 	MeshID string `json:"meshID"`
+	Name   string `json:"name"`
 }
 
 // MeshAdd: Adds an object with its own geometry.
@@ -625,7 +629,8 @@ type VolumeAddFields struct {
 
 // VolumeAddResult is what volume.add returns.
 type VolumeAddResult struct {
-	ID string `json:"id"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // VolumeAdd: Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
@@ -852,6 +857,7 @@ type CharacterAddFields struct {
 // CharacterAddResult is what character.add returns.
 type CharacterAddResult struct {
 	ID         string           `json:"id"`
+	Name       string           `json:"name"`
 	SkeletonID string           `json:"skeletonID"`
 	Clips      []map[string]any `json:"clips"`
 	Grip       map[string]any   `json:"grip,omitempty"`
@@ -1111,6 +1117,7 @@ type MaterialAddFields struct {
 // MaterialAddResult is what material.add returns.
 type MaterialAddResult struct {
 	MaterialID string `json:"materialID"`
+	Name       string `json:"name"`
 }
 
 // MaterialAdd: Adds a material.
@@ -1142,6 +1149,7 @@ type MaterialCopyFields struct {
 // MaterialCopyResult is what material.copy returns.
 type MaterialCopyResult struct {
 	MaterialID string `json:"materialID"`
+	Name       string `json:"name"`
 }
 
 // MaterialCopy: Makes a copy of a material.
@@ -1431,10 +1439,17 @@ type TextureSettings struct {
 	Filter *string `json:"filter,omitempty"` // nearest, linear
 }
 
-// Add: Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m.
+// Add: Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide.
 func (s *Scene) Add(name string, shape string) (Object, error) {
 	made := Object{NewID(), s}
 	_, err := s.ObjectAdd(ObjectAddFields{ID: made.ID, MeshID: NewID(), Name: name, Primitive: shape})
+	return made, err
+}
+
+// AddSized: Adds a basic shape with this width, height and depth in meters. A plane and a circle have the height 0.
+func (s *Scene) AddSized(name string, shape string, size Vector) (Object, error) {
+	made := Object{NewID(), s}
+	_, err := s.ObjectAdd(ObjectAddFields{ID: made.ID, MeshID: NewID(), Name: name, Primitive: shape, Size: &size})
 	return made, err
 }
 
