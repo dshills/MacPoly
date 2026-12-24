@@ -340,6 +340,8 @@ public struct ViewportBackdrop: Sendable, Equatable {
 
     /// Lines drawn on a light gradient have to be darker than it.
     var isLight: Bool { bottom.y > 0.2 }
+    /// Neither usual set of gray lines shows on it.
+    var isMiddle: Bool { !isLight && bottom.y > 0.08 }
 }
 
 public struct ViewportOverlayContext: Sendable {

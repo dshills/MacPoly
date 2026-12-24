@@ -127,9 +127,9 @@ enum StageShaderSource {
                 float lines = max(stageLine(place, width, 1.0f) * 0.5f, stageLine(place, width, 5.0f));
                 float3 sheet = mix(color, s.ground.rgb * 0.25f, 0.80f);
                 sheet = mix(sheet, s.ground.rgb * 1.3f, saturate(lines * s.shadowTint.w * 2.0f) * exp(-0.06f * reach * reach));
-                color = mix(sheet, s.horizon.rgb * 0.45f, smoothstep(3.0f, 14.0f, reach));
+                color = mix(sheet, s.horizon.rgb * 0.20f, smoothstep(3.0f, 14.0f, reach));
             } else {
-                color = s.horizon.rgb * mix(0.45f, 0.12f, smoothstep(0.0f, 0.7f, -dir.y));
+                color = s.horizon.rgb * mix(0.20f, 0.06f, smoothstep(0.0f, 0.7f, -dir.y));
             }
         }
         // Slow gradients would show bands on an 8-bit screen.

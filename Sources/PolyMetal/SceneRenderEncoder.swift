@@ -1038,7 +1038,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var depthLines: [OverlayVertex] = []
         if opts.showGrid {
             Self.appendGroundGrid(to: &depthLines, cameraPos: camPos, contrast: contrastBoost,
-                                  onLight: overlayContext.backdrop?.isLight == true)
+                                  onLight: overlayContext.backdrop?.isLight == true, onMiddle: overlayContext.backdrop?.isMiddle == true)
         }
         if opts.showAxes {
             Self.appendWorldAxes(to: &depthLines, cameraPos: camPos, contrast: contrastBoost)
@@ -1452,12 +1452,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         SIMD3<Float>(Float(p.x - camPos.x), Float(p.y - camPos.y), Float(p.z - camPos.z))
     }
 
-    private static func appendGroundGrid(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float, onLight: Bool) {
+    private static func appendGroundGrid(to lines: inout [OverlayVertex], cameraPos: SIMD3<Double>, contrast: Float, onLight: Bool, onMiddle: Bool) {
         let halfExtent = 10
-        let minorAlpha = min(0.32 * contrast, 0.75)
-        let majorAlpha = min(0.55 * contrast, 0.90)
-        let minorCol = onLight ? SIMD4<Float>(0.40, 0.42, 0.47, minorAlpha) : SIMD4<Float>(0.42, 0.44, 0.48, minorAlpha)
-        let majorCol = onLight ? SIMD4<Float>(0.28, 0.30, 0.35, majorAlpha) : SIMD4<Float>(0.56, 0.58, 0.62, majorAlpha)
+        // Gray on gray disappears, so a canvas of middle brightness gets nearly black lines.
+        let minorAlpha = min((onMiddle ? 0.42 : 0.32) * contrast, 0.75)
+        let majorAlpha = min((onMiddle ? 0.70 : 0.55) * contrast, 0.90)
+        let minorCol = onMiddle ? SIMD4<Float>(0.13, 0.14, 0.17, minorAlpha) : onLight ? SIMD4<Float>(0.40, 0.42, 0.47, minorAlpha) : SIMD4<Float>(0.42, 0.44, 0.48, minorAlpha)
+        let majorCol = onMiddle ? SIMD4<Float>(0.08, 0.09, 0.12, majorAlpha) : onLight ? SIMD4<Float>(0.28, 0.30, 0.35, majorAlpha) : SIMD4<Float>(0.56, 0.58, 0.62, majorAlpha)
 
         for i in -halfExtent...halfExtent {
             if i == 0 { continue } // Drawn by world axes
