@@ -644,6 +644,8 @@ public struct SceneTreeView: View {
                     sel.selectSingleObject(object.id)
                 }
             }
+            // The click left the keyboard with this list, which would swallow Tab and the other modeling keys.
+            editorState.workspaceSplit.focusViewport()
         }
         .contextMenu {
             Button("Rename") {

@@ -84,6 +84,37 @@ final class PathTraceTileTests: XCTestCase {
         XCTAssertEqual(retries, 0)
     }
 
+    func testCancelledTraceReportsTheBatchThatFailed() throws {
+        let hang = NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.timeout.rawValue))
+        for serial in [false, true] {
+            var committed = [Int](), checked = [Int](), stopped = false
+            let name = UUID().uuidString
+            func reports() -> Int { TraceBatchFailure.reported.withLock { $0.filter { $0.contains(name) }.count } }
+            func trace(failing: Int?) throws {
+                var flight = TraceFlight<Int>(serial: serial, commit: { committed.append($0) }) { batch in
+                    checked.append(batch)
+                    try TraceBatchFailure.checkBuild(completed: batch != failing, error: hang, stage: name)
+                }
+                defer { flight.close() }
+                for batch in 0..<4 {
+                    try flight.submit(batch, cancelled: { stopped })
+                    if batch == 1 { stopped = true }
+                }
+                try flight.drain()
+            }
+            // Batch 1 hangs and the render is cancelled while it runs. One after the other, the failure is seen before the cancel.
+            XCTAssertThrowsError(try trace(failing: 1)) { XCTAssertEqual($0 is CancellationError, !serial, "\($0)") }
+            XCTAssertEqual(committed, [0, 1], "Nothing new starts after a cancel.")
+            XCTAssertEqual(checked, [0, 1], "Every batch is waited for once.")
+            XCTAssertEqual(reports(), 1, "The hidden failure is reported.")
+
+            committed = []; checked = []; stopped = false
+            XCTAssertThrowsError(try trace(failing: nil)) { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertEqual(checked, [0, 1])
+            XCTAssertEqual(reports(), 1, "A plain cancel is no failure.")
+        }
+    }
+
     func testRestartVerifiesPayloadAndIdentity() throws {
         let scene = DocumentSnapshot.makeDefault()
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)

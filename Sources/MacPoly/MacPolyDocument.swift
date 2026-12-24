@@ -463,6 +463,11 @@ public final class MacPolyDocument: NSDocument {
 
     // MARK: - Internal Wiring
 
+    /// A new project that nobody has worked in, so opening another in its place loses nothing.
+    var isUntouchedStarter: Bool {
+        fileURL == nil && !isDocumentEdited && !editorState.canUndo && !editorState.canRedo && !editorState.hasActivePreview
+    }
+
     /// Replaces the live document snapshot and selection from an MCP document-lifecycle operation
     /// (`new_document`, `open_document`, `save_document`), rebinding open studio windows cleanly.
     public func replaceDocumentForMCP(
