@@ -23,9 +23,8 @@ final class MotionKeysTests: XCTestCase {
         }
 
         mutating func key(_ target: TrackTarget, _ values: [(Int, KeyframeValue)], mode: InterpolationMode = .linear) {
-            doc.clips[clip.id]?.tracks.append(AnimationTrack(target: target, keyframes: values.map {
-                Keyframe(tick: clip.tick(atFrame: $0.0), value: $0.1, interpolation: mode)
-            }))
+            let clip = clip, keys = values.map { Keyframe(tick: clip.tick(atFrame: $0.0), value: $0.1, interpolation: mode) }
+            doc.clips[clip.id]?.tracks.append(AnimationTrack(target: target, keyframes: keys))
         }
 
         /// A truck that drives a bend, turns and changes size, and a crate that follows it with an offset.
@@ -235,7 +234,8 @@ final class MotionKeysTests: XCTestCase {
         s.doc.objectOrder.append(goal.id)
         s.doc.collections[s.doc.rootCollectionID]?.objectIDs.append(goal.id)
         try s.attach()
-        s.doc.skeletons[s.rig.id]?.ikConstraints = [IKConstraint(name: "Reach", endEffectorJointID: s.hand, chainLength: 2, targetObjectID: goal.id)]
+        let hand = s.hand, rig = s.rig.id
+        s.doc.skeletons[rig]?.ikConstraints = [IKConstraint(name: "Reach", endEffectorJointID: hand, chainLength: 2, targetObjectID: goal.id)]
         let clip = AnimationClip(name: "Wave", endFrame: 47, tracks: [
             AnimationTrack(target: .objectTranslation(goal.id), keyframes: [Keyframe(tick: 0, value: .vec3([1, 2, 0.5])),
                 Keyframe(tick: TimeClock.frameToTicks(frame: 20, fps: 24), value: .vec3([0.4, 2.8, 0.6])), Keyframe(tick: TimeClock.frameToTicks(frame: 47, fps: 24), value: .vec3([1.2, 1.4, -0.3]))])])
