@@ -1266,7 +1266,8 @@
             "raycastNormal",
             "raycastDistance",
             "raycastHit",
-            "sampleNearest"
+            "sampleNearest",
+            "storedValue"
           ]
         },
         "inputs": {
@@ -1458,12 +1459,35 @@
             "triangulate",
             "flipFaces",
             "shadeSmooth",
+            "storeValue",
+            "storeOnPoints",
+            "storeOnCurve",
             "group"
           ]
         },
         "group": {
           "description": "The group that a node of kind 'group' stands for, by its ID in the graph's groups. Requires the geometry-groups.v1 package feature.",
           "$ref": "#/$defs/uuid"
+        },
+        "each": {
+          "description": "Runs the group once for every part of what comes in. Requires the geometry-values.v1 package feature.",
+          "type": "object", "required": ["part", "settings"], "additionalProperties": false,
+          "properties": {
+            "part": { "enum": ["copy", "face", "piece", "value"] },
+            "name": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The stored value that tells the parts apart, for 'value'." },
+            "placed": { "type": "boolean", "description": "For 'face': the group works at the origin and its results are set onto the faces as copies." },
+            "settings": {
+              "type": "object", "description": "Where settings of the group get their value for each part, by input ID.",
+              "additionalProperties": {
+                "type": "object", "required": ["kind"], "additionalProperties": false,
+                "properties": {
+                  "kind": { "enum": ["number", "count", "random", "stored", "width", "height", "depth", "place", "turn"] },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+                  "low": { "type": "number" }, "high": { "type": "number" }, "seed": { "type": "integer" }
+                }
+              }
+            }
+          }
         },
         "ports": {
           "description": "What goes in or out, on the input and output node inside a group.",

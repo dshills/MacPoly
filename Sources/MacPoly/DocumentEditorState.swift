@@ -4129,9 +4129,18 @@ public final class DocumentEditorState {
         reevaluateScene()
     }
 
+    /// The building stands by itself, so without a selection it becomes an object of its own.
     func applyGeometryStarter(_ starter: GeometryStarter) {
+        // A building is not made from the selected shape. A new project starts with the cube selected, which must stay as it is.
+        if starter == .building {
+            guard !hasActivePreview else { return reportTransientError("Apply or cancel the active preview first.") }
+            do { if commit(try snapshot.addingBuilding().command) { frameSelection() } } catch { reportTransientError(error.localizedDescription) }
+            return
+        }
         guard let id = selection.activeObjectID else { return reportTransientError("Select an object with geometry first.") }
-        do { applyGeometryNodePreset(try snapshot.geometryStarter(starter, for: id, selected: Set(selection.selectedObjectIDs))) }
+        do {
+            applyGeometryNodePreset(try snapshot.geometryStarter(starter, for: id, selected: Set(selection.selectedObjectIDs)))
+        }
         catch { reportTransientError(error.localizedDescription) }
     }
 

@@ -127,7 +127,7 @@ func (t Tools) GeoNodesGet(settings GeoNodesGetTool) (*ToolReply, error) {
 type GeoNodesApplyStarterTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Starter graph One of: vine, fence, scatterAvoiding.
+	// Starter graph One of: vine, fence, scatterAvoiding, building.
 	Starter string `json:"starter"`
 	// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
 	RemoveKeys *bool `json:"removeKeys,omitempty"`
@@ -135,7 +135,7 @@ type GeoNodesApplyStarterTool struct {
 	Source *string `json:"source,omitempty"`
 }
 
-// GeoNodesApplyStarter: Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.
+// GeoNodesApplyStarter: Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
 func (t Tools) GeoNodesApplyStarter(settings GeoNodesApplyStarterTool) (*ToolReply, error) {
 	return t.scene.Tool("geo_nodes_apply_starter", settings)
 }
@@ -144,7 +144,7 @@ func (t Tools) GeoNodesApplyStarter(settings GeoNodesApplyStarterTool) (*ToolRep
 type GeoNodesEditGraphTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
+	// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
 	Steps []map[string]any `json:"steps"`
 	// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
 	RemoveKeys *bool `json:"removeKeys,omitempty"`
@@ -278,6 +278,53 @@ type GeoGroupUngroupTool struct {
 // GeoGroupUngroup: Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
 func (t Tools) GeoGroupUngroup(settings GeoGroupUngroupTool) (*ToolReply, error) {
 	return t.scene.Tool("geo_group_ungroup", settings)
+}
+
+// BuildingAddTool holds the settings of Tools.BuildingAdd.
+type BuildingAddTool struct {
+	// Share of the upper windows with a balcony, 0 to 1. By default 0.3.
+	Balconies *float64 `json:"balconies,omitempty"`
+	// Depth in meters. By default 8.
+	Depth *float64 `json:"depth,omitempty"`
+	// Number of floors. By default 5.
+	Floors *int `json:"floors,omitempty"`
+	// Windows in a row on the front and back. By default 5.
+	Front *int `json:"front,omitempty"`
+	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
+	GroundColor *[4]float64 `json:"groundColor,omitempty"`
+	// Height of one floor in meters. By default 3.2.
+	Height *float64 `json:"height,omitempty"`
+	// Share of the windows that are lit, 0 to 1. By default 0.35.
+	Lights *float64 `json:"lights,omitempty"`
+	// Name of the new object. By default Building.
+	Name *string `json:"name,omitempty"`
+	// Panes of glass side by side in a window. By default 2.
+	PanesAcross *int `json:"panesAcross,omitempty"`
+	// Panes of glass above each other in a window. By default 1.
+	PanesDown *int `json:"panesDown,omitempty"`
+	// Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
+	Position *Vector `json:"position,omitempty"`
+	// Another number puts balconies and lights elsewhere. By default 4.
+	Seed *int `json:"seed,omitempty"`
+	// Windows in a row on each side. By default 3.
+	Side *int `json:"side,omitempty"`
+	// True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
+	Simple *bool `json:"simple,omitempty"`
+	// Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1].
+	TrimColor *[4]float64 `json:"trimColor,omitempty"`
+	// Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1].
+	WallColor *[4]float64 `json:"wallColor,omitempty"`
+	// Width of the front in meters. By default 12.
+	Width *float64 `json:"width,omitempty"`
+	// Height of a window in meters. By default 1.7.
+	WindowHeight *float64 `json:"windowHeight,omitempty"`
+	// Width of a window in meters. By default 1.2.
+	WindowWidth *float64 `json:"windowWidth,omitempty"`
+}
+
+// BuildingAdd: Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
+func (t Tools) BuildingAdd(settings BuildingAddTool) (*ToolReply, error) {
+	return t.scene.Tool("building_add", settings)
 }
 
 // MeshGroomTool holds the settings of Tools.MeshGroom.
