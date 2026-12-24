@@ -151,11 +151,18 @@ extension InterfacePicture {
         try choose("Hide Selected", controller)
         try choose("Reveal Hidden", controller)
         try expect(state.history.undoCount == first + 4, "each is one step")
+        try choose("Hide Unselected", controller)
+        let hidden = state.hiddenCountText ?? "", others = state.snapshot.objects.values.filter { $0.id != id }
+        func named(_ word: String) -> Bool { hidden.contains(word) }
+        try expect(named("light") == others.contains { if case .light = $0.kind { true } else { false } } && named("camera") == others.contains { $0.kind.cameraData != nil }
+            && !named("object") && !hidden.isEmpty, "lights and cameras are counted apart: \(hidden)")
+        state.performUndo()
+        let framed = state.editorCamera
+        state.editorCamera.distance = 14
+        state.reevaluateScene()
         let wide = state.editorCamera
         try press("/", view)
         try expect(state.snapshot.isolatedObjectIDs == [id] && state.editorCamera != wide, "/ isolates and goes closer")
-        let hidden = state.hiddenCountText ?? ""
-        try expect(hidden.contains("light") && hidden.contains("camera") && !hidden.contains("object"), "lights and cameras are counted apart: \(hidden)")
         try press("/", view)
         try expect(state.snapshot.isolatedObjectIDs == nil && state.editorCamera == wide, "/ again shows everything, from where it was")
         try press("/", view)
@@ -163,7 +170,7 @@ extension InterfacePicture {
         let turned = state.editorCamera
         try press("/", view)
         try expect(state.editorCamera == turned, "a view that was turned meanwhile stays")
-        state.editorCamera = wide
+        state.editorCamera = framed
         state.reevaluateScene()
 
         // Move with typed numbers, then adjust and repeat.
