@@ -2603,7 +2603,7 @@ public enum PackageCodec {
             obj["segments"] = .int64(Int64(segments))
             obj["filter"] = .string(filter.rawValue)
             obj["angleDegrees"] = .double(angleDegrees)
-            if shape != BevelShape() {
+            if shape != .earlier {
                 obj["shape"] = .object(["points": .bool(shape.points), "profile": .double(shape.profile), "corner": .string(shape.corner.rawValue)])
             }
         case .solidify(let thickness, let offset, let createRim):
@@ -2744,7 +2744,7 @@ public enum PackageCodec {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid bevel modifier \(id.uuidString).")
             }
             let angle = obj["angleDegrees"]?.doubleValue ?? 30.0
-            var shape = BevelShape()
+            var shape = BevelShape.earlier
             if let stored = obj["shape"] {
                 guard let points = stored.objectValue?["points"]?.boolValue, let profile = stored.objectValue?["profile"]?.doubleValue,
                       let corner = stored.objectValue?["corner"]?.stringValue.flatMap(MeshBevelCorner.init(rawValue:)) else {

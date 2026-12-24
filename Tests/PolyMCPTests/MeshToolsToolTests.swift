@@ -166,6 +166,17 @@ final class MeshToolsToolTests: XCTestCase {
         XCTAssertTrue(refused.isError)
     }
 
+    /// Agents cannot see the corners, so the answer says which ones differ from the choice.
+    func testBevelTellsAgentsAboutCornersThatDiffer() async throws {
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene(.cone(segments: 3))), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        for (profile, expected) in [(0.9, true), (0.5, false)] {
+            let made = await registry.callTool(name: "mesh_bevel", arguments: ["object": .string("Part"), "width": .double(0.2), "segments": .int(8), "profile": .double(profile)])
+            XCTAssertFalse(made.isError, "\(made)")
+            XCTAssertEqual("\(made)".contains("cut straight"), expected, "\(made)")
+            _ = try await host.undo()
+        }
+    }
+
     func testWrongInputIsRefusedWithAReason() async throws {
         let mesh = MeshHandle.cube(), before = scene(mesh)
         let host = InMemoryMCPDocumentHost(initialSnapshot: before), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())

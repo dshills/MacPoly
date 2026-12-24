@@ -1091,7 +1091,10 @@ public struct InspectorView: View {
             }
 
         case .bevel(let width, let segs, let filter, let angle, let shape):
-            BevelModifierControls(unit: editorState.snapshot.displayUnit, width: width, segments: segs, filter: filter, angle: angle, shape: shape) { kind in
+            BevelModifierControls(unit: editorState.snapshot.displayUnit, width: width, segments: segs, filter: filter, angle: angle, shape: shape,
+                                  note: editorState.currentPacket?.diagnostics.first {
+                                      $0.code == ModifierStackEvaluator.bevelNoteCode && $0.targetEntity == modifier.id.uuidString
+                                  }?.message) { kind in
                 var copy = modifier
                 copy.kind = kind
                 _ = editorState.commit(.updateModifier(objectID: obj.id, modifier: copy))

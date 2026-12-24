@@ -219,6 +219,35 @@ final class ScriptingTests: XCTestCase {
         }
     }
 
+    /// Every command has a method, or is on the list of those that do not need one.
+    func testModelFitsTheCommands() {
+        let commands = Dictionary(uniqueKeysWithValues: ScriptingAPI.commands.map { ($0.name, $0) })
+        let methods = ScriptingModel.concepts.flatMap(\.methods)
+        let used = Set(methods.map(\.command)).union(ScriptingModel.byKind.keys)
+        XCTAssertEqual(used.union(ScriptingModel.plain), Set(commands.keys))
+        XCTAssertTrue(used.isDisjoint(with: ScriptingModel.plain))
+        for concept in ScriptingModel.concepts {
+            XCTAssertEqual(Set(concept.methods.map(\.name)).count, concept.methods.count, concept.name)
+        }
+        for method in methods {
+            guard let command = commands[method.command] else { return XCTFail(method.command) }
+            let filled = method.bindings.flatMap { binding -> [String] in
+                guard binding.source == .value else { return [binding.field] }
+                return (ScriptingModel.values[binding.field] ?? [:]).values.flatMap { $0.split(separator: " ").map(String.init) }
+            }
+            let known = Set(command.fields.map(\.name)), required = Set(command.fields.filter(\.required).map(\.name))
+            XCTAssertEqual(Set(filled).count, filled.count, method.name)
+            XCTAssertTrue(Set(filled).isSubset(of: known), "\(method.name): \(Set(filled).subtracting(known))")
+            XCTAssertTrue(required.isSubset(of: filled), "\(method.name): \(required.subtracting(filled))")
+            switch method.reply {
+            case .pages(_, let field), .named(_, let field), .list(_, let field), .ids(_, let field):
+                XCTAssertTrue(command.result.contains { $0.name == field }, method.name)
+            case .new: XCTAssertTrue(method.bindings.contains { $0.source == .new }, method.name)
+            default: break
+            }
+        }
+    }
+
     func testDescriptionAgreesWithExtensionPermissions() throws {
         for permission in ScriptingAPI.permissions {
             let manifest = ExtensionManifest(version: 2, id: "a", title: "A", kind: .operation, permissions: [permission],
