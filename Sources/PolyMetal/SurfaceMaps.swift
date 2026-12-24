@@ -79,6 +79,7 @@ final class SurfaceMaps: @unchecked Sendable {
         var records: [MaterialID: SurfaceMapUniforms] = [:]
         var tiles: [SIMD2<UInt32>] = []
         var blend = false
+        var sized = false
         var studio = true
         for id in Set(used.keys.map(\.material)).sorted() {
             guard var mat = resolved[id] else { continue }
@@ -168,6 +169,7 @@ final class SurfaceMaps: @unchecked Sendable {
                 if mat.alphaMode != .opaque || maps.isEmpty || maps.contains(where: { $0.udimTiles != nil }) {
                     warnings.insert("\(mat.name) follows its UV map. Real size needs an opaque material with ordinary pictures.")
                 } else {
+                    sized = true
                     layout.closure.w = Float(tiles.count + 1)
                     tiles += size.record(extent: mesh.localBounds.max - mesh.localBounds.min)
                 }
@@ -185,7 +187,7 @@ final class SurfaceMaps: @unchecked Sendable {
         textures = try MapRole.allCases.map { role in
             let list = images[role.rawValue]
             guard let commandBuffer, list.contains(where: { painting.contains($0.id) }) else {
-                return try cache.mapArray(list, srgb: role.srgb)
+                return try cache.mapArray(list, srgb: role.srgb, smaller: sized && role != .emission && role != .occlusion)
             }
             // Copy the already resident, content-deduplicated atlas once on
             // the GPU. Never write into a cached texture or an undo source.
