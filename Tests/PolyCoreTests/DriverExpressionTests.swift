@@ -20,8 +20,11 @@ final class DriverExpressionTests: XCTestCase {
         let id = try XCTUnwrap(doc.defaultInitialSelection.activeObjectID)
         let path = AnimatedPath(id.rawValue, .locationZ)
         let driver = PropertyDriver(target: path, expression: "sin(time)")
+        // An object's own driver goes with it. One on the camera that reads the object still holds it.
+        let camera = try XCTUnwrap(doc.objects.values.first { $0.kind.cameraData != nil }).id
+        let reader = PropertyDriver(target: .init(camera.rawValue, .locationX), expression: "z", variables: ["z": path])
         let history = TransactionHistory(initialSnapshot: doc)
-        XCTAssertTrue(history.commit(command: .setPropertyAnimation(.init(drivers: [driver]))).isCommitted)
+        XCTAssertTrue(history.commit(command: .setPropertyAnimation(.init(drivers: [driver, reader]))).isCommitted)
         let edited = history.currentSnapshot.semanticHash()
         XCTAssertNotEqual(edited, doc.semanticHash())
         XCTAssertFalse(history.commit(command: .deleteObjects(objectIDs: [id], keepChildren: false)).isCommitted)
