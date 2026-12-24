@@ -244,6 +244,26 @@ final class ShapeKeyTests: XCTestCase {
         XCTAssertNil(doc.propertyAnimation)
     }
 
+    func testTheTimelineEditsSlidersAndShapesInsideTheirRange() throws {
+        var (doc, id, mesh) = scene()
+        let smile = try run(.add(name: "Smile", mix: [:]), &doc, id).created[0]
+        try run(.movePoints(smile, [corner(mesh, V(-1, 1, 1)): V(0, 0.3, 0)]), &doc, id)
+        try run(.setRange(smile, -0.5...1.5), &doc, id)
+        let clip = AnimationClip(name: "Talk", fps: 24, startFrame: 0, endFrame: 24,
+                                 tracks: [.init(target: .shapeKeyWeight(id, smile), keyframes: [Keyframe(tick: 0, value: .scalar(0.5))])])
+        doc.clips[clip.id] = clip
+        let slider = try XCTUnwrap(XCTUnwrap(doc.objects[id]?.kind.meshData).suggestedFaceControls(for: [smile], mesh: mesh).first)
+        try apply(.setFaceControls(objectID: id, controls: [slider], label: "Add"), &doc)
+        try apply(doc.movingFaceControl(slider.id, of: id, to: [0, 0.5], key: (clip.id, 10)), &doc)
+        for (label, low, high) in [("Smile Weight", -0.5, 1.5), ("Smile", 0, 1.0)] {
+            for (delta, end) in [(9.0, high), (-9, low)] {
+                let curve = try XCTUnwrap(doc.animationCurves(clipID: clip.id).first { $0.label == label }, label)
+                let next = try doc.applying(.move([.init(curve: curve.id, key: curve.keys[0].id)], ticks: 0, value: delta, axes: [0]), clipID: clip.id)
+                XCTAssertEqual(next.animationCurves(clipID: clip.id).first { $0.id == curve.id }?.keys[0].value, .scalar(end), label)
+            }
+        }
+    }
+
     func testADuplicateHasItsOwnFace() throws {
         var (doc, id, _) = scene()
         let key = try run(.add(name: "Smile", mix: [:]), &doc, id).created[0]

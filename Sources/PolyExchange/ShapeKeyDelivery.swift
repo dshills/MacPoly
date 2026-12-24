@@ -92,3 +92,12 @@ extension DocumentSnapshot {
         }
     }
 }
+
+extension ShapeKey {
+    /// A weight from another program. Rounding just past 0 or 1 is not a wider range.
+    static func arriving(_ weight: Double) -> Double {
+        if abs(weight) <= 1e-4 { return max(0, weight) }
+        if abs(weight - 1) <= 1e-4 { return min(1, weight) }
+        return min(max(weight, limits.lowerBound), limits.upperBound)
+    }
+}

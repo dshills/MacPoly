@@ -101,7 +101,7 @@ struct PhysicsSetup {
     private func shapers(of id: ObjectID) -> [ObjectID] {
         guard let data = snapshot.objects[id]?.kind.meshData else { return [] }
         let rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
-        return data.modifiers.compactMap { $0.enabled ? $0.kind.targetObjectID : nil } + (rig?.ikConstraints.compactMap(\.targetObjectID) ?? [])
+        return data.modifiers.compactMap { $0.enabled ? $0.kind.targetObjectID : nil } + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
     }
 
     /// Objects whose place depends on a body that physics moves, and bodies that hold cloth.
@@ -304,7 +304,11 @@ struct PhysicsSetup {
             var seen = Set<ClipID>()
             for clip in clips.compactMap({ seen.insert($0).inserted ? snapshot.clips[$0] : nil }) {
                 feed("tracks of " + clip.id.uuidString)
-                if let action = clip.action { try feed(action) }
+                if var action = clip.action {
+                    // Markers name times and cameras and move nothing. A clip that holds nothing else counts as one without settings.
+                    action.markers = []
+                    if action != ActionSettings() { try feed(action) }
+                }
                 for track in clip.tracks {
                     try feed(track.target)
                     feed(track.id.uuidString + track.extrapolation.rawValue)

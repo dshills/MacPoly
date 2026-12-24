@@ -33,7 +33,7 @@ public struct MeshEditTransform: Sendable {
         self.falloff = falloff
     }
 
-    fileprivate func matrix() throws -> simd_double4x4 {
+    func matrix() throws -> simd_double4x4 {
         guard pivot.isFinite, basis.determinant.isFinite, abs(basis.determinant) > 1e-12,
               numericOverride?.isFinite != false,
               proportionalRadius.map({ $0.isFinite && $0 > 0 }) ?? true else {

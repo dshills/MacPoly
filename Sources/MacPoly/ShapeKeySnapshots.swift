@@ -173,10 +173,17 @@ extension InterfacePicture {
         try expect(lift() < 1e-9 && base() == rest, "the first key is the base shape")
         state.performUndo()
         try expect(!state.committedSnapshot.isFaceControlKeyed(tool.shown(state)[0].id, of: id, clip: state.activeClip!.id, tick: state.activeClip!.tick(atFrame: 24)), "one undo takes back one keyed drag")
-        try expect(FaceSliderRow.rows(state, state.activeClip).map(\.ticks.count) == [1], "the timeline shows the key that is left")
-        let left = tool.shown(state)[0]
-        tool.removeKey(of: left.id, on: id, clip: state.activeClip!.id, tick: state.activeClip!.tick(atFrame: 0), editor: state)
-        try expect(FaceSliderRow.rows(state, state.activeClip).isEmpty, "a key can be deleted in the timeline")
+        func sliderRows() -> [AnimationCurve] {
+            state.syncKeys()
+            return state.keys.rows.filter { !$0.isOwner }.flatMap { $0.curves.map { state.keys.curves[$0] } }
+        }
+        let left = sliderRows()
+        try expect(left.map(\.keys.count) == [1] && left[0].label == tool.shown(state)[0].control.name, "the timeline names the slider and shows the key that is left: \(left.map(\.label))")
+        let ref = KeyRef(curve: left[0].id, key: left[0].keys[0].id)
+        _ = state.commit(.editCurves(clipID: state.activeClip!.id, edit: .move([ref], ticks: 0, value: 9, axes: [0])))
+        try expect(sliderRows().first?.keys.first?.value == .scalar(1), "a key dragged in the timeline stops where the slider stops")
+        _ = state.commit(.editCurves(clipID: state.activeClip!.id, edit: .delete([ref])))
+        try expect(sliderRows().isEmpty, "a key can be deleted in the timeline")
         print("SHAPES CHECK passed")
     }
 

@@ -34,7 +34,8 @@ extension MCPToolRegistry {
                 ], required: ["object", "steps"])),
             MCPToolSchema(name: "geo_nodes_set_inputs", description: "Set the values one object uses for the inputs its graph shows. Other objects with the same graph keep theirs.",
                 inputSchema: S.object(properties: [
-                    "object": object, "values": .object(["type": .string("object"), "description": .string("Input ID or name to value. Null returns to the default.")])
+                    "object": object, "values": .object(["type": .string("object"), "description": .string("Input ID or name to value. Null returns to the default."),
+                                                         "additionalProperties": S.nodeValue("Number, boolean, [x,y,z] or [r,g,b,a].", orNull: true)])
                 ], required: ["object", "values"])),
             MCPToolSchema(name: "geo_nodes_share", description: "Give other mesh objects the same graph as one undoable edit. Each keeps its own input values that still fit.",
                 inputSchema: S.object(properties: [
@@ -45,7 +46,7 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "geo_nodes_key_input", description: "Key one input of an object's graph at a frame, as one undoable edit. Keying an existing frame changes that key.",
                 inputSchema: S.object(properties: [
                     "object": object, "input": S.string("Input ID or name."), "frame": S.integer("Frame of the clip."),
-                    "value": .object(["description": .string("Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value.")]),
+                    "value": S.nodeValue("Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value."),
                     "clip": S.string("Animation clip name or UUID. By default the active clip.")
                 ], required: ["object", "input", "frame"]))
         ]

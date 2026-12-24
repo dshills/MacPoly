@@ -644,6 +644,200 @@ typedef struct {
 mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields);
 
 typedef struct {
+    const char *id;
+} mp_mesh_layers_fields;
+typedef struct {
+    const mp_json *uv;
+    const mp_json *color;
+} mp_mesh_layers_result;
+/* Lists the UV maps and color layers of a mesh. */
+mp_mesh_layers_result mp_cmd_mesh_layers(mp_scene *scene, mp_mesh_layers_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *layer; /* uv, color */
+    const char *name;
+} mp_mesh_add_layer_fields;
+typedef struct {
+    long layer_id;
+} mp_mesh_add_layer_result;
+/* Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one. */
+mp_mesh_add_layer_result mp_cmd_mesh_add_layer(mp_scene *scene, mp_mesh_add_layer_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *layer; /* uv, color */
+    long layer_id;
+    const char *name; /* optional */
+    mp_integer index; /* optional */
+    mp_flag active; /* optional */
+    mp_flag render; /* optional */
+} mp_mesh_set_layer_fields;
+/* Renames or moves a UV map or color layer, or makes it the one to edit or to render. */
+void mp_cmd_mesh_set_layer(mp_scene *scene, mp_mesh_set_layer_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *layer; /* uv, color */
+    long layer_id;
+} mp_mesh_remove_layer_fields;
+/* Removes a UV map or color layer. */
+void mp_cmd_mesh_remove_layer(mp_scene *scene, mp_mesh_remove_layer_fields fields);
+
+typedef struct {
+    const char *id;
+} mp_physics_refine_fields;
+typedef struct {
+    long faces;
+} mp_physics_refine_result;
+/* Splits the faces of cloth or a soft body that has too few to bend. */
+mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refine_fields fields);
+
+typedef struct {
+    const mp_json *rigs;
+} mp_rigs_list_result;
+/* Lists the armatures in the project. */
+mp_rigs_list_result mp_cmd_rigs_list(mp_scene *scene);
+
+typedef struct {
+    const char *skeleton_id;
+} mp_rig_get_fields;
+typedef struct {
+    const char *name;
+    const mp_json *bones;
+    const mp_json *poses;
+    const mp_json *ik;
+    const mp_json *shapes;
+} mp_rig_get_result;
+/* Lists the bones, saved poses, IK chains and driven shapes of an armature. */
+mp_rig_get_result mp_cmd_rig_get(mp_scene *scene, mp_rig_get_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+} mp_rig_remove_fields;
+/* Deletes an armature. Meshes bound to it keep their shape. */
+void mp_cmd_rig_remove(mp_scene *scene, mp_rig_remove_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *bone_id;
+    bool locked;
+} mp_rig_lock_bone_fields;
+/* Protects the weights of a bone from changes, or frees them. */
+void mp_cmd_rig_lock_bone(mp_scene *scene, mp_rig_lock_bone_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *bone_id;
+    const char *parent_bone_id; /* optional */
+} mp_rig_parent_bone_fields;
+/* Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone. */
+void mp_cmd_rig_parent_bone(mp_scene *scene, mp_rig_parent_bone_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *bone_id;
+} mp_rig_mirror_bone_fields;
+typedef struct {
+    const mp_json *bones;
+} mp_rig_mirror_bone_result;
+/* Copies a bone and those below it to the other side. */
+mp_rig_mirror_bone_result mp_cmd_rig_mirror_bone(mp_scene *scene, mp_rig_mirror_bone_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *pose_id;
+} mp_rig_remove_pose_fields;
+/* Deletes a saved pose. */
+void mp_cmd_rig_remove_pose(mp_scene *scene, mp_rig_remove_pose_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *ik_id;
+    mp_number value; /* optional */
+} mp_rig_match_ik_fields;
+/* Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump. */
+void mp_cmd_rig_match_ik(mp_scene *scene, mp_rig_match_ik_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *ik_id;
+} mp_rig_remove_ik_fields;
+/* Removes an IK chain. */
+void mp_cmd_rig_remove_ik(mp_scene *scene, mp_rig_remove_ik_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *id;
+    const char *shape_key_id;
+    const char *bone_id; /* optional */
+    mp_quaternion rotation; /* optional */
+    mp_number falloff_degrees; /* optional */
+    mp_number value; /* optional */
+    mp_flag enabled; /* optional */
+} mp_rig_drive_shape_fields;
+/* Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop. */
+void mp_cmd_rig_drive_shape(mp_scene *scene, mp_rig_drive_shape_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *name;
+    const char *build; /* hero, tall, small, stocky, realistic, optional */
+    mp_number height; /* optional */
+    mp_number head; /* optional */
+    mp_number legs; /* optional */
+    mp_number width; /* optional */
+    mp_color skin; /* optional */
+    mp_color hair; /* optional */
+    mp_color top; /* optional */
+    mp_color bottom; /* optional */
+    mp_color shoes; /* optional */
+    mp_color eyes; /* optional */
+    mp_vector translation; /* optional */
+    mp_number turn_degrees; /* optional */
+    mp_texts moves; /* optional */
+    const char *style; /* natural, bouncy, heavy, optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+} mp_character_add_fields;
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const mp_json *clips;
+    const mp_json *grip; /* optional */
+} mp_character_add_result;
+/* Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *name; /* optional */
+    mp_texts moves; /* optional */
+    const char *style; /* natural, bouncy, heavy, optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+    mp_flag replace; /* optional */
+} mp_character_moves_fields;
+typedef struct {
+    const mp_json *clips;
+    const mp_json *grip; /* optional */
+} mp_character_moves_result;
+/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *clip_id; /* optional */
+    mp_number speed; /* optional */
+} mp_motion_check_fields;
+typedef struct {
+    const mp_json *clips;
+} mp_motion_check_result;
+/* Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
+mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fields fields);
+
+typedef struct {
     mp_integer offset; /* optional */
     mp_integer count; /* optional */
 } mp_materials_list_fields;

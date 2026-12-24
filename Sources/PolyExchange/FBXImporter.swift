@@ -73,6 +73,7 @@ public struct FBXImporter {
     private var imageHashes = [String: ImageID]()
     private var imageBytes: UInt64 = 0
     private var names = UniqueNameAllocator()
+    var clipNames = UniqueNameAllocator()
     private var materialNames = UniqueNameAllocator()
     /// Values built so far. Small files can place one large mesh many times over.
     private var work = 0

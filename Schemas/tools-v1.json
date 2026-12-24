@@ -80,6 +80,22 @@
             "type" : "string"
           },
           "value" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "type" : "boolean"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 4,
+                "minItems" : 2,
+                "type" : "array"
+              }
+            ],
             "description" : "Typed socket value. Number, boolean, XYZ array or RGBA array."
           }
         },
@@ -281,6 +297,28 @@
             "type" : "string"
           },
           "values" : {
+            "additionalProperties" : {
+              "anyOf" : [
+                {
+                  "type" : "number"
+                },
+                {
+                  "type" : "boolean"
+                },
+                {
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 4,
+                  "minItems" : 2,
+                  "type" : "array"
+                },
+                {
+                  "type" : "null"
+                }
+              ],
+              "description" : "Number, boolean, [x,y,z] or [r,g,b,a]."
+            },
             "description" : "Input ID or name to value. Null returns to the default.",
             "type" : "object"
           }
@@ -343,6 +381,22 @@
             "type" : "string"
           },
           "value" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "type" : "boolean"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 4,
+                "minItems" : 2,
+                "type" : "array"
+              }
+            ],
             "description" : "Number, boolean, [x,y,z] or [r,g,b,a]. By default the current value."
           }
         },
@@ -519,6 +573,383 @@
         "type" : "object"
       },
       "summary" : "Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level."
+    },
+    {
+      "changes" : true,
+      "name" : "curve_draw",
+      "settings" : {
+        "properties" : {
+          "closed" : {
+            "description" : "Close the curve. Default false.",
+            "type" : "boolean"
+          },
+          "continueEnd" : {
+            "description" : "End to continue. Default end.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "continueObject" : {
+            "description" : "Curve object to continue instead of making a new one.",
+            "type" : "string"
+          },
+          "cornerDegrees" : {
+            "description" : "Freehand: sharper turns stay corners. Default 45.",
+            "type" : "number"
+          },
+          "handles" : {
+            "description" : "Points mode. Default smooth.",
+            "enum" : [
+              "smooth",
+              "straight"
+            ],
+            "type" : "string"
+          },
+          "material" : {
+            "description" : "Material name or UUID for the new object.",
+            "type" : "string"
+          },
+          "mode" : {
+            "description" : "Default points.",
+            "enum" : [
+              "points",
+              "freehand"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Name of the new object.",
+            "type" : "string"
+          },
+          "points" : {
+            "description" : "World positions in drawing order, at least 2 (1 when continuing).",
+            "items" : {
+              "description" : "World position [x,y,z].",
+              "items" : {
+                "type" : "number"
+              },
+              "maxItems" : 3,
+              "minItems" : 3,
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "pressures" : {
+            "description" : "Thickness factor for each position, for example pen pressure. Above 0.",
+            "items" : {
+              "description" : "Thickness factor",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "profileObject" : {
+            "description" : "Curve object whose shape is swept. The tube follows later edits of it.",
+            "type" : "string"
+          },
+          "profileOpen" : {
+            "description" : "Leave profilePoints open, for a ribbon. Default false.",
+            "type" : "boolean"
+          },
+          "profilePoints" : {
+            "description" : "Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.",
+            "items" : {
+              "description" : "[x,y]",
+              "items" : {
+                "description" : "Coordinate",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "profileScale" : {
+            "description" : "Size of the profile. For profileObject the default keeps its real size, otherwise 1.",
+            "type" : "number"
+          },
+          "radius" : {
+            "description" : "Tube radius in meters. Default 0.05. Not used when continuing.",
+            "type" : "number"
+          },
+          "resolution" : {
+            "description" : "Samples per segment, 1 to 128. Default 12.",
+            "type" : "integer"
+          },
+          "shape" : {
+            "description" : "Ready-made profile. round is the plain tube.",
+            "enum" : [
+              "round",
+              "square",
+              "rounded",
+              "triangle",
+              "hexagon",
+              "halfRound",
+              "ribbon",
+              "channel",
+              "beam",
+              "star"
+            ],
+            "type" : "string"
+          },
+          "sides" : {
+            "description" : "Sides of a round tube, 3 to 128. Default 12.",
+            "type" : "integer"
+          },
+          "tolerance" : {
+            "description" : "Freehand: largest distance from the stroke in meters. Default 0.01.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "points"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Draw an editable curve object through world positions, or continue an end of an existing curve. mode points places a point at every position. mode freehand fits few smooth points to a dense stroke and keeps its corners. All or nothing, one undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "curve_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "inspect",
+              "move",
+              "rotate",
+              "scale",
+              "set",
+              "extrude",
+              "insert",
+              "delete",
+              "split",
+              "join",
+              "close",
+              "open",
+              "reverse",
+              "handles",
+              "radius",
+              "tilt",
+              "profile",
+              "taper",
+              "type",
+              "follow"
+            ],
+            "type" : "string"
+          },
+          "at" : {
+            "description" : "insert: place along the segment between 0 and 1. Default 0.5.",
+            "type" : "number"
+          },
+          "axis" : {
+            "description" : "rotate: world axis.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "basis" : {
+            "description" : "type: kind of curve.",
+            "enum" : [
+              "poly",
+              "bezier",
+              "nurbs"
+            ],
+            "type" : "string"
+          },
+          "degrees" : {
+            "description" : "rotate and tilt: angle.",
+            "type" : "number"
+          },
+          "end" : {
+            "description" : "join: end of this curve. Default end.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "factor" : {
+            "description" : "scale and radius: factor.",
+            "type" : "number"
+          },
+          "handle" : {
+            "description" : "handles: type.",
+            "enum" : [
+              "free",
+              "aligned",
+              "smooth",
+              "straight"
+            ],
+            "type" : "string"
+          },
+          "incoming" : {
+            "description" : "set: world position of the handle before the point.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "object" : {
+            "description" : "Curve object name or UUID. For follow, the text object.",
+            "type" : "string"
+          },
+          "offset" : {
+            "description" : "move and extrude: world offset in meters.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "otherEnd" : {
+            "description" : "join: end of the other curve. Default start.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "otherObject" : {
+            "description" : "join: the other curve object, which is removed. follow: the curve to run along; leave out to unlink and keep the shape.",
+            "type" : "string"
+          },
+          "outgoing" : {
+            "description" : "set: world position of the handle after the point.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "part" : {
+            "description" : "What moves with move, rotate, scale and handles. Default point, which takes its handles along.",
+            "enum" : [
+              "point",
+              "incoming",
+              "outgoing"
+            ],
+            "type" : "string"
+          },
+          "pivot" : {
+            "description" : "rotate and scale: world position. Default the middle of the chosen points.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "points" : {
+            "description" : "Points to act on. Default all, except for extrude, delete, set and split.",
+            "items" : {
+              "description" : "Point number",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "position" : {
+            "description" : "set: world position of the point.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "profileObject" : {
+            "description" : "Curve object whose shape is swept. The tube follows later edits of it.",
+            "type" : "string"
+          },
+          "profileOpen" : {
+            "description" : "Leave profilePoints open, for a ribbon. Default false.",
+            "type" : "boolean"
+          },
+          "profilePoints" : {
+            "description" : "Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.",
+            "items" : {
+              "description" : "[x,y]",
+              "items" : {
+                "description" : "Coordinate",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "profileScale" : {
+            "description" : "Size of the profile. For profileObject the default keeps its real size, otherwise 1.",
+            "type" : "number"
+          },
+          "scale" : {
+            "description" : "scale: factors for the world axes, instead of factor.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "segment" : {
+            "description" : "insert: the segment that starts at this point.",
+            "type" : "integer"
+          },
+          "shape" : {
+            "description" : "Ready-made profile. round is the plain tube.",
+            "enum" : [
+              "round",
+              "square",
+              "rounded",
+              "triangle",
+              "hexagon",
+              "halfRound",
+              "ribbon",
+              "channel",
+              "beam",
+              "star"
+            ],
+            "type" : "string"
+          },
+          "softRadius" : {
+            "description" : "move, rotate and scale: neighbours within this distance in meters follow with a smooth falloff.",
+            "type" : "number"
+          },
+          "taperEnd" : {
+            "description" : "taper: thickness factor at the end.",
+            "type" : "number"
+          },
+          "taperStart" : {
+            "description" : "taper: thickness factor at the start.",
+            "type" : "number"
+          },
+          "thickness" : {
+            "description" : "set: thickness factor of the point, above 0.",
+            "type" : "number"
+          },
+          "tiltDegrees" : {
+            "description" : "set: tilt of the point.",
+            "type" : "number"
+          },
+          "tubeRadius" : {
+            "description" : "taper: radius of the whole tube in meters.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit the points of an editable curve object. Start with inspect: it lists points with world positions. Point numbers start at 0 and change after insert, delete, extrude, split, join and reverse; every result lists the current selection. follow makes text run along a curve and keeps it linked. Each call is one undo step, and a refusal changes nothing."
     },
     {
       "changes" : true,
@@ -2008,6 +2439,10 @@
             "description" : "Frame of the keys. Needs clip.",
             "type" : "integer"
           },
+          "fromRest" : {
+            "description" : "rotate, move and scale: measure from the rest pose instead of adding to the present one. Default false.",
+            "type" : "boolean"
+          },
           "offset" : {
             "description" : "move: world offset in meters.",
             "items" : {
@@ -2032,7 +2467,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys."
+      "summary" : "Pose bones without changing their rest place or weights. rotate and scale take several bones. move drags the goal of an IK chain, or turns the bones above with followChain. mirror copies the pose of the bones to the other side. rotate, move and scale add to the pose that is already there, at a frame of a clip as well, unless you pass fromRest. For a whole animation use rig_animate. save keeps the pose in the armature, and blend with amount 1 puts it back. All of these carry IK goals. Give clip and frame to write keys."
     },
     {
       "changes" : true,
@@ -2304,6 +2739,903 @@
         "type" : "object"
       },
       "summary" : "Report the path of objects and bones through a clip with key positions. Nothing is added to the document."
+    },
+    {
+      "changes" : true,
+      "name" : "character_add",
+      "settings" : {
+        "properties" : {
+          "build" : {
+            "description" : "Proportions to begin with. Default hero.",
+            "enum" : [
+              "hero",
+              "tall",
+              "small",
+              "stocky",
+              "realistic"
+            ],
+            "type" : "string"
+          },
+          "colors" : {
+            "properties" : {
+              "bottom" : {
+                "description" : "Color of the bottom, such as #c98a5e.",
+                "type" : "string"
+              },
+              "eyes" : {
+                "description" : "Color of the eyes, such as #c98a5e.",
+                "type" : "string"
+              },
+              "hair" : {
+                "description" : "Color of the hair, such as #c98a5e.",
+                "type" : "string"
+              },
+              "shoes" : {
+                "description" : "Color of the shoes, such as #c98a5e.",
+                "type" : "string"
+              },
+              "skin" : {
+                "description" : "Color of the skin, such as #c98a5e.",
+                "type" : "string"
+              },
+              "top" : {
+                "description" : "Color of the top, such as #c98a5e.",
+                "type" : "string"
+              }
+            },
+            "type" : "object"
+          },
+          "fps" : {
+            "description" : "Frames per second of the clips. Default 30.",
+            "type" : "integer"
+          },
+          "head" : {
+            "description" : "Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.",
+            "type" : "number"
+          },
+          "height" : {
+            "description" : "Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.",
+            "type" : "number"
+          },
+          "legs" : {
+            "description" : "Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.",
+            "type" : "number"
+          },
+          "moves" : {
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.",
+            "items" : {
+              "description" : "A move.",
+              "enum" : [
+                "idle",
+                "walk",
+                "run",
+                "jump",
+                "attack",
+                "frontFlip",
+                "backFlip",
+                "sideFlip",
+                "swordReady",
+                "swordSlash",
+                "twoHandReady",
+                "twoHandChop"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.",
+            "type" : "string"
+          },
+          "speed" : {
+            "description" : "Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.",
+            "type" : "number"
+          },
+          "style" : {
+            "description" : "How the moves feel. Default natural.",
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          },
+          "translation" : {
+            "description" : "Where the soles stand, in meters. Default [0, 0, 0].",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "turnDegrees" : {
+            "description" : "Turn to the left, seen from above. Default 0, facing +Z.",
+            "type" : "number"
+          },
+          "width" : {
+            "description" : "0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "name"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights."
+    },
+    {
+      "changes" : true,
+      "name" : "character_moves",
+      "settings" : {
+        "properties" : {
+          "fps" : {
+            "description" : "Frames per second of the clips. Default 30.",
+            "type" : "integer"
+          },
+          "moves" : {
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.",
+            "items" : {
+              "description" : "A move.",
+              "enum" : [
+                "idle",
+                "walk",
+                "run",
+                "jump",
+                "attack",
+                "frontFlip",
+                "backFlip",
+                "sideFlip",
+                "swordReady",
+                "swordSlash",
+                "twoHandReady",
+                "twoHandChop"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "First word of the clip names. Default the name of the character.",
+            "type" : "string"
+          },
+          "replace" : {
+            "description" : "Make clips anew that already have these names. Default false.",
+            "type" : "boolean"
+          },
+          "skeleton" : {
+            "description" : "Name or UUID of the armature, or of the mesh that follows it.",
+            "type" : "string"
+          },
+          "speed" : {
+            "description" : "Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.",
+            "type" : "number"
+          },
+          "style" : {
+            "description" : "How the moves feel. Default natural.",
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeleton"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate."
+    },
+    {
+      "changes" : false,
+      "name" : "motion_check",
+      "settings" : {
+        "properties" : {
+          "clips" : {
+            "description" : "Default all clips that move the armature.",
+            "items" : {
+              "description" : "Clip name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "skeleton" : {
+            "description" : "Name or UUID of the armature, or of the mesh that follows it. Leave out to check every armature.",
+            "type" : "string"
+          },
+          "speed" : {
+            "description" : "Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given.",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps."
+    },
+    {
+      "changes" : true,
+      "name" : "rig_animate",
+      "settings" : {
+        "properties" : {
+          "clip" : {
+            "description" : "Clip name, such as Walk.",
+            "type" : "string"
+          },
+          "fps" : {
+            "description" : "Frames per second of a new clip. Default 24.",
+            "type" : "integer"
+          },
+          "keys" : {
+            "description" : "The poses, 1 to 200.",
+            "items" : {
+              "properties" : {
+                "copyOf" : {
+                  "description" : "Begin with the pose of the key at this frame.",
+                  "type" : "integer"
+                },
+                "frame" : {
+                  "description" : "Frame of this pose.",
+                  "type" : "integer"
+                },
+                "mirrorOf" : {
+                  "description" : "Begin with the pose of the key at this frame, with left and right swapped.",
+                  "type" : "integer"
+                },
+                "moves" : {
+                  "description" : "What differs from rest, or from the key named by copyOf or mirrorOf.",
+                  "items" : {
+                    "properties" : {
+                      "axis" : {
+                        "description" : "Turn about this world axis, at the bone's own head.",
+                        "items" : {
+                          "type" : "number"
+                        },
+                        "maxItems" : 3,
+                        "minItems" : 3,
+                        "type" : "array"
+                      },
+                      "bone" : {
+                        "description" : "Bone name or UUID.",
+                        "type" : "string"
+                      },
+                      "degrees" : {
+                        "description" : "Angle for axis.",
+                        "type" : "number"
+                      },
+                      "factor" : {
+                        "description" : "Size along the bone's own axes.",
+                        "items" : {
+                          "type" : "number"
+                        },
+                        "maxItems" : 3,
+                        "minItems" : 3,
+                        "type" : "array"
+                      },
+                      "flat" : {
+                        "description" : "Keep this bone turned as at rest however the leg bends, such as a foot flat on the ground. With axis and degrees, tilted by that much, such as a heel strike. Between two flat keys it stays flat on every frame.",
+                        "type" : "boolean"
+                      },
+                      "offset" : {
+                        "description" : "Move by this many meters in world space. For the root bone, or the end of an IK chain such as a foot.",
+                        "items" : {
+                          "type" : "number"
+                        },
+                        "maxItems" : 3,
+                        "minItems" : 3,
+                        "type" : "array"
+                      }
+                    },
+                    "required" : [
+                      "bone"
+                    ],
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "frame"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "loopFrame" : {
+            "description" : "The clip starts again at this frame, where the first pose returns.",
+            "type" : "integer"
+          },
+          "skeleton" : {
+            "description" : "Armature name or UUID.",
+            "type" : "string"
+          },
+          "smooth" : {
+            "description" : "Curve through the keys. Default true. False moves evenly from key to key.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "skeleton",
+          "clip",
+          "keys"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{\"frame\":0,\"moves\":[{\"bone\":\"Thigh.L\",\"axis\":[1,0,0],\"degrees\":-25},{\"bone\":\"Thigh.R\",\"axis\":[1,0,0],\"degrees\":25}]},{\"frame\":12,\"mirrorOf\":0}] with loopFrame 24."
+    },
+    {
+      "changes" : false,
+      "name" : "animation_curves",
+      "settings" : {
+        "properties" : {
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "keys" : {
+            "description" : "List every key. Default true. At most 5000 keys are listed.",
+            "type" : "boolean"
+          },
+          "object" : {
+            "description" : "Only curves of this object, skeleton or material (name or UUID).",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_edit",
+      "settings" : {
+        "properties" : {
+          "aligned" : {
+            "description" : "handle: turn the other handle too. Default true.",
+            "type" : "boolean"
+          },
+          "axes" : {
+            "description" : "move: axes the value applies to, 0 to 2. Default all.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "axis" : {
+            "description" : "handle: 0 for X or a single value, 1 for Y, 2 for Z.",
+            "type" : "integer"
+          },
+          "bone" : {
+            "description" : "insert with channel: bone name or UUID. object then names the skeleton.",
+            "type" : "string"
+          },
+          "channel" : {
+            "description" : "insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material.",
+            "enum" : [
+              "position",
+              "rotation",
+              "scale",
+              "constraintInfluence",
+              "locationX",
+              "locationY",
+              "locationZ",
+              "scaleX",
+              "scaleY",
+              "scaleZ",
+              "lightIntensity",
+              "lightRed",
+              "lightGreen",
+              "lightBlue",
+              "cameraFocalLength",
+              "baseRed",
+              "baseGreen",
+              "baseBlue",
+              "opacity",
+              "roughness",
+              "metallic",
+              "emissionRed",
+              "emissionGreen",
+              "emissionBlue",
+              "jointX",
+              "jointY",
+              "jointZ",
+              "shapeWeight",
+              "bevelWidth",
+              "thickness",
+              "deformFactor",
+              "geometryInput",
+              "shaderInput",
+              "custom"
+            ],
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "curves" : {
+            "description" : "Curve UUIDs, or labels such as Position.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "direction" : {
+            "description" : "ease: where it acts. Default easeInOut.",
+            "enum" : [
+              "easeIn",
+              "easeOut",
+              "easeInOut"
+            ],
+            "type" : "string"
+          },
+          "ease" : {
+            "description" : "ease: shape. none makes the speed even. back and elastic overshoot.",
+            "enum" : [
+              "none",
+              "sine",
+              "cubic",
+              "back",
+              "bounce",
+              "elastic"
+            ],
+            "type" : "string"
+          },
+          "element" : {
+            "description" : "insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value.",
+            "type" : "string"
+          },
+          "extrapolation" : {
+            "description" : "What the curve does outside its keys. Rotation takes constant, cycle and pingPong.",
+            "enum" : [
+              "constant",
+              "cycle",
+              "pingPong",
+              "continueSlope",
+              "cycleOffset"
+            ],
+            "type" : "string"
+          },
+          "factor" : {
+            "description" : "scaleTime: above 0. 2 is half the speed.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "insert: frame of the key.",
+            "type" : "number"
+          },
+          "frames" : {
+            "description" : "move, duplicate: frames to shift by, may be a fraction.",
+            "type" : "number"
+          },
+          "fromFrame" : {
+            "description" : "First frame of the chosen keys.",
+            "type" : "number"
+          },
+          "interpolation" : {
+            "description" : "insert (default linear), interpolation",
+            "enum" : [
+              "step",
+              "linear",
+              "cubicHermite"
+            ],
+            "type" : "string"
+          },
+          "key" : {
+            "description" : "insert with channel geometryInput, shaderInput or custom: name of the input or property.",
+            "type" : "string"
+          },
+          "keys" : {
+            "description" : "Key UUIDs from animation_curves.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "modifiers" : {
+            "description" : "The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only.",
+            "items" : {
+              "properties" : {
+                "amplitude" : {
+                  "description" : "wave, noise: height.",
+                  "type" : "number"
+                },
+                "frames" : {
+                  "description" : "stepped: frames to hold.",
+                  "type" : "number"
+                },
+                "hertz" : {
+                  "description" : "wave, noise: how often a second.",
+                  "type" : "number"
+                },
+                "maximum" : {
+                  "description" : "limit: highest value.",
+                  "type" : "number"
+                },
+                "minimum" : {
+                  "description" : "limit: lowest value.",
+                  "type" : "number"
+                },
+                "offset" : {
+                  "description" : "affine: added amount. Default 0.",
+                  "type" : "number"
+                },
+                "scale" : {
+                  "description" : "affine: factor. Default 1.",
+                  "type" : "number"
+                },
+                "seed" : {
+                  "description" : "noise: another whole number gives another pattern. Default 0.",
+                  "type" : "integer"
+                },
+                "type" : {
+                  "description" : "Kind",
+                  "enum" : [
+                    "affine",
+                    "limit",
+                    "wave",
+                    "noise",
+                    "stepped"
+                  ],
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "newValue" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
+            "description" : "insert: a number, or [x, y, z]. Rotation takes three angles in degrees."
+          },
+          "object" : {
+            "description" : "Choose keys of this object, skeleton or material (name or UUID).",
+            "type" : "string"
+          },
+          "operation" : {
+            "description" : "Operation",
+            "enum" : [
+              "move",
+              "scaleTime",
+              "handle",
+              "interpolation",
+              "ease",
+              "delete",
+              "copy",
+              "duplicate",
+              "cut",
+              "modifiers",
+              "extrapolation",
+              "insert",
+              "editableCopy"
+            ],
+            "type" : "string"
+          },
+          "pivotFrame" : {
+            "description" : "scaleTime: frame that stays in place.",
+            "type" : "number"
+          },
+          "side" : {
+            "description" : "handle: side of the key",
+            "enum" : [
+              "incoming",
+              "outgoing"
+            ],
+            "type" : "string"
+          },
+          "slope" : {
+            "description" : "handle: units a second.",
+            "type" : "number"
+          },
+          "toClip" : {
+            "description" : "copy, cut: another clip name or UUID.",
+            "type" : "string"
+          },
+          "toFrame" : {
+            "description" : "Last frame of the chosen keys.",
+            "type" : "number"
+          },
+          "toObject" : {
+            "description" : "copy, cut: another object name or UUID. Bones and shapes match by name.",
+            "type" : "string"
+          },
+          "toTimeFrame" : {
+            "description" : "copy, cut: frame of the first pasted key.",
+            "type" : "number"
+          },
+          "value" : {
+            "description" : "move: amount added to the value. Degrees for rotation.",
+            "type" : "number"
+          },
+          "weight" : {
+            "description" : "handle: share of the segment it spans, 0 to 1. Default a third.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_markers",
+      "settings" : {
+        "properties" : {
+          "camera" : {
+            "description" : "Camera name or UUID to bind. An empty string removes the camera.",
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Frame of the marker, or for inspect the frame whose shot camera to report.",
+            "type" : "number"
+          },
+          "marker" : {
+            "description" : "update, remove: marker UUID or name.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Marker name.",
+            "type" : "string"
+          },
+          "operation" : {
+            "description" : "Operation",
+            "enum" : [
+              "inspect",
+              "add",
+              "update",
+              "remove"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "summary" : "List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_strips",
+      "settings" : {
+        "properties" : {
+          "backwards" : {
+            "description" : "set: play the source backwards.",
+            "type" : "boolean"
+          },
+          "blend" : {
+            "description" : "set: how it meets the layers below.",
+            "enum" : [
+              "replace",
+              "add",
+              "subtract",
+              "multiply"
+            ],
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "edge" : {
+            "description" : "trim, fade: which end of the strip.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "end" : {
+            "description" : "set: last frame. The motion is stretched to fit.",
+            "type" : "number"
+          },
+          "fadeIn" : {
+            "description" : "set: frames.",
+            "type" : "number"
+          },
+          "fadeOut" : {
+            "description" : "set: frames.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "add: first frame. trim: new frame of the edge. split: where to cut.",
+            "type" : "number"
+          },
+          "frames" : {
+            "description" : "move, duplicate: frames to shift by. duplicate defaults to right after the originals. fade: length.",
+            "type" : "number"
+          },
+          "fromObject" : {
+            "description" : "set: object in the source whose motion is moved to toObject. An empty string plays everything again.",
+            "type" : "string"
+          },
+          "layer" : {
+            "description" : "add, muteLayer, soloLayer, renameLayer: layer name or UUID.",
+            "type" : "string"
+          },
+          "layers" : {
+            "description" : "move: layers up, or down when negative. One past the top makes a new layer.",
+            "type" : "integer"
+          },
+          "muted" : {
+            "description" : "set: leave the strip out.",
+            "type" : "boolean"
+          },
+          "name" : {
+            "description" : "renameLayer: new name.",
+            "type" : "string"
+          },
+          "on" : {
+            "description" : "mute, muteLayer, soloLayer: default true.",
+            "type" : "boolean"
+          },
+          "operation" : {
+            "description" : "Operation",
+            "enum" : [
+              "inspect",
+              "add",
+              "set",
+              "move",
+              "trim",
+              "fade",
+              "split",
+              "duplicate",
+              "delete",
+              "mute",
+              "muteLayer",
+              "soloLayer",
+              "renameLayer",
+              "editKeys"
+            ],
+            "type" : "string"
+          },
+          "repeats" : {
+            "description" : "set: 1 to 4096. Without speed the strip keeps its length, so more repeats play faster.",
+            "type" : "integer"
+          },
+          "rises" : {
+            "description" : "set: strength grows from nothing to full over the whole strip.",
+            "type" : "boolean"
+          },
+          "source" : {
+            "description" : "add: name or UUID of the clip to play. A clip may play itself on top of its own keys.",
+            "type" : "string"
+          },
+          "sourceEnd" : {
+            "description" : "set: last frame of the source to play.",
+            "type" : "number"
+          },
+          "sourceStart" : {
+            "description" : "set: first frame of the source to play.",
+            "type" : "number"
+          },
+          "speed" : {
+            "description" : "set: 1 plays the source at its own speed, 2 twice as fast. Changes the end. Not together with end.",
+            "type" : "number"
+          },
+          "start" : {
+            "description" : "set: first frame. The strip keeps its length.",
+            "type" : "number"
+          },
+          "strength" : {
+            "description" : "set: 0 to 1.",
+            "type" : "number"
+          },
+          "strips" : {
+            "description" : "Strip UUIDs from inspect. set, trim, fade and editKeys take one.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "toObject" : {
+            "description" : "set: object that takes the motion of fromObject.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_clip",
+      "settings" : {
+        "properties" : {
+          "activate" : {
+            "description" : "Make this the clip that plays and that other tools use by default.",
+            "type" : "boolean"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "endFrame" : {
+            "description" : "Last frame.",
+            "type" : "integer"
+          },
+          "frameRate" : {
+            "description" : "Frames a second. Keys keep their times in seconds.",
+            "type" : "integer"
+          },
+          "frameRateDenominator" : {
+            "description" : "For rates such as 30000/1001. Default 1.",
+            "type" : "integer"
+          },
+          "name" : {
+            "description" : "New name.",
+            "type" : "string"
+          },
+          "startFrame" : {
+            "description" : "First frame.",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips."
+    },
+    {
+      "changes" : true,
+      "name" : "image_add",
+      "settings" : {
+        "properties" : {
+          "cellSize" : {
+            "description" : "Pixels per color, 1 to 256. Default 16.",
+            "type" : "integer"
+          },
+          "colors" : {
+            "description" : "Rows of colors from top to bottom, all of the same length, instead of a file.",
+            "items" : {
+              "description" : "One row, from left to right.",
+              "items" : {
+                "description" : "Color such as #6b4a2f, or #6b4a2f80 with alpha.",
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "Name of the image. A file keeps its own name by default.",
+            "type" : "string"
+          },
+          "path" : {
+            "description" : "Absolute path of a PNG or JPEG file, at most 16 MB and 8192 pixels a side.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Add an image to the project for use as a texture, from a PNG or JPEG file or as a color palette. To move finished objects with plain colors to one palette, use game_asset_palette. The reply gives the UV of the middle of every color. Then use build_steps: {\"op\":\"material.texture\",\"materialID\":\"Hero\",\"channel\":\"baseColor\",\"imageID\":\"Palette\"}, and mesh.add with uvs. Example colors: [[\"#6b4a2f\",\"#d9b38c\"],[\"#2f5d3a\",\"#e8e2d0\"]]."
     },
     {
       "changes" : true,
@@ -3127,6 +4459,297 @@
       "summary" : "Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step."
     },
     {
+      "changes" : true,
+      "name" : "game_asset_set",
+      "settings" : {
+        "properties" : {
+          "collision" : {
+            "description" : "Collision shapes, up to 64. Replaces the present shapes, and [] removes them. Several boxes or hulls suit a shape with hollows.",
+            "items" : {
+              "properties" : {
+                "center" : {
+                  "description" : "Box, sphere or capsule: middle, measured from the object's pivot.",
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 3,
+                  "minItems" : 3,
+                  "type" : "array"
+                },
+                "height" : {
+                  "description" : "Capsule: meters along its own Y, caps included.",
+                  "type" : "number"
+                },
+                "object" : {
+                  "description" : "convex or mesh: another mesh object that supplies the shape, modelled in place.",
+                  "type" : "string"
+                },
+                "radius" : {
+                  "description" : "Sphere or capsule: meters.",
+                  "type" : "number"
+                },
+                "rotationDegrees" : {
+                  "description" : "Box or capsule: turn about X, Y and Z.",
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 3,
+                  "minItems" : 3,
+                  "type" : "array"
+                },
+                "shape" : {
+                  "description" : "Box, sphere and capsule are fitted to the object unless you give sizes. convex wraps it. mesh is exact, for things that never move.",
+                  "enum" : [
+                    "box",
+                    "sphere",
+                    "capsule",
+                    "convex",
+                    "mesh"
+                  ],
+                  "type" : "string"
+                },
+                "size" : {
+                  "description" : "Box: full edge lengths in meters.",
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 3,
+                  "minItems" : 3,
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "shape"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "hideBelow" : {
+            "description" : "Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.",
+            "type" : "number"
+          },
+          "levels" : {
+            "description" : "LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{\"triangles\":0.5},{\"triangles\":0.25},{\"triangles\":0.125}].",
+            "items" : {
+              "properties" : {
+                "below" : {
+                  "description" : "Shown when the object covers less than this share of the screen height, 0 to 1. By default half of the level before.",
+                  "type" : "number"
+                },
+                "keepBorders" : {
+                  "description" : "Keep open edges in place while reducing. Default true.",
+                  "type" : "boolean"
+                },
+                "object" : {
+                  "description" : "Another mesh object, modelled as the simpler version. It shares the pivot and its place is ignored.",
+                  "type" : "string"
+                },
+                "triangles" : {
+                  "description" : "Share of the full triangles to keep, 0.02 to 0.99. Give this or object.",
+                  "type" : "number"
+                }
+              },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "objects" : {
+            "description" : "Mesh objects to set up alike.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level."
+    },
+    {
+      "changes" : false,
+      "name" : "game_asset_check",
+      "settings" : {
+        "properties" : {
+          "clips" : {
+            "description" : "Animation clips to include, such as [\"Idle\", \"Walk\"]. The first one becomes the main clip. By default all clips, and [] includes none.",
+            "items" : {
+              "description" : "Clip name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "engine" : {
+            "description" : "The engine that will read the file. gltf keeps to the open glTF extensions.",
+            "enum" : [
+              "gltf",
+              "unreal",
+              "unity",
+              "godot"
+            ],
+            "type" : "string"
+          },
+          "format" : {
+            "description" : "File format. By default fbx for unreal and unity, glb for godot and gltf.",
+            "enum" : [
+              "fbx",
+              "glb",
+              "gltf"
+            ],
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Objects to check, each with everything below it. By default all objects with detail levels or collision.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing."
+    },
+    {
+      "changes" : false,
+      "name" : "game_asset_export",
+      "settings" : {
+        "properties" : {
+          "allowLoss" : {
+            "description" : "Losses you accept, by the codes that game_asset_check reports.",
+            "items" : {
+              "description" : "Code.",
+              "enum" : [
+                "lighting",
+                "optics",
+                "materials",
+                "animation",
+                "hierarchy"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "atOrigin" : {
+            "description" : "Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.",
+            "type" : "boolean"
+          },
+          "clips" : {
+            "description" : "Animation clips to include, such as [\"Idle\", \"Walk\"]. The first one becomes the main clip. By default all clips, and [] includes none.",
+            "items" : {
+              "description" : "Clip name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "engine" : {
+            "description" : "The engine that will read the file. gltf keeps to the open glTF extensions.",
+            "enum" : [
+              "gltf",
+              "unreal",
+              "unity",
+              "godot"
+            ],
+            "type" : "string"
+          },
+          "format" : {
+            "description" : "File format. By default fbx for unreal and unity, glb for godot and gltf.",
+            "enum" : [
+              "fbx",
+              "glb",
+              "gltf"
+            ],
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Freeze this frame instead of including the clips.",
+            "type" : "integer"
+          },
+          "objects" : {
+            "description" : "Objects to export, each with everything below it. An empty that holds the parts makes one asset.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "outputDirectory" : {
+            "description" : "Folder for one file per object. Made when it is not there.",
+            "type" : "string"
+          },
+          "outputPath" : {
+            "description" : "One file for all objects, ending in the format's own extension.",
+            "type" : "string"
+          },
+          "overwrite" : {
+            "description" : "Replace files that are already there. Default false.",
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "objects",
+          "engine"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object."
+    },
+    {
+      "changes" : true,
+      "name" : "game_asset_palette",
+      "settings" : {
+        "properties" : {
+          "colors" : {
+            "description" : "Swatches to change.",
+            "items" : {
+              "properties" : {
+                "color" : {
+                  "description" : "New color such as #6b4a2f.",
+                  "type" : "string"
+                },
+                "metallic" : {
+                  "description" : "0 to 1.",
+                  "type" : "number"
+                },
+                "roughness" : {
+                  "description" : "0 to 1.",
+                  "type" : "number"
+                },
+                "swatch" : {
+                  "description" : "Number of the swatch, from the reply.",
+                  "type" : "integer"
+                }
+              },
+              "required" : [
+                "swatch"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "objects" : {
+            "description" : "Mesh objects to move to the palette. Leave out to only change colors.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "palette" : {
+            "description" : "Name of the shared material. Default Palette. Use the same name to add to it.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step."
+    },
+    {
       "changes" : false,
       "name" : "collection_export_all",
       "settings" : {
@@ -3355,6 +4978,19 @@
             "type" : "array"
           },
           "scale" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
             "description" : "Scale [sx,sy,sz] or uniform scalar."
           },
           "segX" : {
@@ -3370,6 +5006,19 @@
             "type" : "integer"
           },
           "size" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
             "description" : "Cube dimensions [x,y,z] or uniform scalar; or plane size."
           },
           "translation" : {
@@ -3543,6 +5192,19 @@
             "type" : "array"
           },
           "scale" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
             "description" : "Scale [sx,sy,sz] or uniform scalar."
           },
           "translation" : {
@@ -3582,6 +5244,19 @@
             "type" : "array"
           },
           "scale" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
             "description" : "Scale [sx,sy,sz] or uniform scalar."
           },
           "translation" : {
@@ -3645,7 +5320,11 @@
             "type" : "string"
           },
           "parent" : {
-            "description" : "New parent object name/UUID, or null to unparent to root."
+            "description" : "New parent object name/UUID, or null to unparent to root.",
+            "type" : [
+              "string",
+              "null"
+            ]
           },
           "preserveWorld" : {
             "description" : "Preserve world-space placement (default true).",
@@ -4747,7 +6426,11 @@
       "settings" : {
         "properties" : {
           "material" : {
-            "description" : "Material name or UUID, or null to unassign."
+            "description" : "Material name or UUID, or null to unassign.",
+            "type" : [
+              "string",
+              "null"
+            ]
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
@@ -4855,7 +6538,169 @@
               "channels" : {
                 "description" : "Track groups, handles and modifiers.",
                 "items" : {
-
+                  "properties" : {
+                    "eases" : {
+                      "description" : "Eased segments.",
+                      "items" : {
+                        "properties" : {
+                          "curve" : {
+                            "properties" : {
+                              "direction" : {
+                                "description" : "Where it acts",
+                                "enum" : [
+                                  "easeIn",
+                                  "easeOut",
+                                  "easeInOut"
+                                ],
+                                "type" : "string"
+                              },
+                              "shape" : {
+                                "description" : "Shape",
+                                "enum" : [
+                                  "sine",
+                                  "cubic",
+                                  "back",
+                                  "bounce",
+                                  "elastic"
+                                ],
+                                "type" : "string"
+                              }
+                            },
+                            "required" : [
+                              "shape",
+                              "direction"
+                            ],
+                            "type" : "object"
+                          },
+                          "keyID" : {
+                            "description" : "UUID of the key where the segment starts",
+                            "type" : "string"
+                          }
+                        },
+                        "required" : [
+                          "keyID",
+                          "curve"
+                        ],
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    },
+                    "group" : {
+                      "description" : "Group name",
+                      "type" : "string"
+                    },
+                    "handles" : {
+                      "description" : "Curve handles.",
+                      "items" : {
+                        "properties" : {
+                          "incoming" : {
+                            "description" : "Share of the segment before",
+                            "type" : "number"
+                          },
+                          "keyID" : {
+                            "description" : "Key UUID",
+                            "type" : "string"
+                          },
+                          "outgoing" : {
+                            "description" : "Share of the segment after",
+                            "type" : "number"
+                          }
+                        },
+                        "required" : [
+                          "keyID",
+                          "incoming",
+                          "outgoing"
+                        ],
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    },
+                    "modifiers" : {
+                      "description" : "Each item has one of affine, limit, wave, noise or stepped.",
+                      "items" : {
+                        "properties" : {
+                          "affine" : {
+                            "properties" : {
+                              "offset" : {
+                                "description" : "Added amount",
+                                "type" : "number"
+                              },
+                              "scale" : {
+                                "description" : "Factor",
+                                "type" : "number"
+                              }
+                            },
+                            "type" : "object"
+                          },
+                          "limit" : {
+                            "properties" : {
+                              "maximum" : {
+                                "description" : "Highest value",
+                                "type" : "number"
+                              },
+                              "minimum" : {
+                                "description" : "Lowest value",
+                                "type" : "number"
+                              }
+                            },
+                            "type" : "object"
+                          },
+                          "noise" : {
+                            "properties" : {
+                              "amplitude" : {
+                                "description" : "Height",
+                                "type" : "number"
+                              },
+                              "hertz" : {
+                                "description" : "Changes per second",
+                                "type" : "number"
+                              },
+                              "seed" : {
+                                "description" : "Pattern",
+                                "type" : "integer"
+                              }
+                            },
+                            "type" : "object"
+                          },
+                          "stepped" : {
+                            "properties" : {
+                              "ticks" : {
+                                "description" : "Time to hold each value",
+                                "type" : "integer"
+                              }
+                            },
+                            "type" : "object"
+                          },
+                          "wave" : {
+                            "properties" : {
+                              "amplitude" : {
+                                "description" : "Height",
+                                "type" : "number"
+                              },
+                              "hertz" : {
+                                "description" : "Waves per second",
+                                "type" : "number"
+                              }
+                            },
+                            "type" : "object"
+                          }
+                        },
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    },
+                    "trackID" : {
+                      "description" : "Track UUID",
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [
+                    "trackID",
+                    "group",
+                    "handles",
+                    "modifiers"
+                  ],
+                  "type" : "object"
                 },
                 "type" : "array"
               },
@@ -4875,14 +6720,183 @@
               "layers" : {
                 "description" : "Ordered layers and strips, times in ticks.",
                 "items" : {
-
+                  "properties" : {
+                    "id" : {
+                      "description" : "UUID",
+                      "type" : "string"
+                    },
+                    "muted" : {
+                      "description" : "Leave the layer out",
+                      "type" : "boolean"
+                    },
+                    "name" : {
+                      "description" : "Layer name",
+                      "type" : "string"
+                    },
+                    "solo" : {
+                      "description" : "Play only solo layers",
+                      "type" : "boolean"
+                    },
+                    "strips" : {
+                      "description" : "Strips of the layer.",
+                      "items" : {
+                        "properties" : {
+                          "blendIn" : {
+                            "description" : "Length of the fade in",
+                            "type" : "integer"
+                          },
+                          "blendOut" : {
+                            "description" : "Length of the fade out",
+                            "type" : "integer"
+                          },
+                          "clipID" : {
+                            "description" : "Clip UUID",
+                            "type" : "string"
+                          },
+                          "end" : {
+                            "description" : "End on the timeline",
+                            "type" : "integer"
+                          },
+                          "id" : {
+                            "description" : "UUID",
+                            "type" : "string"
+                          },
+                          "influence" : {
+                            "description" : "0 to 1",
+                            "type" : "number"
+                          },
+                          "influenceKeys" : {
+                            "description" : "Influence over time.",
+                            "items" : {
+                              "properties" : {
+                                "offset" : {
+                                  "description" : "Time from the strip's start",
+                                  "type" : "integer"
+                                },
+                                "value" : {
+                                  "description" : "Influence",
+                                  "type" : "number"
+                                }
+                              },
+                              "required" : [
+                                "offset",
+                                "value"
+                              ],
+                              "type" : "object"
+                            },
+                            "type" : "array"
+                          },
+                          "mix" : {
+                            "description" : "How the strip joins those below",
+                            "enum" : [
+                              "replace",
+                              "add",
+                              "subtract",
+                              "multiply"
+                            ],
+                            "type" : "string"
+                          },
+                          "muted" : {
+                            "description" : "Leave the strip out",
+                            "type" : "boolean"
+                          },
+                          "repeats" : {
+                            "description" : "Times the clip plays",
+                            "type" : "integer"
+                          },
+                          "reversed" : {
+                            "description" : "Play backward",
+                            "type" : "boolean"
+                          },
+                          "slot" : {
+                            "properties" : {
+                              "source" : {
+                                "description" : "Object UUID in the clip",
+                                "type" : "string"
+                              },
+                              "target" : {
+                                "description" : "Object UUID that moves instead",
+                                "type" : "string"
+                              }
+                            },
+                            "required" : [
+                              "source",
+                              "target"
+                            ],
+                            "type" : "object"
+                          },
+                          "sourceEnd" : {
+                            "description" : "End in the clip",
+                            "type" : "integer"
+                          },
+                          "sourceStart" : {
+                            "description" : "Start in the clip",
+                            "type" : "integer"
+                          },
+                          "start" : {
+                            "description" : "Start on the timeline",
+                            "type" : "integer"
+                          }
+                        },
+                        "required" : [
+                          "id",
+                          "clipID",
+                          "start",
+                          "end",
+                          "sourceStart",
+                          "sourceEnd",
+                          "repeats",
+                          "reversed",
+                          "mix",
+                          "influence",
+                          "influenceKeys",
+                          "blendIn",
+                          "blendOut",
+                          "muted"
+                        ],
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    }
+                  },
+                  "required" : [
+                    "id",
+                    "name",
+                    "muted",
+                    "solo",
+                    "strips"
+                  ],
+                  "type" : "object"
                 },
                 "type" : "array"
               },
               "markers" : {
                 "description" : "Timeline markers.",
                 "items" : {
-
+                  "properties" : {
+                    "camera" : {
+                      "description" : "UUID of the camera the shot uses from here on",
+                      "type" : "string"
+                    },
+                    "id" : {
+                      "description" : "UUID",
+                      "type" : "string"
+                    },
+                    "name" : {
+                      "description" : "Marker name",
+                      "type" : "string"
+                    },
+                    "tick" : {
+                      "description" : "Time",
+                      "type" : "integer"
+                    }
+                  },
+                  "required" : [
+                    "id",
+                    "name",
+                    "tick"
+                  ],
+                  "type" : "object"
                 },
                 "type" : "array"
               },
@@ -4904,7 +6918,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source."
+      "summary" : "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers."
     },
     {
       "changes" : true,
@@ -4977,6 +6991,22 @@
             "type" : "string"
           },
           "value" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "type" : "boolean"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 4,
+                "minItems" : 2,
+                "type" : "array"
+              }
+            ],
             "description" : "Value: [x,y,z] for translation/scale, [rx,ry,rz] Euler degrees or [x,y,z,w] quat for rotation, or scalar for lightIntensity/cameraFocalLength."
           }
         },
@@ -5252,7 +7282,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval."
+      "summary" : "Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export."
     },
     {
       "changes" : false,
@@ -5578,6 +7608,19 @@
             "type" : "array"
           },
           "scale" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
             "description" : "Optional scale [sx,sy,sz] or uniform scalar."
           },
           "segments" : {
@@ -5644,6 +7687,19 @@
             "type" : "array"
           },
           "scale" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
             "description" : "Optional scale [sx,sy,sz] or uniform scalar."
           },
           "sweepDegrees" : {
@@ -5727,6 +7783,19 @@
             "type" : "array"
           },
           "scale" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
             "description" : "Optional scale [sx,sy,sz] or uniform scalar."
           },
           "text" : {
@@ -6102,6 +8171,19 @@
             "type" : "array"
           },
           "scale" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
             "description" : "Optional local joint scale [sx,sy,sz] or uniform scalar."
           },
           "skeleton" : {
@@ -6213,6 +8295,19 @@
             "type" : "array"
           },
           "scaleDelta" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
             "description" : "Optional ergonomic scale morph [sx,sy,sz] or uniform scalar around mesh bounds center (e.g. [1.3, 0.8, 1.3])."
           },
           "taperAmount" : {
@@ -6220,6 +8315,46 @@
             "type" : "number"
           },
           "vertexDeltas" : {
+            "anyOf" : [
+              {
+                "additionalProperties" : {
+                  "description" : "Offset of the vertex named by the key.",
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 3,
+                  "minItems" : 3,
+                  "type" : "array"
+                },
+                "type" : "object"
+              },
+              {
+                "description" : "One offset for each vertex.",
+                "items" : {
+                  "properties" : {
+                    "delta" : {
+                      "description" : "Offset",
+                      "items" : {
+                        "type" : "number"
+                      },
+                      "maxItems" : 3,
+                      "minItems" : 3,
+                      "type" : "array"
+                    },
+                    "vertexID" : {
+                      "description" : "Vertex ID",
+                      "type" : "integer"
+                    }
+                  },
+                  "required" : [
+                    "vertexID",
+                    "delta"
+                  ],
+                  "type" : "object"
+                },
+                "type" : "array"
+              }
+            ],
             "description" : "Optional explicit per-vertex deltas: map {\"<vertexID>\": [dx,dy,dz]} or array [{\"vertexID\": 1, \"delta\": [dx,dy,dz]}]."
           },
           "weight" : {
@@ -6413,14 +8548,58 @@
               "links" : {
                 "description" : "Directed links in the custom graph.",
                 "items" : {
-                  "description" : "Link object {fromNodeID|from, fromSocket, toNodeID|to, toSocket}."
+                  "properties" : {
+                    "from" : {
+                      "description" : "Short form of fromNodeID.",
+                      "type" : "string"
+                    },
+                    "fromNodeID" : {
+                      "description" : "Node the link starts at.",
+                      "type" : "string"
+                    },
+                    "fromSocket" : {
+                      "description" : "Output socket",
+                      "type" : "string"
+                    },
+                    "to" : {
+                      "description" : "Short form of toNodeID.",
+                      "type" : "string"
+                    },
+                    "toNodeID" : {
+                      "description" : "Node the link ends at.",
+                      "type" : "string"
+                    },
+                    "toSocket" : {
+                      "description" : "Input socket",
+                      "type" : "string"
+                    }
+                  },
+                  "type" : "object"
                 },
                 "type" : "array"
               },
               "nodes" : {
                 "description" : "Nodes in the custom graph.",
                 "items" : {
-                  "description" : "Node descriptor string or {id, name} object."
+                  "anyOf" : [
+                    {
+                      "type" : "string"
+                    },
+                    {
+                      "properties" : {
+                        "id" : {
+                          "description" : "Node ID",
+                          "type" : "string"
+                        },
+                        "name" : {
+                          "description" : "Node name",
+                          "type" : "string"
+                        }
+                      },
+                      "type" : "object"
+                    }
+                  ],
+                  "description" : "Node ID or name, or {id, name}."
                 },
                 "type" : "array"
               }
@@ -6430,7 +8609,33 @@
           "links" : {
             "description" : "Top-level custom graph links array (alternative to 'graph.links').",
             "items" : {
-              "description" : "Link object {fromNodeID|from, fromSocket, toNodeID|to, toSocket}."
+              "properties" : {
+                "from" : {
+                  "description" : "Short form of fromNodeID.",
+                  "type" : "string"
+                },
+                "fromNodeID" : {
+                  "description" : "Node the link starts at.",
+                  "type" : "string"
+                },
+                "fromSocket" : {
+                  "description" : "Output socket",
+                  "type" : "string"
+                },
+                "to" : {
+                  "description" : "Short form of toNodeID.",
+                  "type" : "string"
+                },
+                "toNodeID" : {
+                  "description" : "Node the link ends at.",
+                  "type" : "string"
+                },
+                "toSocket" : {
+                  "description" : "Input socket",
+                  "type" : "string"
+                }
+              },
+              "type" : "object"
             },
             "type" : "array"
           },
@@ -6441,7 +8646,25 @@
           "nodes" : {
             "description" : "Top-level custom graph nodes array (alternative to 'graph.nodes').",
             "items" : {
-              "description" : "Node descriptor string or {id, name} object."
+              "anyOf" : [
+                {
+                  "type" : "string"
+                },
+                {
+                  "properties" : {
+                    "id" : {
+                      "description" : "Node ID",
+                      "type" : "string"
+                    },
+                    "name" : {
+                      "description" : "Node name",
+                      "type" : "string"
+                    }
+                  },
+                  "type" : "object"
+                }
+              ],
+              "description" : "Node ID or name, or {id, name}."
             },
             "type" : "array"
           },
@@ -7588,7 +9811,7 @@
             "type" : "string"
           },
           "distanceScale" : {
-            "description" : "Framing tightness multiplier (smaller = tighter macro close-up, default 3.1).",
+            "description" : "Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.",
             "type" : "number"
           },
           "elevationDegrees" : {
@@ -7617,7 +9840,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length, returning exact calibrated focusDistance for thin-lens optical DoF."
+      "summary" : "Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF."
     },
     {
       "changes" : false,

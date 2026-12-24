@@ -359,6 +359,8 @@ public struct ViewportOverlayContext: Sendable {
     public var hidesSelectionWire = false
     /// The skin in weight colors while weights are painted.
     public var weights: WeightSurfaceOverlay?
+    /// Edit mode works on curve points, so the tube shows no vertices or edges.
+    public var hidesEditCage = false
     public var show3DCursor: Bool
     /// The stage hides bones until someone works on them.
     public var showsSkeletons = true

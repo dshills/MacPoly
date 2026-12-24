@@ -249,16 +249,23 @@ extension FBXImporter {
         }
         let chain = needed.sorted()
         var objectSamples = [Int: [Transform]](), jointSamples = [Int: [Transform]](), objectHolds = [Int: [Bool]](), jointHolds = [Int: [Bool]]()
-        var stretched = Set<Int>(), slanted = Set<Int>()
-        var restScale = [Int: simd_double3x3]()
+        var lost = Set<Int>(), slanted = Set<Int>()
+        var restScale = [Int: simd_double3x3](), unstretch = [Int: simd_double4x4]()
         for joint in joints {
             let world = placed(nodes[joint].world)
             restScale[joint] = world.rigid.upperLeft3x3.transpose * world.upperLeft3x3
+            let back = simd_double4x4(restScale[joint]!).inverse
+            if back.isFinite { unstretch[joint] = back }
         }
         for time in samples {
             try Task.checkCancellation()
             var pose = [Int: FBXTransform](), worlds = [Int: simd_double4x4]()
-            for (index, channels) in motion.channels { pose[index] = channels.apply(to: nodes[index].rest, at: time) }
+            for (index, channels) in motion.channels {
+                var value = channels.apply(to: nodes[index].rest, at: time)
+                // A bone cannot shrink to nothing, only almost.
+                if channels.scale != nil, armatureOf[index] != nil { value.scale = Self.usable(value.scale) }
+                pose[index] = value
+            }
             for index in chain {
                 let node = nodes[index], transform = pose[index] ?? node.rest
                 guard above.contains(index) else { worlds[index] = node.world; continue }
@@ -275,11 +282,17 @@ extension FBXImporter {
                 let world = placed(worlds[index]!)
                 guard world.isFinite else { throw ExchangeError.invalidInput("‘\(nodes[index].model.name)’ has an invalid animated transform.") }
                 let still = world.rigid
-                rigid[index] = still
+                var held = still
                 let scale = still.upperLeft3x3.transpose * world.upperLeft3x3 - restScale[index]!
-                if max(simd_reduce_max(abs(scale.columns.0)), simd_reduce_max(abs(scale.columns.1)), simd_reduce_max(abs(scale.columns.2))) > 1e-3 { stretched.insert(index) }
+                if max(simd_reduce_max(abs(scale.columns.0)), simd_reduce_max(abs(scale.columns.1)), simd_reduce_max(abs(scale.columns.2))) > 1e-3 {
+                    // Its size at rest is in the bind matrix, so only the change stays.
+                    if let back = unstretch[index] { held = world * back } else { lost.insert(index) }
+                }
+                rigid[index] = held
                 let parent = jointParent(index).map { rigid[$0] ?? placed(nodes[$0].world).rigid }
-                jointSamples[index, default: []].append(Self.parts((parent?.inverse ?? matrix_identity_double4x4) * still).transform)
+                let own = Self.parts((parent?.inverse ?? matrix_identity_double4x4) * held)
+                if own.sheared { slanted.insert(index) }
+                jointSamples[index, default: []].append(own.transform)
                 var holds = motion.channels[index]?.holds(at: time) ?? true, current = nodes[index].parent
                 while holds, let ancestor = current {
                     holds = motion.channels[ancestor]?.holds(at: time) ?? true
@@ -299,6 +312,7 @@ extension FBXImporter {
             for rig in armatures[armature].rigs {
                 guard let id = rig.joints[index], let rest = rests[id] else { continue }
                 made.joint(rig.id, id, values, holds, rest: rest)
+                if !made.size(rig.id, id, values.map(\.scale), holds, rest: rest.scale) { lost.insert(index) }
             }
         }
         var outside = false
@@ -307,21 +321,21 @@ extension FBXImporter {
             for target in shapeTargets[channel] ?? [] {
                 let values = samples.map { curve.value(at: $0).x / target.full }
                 outside = outside || values.contains { !ShapeKey.limits.contains($0) }
-                // Rounding just past either end is not a wider range.
-                let limited = values.map { abs($0) <= 1e-4 ? max(0, $0) : abs($0 - 1) <= 1e-4 ? min(1, $0) : max(ShapeKey.limits.lowerBound, min(ShapeKey.limits.upperBound, $0)) }
                 let rest = snapshot.objects[target.object]?.kind.meshData?.shapeKeys.first { $0.id == target.key }?.weight ?? 0
-                made.numbers(.shapeKeyWeight(target.object, target.key), limited, holds, rest: rest)
+                made.numbers(.shapeKeyWeight(target.object, target.key), values.map(ShapeKey.arriving), holds, rest: rest)
             }
         }
         addSettings(motion, at: samples, to: &made)
-        let clip = made.clip
+        made.closeLoop()
+        var clip = made.clip
         if outside { note("Shape keys work from -1000 to 1000 percent. Values beyond that in ‘\(motion.name)’ were limited.") }
-        if !stretched.isEmpty { note("Bones cannot change size over time. Scaling of \(Self.list(stretched.map { nodes[$0].model.name })) in ‘\(motion.name)’ was left out.") }
+        if !lost.isEmpty { note("The changing size of \(Self.list(lost.map { nodes[$0].model.name })) in ‘\(motion.name)’ was left out, because it turns the bone inside out.") }
         if !slanted.isEmpty { note("Slanted scale cannot be kept on \(Self.list(slanted.map { nodes[$0].model.name })) in ‘\(motion.name)’.") }
         guard !clip.tracks.isEmpty else {
             note("The clip ‘\(motion.name)’ moves nothing that was imported, so it was left out.")
             return
         }
+        clip.name = clipNames.allocate(clip.name, fallback: "Animation")
         snapshot.clips[clip.id] = clip
         snapshot.widenShapeKeysToMotion()
         if snapshot.renderSettings.activeClipID == nil { snapshot.renderSettings.activeClipID = clip.id }

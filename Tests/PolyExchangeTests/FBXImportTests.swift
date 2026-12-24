@@ -452,7 +452,7 @@ final class FBXImportTests: XCTestCase {
     func testLongTurnsNeverFlip() throws {
         // Three whole turns between two keys.
         let doc = try turning([0, 1080], times: [0, F.second]).imported().snapshot, clip = try XCTUnwrap(doc.clips.values.first)
-        XCTAssertEqual([clip.fps, clip.startFrame, clip.endFrame], [30, 0, 30])
+        XCTAssertEqual([clip.fps, clip.startFrame, clip.endFrame, clip.terminalKeyFrame], [30, 0, 29, 30], "The first moment comes only once in a loop.")
         for frame in 0...30 {
             let angle = Double(frame) * 36 * .pi / 180
             near(try XCTUnwrap(F.points(doc, clip: clip.id, frame: frame)["Thing"])[1], [cos(angle), sin(angle), 0], 1e-5)
@@ -462,6 +462,33 @@ final class FBXImportTests: XCTestCase {
             guard case .quat(let p) = a.value, case .quat(let q) = b.value else { return XCTFail("Expected rotations") }
             XCTAssertGreaterThan(simd_dot(p.xyzw, q.xyzw), 0)
         }
+    }
+
+    func testBonesChangeSizeAndMovesKeepTheirOwnNames() throws {
+        var (file, _, _) = skinned()
+        let still = try file.imported().snapshot
+        file.addTake(500, "Grow", stop: F.second)
+        file.addTake(600, "Grow", stop: F.second)
+        for take in [500, 600] as [Int64] {
+            file.add("AnimationCurveNode", take + 10, "S", "")
+            file.link(take + 10, take + 1)
+            file.link(take + 10, 101, "Lcl Scaling")
+            for (i, axis) in ["X", "Y", "Z"].enumerated() {
+                file.addCurve(take + 20 + Int64(i), times: [0, F.second], values: [1, axis == "Y" ? 3 : 1])
+                file.link(take + 20 + Int64(i), take + 10, "d|\(axis)")
+            }
+        }
+        let result = try file.imported(), doc = result.snapshot
+        XCTAssertEqual(messages(result), "")
+        XCTAssertEqual(doc.clips.values.map(\.name).sorted(), ["Grow", "Grow.001"])
+        let clip = try XCTUnwrap(doc.clips.values.first { $0.name == "Grow" }), skeleton = try XCTUnwrap(doc.skeletons.values.first)
+        let track = try XCTUnwrap(clip.tracks.first { $0.target == .jointScale(skeleton.id, skeleton.joints[1].id) })
+        guard case .vec3(let last) = try XCTUnwrap(track.keyframes.last).value else { return XCTFail("Expected a size") }
+        near(last, [1, 3, 1], 1e-5)
+        // Only the point that follows the second bone moves.
+        let before = try XCTUnwrap(F.points(still, clip: nil, frame: 0)["Skin"]), after = try XCTUnwrap(F.points(doc, clip: clip.id, frame: clip.terminalKeyFrame ?? clip.endFrame)["Skin"])
+        near(before[1], after[1], 1e-6)
+        XCTAssertGreaterThan(simd_distance(before[2], after[2]), 0.01)
     }
 
     func testStepsHandlesTimeUnitsAndSeveralTakes() throws {

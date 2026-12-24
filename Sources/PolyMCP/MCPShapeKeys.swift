@@ -68,7 +68,7 @@ extension MCPToolRegistry {
     }
 
     /// A setting that the action does not use is a misunderstanding, so nothing happens.
-    private func check(_ args: [String: JSONValue], _ tool: String, action: String, uses: Set<String>) throws {
+    private func check(_ args: [String: JSONValue], tool: String, action: String, uses: Set<String>) throws {
         let extra = Set(args.keys).subtracting(uses).sorted()
         guard extra.isEmpty else {
             throw problem("“\(action)” does not use \(extra.joined(separator: ", ")). Nothing was changed.", "It uses \(uses.sorted().joined(separator: ", ")).")
@@ -86,10 +86,17 @@ extension MCPToolRegistry {
                       keys.isEmpty ? "Make one with shape_key_add." : "Choose one of \(keys.map(\.name).joined(separator: ", ")).")
     }
 
-    func handleShapeKeys(_ tool: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
+    func handleShapeKeyEdit(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         do {
-            return tool == "shape_key_edit" ? try await editKey(args, snapshot) : try await editSlider(args, snapshot)
+            return try await editKey(args, host.readSnapshot())
+        } catch let error as PolyCoreError {
+            throw problem(error.localizedDescription)
+        }
+    }
+
+    func handleFaceSliderEdit(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        do {
+            return try await editSlider(args, host.readSnapshot())
         } catch let error as PolyCoreError {
             throw problem(error.localizedDescription)
         }
@@ -104,7 +111,7 @@ extension MCPToolRegistry {
         guard let order = ShapeKeyOrder(rawValue: word) else {
             throw problem("There is no action “\(word)”.", "Use \(ShapeKeyOrder.allCases.map(\.rawValue).joined(separator: ", ")).")
         }
-        try check(args, "shape_key_edit", action: word, uses: order.settings.union(["object", "shapeKey", "action"]))
+        try check(args, tool: "shape_key_edit", action: word, uses: order.settings.union(["object", "shapeKey", "action"]))
         let (object, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let key = try key(try requireString("shapeKey", in: args), on: object)
         let other = try args["other"]?.stringValue.map { try self.key($0, on: object).id }
@@ -193,7 +200,7 @@ extension MCPToolRegistry {
         let uses: [String: Set<String>] = ["add": ["shapeKeys"], "move": ["slider", "x", "y", "clip", "frame"], "rename": ["slider", "name"],
                                            "place": ["slider", "position"], "remove": ["slider"]]
         guard let settings = uses[action] else { throw problem("There is no action “\(action)”.", "Use add, move, rename, place or remove.") }
-        try check(args, "face_slider_edit", action: action, uses: settings.union(["object", "action"]))
+        try check(args, tool: "face_slider_edit", action: action, uses: settings.union(["object", "action"]))
         let (object, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         guard let data = object.kind.meshData else { throw problem("‘\(object.name)’ is not a mesh.") }
         var controls = data.faceControls

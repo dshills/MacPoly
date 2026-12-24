@@ -173,87 +173,17 @@ struct GeometryCurveSet: Sendable {
 
     /// Profile X points right and Y points up when looking along the curve.
     func mesh(profile: Self?, options: Sweep, id: MeshID, maxTriangles: Int) throws -> MeshHandle {
-        struct Section { let points: [SIMD3<Double>]; let u: [Float]; let closed: Bool; let round: Bool }
-        let sections: [Section]
-        if let profile {
-            sections = try profile.splines.map { spline in
-                var rings = try spline.frames()
-                let length = rings.last!.distance
-                let closed = spline.closed
-                var u = rings.map { Float($0.distance / length) }
-                if closed { rings.removeLast() }
-                var points = rings.map { SIMD3($0.position.x, $0.position.y, -$0.position.z) }
-                // Faces look outward whichever way the profile was drawn.
-                if closed {
-                    var area = 0.0
-                    for (a, b) in zip(points, points.dropFirst() + points.prefix(1)) { area += a.x * b.y - b.x * a.y }
-                    if area > 0 {
-                        points = points.prefix(1) + points.dropFirst().reversed()
-                        u = u.reversed().map { 1 - $0 }
-                    }
-                }
-                return Section(points: points, u: u, closed: closed, round: false)
-            }
-        } else {
-            let n = options.sides
-            sections = [Section(points: (0..<n).map { i in
-                let angle = 2 * Double.pi * Double(i) / Double(n)
-                return SIMD3(sin(angle), cos(angle), 0)
-            }, u: (0...n).map { Float($0) / Float(n) }, closed: true, round: true)]
-        }
-        var positions: [SIMD3<Double>] = [], counts: [UInt32] = [], indices: [UInt32] = [], uv: [SIMD2<Float>] = []
-        var smooth: [Int] = []
-        var triangles = 0
-        for spline in splines {
-            var rings = try spline.frames()
-            let closed = spline.closed
-            if closed { rings.removeLast() }
-            let spans = closed ? rings.count : rings.count - 1
-            for section in sections {
-                try Task.checkCancellation()
-                let n = section.points.count, columns = section.closed ? n : n - 1
-                let caps = options.capEnds && !closed && section.closed
-                let (body, overflow) = (spans * 2).multipliedReportingOverflow(by: columns)
-                triangles += overflow ? maxTriangles : body + (caps ? 2 * (n - 2) : 0)
-                guard triangles <= maxTriangles, positions.count + rings.count * n <= 8_000_000 else {
-                    throw PolyCoreError.geometryFailure(status: .limitExceeded,
-                        message: "The swept curve is too detailed. Resample the curve or use a simpler profile.", diagnostics: [])
-                }
-                let base = positions.count
-                for ring in rings {
-                    let scale = section.round || options.scaleProfile ? ring.radius : 1
-                    for p in section.points {
-                        positions.append(ring.position + (ring.binormal * p.x + ring.normal * p.y + ring.tangent * p.z) * scale)
-                    }
-                }
-                func at(_ row: Int, _ column: Int) -> UInt32 { UInt32(base + row % rings.count * n + column % n) }
-                for i in 0..<spans {
-                    let v0 = Float(i) / Float(spans), v1 = Float(i + 1) / Float(spans)
-                    for j in 0..<columns {
-                        if options.smooth { smooth.append(counts.count) }
-                        counts.append(4)
-                        indices += [at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)]
-                        uv += [SIMD2(section.u[j], v0), SIMD2(section.u[j + 1], v0), SIMD2(section.u[j + 1], v1), SIMD2(section.u[j], v1)]
-                    }
-                }
-                guard caps else { continue }
-                var low = SIMD2<Double>(repeating: .infinity), high = -low
-                for p in section.points { low = simd_min(low, SIMD2(p.x, p.y)); high = simd_max(high, SIMD2(p.x, p.y)) }
-                let extent = max((high - low).max(), 1e-12)
-                for row in [0, rings.count - 1] {
-                    counts.append(UInt32(n))
-                    for k in 0..<n {
-                        let j = row == 0 ? n - 1 - k : k
-                        indices.append(at(row, j))
-                        uv.append(SIMD2<Float>((SIMD2(section.points[j].x, section.points[j].y) - low) / extent))
-                    }
-                }
-            }
-        }
-        guard !counts.isEmpty else { return .empty(id: id) }
+        let sections = try profile.map { try $0.splines.map(CurveSweep.Section.init(path:)) } ?? [.circle(sides: options.sides)]
+        var sweep = CurveSweep.Options()
+        sweep.capEnds = options.capEnds
+        sweep.scaleSections = options.scaleProfile
+        sweep.maxFaceTriangles = maxTriangles
+        let made = try CurveSweep.surface(along: splines, sections: sections, options: sweep)
+        guard !made.counts.isEmpty else { return .empty(id: id) }
         return try GeometryNodeEvaluator.buildValidatedMesh(
-            id: id, positions: positions, faceCornerCounts: counts, faceVertexIndices: indices, cornerUVs: uv,
-            faceMaterialSlots: Array(repeating: UInt32(options.materialSlot), count: counts.count), smoothFaceIndices: smooth).get()
+            id: id, positions: made.positions, faceCornerCounts: made.counts, faceVertexIndices: made.indices, cornerUVs: made.uv,
+            faceMaterialSlots: Array(repeating: UInt32(options.materialSlot), count: made.counts.count),
+            smoothFaceIndices: options.smooth ? made.body.flatMap { Array($0) } : []).get()
     }
 
     /// Follow chosen edges from every end and junction, then around the loops that are left.
