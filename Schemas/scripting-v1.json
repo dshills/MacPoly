@@ -2368,6 +2368,11 @@
           "name" : "clips",
           "required" : true,
           "type" : "records"
+        },
+        {
+          "name" : "grip",
+          "required" : false,
+          "type" : "record"
         }
       ],
       "summary" : "Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."
@@ -2462,9 +2467,14 @@
           "name" : "clips",
           "required" : true,
           "type" : "records"
+        },
+        {
+          "name" : "grip",
+          "required" : false,
+          "type" : "record"
         }
       ],
-      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump and attack. Leave moves out for all of them."
+      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
     },
     {
       "changes" : false,
@@ -2514,7 +2524,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump and gaps at joints."
+      "summary" : "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."
     },
     {
       "changes" : false,
