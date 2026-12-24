@@ -285,7 +285,7 @@ public enum VideoMotion {
 
         // Trunk: the spine tells up, hips and shoulders tell left.
         let spine = leaning(line(.hips, .neck), frames), nape = line(.neck, .head), hipLine = line(.rightHip, .leftHip), shoulderLine = line(.rightShoulder, .leftShoulder)
-        let air = airborne(frames, scale, height), grip = together(frames, scale, lengths[0] + lengths[1], rate)
+        let grip = together(frames, scale, lengths[0] + lengths[1], rate)
         let poses = frames.indices.map { f -> SkeletonMotion.Pose in
             var places = rest, turns = [Quatd](repeating: .identity, count: joints.count)
             let low = frame(up: spine[f], left: hipLine[f]), high = frame(up: spine[f], left: shoulderLine[f])
@@ -347,8 +347,7 @@ public enum VideoMotion {
                     turns[i] = Quatd.slerp(turns[i], frame(up: up, left: simd_cross(up, along)), t: grip.firm[f])
                 }
             }
-            // The lower foot is on the ground, unless the whole body is in the air.
-            let up = ankle - lowest + air[f]
+            let up = ankle - lowest
             for i in places.indices { places[i].y += up }
             for side in 0..<2 {
                 let i = index[side == 0 ? .leftFoot : .rightFoot]!, toes = index[side == 0 ? .leftToes : .rightToes]!, shin = turns[i]
@@ -361,7 +360,10 @@ public enum VideoMotion {
             }
             return .init(places: places, turns: turns)
         }
-        let still = held(poses, [index[.leftFoot]!, index[.rightFoot]!], air, height)
+        // Where the weight of a body is, roughly.
+        let weights: [(BodyPart, Double)] = [(.hips, 0.2), (.chest, 0.31), (.head, 0.08), (.leftForearm, 0.05), (.rightForearm, 0.05), (.leftShin, 0.155), (.rightShin, 0.155)]
+        let (flying, air) = thrown(poses, leaps(frames, scale, height), rate, weights.map { (index[$0.0]!, $0.1) })
+        let still = held(flying, [index[.leftFoot]!, index[.rightFoot]!], air, height)
         return SkeletonMotion(name: name, skeleton: SkeletonResource(name: name, joints: joints), rate: rate, poses: rested(still, [(index[.leftFoot]!, index[.leftToes]!), (index[.rightFoot]!, index[.rightToes]!)], rest, air, rate, height), loops: false)
     }
 
@@ -496,25 +498,55 @@ public enum VideoMotion {
         return poses
     }
 
-    /// How far the lower foot is above the ground in every picture, in meters. A camera that stands still sees the ground always at the same height.
-    static func airborne(_ frames: [SeenBody], _ scale: Double, _ height: Double) -> [Double] {
+    /// The leaps, and how high the lower foot got in each, in meters. A camera that stands still sees the ground always at the same height.
+    static func leaps(_ frames: [SeenBody], _ scale: Double, _ height: Double) -> [(span: Range<Int>, high: Double)] {
         let low = frames.map { frame -> Double? in
             let feet = [BodyPoint.leftAnkle, .rightAnkle].compactMap { frame.picture[$0] }.filter { $0.trust > 0.2 }
             return feet.count == 2 ? feet.map(\.place.y).min() : nil
         }
         let known = low.compactMap { $0 }.sorted()
-        guard known.count > 4 else { return .init(repeating: 0, count: frames.count) }
+        guard known.count > 4 else { return [] }
         let ground = known[known.count / 4]
-        // Steps toward the camera and away from it also move a foot up and down in the picture, so a little does not count.
-        var raw = low.map { max(0, (($0 ?? ground) - ground) / scale - height * 0.07) }
-        // Heels rise in every step. Only a real leap counts.
-        var start = 0
-        while start < raw.count {
-            guard raw[start] > 0 else { start += 1; continue }
-            let end = raw[start...].firstIndex { $0 <= 0 } ?? raw.count
-            if raw[start..<end].max()! < height * 0.1 { for i in start..<end { raw[i] = 0 } }
+        // Feet blur just when they leave the ground. Where they were not seen they are on their way between what was.
+        let told = low.indices.filter { low[$0] != nil }
+        var next = 0
+        let whole = low.indices.map { f -> Double in
+            while next < told.count, told[next] < f { next += 1 }
+            guard next < told.count else { return low[told[told.count - 1]]! }
+            let b = told[next], a = next > 0 ? told[next - 1] : b
+            return b == a ? low[b]! : low[a]! + (low[b]! - low[a]!) * Double(f - a) / Double(b - a)
+        }
+        let lifts = smooth(whole.map { [0, max(0, $0 - ground) / scale, 0] }).map(\.y)
+        var found = [(span: Range<Int>, high: Double)](), start = 0
+        while start < lifts.count {
+            // Heels rise before the toes leave the ground.
+            guard lifts[start] > height * leastLift else { start += 1; continue }
+            let end = lifts[start...].firstIndex { $0 <= height * leastLift } ?? lifts.count, high = lifts[start..<end].max()!
+            // They also rise in every step, so only a real leap counts.
+            if high > height * 0.17 { found.append((start..<end, high)) }
             start = end
         }
-        return smooth(raw.map { [0, $0, 0] }).map(\.y)
+        return found
+    }
+
+    static let leastLift = 0.05
+
+    /// Lifts the body through its leaps. In the air nothing holds it, so the time in the air says how high it goes, far better than the picture does.
+    private static func thrown(_ poses: [SkeletonMotion.Pose], _ leaps: [(span: Range<Int>, high: Double)], _ rate: Double, _ weights: [(joint: Int, share: Double)]) -> (poses: [SkeletonMotion.Pose], air: [Double]) {
+        var poses = poses, air = [Double](repeating: 0, count: poses.count)
+        func balance(_ f: Int) -> Double { weights.reduce(0) { $0 + poses[f].places[$1.joint].y * $1.share } }
+        for (span, high) in leaps {
+            let first = max(0, span.lowerBound - 1), last = min(poses.count - 1, span.upperBound), time = Double(last - first) / rate
+            let from = balance(first), to = balance(last)
+            var rise = MotionTransfer.gravity * time * time / 8
+            // Slow motion, or somebody on a rope, goes its own way.
+            if !(0.4...2.2).contains(high / max(rise, 1e-6)) { rise = high }
+            for f in span {
+                let t = Double(f - first) / Double(max(1, last - first)), goal = from + (to - from) * t + 4 * rise * t * (1 - t)
+                air[f] = max(1e-4, goal - balance(f))
+            }
+        }
+        for f in poses.indices where air[f] > 0 { for i in poses[f].places.indices { poses[f].places[i].y += air[f] } }
+        return (poses, air)
     }
 }

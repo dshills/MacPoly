@@ -133,6 +133,27 @@ final class VideoMotionTests: XCTestCase {
         XCTAssertLessThanOrEqual(still.count, 3, "\(still)")
     }
 
+    func testALeapFallsAsABodyDoes() throws {
+        let actor = try actor(), hero = try self.actor(.hero), jump = try XCTUnwrap(actor.moves["Jump"])
+        for angle in [0.0, 40, 90] {
+            var blurred = seen(jump, angle: angle)
+            // Feet are too quick to be seen when they leave the ground.
+            for f in 10..<14 { blurred[f].picture[.leftAnkle] = nil; blurred[f].picture[.rightAnkle] = nil }
+            let brought = try hero.scene.bringMove(try VideoMotion.motion(from: blurred, name: "Jump"), to: hero.rig.id, name: "Copied")
+            let flight = try XCTUnwrap(brought.check?.flight, "\(angle) degrees")
+            XCTAssertEqual(flight.gravity, 1, accuracy: 0.15, "\(angle) degrees")
+        }
+    }
+
+    func testSlowMotionStaysSlow() throws {
+        let jump = try XCTUnwrap(try actor().moves["Jump"])
+        var slow = seen(jump, angle: 90)
+        for f in slow.indices { slow[f].time *= 3 }
+        let found = try VideoMotion.motion(from: slow, name: "Jump"), hips = found.poses.map { $0.places[0].y }
+        // Three times as long in the air would be nine times as high.
+        XCTAssertLessThan(hips.max()! - hips[0], 0.8)
+    }
+
     func testAShortHoleIsBridgedAndALongOneIsRefused() throws {
         let walk = try XCTUnwrap(try actor().moves["Walk"]), whole = seen(walk, angle: 40)
         var some = whole
