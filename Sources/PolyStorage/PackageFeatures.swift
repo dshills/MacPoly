@@ -49,10 +49,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case assetMarks = "asset-marks.v1"
     case materialNodes = "material-nodes.v1"
     case realSize = "real-size.v1"
+    case surfaceAging = "surface-aging.v1"
 
     public var minimumReader: String {
         switch self {
-        case .realSize, .assetMarks: return "1.17.0"
+        case .realSize, .assetMarks, .surfaceAging: return "1.17.0"
         case .physics: return "1.15.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -83,6 +84,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .assetMarks: return "Keep what a project offers to other projects, and which asset each link brings in."
         case .geometryScene: return "Evaluate geometry nodes that use curves, other objects and object inputs."
@@ -160,6 +162,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateChildOf() { features.append(.childOf) }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
+        if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }

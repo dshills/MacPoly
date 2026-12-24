@@ -212,4 +212,35 @@ final class SurfaceWearBakeTests: XCTestCase {
         XCTAssertEqual(worn.objects[ids[2]], doc.objects[ids[2]])
         XCTAssertEqual(try apply(SurfaceWearBaker.removal(of: [ids[0], ids[1]]), worn).semanticHash(), doc.semanticHash())
     }
+
+    func testWearLiesOverAMaterialWithARealSize() throws {
+        let made = try XCTUnwrap(RealMaterial.all.first { $0.id == "steel-brushed" }).make(pixels: 128)
+        let (doc, ids) = document(try cube(), [made.material], images: made.images)
+        let recipe = SurfaceWear.Recipe(edges: .init(amount: 1, width: 0.2, breakup: 0, color: [1, 0, 0]), dust: 0.9, drips: 0.5, fingerprints: 0.5, wetness: 0.3,
+                                        wornRoughness: 0.2, wornMetalness: 1, resolution: 256)
+        let worn = try apply(SurfaceWearBaker.bake(objects: ids, recipe: recipe, in: doc).command, doc)
+        let id = try XCTUnwrap(worn.objects[ids[0]]?.surfaceWear?.slots.first?.worn), material = try XCTUnwrap(worn.materials[id])
+        XCTAssertEqual(material.realSize?.covered, true)
+        XCTAssertEqual(material.baseColorTexture, made.material.baseColorTexture, "The pattern stays as sharp as it was.")
+        XCTAssertEqual(material.normalTexture, made.material.normalTexture)
+        XCTAssertEqual(material.emissiveFactor, .zero)
+        let film = try XCTUnwrap(material.occlusionTexture.flatMap { worn.images[$0.imageID] }), tint = try XCTUnwrap(material.emissiveTexture.flatMap { worn.images[$0.imageID] })
+        let shine = try XCTUnwrap(ColorService.decodeRGBA8(data: film.encodedBytes, isSRGB: false)).bytes, color = try XCTUnwrap(ColorService.decodeRGBA8(data: tint.encodedBytes, isSRGB: true)).bytes
+        XCTAssertTrue(has(shine, [-1, 255, 255], within: 4), "Bare edges hide everything.")
+        XCTAssertTrue(stride(from: 3, to: color.count, by: 4).contains { color[$0] < 140 }, "Bare edges are metal.")
+        XCTAssertEqual(try apply(SurfaceWearBaker.removal(of: ids), worn).semanticHash(), doc.semanticHash())
+        // Wearing it again starts from the clean original.
+        let again = try apply(SurfaceWearBaker.bake(objects: ids, recipe: recipe, in: worn).command, worn)
+        XCTAssertEqual(again.objects[ids[0]]?.surfaceWear?.slots.first?.original, made.material.id)
+        XCTAssertEqual(again.materials.count, 2)
+    }
+
+    func testDustFollowsTheWayTheObjectStands() throws {
+        var (doc, ids) = document(try cube(), [MaterialResource(name: "Paint", baseColorFactor: [0, 0, 0.2, 1])], copies: 2)
+        doc.objects[ids[1]]?.transform = Transform(translation: .zero, rotation: .fromEulerXYZDegrees([180, 0, 0]), scale: .one)
+        let recipe = SurfaceWear.Recipe(dust: 1, resolution: 256)
+        let worn = try apply(SurfaceWearBaker.bake(objects: ids, recipe: recipe, in: doc).command, doc)
+        XCTAssertNotEqual(try maps(worn, ids[0]).color, try maps(worn, ids[1]).color)
+        XCTAssertTrue(worn.materials.values.allSatisfy { $0.realSize == nil })
+    }
 }

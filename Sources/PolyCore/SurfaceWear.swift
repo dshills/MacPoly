@@ -35,25 +35,44 @@ public struct SurfaceWear: Codable, Hashable, Sendable {
     public struct Recipe: Codable, Hashable, Sendable {
         public var edges: Layer?
         public var dirt: Layer?
+        /// Age and weather from 0 to 1. Nil is none. Each has the one setting and follows the object's shape:
+        /// dust settles where it can fall, drips run down from ledges, prints have the size of a finger,
+        /// and water pools on top before it covers everything rain can reach.
+        public var dust: Double?
+        public var drips: Double?
+        public var fingerprints: Double?
+        public var wetness: Double?
         public var wornRoughness: Double
         public var wornMetalness: Double
         public var seed: UInt32
         /// Width and height of each generated image.
         public var resolution: Int
 
-        public init(edges: Layer? = nil, dirt: Layer? = nil, wornRoughness: Double = 0.5, wornMetalness: Double = 0,
+        public init(edges: Layer? = nil, dirt: Layer? = nil, dust: Double? = nil, drips: Double? = nil, fingerprints: Double? = nil,
+                    wetness: Double? = nil, wornRoughness: Double = 0.5, wornMetalness: Double = 0,
                     seed: UInt32 = 1, resolution: Int = 1024) {
             self.edges = edges
             self.dirt = dirt
+            self.dust = dust
+            self.drips = drips
+            self.fingerprints = fingerprints
+            self.wetness = wetness
             self.wornRoughness = wornRoughness
             self.wornMetalness = wornMetalness
             self.seed = seed
             self.resolution = resolution
         }
 
+        /// True when dust, drips, fingerprints or wetness is set.
+        public var weathers: Bool { dust != nil || drips != nil || fingerprints != nil || wetness != nil }
+        public var isEmpty: Bool { edges == nil && dirt == nil && ![dust, drips, fingerprints, wetness].contains { ($0 ?? 0) > 0 } }
+
         public func validate() throws {
-            guard edges != nil || dirt != nil else {
-                throw PolyCoreError.invalidOperation("Turn on worn edges, dirt, or both.")
+            guard !isEmpty else {
+                throw PolyCoreError.invalidOperation("Turn on worn edges, dirt, dust, drips, fingerprints or wetness.")
+            }
+            guard [dust, drips, fingerprints, wetness].allSatisfy({ $0.map((0...1).contains) ?? true }) else {
+                throw PolyCoreError.invalidOperation("Dust, drips, fingerprints and wetness go from 0 to 1.")
             }
             guard edges?.isValid != false, dirt?.isValid != false,
                   wornRoughness.isFinite, (0...1).contains(wornRoughness),
@@ -295,6 +314,16 @@ public extension SurfaceWear {
         return material
     }
 
+    /// The original with wear laid over it, for materials with a real size. Their pattern and its detail stay as they are.
+    static func coveredMaterial(from original: MaterialResource, id: MaterialID, name: String, tint: ImageID, film: ImageID,
+                                uvLayerID: UInt32?) -> MaterialResource {
+        var material = original.copy(id: id, name: name)
+        material.realSize?.covered = true
+        material.emissiveTexture = TextureBinding(imageID: tint, wrapS: .clampToEdge, wrapT: .clampToEdge, uvLayerID: uvLayerID)
+        material.occlusionTexture = TextureBinding(imageID: film, wrapS: .clampToEdge, wrapT: .clampToEdge, uvLayerID: uvLayerID)
+        return material
+    }
+
     /// Changes when the shape, its UV maps or an original material changes. Names and identities do not count,
     /// so a copy or a library import of the same object stays up to date.
     static func source(mesh: MeshHandle, layers: Set<UInt32>, originals: [(slot: Int, material: MaterialResource?)],
@@ -335,6 +364,9 @@ public final class SurfaceWearSampler: @unchecked Sendable {
         public var edgeWidth = 0.0, edgeBreakup = 0.0, dirtWidth = 0.0, dirtBreakup = 0.0
         public var seed: UInt32 = 1
         public var dirtSamples: UInt32 = 64
+        public var dust = 0.0, drips = 0.0, fingerprints = 0.0, wetness = 0.0
+        /// Where the sky is, how large the object is, and how wide a fingertip is, all in object space.
+        public var up = SIMD3(0.0, 1, 0), size = 1.0, fingertip = 0.017
         public init() {}
     }
 
@@ -342,7 +374,9 @@ public final class SurfaceWearSampler: @unchecked Sendable {
 
     public init(mesh: MeshHandle, settings: Settings = .init()) throws {
         var raw = PGWearSettings(edgeWidth: settings.edgeWidth, edgeBreakup: settings.edgeBreakup, dirtWidth: settings.dirtWidth,
-                                 dirtBreakup: settings.dirtBreakup, seed: settings.seed, dirtSamples: settings.dirtSamples)
+                                 dirtBreakup: settings.dirtBreakup, seed: settings.seed, dirtSamples: settings.dirtSamples,
+                                 dust: settings.dust, drips: settings.drips, prints: settings.fingerprints, wetness: settings.wetness,
+                                 up: PGVec3d(x: settings.up.x, y: settings.up.y, z: settings.up.z), size: settings.size, fingertip: settings.fingertip)
         var made: PGWearSessionRef?
         let status = withExtendedLifetime(mesh) { pg_wear_begin(mesh.rawRef, &raw, &made) }
         guard status == PG_OK, let made else {

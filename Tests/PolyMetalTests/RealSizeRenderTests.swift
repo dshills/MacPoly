@@ -7,6 +7,7 @@ import simd
 
 /// Set MACPOLY_REAL_PICTURES to a folder to keep pictures. MACPOLY_REAL_NAMES picks materials,
 /// MACPOLY_REAL_VIEWS picks from still, wall and close, MACPOLY_REAL_SIZE sets their width and MACPOLY_REAL_TRACE=1 also traces them.
+/// MACPOLY_REAL_WEAR, such as "dust=0.6,drips=0.4;wetness=1", wears the still first, once for each part between semicolons. The name "paint" is a plain material without a real size.
 final class RealSizeRenderTests: XCTestCase {
     /// Low sun, warm horizon and blue sky, as in Golden Hour.
     private func sky() -> PolyCore.ImageResource {
@@ -73,10 +74,33 @@ final class RealSizeRenderTests: XCTestCase {
         Transform(translation: [x, y, z], rotation: .fromEulerXYZDegrees([0, turn, 0]), scale: scale)
     }
 
-    private func still(_ made: (material: MaterialResource, images: [PolyCore.ImageResource])) -> RenderPacket {
-        packet(scene([(.uvSphere(radius: 0.32, segments: 96, rings: 48), at(-0.30, 0.32, 0.1)), (.cube(size: [0.5, 0.5, 0.5]), at(0.42, 0.25, -0.1, turn: 28)),
-                      (.cube(size: [3, 0.1, 3]), at(0, -0.05, 0)), (.cylinder(radius: 0.09, height: 0.3, segments: 48), at(0.12, 0.15, 0.48))], made),
-               from: [0.35, 0.85, 1.9], to: [0.05, 0.2, 0], lens: 50)
+    private func recipe(_ text: String) -> SurfaceWear.Recipe {
+        var recipe = SurfaceWear.Recipe(resolution: 1024)
+        for part in text.split(separator: ",") {
+            let pair = part.split(separator: "="), value = pair.count == 2 ? Double(pair[1]) : nil
+            switch pair.first {
+            case "dust": recipe.dust = value
+            case "drips": recipe.drips = value
+            case "fingerprints": recipe.fingerprints = value
+            case "wetness": recipe.wetness = value
+            case "edges": recipe.edges = SurfaceWearPreset.stone.recipe(size: 0.5).edges
+            case "dirt": recipe.dirt = SurfaceWearPreset.stone.recipe(size: 0.5).dirt
+            default: XCTFail("\(part)")
+            }
+        }
+        return recipe
+    }
+
+    private func still(_ made: (material: MaterialResource, images: [PolyCore.ImageResource]), wear: SurfaceWear.Recipe? = nil) throws -> RenderPacket {
+        var doc = scene([(.uvSphere(radius: 0.32, segments: 96, rings: 48), at(-0.30, 0.32, 0.1)), (.cube(size: [0.5, 0.5, 0.5]), at(0.42, 0.25, -0.1, turn: 28)),
+                      (.cube(size: [3, 0.1, 3]), at(0, -0.05, 0)), (.cylinder(radius: 0.09, height: 0.3, segments: 48), at(0.12, 0.15, 0.48))], made)
+        if let wear {
+            let ids = doc.objectOrder.filter { doc.objects[$0]?.kind.meshData != nil }
+            let start = Date(), result = try SurfaceWearBaker.bake(objects: ids, recipe: wear, in: doc, unwrap: true)
+            doc = try DocumentReducer.apply(command: result.command, to: doc, selection: SelectionState()).get().snapshot
+            print("REAL wear made in \(Date().timeIntervalSince(start)) s \(Set(result.notes))")
+        }
+        return packet(doc, from: [0.35, 0.85, 1.9], to: [0.05, 0.2, 0], lens: 50)
     }
 
     func testLiveViewAndFinalPicturesShowEveryChosenMaterial() throws {
@@ -90,15 +114,17 @@ final class RealSizeRenderTests: XCTestCase {
         let raster = try OffscreenRenderer(device: device)
         let tracer = trace && device.supportsRaytracing ? try MetalPathTracer(device: device) : nil
         for id in names {
-            let kind = try XCTUnwrap(RealMaterial.all.first { $0.id == id }, id)
             var start = Date()
-            let made = try kind.make(pixels: folder == nil ? 256 : environment["MACPOLY_REAL_PIXELS"].flatMap(Int.init))
+            let paint = MaterialResource(name: "Paint", baseColorFactor: [0.05, 0.2, 0.42, 1], roughnessFactor: 0.3)
+            let made = id == "paint" ? (paint, []) : try XCTUnwrap(RealMaterial.all.first { $0.id == id }, id)
+                .make(pixels: folder == nil ? 256 : environment["MACPOLY_REAL_PIXELS"].flatMap(Int.init))
             let drawn = Date().timeIntervalSince(start)
-            for view in views {
-                let shot = switch view {
+            let wears = environment["MACPOLY_REAL_WEAR"]?.split(separator: ";").map(String.init) ?? [""]
+            for (view, wear) in views.flatMap({ view in wears.map { (view, $0) } }) {
+                let shot: RenderPacket = switch view {
                 case "wall": packet(scene([(.cube(size: [4, 4, 0.1]), at(0, 2, 0))], made), from: [0, 2, 7], to: [0, 2, 0], lens: 58)
                 case "close": packet(scene([(.cube(size: [4, 4, 0.1]), at(0, 2, 0))], made), from: [0.35, 1.9, 0.62], to: [0.1, 2, 0.05], lens: 50, aspect: 16.0 / 9)
-                default: still(made)
+                default: try still(made, wear: wear.isEmpty ? nil : recipe(wear))
                 }
                 let height = view == "close" ? size * 9 / 16 : size
                 start = Date()
@@ -106,13 +132,13 @@ final class RealSizeRenderTests: XCTestCase {
                 let liveTime = Date().timeIntervalSince(start)
                 XCTAssertEqual(raster.cache.surfaceDiagnostics, [], id)
                 XCTAssertGreaterThan(spread(live.rgba8SRGBBytes), 4, "\(id) \(view) looks flat")
-                if let folder { try live.pngData.write(to: folder.appendingPathComponent("\(id)-\(view)-live.png")) }
+                if let folder { try live.pngData.write(to: folder.appendingPathComponent("\(id)-\(view)\(wear)-live.png")) }
                 start = Date()
                 if let tracer {
                     let final = try tracer.renderFrame(packet: shot, width: size, height: height,
                                                        settings: PathTracerSettings(samplesPerPixel: folder == nil ? 16 : 128, maxBounces: 4, enableDenoiser: false))
                     XCTAssertGreaterThan(spread(final.rgba8SRGBBytes), 4, "\(id) \(view) looks flat")
-                    if let folder { try final.pngData.write(to: folder.appendingPathComponent("\(id)-\(view)-final.png")) }
+                    if let folder { try final.pngData.write(to: folder.appendingPathComponent("\(id)-\(view)\(wear)-final.png")) }
                 }
                 print("REAL \(id) \(view) drawn \(drawn) s, live \(liveTime) s, final \(Date().timeIntervalSince(start)) s")
             }

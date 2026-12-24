@@ -36,9 +36,12 @@ public struct RealSize: Sendable, Hashable, Codable {
     /// Follow the UV map instead of the object's sides, for characters and other
     /// moving shapes. The value is how many meters the whole UV square covers.
     public var unwrapped: Double?
+    /// The material is a worn copy. Its emission picture then holds the color of dust, dirt and bare edges, and its
+    /// occlusion picture their roughness and strength. Both follow the UV map and lie over the pattern, which keeps its detail.
+    public var covered: Bool
 
     public init(meters: Double, spread: Spread = .repeat, count: Int = 1, along: Int = 1,
-                followsLength: Bool = false, turn: Double = 0, unwrapped: Double? = nil) {
+                followsLength: Bool = false, turn: Double = 0, unwrapped: Double? = nil, covered: Bool = false) {
         self.meters = meters
         self.spread = spread
         self.count = count
@@ -46,6 +49,7 @@ public struct RealSize: Sendable, Hashable, Codable {
         self.followsLength = followsLength
         self.turn = turn
         self.unwrapped = unwrapped
+        self.covered = covered
     }
 
     public static let meterRange = 0.0001...1_000.0
@@ -64,7 +68,7 @@ public struct RealSize: Sendable, Hashable, Codable {
 
     /// Four pairs for the shaders. `extent` is the mesh's own size, before the object's scale.
     public func record(extent: SIMD3<Double>) -> [SIMD2<UInt32>] {
-        let flags: UInt32 = (followsLength ? 1 : 0) | (unwrapped == nil ? 0 : 2)
+        let flags: UInt32 = (followsLength ? 1 : 0) | (unwrapped == nil ? 0 : 2) | (covered ? 4 : 0)
         func bits(_ value: Double) -> UInt32 { Float(value).bitPattern }
         return [
             SIMD2(bits(meters), spread.code | flags << 4 | UInt32(count) << 8 | UInt32(along) << 20),

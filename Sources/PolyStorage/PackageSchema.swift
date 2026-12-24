@@ -676,6 +676,7 @@ public enum PackageCodec {
                 "followsLength": .bool(size.followsLength), "turn": .double(size.turn),
             ]
             if let unwrapped = size.unwrapped { fields["unwrapped"] = .double(unwrapped) }
+            if size.covered { fields["covered"] = .bool(true) }
             obj["realSize"] = .object(fields)
         }
         if let shaderGraph = material.shaderGraph {
@@ -1041,11 +1042,13 @@ public enum PackageCodec {
                   RealSize.countRange.contains(Int(count)), RealSize.countRange.contains(Int(along)),
                   let follows = fields["followsLength"]?.boolValue, let turn = fields["turn"]?.doubleValue,
                   fields["unwrapped"] == nil || fields["unwrapped"]?.doubleValue != nil,
-                  fields.count == (fields["unwrapped"] == nil ? 6 : 7) else {
+                  fields["covered"] == nil || fields["covered"]?.boolValue != nil,
+                  fields.count == 6 + (fields["unwrapped"] == nil ? 0 : 1) + (fields["covered"] == nil ? 0 : 1) else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'realSize'.")
             }
             material.realSize = RealSize(meters: meters, spread: spread, count: Int(count), along: Int(along),
-                                         followsLength: follows, turn: turn, unwrapped: fields["unwrapped"]?.doubleValue)
+                                         followsLength: follows, turn: turn, unwrapped: fields["unwrapped"]?.doubleValue,
+                                         covered: fields["covered"]?.boolValue ?? false)
         }
         try material.validateSurface()
         return (material, lossless && exactMaterial)

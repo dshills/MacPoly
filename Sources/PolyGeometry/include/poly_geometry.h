@@ -1468,6 +1468,14 @@ typedef struct PGWearSettings {
     double dirtBreakup;
     uint32_t seed;
     uint32_t dirtSamples; // 4...256 rays per texel.
+    // Age and weather, 0...1 each. Zero skips the mask.
+    double dust;         // Settles where it can fall from above.
+    double drips;        // Runs down from ledges and round tops.
+    double prints;       // Finger marks.
+    double wetness;      // Puddles first, then everything that rain reaches.
+    PGVec3d up;          // Direction of the sky, in object space.
+    double size;         // Longest side of the object.
+    double fingertip;    // Width of a finger mark.
 } PGWearSettings;
 
 typedef struct PGWearTexel {
@@ -1477,6 +1485,10 @@ typedef struct PGWearTexel {
     float weight[3];
     float edge;         // 0...1
     float dirt;         // 0...1
+    float dust;
+    float drips;
+    float prints;
+    float wetness;
 } PGWearTexel;
 
 typedef struct PGWearLayout {

@@ -95,7 +95,7 @@ struct RealSurface {
     float3 across;   // across brushed lines and threads, where shine spreads widest
 };
 
-constant uint kRealGrain = 1u, kRealUnwrapped = 2u;
+constant uint kRealGrain = 1u, kRealUnwrapped = 2u, kRealCovered = 4u;
 
 inline RealSize realSize(float4 closure, device const uint2* tiles) {
     device const uint2* r = tiles + (uint(closure.w) - 1u);
@@ -299,6 +299,22 @@ inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
     out.slope /= total;
     out.spread /= total;
     return out;
+}
+
+// Dust, dirt, marks, water and bare edges that lie over the pattern. `tint` holds their color, already multiplied
+// by its strength, and in w one minus half their metal. `film` holds roughness, its strength and the color's strength.
+struct RealCover { float4 tint; float3 film; };
+
+inline void realCoverRelief(thread RealSurface& r, RealCover c) {
+    float filled = 1.0f - 0.7f * c.film.g;
+    r.slope *= filled;
+    r.spread *= filled * filled;
+}
+
+inline void realCoverLook(RealCover c, thread float3& color, thread float& roughness, thread float& metal) {
+    color = color * (1.0f - c.film.b) + c.tint.rgb;
+    roughness = saturate(roughness * (1.0f - c.film.g) + c.film.r);
+    metal = saturate(metal * (1.0f - c.film.b) + 2.0f * (1.0f - c.tint.w));
 }
 
 inline float3 realNormal(RealSurface r, float3 N, float amount) {
@@ -3331,6 +3347,8 @@ kernel void pathtrace_rows_kernel(
 
         const bool sized = mat.maps.closure.w > 0.0f;
         RealSurface real;
+        RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
+        bool covered = false;
         if (sized) {
             float3x3 model = float3x3(inst.modelMatrix[0].xyz, inst.modelMatrix[1].xyz, inst.modelMatrix[2].xyz);
             float3 scale = max(float3(length(model[0]), length(model[1]), length(model[2])), 1e-9f);
@@ -3346,12 +3364,21 @@ kernel void pathtrace_rows_kernel(
             float det = e1.x * e2.y - e1.y * e2.x;
             float turn = abs(det) > 1e-12f ? 1.0f / det : 0.0f;
             float dense = seen * sqrt(abs(det) / max(length(cross(p1w - p0w, p2w - p0w)), 1e-12f));
-            real = realSurface(realSize(mat.maps.closure, tiles), mat.maps, baseColorArray, metallicRoughnessArray, normalArray,
+            const RealSize size = realSize(mat.maps.closure, tiles);
+            real = realSurface(size, mat.maps, baseColorArray, metallicRoughnessArray, normalArray,
                                localPos * scale, transpose(axes) * sideways, transpose(axes) * away,
                                normalize(transpose(axes) * N), axes, scale, uvA, float2(dense, 0.0f), float2(0.0f, dense),
                                ptSafeNormalize(((p1w - p0w) * e2.y - (p2w - p0w) * e1.y) * turn, axes[0]),
                                ptSafeNormalize(((p2w - p0w) * e1.x - (p1w - p0w) * e2.x) * turn, axes[1]),
                                min(rngNextFloat(rng), 0.999999f));
+            covered = (size.flags & kRealCovered) != 0u;
+            if (covered) {
+                cover.tint = sampleSurfaceMap(emissiveArray, texSampler,
+                    ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles);
+                cover.film = sampleSurfaceMap(occlusionArray, texSampler,
+                    ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.occlusion, tiles).rgb;
+                realCoverRelief(real, cover);
+            }
             float3 mappedN = realNormal(real, N, max(mat.pbrParams.w, 0.0f));
             if (dot(mappedN, Ng) > 0.0f && dot(mappedN, V) > 1e-4f) {
                 N = mappedN;
@@ -3395,7 +3422,7 @@ kernel void pathtrace_rows_kernel(
                 ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         float3 baseColor = saturate(mat.baseColor.rgb * texSample.rgb);
-        if (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu) {
+        if (!covered && (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu)) {
             float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
             float ao = sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r;
             baseColor *= mix(1.0f, ao, saturate(mat.pbrParams.z));
@@ -3410,6 +3437,9 @@ kernel void pathtrace_rows_kernel(
         if (sized) {
             roughness = clamp(realRoughness(real, roughness * real.packed.g, max(mat.pbrParams.w, 0.0f)), 0.02f, 1.0f);
             metallic = saturate(metallic * real.packed.b);
+            realCoverLook(cover, baseColor, roughness, metallic);
+            baseColor = saturate(baseColor);
+            roughness = max(roughness, 0.02f);
         } else if (mat.metallicRoughnessTexIndex >= 0) {
             float4 mrSample = sampleSurfaceMap(metallicRoughnessArray, texSampler,
                 ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
@@ -3418,7 +3448,7 @@ kernel void pathtrace_rows_kernel(
         }
         float clearcoat = saturate(mat.coatTransParams.x);
         float clearcoatRoughness = clamp(mat.coatTransParams.y, 0.02f, 1.0f);
-        float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic);
+        float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic) * (1.0f - cover.film.b);
         float ior = max(mat.coatTransParams.w, 1.01f);
         float3 sheenColor = max(mat.sheenParams.rgb, float3(0.0f));
         float sheenRoughness = clamp(mat.sheenParams.w, 0.05f, 1.0f);

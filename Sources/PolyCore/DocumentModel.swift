@@ -1095,6 +1095,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedDouble(mat.volumeDensity)
                 feedDouble(mat.hairRoughness)
             }
+            if let size = mat.realSize {
+                feedTag("real size \(size.spread.rawValue) \(size.count) \(size.along) \(size.followsLength) \(size.covered)")
+                feedDouble(size.meters)
+                feedDouble(size.turn)
+                feedDouble(size.unwrapped ?? 0)
+            }
             if let graph = mat.shaderGraph {
                 feedTag("shader")
                 let encoder = JSONEncoder()

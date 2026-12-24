@@ -119,7 +119,7 @@ struct RealSurface {
     float3 across;   // across brushed lines and threads, where shine spreads widest
 };
 
-constant uint kRealGrain = 1u, kRealUnwrapped = 2u;
+constant uint kRealGrain = 1u, kRealUnwrapped = 2u, kRealCovered = 4u;
 
 inline RealSize realSize(float4 closure, device const uint2* tiles) {
     device const uint2* r = tiles + (uint(closure.w) - 1u);
@@ -323,6 +323,22 @@ inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
     out.slope /= total;
     out.spread /= total;
     return out;
+}
+
+// Dust, dirt, marks, water and bare edges that lie over the pattern. `tint` holds their color, already multiplied
+// by its strength, and in w one minus half their metal. `film` holds roughness, its strength and the color's strength.
+struct RealCover { float4 tint; float3 film; };
+
+inline void realCoverRelief(thread RealSurface& r, RealCover c) {
+    float filled = 1.0f - 0.7f * c.film.g;
+    r.slope *= filled;
+    r.spread *= filled * filled;
+}
+
+inline void realCoverLook(RealCover c, thread float3& color, thread float& roughness, thread float& metal) {
+    color = color * (1.0f - c.film.b) + c.tint.rgb;
+    roughness = saturate(roughness * (1.0f - c.film.g) + c.film.r);
+    metal = saturate(metal * (1.0f - c.film.b) + 2.0f * (1.0f - c.tint.w));
 }
 
 inline float3 realNormal(RealSurface r, float3 N, float amount) {
@@ -2941,6 +2957,7 @@ fragment float4 pbr_fragment_instanced(
     float4 baseColor = mat.baseColorFactor * placementColor(inst);
     const bool sized = maps.closure.w > 0.0f && (mat.flags & kMatFlagMissingTexture) == 0u;
     RealSurface real;
+    RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
     if (sized) {
         float3x3 model = extractModel3x3(inst);
         float3 scale = max(float3(length(model[0]), length(model[1]), length(model[2])), 1e-9f);
@@ -2949,11 +2966,17 @@ fragment float4 pbr_fragment_instanced(
         float2 ux = dfdx(in.uv), uy = dfdy(in.uv);
         float det = ux.x * uy.y - ux.y * uy.x;
         float turn = abs(det) > 1e-14f ? 1.0f / det : 0.0f;
-        real = realSurface(realSize(maps.closure, tiles), maps, baseColorTex, metallicRoughnessTex, normalTex,
+        const RealSize size = realSize(maps.closure, tiles);
+        real = realSurface(size, maps, baseColorTex, metallicRoughnessTex, normalTex,
                            in.localPos, dfdx(in.localPos), dfdy(in.localPos),
                            normalize(transpose(axes) * in.worldNormal), axes, scale, in.uv, ux, uy,
                            safeNormalize((wx * uy.y - wy * ux.y) * turn, axes[0]),
                            safeNormalize((wy * ux.x - wx * uy.x) * turn, axes[1]), -1.0f);
+        if ((size.flags & kRealCovered) != 0u) {
+            cover.tint = sampleSurfaceMap(emissiveTex, emissiveSampler, in.emissionUV, maps.emission, tiles);
+            cover.film = sampleSurfaceMap(occlusionTex, occlusionSampler, in.occlusionUV, maps.occlusion, tiles).rgb;
+            realCoverRelief(real, cover);
+        }
     }
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
         baseColor.rgb = fallbackCheckerLinear(in.uv);
@@ -2987,7 +3010,12 @@ fragment float4 pbr_fragment_instanced(
     }
     float metallic = saturate(mat.pbrParams.x * mrSample.b);
     float roughness = saturate(mat.pbrParams.y * mrSample.g);
-    if (sized) roughness = realRoughness(real, roughness, mat.pbrParams.z);
+    if (sized) {
+        roughness = realRoughness(real, roughness, mat.pbrParams.z);
+        float3 covered = baseColor.rgb;
+        realCoverLook(cover, covered, roughness, metallic);
+        baseColor.rgb = covered;
+    }
     float ao = mix(1.0f, occlusionRaw, saturate(mat.pbrParams.w));
 
     uint procPatternCode = (mat.flags >> 8u) & 0xFFu;
@@ -3062,6 +3090,7 @@ fragment float4 pbr_fragment_instanced(
     float clearcoatFactor = saturate(mat.clearcoatTransmissionParams.x);
     float clearcoatRoughness = max(saturate(mat.clearcoatTransmissionParams.y), 0.04f);
     float transmissionFactor = saturate(mat.clearcoatTransmissionParams.z);
+    if (sized) transmissionFactor *= 1.0f - cover.film.b;
     float ior = max(mat.clearcoatTransmissionParams.w, 1.0f);
     float3 sheenColor = max(mat.sheenColorAndRoughness.rgb, float3(0.0f));
     float sheenRoughness = clamp(mat.sheenColorAndRoughness.w, 0.07f, 1.0f);
