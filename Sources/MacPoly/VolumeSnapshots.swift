@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import ApplicationServices
 import PolyCore
 import PolyEvaluation
 import PolyMetal
@@ -273,6 +274,73 @@ extension InterfacePicture {
 
     // MARK: - Checks
 
+    /// What another program, such as VoiceOver or an interface test, finds in this app by that name. It asks from outside the main thread,
+    /// which has to answer.
+    private nonisolated static func reachableHandles() async -> Set<String> {
+        func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+        }
+        var found = Set<String>(), open = [AXUIElementCreateApplication(getpid())], seen = 0
+        while let element = open.popLast(), seen < 20_000 {
+            seen += 1
+            if let name = value(element, kAXIdentifierAttribute) as? String, name.hasPrefix("macpoly.volume.handle.") { found.insert(name) }
+            open += value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
+        }
+        return found
+    }
+
+    /// Everything a new box needs is in view, can be read by other programs and can be dragged, in a large and in the smallest window.
+    private static func checkNewBoxes() async throws {
+        for size in [NSSize(width: 1440, height: 952), NSSize(width: 1024, height: 732)] {
+            for kind in [SceneVolume.Kind.smoke, .fire, .fog] {
+                let document = MacPolyDocument(template: .defaultScene), other = StudioWindowController(document: document), state = document.editorState
+                document.addWindowController(other)
+                volumeDocuments.append(document)
+                guard let shown = other.window else { throw Trouble(description: "Volumes: no window") }
+                shown.setFrame(NSRect(origin: InterfaceSnapshots.origin, size: size), display: true)
+                shown.orderFront(nil)
+                defer { shown.orderOut(nil); document.updateChangeCount(.changeCleared); document.close() }
+                try await Task.sleep(for: .milliseconds(900))
+                state.activeGizmoTool = .translate
+                state.addVolume(kind)
+                try await Task.sleep(for: .milliseconds(900))
+                let view = try canvas(other), what = "\(kind.title) in \(Int(size.width))x\(Int(size.height))"
+                guard let camera = state.currentPacket?.activeCamera, let id = state.activeVolume?.id, let box = state.volumeBoxes.first(where: { $0.id == id })?.box else {
+                    throw Trouble(description: "Volumes: no new box, \(what)")
+                }
+                let look = VolumeView(viewProjection: camera.viewProjMatrix, size: [view.bounds.width, view.bounds.height])
+                let dots = GasSettings.Side.allCases.map(box.handle)
+                for place in box.corners + dots {
+                    guard let at = look.point(place), view.bounds.contains(NSPoint(x: at.x, y: at.y)) else { throw Trouble(description: "Volumes: \(what) is not wholly in view") }
+                }
+                for side in GasSettings.Side.allCases {
+                    guard let at = look.point(box.handle(side)) else { continue }
+                    let hit = shown.contentView?.hitTest(view.convert(NSPoint(x: at.x, y: at.y), to: shown.contentView?.superview))
+                    if hit !== view { print("VOLUME DOT \(what): \(side) lies under \(hit.map { String(describing: type(of: $0)) } ?? "nothing")") }
+                }
+                try require(await reachableHandles().count == 6, "six dots to read, \(what)")
+                state.clearSelection()
+                try await Task.sleep(for: .milliseconds(300))
+                try require(await reachableHandles().isEmpty, "no dots without a selection, \(what)")
+                state.updateSelection { $0.selectSingleObject(id) }
+                try await Task.sleep(for: .milliseconds(300))
+                try require(await reachableHandles().count == 6, "six dots after selecting it again, \(what)")
+
+                // The top dot, which the Move arrow may cross.
+                view.renderer.treatCurrentFrameAsDisplayed()
+                guard let top = look.point(box.handle(.top)), let press = NSEvent.mouseEvent(with: .leftMouseDown,
+                    location: view.convert(NSPoint(x: top.x, y: top.y), to: nil), modifierFlags: [], timestamp: 0, windowNumber: shown.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { throw Trouble(description: "Volumes: no press") }
+                view.mouseDown(with: press)
+                try require(state.volumeCanvas.draggedSide == .top, "a press on the top dot takes hold of it, \(what)")
+                state.volumeCanvas.cancel(in: state)
+                view.mouseUp(with: press)
+            }
+        }
+        print("VOLUME DOTS PASSED")
+    }
+
     private static func checkVolumes(_ controller: StudioWindowController) async throws {
         endBakes()
         let state = controller.macPolyDocument.editorState
@@ -365,6 +433,9 @@ extension InterfacePicture {
         state.volumeCanvas.startPicking(.emitters, for: id)
         try escape()
         try require(state.volumeCanvas.picking == nil, "Escape stops picking")
+
+        try await checkNewBoxes()
+        state.updateSelection { $0.selectSingleObject(id) }
 
         // One bake, from the palette's command to the timeline.
         state.editVolume(id) { $0.simulation?.endFrame = 23 }

@@ -96,6 +96,10 @@ extension DocumentEditorState: VolumeHost {
         if volumeCanvas.hover(point, box: box, view) { onRequestViewportRedraw?() }
     }
 
+    func isOnClearVolumeHandle(_ point: SIMD2<Double>, _ view: VolumeView) -> Bool {
+        !hasActivePreview && volumeCanvas.picking == nil && activeVolumeBox?.box.isOnClearHandle(point, view) == true
+    }
+
     func pressVolume(at point: SIMD2<Double>, _ view: VolumeView) -> Bool {
         guard let (id, box) = activeVolumeBox else { return false }
         return volumeCanvas.press(at: point, on: id, box: box, view, in: self)

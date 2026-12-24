@@ -309,6 +309,13 @@ struct VolumeBox: Equatable {
         }.min { $0.away < $1.away }?.side
     }
 
+    /// True on a dot that is well away from the arrows' middle. There the dot comes before an arrow that crosses it. On a small box the
+    /// dots lie close together around the middle, and the arrows need the room.
+    func isOnClearHandle(_ point: SIMD2<Double>, _ view: VolumeView) -> Bool {
+        guard let side = handle(at: point, view), let at = view.point(handle(side)), let middle = view.point(place(.zero)) else { return false }
+        return simd_distance(at, point) <= 8 && simd_distance(at, middle) >= 40
+    }
+
     /// How far a point is from the nearest line of the box, in points.
     func distance(to point: SIMD2<Double>, _ view: VolumeView) -> Double {
         edges.compactMap { edge in

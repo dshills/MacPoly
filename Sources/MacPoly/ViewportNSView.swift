@@ -234,18 +234,23 @@ public final class ViewportMTKView: MTKView {
 
     /// The dots on the sides of a selected smoke box, by name, for VoiceOver and the interface tests.
     public override func accessibilityChildren() -> [Any]? {
-        let handles = volumeView().map { editorState.volumeHandlePlaces($0) } ?? []
-        guard !handles.isEmpty, let window else { return super.accessibilityChildren() }
-        return (super.accessibilityChildren() ?? []) + handles.map { side, at in
-            let area = window.convertToScreen(convert(NSRect(x: at.x - 8, y: at.y - 8, width: 16, height: 16), to: nil))
-            let element = NSAccessibilityElement()
-            element.setAccessibilityRole(.handle)
-            element.setAccessibilityParent(self)
-            element.setAccessibilityFrame(area)
-            element.setAccessibilityLabel("\(side.title) side of the box")
-            element.setAccessibilityIdentifier("macpoly.volume.handle.\(side.rawValue)")
+        let sides = volumeView().map { view in editorState.volumeHandlePlaces(view).map { $0.0 } } ?? []
+        guard !sides.isEmpty, window != nil else { return super.accessibilityChildren() }
+        return (super.accessibilityChildren() ?? []) + sides.map { side in
+            if let element = volumeHandleElements[side] { return element }
+            let element = VolumeHandleElement(side, of: self)
+            volumeHandleElements[side] = element
             return element
         }
+    }
+
+    /// Screen readers hold no element alive, so the view has to keep them.
+    private var volumeHandleElements: [GasSettings.Side: VolumeHandleElement] = [:]
+
+    /// Where a dot is now. Empty when it is not shown.
+    fileprivate func volumeHandleFrame(_ side: GasSettings.Side) -> NSRect {
+        guard let window, let at = volumeView().flatMap({ view in editorState.volumeHandlePlaces(view).first { $0.0 == side }?.1 }) else { return .zero }
+        return window.convertToScreen(convert(NSRect(x: at.x - 8, y: at.y - 8, width: 16, height: 16), to: nil))
     }
 
     // MARK: - First Responder & Tracking
@@ -321,8 +326,9 @@ public final class ViewportMTKView: MTKView {
             renderer.recordInput()
             handleModalPointerMove(to: pt)
         } else if editorState.activeGizmoDrag == nil && !editorState.isPieMenuOpen {
-            updateGizmoHover(at: pt)
-            editorState.hoverVolume(SIMD2(Double(pt.x), Double(pt.y)), volumeView())
+            let point = SIMD2(Double(pt.x), Double(pt.y)), view = volumeView()
+            if let view, editorState.isOnClearVolumeHandle(point, view) { editorState.updateHoveredGizmoHandle(nil) } else { updateGizmoHover(at: pt) }
+            editorState.hoverVolume(point, view)
         }
     }
 
@@ -415,11 +421,13 @@ public final class ViewportMTKView: MTKView {
         }
 
         // Interactive 3D Gizmo hit-testing FIRST in Object or Edit mode (V1.1)
-        if tryBeginGizmoDrag(at: pt) {
+        // An arrow may cross a dot on the side of a smoke box. The dot is the smaller target, so it comes first there.
+        let onDot = volumeView().map { editorState.isOnClearVolumeHandle(SIMD2(Double(pt.x), Double(pt.y)), $0) } == true
+        if !onDot, tryBeginGizmoDrag(at: pt) {
             return
         }
 
-        // The sides of a smoke box. The arrows in its middle come first, because they are smaller.
+        // The sides of a smoke box.
         if let view = volumeView(), editorState.pressVolume(at: SIMD2(Double(pt.x), Double(pt.y)), view) {
             dragMode = .volumeSide
             return
@@ -1303,5 +1311,25 @@ public final class ViewportMTKView: MTKView {
             }
         }
         return false
+    }
+}
+
+/// A dot on the side of a smoke box, for VoiceOver. Its place is worked out when it is asked for, so that it follows the view.
+private final class VolumeHandleElement: NSAccessibilityElement {
+    private weak var canvas: ViewportMTKView?
+    private let side: GasSettings.Side
+
+    init(_ side: GasSettings.Side, of canvas: ViewportMTKView) {
+        self.side = side
+        self.canvas = canvas
+        super.init()
+        setAccessibilityRole(.handle)
+        setAccessibilityParent(canvas)
+        setAccessibilityLabel("\(side.title) side of the box")
+        setAccessibilityIdentifier("macpoly.volume.handle.\(side.rawValue)")
+    }
+
+    override func accessibilityFrame() -> NSRect {
+        MainActor.assumeIsolated { canvas?.volumeHandleFrame(side) ?? .zero }
     }
 }

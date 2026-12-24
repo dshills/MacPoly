@@ -389,6 +389,17 @@ final class VolumePanelTests: XCTestCase {
         XCTAssertFalse(scene.host.history.hasActivePreview)
     }
 
+    /// The Move arrow may cross a dot. The dot has to win, except on a small box, where the arrows need the room.
+    func testADotBeatsAnArrowOnlyAwayFromTheMiddle() throws {
+        let large = VolumeBox(world: matrix_identity_double4x4, size: [4, 4, 4]), view = view()
+        let top = try XCTUnwrap(view.point(large.handle(.top)))
+        XCTAssertTrue(large.isOnClearHandle(top, view))
+        XCTAssertFalse(large.isOnClearHandle(top + [10, 0], view), "Next to the dot the arrow comes first.")
+        XCTAssertEqual(large.handle(at: top + [10, 0], view), .top)
+        let small = VolumeBox(world: matrix_identity_double4x4, size: [0.2, 0.2, 0.2])
+        XCTAssertFalse(small.isOnClearHandle(try XCTUnwrap(view.point(small.handle(.top))), view))
+    }
+
     func testTheOutlineIsNearItsLinesOnly() throws {
         let scene = try scene(), box = box(scene), view = view()
         let edge = box.edges[0], middle = try XCTUnwrap(view.point((edge.a + edge.b) / 2))
