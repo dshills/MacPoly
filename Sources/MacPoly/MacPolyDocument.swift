@@ -179,6 +179,7 @@ public final class MacPolyDocument: NSDocument {
             if self.editorState.wasMigratedFromVersion != nil {
                 throw StorageError.readOnlyDocument(reason: "Use Save Migrated Copy to preserve the older package.")
             }
+            self.editorState.paint.finish()
             let committed = self.editorState.committedSnapshot
             let expGen: UInt64? = (isSaveCopy || isSaveAs || self.saveState.lastSavedGeneration == 0)
                 ? nil

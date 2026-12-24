@@ -210,7 +210,10 @@ public struct PackageWriter: Sendable {
             members[path] = data
         }
 
-        // 4h. motions/<object uuid>.mpmotion (omit motions/ dir if empty)
+        // 4h. paint/<uuid>.mppaint (omit paint/ dir if empty)
+        for (id, stack) in snapshot.paintStacks { members[PaintMember.path(id)] = try stack.encoded() }
+
+        // 4i. motions/<object uuid>.mpmotion (omit motions/ dir if empty)
         for item in MotionMember.members(of: snapshot) { members[item.path] = MotionMember.encode(item.motion, for: item.id) }
 
         // 4i. volumes/<object uuid>.mpvolumes (omit volumes/ dir if empty). A bake already knows its digest.

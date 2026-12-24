@@ -1,63 +1,16 @@
-#include "pg_mesh_internal.hpp"
+#include "pg_uv_internal.hpp"
 #include <cmath>
 #include <numeric>
 #include <queue>
 
 using namespace pg;
 
-namespace {
-
-bool checkUVEditable(PGMeshRef mesh, PGDiagnosticList* outDiag) {
-    if (!mesh) {
-        DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_CORNER, 0, "Null mesh");
-        db.flush(outDiag);
-        return false;
-    }
-    if (mesh->readOnlyPreview) {
-        DiagBuilder db;
-        db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_CORNER, 0, "Read-only preview mesh cannot be UV-edited");
-        db.flush(outDiag);
-        return false;
-    }
-    return true;
-}
-
-std::vector<uint32_t> resolveTargetFaces(const PGMeshOpaque& mesh, const uint64_t* faceIDs, size_t faceCount) {
-    std::vector<uint32_t> out;
-    if (!faceIDs || faceCount == 0) {
-        out.resize(mesh.faces.size());
-        std::iota(out.begin(), out.end(), 0u);
-        return out;
-    }
-    std::unordered_set<uint32_t> seen;
-    for (size_t i = 0; i < faceCount; ++i) {
-        auto it = mesh.faceIndex.find(faceIDs[i]);
-        if (it != mesh.faceIndex.end() && seen.insert(it->second).second) {
-            out.push_back(it->second);
-        }
-    }
-    return out;
-}
-
-struct IslandData {
-    std::vector<uint32_t> faceIndices;
-    std::vector<uint32_t> cornerIndices;
-    double minU{1e30}, minV{1e30}, maxU{-1e30}, maxV{-1e30};
-    bool pinned{false};
-};
-
 // Partition all faces of mesh into UV islands (faces connected across non-seam edges with continuous UVs)
-std::vector<IslandData> computeUVIslands(const PGMeshOpaque& mesh, bool useUVContinuity) {
+std::vector<IslandData> pg::computeUVIslands(const PGMeshOpaque& mesh, bool useUVContinuity) {
     size_t nf = mesh.faces.size();
     std::vector<uint8_t> visited(nf, 0);
     std::vector<IslandData> islands;
-    constexpr float kUVEps = 1e-4f;
-
-    auto uvClose = [](const PGVec2f& a, const PGVec2f& b) {
-        return std::abs(a.x - b.x) <= kUVEps && std::abs(a.y - b.y) <= kUVEps;
-    };
-
+    
     for (uint32_t seed = 0; seed < nf; ++seed) {
         if (visited[seed]) continue;
         IslandData isl;
@@ -105,6 +58,41 @@ std::vector<IslandData> computeUVIslands(const PGMeshOpaque& mesh, bool useUVCon
         islands.push_back(std::move(isl));
     }
     return islands;
+}
+
+namespace {
+
+bool checkUVEditable(PGMeshRef mesh, PGDiagnosticList* outDiag) {
+    if (!mesh) {
+        DiagBuilder db;
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_CORNER, 0, "Null mesh");
+        db.flush(outDiag);
+        return false;
+    }
+    if (mesh->readOnlyPreview) {
+        DiagBuilder db;
+        db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_CORNER, 0, "Read-only preview mesh cannot be UV-edited");
+        db.flush(outDiag);
+        return false;
+    }
+    return true;
+}
+
+std::vector<uint32_t> resolveTargetFaces(const PGMeshOpaque& mesh, const uint64_t* faceIDs, size_t faceCount) {
+    std::vector<uint32_t> out;
+    if (!faceIDs || faceCount == 0) {
+        out.resize(mesh.faces.size());
+        std::iota(out.begin(), out.end(), 0u);
+        return out;
+    }
+    std::unordered_set<uint32_t> seen;
+    for (size_t i = 0; i < faceCount; ++i) {
+        auto it = mesh.faceIndex.find(faceIDs[i]);
+        if (it != mesh.faceIndex.end() && seen.insert(it->second).second) {
+            out.push_back(it->second);
+        }
+    }
+    return out;
 }
 
 // Signed UV area under top-left (0,0) convention (+U right, +V down):
@@ -241,11 +229,15 @@ struct Rect2D {
 
 void subtractObstacle(std::vector<Rect2D>& freeRects, const Rect2D& obs) {
     std::vector<Rect2D> next;
+    std::vector<uint8_t> untouched;
     next.reserve(freeRects.size() + 8);
+    untouched.reserve(freeRects.size() + 8);
     constexpr double kMinDim = 1e-9;
     for (const auto& r : freeRects) {
+        untouched.resize(next.size(), 0);
         if (!r.overlaps(obs)) {
             next.push_back(r);
+            untouched.push_back(1);
             continue;
         }
         if (obs.x0 > r.x0 + kMinDim) next.push_back({r.x0, r.y0, obs.x0, r.y1});
@@ -253,12 +245,14 @@ void subtractObstacle(std::vector<Rect2D>& freeRects, const Rect2D& obs) {
         if (obs.y0 > r.y0 + kMinDim) next.push_back({r.x0, r.y0, r.x1, obs.y0});
         if (obs.y1 < r.y1 - kMinDim) next.push_back({r.x0, obs.y1, r.x1, r.y1});
     }
-    // Prune redundant rectangles contained inside another
+    untouched.resize(next.size(), 0);
+    // Prune redundant rectangles contained inside another. The list was pruned before, and the new ones are parts of old
+    // ones, so nothing can contain a rectangle that did not change.
     std::vector<Rect2D> pruned;
     pruned.reserve(next.size());
     for (size_t i = 0; i < next.size(); ++i) {
         bool contained = false;
-        for (size_t j = 0; j < next.size(); ++j) {
+        for (size_t j = 0; j < next.size() && !untouched[i]; ++j) {
             if (i == j) continue;
             if (next[j].contains(next[i])) {
                 if (next[i].contains(next[j]) && j > i) continue;
@@ -1018,6 +1012,263 @@ PGStatus pg_uv_stitch_edges(
 // Pinned Island Packing
 // ============================================================================
 
+namespace {
+
+// The pieces that move, in one frame of reference. A group is one piece, or several stacked ones.
+struct PackGroup {
+    std::vector<uint32_t> corners;
+    double minU{1e30}, minV{1e30}, maxU{-1e30}, maxV{-1e30};
+    double density{1.0}; // Factor that gives all groups the same detail.
+    size_t order{0};
+};
+
+// One way to lay the pieces out. The best way wins.
+struct PackTrial {
+    bool turned; // Each piece starts from its smallest upright box instead of its present angle.
+    int order;   // 0 longest side, 1 box area, 2 width plus height
+};
+
+// Angle that gives the convex outline its smallest upright box.
+double smallestBoxAngle(const PGMeshOpaque& mesh, const std::vector<uint32_t>& corners) {
+    std::vector<Vec2d> pts;
+    pts.reserve(corners.size());
+    for (uint32_t c : corners) pts.push_back({static_cast<double>(mesh.corners[c].uv.x), static_cast<double>(mesh.corners[c].uv.y)});
+    std::sort(pts.begin(), pts.end(), [](const Vec2d& a, const Vec2d& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+    pts.erase(std::unique(pts.begin(), pts.end(), [](const Vec2d& a, const Vec2d& b) { return a.x == b.x && a.y == b.y; }), pts.end());
+    if (pts.size() < 3) return 0.0;
+    std::vector<Vec2d> hull(2 * pts.size());
+    size_t n = 0;
+    for (const auto& p : pts) {
+        while (n >= 2 && (hull[n-1] - hull[n-2]).cross(p - hull[n-2]) <= 0) --n;
+        hull[n++] = p;
+    }
+    for (size_t i = pts.size() - 1, base = n + 1; i-- > 0;) {
+        while (n >= base && (hull[n-1] - hull[n-2]).cross(pts[i] - hull[n-2]) <= 0) --n;
+        hull[n++] = pts[i];
+    }
+    if (n < 4) return 0.0;
+    hull.resize(n - 1);
+    if (hull.size() > 256) { // An outline this fine changes its box very little.
+        std::vector<Vec2d> fewer;
+        for (size_t i = 0; i < 256; ++i) fewer.push_back(hull[i * hull.size() / 256]);
+        hull = std::move(fewer);
+    }
+    auto box = [&](double angle) {
+        const double c = std::cos(angle), s = std::sin(angle);
+        double x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30;
+        for (const auto& p : hull) {
+            const double x = p.x * c - p.y * s, y = p.x * s + p.y * c;
+            x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y);
+        }
+        return (x1 - x0) * (y1 - y0);
+    };
+    double best = box(0.0), angle = 0.0;
+    for (size_t i = 0; i < hull.size(); ++i) {
+        const Vec2d d = hull[(i + 1) % hull.size()] - hull[i];
+        if (d.x == 0.0 && d.y == 0.0) continue;
+        double a = -std::atan2(d.y, d.x);
+        a -= std::round(a / (0.5 * kPi)) * (0.5 * kPi);
+        const double area = box(a);
+        if (area < best * (1.0 - 1e-6)) { best = area; angle = a; }
+    }
+    return angle;
+}
+
+PGStatus packGroups(PGMeshRef mesh, std::vector<PackGroup> groups, const std::vector<Rect2D>& obstacles,
+                    const PGUVPackOptions& options, const std::vector<PackTrial>& trials, bool legacyFloor,
+                    PGUVContinue keepGoing, void* context,
+                    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
+    DiagBuilder db;
+    const Rect2D target{options.min.x, options.min.y, options.max.x, options.max.y};
+    double gutter = options.gap;
+    if (gutter >= 0.5 * std::min(target.w(), target.h())) {
+        db.add(PG_ERR_INSUFFICIENT_UV_ROOM, PG_DOMAIN_CORNER, 0, gutter, 0.5, "Padding exceeds tile dimensions");
+        db.flush(outDiagnostics);
+        return PG_ERR_INSUFFICIENT_UV_ROOM;
+    }
+    // Build base free rectangles inside the target after subtracting pinned island obstacles (+ gutter!)
+    // Reserve a full pixel margin at tile edges and between charts.
+    // Float32 roundoff at the upper bound must not erode that margin.
+    const double reach = std::max({1.0, std::abs(target.x0), std::abs(target.y0), std::abs(target.x1), std::abs(target.y1)});
+    if (gutter > 0) gutter += 2.0 * std::numeric_limits<float>::epsilon() * reach;
+    std::vector<Rect2D> baseFree = {{target.x0 + gutter, target.y0 + gutter, target.x1 - gutter, target.y1 - gutter}};
+    for (const auto& o : obstacles) subtractObstacle(baseFree, {o.x0 - gutter, o.y0 - gutter, o.x1 + gutter, o.y1 + gutter});
+
+    struct Placement { double x0, y0; bool rotate; };
+    struct Shape { double minU, minV, w, h, angle; };
+    const size_t count = groups.size();
+    double bestScale = 0.0;
+    std::vector<Placement> bestPlaces;
+    std::vector<Shape> bestShapes;
+    std::vector<size_t> bestOrder;
+    double floorScale = 0.0, ceilingScale = 0.0;
+    bool cancelled = false;
+
+    std::vector<double> boxAngles;
+    for (const auto& trial : trials) {
+        std::vector<Shape> shapes(count);
+        if (trial.turned && boxAngles.empty()) {
+            boxAngles.resize(count);
+            for (size_t i = 0; i < count; ++i) boxAngles[i] = smallestBoxAngle(*mesh, groups[i].corners);
+            if (std::all_of(boxAngles.begin(), boxAngles.end(), [](double a) { return a == 0.0; })) continue;
+        }
+        double maxNatural = 0.0, minNonZeroDim = 1e30;
+        for (size_t i = 0; i < count; ++i) {
+            const auto& g = groups[i];
+            Shape shape{g.minU, g.minV, 0, 0, trial.turned ? boxAngles[i] : 0.0};
+            double maxU = g.maxU, maxV = g.maxV;
+            if (shape.angle != 0.0) {
+                const double c = std::cos(shape.angle), s = std::sin(shape.angle);
+                shape.minU = shape.minV = 1e30; maxU = maxV = -1e30;
+                for (uint32_t ci : g.corners) {
+                    const auto& uv = mesh->corners[ci].uv;
+                    const double x = uv.x * c - uv.y * s, y = uv.x * s + uv.y * c;
+                    shape.minU = std::min(shape.minU, x); maxU = std::max(maxU, x);
+                    shape.minV = std::min(shape.minV, y); maxV = std::max(maxV, y);
+                }
+            }
+            shape.w = std::max(maxU - shape.minU, 1e-6) * g.density;
+            shape.h = std::max(maxV - shape.minV, 1e-6) * g.density;
+            maxNatural = std::max({maxNatural, shape.w, shape.h});
+            minNonZeroDim = std::min({minNonZeroDim, shape.w, shape.h});
+            shapes[i] = shape;
+        }
+        std::vector<size_t> order(count);
+        std::iota(order.begin(), order.end(), size_t(0));
+        auto weight = [&](size_t i) {
+            const auto& s = shapes[i];
+            return trial.order == 0 ? std::max(s.w, s.h) : trial.order == 1 ? s.w * s.h : s.w + s.h;
+        };
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            const double ha = weight(a), hb = weight(b);
+            return ha != hb ? ha > hb : groups[a].order < groups[b].order;
+        });
+        // Rounding must not decide between pieces of equal size, so runs of nearly equal ones keep their own order.
+        for (size_t from = 0, i = 1; i <= count; ++i) {
+            if (i < count && weight(order[i - 1]) - weight(order[i]) <= 1e-9) continue;
+            std::sort(order.begin() + from, order.begin() + i, [&](size_t a, size_t b) { return groups[a].order < groups[b].order; });
+            from = i;
+        }
+
+        auto tryPackAtScale = [&](double s, std::vector<Placement>& outPlaces) -> bool {
+            outPlaces.resize(count);
+            std::vector<Rect2D> freeRects = baseFree;
+            for (size_t i : order) {
+                if (cancelled || (keepGoing && !keepGoing(context))) { cancelled = true; return false; }
+                double w = shapes[i].w * s;
+                double h = shapes[i].h * s;
+                // Best-short-side-fit placement
+                size_t bestRect = freeRects.size();
+                double bestShortSide = 1e30;
+                double bestY = 1e30;
+                bool rotate = false;
+                for (size_t r = 0; r < freeRects.size(); ++r) {
+                    for (int turn = 0; turn <= (options.rotation == PG_UV_ROTATE_NONE ? 0 : 1); ++turn) {
+                        const double rw = turn ? h : w, rh = turn ? w : h;
+                        if (freeRects[r].w() + 1e-12 < rw || freeRects[r].h() + 1e-12 < rh) continue;
+                        const double shortSide = std::min(freeRects[r].w() - rw, freeRects[r].h() - rh);
+                        if (shortSide < bestShortSide - 1e-12 ||
+                            (std::abs(shortSide - bestShortSide) <= 1e-12 && freeRects[r].y0 < bestY)) {
+                            bestShortSide = shortSide;
+                            bestY = freeRects[r].y0;
+                            bestRect = r;
+                            rotate = turn != 0;
+                        }
+                    }
+                }
+                if (bestRect == freeRects.size()) return false;
+                double px = freeRects[bestRect].x0;
+                double py = freeRects[bestRect].y0;
+                if (rotate) std::swap(w, h);
+                outPlaces[i] = {px, py, rotate};
+                // Subtract placed island + full gutter so next island maintains >= gutter separation!
+                Rect2D obs{px - gutter, py - gutter, px + w + gutter, py + h + gutter};
+                subtractObstacle(freeRects, obs);
+            }
+            return true;
+        };
+
+        std::vector<Placement> places;
+        double scale = 0.0;
+        if (options.keepScale) {
+            floorScale = ceilingScale = 1.0;
+            if (tryPackAtScale(1.0, places)) scale = 1.0;
+        } else {
+            const double maxScale = (std::max(target.w(), target.h()) - 2.0 * gutter) / std::max(maxNatural, 1e-6);
+            // The original command promises every piece at least one pixel. Tiny scraps must not stop the others from fitting.
+            const double least = std::max(1e-3, options.pixel / std::max(minNonZeroDim, 1e-6));
+            double minScale = std::max(least, bestScale * (1.0 + 1e-4));
+            floorScale = least; ceilingScale = maxScale;
+            bool fits = maxScale >= minScale && tryPackAtScale(minScale, places);
+            if (!fits && !legacyFloor && bestScale <= 0.0) {
+                floorScale = minScale = maxScale * 1e-4;
+                fits = tryPackAtScale(minScale, places);
+            }
+            if (fits) {
+                // Binary search for largest feasible scale in [minScale, maxScale]
+                scale = minScale;
+                double lo = minScale, hi = maxScale;
+                for (int iter = 0; iter < 24; ++iter) {
+                    double mid = 0.5 * (lo + hi);
+                    std::vector<Placement> attempt;
+                    if (tryPackAtScale(mid, attempt)) {
+                        scale = mid;
+                        places = std::move(attempt);
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+            }
+        }
+        if (scale > bestScale) {
+            bestScale = scale;
+            bestPlaces = std::move(places);
+            bestShapes = std::move(shapes);
+            if (options.keepScale) break;
+        }
+    }
+    if (cancelled) return PG_ERR_CANCELLED;
+    if (bestScale <= 0.0) {
+        db.add(PG_ERR_INSUFFICIENT_UV_ROOM, PG_DOMAIN_CORNER, 0, floorScale, ceilingScale,
+               options.keepScale ? "The pieces do not fit at their present size. Let them scale, or choose a larger area."
+                                 : "Insufficient UV room to pack unpinned islands around pinned islands with requested gutter");
+        db.flush(outDiagnostics);
+        return PG_ERR_INSUFFICIENT_UV_ROOM;
+    }
+
+    // Apply placements ONLY to unpinned islands; pinned islands remain byte-for-byte identical!
+    PGMeshRef copy = pg_mesh_clone(mesh);
+    if (!copy) return PG_ERR_OUT_OF_MEMORY;
+    for (size_t i = 0; i < count; ++i) {
+        const auto& shape = bestShapes[i];
+        const auto& pl = bestPlaces[i];
+        const double scale = bestScale * groups[i].density;
+        const double rawH = shape.h / groups[i].density;
+        const double c = std::cos(shape.angle), s = std::sin(shape.angle);
+        for (uint32_t ci : groups[i].corners) {
+            auto& uv = copy->corners[ci].uv;
+            double x = uv.x, y = uv.y;
+            if (shape.angle != 0.0) { x = uv.x * c - uv.y * s; y = uv.x * s + uv.y * c; }
+            const double u = x - shape.minU;
+            const double v = y - shape.minV;
+            double nu = pl.x0 + (pl.rotate ? rawH - v : u) * scale;
+            double nv = pl.y0 + (pl.rotate ? u : v) * scale;
+            uv = {static_cast<float>(nu), static_cast<float>(nv)};
+        }
+    }
+    *outMesh = copy;
+    return PG_OK;
+}
+
+void addIsland(PackGroup& group, const IslandData& island) {
+    group.corners.insert(group.corners.end(), island.cornerIndices.begin(), island.cornerIndices.end());
+    group.minU = std::min(group.minU, island.minU); group.minV = std::min(group.minV, island.minV);
+    group.maxU = std::max(group.maxU, island.maxU); group.maxV = std::max(group.maxV, island.maxV);
+}
+
+} // namespace
+
 PGStatus pg_uv_pack_islands(
     PGMeshRef mesh,
     uint32_t textureSize,
@@ -1032,160 +1283,98 @@ PGStatus pg_uv_pack_islands(
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
-
     try {
-        DiagBuilder db;
         auto islands = computeUVIslands(*mesh, true);
-        if (islands.empty()) {
-            *outMesh = pg_mesh_clone(mesh);
-            return PG_OK;
+        std::vector<PackGroup> groups;
+        std::vector<Rect2D> obstacles;
+        for (const auto& isl : islands) {
+            if (isl.pinned) { obstacles.push_back({isl.minU, isl.minV, isl.maxU, isl.maxV}); continue; }
+            PackGroup group;
+            group.order = groups.size();
+            addIsland(group, isl);
+            groups.push_back(std::move(group));
         }
-
-        double gutter = static_cast<double>(paddingPixels) / static_cast<double>(textureSize);
-        if (gutter >= 0.5) {
-            db.add(PG_ERR_INSUFFICIENT_UV_ROOM, PG_DOMAIN_CORNER, 0, gutter, 0.5, "Padding exceeds tile dimensions");
-            db.flush(outDiagnostics);
-            return PG_ERR_INSUFFICIENT_UV_ROOM;
-        }
-
-        std::vector<size_t> pinnedIdx, unpinnedIdx;
-        for (size_t i = 0; i < islands.size(); ++i) {
-            if (islands[i].pinned) pinnedIdx.push_back(i);
-            else unpinnedIdx.push_back(i);
-        }
-
-        if (unpinnedIdx.empty()) {
+        PGUVPackOptions options{};
+        options.max = {1, 1};
+        options.pixel = 1.0 / static_cast<double>(textureSize);
+        options.gap = static_cast<double>(paddingPixels) / static_cast<double>(textureSize);
+        options.rotation = PG_UV_ROTATE_QUARTER;
+        if (groups.empty() && (islands.empty() || options.gap < 0.5)) {
             // All islands are pinned: keep strictly untouched!
             *outMesh = pg_mesh_clone(mesh);
-            return PG_OK;
+            return *outMesh ? PG_OK : PG_ERR_OUT_OF_MEMORY;
         }
+        return packGroups(mesh, std::move(groups), obstacles, options, {{false, 0}}, true, nullptr, nullptr, outMesh, outDiagnostics);
+    } catch (const std::exception& e) {
+        return handleStdException(e, outDiagnostics);
+    } catch (...) {
+        return handleUnknownException(outDiagnostics);
+    }
+}
 
-        // Build base free rectangles in [margin, 1 - margin]^2 after subtracting pinned island obstacles (+ gutter!)
-        // Reserve a full pixel margin at tile edges and between charts.
-        // Float32 roundoff at the upper bound must not erode that margin.
-        if (gutter > 0) gutter += 2.0 * std::numeric_limits<float>::epsilon();
-        double borderMargin = gutter;
-        std::vector<Rect2D> baseFree = {{borderMargin, borderMargin, 1.0 - borderMargin, 1.0 - borderMargin}};
-        for (size_t pi : pinnedIdx) {
-            const auto& isl = islands[pi];
-            Rect2D obs{
-                isl.minU - gutter,
-                isl.minV - gutter,
-                isl.maxU + gutter,
-                isl.maxV + gutter
-            };
-            subtractObstacle(baseFree, obs);
-        }
+PGStatus pg_uv_pack(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, const PGUVPackOptions* options,
+                    PGUVContinue keepGoing, void* context, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
+    if (!checkUVEditable(mesh, outDiagnostics) || !outMesh || !options) return PG_ERR_INVALID_ARGUMENT;
+    DiagBuilder db;
+    if (!std::isfinite(options->min.x) || !std::isfinite(options->min.y) || !std::isfinite(options->max.x) || !std::isfinite(options->max.y) ||
+        !(options->max.x > options->min.x) || !(options->max.y > options->min.y) || !std::isfinite(options->gap) || options->gap < 0) {
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_CORNER, 0, "Choose an area with a positive width and height.");
+        db.flush(outDiagnostics);
+        return PG_ERR_INVALID_ARGUMENT;
+    }
+    try {
+        auto islands = computeUVIslands(*mesh, true);
+        std::vector<uint8_t> chosen(mesh->faces.size(), faceCount == 0 ? 1 : 0);
+        for (uint32_t fi : faceCount ? resolveTargetFaces(*mesh, faceIDs, faceCount) : std::vector<uint32_t>{}) chosen[fi] = 1;
 
-        // Sort unpinned islands by max dimension descending for best packing
-        std::sort(unpinnedIdx.begin(), unpinnedIdx.end(), [&](size_t a, size_t b) {
-            double ha = std::max(islands[a].maxU - islands[a].minU, islands[a].maxV - islands[a].minV);
-            double hb = std::max(islands[b].maxU - islands[b].minU, islands[b].maxV - islands[b].minV);
-            if (std::abs(ha - hb) > 1e-9) return ha > hb;
-            return a < b;
-        });
-
-        // Compute natural dimensions of unpinned islands
-        std::vector<double> rawW(unpinnedIdx.size()), rawH(unpinnedIdx.size());
-        double maxNatural = 0.0;
-        double minNonZeroDim = 1e30;
-        for (size_t i = 0; i < unpinnedIdx.size(); ++i) {
-            const auto& isl = islands[unpinnedIdx[i]];
-            rawW[i] = std::max(isl.maxU - isl.minU, 1e-6);
-            rawH[i] = std::max(isl.maxV - isl.minV, 1e-6);
-            maxNatural = std::max({maxNatural, rawW[i], rawH[i]});
-            minNonZeroDim = std::min({minNonZeroDim, rawW[i], rawH[i]});
-        }
-
-        struct Placement { double x0, y0; bool rotate; };
-
-        auto tryPackAtScale = [&](double s, std::vector<Placement>& outPlaces) -> bool {
-            outPlaces.resize(unpinnedIdx.size());
-            std::vector<Rect2D> freeRects = baseFree;
-
-            for (size_t i = 0; i < unpinnedIdx.size(); ++i) {
-                double w = rawW[i] * s;
-                double h = rawH[i] * s;
-
-                // Best-short-side-fit placement
-                size_t bestRect = freeRects.size();
-                double bestShortSide = 1e30;
-                double bestY = 1e30;
-                bool rotate = false;
-                for (size_t r = 0; r < freeRects.size(); ++r) {
-                    for (int turn = 0; turn <= 1; ++turn) {
-                        const double rw = turn ? h : w, rh = turn ? w : h;
-                        if (freeRects[r].w() + 1e-12 < rw || freeRects[r].h() + 1e-12 < rh) continue;
-                        const double shortSide = std::min(freeRects[r].w() - rw, freeRects[r].h() - rh);
-                        if (shortSide < bestShortSide - 1e-12 ||
-                            (std::abs(shortSide - bestShortSide) <= 1e-12 && freeRects[r].y0 < bestY)) {
-                            bestShortSide = shortSide;
-                            bestY = freeRects[r].y0;
-                            bestRect = r;
-                            rotate = turn != 0;
-                        }
-                    }
-                }
-                if (bestRect == freeRects.size()) return false;
-
-                double px = freeRects[bestRect].x0;
-                double py = freeRects[bestRect].y0;
-                if (rotate) std::swap(w, h);
-                outPlaces[i] = {px, py, rotate};
-
-                // Subtract placed island + full gutter so next island maintains >= gutter separation!
-                Rect2D obs{px - gutter, py - gutter, px + w + gutter, py + h + gutter};
-                subtractObstacle(freeRects, obs);
+        std::vector<PackGroup> groups;
+        std::vector<Rect2D> obstacles;
+        std::vector<double> uvAreas, worldAreas;
+        std::map<std::array<int64_t, 9>, size_t> stacks;
+        for (const auto& isl : islands) {
+            const bool wanted = std::any_of(isl.faceIndices.begin(), isl.faceIndices.end(), [&](uint32_t f) { return chosen[f] != 0; });
+            if (isl.pinned || !wanted) { obstacles.push_back({isl.minU, isl.minV, isl.maxU, isl.maxV}); continue; }
+            size_t at = groups.size();
+            if (options->keepStacks) {
+                auto cell = [](double v) { return static_cast<int64_t>(std::llround(v * 1000.0)); };
+                double sumU = 0, sumV = 0, area = 0;
+                for (uint32_t c : isl.cornerIndices) { sumU += mesh->corners[c].uv.x; sumV += mesh->corners[c].uv.y; }
+                for (uint32_t f : isl.faceIndices) area += std::abs(signedFaceUVAreaTopLeft(*mesh, mesh->faces[f]));
+                const double corners = static_cast<double>(std::max<size_t>(1, isl.cornerIndices.size()));
+                const std::array<int64_t, 9> key{cell(sumU / corners), cell(sumV / corners), cell(area),
+                                                 cell(isl.minU), cell(isl.minV), cell(isl.maxU), cell(isl.maxV),
+                                                 static_cast<int64_t>(isl.faceIndices.size()), static_cast<int64_t>(isl.cornerIndices.size())};
+                at = stacks.try_emplace(key, at).first->second;
             }
-            return true;
-        };
-
-        // Minimum viable scale: each island must be at least 1 pixel wide/tall (1.0 / textureSize) and s >= 1e-3
-        double minScale = std::max(1e-3, (1.0 / static_cast<double>(textureSize)) / std::max(minNonZeroDim, 1e-6));
-        double maxScale = (1.0 - 2.0 * borderMargin) / std::max(maxNatural, 1e-6);
-
-        std::vector<Placement> bestPlaces;
-        if (maxScale < minScale || !tryPackAtScale(minScale, bestPlaces)) {
-            db.add(PG_ERR_INSUFFICIENT_UV_ROOM, PG_DOMAIN_CORNER, 0, minScale, maxScale,
-                   "Insufficient UV room to pack unpinned islands around pinned islands with requested gutter");
+            if (at == groups.size()) {
+                groups.emplace_back();
+                groups.back().order = at;
+                uvAreas.push_back(0);
+                worldAreas.push_back(0);
+            }
+            addIsland(groups[at], isl);
+            for (uint32_t fi : isl.faceIndices) {
+                uvAreas[at] += std::abs(signedFaceUVAreaTopLeft(*mesh, mesh->faces[fi]));
+                worldAreas[at] += pg_mesh_face_area(mesh, mesh->faces[fi].id);
+            }
+        }
+        if (groups.empty()) {
+            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "Every chosen piece is pinned, so there is nothing to pack.");
             db.flush(outDiagnostics);
-            return PG_ERR_INSUFFICIENT_UV_ROOM;
+            return PG_ERR_INVALID_ARGUMENT;
         }
-
-        // Binary search for largest feasible scale in [minScale, maxScale]
-        double lo = minScale, hi = maxScale;
-        double bestScale = minScale;
-        for (int iter = 0; iter < 24; ++iter) {
-            double mid = 0.5 * (lo + hi);
-            std::vector<Placement> trial;
-            if (tryPackAtScale(mid, trial)) {
-                bestScale = mid;
-                bestPlaces = std::move(trial);
-                lo = mid;
-            } else {
-                hi = mid;
+        if (options->equalize) {
+            double uv = 0, world = 0;
+            for (size_t i = 0; i < groups.size(); ++i) {
+                if (uvAreas[i] > 1e-14 && worldAreas[i] > 1e-14) { uv += uvAreas[i]; world += worldAreas[i]; }
+            }
+            for (size_t i = 0; i < groups.size() && world > 0; ++i) {
+                if (uvAreas[i] > 1e-14 && worldAreas[i] > 1e-14) groups[i].density = std::sqrt((uv / world) * (worldAreas[i] / uvAreas[i]));
             }
         }
-
-        // Apply placements ONLY to unpinned islands; pinned islands remain byte-for-byte identical!
-        PGMeshRef copy = pg_mesh_clone(mesh);
-        if (!copy) return PG_ERR_OUT_OF_MEMORY;
-
-        for (size_t i = 0; i < unpinnedIdx.size(); ++i) {
-            const auto& isl = islands[unpinnedIdx[i]];
-            const auto& pl = bestPlaces[i];
-            for (uint32_t ci : isl.cornerIndices) {
-                auto& uv = copy->corners[ci].uv;
-                const double u = static_cast<double>(uv.x) - isl.minU;
-                const double v = static_cast<double>(uv.y) - isl.minV;
-                double nu = pl.x0 + (pl.rotate ? rawH[i] - v : u) * bestScale;
-                double nv = pl.y0 + (pl.rotate ? u : v) * bestScale;
-                uv = {static_cast<float>(nu), static_cast<float>(nv)};
-            }
-        }
-
-        *outMesh = copy;
-        return PG_OK;
+        std::vector<PackTrial> trials = {{false, 0}, {false, 1}, {false, 2}};
+        if (options->rotation == PG_UV_ROTATE_ANY) trials.insert(trials.end(), {{true, 0}, {true, 1}, {true, 2}});
+        return packGroups(mesh, std::move(groups), obstacles, *options, trials, false, keepGoing, context, outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

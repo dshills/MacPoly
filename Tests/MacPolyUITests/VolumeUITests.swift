@@ -36,7 +36,7 @@ final class VolumeUITests: XCTestCase {
         let handle = app.descendants(matching: .any)["macpoly.volume.handle.top"].firstMatch
         XCTAssertTrue(handle.waitForExistence(timeout: 5))
         let grip = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        grip.press(forDuration: 0.2, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: -50)))
+        grip.click(forDuration: 0.2, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: -50)))
         let after = try size("y", in: app)
         XCTAssertGreaterThan(after, before)
         app.typeKey("z", modifierFlags: .command)

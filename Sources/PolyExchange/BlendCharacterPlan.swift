@@ -40,7 +40,7 @@ extension BlendSavePlan {
             }
             for (rig,_,_) in armatures where rig.exact {
                 guard let other = rigs[rig.dataName], let skeleton = source.skeletons[rig.skeleton.id] else { throw fail("Armature \(rig.dataName)") }
-                let a = SkinningEvaluator.evaluateSkeleton(skeleton,pose:before.pose,objectWorldMatrices:worlds)
+                let a = SkinningEvaluator.evaluateSkeleton(skeleton,pose:before.pose,objectWorldMatrices:worlds,curves:source.rigCurves)
                 let b = SkinningEvaluator.evaluateSkeleton(other,pose:after.pose,objectWorldMatrices:copies)
                 if a.failure != nil { continue }
                 let joints = Dictionary(uniqueKeysWithValues:other.joints.map { ($0.name,$0) })
@@ -61,7 +61,7 @@ extension BlendSavePlan {
                     throw fail("Shape keys on \(doc.objects[id]?.name ?? "")")
                 }
                 let rig = mesh.skinBinding.flatMap { source.skeletons[$0.skeletonID] }
-                let solved = rig.map { SkinningEvaluator.evaluateSkeleton($0,pose:before.pose,objectWorldMatrices:worlds) }
+                let solved = rig.map { SkinningEvaluator.evaluateSkeleton($0,pose:before.pose,objectWorldMatrices:worlds,curves:source.rigCurves) }
                 let a = SkinningEvaluator.correctedWeights(shapeKeys:mesh.shapeKeys,skeleton:rig,evaluated:solved,pose:before.pose)
                 for (value,key) in zip(a,other.shapeKeys) {
                     guard abs(max(0,min(1,value))-(after.pose.shapeKeyWeights[key.id] ?? key.weight)) <= 1e-4 else {

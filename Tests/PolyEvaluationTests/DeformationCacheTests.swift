@@ -1,5 +1,6 @@
 import XCTest
 import PolyCore
+import simd
 @testable import PolyEvaluation
 
 final class DeformationCacheTests: XCTestCase {
@@ -49,6 +50,152 @@ final class DeformationCacheTests: XCTestCase {
         XCTAssertEqual(stacked.meshHandle.vertexCount, mesh.vertexCount * 2)
         data.modifiers = []
         XCTAssertEqual(try packet(mesh).renderCacheKey, second.renderCacheKey)
+    }
+
+    /// A face folded over itself needs triangles. The split is made once, and the picture is the same as without the cache.
+    func testFoldedQuadsKeepOneSplitAndTheSameResult() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let mesh = MeshHandle.cube(id: data.meshID, size: [2, 2, 2]), corner = try XCTUnwrap(mesh.vertices.last)
+        let across = SIMD3(-3 * corner.position.x, -corner.position.y, 0)
+        scene.meshes[data.meshID] = mesh
+        let evaluator = SceneEvaluator(mode: .differential)
+        var keys = Set<String>()
+        for weight in [0.95, 1] {
+            data.shapeKeys = [ShapeKey(name: "Bend", weight: weight, vertexDeltas: [corner.id: across])]
+            scene.objects[id]?.kind = .mesh(data)
+            let result = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full)
+            XCTAssertFalse(result.hasBlockingErrors)
+            XCTAssertEqual(result.stats.replayDifferences, [])
+            let shown = try XCTUnwrap(result.instances.first { $0.objectID == id }.flatMap { result.meshes[$0.contentKey] })
+            XCTAssertTrue(shown.renderCacheKey.hasPrefix(EvaluatedRenderMesh.positionNamespace))
+            keys.insert(shown.renderCacheKey)
+            let fresh = SkinningEvaluator.deformMesh(baseMesh: mesh.clone(), meshWorldMatrix: matrix_identity_double4x4, shapeKeys: data.shapeKeys,
+                                                     skinBinding: nil, evaluatedSkeleton: nil, pose: .init())
+            XCTAssertEqual(shown.meshHandle.contentHashHex, fresh.contentHashHex)
+            XCTAssertEqual(shown.meshHandle.faces.count, 12)
+        }
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertTrue(try XCTUnwrap(mesh.splitForBending()) === mesh.splitForBending())
+        XCTAssertNil(try XCTUnwrap(mesh.splitForBending()).splitForBending(), "Triangles need no split.")
+    }
+
+    /// The quick check accepts and refuses exactly what full validation does, from mild bends to folded faces.
+    func testDeformedPositionsAgreeWithFullValidation() throws {
+        var state: UInt64 = 7
+        func random() -> Double {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Double(state >> 40) / Double(1 << 24) * 2 - 1
+        }
+        let pentagons = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [2, 0, 0], [2.5, 0, 1.5], [1, 0, 2.5], [-0.5, 0, 1.5], [1, 0, -2]],
+            faceCornerCounts: [5, 3], faceVertexIndices: [4, 3, 2, 1, 0, 0, 1, 5]).get().mesh
+        var accepted = 0, refused = 0
+        for mesh in [MeshHandle.uvSphere(radius: 1, segments: 12, rings: 8), .cube(size: [1, 1, 1]), .plane(width: 2, depth: 2, segX: 4, segZ: 4), pentagons] {
+            let rest = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+            for step in 0..<240 {
+                let size = pow(10, -4 + 4.3 * Double(step) / 240)
+                var moved = rest.map { $0 + SIMD3(random(), random(), random()) * size }
+                if step % 20 == 19 { moved[0] = moved[1] }
+                if step % 80 == 79 { moved[2].y = .nan }
+                let quick = mesh.deformed(to: moved)
+                switch mesh.clone().rebuildingWithPositions(moved) {
+                case .success(let full):
+                    accepted += 1
+                    XCTAssertEqual(quick?.contentHashHex, full.contentHashHex, "\(step)")
+                    XCTAssertEqual(quick?.validate().isValid, true)
+                case .failure:
+                    refused += 1
+                    XCTAssertNil(quick, "\(step)")
+                }
+            }
+        }
+        XCTAssertGreaterThan(accepted, 200)
+        XCTAssertGreaterThan(refused, 100)
+        XCTAssertNil(MeshHandle.cube(size: [1, 1, 1]).deformed(to: []))
+    }
+
+    /// Large meshes are checked and bent in slices. The answers must be those of full validation, and the positions those of one loop.
+    func testLargeMeshesBendInSlicesWithTheSameBits() throws {
+        let mesh = MeshHandle.uvSphere(radius: 1, segments: 160, rings: 80)
+        XCTAssertGreaterThan(mesh.vertexCount, 8192)
+        let rest = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }, last = rest.count - 1
+        var gentle = rest.map { $0 + SIMD3(0.1 * $0.y * $0.y, 0, 0) }
+        for broken in [nil, 0, last / 2, last] as [Int?] {
+            if let broken {
+                for value in [SIMD3(Double.nan, 0, 0), gentle[broken == 0 ? 1 : broken - 1]] {
+                    var moved = gentle
+                    moved[broken] = value
+                    let full = try? mesh.clone().rebuildingWithPositions(moved).get()
+                    XCTAssertEqual(mesh.deformed(to: moved)?.contentHashHex, full?.contentHashHex, "\(broken)")
+                }
+            } else {
+                let full = try? mesh.clone().rebuildingWithPositions(gentle).get()
+                XCTAssertEqual(mesh.deformed(to: gentle)?.contentHashHex, full?.contentHashHex)
+            }
+        }
+        gentle = rest.map { $0 * 1.25 }
+        XCTAssertEqual(try XCTUnwrap(mesh.deformed(to: gentle)).contentHashHex, try mesh.clone().rebuildingWithPositions(gentle).get().contentHashHex)
+
+        for dual in [false, true] {
+            var (scene, rig, id) = try skinned(mesh, dual: dual)
+            let binding = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding)
+            @Sendable func move(_ point: SIMD3<Double>, _ influence: VertexSkinInfluence) -> SIMD3<Double> {
+                point * Double(influence.weights.x) + SIMD3(0.1, 1 / 3, 0.7) * Double(influence.weights.y)
+            }
+            var one = rest, many = rest
+            SkinningEvaluator.bend(&one, mesh.vertices, binding, slices: 1) { move($0, $1) }
+            SkinningEvaluator.bend(&many, mesh.vertices, binding) { move($0, $1) }
+            XCTAssertEqual(one, many)
+            XCTAssertNotEqual(one, rest)
+
+            var bent = rig.joints[1].restLocalTransform
+            bent.rotation = Quatd(axis: [0, 0, 1], angleDegrees: 25)
+            rig.poseOverrides[rig.joints[1].id] = bent
+            scene.skeletons[rig.id] = rig
+            let shown = try hash(SceneEvaluator(mode: .differential).evaluate(snapshot: scene, frame: 0), id)
+            scene.meshes[mesh.meshID]!.prepareForBending()
+            XCTAssertEqual(try hash(SceneEvaluator().evaluate(snapshot: scene, frame: 0), id), shown)
+            XCTAssertNotEqual(shown, mesh.contentHashHex)
+        }
+    }
+
+    /// Preparing in the background changes no result and leaves nothing for the first step to make.
+    func testPreparedBendingMakesTheSplitOnceAcrossThreads() async throws {
+        let mesh = MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32), digest = mesh.contentHashHex
+        let (scene, rig, id) = try skinned(mesh, dual: false)
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<4 { group.addTask { SceneEvaluator.prepareBending(scene, skeletonID: rig.id) } }
+        }
+        let splits = await withTaskGroup(of: ObjectIdentifier?.self) { group in
+            for _ in 0..<8 { group.addTask { mesh.splitForBending().map { ObjectIdentifier($0) } } }
+            return await group.reduce(into: Set<ObjectIdentifier?>()) { $0.insert($1) }
+        }
+        XCTAssertEqual(splits.count, 1)
+        XCTAssertNotNil(splits.first!)
+        XCTAssertEqual(mesh.contentHashHex, digest)
+        XCTAssertNotNil(scene.objects[id])
+        let other = MeshHandle.uvSphere(radius: 1, segments: 8, rings: 6)
+        SceneEvaluator.prepareBending(try skinned(other, dual: false).0, skeletonID: SkeletonID())
+    }
+
+    private func hash(_ packet: RenderPacket, _ id: ObjectID) throws -> String {
+        XCTAssertFalse(packet.hasBlockingErrors)
+        XCTAssertEqual(packet.stats.replayDifferences, [])
+        return try XCTUnwrap(packet.instances.first { $0.objectID == id }.flatMap { packet.meshes[$0.contentKey] }).meshHandle.contentHashHex
+    }
+
+    private func skinned(_ mesh: MeshHandle, dual: Bool) throws -> (DocumentSnapshot, SkeletonResource, ObjectID) {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let rig = SkeletonResource.makeTwoBoneRig(origin: [0, -1, 0])
+        data.meshID = mesh.meshID
+        data.skinBinding = MeshSkinBinding.computeAutomaticWeights(mesh: mesh, meshWorldMatrix: scene.worldMatrix(objectID: id), skeleton: rig, useDualQuaternion: dual)
+        scene.meshes[mesh.meshID] = mesh
+        scene.skeletons[rig.id] = rig
+        scene.objects[id]?.kind = .mesh(data)
+        return (scene, rig, id)
     }
 
     func testReplicaStackDefersOnlyTheOutputDigestAndInvalidatesAtConstantRevision() throws {

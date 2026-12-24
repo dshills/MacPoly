@@ -26,7 +26,10 @@ extension MCPToolRegistry {
                     "kind": S.string("Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells.",
                                      enumValues: SceneVolume.Kind.allCases.map(\.rawValue)),
                     "position": S.vec3("Middle of the box, relative to its parent. By default add stands the box on the ground at the origin."),
-                    "size": S.vec3("Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]."),
+                    "size": S.vec3("Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells."),
+                    "keep": S.array(items: S.string("Side", enumValues: GasSettings.Side.allCases.map(\.rawValue)),
+                                    description: "update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle."),
+                    "fit": S.boolean("add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size."),
                     "density": S.number("Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000."),
                     "color": S.vec3("Linear red, green and blue from 0 to 1. The share of light that scatters on."),
                     "anisotropy": S.number("Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95."),
@@ -34,8 +37,13 @@ extension MCPToolRegistry {
                     "temperature": S.number("Color of the hottest flames in kelvin, 500 to 20000."),
                     "emitters": S.array(items: .object(["anyOf": .array([.object(["type": .string("string")]), emitter])]),
                                         description: "Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out."),
-                    "obstacles": S.array(items: .object(["type": .string("string")]), description: "Smoke and fire: up to 16 mesh objects that gas flows around. Replaces the present list."),
-                    "cells": S.integer("Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64."),
+                    "obstacles": S.array(items: .object(["anyOf": .array([.object(["type": .string("string")]), S.object(properties: [
+                                            "object": S.string("Mesh object name or UUID."), "enabled": S.boolean("False leaves it out of the bake.")
+                                        ], required: ["object"])])]),
+                                        description: "Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out."),
+                    "detail": S.string("Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold.",
+                                       enumValues: VolumeDetail.allCases.map(\.rawValue)),
+                    "cells": S.integer("Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box."),
                     "startFrame": S.integer("First baked frame. Default 0."), "endFrame": S.integer("Last baked frame. Default 119. At most 2000 frames."),
                     "buoyancy": S.number("How fast the hottest gas speeds up, meters per second squared."),
                     "weight": S.number("How fast smoke of density 1 pulls itself down, meters per second squared."),
@@ -51,10 +59,11 @@ extension MCPToolRegistry {
                     "seed": S.integer("Another number gives other whirls or patches.")
                 ], required: ["action"])),
             MCPToolSchema(name: "volume_bake",
-                description: "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.",
+                description: "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake in the inspector and can cancel it too. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.",
                 inputSchema: S.object(properties: [
-                    "action": S.string("Operation", enumValues: ["run", "clear", "status"]),
-                    "object": S.string("Smoke or fire object, by name or UUID.")
+                    "action": S.string("Operation", enumValues: ["run", "cancel", "clear", "status"]),
+                    "object": S.string("Smoke or fire object, by name or UUID."),
+                    "wait": S.boolean("run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.")
                 ], required: ["action", "object"]))
         ]
     }()
@@ -83,6 +92,16 @@ extension MCPToolRegistry {
         case "add":
             guard let kind = try input.choice("kind", SceneVolume.Kind.self) else { throw Self.volumeError("Choose smoke, fire or fog in 'kind'.", code: "MISSING_PARAM") }
             guard !input.has("object") else { throw Self.volumeError("add makes a new object. Use 'name' for its name, or update to change one.") }
+            guard !input.has("keep") else { throw Self.volumeError("'keep' is for update with a new size.") }
+            if try input.flag("fit") == true {
+                guard !input.has("position"), !input.has("size") else { throw Self.volumeError("'fit' chooses the place and size. Leave out 'position' and 'size', or leave out 'fit'.") }
+                let addition = try fittedVolume(kind, input, in: snapshot)
+                var volume = addition.object.volume ?? SceneVolume(kind: kind)
+                volume = try input.volume(from: volume, in: snapshot, resolve: resolveSource)
+                command = .batch(commands: addition.commands(with: volume), label: "Add \(kind.title)")
+                focus = addition.id
+                break
+            }
             let volume = try input.volume(from: SceneVolume(kind: kind), in: snapshot, resolve: resolveSource)
             let place = try input.vector("position") ?? [0, volume.size.y / 2, 0]
             let object = SceneObject(name: try input.text("name") ?? Self.freeVolumeName(kind.rawValue.capitalized, in: snapshot),
@@ -92,10 +111,20 @@ extension MCPToolRegistry {
         case "update":
             let (object, old) = try resolveVolume(try requireString("object", in: args), in: snapshot)
             guard !input.has("name") else { throw Self.volumeError("update does not rename. Use object_rename.") }
+            guard !input.has("fit") else { throw Self.volumeError("'fit' is for add. Use 'size' and 'position' to change a box.") }
             var next = old
             if let kind = try input.choice("kind", SceneVolume.Kind.self) { next = old.changed(to: kind) }
             next = try input.volume(from: next, in: snapshot, resolve: resolveSource)
             var commands = [DocumentCommand.setVolume(objectID: object.id, next)]
+            if let kept = try input.sides("keep") {
+                guard input.has("size"), !input.has("position") else { throw Self.volumeError("'keep' needs a new 'size' and goes without 'position'.") }
+                guard Set(kept.map(\.axis)).count == kept.count else { throw Self.volumeError("'keep' names two sides across from each other. Keep one of them.") }
+                guard !VolumeResize.keepsMiddle(object.id, in: snapshot) else {
+                    throw Self.volumeError("An animation, a constraint or a locked child holds the middle of ‘\(object.name)’ in place. Leave out 'keep'.")
+                }
+                let moved = VolumeResize.transforms(object.id, to: next.size, keeping: kept, in: snapshot)
+                if !moved.isEmpty { commands.append(.transformObjects(transforms: moved, label: "Edit Volume")) }
+            }
             if let place = try input.vector("position") {
                 var transform = object.transform
                 transform.translation = place
@@ -110,6 +139,23 @@ extension MCPToolRegistry {
 
     private func resolveSource(_ name: String, _ snapshot: DocumentSnapshot) throws -> ObjectID { try resolveMeshObject(name, in: snapshot).0.id }
 
+    /// The box that Add makes in the app. A named emitter that no box fits around is refused instead of left out.
+    private func fittedVolume(_ kind: SceneVolume.Kind, _ input: PhysicsArguments, in snapshot: DocumentSnapshot) throws -> VolumeAddition {
+        let bounds = try commandBounds(snapshot).filter { snapshot.objects[$0.key]?.kind.meshData != nil && snapshot.effectiveViewportVisible(objectID: $0.key) }
+        let emitters = try input.volume(from: SceneVolume(kind: kind), in: snapshot, resolve: resolveSource).simulation?.emitters.map(\.objectID) ?? []
+        if let stray = emitters.first(where: { bounds[$0].map(VolumeAddition.canEmit) != true }) {
+            throw Self.volumeError("No box fits around ‘\(snapshot.objects[stray]?.name ?? "")’. It is hidden, flat ground or larger than 20 meters. Give 'position' and 'size' instead of 'fit'.")
+        }
+        let given = try input.text("name")
+        let addition = VolumeAddition(kind, selected: emitters, bounds: bounds, in: snapshot) {
+            $0 == kind.title ? given ?? Self.freeVolumeName($0, in: snapshot) : Self.freeVolumeName($0, in: snapshot)
+        }
+        guard emitters.isEmpty == (addition.source != nil || kind == .fog) else {
+            throw Self.volumeError("The emitters are more than 20 meters apart, so no box fits around them. Give 'position' and 'size' instead of 'fit'.")
+        }
+        return addition
+    }
+
     private static func freeVolumeName(_ base: String, in snapshot: DocumentSnapshot) -> String {
         let taken = Set(snapshot.objects.values.map(\.name))
         guard taken.contains(base) else { return base }
@@ -118,7 +164,7 @@ extension MCPToolRegistry {
         return "\(base) \(number)"
     }
 
-    private func volumeReport(_ ids: [ObjectID], in snapshot: DocumentSnapshot) -> JSONValue {
+    private func volumeReport(_ ids: [ObjectID], in snapshot: DocumentSnapshot, activity: VolumeBakeActivity? = nil) -> JSONValue {
         func vector(_ v: SIMD3<Double>) -> JSONValue { .from(v) }
         return .object([
             "revision": .int(Int64(snapshot.revision)), "bakedBytes": .int(Int64(snapshot.volumeBytes)), "maximumBakedBytes": .int(Int64(VolumeBake.maximumBytes)),
@@ -141,7 +187,8 @@ extension MCPToolRegistry {
                 }
                 func frame(_ value: Int?) -> JSONValue { value.map { .int(Int64($0)) } ?? .null }
                 entry.merge([
-                    "cells": .int(Int64(gas.cells)), "startFrame": .int(Int64(gas.startFrame)), "endFrame": .int(Int64(gas.endFrame)),
+                    "cells": .int(Int64(gas.cells)), "detail": volume.detail.map { .string($0.rawValue) } ?? .null,
+                    "largestCells": .int(Int64(VolumeDetail.largestCells(for: volume.size))), "startFrame": .int(Int64(gas.startFrame)), "endFrame": .int(Int64(gas.endFrame)),
                     "buoyancy": .double(gas.buoyancy), "weight": .double(gas.weight), "swirl": .double(gas.swirl), "turbulence": .double(gas.turbulence),
                     "fade": .double(gas.fade), "cooling": .double(gas.cooling), "burn": .double(gas.burn), "seed": .int(Int64(gas.seed)),
                     "openSides": .array(GasSettings.Side.allCases.filter(gas.openSides.contains).map { .string($0.rawValue) }),
@@ -155,6 +202,10 @@ extension MCPToolRegistry {
                     "problems": .array(volumes.problems(id, snapshot).map { .object(["message": .string($0.message), "blocksBake": .bool(!$0.isWarning)]) }),
                     "bake": .null
                 ]) { $1 }
+                if let progress = activity?.progress {
+                    entry["running"] = .object(["progress": .double(progress), "startedBy": .string(activity?.isByAgent == true ? "agent" : "person")])
+                }
+                if let failure = activity?.failure { entry["failure"] = .string(failure) }
                 if let e = VolumeRun.estimate(of: id, in: snapshot) {
                     entry["estimate"] = .object(["dimensions": .array((0..<3).map { .int(Int64(e.dimensions[$0])) }), "frames": .int(Int64(e.frameCount)),
                                                  "maximumBytes": .int(Int64(e.maximumBytes)), "availableBytes": .int(Int64(e.availableBytes)), "limitedBy": .string(e.isLimitedByProject ? "project" : "bake"),
@@ -172,37 +223,48 @@ extension MCPToolRegistry {
     // MARK: Bake
 
     func handleVolumeBake(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        _ = try PhysicsArguments(args, tool: "volume_bake", schemas: Self.volumeSchemas, code: "INVALID_VOLUME")
+        let input = try PhysicsArguments(args, tool: "volume_bake", schemas: Self.volumeSchemas, code: "INVALID_VOLUME")
         let snapshot = await host.readSnapshot(), action = try requireString("action", in: args)
         let (object, volume) = try resolveVolume(try requireString("object", in: args), in: snapshot), id = object.id
         guard volume.needsBake else { throw Self.volumeError("‘\(object.name)’ is fog and needs no bake.", code: "NOT_NEEDED") }
-        guard action == "status" || !snapshot.isReadOnly else {
+        guard action == "run" || !input.has("wait") else { throw Self.volumeError("'wait' is for run.") }
+        guard action == "status" || action == "cancel" || !snapshot.isReadOnly else {
             throw MCPToolError(code: "READ_ONLY", message: "This project is read-only, so its bakes cannot change. Nothing was baked.", suggestedAction: "Save an editable copy and open it.")
         }
-        let command: DocumentCommand
+        let bakes = (host as? any VolumeBakeHost)?.volumeBakes ?? volumeJobs
+        func report() async -> MCPToolCallResult {
+            let now = await host.readSnapshot()
+            return .json(volumeReport([id], in: now, activity: await bakes.activity(of: id, in: now.documentID)))
+        }
         switch action {
-        case "status": return .json(volumeReport([id], in: snapshot))
+        case "status": return await report()
+        case "cancel":
+            try await bakes.cancel(id, in: snapshot)
+            return await report()
         case "clear":
             guard snapshot.volumeBakes[id] != nil else { throw Self.volumeError("‘\(object.name)’ has no bake to clear.") }
-            command = .setVolumeBake(objectID: id, nil)
+            let command = DocumentCommand.setVolumeBake(objectID: id, nil)
+            return .json(volumeReport([id], in: try await host.applyCommand(command, label: command.undoLabel).snapshot))
         case "run":
             guard !snapshot.effectiveLocked(objectID: id) else { throw Self.volumeError("‘\(object.name)’ is locked. Unlock it first.") }
-            do { command = .setVolumeBake(objectID: id, try await volumes.run(id, in: snapshot)) } catch let error as PhysicsRefusal {
-                throw MCPToolError(code: "VOLUME_PROBLEM", message: error.localizedDescription, suggestedAction: "Fix it with scene_volume, then run again.",
-                    diagnostics: error.problems.map { .init(code: "volume.problem", severity: .error, message: $0.text(in: snapshot), targetEntity: $0.objectID?.uuidString) })
-            } catch is CancellationError {
-                throw Self.volumeError("The bake was cancelled. Nothing changed.", code: "CANCELLED")
-            } catch let error as SimulationCacheError {
-                throw Self.volumeError(error.localizedDescription, code: "BAKE_FAILED")
-            }
-            // Solving takes a while. A result made from an older document must not land on newer work.
-            let now = await host.readSnapshot()
-            guard now.revision == snapshot.revision, now.documentID == snapshot.documentID else {
-                throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed during the bake. Nothing was applied. Run it again.")
-            }
-        default: throw Self.volumeError("Use run, clear or status.", code: "INVALID_ACTION")
+            let wait = try input.flag("wait") ?? true, volumes = volumes
+            // Known problems are told at once, also when the caller does not wait.
+            let blocking = await Task.detached { volumes.problems(id, snapshot).filter { !$0.isWarning } }.value
+            guard blocking.isEmpty else { throw Self.volumeProblem(PhysicsRefusal(problems: blocking, in: snapshot), in: snapshot) }
+            let work = try await bakes.start(id, in: snapshot, onlyIfUnchanged: wait)
+            guard wait else { return await report() }
+            do {
+                try await withTaskCancellationHandler { try await work.value } onCancel: { Task { try? await bakes.cancel(id, in: snapshot) } }
+            } catch let error as PhysicsRefusal { throw Self.volumeProblem(error, in: snapshot)
+            } catch let error as SimulationCacheError { throw Self.volumeError(error.localizedDescription, code: "BAKE_FAILED") }
+            return .json(volumeReport([id], in: await host.readSnapshot()))
+        default: throw Self.volumeError("Use run, cancel, clear or status.", code: "INVALID_ACTION")
         }
-        return .json(volumeReport([id], in: try await host.applyCommand(command, label: command.undoLabel).snapshot))
+    }
+
+    private static func volumeProblem(_ error: PhysicsRefusal, in snapshot: DocumentSnapshot) -> MCPToolError {
+        MCPToolError(code: "VOLUME_PROBLEM", message: error.localizedDescription, suggestedAction: "Fix it with scene_volume, then run again.",
+                     diagnostics: error.problems.map { .init(code: "volume.problem", severity: .error, message: $0.text(in: snapshot), targetEntity: $0.objectID?.uuidString) })
     }
 }
 
@@ -217,7 +279,7 @@ private extension PhysicsArguments {
         v.look.anisotropy = try number("anisotropy") ?? v.look.anisotropy
         v.look.glow = try number("glow") ?? v.look.glow
         v.look.temperature = try number("temperature") ?? v.look.temperature
-        let gasOnly = ["emitters", "obstacles", "cells", "startFrame", "endFrame", "buoyancy", "weight", "swirl", "turbulence", "fade", "cooling", "burn", "openSides"]
+        let gasOnly = ["emitters", "obstacles", "detail", "cells", "startFrame", "endFrame", "buoyancy", "weight", "swirl", "turbulence", "fade", "cooling", "burn", "openSides"]
         let fogOnly = ["falloff", "height", "edge", "noise", "noiseSize", "drift"]
         if let stray = (v.kind == .fog ? gasOnly : fogOnly).first(where: has) {
             throw fail(v.kind == .fog ? "Fog has no '\(stray)'. Use smoke or fire." : "Only fog has '\(stray)'.")
@@ -237,7 +299,14 @@ private extension PhysicsArguments {
             v.fog = fog
         }
         guard var gas = v.simulation else { return v }
-        gas.cells = try whole("cells") ?? gas.cells
+        if let detail = try choice("detail", VolumeDetail.self) {
+            guard !has("cells") else { throw fail("Give 'detail' or 'cells', not both.") }
+            gas.cells = detail.cells(for: v.size)
+        } else if let cells = try whole("cells") {
+            gas.cells = cells
+        } else if has("size") {
+            gas.cells = min(gas.cells, VolumeDetail.largestCells(for: v.size))
+        }
         gas.startFrame = try whole("startFrame") ?? gas.startFrame
         gas.endFrame = try whole("endFrame") ?? gas.endFrame
         // Whole numbers near the limits of Int would overflow the frame count before the document can refuse them.
@@ -250,12 +319,7 @@ private extension PhysicsArguments {
         gas.cooling = try number("cooling") ?? gas.cooling
         gas.burn = try number("burn") ?? gas.burn
         gas.seed = seed ?? gas.seed
-        if let names = try texts("openSides") {
-            gas.openSides = Set(try names.map { name in
-                guard let side = GasSettings.Side(rawValue: name) else { throw fail("'\(name)' is not a side. Use left, right, bottom, top, back or front.") }
-                return side
-            })
-        }
+        gas.openSides = try sides("openSides") ?? gas.openSides
         if has("emitters") {
             guard let list = args["emitters"]?.arrayValue else { throw fail("Give 'emitters' as a list of names or objects.") }
             gas.emitters = try list.map { item in
@@ -276,14 +340,29 @@ private extension PhysicsArguments {
                 return e
             }
         }
-        if let names = try texts("obstacles") {
-            gas.obstacles = try names.map { name in
+        if has("obstacles") {
+            guard let list = args["obstacles"]?.arrayValue else { throw fail("Give 'obstacles' as a list of names or objects.") }
+            gas.obstacles = try list.map { item in
+                let fields = item.objectValue ?? [:]
+                guard let name = item.stringValue ?? fields["object"]?.stringValue else { throw fail("Each obstacle is a name, or an object with 'object' and 'enabled'.") }
+                if let stray = fields.keys.sorted().first(where: { !["object", "enabled"].contains($0) }) { throw fail("An obstacle has no field '\(stray)'. Its fields are enabled, object.") }
                 let id = try resolve(name, snapshot)
-                return gas.obstacles.first { $0.objectID == id } ?? GasObstacle(objectID: id)
+                var obstacle = gas.obstacles.first { $0.objectID == id } ?? GasObstacle(objectID: id)
+                obstacle.isEnabled = try PhysicsArguments(unchecked: fields, code: "INVALID_VOLUME").flag("enabled") ?? obstacle.isEnabled
+                return obstacle
             }
         }
         v.simulation = gas
         return v
+    }
+
+    func sides(_ key: String) throws -> Set<GasSettings.Side>? {
+        try texts(key).map { names in
+            Set(try names.map { name in
+                guard let side = GasSettings.Side(rawValue: name) else { throw fail("'\(name)' is not a side. Use left, right, bottom, top, back or front.") }
+                return side
+            })
+        }
     }
 
     private func emitter(_ name: String, old: [GasEmitter], kind: SceneVolume.Kind, in snapshot: DocumentSnapshot,
