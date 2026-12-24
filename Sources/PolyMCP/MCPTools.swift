@@ -18,11 +18,14 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
-    var volumes = VolumeService.live
+    var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
+    private(set) var volumeJobs: VolumeBakeJobs
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
         self.renderEngine = renderEngine
+        volumes = .live
+        volumeJobs = VolumeBakeJobs(host: host, service: .live)
     }
 
     // MARK: - Tool Schemas (`tools/list`)

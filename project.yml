@@ -464,6 +464,10 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyMCPTests
+      - path: Sources/MacPoly/PhysicsEditing.swift
+      - path: Sources/MacPoly/VolumeEditing.swift
+      - path: Sources/MacPoly/VolumeController.swift
+      - path: Sources/MacPoly/VolumeAgentBakes.swift
     dependencies:
       - target: PolyMCP
       - target: PolyJobs

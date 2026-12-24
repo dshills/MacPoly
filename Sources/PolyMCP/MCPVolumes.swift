@@ -59,10 +59,11 @@ extension MCPToolRegistry {
                     "seed": S.integer("Another number gives other whirls or patches.")
                 ], required: ["action"])),
             MCPToolSchema(name: "volume_bake",
-                description: "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.",
+                description: "Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake in the inspector and can cancel it too. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.",
                 inputSchema: S.object(properties: [
-                    "action": S.string("Operation", enumValues: ["run", "clear", "status"]),
-                    "object": S.string("Smoke or fire object, by name or UUID.")
+                    "action": S.string("Operation", enumValues: ["run", "cancel", "clear", "status"]),
+                    "object": S.string("Smoke or fire object, by name or UUID."),
+                    "wait": S.boolean("run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.")
                 ], required: ["action", "object"]))
         ]
     }()
@@ -163,7 +164,7 @@ extension MCPToolRegistry {
         return "\(base) \(number)"
     }
 
-    private func volumeReport(_ ids: [ObjectID], in snapshot: DocumentSnapshot) -> JSONValue {
+    private func volumeReport(_ ids: [ObjectID], in snapshot: DocumentSnapshot, activity: VolumeBakeActivity? = nil) -> JSONValue {
         func vector(_ v: SIMD3<Double>) -> JSONValue { .from(v) }
         return .object([
             "revision": .int(Int64(snapshot.revision)), "bakedBytes": .int(Int64(snapshot.volumeBytes)), "maximumBakedBytes": .int(Int64(VolumeBake.maximumBytes)),
@@ -201,6 +202,10 @@ extension MCPToolRegistry {
                     "problems": .array(volumes.problems(id, snapshot).map { .object(["message": .string($0.message), "blocksBake": .bool(!$0.isWarning)]) }),
                     "bake": .null
                 ]) { $1 }
+                if let progress = activity?.progress {
+                    entry["running"] = .object(["progress": .double(progress), "startedBy": .string(activity?.isByAgent == true ? "agent" : "person")])
+                }
+                if let failure = activity?.failure { entry["failure"] = .string(failure) }
                 if let e = VolumeRun.estimate(of: id, in: snapshot) {
                     entry["estimate"] = .object(["dimensions": .array((0..<3).map { .int(Int64(e.dimensions[$0])) }), "frames": .int(Int64(e.frameCount)),
                                                  "maximumBytes": .int(Int64(e.maximumBytes)), "availableBytes": .int(Int64(e.availableBytes)), "limitedBy": .string(e.isLimitedByProject ? "project" : "bake"),
@@ -218,37 +223,48 @@ extension MCPToolRegistry {
     // MARK: Bake
 
     func handleVolumeBake(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        _ = try PhysicsArguments(args, tool: "volume_bake", schemas: Self.volumeSchemas, code: "INVALID_VOLUME")
+        let input = try PhysicsArguments(args, tool: "volume_bake", schemas: Self.volumeSchemas, code: "INVALID_VOLUME")
         let snapshot = await host.readSnapshot(), action = try requireString("action", in: args)
         let (object, volume) = try resolveVolume(try requireString("object", in: args), in: snapshot), id = object.id
         guard volume.needsBake else { throw Self.volumeError("‘\(object.name)’ is fog and needs no bake.", code: "NOT_NEEDED") }
-        guard action == "status" || !snapshot.isReadOnly else {
+        guard action == "run" || !input.has("wait") else { throw Self.volumeError("'wait' is for run.") }
+        guard action == "status" || action == "cancel" || !snapshot.isReadOnly else {
             throw MCPToolError(code: "READ_ONLY", message: "This project is read-only, so its bakes cannot change. Nothing was baked.", suggestedAction: "Save an editable copy and open it.")
         }
-        let command: DocumentCommand
+        let bakes = (host as? any VolumeBakeHost)?.volumeBakes ?? volumeJobs
+        func report() async -> MCPToolCallResult {
+            let now = await host.readSnapshot()
+            return .json(volumeReport([id], in: now, activity: await bakes.activity(of: id, in: now.documentID)))
+        }
         switch action {
-        case "status": return .json(volumeReport([id], in: snapshot))
+        case "status": return await report()
+        case "cancel":
+            try await bakes.cancel(id, in: snapshot)
+            return await report()
         case "clear":
             guard snapshot.volumeBakes[id] != nil else { throw Self.volumeError("‘\(object.name)’ has no bake to clear.") }
-            command = .setVolumeBake(objectID: id, nil)
+            let command = DocumentCommand.setVolumeBake(objectID: id, nil)
+            return .json(volumeReport([id], in: try await host.applyCommand(command, label: command.undoLabel).snapshot))
         case "run":
             guard !snapshot.effectiveLocked(objectID: id) else { throw Self.volumeError("‘\(object.name)’ is locked. Unlock it first.") }
-            do { command = .setVolumeBake(objectID: id, try await volumes.run(id, in: snapshot)) } catch let error as PhysicsRefusal {
-                throw MCPToolError(code: "VOLUME_PROBLEM", message: error.localizedDescription, suggestedAction: "Fix it with scene_volume, then run again.",
-                    diagnostics: error.problems.map { .init(code: "volume.problem", severity: .error, message: $0.text(in: snapshot), targetEntity: $0.objectID?.uuidString) })
-            } catch is CancellationError {
-                throw Self.volumeError("The bake was cancelled. Nothing changed.", code: "CANCELLED")
-            } catch let error as SimulationCacheError {
-                throw Self.volumeError(error.localizedDescription, code: "BAKE_FAILED")
-            }
-            // Solving takes a while. A result made from an older document must not land on newer work.
-            let now = await host.readSnapshot()
-            guard now.revision == snapshot.revision, now.documentID == snapshot.documentID else {
-                throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed during the bake. Nothing was applied. Run it again.")
-            }
-        default: throw Self.volumeError("Use run, clear or status.", code: "INVALID_ACTION")
+            let wait = try input.flag("wait") ?? true, volumes = volumes
+            // Known problems are told at once, also when the caller does not wait.
+            let blocking = await Task.detached { volumes.problems(id, snapshot).filter { !$0.isWarning } }.value
+            guard blocking.isEmpty else { throw Self.volumeProblem(PhysicsRefusal(problems: blocking, in: snapshot), in: snapshot) }
+            let work = try await bakes.start(id, in: snapshot, onlyIfUnchanged: wait)
+            guard wait else { return await report() }
+            do {
+                try await withTaskCancellationHandler { try await work.value } onCancel: { Task { try? await bakes.cancel(id, in: snapshot) } }
+            } catch let error as PhysicsRefusal { throw Self.volumeProblem(error, in: snapshot)
+            } catch let error as SimulationCacheError { throw Self.volumeError(error.localizedDescription, code: "BAKE_FAILED") }
+            return .json(volumeReport([id], in: await host.readSnapshot()))
+        default: throw Self.volumeError("Use run, cancel, clear or status.", code: "INVALID_ACTION")
         }
-        return .json(volumeReport([id], in: try await host.applyCommand(command, label: command.undoLabel).snapshot))
+    }
+
+    private static func volumeProblem(_ error: PhysicsRefusal, in snapshot: DocumentSnapshot) -> MCPToolError {
+        MCPToolError(code: "VOLUME_PROBLEM", message: error.localizedDescription, suggestedAction: "Fix it with scene_volume, then run again.",
+                     diagnostics: error.problems.map { .init(code: "volume.problem", severity: .error, message: $0.text(in: snapshot), targetEntity: $0.objectID?.uuidString) })
     }
 }
 
