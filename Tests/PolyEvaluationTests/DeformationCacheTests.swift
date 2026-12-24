@@ -81,6 +81,23 @@ final class DeformationCacheTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(mesh.splitForBending()).splitForBending(), "Triangles need no split.")
     }
 
+    /// A pose that folds a face is shown in triangles. The lines of the selection still show the faces that the model has.
+    func testLinesShowTheRealFacesInEveryPose() throws {
+        func lines(_ mesh: MeshHandle) throws -> Set<Set<UInt64>> {
+            let shown = try mesh.triangulateDisplay().get(), ids = shown.vertices.map(\.vertexID), ends = Array(shown.wireIndices)
+            return Set(stride(from: 0, to: ends.count, by: 2).map { [ids[Int(ends[$0])], ids[Int(ends[$0 + 1])]] })
+        }
+        let mesh = MeshHandle.cube(size: [1, 1, 1]), real = try lines(mesh), split = try XCTUnwrap(mesh.splitForBending())
+        XCTAssertEqual(real.count, 12)
+        XCTAssertEqual(split.faces.count, 12)
+        XCTAssertEqual(try lines(split), real)
+        let moved = try XCTUnwrap(split.deformed(to: split.vertices.map { SIMD3<Double>(pgVec3d: $0.position) * [1, 1.5, 1] }))
+        XCTAssertEqual(try lines(moved), real)
+        // Somebody who works on triangles sees all their edges, also on a copy of the split.
+        XCTAssertEqual(try lines(try mesh.commitTriangulate().get().mesh).count, 18)
+        XCTAssertEqual(try lines(moved.clone()).count, 18)
+    }
+
     /// The quick check accepts and refuses exactly what full validation does, from mild bends to folded faces.
     func testDeformedPositionsAgreeWithFullValidation() throws {
         var state: UInt64 = 7

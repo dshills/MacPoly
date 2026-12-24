@@ -43,6 +43,19 @@ final class CharacterBasicsTests: XCTestCase {
         XCTAssertFalse(scene.objects.values.contains { $0.name.contains(".001.") } || scene.skeletons.values.contains { $0.name.contains(".001.") })
     }
 
+    func testAFlipNeedsRoomAboveTheHead() throws {
+        let made = try scene(), rig = try XCTUnwrap(made.scene.skeletons.keys.first)
+        let moves = try made.scene.humanMovesCommand(.init(moves: [.idle, .backFlip]), skeletonID: rig), all = try apply(moves.command, to: made.scene).scene
+        func top(_ move: HumanMove) throws -> (whole: Double, now: Double) {
+            let reach = try XCTUnwrap(MotionReach.bones(of: rig, clip: try XCTUnwrap(moves.moves.first { $0.motion.move == move }).clipID, at: 0, in: all))
+            return (reach.whole.max.y, reach.now.max.y)
+        }
+        let idle = try top(.idle), flip = try top(.backFlip)
+        XCTAssertLessThan(idle.whole - idle.now, 0.05)
+        XCTAssertGreaterThan(flip.whole - flip.now, 0.2)
+        XCTAssertNil(MotionReach.bones(of: SkeletonID(), clip: moves.moves[0].clipID, at: 0, in: all))
+    }
+
     func testNumbersInNames() {
         XCTAssertEqual(NumberedName.unused("Cube", among: []), "Cube")
         XCTAssertEqual(NumberedName.unused("Cube.004", among: ["Cube"]), "Cube.004")

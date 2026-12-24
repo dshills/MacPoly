@@ -849,7 +849,11 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         if let known = cachedSplitLock.withLock({ $0 }) { return known }
         var split: MeshHandle?
         if faces.contains(where: { $0.cornerCount > 3 }), case .success(let result) = commitTriangulate(),
-           result.mesh.vertices.elementsEqual(vertices, by: { $0.id == $1.id }) { split = result.mesh }
+           result.mesh.vertices.elementsEqual(vertices, by: { $0.id == $1.id }) {
+            // The lines of a selection show the faces that the model really has, in every frame.
+            pg_mesh_hide_added_edges(result.mesh.rawRef, rawRef)
+            split = result.mesh
+        }
         cachedSplitLock.withLock { [split] in $0 = .some(split) }
         return split
     }

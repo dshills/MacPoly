@@ -40,6 +40,7 @@ extension DocumentEditorState {
     func addMoves(_ made: (command: DocumentCommand, moves: [MadeMove])) -> Bool {
         // The usual moves are often made again together with one that is new, and the new one is what somebody wants to see.
         let known = Set(snapshot.clips.values.map(\.name))
+        let figures = selection.selectedObjectIDs.filter { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }, wasInView = isInView(figures)
         var render = snapshot.renderSettings
         render.activeClipID = (made.moves.first { !known.contains($0.name) } ?? made.moves.first)?.clipID ?? render.activeClipID
         guard commit(.batch(commands: [made.command, .updateRenderSettings(render)], label: made.moves.count == 1 ? "Add Move" : "Add Moves")) else { return false }
@@ -47,6 +48,7 @@ extension DocumentEditorState {
         if isPlaying { stopPlayback() }
         if let clip = activeClip { currentFrame = clip.startFrame }
         startPlayback()
+        makeRoomForMove(of: figures, wasInView: wasInView)
         return true
     }
 

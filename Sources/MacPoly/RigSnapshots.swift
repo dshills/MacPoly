@@ -55,6 +55,8 @@ extension InterfacePicture {
         let flip = more.moves.first { $0.motion.move == .frontFlip }
         try expect(shown != nil && shown == flip?.clipID, "the move that is new is shown, not one that was there")
         try expect(state.isPlaying, "and it plays")
+        let still = state.evaluatedBounds([hero.id]), moving = state.boundsInMotion([hero.id])
+        try expect(moving.max.y > still.max.y + 0.2 && moving.max.y < still.max.y * 2.5, "framing leaves room for the top of the flip: \(moving.max.y) over \(still.max.y)")
         state.performUndo()
         let now = state.snapshot
         try expect(now.clips == scene.clips && now.renderSettings == scene.renderSettings,

@@ -63,16 +63,50 @@ extension DocumentEditorState {
         viewportAspectRatio = Double(size.width / size.height)
         if let old, old.width > 1, old.height > 1, workspace != .render, editorCamera.activeSceneCameraID == nil, !selection.selectedObjectIDs.isEmpty {
             let bounds = evaluatedBounds(selection.selectedObjectIDs)
-            if bounds.isValid, isInView(bounds, old), !isInView(bounds, size) {
-                let before = editorCamera
-                for _ in 0..<60 where !isInView(bounds, size) {
-                    editorCamera.distance = min(editorCamera.distance * 1.04, EditorCameraState.maxDistance)
-                    editorCamera.orthoWidth = min(editorCamera.orthoWidth * 1.04, EditorCameraState.maxDistance)
-                }
-                if isInView(bounds, size) { persistEditorCamera() } else { editorCamera = before }
-            }
+            if bounds.isValid, isInView(bounds, old) { stepBack(to: bounds, size) }
         }
         reevaluateScene()
+    }
+
+    private func stepBack(to bounds: BoundingBox3d, _ size: CGSize) {
+        guard !isInView(bounds, size) else { return }
+        let before = editorCamera
+        for _ in 0..<60 where !isInView(bounds, size) {
+            editorCamera.distance = min(editorCamera.distance * 1.04, EditorCameraState.maxDistance)
+            editorCamera.orthoWidth = min(editorCamera.orthoWidth * 1.04, EditorCameraState.maxDistance)
+        }
+        if isInView(bounds, size) { persistEditorCamera() } else { editorCamera = before }
+    }
+
+    /// The bounds of objects as they are now, and while a clip plays, with room for the highest and widest pose of each figure in it.
+    func boundsInMotion(_ ids: [ObjectID]) -> BoundingBox3d {
+        var bounds = evaluatedBounds(ids)
+        guard isPlaying, let clip = activeClip else { return bounds }
+        for id in ids {
+            guard let rig = snapshot.objects[id]?.kind.meshData?.skinBinding?.skeletonID,
+                  let reach = MotionReach.bones(of: rig, clip: clip.id, at: currentFrame, in: snapshot) else { continue }
+            // Skin and hair reach a little further than the bones, in every pose about as far as in this one.
+            let skin = evaluatedBounds([id]), size = reach.now.max - reach.now.min
+            guard skin.isValid, size.max() > 0 else { continue }
+            let more = min(max((reach.now.min - skin.min).max(), (skin.max - reach.now.max).max(), 0), size.max() * 0.5)
+            // A move that leads far away is not worth a tiny figure.
+            guard (reach.whole.max - reach.whole.min).max() < size.max() * 4 else { continue }
+            bounds = bounds.union(BoundingBox3d(min: reach.whole.min - more, max: reach.whole.max + more))
+        }
+        return bounds
+    }
+
+    /// Steps back when a move that was just added would leave the canvas. A figure that was not fully in view stays as it is.
+    func makeRoomForMove(of ids: [ObjectID], wasInView: Bool) {
+        let bounds = boundsInMotion(ids)
+        guard wasInView, bounds.isValid, workspace != .render, editorCamera.activeSceneCameraID == nil, viewportSizePoints.height > 1 else { return }
+        stepBack(to: bounds, viewportSizePoints)
+        reevaluateScene()
+    }
+
+    func isInView(_ ids: [ObjectID]) -> Bool {
+        let bounds = evaluatedBounds(ids)
+        return bounds.isValid && viewportSizePoints.height > 1 && isInView(bounds, viewportSizePoints)
     }
 
     /// Moves the view to objects that are not fully in it, and never closer than it was. A look through a scene camera stays.
