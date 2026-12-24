@@ -195,7 +195,7 @@ enum ScriptingModel {
     /// Values without an identity: the name a script uses, and the field it fills.
     /// Libraries turn geometry into the buffers of `mesh.add`.
     static let values: [String: [String: String]] = [
-        "place": ["position": "translation", "rotation": "rotation", "scale": "scale"],
+        "place": ["position": "translation", "rotation": "rotation", "degrees": "degrees", "scale": "scale"],
         "geometry": ["points": "positions", "faces": "counts indices"]
     ]
 

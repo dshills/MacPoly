@@ -29,10 +29,30 @@ A script can also hold the list itself, as the examples below do. Then it gets e
 - Lengths are in meters and Y is up. An object's position is its origin, which is the middle of a basic shape.
 - A basic shape takes its size as width, height and depth. A crate with the size `(1, 1, 1)` is 1 m wide, and at a height of 0.5 it stands on the floor. A plane and a circle have the height 0. Without a size, a shape is **2 m** wide.
 - Give a shape its size instead of scaling it, so that insets and bevels come out as wide as you ask for.
-- A rotation is three numbers, the degrees around X, Y and Z, or a quaternion of four: x, y, z, w. Go, Rust, C++ and C take the quaternion.
+- `degrees` turns a thing around X, Y and Z, such as `(0, 90, 0)`. If you have a quaternion, give it as `rotation`: x, y, z, w.
 - Colors are linear red, green and blue from 0 to 1, not 0 to 255. A fourth number is the opacity.
 - A name that is taken gets a number: a second `Crate` becomes `Crate.001`. The reply holds the name. When two things already share a name, use the ID.
-- In Python, names use underscores, such as `base_color`. In TypeScript they are written as `baseColor`.
+- Every language has the same names, written the way it writes names: `set_material` in Python, Rust and C++, `setMaterial` in TypeScript and `SetMaterial` in Go. Settings follow the same rule, such as `base_color` and `baseColor`.
+
+## What everything can do
+
+| Thing | How you get one | What it can do |
+| --- | --- | --- |
+| Scene | The script starts with it | `add`, `add_mesh`, `add_light`, `add_camera`, `add_material`, `add_collection`, `objects`, `materials`, `collections`, `find`, `find_material`, `find_collection`, `remove_unused_materials`, `selection`, `select` |
+| Object | `scene.add`, `scene.find` | `read`, `place`, `look_at`, `rename`, `show`, `lock`, `set_parent`, `clear_parent`, `set_collection`, `set_material`, `clear_material`, `change_light`, `change_camera`, `modifiers`, `remove` |
+| Mesh | `object.mesh` | `read`, `replace` and every mesh operation, such as `bevel` |
+| Modifier | `object.modifiers`, or adding one | `rename`, `enable`, `move`, `apply`, `remove` |
+| Material | `scene.add_material`, `scene.find_material` | `change`, `rename`, `set_texture`, `clear_texture`, `copy`, `remove` |
+| Collection | `scene.add_collection`, `scene.find_collection` | `rename`, `show`, `lock`, `set_parent` |
+
+A few names differ, because the language needs it:
+
+- Python also reads and sets `name`, `position`, `degrees`, `rotation`, `scale` and `scene.selection` directly. `object.modifiers` lists with `list()` and adds with methods such as `bevel()`.
+- Rust says `move_to` for a modifier, and runs mesh operations with `edit`.
+- C++ calls mesh operations on the object itself, and has `read_mesh` and `replace_mesh`.
+- C has functions such as `mp_set_material(object, material)`. For anything but objects and the scene, the name ends with what it is about: `mp_rename_material`, `mp_apply_modifier`. An object is placed with `mp_place_object`, and lists start with `mp_list_`.
+
+Names from before, such as `mp_move`, `move` in C++ and `set` in Python, keep working.
 
 ## Lights and cameras
 
@@ -167,7 +187,7 @@ Scripts use C++20 and Apple's developer tools. To install them, run `xcode-selec
 
 int main() {
     return macpoly::run("Make a table", macpoly::EditDocument, [](macpoly::Scene &scene) {
-        scene.add("Top", "cube", {1.2, 0.04, 0.7}).move({.position = {0, 0.75, 0}});
+        scene.add("Top", "cube", {1.2, 0.04, 0.7}).place({.position = {0, 0.75, 0}});
     });
 }
 ```
@@ -182,7 +202,7 @@ C needs the same tools as C++. After an error every later call does nothing, and
 int main(void) {
     mp_scene *scene = mp_open(MP_EDIT_DOCUMENT);
     mp_object top = mp_add_sized(scene, "Top", "cube", mp_vec(1.2, 0.04, 0.7));
-    mp_move(top, (mp_place){.position = mp_vec(0, 0.75, 0)});
+    mp_place_object(top, (mp_place){.position = mp_vec(0, 0.75, 0)});
     return mp_finish(scene, "Make a table");
 }
 ```

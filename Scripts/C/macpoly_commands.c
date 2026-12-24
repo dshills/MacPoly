@@ -44,6 +44,7 @@ mp_object_get_result mp_cmd_object_get(mp_scene *scene, mp_object_get_fields fie
     result.name = mp_text(mp_get(reply, "name"));
     result.translation = mp_take_vector(mp_get(reply, "translation"));
     result.rotation = mp_take_quaternion(mp_get(reply, "rotation"));
+    result.degrees = mp_take_vector(mp_get(reply, "degrees"));
     result.scale = mp_take_vector(mp_get(reply, "scale"));
     result.visible = mp_get(reply, "visible") && mp_get(reply, "visible")->flag;
     result.mesh_id = mp_text(mp_get(reply, "meshID"));
@@ -82,6 +83,7 @@ void mp_cmd_object_transform(mp_scene *scene, mp_object_transform_fields fields)
     mp_put_text(&w, "id", fields.id, true);
     if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
     if (fields.rotation.set) mp_put_numbers(&w, "rotation", (double[]){fields.rotation.x, fields.rotation.y, fields.rotation.z, fields.rotation.w}, 4);
+    if (fields.degrees.set) mp_put_numbers(&w, "degrees", (double[]){fields.degrees.x, fields.degrees.y, fields.degrees.z}, 3);
     if (fields.scale.set) mp_put_numbers(&w, "scale", (double[]){fields.scale.x, fields.scale.y, fields.scale.z}, 3);
     mp_command(scene, "object.transform", mp_end(&w));
 }
@@ -1776,6 +1778,14 @@ mp_material mp_add_material(mp_scene *scene, const char *name, mp_material_setti
 
 void mp_change_material(mp_material material, mp_material_settings settings) {
     mp_cmd_material_set(material.scene, (mp_material_set_fields){.material_id = material.id, .settings = surface(material.scene, settings)});
+}
+
+void mp_set_texture(mp_material material, const char *channel, const char *image_id, mp_texture_settings settings) {
+    mp_scene *scene = material.scene;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "wrap", settings.wrap, false);
+    mp_put_text(&w, "filter", settings.filter, false);
+    mp_cmd_material_texture(scene, (mp_material_texture_fields){.material_id = material.id, .channel = channel, .image_id = image_id, .settings = mp_end(&w)});
 }
 
 static const char *light_text(mp_scene *scene, mp_light_settings settings) {

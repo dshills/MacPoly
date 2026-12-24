@@ -111,6 +111,7 @@ pub struct ObjectGetResult {
     pub name: String,
     pub translation: Vector,
     pub rotation: Quaternion,
+    pub degrees: Vector,
     pub scale: Vector,
     pub visible: bool,
     pub mesh_id: Option<String>,
@@ -124,6 +125,7 @@ impl FromJson for ObjectGetResult {
             name: needed(json, "name")?,
             translation: needed(json, "translation")?,
             rotation: needed(json, "rotation")?,
+            degrees: needed(json, "degrees")?,
             scale: needed(json, "scale")?,
             visible: needed(json, "visible")?,
             mesh_id: maybe(json, "meshID")?,
@@ -191,6 +193,7 @@ pub struct ObjectTransformFields<'a> {
     pub id: &'a str,
     pub translation: Option<Vector>,
     pub rotation: Option<Quaternion>,
+    pub degrees: Option<Vector>,
     pub scale: Option<Vector>,
 }
 
@@ -199,6 +202,7 @@ impl Fields for ObjectTransformFields<'_> {
         out.field("id", &self.id);
         out.optional("translation", &self.translation);
         out.optional("rotation", &self.rotation);
+        out.optional("degrees", &self.degrees);
         out.optional("scale", &self.scale);
     }
 }
@@ -2317,7 +2321,7 @@ impl Scene {
         self.command("object.rename", &fields).map(|_: Json| ())
     }
 
-    /// Moves, turns or scales an object. Values replace the current ones.
+    /// Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.
     pub fn object_transform(&self, fields: ObjectTransformFields) -> Result<()> {
         self.command("object.transform", &fields).map(|_: Json| ())
     }
@@ -4336,6 +4340,22 @@ impl Fields for MaterialSettings<'_> {
         out.optional("subsurfaceColor", &self.subsurface_color);
         out.optional("alphaMode", &self.alpha_mode);
         out.optional("alphaCutoff", &self.alpha_cutoff);
+    }
+}
+
+/// Describes how a texture lies on a surface.
+#[derive(Clone, Copy, Default)]
+pub struct TextureSettings<'a> {
+    /// repeat, clampToEdge, mirroredRepeat
+    pub wrap: Option<&'a str>,
+    /// nearest, linear
+    pub filter: Option<&'a str>,
+}
+
+impl Fields for TextureSettings<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("wrap", &self.wrap);
+        out.optional("filter", &self.filter);
     }
 }
 

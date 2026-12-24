@@ -768,5 +768,59 @@
   "certain": true,
   "written": false,
   "missing": []
+ },
+ {
+  "name": "Reads an object",
+  "language": "py",
+  "script": "import macpoly\n\nwith macpoly.script(\"Test\") as scene:\n    seat = scene.add(\"Seat\")\n    print(seat.read()[\"degrees\"])\n    print(open(\"notes.txt\").read())\n",
+  "permissions": [
+   "document.read",
+   "document.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Same names in C++",
+  "language": "cpp",
+  "script": "#include \"macpoly.hpp\"\n\nint main() {\n    return macpoly::run(\"Test\", [](macpoly::Scene &scene) {\n        auto box = scene.add(\"Box\", \"cube\");\n        box.place({.degrees = {0, 90, 0}});\n        for (auto &[name, bevel] : box.modifiers()) bevel.move(0);\n    });\n}\n",
+  "permissions": [
+   "document.edit",
+   "modifier.read",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Same names in Rust",
+  "language": "rs",
+  "script": "use macpoly::*;\n\nfn main() {\n    run(\"Test\", &[], |scene| {\n        let oak = scene.find_material(\"Oak\")?;\n        oak.rename(\"Old oak\")?;\n        let (points, faces) = scene.add(\"Box\", \"cube\")?.mesh().read()?;\n        scene.add_mesh(\"Copy\", &points, &faces)?;\n        Ok(())\n    });\n}\n",
+  "permissions": [
+   "document.edit",
+   "mesh.read",
+   "mesh.edit",
+   "material.read",
+   "material.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
+ },
+ {
+  "name": "Same names in C",
+  "language": "c",
+  "script": "#include \"macpoly.h\"\n\nint main(void) {\n    mp_scene *scene = mp_open(0);\n    mp_object box = mp_add(scene, \"Box\", \"cube\");\n    mp_modifiers list = mp_list_modifiers(box);\n    if (list.count) mp_apply_modifier(list.items[0]);\n    mp_lock_collection(mp_find_collection(scene, \"Set\"), true);\n    return mp_finish(scene, \"Test\");\n}\n",
+  "permissions": [
+   "document.read",
+   "document.edit",
+   "modifier.read",
+   "modifier.edit"
+  ],
+  "certain": true,
+  "written": false,
+  "missing": []
  }
 ]

@@ -580,6 +580,10 @@ void mp_change_material(mp_material material, mp_material_settings settings);
 /* Lights and cameras are objects. They look at the middle of the scene until mp_look_at points them elsewhere.
    A light is directional, point, spot or area. Pictures use the newest camera. */
 typedef struct {
+    const char *wrap; /* repeat, clampToEdge, mirroredRepeat, optional */
+    const char *filter; /* nearest, linear, optional */
+} mp_texture_settings;
+typedef struct {
     mp_vector color; /* optional */
     mp_number intensity; /* optional */
     mp_number range; /* optional */
@@ -602,6 +606,8 @@ typedef struct {
 } mp_camera_settings;
 mp_object mp_add_light(mp_scene *scene, const char *name, const char *kind, mp_light_settings settings);
 mp_object mp_add_camera(mp_scene *scene, const char *name, mp_camera_settings settings);
+/* Uses an image of the project as a texture. */
+void mp_set_texture(mp_material material, const char *channel, const char *image_id, mp_texture_settings settings);
 void mp_change_light(mp_object light, mp_light_settings settings);
 void mp_change_camera(mp_object camera, mp_camera_settings settings);
 
@@ -638,6 +644,7 @@ typedef struct {
     const char *name;
     mp_vector translation;
     mp_quaternion rotation;
+    mp_vector degrees;
     mp_vector scale;
     bool visible;
     const char *mesh_id; /* optional */
@@ -672,9 +679,10 @@ typedef struct {
     const char *id;
     mp_vector translation; /* optional */
     mp_quaternion rotation; /* optional */
+    mp_vector degrees; /* optional */
     mp_vector scale; /* optional */
 } mp_object_transform_fields;
-/* Moves, turns or scales an object. Values replace the current ones. */
+/* Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them. */
 void mp_cmd_object_transform(mp_scene *scene, mp_object_transform_fields fields);
 
 typedef struct {

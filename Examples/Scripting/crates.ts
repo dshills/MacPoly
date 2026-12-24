@@ -7,7 +7,7 @@ await run("Ten crates", async (scene) => {
     const size = between(0.6, 1.1);
     const crate = await scene.add(`Crate ${i + 1}`, "cube", {
       position: [(i % 5) * 1.5, size / 2, Math.floor(i / 5) * 1.5],
-      rotation: [0, between(0, 90), 0],
+      degrees: [0, between(0, 90), 0],
       size: [size, size, size],
     });
     // A sunken panel on every side.

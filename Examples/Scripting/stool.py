@@ -22,9 +22,9 @@ with macpoly.script("Make a stool", needs=["document.edit", "mesh.read", "mesh.e
     for number in range(legs):
         turn = 2 * math.pi * number / legs
         x, z = math.cos(turn), math.sin(turn)
-        lean = math.radians(8)
+        lean = 8
         leg = scene.add(f"Leg {number + 1}", "cylinder", position=(0.14 * x, 0.22, front + 0.14 * z), size=(0.028, 0.45, 0.028),
-                        rotation=(z * math.sin(lean / 2), 0, -x * math.sin(lean / 2), math.cos(lean / 2)))
+                        degrees=(z * lean, 0, -x * lean))
         leg.set_material(oak)
         parts.append(leg)
     scene.selection = parts

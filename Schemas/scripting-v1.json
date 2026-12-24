@@ -261,6 +261,11 @@
           "type" : "quaternion"
         },
         {
+          "name" : "degrees",
+          "required" : true,
+          "type" : "vector3"
+        },
+        {
           "name" : "scale",
           "required" : true,
           "type" : "vector3"
@@ -444,6 +449,11 @@
           "type" : "quaternion"
         },
         {
+          "name" : "degrees",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
           "name" : "scale",
           "required" : false,
           "type" : "vector3"
@@ -452,6 +462,14 @@
       "input" : {
         "additionalProperties" : false,
         "properties" : {
+          "degrees" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
           "id" : {
             "format" : "uuid",
             "type" : "string"
@@ -491,7 +509,7 @@
       "result" : [
 
       ],
-      "summary" : "Moves, turns or scales an object. Values replace the current ones."
+      "summary" : "Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them."
     },
     {
       "changes" : true,
@@ -7966,6 +7984,7 @@
         "points" : "positions"
       },
       "place" : {
+        "degrees" : "degrees",
         "position" : "translation",
         "rotation" : "rotation",
         "scale" : "scale"

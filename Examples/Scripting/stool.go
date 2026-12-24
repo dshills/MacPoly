@@ -55,14 +55,13 @@ func stool(scene *macpoly.Scene, legs int) error {
 	for number := range legs {
 		turn := 2 * math.Pi * float64(number) / float64(legs)
 		x, z := math.Cos(turn), math.Sin(turn)
-		lean := 8 * math.Pi / 180
+		lean := 8.0
 		leg, err := scene.AddSized(fmt.Sprintf("Leg %d", number+1), "cylinder", macpoly.Vector{0.028, 0.45, 0.028})
 		if err != nil {
 			return err
 		}
 		if err := leg.Place(macpoly.Place{
-			Position: &macpoly.Vector{0.14 * x, 0.22, front + 0.14*z}, Scale: &macpoly.Vector{0.014, 0.225, 0.014},
-			Rotation: &macpoly.Quaternion{z * math.Sin(lean/2), 0, -x * math.Sin(lean/2), math.Cos(lean / 2)}}); err != nil {
+			Position: &macpoly.Vector{0.14 * x, 0.22, front + 0.14*z}, Degrees: &macpoly.Vector{z * lean, 0, -x * lean}}); err != nil {
 			return err
 		}
 		if err := leg.SetMaterial(oak); err != nil {

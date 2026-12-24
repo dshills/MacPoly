@@ -44,6 +44,7 @@ export interface ObjectGetResult {
   name: string;
   translation: Vector;
   rotation: Quaternion;
+  degrees: Vector;
   scale: Vector;
   visible: boolean;
   meshID?: string;
@@ -77,6 +78,7 @@ export interface ObjectTransformFields {
   id: string;
   translation?: Vector;
   rotation?: Vector | Quaternion;
+  degrees?: Vector;
   scale?: Vector;
 }
 
@@ -1461,7 +1463,7 @@ export class Commands extends Session {
     await this.command("object.rename", fields);
   }
 
-  /** Moves, turns or scales an object. Values replace the current ones. */
+  /** Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them. */
   async objectTransform(fields: ObjectTransformFields): Promise<void> {
     await this.command("object.transform", fields);
   }
@@ -1889,7 +1891,7 @@ export class Scene extends Commands {
   async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere", place?: Place & { size?: Vector }): Promise<SceneObject> {
     const made = new SceneObject(newID(), this);
     await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape, size: place?.size });
-    if (place && (place.position || place.rotation || place.scale)) await made.place(place);
+    if (place && (place.position || place.rotation || place.degrees || place.scale)) await made.place(place);
     return made;
   }
 
@@ -2000,7 +2002,7 @@ export class SceneObject {
 
   /** Moves, turns or scales it. Parts that are left out stay as they are. */
   async place(place: Place): Promise<void> {
-    await this.scene.objectTransform({ id: this.id, translation: place.position, rotation: place.rotation, scale: place.scale });
+    await this.scene.objectTransform({ id: this.id, degrees: place.degrees, translation: place.position, rotation: place.rotation, scale: place.scale });
   }
 
   /** Points it at a place. Lights and cameras shine and look there. */

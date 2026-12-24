@@ -60,6 +60,8 @@ final class AutomationRegistryTests: XCTestCase {
         let cases: [(Action, [String])] = [
             (["op": "object.transform", "id": id, "translation": [1, 2]], ["object.transform", "'translation'", "x, y, z"]),
             (["op": "object.transform", "id": id, "rotation": [1, 2]], ["'rotation'", "degrees"]),
+            (["op": "object.transform", "id": id, "rotation": [0, 90, 0], "degrees": [0, 90, 0]], ["'rotation' or 'degrees'", "not both"]),
+            (["op": "object.transform", "id": id, "degrees": [90]], ["'degrees'"]),
             (["op": "object.transform", "id": id, "scale": 2], ["object.transform", "'scale'", "Three numbers"]),
             (["op": "object.transform", "id": id, "position": [1, 2, 3]], ["'position'", "translation"]),
             (["op": "object.transform", "id": material, "scale": [1, 1, 1]], [material.lowercased()]),
@@ -189,6 +191,14 @@ final class AutomationRegistryTests: XCTestCase {
         let turn = try XCTUnwrap(history.currentSnapshot.objects[id]?.transform.rotation)
         XCTAssertEqual(turn.y, 0.5.squareRoot(), accuracy: 1e-9)
         XCTAssertEqual(turn.w, 0.5.squareRoot(), accuracy: 1e-9)
+        // The same by its own name, and read back.
+        let same = try AutomationRegistry.preview(request([
+            ["op": "object.transform", "id": id.uuidString, "degrees": [10, 20, 30]], ["op": "object.get", "id": id.uuidString]
+        ]), snapshot: history.currentSnapshot, selection: .init(), cancelled: { false })
+        XCTAssertEqual(same.scene.objects[id]?.transform.rotation, Quatd.fromEulerXYZDegrees([10, 20, 30]).normalized())
+        let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: same.plan.reply) as? [String: Any])
+        let read = try XCTUnwrap((reply["results"] as? [[String: Any]])?.last?["degrees"] as? [Double])
+        for (read, given) in zip(read, [10, 20, 30]) { XCTAssertEqual(read, given, accuracy: 1e-9) }
         XCTAssertEqual(history.currentSnapshot.materials[material]?.baseColorFactor, SIMD4(0.8, 0.1, 0.1, 1))
     }
 

@@ -19,10 +19,10 @@ async function stool(scene: Scene) {
   for (let number = 0; number < legs; number++) {
     const turn = (2 * Math.PI * number) / legs;
     const [x, z] = [Math.cos(turn), Math.sin(turn)];
-    const lean = (8 * Math.PI) / 180;
+    const lean = 8;
     const leg = await scene.add(`Leg ${number + 1}`, "cylinder", {
       position: [0.14 * x, 0.22, front + 0.14 * z],
-      rotation: [z * Math.sin(lean / 2), 0, -x * Math.sin(lean / 2), Math.cos(lean / 2)],
+      degrees: [z * lean, 0, -x * lean],
       size: [0.028, 0.45, 0.028],
     });
     await leg.setMaterial(oak);

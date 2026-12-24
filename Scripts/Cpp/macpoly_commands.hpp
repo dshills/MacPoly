@@ -28,7 +28,7 @@ public:
     mp_object_add_result object_add(mp_object_add_fields fields) const { auto result = mp_cmd_object_add(raw, fields); check(raw); return result; }
     /// Renames an object.
     void object_rename(mp_object_rename_fields fields) const { mp_cmd_object_rename(raw, fields); check(raw); }
-    /// Moves, turns or scales an object. Values replace the current ones.
+    /// Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.
     void object_transform(mp_object_transform_fields fields) const { mp_cmd_object_transform(raw, fields); check(raw); }
     /// Puts an object under a parent, or takes it out when there is no parent.
     void object_parent(mp_object_parent_fields fields) const { mp_cmd_object_parent(raw, fields); check(raw); }
@@ -194,11 +194,18 @@ public:
     void graph_clear(mp_graph_clear_fields fields) const { mp_cmd_graph_clear(raw, fields); check(raw); }
 };
 
+/// A live change to an object's shape.
 struct Modifier {
     mp_modifier raw;
     std::string id() const { return raw.id; }
+    void rename(const std::string &name) const { mp_rename_modifier(raw, name.c_str()); check(raw.object.scene); }
+    /// Turns it on or off.
+    void enable(bool enabled = true) const { mp_enable_modifier(raw, enabled); check(raw.object.scene); }
+    /// Moves it to another place in the list, from 0.
+    void move(int index) const { mp_move_modifier(raw, index); check(raw.object.scene); }
     /// Makes it, and those above it, part of the mesh.
-    void apply() const { mp_apply(raw); check(raw.object.scene); }
+    void apply() const { mp_apply_modifier(raw); check(raw.object.scene); }
+    void remove() const { mp_remove_modifier(raw); check(raw.object.scene); }
 };
 
 // Mesh operations and modifiers.

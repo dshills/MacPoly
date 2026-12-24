@@ -17,6 +17,8 @@ export interface Place {
   position?: Vector;
   /** Degrees around x, y and z, or a quaternion. */
   rotation?: Vector | Quaternion;
+  /** Degrees around x, y and z, in place of rotation. */
+  degrees?: Vector;
   scale?: Vector;
 }
 

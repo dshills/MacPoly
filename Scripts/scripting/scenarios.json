@@ -54,6 +54,8 @@
       {"on": "shot", "call": "lookAt", "with": {"point": [0, 1, 0]}},
       {"on": "shot", "call": "changeCamera", "with": {"settings": {"fStop": 2.8, "blur": true}}},
       {"on": "shot", "call": "read"},
+      {"on": "shot", "call": "place", "with": {"place": {"position": [0, 2, 6], "degrees": [0, 90, 0]}}},
+      {"on": "shot", "call": "read"},
       {"on": "shot", "call": "changeLight", "with": {"settings": {"intensity": 1}}, "error": "invalid_command"}
     ]
   },

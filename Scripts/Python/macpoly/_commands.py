@@ -46,9 +46,9 @@ class Commands:
         """Renames an object."""
         return self.command('object.rename', **{"id": id, "name": name})
 
-    def object_transform(self, *, id: str, translation: Vector | None = None, rotation: Quaternion | None = None, scale: Vector | None = None) -> dict:
-        """Moves, turns or scales an object. Values replace the current ones."""
-        return self.command('object.transform', **{"id": id, "translation": translation, "rotation": rotation, "scale": scale})
+    def object_transform(self, *, id: str, translation: Vector | None = None, rotation: Quaternion | None = None, degrees: Vector | None = None, scale: Vector | None = None) -> dict:
+        """Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them."""
+        return self.command('object.transform', **{"id": id, "translation": translation, "rotation": rotation, "degrees": degrees, "scale": scale})
 
     def object_parent(self, *, id: str, parent_id: str | None = None, preserve_world: bool | None = None) -> dict:
         """Puts an object under a parent, or takes it out when there is no parent."""

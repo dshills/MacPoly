@@ -257,32 +257,94 @@ impl Scene {
 
     /// Every object with its name.
     pub fn objects(&self) -> Result<Vec<(String, Object<'_>)>> {
-        let mut found = Vec::new();
-        loop {
-            let page = self.objects_list(ObjectsListFields { offset: Some(found.len() as i64), count: Some(1024) })?;
-            for item in &page.objects {
-                let text = |key| item.get(key).and_then(Json::text).unwrap_or_default().to_owned();
-                found.push((text("name"), Object { id: text("id"), scene: self }));
-            }
-            if found.len() as i64 >= page.total || page.objects.is_empty() {
-                return Ok(found);
-            }
-        }
+        pages(|offset| {
+            let page = self.objects_list(ObjectsListFields { offset: Some(offset), count: Some(1024) })?;
+            Ok((page.total, named(&page.objects, |id| Object { id, scene: self })))
+        })
     }
 
     /// The one object with this name.
     pub fn find(&self, name: &str) -> Result<Object<'_>> {
-        let mut found: Vec<_> = self.objects()?.into_iter().filter(|(other, _)| other == name).collect();
-        match found.len() {
-            1 => Ok(found.remove(0).1),
-            count => Err(format!("{count} objects are named \"{name}\".").into()),
-        }
+        only("objects", name, self.objects()?, |object| &object.id)
+    }
+
+    /// Every material with its name.
+    pub fn materials(&self) -> Result<Vec<(String, Material<'_>)>> {
+        pages(|offset| {
+            let page = self.materials_list(MaterialsListFields { offset: Some(offset), count: Some(1024) })?;
+            Ok((page.total, named(&page.materials, |id| Material { id, scene: self })))
+        })
+    }
+
+    /// The one material with this name.
+    pub fn find_material(&self, name: &str) -> Result<Material<'_>> {
+        only("materials", name, self.materials()?, |material| &material.id)
+    }
+
+    /// Deletes every material that no object uses.
+    pub fn remove_unused_materials(&self) -> Result<()> {
+        self.materials_remove_unused().map(|_| ())
+    }
+
+    pub fn add_collection(&self, name: &str) -> Result<Collection<'_>> {
+        let collection = Collection { id: new_id(), scene: self };
+        self.collection_add(CollectionAddFields { collection_id: &collection.id, name, ..Default::default() })?;
+        Ok(collection)
+    }
+
+    /// Every collection with its name.
+    pub fn collections(&self) -> Result<Vec<(String, Collection<'_>)>> {
+        pages(|offset| {
+            let page = self.collections_list(CollectionsListFields { offset: Some(offset), count: Some(1024) })?;
+            Ok((page.total, named(&page.collections, |id| Collection { id, scene: self })))
+        })
+    }
+
+    /// The one collection with this name.
+    pub fn find_collection(&self, name: &str) -> Result<Collection<'_>> {
+        only("collections", name, self.collections()?, |collection| &collection.id)
+    }
+
+    /// The selected objects. The last one is active.
+    pub fn selection(&self) -> Result<Vec<Object<'_>>> {
+        Ok(self.selection_get()?.ids.into_iter().map(|id| Object { id, scene: self }).collect())
     }
 
     /// Selects objects. The last one becomes active.
     pub fn select(&self, objects: &[Object]) -> Result<()> {
         let ids: Vec<&str> = objects.iter().map(|object| object.id.as_str()).collect();
         self.selection_set(SelectionSetFields { ids: &ids }).map(|_| ())
+    }
+}
+
+/// The things in a list, with their names.
+fn named<T>(records: &[Json], make: impl Fn(String) -> T) -> Vec<(String, T)> {
+    let text = |item: &Json, key| item.get(key).and_then(Json::text).unwrap_or_default().to_owned();
+    records.iter().map(|item| (text(item, "name"), make(text(item, "id")))).collect()
+}
+
+/// Reads a list to its end, one page after another.
+fn pages<T>(page: impl Fn(i64) -> Result<(i64, Vec<T>)>) -> Result<Vec<T>> {
+    let mut found = Vec::new();
+    loop {
+        let (total, mut more) = page(found.len() as i64)?;
+        let is_last = more.is_empty();
+        found.append(&mut more);
+        if is_last || found.len() as i64 >= total {
+            return Ok(found);
+        }
+    }
+}
+
+fn only<T>(kind: &str, name: &str, all: Vec<(String, T)>, id: impl Fn(&T) -> &str) -> Result<T> {
+    let mut found: Vec<T> = all.into_iter().filter(|(other, _)| other == name).map(|(_, item)| item).collect();
+    match found.len() {
+        0 => Err(format!("No {kind} are named \"{name}\".").into()),
+        1 => Ok(found.remove(0)),
+        count => {
+            let ids: Vec<&str> = found.iter().take(8).map(id).collect();
+            Err(format!("{count} {kind} are named \"{name}\". Use the ID of the one you mean: {}", ids.join(", ")).into())
+        }
     }
 }
 
@@ -309,6 +371,17 @@ pub struct Material<'a> {
     pub scene: &'a Scene,
 }
 
+/// A named group of objects.
+#[derive(Clone)]
+pub struct Collection<'a> {
+    pub id: String,
+    pub scene: &'a Scene,
+}
+
+/// The shape of an object.
+#[derive(Clone)]
+pub struct Mesh<'a>(Object<'a>);
+
 /// A live change to an object's shape.
 #[derive(Clone)]
 pub struct Modifier<'a> {
@@ -321,6 +394,8 @@ pub struct Modifier<'a> {
 pub struct Place {
     pub position: Option<Vector>,
     pub rotation: Option<Quaternion>,
+    /// Around x, y and z, in place of `rotation`.
+    pub degrees: Option<Vector>,
     pub scale: Option<Vector>,
 }
 
@@ -357,6 +432,7 @@ impl<'a> Object<'a> {
             id: &self.id,
             translation: place.position,
             rotation: place.rotation,
+            degrees: place.degrees,
             scale: place.scale,
         })
     }
@@ -395,7 +471,40 @@ impl<'a> Object<'a> {
         self.scene.material_assign(MaterialAssignFields { id: &self.id, material_id: &material.id, ..Default::default() })
     }
 
-    /// The points, and the faces as point numbers.
+    /// Empties the first material slot.
+    pub fn clear_material(&self) -> Result<()> {
+        self.scene.material_unassign(MaterialUnassignFields { id: &self.id, ..Default::default() })
+    }
+
+    /// Takes the object out of its parent without moving it.
+    pub fn clear_parent(&self) -> Result<()> {
+        self.scene.object_parent(ObjectParentFields { id: &self.id, ..Default::default() })
+    }
+
+    pub fn show(&self, visible: bool) -> Result<()> {
+        self.scene.object_visibility(ObjectVisibilityFields { ids: &[&self.id], visible })
+    }
+
+    /// Locks it so that it cannot be changed, or unlocks it.
+    pub fn lock(&self, locked: bool) -> Result<()> {
+        self.scene.object_lock(ObjectLockFields { ids: &[&self.id], locked })
+    }
+
+    pub fn set_collection(&self, collection: &Collection) -> Result<()> {
+        self.scene.object_collection(ObjectCollectionFields { ids: &[&self.id], collection_id: &collection.id })
+    }
+
+    /// Its modifiers, first to last, with their names.
+    pub fn modifiers(&self) -> Result<Vec<(String, Modifier<'a>)>> {
+        let list = self.scene.modifiers_list(ModifiersListFields { id: &self.id })?;
+        Ok(named(&list.modifiers, |id| Modifier { id, object: self.clone() }))
+    }
+
+    pub fn mesh(&self) -> Mesh<'a> {
+        Mesh(self.clone())
+    }
+
+    /// The same as `mesh().read()`.
     pub fn read_mesh(&self) -> Result<(Vec<Vector>, Vec<Vec<usize>>)> {
         let data = self.scene.mesh_read(MeshReadFields { id: &self.id, ..Default::default() })?;
         let mut corners = data.indices.iter().map(|index| *index as usize);
@@ -430,14 +539,101 @@ impl<'a> Object<'a> {
     }
 }
 
+impl Mesh<'_> {
+    /// The points, and the faces as point numbers.
+    pub fn read(&self) -> Result<(Vec<Vector>, Vec<Vec<usize>>)> {
+        self.0.read_mesh()
+    }
+
+    /// Gives the object other points and faces.
+    pub fn replace(&self, points: &[Vector], faces: &[Vec<usize>]) -> Result<()> {
+        let counts: Vec<u32> = faces.iter().map(|face| small(face.len())).collect();
+        let indices: Vec<u32> = faces.iter().flatten().map(|index| small(*index)).collect();
+        let positions = Buffer(points.as_flattened());
+        self.0.scene.mesh_replace(MeshReplaceFields { id: &self.0.id, positions, counts: &counts, indices: &indices, ..Default::default() }).map(|_| ())
+    }
+
+    /// The same as `Object::edit`.
+    pub fn edit(&self, parts: Parts, operation: &impl MeshOperation) -> Result<()> {
+        self.0.edit(parts, operation)
+    }
+}
+
+impl Collection<'_> {
+    fn set(&self, fields: CollectionSetFields) -> Result<()> {
+        self.scene.collection_set(CollectionSetFields { collection_id: &self.id, ..fields })
+    }
+
+    pub fn rename(&self, name: &str) -> Result<()> {
+        self.set(CollectionSetFields { name: Some(name), ..Default::default() })
+    }
+
+    /// Shows or hides its objects.
+    pub fn show(&self, visible: bool) -> Result<()> {
+        self.set(CollectionSetFields { visible: Some(visible), ..Default::default() })
+    }
+
+    /// Locks its objects so that they cannot be changed, or unlocks them.
+    pub fn lock(&self, locked: bool) -> Result<()> {
+        self.set(CollectionSetFields { locked: Some(locked), ..Default::default() })
+    }
+
+    /// Puts it inside another collection.
+    pub fn set_parent(&self, parent: &Collection) -> Result<()> {
+        self.set(CollectionSetFields { parent_collection_id: Some(&parent.id), ..Default::default() })
+    }
+}
+
 impl Modifier<'_> {
+    pub fn rename(&self, name: &str) -> Result<()> {
+        self.object.scene.modifier_set(ModifierSetFields { id: &self.object.id, modifier_id: &self.id, name: Some(name), ..Default::default() })
+    }
+
+    /// Turns it on or off.
+    pub fn enable(&self, enabled: bool) -> Result<()> {
+        self.object.scene.modifier_set(ModifierSetFields { id: &self.object.id, modifier_id: &self.id, enabled: Some(enabled), ..Default::default() })
+    }
+
+    /// Moves it to another place in the list, from 0.
+    pub fn move_to(&self, index: i64) -> Result<()> {
+        self.object.scene.modifier_move(ModifierMoveFields { id: &self.object.id, modifier_id: &self.id, index })
+    }
+
+    pub fn remove(self) -> Result<()> {
+        self.object.scene.modifier_remove(ModifierRemoveFields { id: &self.object.id, modifier_id: &self.id })
+    }
+
     /// Makes the modifier, and those above it, part of the mesh.
     pub fn apply(self) -> Result<()> {
         self.object.scene.modifier_apply(ModifierApplyFields { id: &self.object.id, modifier_id: &self.id }).map(|_| ())
     }
 }
 
-impl Material<'_> {
+impl<'a> Material<'a> {
+    pub fn rename(&self, name: &str) -> Result<()> {
+        self.scene.material_set(MaterialSetFields { material_id: &self.id, name: Some(name), ..Default::default() })
+    }
+
+    /// Uses an image of the project as a texture.
+    pub fn set_texture(&self, channel: &str, image_id: &str, settings: TextureSettings) -> Result<()> {
+        self.scene.material_texture(MaterialTextureFields { material_id: &self.id, channel, image_id, settings: Some(&settings) })
+    }
+
+    pub fn clear_texture(&self, channel: &str) -> Result<()> {
+        self.scene.material_clear_texture(MaterialClearTextureFields { material_id: &self.id, channel })
+    }
+
+    pub fn copy(&self) -> Result<Material<'a>> {
+        let copy = Material { id: new_id(), scene: self.scene };
+        self.scene.material_copy(MaterialCopyFields { material_id: &self.id, new_material_id: &copy.id, ..Default::default() })?;
+        Ok(copy)
+    }
+
+    /// Deletes it. No object may use it.
+    pub fn remove(self) -> Result<()> {
+        self.scene.material_remove(MaterialRemoveFields { material_id: &self.id })
+    }
+
     /// Settings that are left out stay as they are.
     pub fn change(&self, settings: MaterialSettings) -> Result<()> {
         self.scene.material_set(MaterialSetFields { material_id: &self.id, settings: Some(&settings), ..Default::default() })

@@ -57,7 +57,7 @@ public enum AutomationRegistry {
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
         "object.add": ["id","meshID","primitive","name","size"], "object.rename": ["id","name"],
-        "object.transform": ["id","translation","rotation","scale"], "object.remove": ["ids"],
+        "object.transform": ["id","translation","rotation","degrees","scale"], "object.remove": ["ids"],
         "object.parent": ["id","parentID","preserveWorld"], "object.visibility": ["ids","visible"],
         "property.get": ["id","property"], "property.set": ["id","property","value"],
         "mesh.read": ["id","include"],
@@ -118,7 +118,7 @@ public enum AutomationRegistry {
         let mode: String?
         let wholeFaces, mirror: Bool?
         // Lights and cameras
-        let lookAt: [Double]?
+        let lookAt, degrees: [Double]?
         // Many objects at once
         let part, place: String?
         let collectionIDs: [CollectionID]?
@@ -367,6 +367,8 @@ public enum AutomationRegistry {
                 output["name"] = obj.name
                 output["translation"] = [t.translation.x, t.translation.y, t.translation.z]
                 output["rotation"] = [t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w]
+                let degrees = t.rotation.toEulerXYZDegrees()
+                output["degrees"] = [degrees.x, degrees.y, degrees.z]
                 output["scale"] = [t.scale.x, t.scale.y, t.scale.z]
                 output["visible"] = scene.effectiveViewportVisible(objectID: obj.id)
                 if let mesh = obj.kind.meshData { output["meshID"] = mesh.meshID.uuidString }
@@ -408,9 +410,11 @@ public enum AutomationRegistry {
             case "object.transform":
                 let obj = try object()
                 var transform = obj.transform
-                guard a.translation != nil || a.scale != nil || a.rotation != nil else { throw wrong("give 'translation', 'rotation' or 'scale'.") }
+                guard a.translation != nil || a.scale != nil || a.rotation != nil || a.degrees != nil else { throw wrong("give 'translation', 'rotation', 'degrees' or 'scale'.") }
+                guard a.rotation == nil || a.degrees == nil else { throw wrong("give 'rotation' or 'degrees', not both.") }
                 if let v = a.translation { transform.translation = try vector(v, "translation") }
                 if let v = a.scale { transform.scale = try vector(v, "scale") }
+                if let v = a.degrees { transform.rotation = .fromEulerXYZDegrees(try vector(v, "degrees")) }
                 if let q = a.rotation {
                     // Three numbers are the degrees that the inspector shows.
                     let turn = q.count == 3 && q.allSatisfy(\.isFinite) ? Quatd.fromEulerXYZDegrees(SIMD3(q[0], q[1], q[2]))

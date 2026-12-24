@@ -29,7 +29,7 @@ fn stool(scene: &Scene, legs: usize) -> Result<()> {
 
     let seat = scene.add_sized("Seat", "cylinder", [0.36, 0.04, 0.36])?;
     seat.place(Place { position: Some([0.0, 0.46, FRONT]), ..Default::default() })?;
-    let (points, faces) = seat.read_mesh()?;
+    let (points, faces) = seat.mesh().read()?;
     seat.edit(Parts::Faces(&[highest(&points, &faces)]), &Inset { thickness: 0.027, ..Default::default() })?;
     seat.edit(Parts::LastResult, &Extrude { distance: -0.008, ..Default::default() })?;
     seat.add_modifier(&BevelModifier { width: Some(0.004), segments: Some(3), ..Default::default() })?;
@@ -38,11 +38,11 @@ fn stool(scene: &Scene, legs: usize) -> Result<()> {
     let mut parts = vec![seat];
     for number in 0..legs {
         let (z, x) = (2.0 * PI * number as f64 / legs as f64).sin_cos();
-        let lean = 8f64.to_radians() / 2.0;
+        let lean = 8.0;
         let leg = scene.add_sized(&format!("Leg {}", number + 1), "cylinder", [0.028, 0.45, 0.028])?;
         leg.place(Place {
             position: Some([0.14 * x, 0.22, FRONT + 0.14 * z]),
-            rotation: Some([z * lean.sin(), 0.0, -x * lean.sin(), lean.cos()]),
+            degrees: Some([z * lean, 0.0, -x * lean]),
             ..Default::default()
         })?;
         leg.set_material(&oak)?;

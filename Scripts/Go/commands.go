@@ -3,8 +3,6 @@
 
 package macpoly
 
-import "fmt"
-
 const protocol = 1
 
 // What a script can ask for.
@@ -68,6 +66,7 @@ type ObjectGetResult struct {
 	Name        string     `json:"name"`
 	Translation Vector     `json:"translation"`
 	Rotation    Quaternion `json:"rotation"`
+	Degrees     Vector     `json:"degrees"`
 	Scale       Vector     `json:"scale"`
 	Visible     bool       `json:"visible"`
 	MeshID      *string    `json:"meshID,omitempty"`
@@ -120,10 +119,11 @@ type ObjectTransformFields struct {
 	ID          string      `json:"id"`
 	Translation *Vector     `json:"translation,omitempty"`
 	Rotation    *Quaternion `json:"rotation,omitempty"`
+	Degrees     *Vector     `json:"degrees,omitempty"`
 	Scale       *Vector     `json:"scale,omitempty"`
 }
 
-// ObjectTransform: Moves, turns or scales an object. Values replace the current ones.
+// ObjectTransform: Moves, turns or scales an object. Values replace the current ones. degrees turn it around x, y and z, and rotation is a quaternion: give one of them.
 func (s *Scene) ObjectTransform(fields ObjectTransformFields) error {
 	return s.Command("object.transform", fields, nil)
 }
@@ -1621,7 +1621,7 @@ func (s *Scene) Find(name string) (Object, error) {
 		}
 	}
 	if len(found) != 1 {
-		return Object{}, fmt.Errorf("%d objects are named %q", len(found), name)
+		return Object{}, wrongCount("objects", name, found, func(item Object) string { return item.ID })
 	}
 	return found[0], nil
 }
@@ -1642,7 +1642,7 @@ func (s *Scene) FindMaterial(name string) (Material, error) {
 		}
 	}
 	if len(found) != 1 {
-		return Material{}, fmt.Errorf("%d materials are named %q", len(found), name)
+		return Material{}, wrongCount("materials", name, found, func(item Material) string { return item.ID })
 	}
 	return found[0], nil
 }
@@ -1679,7 +1679,7 @@ func (s *Scene) FindCollection(name string) (Collection, error) {
 		}
 	}
 	if len(found) != 1 {
-		return Collection{}, fmt.Errorf("%d collections are named %q", len(found), name)
+		return Collection{}, wrongCount("collections", name, found, func(item Collection) string { return item.ID })
 	}
 	return found[0], nil
 }
@@ -1723,7 +1723,7 @@ func (o Object) Read() (ObjectGetResult, error) {
 
 // Place: Moves, turns or scales it. Parts that are left out stay as they are.
 func (o Object) Place(place Place) error {
-	return o.scene.ObjectTransform(ObjectTransformFields{ID: o.ID, Translation: place.Position, Rotation: place.Rotation, Scale: place.Scale})
+	return o.scene.ObjectTransform(ObjectTransformFields{ID: o.ID, Degrees: place.Degrees, Translation: place.Position, Rotation: place.Rotation, Scale: place.Scale})
 }
 
 // LookAt: Points it at a place. Lights and cameras shine and look there.

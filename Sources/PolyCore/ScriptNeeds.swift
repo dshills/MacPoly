@@ -87,7 +87,7 @@ private enum Written: Equatable {
 
 private struct Reader {
     typealias Word = ScriptWords.Word
-    private enum Thing { case scene, material, modifier, collection, mesh }
+    private enum Thing { case scene, object, material, modifier, collection, mesh }
 
     let words: [Word]
     let language: ScriptLanguage
@@ -115,7 +115,12 @@ private struct Reader {
         "objects": .read, "collections": .read, "findcollection": .read, "materials": .materialRead, "findmaterial": .materialRead,
         "removeunusedmaterials": .materialEdit, "selection": .read, "select": .edit, "place": .edit, "setcollection": .edit, "setparent": .edit, "clearparent": .edit,
         "setmaterial": .materialEdit, "clearmaterial": .materialEdit, "changematerial": .materialEdit, "settexture": .materialEdit, "cleartexture": .materialEdit,
-        "readmesh": .meshRead, "enable": .modifierEdit]
+        "readmesh": .meshRead, "replacemesh": .meshEdit, "enable": .modifierEdit,
+        // In C, the name also says what it is about.
+        "placeobject": .edit, "listobjects": .read, "listcollections": .read, "listmaterials": .materialRead, "listmodifiers": .modifierRead,
+        "applymodifier": .modifierEdit, "enablemodifier": .modifierEdit, "movemodifier": .modifierEdit, "renamemodifier": .modifierEdit, "removemodifier": .modifierEdit,
+        "renamematerial": .materialEdit, "copymaterial": .materialEdit, "removematerial": .materialEdit,
+        "renamecollection": .edit, "showcollection": .edit, "lockcollection": .edit, "setcollectionparent": .edit]
     private static let listed: [String: ExtensionPermission] = Dictionary(uniqueKeysWithValues: ScriptingAPI.permissions.map {
         (plain($0.rawValue.split(separator: ".").reversed().joined()), $0)
     })
@@ -217,7 +222,9 @@ private struct Reader {
             let isModifier = name == "addmodifier" || (name.hasPrefix("add") && Self.modifiers.contains(String(name.dropFirst(3))))
                 || (isSign(index - 1, ".") && owner(index - 1).map { words[$0].text == "modifiers" } ?? false)
             let made: Thing? = isModifier ? .modifier : name.hasSuffix("addmaterial") || name.hasSuffix("findmaterial") ? .material
-                : name.hasSuffix("addcollection") || name.hasSuffix("findcollection") ? .collection : nil
+                : name.hasSuffix("addcollection") || name.hasSuffix("findcollection") ? .collection
+                : ["addsized", "addmesh", "addlight", "addcamera"].contains(where: name.hasSuffix) ? .object
+                : ["add", "find"].contains(name) && isSign(index - 1, ".") && thing(owner(index - 1).map { words[$0].text }) == .scene ? .object : nil
             guard let made else { continue }
             var at = index
             while at > 0, words[at - 1].line == words[index].line, !["=", ":="].contains(where: { isSign(at, $0) }) { at -= 1 }
@@ -246,7 +253,7 @@ private struct Reader {
         }
         switch name {
         case "command", "batch": useCommand(index, first: 1)
-        case "add", "move", "remove", "rename": use(.edit, index)
+        case "add", "move", "remove", "rename", "show", "lock": use(.edit, index)
         case "find", "list": use(.read, index)
         case "apply": use(.modifierEdit, index)
         default:
@@ -286,10 +293,10 @@ private struct Reader {
         case "find":
             if thing == .scene || startsWithText() { use(.read, index) }
             return
-        case "read": return language == .python || thing == .scene ? () : use(.read, index)
+        case "read": return (language == .python && thing != .object) || thing == .scene ? () : use(.read, index)
         case "edit" where language == .rust: return use(.meshEdit, index)
         case "modifiers": return language == .python ? () : use(.modifierRead, index)
-        case "remove", "rename", "copy", "set", "apply", "change", "move", "show", "lock":
+        case "remove", "rename", "copy", "set", "apply", "change", "move", "moveto", "show", "lock":
             switch thing {
             case .material: return use(.materialEdit, index)
             case .modifier: return use(.modifierEdit, index)
@@ -300,7 +307,9 @@ private struct Reader {
             case "copy", "set": return
             case "apply": return use(.modifierEdit, index)
             case "change": return use(.materialEdit, index)
-            case "move": return use(language == .cpp ? .edit : .modifierEdit, index)
+            // In C++, a place in the scene comes in braces, and a place in the list is a number.
+            case "move": return use(language == .cpp && given.first.map { words[$0.lowerBound].kind != .number } ?? true ? .edit : .modifierEdit, index)
+            case "moveto": return language == .rust ? use(.modifierEdit, index) : ()
             default: return use(.edit, index)
             }
         default: break
@@ -313,7 +322,7 @@ private struct Reader {
 
     /// seat.position = (0, 1, 0) moves the object, and seat.position alone reads it.
     private mutating func useProperty(_ name: String, _ index: Int, isScene: Bool) {
-        guard ["name", "position", "rotation", "scale"].contains(name) || (name == "selection" && isScene) else { return }
+        guard ["name", "position", "rotation", "degrees", "scale"].contains(name) || (name == "selection" && isScene) else { return }
         let isChanged = isSign(index + 1, "+=") || isSign(index + 1, "-=") || isSign(index + 1, "*=") || isSign(index + 1, "/=")
         if isChanged || isSign(index + 1, "=") { use(.edit, index) }
         if !isSign(index + 1, "=") { use(.read, index) }
