@@ -1324,6 +1324,240 @@ static inline mp_tool_reply mp_tool_game_asset_palette(mp_scene *scene, mp_tool_
 }
 
 typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number width; /* Required. Bevel width in meters. */
+    mp_number angle_tolerance_degrees; /* Angle tolerance when using faceDirection (default 35). */
+    const char *corner; /* How strips meet at a corner (default smooth). One of: smooth, flat, point. */
+    mp_integers edge_i_ds; /* Explicit edge IDs to bevel. */
+    const char *face_direction; /* Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
+    mp_number profile; /* Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5). */
+    mp_integer segments; /* Number of bevel profile segments, 1 to 32 (default 1). */
+} mp_tool_mesh_bevel_settings;
+/* Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
+static inline mp_tool_reply mp_tool_mesh_bevel(mp_scene *scene, mp_tool_mesh_bevel_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_number(&w, "angleToleranceDegrees", settings.angle_tolerance_degrees);
+    mp_set_text(&w, "corner", settings.corner);
+    mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
+    mp_set_text(&w, "faceDirection", settings.face_direction);
+    mp_set_number(&w, "profile", settings.profile);
+    mp_set_integer(&w, "segments", settings.segments);
+    return mp_tool(scene, "mesh_bevel", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them. One of: push_pull, shear, solidify_faces, wireframe_faces, bevel_vertices. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    const char *across; /* shear: World axis along which the movement grows. Default y. One of: x, y, z. */
+    mp_number angle; /* shear: How far the selection leans. Degrees from -89 to 89, default 15.0. */
+    const char *axis; /* shear: World axis along which the points move. Default x. One of: x, y, z. */
+    const char *corner; /* bevel_vertices: Fill the corner with a rounded patch or with one face. Default smooth. One of: smooth, flat. */
+    mp_number distance; /* push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1. */
+    mp_integers edge_i_ds; /* Edges for push_pull, shear. Without IDs the current selection is used. */
+    mp_integers face_i_ds; /* Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used. */
+    mp_number profile; /* bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5. */
+    mp_integer segments; /* bevel_vertices: Faces across the curve. From 1 to 32, default 1. */
+    mp_number thickness; /* solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05. */
+    mp_integers vertex_i_ds; /* Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used. */
+    mp_number width; /* wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08. */
+} mp_tool_mesh_reshape_settings;
+/* Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces. */
+static inline mp_tool_reply mp_tool_mesh_reshape(mp_scene *scene, mp_tool_mesh_reshape_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "across", settings.across);
+    mp_set_number(&w, "angle", settings.angle);
+    mp_set_text(&w, "axis", settings.axis);
+    mp_set_text(&w, "corner", settings.corner);
+    mp_set_number(&w, "distance", settings.distance);
+    mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
+    mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_number(&w, "profile", settings.profile);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "thickness", settings.thickness);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "mesh_reshape", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges. One of: rip, intersect, offset_edge_loops. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_integer direction; /* rip: Choose another pair of edges to open at the point. From 0 to 63, default 0. */
+    mp_number distance; /* rip: How far one side moves. A negative value moves the other side. Meters, default 0.05. */
+    mp_integers edge_i_ds; /* Edges for rip, offset_edge_loops. Without IDs the current selection is used. */
+    mp_integers face_i_ds; /* Faces for intersect. Without IDs the current selection is used. */
+    mp_flag fill; /* rip: Close the gap with new faces. Default false. */
+    const char *keep; /* intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap. */
+    mp_flag separate; /* intersect: Also open the surface along the cut. Works with Cut. Default false. */
+    mp_integers vertex_i_ds; /* Vertices for rip. Without IDs the current selection is used. */
+    mp_number width; /* offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05. */
+    mp_flag within; /* intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false. */
+} mp_tool_mesh_open_settings;
+/* Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges. */
+static inline mp_tool_reply mp_tool_mesh_open(mp_scene *scene, mp_tool_mesh_open_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "direction", settings.direction);
+    mp_set_number(&w, "distance", settings.distance);
+    mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
+    mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_flag(&w, "fill", settings.fill);
+    mp_set_text(&w, "keep", settings.keep);
+    mp_set_flag(&w, "separate", settings.separate);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_flag(&w, "within", settings.within);
+    return mp_tool(scene, "mesh_open", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh. One of: collapse, delete_loop, dissolve_flat, triangles_to_quads, reduce_subdivision. */
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number angle; /* dissolve_flat: Largest bend that still counts as flat. Degrees from 0 to 180, default 5.0. */
+    mp_flag compare_colors; /* triangles_to_quads: Keep edges where the vertex colors do not meet. Default true. */
+    mp_flag compare_materials; /* triangles_to_quads: Keep edges between materials. Default true. */
+    mp_flag compare_seams; /* triangles_to_quads: Keep seam edges. Default true. */
+    mp_flag compare_sharp; /* triangles_to_quads: Keep sharp edges. Default true. */
+    mp_flag compare_uvs; /* triangles_to_quads: Keep edges where the UVs do not meet. Default true. */
+    mp_integers edge_i_ds; /* Edges for collapse, delete_loop, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
+    mp_number face_angle; /* triangles_to_quads: Largest bend between two triangles. Degrees from 0 to 180, default 40.0. */
+    mp_integers face_i_ds; /* Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision. */
+    mp_flag keep_borders; /* dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true. */
+    mp_integer levels; /* reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1. */
+    mp_number shape_angle; /* triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0. */
+    mp_integers vertex_i_ds; /* Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
+    mp_flag whole; /* delete_loop: Follow each selected edge around its loop. Default true. */
+} mp_tool_mesh_simplify_settings;
+/* Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision. */
+static inline mp_tool_reply mp_tool_mesh_simplify(mp_scene *scene, mp_tool_mesh_simplify_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "angle", settings.angle);
+    mp_set_flag(&w, "compareColors", settings.compare_colors);
+    mp_set_flag(&w, "compareMaterials", settings.compare_materials);
+    mp_set_flag(&w, "compareSeams", settings.compare_seams);
+    mp_set_flag(&w, "compareSharp", settings.compare_sharp);
+    mp_set_flag(&w, "compareUVs", settings.compare_uvs);
+    mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
+    mp_set_number(&w, "faceAngle", settings.face_angle);
+    mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_flag(&w, "keepBorders", settings.keep_borders);
+    mp_set_integer(&w, "levels", settings.levels);
+    mp_set_number(&w, "shapeAngle", settings.shape_angle);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    mp_set_flag(&w, "whole", settings.whole);
+    return mp_tool(scene, "mesh_simplify", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_number bevel_weight; /* From 0 to 1. Share of the width of a Bevel modifier whose filter is weight. */
+    mp_number crease; /* From 0 to 1. How sharp the edges stay under Subdivide. */
+    mp_integers edge_i_ds; /* Edges to change. Without IDs the current edge selection is used. */
+    mp_number length; /* Length of every edge in meters. Connected edges stay centered. */
+} mp_tool_edge_set_values_settings;
+/* Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round. */
+static inline mp_tool_reply mp_tool_edge_set_values(mp_scene *scene, mp_tool_edge_set_values_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_number(&w, "bevelWeight", settings.bevel_weight);
+    mp_set_number(&w, "crease", settings.crease);
+    mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
+    mp_set_number(&w, "length", settings.length);
+    return mp_tool(scene, "edge_set_values", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh object name or UUID. */
+    mp_flag cap_ends; /* Closed Ends (cylinder, cone). */
+    mp_number depth; /* Depth in meters (cube, plane). */
+    mp_integer divisions; /* Detail, 1 to 64 (geoSphere). */
+    mp_flag fan; /* Triangles from Center (circle). */
+    mp_number height; /* Height in meters (cube, cylinder, cone). */
+    const char *kind; /* Turns it into another basic shape, which starts from its usual settings. One of: cube, plane, circle, uvSphere, geoSphere, cylinder, cone, torus. */
+    mp_number major_radius; /* Radius in meters (torus). */
+    mp_number minor_radius; /* Thickness in meters (torus). */
+    mp_integer minor_segments; /* Sides, 3 to 256 (torus). */
+    mp_number radius; /* Radius in meters (circle, uvSphere, geoSphere, cylinder). */
+    mp_number radius_bottom; /* Bottom Radius in meters (cone). */
+    mp_number radius_top; /* Top Radius in meters (cone). */
+    mp_integer rings; /* Rings, 2 to 256 (uvSphere). */
+    mp_integer seg_x; /* Columns, 1 to 512 (plane). */
+    mp_integer seg_z; /* Rows, 1 to 512 (plane). */
+    mp_integer segments; /* Segments, 3 to 512 (circle, uvSphere, cylinder, cone, torus). */
+    mp_number width; /* Width in meters (cube, plane). */
+} mp_tool_object_set_shape_settings;
+/* Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay. */
+static inline mp_tool_reply mp_tool_object_set_shape(mp_scene *scene, mp_tool_object_set_shape_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "capEnds", settings.cap_ends);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_integer(&w, "divisions", settings.divisions);
+    mp_set_flag(&w, "fan", settings.fan);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_number(&w, "majorRadius", settings.major_radius);
+    mp_set_number(&w, "minorRadius", settings.minor_radius);
+    mp_set_integer(&w, "minorSegments", settings.minor_segments);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "radiusBottom", settings.radius_bottom);
+    mp_set_number(&w, "radiusTop", settings.radius_top);
+    mp_set_integer(&w, "rings", settings.rings);
+    mp_set_integer(&w, "segX", settings.seg_x);
+    mp_set_integer(&w, "segZ", settings.seg_z);
+    mp_set_integer(&w, "segments", settings.segments);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "object_set_shape", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. add: a new surface from a shape or positions. read: its points. set_points: move points or set weights. add_row: more points, same shape. remove_row: fewer points. adjust: smoothness, detail or front side. convert: turn it into an ordinary mesh. One of: add, read, set_points, add_row, remove_row, adjust, convert. */
+    mp_integer across_count; /* add with positions: points in each row. */
+    mp_integer across_smoothness; /* 1 to 8 across, below the number of points. 1 is straight, 3 is usual. */
+    mp_integer along_smoothness; /* 1 to 8 along, below the number of rows. 1 is straight, 3 is usual. */
+    mp_integer detail; /* Mesh faces between two rows of points, 1 to 64, default 8. */
+    const char *direction; /* add_row and remove_row: which way the rows are counted. One of: across, along. */
+    mp_flag flipped; /* adjust: turn the front to the other side. */
+    const char *material; /* add: material name or UUID. */
+    const char *name; /* add: object name. */
+    const char *object; /* Surface name or UUID. Needed for every action except add. */
+    mp_integers points; /* set_points: point numbers from 0, counted across first, as read returns them. */
+    mp_vectors positions; /* add: all points of an open surface, row by row, instead of a shape. set_points: one position for each of points. */
+    mp_integer row; /* add_row: the row before the new one, from 0. remove_row: the row to take out. */
+    const char *shape; /* add: starting shape, default patch. One of: patch, cylinder, sphere, torus. */
+    mp_vector translation; /* add: object position [x,y,z] in meters. */
+    mp_doubles weights; /* One weight per position or point. Above 1 pulls the surface closer. */
+} mp_tool_surface_edit_settings;
+/* Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms. */
+static inline mp_tool_reply mp_tool_surface_edit(mp_scene *scene, mp_tool_surface_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_integer(&w, "acrossCount", settings.across_count);
+    mp_set_integer(&w, "acrossSmoothness", settings.across_smoothness);
+    mp_set_integer(&w, "alongSmoothness", settings.along_smoothness);
+    mp_set_integer(&w, "detail", settings.detail);
+    mp_set_text(&w, "direction", settings.direction);
+    mp_set_flag(&w, "flipped", settings.flipped);
+    mp_set_text(&w, "material", settings.material);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integers(&w, "points", settings.points);
+    mp_set_vectors(&w, "positions", settings.positions);
+    mp_set_integer(&w, "row", settings.row);
+    mp_set_text(&w, "shape", settings.shape);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_numbers(&w, "weights", settings.weights);
+    return mp_tool(scene, "surface_edit", mp_end(&w));
+}
+
+typedef struct {
     const char *recipe; /* Required. JSON. */
     mp_texts allow_loss; /* Explicit approvals for this publish only. */
     const char *output_directory; /* New directory under an existing parent. Never overwrites. */
@@ -1369,9 +1603,11 @@ static inline mp_tool_reply mp_tool_scene_diff(mp_scene *scene, mp_tool_scene_di
 }
 
 typedef struct {
-    const char *kind; /* Required. Primitive geometry kind. One of: cube, plane, uvSphere, cylinder, cone, torus. */
+    const char *kind; /* Required. Primitive geometry kind. One of: cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus. */
     mp_flag cap_ends; /* Cap cylinder/cone ends (default true). */
     mp_number depth; /* Plane depth in meters. */
+    mp_integer divisions; /* Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4). */
+    mp_flag fan; /* Circle: triangles around the center instead of one face (default false). */
     mp_number height; /* Cylinder or cone height in meters. */
     mp_number major_radius; /* Torus major radius in meters. */
     const char *material; /* Optional material name or UUID to assign to slot 0. */
@@ -1391,12 +1627,14 @@ typedef struct {
     mp_vector translation; /* World/local translation [x,y,z] in meters. */
     mp_number width; /* Plane width in meters. */
 } mp_tool_object_add_primitive_settings;
-/* Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material. */
+/* Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material. */
 static inline mp_tool_reply mp_tool_object_add_primitive(mp_scene *scene, mp_tool_object_add_primitive_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "kind", settings.kind);
     mp_set_flag(&w, "capEnds", settings.cap_ends);
     mp_set_number(&w, "depth", settings.depth);
+    mp_set_integer(&w, "divisions", settings.divisions);
+    mp_set_flag(&w, "fan", settings.fan);
     mp_set_number(&w, "height", settings.height);
     mp_set_number(&w, "majorRadius", settings.major_radius);
     mp_set_text(&w, "material", settings.material);
@@ -1644,26 +1882,6 @@ static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_ins
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    mp_number width; /* Required. Bevel width in meters. */
-    mp_number angle_tolerance_degrees; /* Angle tolerance when using faceDirection (default 35). */
-    mp_integers edge_i_ds; /* Explicit edge IDs to bevel. */
-    const char *face_direction; /* Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
-    mp_integer segments; /* Number of bevel profile segments (default 1). */
-} mp_tool_mesh_bevel_settings;
-/* Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
-static inline mp_tool_reply mp_tool_mesh_bevel(mp_scene *scene, mp_tool_mesh_bevel_settings settings) {
-    mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "object", settings.object);
-    mp_set_number(&w, "width", settings.width);
-    mp_set_number(&w, "angleToleranceDegrees", settings.angle_tolerance_degrees);
-    mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
-    mp_set_text(&w, "faceDirection", settings.face_direction);
-    mp_set_integer(&w, "segments", settings.segments);
-    return mp_tool(scene, "mesh_bevel", mp_end(&w));
-}
-
-typedef struct {
-    const char *object; /* Required. Mesh object name or UUID. */
     mp_integer cuts; /* Number of cuts (default 1). */
     mp_integer edge_id; /* Starting edge ID (defaults to active edge or first mesh edge). */
     mp_number slide; /* Slide factor in [-1, 1] (default 0). */
@@ -1755,6 +1973,7 @@ typedef struct {
     mp_flag bisect; /* Mirror: bisect negative side before mirroring (default true). */
     const char *boolean_op; /* Boolean modifier op. One of: union, difference, intersect. */
     mp_flag connected_only; /* Weld only connected vertices. */
+    const char *corner; /* Bevel: how strips meet at a corner (default smooth). One of: smooth, flat, point. */
     mp_integer count; /* Array: total copy count (default 3). curveArray with count spacing (default 8). */
     mp_flag create_rim; /* Solidify: generate connecting rim faces (default true). */
     mp_number curve_offset; /* curve and curveArray: meters along the curve before the start (default 0). */
@@ -1762,7 +1981,7 @@ typedef struct {
     mp_number distance; /* curveArray: meters between copies with distance spacing (default 1). */
     mp_flag enabled; /* Enable modifier immediately (default true). */
     mp_number factor; /* SimpleDeform taper factor or Smooth factor [0..1]. */
-    const char *filter; /* Bevel: edge filter. One of: all, angle, sharp. */
+    const char *filter; /* Bevel: edge filter. One of: all, angle, sharp, weight. */
     mp_number gap; /* curveArray: meters between fitted copies (default 0). Negative overlaps them. */
     mp_integer iterations; /* Smooth modifier Laplacian iterations 1..50 (default 3). */
     mp_flag keep_sharp; /* Preserve sharp edges. */
@@ -1781,7 +2000,9 @@ typedef struct {
     mp_vector offset; /* Array: per-copy translation offset [dx,dy,dz]. */
     const char *operation; /* Same as booleanOp. One of: union, difference, intersection. */
     mp_flag pin_boundary_corners; /* Subdivide: hold corner vertices on open boundaries. */
+    mp_flag points; /* Bevel: cut the corners where edges meet instead of the edges (default false). */
     mp_flag preserve_boundaries; /* Subdivide: keep open boundaries sharp (default true). */
+    mp_number profile; /* Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square. */
     mp_number ratio; /* Decimate modifier target face ratio 0.02..1.0 (default 0.5). */
     mp_flag replace_original; /* Wireframe modifier: replace original faces with struts (default true). */
     mp_number roll_degrees; /* curve and curveArray: turn around the curve in degrees (default 0). */
@@ -1817,6 +2038,7 @@ static inline mp_tool_reply mp_tool_modifier_add(mp_scene *scene, mp_tool_modifi
     mp_set_flag(&w, "bisect", settings.bisect);
     mp_set_text(&w, "booleanOp", settings.boolean_op);
     mp_set_flag(&w, "connectedOnly", settings.connected_only);
+    mp_set_text(&w, "corner", settings.corner);
     mp_set_integer(&w, "count", settings.count);
     mp_set_flag(&w, "createRim", settings.create_rim);
     mp_set_number(&w, "curveOffset", settings.curve_offset);
@@ -1843,7 +2065,9 @@ static inline mp_tool_reply mp_tool_modifier_add(mp_scene *scene, mp_tool_modifi
     mp_set_vector(&w, "offset", settings.offset);
     mp_set_text(&w, "operation", settings.operation);
     mp_set_flag(&w, "pinBoundaryCorners", settings.pin_boundary_corners);
+    mp_set_flag(&w, "points", settings.points);
     mp_set_flag(&w, "preserveBoundaries", settings.preserve_boundaries);
+    mp_set_number(&w, "profile", settings.profile);
     mp_set_number(&w, "ratio", settings.ratio);
     mp_set_flag(&w, "replaceOriginal", settings.replace_original);
     mp_set_number(&w, "rollDegrees", settings.roll_degrees);
