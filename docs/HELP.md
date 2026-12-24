@@ -45,6 +45,16 @@ Switching workspaces keeps your model, selection, and undo history intact:
 
 > **While a tool is at work**, such as Extrude, Inset or Bevel, press **Return** to keep the change or **Escape** to drop it. Saving and rendering leave an unfinished change out.
 
+### Bring a MacCad assembly into MacPoly
+
+1. Choose **File > MacCad Live Link…** and select the `.cadlink` snapshot from MacCad. Choose **Play Motion** to see moving parts, then pause to edit.
+2. Choose a part in the panel. The viewfinder button frames it. Adjust color, metallic, roughness or opacity and click **Apply Finish**. **Restore CAD Finish** removes your local finish changes.
+3. For parts with a sculpt region, set the offset in millimeters and click **Apply Sculpt**. Only the weighted area moves. **Zero** followed by **Apply Sculpt** restores the original shape.
+4. Choose **Save Return for Review…** to write a `.cadreturn` for MacCad. The source assembly stays untouched.
+5. Use **Refresh** for the next revision, or enable **Watch for new revisions** while the panel is open. Apply or reset unfinished edits first. A confirmed review becomes the new base. If there is a conflict, save your MacPoly project before reconciling the changes.
+
+Saving the MacPoly project keeps the assembly and local edits. After reopening, use **Choose Snapshot…** to reconnect to the local file. See [MacCad Live Link over MCP](MCP.md#maccad-live-link) for automation.
+
 ---
 
 ## 2. Trackpad, Mouse & Keyboard-Only Controls

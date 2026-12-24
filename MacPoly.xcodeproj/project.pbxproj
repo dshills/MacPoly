@@ -810,6 +810,7 @@
 		7008B4CBDEFC75983E132C5F /* MeshLayerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76665821D6F259DE04D3DEEB /* MeshLayerTests.swift */; };
 		7048B84E84467B127D5863E0 /* AnimationCurveEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1837C8BF24840771C83F18CE /* AnimationCurveEditingTests.swift */; };
 		70612310AA3BE65F4FA39689 /* RepeatedCurveExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 308D3ECC19CDA626DF22A1DD /* RepeatedCurveExportTests.swift */; };
+		7070E539C0080621625EB50A /* CADLinkPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F614D84711CDCAB38AB62F7 /* CADLinkPanel.swift */; };
 		707991567B13D39E73E2B99B /* ReferencePictureRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6583A2326C9A01E8D284BA43 /* ReferencePictureRenderTests.swift */; };
 		7090C911150DFF871D61CEDF /* RealSizeRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80FBFC9FC192FFEEB7B0BB66 /* RealSizeRenderTests.swift */; };
 		70D36899AB4870A8BA5FBC45 /* libPolyJobs.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 729E9B672CE2964A60276886 /* libPolyJobs.a */; };
@@ -2551,6 +2552,7 @@
 		0F02388EF5F6609F3EDCD3E6 /* GeometrySourceInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometrySourceInspector.swift; sourceTree = "<group>"; };
 		0F30F71CCCAAEFB6C2546E15 /* MCPGameAsset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPGameAsset.swift; sourceTree = "<group>"; };
 		0F4853F4C1059EA55BF1CA2E /* MCPWear.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPWear.swift; sourceTree = "<group>"; };
+		0F614D84711CDCAB38AB62F7 /* CADLinkPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CADLinkPanel.swift; sourceTree = "<group>"; };
 		0F7767EA4AD07C858C096C04 /* UVTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UVTool.swift; sourceTree = "<group>"; };
 		0FDF2DD9F9752445837E30A6 /* CurveCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurveCanvas.swift; sourceTree = "<group>"; };
 		0FF582EEBB09E31574A7DE49 /* SceneImportPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneImportPlan.swift; sourceTree = "<group>"; };
@@ -4516,6 +4518,7 @@
 				AC30ED5DEA1DB2A684912DAC /* BoneAttachTool.swift */,
 				D33FE1F93CE022ED5508B6DE /* BoneAttachViews.swift */,
 				57DC78CD78799BC6DA998ED3 /* BVHMotionView.swift */,
+				0F614D84711CDCAB38AB62F7 /* CADLinkPanel.swift */,
 				79DF4D6DF9D9F4BC95F932C6 /* CameraCutNote.swift */,
 				2AA14893D183152991B0BCFD /* CameraInspector.swift */,
 				7F7CEE3C1A8C538933572FA5 /* CameraSnapshots.swift */,
@@ -8531,6 +8534,7 @@
 				4BAA47F90DCB2A1E3B9D7CD4 /* BlendMigrationPanel.swift in Sources */,
 				08E758FA991064D6BD1E6603 /* BoneAttachTool.swift in Sources */,
 				2056F684D3B362E2D1404AC0 /* BoneAttachViews.swift in Sources */,
+				7070E539C0080621625EB50A /* CADLinkPanel.swift in Sources */,
 				1B0D8B34B74B5E3A83ABF581 /* CameraCutNote.swift in Sources */,
 				CF5BB4E8E05B5B8E65BB12DD /* CameraInspector.swift in Sources */,
 				C5D8D45201FCD97D26FA3E90 /* CameraSnapshots.swift in Sources */,
