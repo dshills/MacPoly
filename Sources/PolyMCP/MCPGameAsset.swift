@@ -165,10 +165,10 @@ extension MCPToolRegistry {
         let owners = ids.flatMap { Self.family(of: $0, in: scene) }.filter { scene.objects[$0]?.kind.meshData != nil }
         let found = try assetReport(owners, in: scene)
         var reply: [String: JSONValue] = ["assets": .array(found.assets)]
-        var warnings = found.warnings, errors = found.errors
+        var warnings = found.warnings, errors = found.errors, levelNotes = [String]()
         if args["engine"] != nil || args["format"] != nil {
-            let (engine, format) = try target(args), scene = try assetClips(args, in: scene)
-            var losses = [ExchangeLossItem](), notes = [String]()
+            let (engine, format) = try target(args), scene = Self.levels(for: engine, in: try assetClips(args, in: scene), notes: &levelNotes)
+            var losses = [ExchangeLossItem](), notes = levelNotes
             // As single files, the way that engines like it.
             for id in ids {
                 let report = ExchangeRegistry.preflight(format, snapshot: scene, selection: SelectionState(selectedObjectIDs: [id]), gameAssets: engine)
@@ -238,8 +238,10 @@ extension MCPToolRegistry {
 
     func handleGameAssetExport(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         guard args["clips"] == nil || args["frame"] == nil else { throw Self.invalid("Use clips or frame, not both.") }
-        let scene = try assetClips(args, in: await host.readSnapshot())
-        let ids = try assetObjects(args, in: scene) ?? [], (engine, format) = try target(args)
+        let (engine, format) = try target(args)
+        var notes = [String]()
+        let scene = Self.levels(for: engine, in: try assetClips(args, in: await host.readSnapshot()), notes: &notes)
+        let ids = try assetObjects(args, in: scene) ?? []
         guard !ids.isEmpty else { throw Self.invalid("Name at least one object in 'objects'.") }
         let approved = try Set((args["allowLoss"]?.arrayValue ?? []).map { code in
             guard let known = code.stringValue.flatMap(ExchangeLossCode.init(rawValue:)) else { throw Self.invalid("Unknown code in 'allowLoss'. Use \(ExchangeLossCode.allCases.map(\.rawValue).joined(separator: ", ")).") }
@@ -302,7 +304,7 @@ extension MCPToolRegistry {
         }
         let clips = frame == nil ? scene.clips.values.map(\.name).sorted() : []
         // Every other loss of motion was refused above, so this is the only one left.
-        return .json(.object(["files": .array(files), "notes": .array(isSampled ? [.string(Self.sampledNote)] : []), "clips": .array(clips.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
+        return .json(.object(["files": .array(files), "notes": .array((notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
                               "warnings": .array(Self.unique(warnings).map { .string($0) })]))
     }
 
@@ -317,6 +319,20 @@ extension MCPToolRegistry {
         }
         var result = scene
         result.objects[id]?.transform.translation = .zero
+        return result
+    }
+
+    /// Godot makes its own reduced levels and ignores those in a file, so only levels made by hand are worth sending.
+    private static func levels(for engine: GameAssetConvention, in scene: DocumentSnapshot, notes: inout [String]) -> DocumentSnapshot {
+        guard engine == .godot else { return scene }
+        var result = scene, names = [String]()
+        for (id, object) in scene.objects {
+            guard var spec = object.gameAsset, !spec.levels.isEmpty, spec.levels.allSatisfy({ if case .reduced = $0.source { true } else { false } }) else { continue }
+            spec.levels = []
+            result.objects[id]?.gameAsset = spec
+            names.append(object.name)
+        }
+        if !names.isEmpty { notes.append("Godot makes its own detail levels on import, so the generated ones were left out. Keep Generate LODs on in its import settings.") }
         return result
     }
 

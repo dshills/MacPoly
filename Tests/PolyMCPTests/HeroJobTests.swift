@@ -127,6 +127,24 @@ final class HeroJobTests: XCTestCase {
         }
     }
 
+    func testFramingShowsEverythingAndGodotGetsNoGeneratedLevels() async throws {
+        try await call("build_steps", #"""
+        {"label":"Set","steps":[{"op":"object.add","name":"Pole","primitive":"cylinder"},{"op":"object.transform","id":"Pole","translation":[0,2,0],"scale":[0.3,2,0.3]},
+          {"op":"object.add","name":"Rock","primitive":"sphere"},{"op":"object.transform","id":"Rock","translation":[4,0.5,1]}]}
+        """#)
+        for angle in [0, 32, 90] {
+            let framed = try await call("camera_frame_subject", #"{"azimuthDegrees":\#(angle)}"#)
+            XCTAssertEqual(framed["allInside"]?.boolValue, true)
+            let near = try await call("camera_frame_subject", #"{"azimuthDegrees":\#(angle),"distanceScale":1}"#)
+            XCTAssertEqual(near["allInside"]?.boolValue, false)
+            XCTAssertNotNil(near["note"]?.stringValue)
+        }
+        try await call("game_asset_set", #"{"objects":["Rock"],"levels":[{"below":0.3,"share":0.5}]}"#)
+        let godot = try await call("game_asset_check", #"{"objects":["Rock"],"engine":"godot","format":"glb"}"#)
+        XCTAssertTrue(godot["notes"]?.arrayValue?.contains { $0.stringValue?.contains("Godot") == true } == true, "\(godot)")
+        XCTAssertFalse(godot["warnings"]?.arrayValue?.contains { $0.stringValue?.contains("LOD0") == true } == true, "\(godot)")
+    }
+
     func testMistakesInKeysNameThePlaceAndChangeNothing() async throws {
         let bad: [(String, String)] = [
             (#"[{"frame":0,"moves":[{"bone":"Knee","axis":[1,0,0],"degrees":5}]}]"#, "Knee"),

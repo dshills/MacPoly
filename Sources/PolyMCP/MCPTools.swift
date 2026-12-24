@@ -1463,7 +1463,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "camera_frame_subject",
-            description: "Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length, returning exact calibrated focusDistance for thin-lens optical DoF.",
+            description: "Automatically frame a subject (specified objects or all visible meshes) with a perspective camera from any azimuth/elevation angle and focal length. Everything named is inside the picture unless you pass a smaller distanceScale. Returns exact calibrated focusDistance for thin-lens optical DoF.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "camera": MCPSchemaBuilder.string("Optional existing camera name or UUID to update (creates a new camera if omitted)."),
@@ -1472,7 +1472,7 @@ internal struct MCPToolRegistry: Sendable {
                     "azimuthDegrees": MCPSchemaBuilder.number("Horizontal orbit angle around +Y in degrees (0 = +Z front, 35 = 3/4 front-right, default 32)."),
                     "elevationDegrees": MCPSchemaBuilder.number("Vertical elevation angle in degrees (-60..85, default 24)."),
                     "focalLengthMM": MCPSchemaBuilder.number("Perspective focal length in mm (default 50)."),
-                    "distanceScale": MCPSchemaBuilder.number("Framing tightness multiplier (smaller = tighter macro close-up, default 3.1)."),
+                    "distanceScale": MCPSchemaBuilder.number("Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says."),
                     "setActive": MCPSchemaBuilder.boolean("Set as the active render camera (default true).")
                 ]
             )
@@ -10479,9 +10479,18 @@ internal struct MCPToolRegistry: Sendable {
 
         let center = (bMin + bMax) * 0.5
         let radius = max(0.15, simd_length(bMax - bMin) * 0.5)
-        let dist = radius * distScale * (focalMM / 50.0)
         let az = azimuthDeg * .pi / 180.0
         let el = elevationDeg * .pi / 180.0
+        // How far back every corner of the box needs the camera. The width of the view is fixed, so the widest picture is the lowest one.
+        let away = SIMD3<Double>(sin(az) * cos(el), sin(el), cos(az) * cos(el)), right = SIMD3<Double>(cos(az), 0, -sin(az)), up = simd_cross(away, right)
+        let aspect = max(16.0 / 9.0, Double(snapshot.renderSettings.width) / Double(max(1, snapshot.renderSettings.height)))
+        let wide = tan(CameraMath.horizontalFOVRadians(focalLengthMM: focalMM) / 2), tall = tan(CameraMath.verticalFOVRadians(focalLengthMM: focalMM, aspectRatio: aspect) / 2)
+        let needed = (0..<8).map { corner in
+            let offset = SIMD3<Double>(corner & 1 == 0 ? bMin.x : bMax.x, corner & 2 == 0 ? bMin.y : bMax.y, corner & 4 == 0 ? bMin.z : bMax.z) - center
+            return simd_dot(offset, away) + max(abs(simd_dot(offset, right)) / wide, abs(simd_dot(offset, up)) / tall)
+        }.max() ?? 0
+        let asked = radius * distScale * (focalMM / 50.0)
+        let dist = args["distanceScale"] == nil ? max(asked, needed * 1.06) : asked
         let eye = center + SIMD3<Double>(sin(az) * cos(el) * dist, sin(el) * dist, cos(az) * cos(el) * dist)
         let focusDist = simd_length(center - eye)
         let camXf = CameraMath.cameraWorldTransform(eye: eye, target: center)
@@ -10519,6 +10528,8 @@ internal struct MCPToolRegistry: Sendable {
         )
         let hist = await host.readHistorySummary()
         return .json(.object([
+            "allInside": .bool(dist >= needed),
+            "note": dist >= needed ? .null : .string("This close, parts of the subject are cut off. Leave out distanceScale, or use \((needed * 1.06 / (radius * focalMM / 50.0) * 100).rounded(.up) / 100) or more."),
             "cameraID": .string(camID.uuidString),
             "cameraName": .string(camName),
             "eye": .from(eye),
