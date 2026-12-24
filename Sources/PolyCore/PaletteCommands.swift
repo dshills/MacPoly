@@ -40,6 +40,7 @@ public extension DocumentSnapshot {
             material.metallicFactor = paint.metallic
             next.materials[link.material] = material
         }
+        next.matchHairToPalette(palette)
         for sheet in palette.sheets {
             guard let material = materials[sheet.material], var picture = PaletteSheet(reading: material, in: self) else { continue }
             let before = picture
@@ -101,17 +102,18 @@ public extension DocumentSnapshot {
 
     internal func collectedPalette() throws -> (after: DocumentSnapshot, left: [String]) {
         var next = palette ?? ProjectPalette(), left = [String](), tied = [MeshID: MeshHandle]()
-        let ids = objectOrder
+        let ids = objectOrder, roots = hairRootMaterials
         for id in ids {
             guard let object = objects[id], let data = object.kind.meshData else { continue }
             for case let slot? in data.materialSlots {
-                guard let material = materials[slot], next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
+                guard let material = materials[slot], !roots.contains(slot), next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
                 // White under paint only lets the paint show.
                 let c = material.baseColorFactor
                 if c.x == 1, c.y == 1, c.z == 1, meshes[data.meshID]?.renderColorLayerID != nil { continue }
                 if !next.join(material, owner: object.name), !left.contains(material.name) { left.append(material.name) }
             }
         }
+        linkHair(to: &next)
         // Colors that fill whole faces are meant. The shades between them come from soft edges.
         let painted = ids.compactMap { objects[$0]?.kind.meshData?.meshID }.reduce(into: [MeshID]()) { if !$0.contains($1), meshes[$1]?.renderColorLayerID != nil { $0.append($1) } }
         var counts = [SIMD3<UInt8>: (count: Int, color: SIMD3<Double>)]()
