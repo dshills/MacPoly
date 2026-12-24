@@ -639,7 +639,7 @@ private extension GeometryNode {
         switch kind {
         case .groupInput, .groupOutput, .setMaterial, .triangulate, .realizeInstances, .translateInstances, .rotateInstances, .scaleInstances,
              .joinGeometry: return "Geometry"
-        case .flipFaces, .shadeSmooth, .deleteGeometry, .separateGeometry: return fields?.readsShape == true ? nil : "Geometry"
+        case .flipFaces, .shadeSmooth, .deleteGeometry, .separateGeometry, .storeValue: return fields?.readsShape == true ? nil : "Geometry"
         case .switchGeometry: return setting("switch").boolValue == true ? "GeometryB" : "GeometryA"
         case .setPosition:
             let moves = fields.map { $0.outputs["position"] != nil || $0.outputs["offset"] != nil } ?? false
