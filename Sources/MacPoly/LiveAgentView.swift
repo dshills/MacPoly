@@ -10,12 +10,17 @@ struct LiveAgentCaption: View {
     @State private var showsSteps = true
 
     private var session: AgentSession { agent.session }
+    /// The smoke that this agent bakes, also after its call has ended.
+    private var bake: String? {
+        guard editor.volumes.starter.isAgent(agent), let id = editor.volumes.running else { return nil }
+        return editor.snapshot.objects[id]?.name ?? "smoke"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showsSteps, !session.steps.isEmpty { AgentStepList(steps: session.steps) }
             HStack(spacing: 12) {
-                AgentPulse(isBusy: session.current != nil && session.control.agentMayBuild)
+                AgentPulse(isBusy: (session.current != nil || bake != nil) && session.control.agentMayBuild)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 13, weight: .semibold))
                     Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
@@ -24,6 +29,12 @@ struct LiveAgentCaption: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("macpoly.agent.status")
                 Spacer(minLength: 16)
+                if let bake {
+                    Button("Stop Bake", systemImage: "stop.fill") { editor.volumes.cancel() }
+                        .labelStyle(.iconOnly)
+                        .help("Stop baking \(bake). Nothing changes")
+                        .accessibilityIdentifier("macpoly.agent.stopBake")
+                }
                 if agent.isQuiet {
                     Toggle("Follow", systemImage: "viewfinder", isOn: $agent.follows)
                         .toggleStyle(.button).labelStyle(.iconOnly)
@@ -63,7 +74,11 @@ struct LiveAgentCaption: View {
     }
 
     private var detail: String {
-        switch session.control {
+        if let bake {
+            if editor.volumes.isHeld { return "\(bake) is baked and waits until \(session.name) goes on" }
+            return "Baking \(bake), \(Int(((editor.volumes.progress ?? 0) * 100).rounded()))%"
+        }
+        return switch session.control {
         case .watching, .together: session.current?.text ?? (session.steps.isEmpty ? "Ready when you ask for something" : showsSteps ? "Waiting for the next step" : session.steps.last!.text)
         case .paused: agent.isWaiting ? "Waiting to go on" : "Nothing changes until you resume"
         case .yours: agent.isWaiting ? "\(session.name) is waiting for you to hand back" : "Hand back when you're ready"

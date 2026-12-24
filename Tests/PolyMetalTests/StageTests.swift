@@ -214,6 +214,166 @@ final class StageTests: XCTestCase {
         XCTAssertNotEqual(try settle(1), settled, "A change shows at once")
     }
 
+    /// A graphics reset takes a frame of the average with it. Without a report the damage stays for as long as the view stands still.
+    @MainActor
+    func testALostFrameDoesNotStayInTheRefinedPicture() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let scene = packet()
+        var pictures: [String: [UInt8]] = [:], single: [UInt8] = []
+        for name in ["calm", "unreported", "reported"] {
+            let renderer = MetalViewportRenderer(device: device)
+            let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
+            renderer.attach(to: view)
+            fix(view)
+            renderer.shadingMode = .materialPreview
+            renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+            renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+            renderer.currentPacket = scene
+            var last: (any MTLTexture)?
+            func draw() async throws {
+                last = view.currentDrawable?.texture
+                view.draw()
+                try wait(for: renderer)
+                try await Task.sleep(for: .milliseconds(3)) // Lets the main thread hear about it.
+            }
+            try await draw()
+            if name == "calm" { single = try pixels(of: XCTUnwrap(last), renderer) }
+            for _ in 0..<9 { try await draw() }
+            if name != "calm" {
+                let commands = try XCTUnwrap(renderer.commandQueue?.makeCommandBuffer()), pass = MTLRenderPassDescriptor()
+                pass.colorAttachments[0].texture = try XCTUnwrap(renderer.refinedPicture)
+                pass.colorAttachments[0].loadAction = .clear
+                pass.colorAttachments[0].clearColor = MTLClearColor(red: 8, green: 0, blue: 8, alpha: 1)
+                pass.colorAttachments[0].storeAction = .store
+                try XCTUnwrap(commands.makeRenderCommandEncoder(descriptor: pass)).endEncoding()
+                commands.commit()
+                if name == "reported" { renderer.simulatedFrameFailure = { _ in true } }
+                try await draw()
+                renderer.simulatedFrameFailure = nil
+                try await draw()
+                if name == "reported" {
+                    XCTAssertFalse(renderer.isSettled)
+                    let shown = try pixels(of: XCTUnwrap(last), renderer)
+                    XCTAssertLessThan(difference(shown, single), 0.5, "A clean single frame shows at once.")
+                }
+            }
+            for _ in 0..<400 where !renderer.isSettled { try await draw() }
+            XCTAssertTrue(renderer.isSettled, name)
+            try await draw()
+            pictures[name] = try pixels(of: XCTUnwrap(last), renderer)
+        }
+        let calm = try XCTUnwrap(pictures["calm"])
+        let before = try difference(XCTUnwrap(pictures["unreported"]), calm)
+        print(String(format: "REFINED damage that nobody reports: %.1f of 255 on average", before))
+        XCTAssertGreaterThan(before, 1, "This is what a lost frame did before there was a report.")
+        XCTAssertEqual(pictures["reported"], calm)
+    }
+
+    /// A frame whose uploads fail is never sent, although the refiner has counted it.
+    @MainActor
+    func testRefiningStartsOverAfterAFrameThatWasNeverSent() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
+        renderer.attach(to: view)
+        fix(view)
+        renderer.shadingMode = .materialPreview
+        renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+        let plain = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+        renderer.overlayContext = plain
+        renderer.currentPacket = packet()
+        func draw(_ frames: Int) throws {
+            for _ in 0..<frames { view.draw(); try wait(for: renderer) }
+        }
+        try draw(10)
+        XCTAssertFalse(renderer.isSettled)
+
+        // All graphics memory is taken when an overlay needs some. It does not change the picture below it.
+        let cache = try XCTUnwrap(renderer.resourceCache), before = renderer.diagnostics()
+        var sketch = SketchOverlayState(), crowded = plain
+        sketch.lines = [.init((0..<600).map { SIMD3(Double($0) * 0.001, 0, 0) }, color: SIMD4(1, 1, 1, 1))]
+        crowded.sketch = sketch
+        renderer.overlayContext = crowded
+        cache.clearAll()
+        var free = 0
+        XCTAssertThrowsError(try cache.resourceBroker.acquire(ResourceRequest(gpuResidencyBytes: .max))) {
+            free = ($0 as? ResourceRefusal)?.available ?? 0
+        }
+        let everything = try cache.resourceBroker.acquire(ResourceRequest(gpuResidencyBytes: free))
+        try draw(1)
+        everything.release()
+        renderer.overlayContext = plain
+        XCTAssertGreaterThan(renderer.diagnostics().cacheStats.uploadFailures, before.cacheStats.uploadFailures)
+        XCTAssertEqual(renderer.diagnostics().renderedFrameCount, before.renderedFrameCount, "That frame was not sent")
+
+        try draw(StageRefiner.frames - 1)
+        XCTAssertFalse(renderer.isSettled, "The average starts over, so one frame is still missing")
+        try draw(1)
+        XCTAssertTrue(renderer.isSettled)
+    }
+
+    /// After a loss the stage shows single pictures for a moment. Smoke would keep the graphics chip just as busy with an average of its own.
+    @MainActor
+    func testSmokeWaitsWhileTheStagePausesAfterALoss() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        _ = try SharedShaders.volumes(device: device)
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 96, height: 96), device: device)
+        renderer.attach(to: view)
+        fix(view)
+        renderer.shadingMode = .materialPreview
+        renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+        renderer.currentPacket = packet { scene in
+            var smoke = SceneObject(name: "Smoke", collectionID: scene.rootCollectionID, transform: .init(), kind: .empty)
+            // Fog is drawn as smoke is, and needs no bake.
+            smoke.volume = SceneVolume(kind: .fog, size: [3, 3, 3], look: VolumeLook(density: 0.6), fog: FogShape(edge: 0))
+            scene.objects[smoke.id] = smoke
+            scene.objectOrder.append(smoke.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(smoke.id)
+        }
+        func draw(_ frames: Int) throws {
+            for _ in 0..<frames { view.draw(); try wait(for: renderer) }
+        }
+        try draw(3)
+        XCTAssertNotNil(renderer.refinedPicture)
+        XCTAssertNil(renderer.volumeRest.average, "The stage averages whole pictures, smoke included.")
+        renderer.simulatedFrameFailure = { _ in true }
+        try draw(1)
+        renderer.simulatedFrameFailure = nil
+        try await Task.sleep(for: .milliseconds(20)) // Lets the main thread hear about it.
+        try draw(3)
+        XCTAssertEqual(renderer.volumeRest.count, 0)
+        XCTAssertNil(renderer.volumeRest.average, "Single pictures only, until the stage averages again.")
+
+        renderer.stage = nil
+        try draw(3)
+        XCTAssertGreaterThan(renderer.volumeRest.count, 0, "Without the stage this smoke is in sight and averaged.")
+    }
+
+    private func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
+        zip(a, b).map { abs(Double($0) - Double($1)) }.reduce(0, +) / Double(max(1, a.count))
+    }
+
+    @MainActor
+    func testALossCountsOnlyForThePresentAverage() {
+        let average = AverageGuard(), old = average.run
+        average.startOver()
+        XCTAssertNil(average.lost(old, at: 100), "That frame belongs to an earlier average.")
+        XCTAssertTrue(average.mayAverage(at: 100))
+        let run = average.run
+        XCTAssertEqual(average.lost(run, at: 100), .averageAgain(after: 0.25))
+        XCTAssertNil(average.lost(run, at: 100), "Frames lost together count once.")
+        XCTAssertFalse(average.mayAverage(at: 100.2))
+        XCTAssertTrue(average.mayAverage(at: 100.25))
+        var last: AverageGuard.Loss?
+        for _ in 0..<5 { last = average.lost(average.run, at: 101) }
+        XCTAssertEqual(last, .stop)
+        average.pictureChanged(at: 120)
+        XCTAssertFalse(average.mayAverage(at: 120))
+        average.pictureChanged(at: 161)
+        XCTAssertTrue(average.mayAverage(at: 161), "After a quiet minute a new picture tries again.")
+    }
+
     /// One pixel per point on every screen. Attaching turns automatic sizes on, and a Retina screen then asks for twice
     /// the size while the first drawable still has the old one, so the canvas skips that frame.
     @MainActor
@@ -229,26 +389,30 @@ final class StageTests: XCTestCase {
         commands.waitUntilCompleted()
     }
 
+    private func rings(_ count: Int) throws -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let mesh = MeshID()
+        scene.meshes[mesh] = .torus(id: mesh, majorRadius: 0.62, minorRadius: 0.19, majorSegments: 96, minorSegments: 32)
+        scene.objects[cube.id]?.kind = .mesh(MeshObjectData(meshID: mesh, materialSlots: [nil]))
+        for index in 1..<max(count, 2) where count > 1 {
+            var copy = try XCTUnwrap(scene.objects[cube.id])
+            copy = SceneObject(name: "T\(index)", collectionID: copy.collectionID, transform: copy.transform, kind: copy.kind)
+            copy.transform.translation = SIMD3(Double(index % 20) * 1.8, 0.19, Double(index / 20) * 1.8)
+            scene.objects[copy.id] = copy
+            scene.objectOrder.append(copy.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(copy.id)
+        }
+        return scene
+    }
+
     /// Prints how long the graphics chip works on a frame with and without the stage while the camera moves. Runs only when asked for.
     @MainActor
     func testFrameTimes() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_STAGE_TIMES"] == "1" else { throw XCTSkip("Set MACPOLY_STAGE_TIMES=1") }
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         for (name, count) in [("1 shape", 1), ("400 shapes", 400)] {
-            var scene = DocumentSnapshot.makeDefault()
-            let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
-            let mesh = MeshID()
-            scene.meshes[mesh] = .torus(id: mesh, majorRadius: 0.62, minorRadius: 0.19, majorSegments: 96, minorSegments: 32)
-            scene.objects[cube.id]?.kind = .mesh(MeshObjectData(meshID: mesh, materialSlots: [nil]))
-            for index in 1..<max(count, 2) where count > 1 {
-                var copy = try XCTUnwrap(scene.objects[cube.id])
-                copy = SceneObject(name: "T\(index)", collectionID: copy.collectionID, transform: copy.transform, kind: copy.kind)
-                copy.transform.translation = SIMD3(Double(index % 20) * 1.8, 0.19, Double(index / 20) * 1.8)
-                scene.objects[copy.id] = copy
-                scene.objectOrder.append(copy.id)
-                scene.collections[scene.rootCollectionID]?.objectIDs.append(copy.id)
-            }
-            let still = SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 16.0 / 9)
+            let still = SceneEvaluator().evaluate(snapshot: try rings(count), aspectRatio: 16.0 / 9)
             for (label, stage) in [("plain", nil), ("golden hour", ViewStage(look: .goldenHour, isDark: false))] {
                 let renderer = MetalViewportRenderer(device: device)
                 let view = MTKView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), device: device)
@@ -272,6 +436,43 @@ final class StageTests: XCTestCase {
         }
     }
 
+    /// A real turn, with and without the smaller pictures of a moving view.
+    @MainActor
+    func testTurningTimes() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_STAGE_TIMES"] == "1" else { throw XCTSkip("Set MACPOLY_STAGE_TIMES=1") }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let evaluator = SceneEvaluator()
+        for count in [1, 400] {
+            let start = evaluator.evaluate(snapshot: try rings(count), aspectRatio: 16.0 / 9)
+            for (label, stage) in [("plain", nil), ("golden hour", ViewStage(look: .goldenHour, isDark: false))] {
+                for adapts in [false, true] {
+                    let renderer = MetalViewportRenderer(device: device)
+                    let view = MTKView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), device: device)
+                    renderer.attach(to: view)
+                    fix(view)
+                    renderer.shadingMode = .materialPreview
+                    renderer.stage = stage
+                    renderer.adaptsToMotion = adapts
+                    renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+                    renderer.currentPacket = start
+                    var times: [Double] = []
+                    let eye = start.cameraPositionWorld
+                    for frame in 0..<60 {
+                        let a = Double(frame) * 0.01
+                        renderer.currentPacket = evaluator.reproject(start, cameraOverride: .lookAt(
+                            eye: SIMD3(eye.x * cos(a) + eye.z * sin(a), eye.y, eye.z * cos(a) - eye.x * sin(a)), target: .zero, aspectRatio: 16.0 / 9))
+                        view.draw()
+                        try wait(for: renderer)
+                        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.002))
+                        times.append(renderer.lastGPUDurationMs)
+                    }
+                    let sorted = times.dropFirst(20).sorted()
+                    print("TURN \(count) \(label), adapts \(adapts): median \(String(format: "%.2f", sorted[sorted.count / 2])) ms, best \(String(format: "%.2f", sorted[0])), scale \(renderer.lastSceneScale), fewer samples \(renderer.drewFewerSamples)")
+                }
+            }
+        }
+    }
+
     @MainActor
     func testStagesAndTheRimCanBeSeen() throws {
         let plain = try draw(nil)
@@ -287,6 +488,39 @@ final class StageTests: XCTestCase {
         let stage = ViewStage(look: .showroom, isDark: true)
         let changed = zip(try draw(stage), try draw(stage, selected: true)).filter { $0 != $1 }.count
         XCTAssertGreaterThan(changed, 200, "The rim shows")
+    }
+
+    /// Thin shapes far above their shadow are easy to miss. With too few looks the floor got grainy and lighter while the view turned.
+    @MainActor
+    func testShadowsOfThinShapesStayTheSameWhileTheViewTurns() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let evaluator = SceneEvaluator(), start = evaluator.evaluate(snapshot: try rings(400), aspectRatio: 16.0 / 9), eye = start.cameraPositionWorld
+        let pictures = try [false, true].map { fewer in
+            let renderer = MetalViewportRenderer(device: device)
+            let view = MTKView(frame: CGRect(x: 0, y: 0, width: 960, height: 540), device: device)
+            renderer.attach(to: view)
+            fix(view)
+            renderer.shadingMode = .materialPreview
+            renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+            renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+            renderer.motion.hasSoftEffects = true
+            if fewer { for _ in 0..<2 { renderer.motion.record(milliseconds: 15, step: 0) } }
+            renderer.currentPacket = start
+            for a in [0.1, 0.2] {
+                renderer.currentPacket = evaluator.reproject(start, cameraOverride: .lookAt(
+                    eye: SIMD3(eye.x * cos(a) + eye.z * sin(a), eye.y, eye.z * cos(a) - eye.x * sin(a)), target: .zero, aspectRatio: 16.0 / 9))
+            }
+            let target = try XCTUnwrap(view.currentDrawable?.texture)
+            view.draw()
+            XCTAssertEqual(renderer.drewFewerSamples, fewer)
+            XCTAssertEqual(renderer.lastSceneScale, 1)
+            return try pixels(of: target, renderer)
+        }
+        let lighter = zip(pictures[1], pictures[0]).map { Double($0) - Double($1) }.reduce(0, +) / Double(pictures[0].count)
+        let apart = difference(pictures[1], pictures[0])
+        print("Thin shadows while turning: lighter by \(lighter), difference \(apart)")
+        XCTAssertLessThan(abs(lighter), 0.1)
+        XCTAssertLessThan(apart, 0.7, "It was 1.0 with half as many looks, and is 0.4 now")
     }
 
     @MainActor

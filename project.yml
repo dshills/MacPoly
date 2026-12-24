@@ -21,6 +21,11 @@ targets:
     platform: macOS
     sources:
       - path: Sources/PolyGeometry/src
+        excludes:
+          - pg_surface_pattern.cpp
+      # Drawing patterns into large images is fifty times slower without optimization, also in tests.
+      - path: Sources/PolyGeometry/src/pg_surface_pattern.cpp
+        compilerFlags: "-O2"
       - path: Sources/PolyGeometry/include
         buildPhase: none
     settings:
@@ -254,6 +259,10 @@ targets:
             # The Objective-C name, without the module. With a wrong name AppKit finds no writable type and turns Save off.
             NSDocumentClass: MacPolyDocument
         UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.macpoly.scene-rows
+            UTTypeDescription: Rows of the MacPoly scene list
+            UTTypeConformsTo:
+              - public.data
           - UTTypeIdentifier: com.macpoly.scene
             UTTypeDescription: MacPoly Scene Package
             UTTypeConformsTo:
@@ -314,8 +323,8 @@ targets:
             chmod +x "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly"
           fi
           if [ -d "${SRCROOT}/Examples" ]; then
-            mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples"
-            cp -Rf "${SRCROOT}/Examples/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples/" 2>/dev/null || true
+            "${SRCROOT}/Scripts/app_examples.sh" "${SRCROOT}/Examples" \
+              "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples" "${DERIVED_FILE_DIR}/examples.sha256"
           fi
           # Libraries that come with the app: the ones in git, and the ones an earlier build step made in .build/Libraries.
           # Ones that were taken out must not stay behind.
@@ -339,13 +348,14 @@ targets:
           cp -Rf "${SRCROOT}/Scripts/Rust/Cargo.toml" "${SRCROOT}/Scripts/Rust/src" "$scripting/Rust/"
           cp -f "${SRCROOT}/Scripts/compile.sh" "$scripting/"
           if [ -d "${SRCROOT}/docs" ]; then
+            # The milestones are records of how the app was made, for the repository only.
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs"
-            cp -Rf "${SRCROOT}/docs/." "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/" 2>/dev/null || true
+            /usr/bin/rsync -a --delete --delete-excluded --exclude .DS_Store --exclude /milestones "${SRCROOT}/docs/" "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/"
           fi
           # Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.
           stamp="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256"
-          copied=$(for folder in Examples docs Scripts/Python Scripts/Go Libraries .build/Libraries; do
-            if [ -d "$folder" ]; then find "$folder" -type f -exec stat -f '%N %z %m' {} +; fi
+          copied=$(for folder in Examples docs Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Libraries .build/Libraries; do
+            if [ -e "$folder" ]; then find "$folder" -type f -exec stat -f '%N %z %m' {} +; fi
           done | sort | shasum -a 256)
           if [ "$copied" != "$(cat "$stamp" 2>/dev/null || true)" ]; then echo "$copied" > "$stamp"; fi
     settings:
@@ -381,6 +391,7 @@ targets:
       - path: Tests/PolyCoreTests
       - path: Sources/MacPoly/StudioGuide.swift
       - path: Sources/MacPoly/StudioPalette.swift
+      - path: Sources/MacPoly/ProfileSketch.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsJointEditing.swift
     dependencies:
@@ -408,8 +419,20 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/FollowTarget.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
+      - path: Sources/MacPoly/VolumeEditing.swift
+      - path: Sources/MacPoly/VolumeController.swift
+      - path: Sources/MacPoly/VolumeCanvas.swift
+      - path: Sources/MacPoly/CanvasClick.swift
+      - path: Sources/MacPoly/TimelineAxis.swift
+      - path: Sources/MacPoly/TimelineViewState.swift
+      - path: Sources/MacPoly/KeyEditSession.swift
+      - path: Sources/MacPoly/KeyPointer.swift
+      - path: Sources/MacPoly/DopeSheetPainter.swift
+      - path: Sources/MacPoly/CanvasRaster.swift
+      - path: Sources/MacPoly/CurveGraphPainter.swift
       - path: Sources/MacPoly/MaterialNodeEdits.swift
       - path: Sources/MacPoly/MaterialNodeLayout.swift
       - path: Sources/MacPoly/MaterialNodeSession.swift
@@ -417,6 +440,7 @@ targets:
       - path: Sources/MacPoly/TextStudioBuffer.swift
     dependencies:
       - target: PolyEvaluation
+      - target: PolyStorage
       - target: PolyCore
       - target: PolyGeometry
     settings:
@@ -484,6 +508,10 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyMCPTests
+      - path: Sources/MacPoly/PhysicsEditing.swift
+      - path: Sources/MacPoly/VolumeEditing.swift
+      - path: Sources/MacPoly/VolumeController.swift
+      - path: Sources/MacPoly/VolumeAgentBakes.swift
     dependencies:
       - target: PolyMCP
       - target: PolyJobs
@@ -537,6 +565,9 @@ targets:
     platform: macOS
     sources:
       - path: Tests/MacPolyUITests
+      # Read from the test's own bundle, because macOS asks before an app reads a removable drive.
+      - path: Fixtures/Parity/usd/motion.usda
+        buildPhase: resources
     dependencies:
       - target: MacPoly
 

@@ -78,7 +78,13 @@ struct InstanceUniforms {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion;
     float4 closure;
+    uint4 pointColor; // x = offset of the corner colors, two entries each
 };
+
+inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
+    if (binding.x >= 0xfffffffeu) return float4(1.0f);
+    return float4(coordinates[binding.x + 2u * vid], coordinates[binding.x + 2u * vid + 1u]);
+}
 
 inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
@@ -164,6 +170,7 @@ constant uint kPostFlagSSAO  = 1u << 0;
 constant uint kPostFlagBloom = 1u << 1;
 constant uint kPostFlagFXAA  = 1u << 2;
 constant uint kPostFlagOrtho = 1u << 3;
+constant uint kPostFlagFewer = 1u << 4;
 
 // Material flag bits
 constant uint kMatFlagBaseColorTex         = 1u << 0;
@@ -406,6 +413,7 @@ inline float interleavedGradientNoise(float2 pos) {
 
 // True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
 constant bool kStage [[function_constant(1)]];
+constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
 
 // 16-tap Vogel-disk rotated soft PCF with slope-scaled bias
 inline float sampleShadowPCF(
@@ -437,6 +445,9 @@ inline float sampleShadowPCF(
     float compareDepth = ndc.z - bias;
     float filterRadius = frame.shadowParams.y * 2.25f;
     float2 slope = float2(0.0f);
+    // The stage asks for fewer samples while its view turns.
+    const bool fewer = kStage && frame.shadowParams.x >= 3.0f;
+    const int looks = 12, taps = fewer ? 8 : 16;
 
     // Only the working stage asks for this: the edge gets softer the farther the caster is.
     if (kStage) {
@@ -452,8 +463,10 @@ inline float sampleShadowPCF(
             // At a grazing angle the plane would run through the whole map.
             slope *= min(1.0f, 4.0f / max(length(slope), 1e-6f));
         }
-        for (int k = 0; k < 12; ++k) {
-            float r = sqrt((float(k) + 0.5f) / 12.0f), a = float(k) * 2.39996323f + turn;
+        // Fewer looks would miss thin shapes, and their shadow would turn grainy and too light. Unrolled, this loop is slower.
+        #pragma clang loop unroll(disable)
+        for (int k = 0; k < looks; ++k) {
+            float r = sqrt((float(k) + 0.5f) / float(looks)), a = float(k) * 2.39996323f + turn;
             float2 offset = float2(cos(a), sin(a)) * (r * search);
             float depth = shadowMap.sample(plain, uv + offset);
             if (depth < compareDepth + dot(slope, offset)) { blockers += depth; found += 1.0f; }
@@ -467,13 +480,13 @@ inline float sampleShadowPCF(
     const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
 
-    for (int k = 0; k < 16; ++k) {
-        float r = sqrt((float(k) + 0.5f) / 16.0f);
+    for (int k = 0; k < taps; ++k) {
+        float r = sqrt((float(k) + 0.5f) / float(taps));
         float theta = float(k) * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
         visibility += shadowMap.sample_compare(shadowSampler, uv + offset, kStage ? compareDepth + dot(slope, offset) : compareDepth);
     }
-    return visibility * (1.0f / 16.0f);
+    return visibility / float(taps);
 }
 
 inline float3 acesFilmicToneMap(float3 x) {
@@ -2601,6 +2614,7 @@ struct MeshVaryings {
     uint vertexIDLo [[flat]];
     uint faceIDLo [[flat]];
     uint instanceIndex [[flat]];
+    float4 pointColor [[function_constant(kPointColors)]];
 };
 
 vertex MeshVaryings mesh_vertex_instanced(
@@ -2640,6 +2654,7 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.worldNormal = N;
     out.worldTangent = T;
     out.tangentParity = rawParity * detSign;
+    if (kPointColors) out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
     out.normalUV = mapUV(maps.normal, vid, float2(v.uv), coordinates);
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
@@ -2825,7 +2840,11 @@ fragment float4 pbr_fragment_instanced(
     texture2d_array<float> emissiveTex [[texture(4)]],
     depth2d<float> shadowMapTex [[texture(5)]],
     texture2d<float> hdriTex [[texture(6)]],
-    texture2d_array<float> skyLightTex [[texture(7)]],
+    texture2d_array<float> skyLightTex [[texture(8)]],
+#if MACPOLY_VOLUMES
+    constant SmokeLight& smokeLight [[buffer(8)]],
+    texture3d<float> smokeMap [[texture(7)]],
+#endif
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
@@ -2837,6 +2856,7 @@ fragment float4 pbr_fragment_instanced(
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor * placementColor(inst);
+    if (kPointColors) baseColor *= in.pointColor;
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
         baseColor.rgb = fallbackCheckerLinear(in.uv);
     } else if ((mat.flags & kMatFlagBaseColorTex) != 0u) {
@@ -2925,7 +2945,9 @@ fragment float4 pbr_fragment_instanced(
 
     // 5. Solid Shading Mode (clean studio MatCap/headlamp shading)
     if (frame.shadingMode == 1u) {
-        float3 solidColor = studioLighting(frame, N, placementColor(inst).rgb, in.mask, inst.selectionTint);
+        float3 clay = placementColor(inst).rgb;
+        if (kPointColors) clay *= in.pointColor.rgb;
+        float3 solidColor = studioLighting(frame, N, clay, in.mask, inst.selectionTint);
         float alphaOut = ((inst.flags & kInstFlagXRay) != 0u) ? 0.45f : opacity;
         return float4(solidColor * alphaOut, alphaOut);
     }
@@ -2982,6 +3004,9 @@ fragment float4 pbr_fragment_instanced(
                 L = safeNormalize(-light.directionAndRange.xyz, float3(0.0f, 1.0f, 0.0f));
                 if (!shadowUsed && light.spotParams.z > 0.5f) {
                     shadowFactor = sampleShadowPCF(in.worldPos, geomN, L, in.position.xy, frame, shadowMapTex, shadowSampler);
+#if MACPOLY_VOLUMES
+                    shadowFactor *= smokeShade(smokeLight, smokeMap, in.worldPos);
+#endif
                     shadowUsed = true;
                 }
             } else if (kind == 3u) {
@@ -3425,10 +3450,35 @@ fragment float4 accumulate_linear_fragment(
     return sampleVal * resolve.sampleWeight;
 }
 
+// The brightest value in each square of 16 by 16 pixels. Glare comes only from very bright pixels, so the resolve pass can
+// leave out its many reads wherever none are near.
+constant int kBrightTile = 16;
+
+kernel void bright_tiles_kernel(
+    uint2 tile [[thread_position_in_grid]],
+    texture2d<float, access::read> picture [[texture(0)]],
+    texture2d<float, access::write> tiles [[texture(1)]]
+) {
+    uint2 first = tile * uint(kBrightTile), end = min(first + uint(kBrightTile), uint2(picture.get_width(), picture.get_height()));
+    float3 most = float3(0.0f);
+    for (uint y = first.y; y < end.y; ++y) for (uint x = first.x; x < end.x; ++x) { most = max(most, picture.read(uint2(x, y)).rgb); }
+    tiles.write(float4(max(most.r, max(most.g, most.b)), 0.0f, 0.0f, 0.0f), tile);
+}
+
+// Whether a pixel up to `reach` away may be brighter than `limit`. The margin covers rounding.
+inline bool brightNear(texture2d<float> tiles, int2 coord, int2 reach, int2 size, float limit) {
+    int2 low = max(coord - reach, int2(0)) / kBrightTile, high = min(coord + reach, size - 1) / kBrightTile;
+    for (int y = low.y; y <= high.y; ++y) for (int x = low.x; x <= high.x; ++x) {
+        if (!(tiles.read(uint2(int2(x, y))).r <= limit * 0.999f)) { return true; }
+    }
+    return false;
+}
+
 fragment float4 resolve_linear_to_srgb_fragment(
     FullscreenVaryings in [[stage_in]],
     constant ResolveUniforms& resolve [[buffer(0)]],
-    texture2d<float> linearHDR [[texture(0)]]
+    texture2d<float> linearHDR [[texture(0)]],
+    texture2d<float> brightTiles [[texture(1)]]
 ) {
     uint2 coord = uint2(in.position.xy);
     float4 accum = linearHDR.read(coord);
@@ -3464,11 +3514,18 @@ fragment float4 resolve_linear_to_srgb_fragment(
 
     linearColor = max(linearColor, float3(0.0f)) * resolve.exposureLinear;
 
-    if (glareStrength > 0.002f && texW > 4) {
+    // Without the map every pixel looks for glare, which gives the same picture.
+    bool hasTiles = (resolve.pad0 & 0x100u) != 0u;
+    bool streaks = glareStrength > 0.002f && texW > 4
+        && (!hasTiles || brightNear(brightTiles, int2(coord), int2(28, 0), int2(texW, texH), 1.25f / resolve.exposureLinear));
+    // Rays need brighter pixels than streaks do, but also find them above and below.
+    bool rays = glareStrength > 0.002f && texW > 4 && texH > 4
+        && (!hasTiles || brightNear(brightTiles, int2(coord), int2(7, 12), int2(texW, texH), 2.8f / resolve.exposureLinear));
+    if (streaks || rays) {
         // Silky-smooth contiguous 1px-stride 28-tap horizontal Panavision anamorphic lens streak (zero stepping or combing!)
         float3 streak = float3(0.0f);
         float weightSum = 0.0f;
-        for (int dx = 1; dx <= 28; ++dx) {
+        for (int dx = 1; dx <= 28 && streaks; ++dx) {
             float w = exp(-float(dx) * 0.105f);
             uint2 cL = uint2(uint(clamp(int(coord.x) - dx, 0, texW - 1)), coord.y);
             uint2 cR = uint2(uint(clamp(int(coord.x) + dx, 0, texW - 1)), coord.y);
@@ -3485,7 +3542,7 @@ fragment float4 resolve_linear_to_srgb_fragment(
         // V6.0 6-Point Cinema Optical Aperture Starburst Diffraction Spikes (±60 deg on HDR peaks)
         float3 starRays = float3(0.0f);
         float starW = 0.0f;
-        if (texH > 4) {
+        if (rays) {
             for (int st = 1; st <= 14; ++st) {
                 float w = exp(-float(st) * 0.22f);
                 int ox = int(round(float(st) * 0.50f));
@@ -3645,7 +3702,7 @@ kernel void post_ssao_kernel(
 
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
-    const uint kSamples = 12u;
+    const uint kSamples = (pp.flags & kPostFlagFewer) != 0u ? 6u : 12u;
     const float kGoldenAngle = 2.39996323f;
 
     for (uint s = 0u; s < kSamples; ++s) {

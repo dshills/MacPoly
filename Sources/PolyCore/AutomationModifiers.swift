@@ -3,8 +3,8 @@ import Foundation
 /// The modifier vocabulary of the automation registry. Kinds and settings use
 /// the names of the MCP `modifier_add` tool.
 enum AutomationModifiers {
-    static let kinds = ["array", "bevel", "boolean", "curve", "curveArray", "decimate", "displace", "mirror", "remesh", "screw", "shrinkwrap",
-                        "simpleDeform", "smooth", "solidify", "subdivide", "transfer", "weightedNormal", "weld", "wireframe"]
+    static let kinds = (["array", "bevel", "boolean", "curve", "curveArray", "decimate", "displace", "mirror", "remesh", "screw", "shrinkwrap",
+                        "simpleDeform", "smooth", "solidify", "subdivide", "transfer", "weightedNormal", "weld", "wireframe"] + AutomationShaping.kinds).sorted()
 
     private static let channels: [(String, SurfaceTransferChannels)] = [
         ("uv", .uv), ("mask", .mask), ("normal", .normal), ("materialSlot", .materialSlot)
@@ -20,9 +20,11 @@ enum AutomationModifiers {
         case .array(let count, let offset, let rotation, let scale):
             return ("array", ["count": .number(Double(count)), "offset": .vector(offset),
                               "rotationDegrees": .vector(rotation), "scale": .vector(scale)])
-        case .bevel(let width, let segments, let filter, let angle):
+        case .bevel(let width, let segments, let filter, let angle, let shape):
             return ("bevel", ["width": .number(width), "segments": .number(Double(segments)),
-                              "filter": .text(filter.rawValue), "angleDegrees": .number(angle)])
+                              "filter": .text(filter.rawValue), "angleDegrees": .number(angle), "points": .flag(shape.points),
+                              "profile": .number(shape.profile), "corner": .text(shape.corner.rawValue),
+                              "earlierCorners": .flag(shape.earlierCorners)])
         case .solidify(let thickness, let offset, let rim):
             return ("solidify", ["thickness": .number(thickness), "offset": .number(offset), "createRim": .flag(rim)])
         case .subdivide(let levels, let viewport, let boundaries, let corners):
@@ -80,6 +82,7 @@ enum AutomationModifiers {
                 "distance": .number(s.distance), "gap": .number(s.gap)]
             if let target = s.target { values["targetObject"] = .text(target.uuidString) }
             return ("curveArray", values)
+        case .surface(.shape(let operation)): return AutomationShaping.describe(operation)
         case .surface(.lattice): return ("lattice", nil)
         case .hairStrands: return ("hairStrands", nil)
         case .particleEmitter: return ("particleEmitter", nil)
@@ -106,8 +109,10 @@ enum AutomationModifiers {
                           offset: try s.vector3("offset", SIMD3(2.5, 0, 0)),
                           rotationDegrees: try s.vector3("rotationDegrees", .zero), scale: try s.vector3("scale", SIMD3(1, 1, 1)))
         case "bevel":
-            kind = .bevel(width: try s.number("width", 0.05, in: 0...1e6), segments: try s.integer("segments", 2, in: 1...8),
-                          filter: try s.choice("filter", .angle), angleDegrees: try s.number("angleDegrees", 30, in: 0...180))
+            kind = .bevel(width: try s.number("width", 0.05, in: 0...1e6), segments: try s.integer("segments", 2, in: BevelShape.segmentRange),
+                          filter: try s.choice("filter", .angle), angleDegrees: try s.number("angleDegrees", 30, in: 0...180),
+                          shape: BevelShape(points: try s.flag("points", false), profile: try s.number("profile", 0.5, in: 0...1),
+                                            corner: try s.choice("corner", .smooth), earlierCorners: try s.flag("earlierCorners", false)))
         case "solidify":
             kind = .solidify(thickness: try s.number("thickness", 0.05), offset: try s.number("offset", 0),
                              createRim: try s.flag("createRim", true))
@@ -179,6 +184,10 @@ enum AutomationModifiers {
             kind = .surface(.transfer(.init(target: try object(), channels: channel,
                                             maxDistance: try s.number("maxDistance", 0, in: 0...1e9))))
         default:
+            if let operation = try AutomationShaping.make(name, settings: &s, target: target) {
+                kind = .shape(operation)
+                break
+            }
             throw AutomationError("\(context): unknown modifier kind '\(name.prefix(64))'. Supported: \(kinds.joined(separator: ", ")).")
         }
         try s.finish()

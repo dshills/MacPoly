@@ -167,6 +167,7 @@ struct BlendProjection {
             losses.formUnion(rig.losses)
             armatures.append(rig)
             if skeleton.ikConstraints.contains(where: { $0.weight > 0 }) { forced[.rig(id)] = "inverse kinematics" }
+            else if skeleton.carrier != nil { forced[.rig(id)] = "the object that carries it" }
             let relations = skeleton.relations
             if relations.contains(where: \.isActive) {
                 forced[.rig(id)] = skeleton.ikConstraints.contains { $0.weight > 0 } ? "inverse kinematics and bone constraints" : "bone constraints"
@@ -380,7 +381,12 @@ struct BlendProjection {
             if let rate = clip.action?.frameRate, abs(rate.value-Double(clip.fps)) > 1e-9 {
                 losses.insert("Clip \(clip.name) plays at \(clip.fps) fps in Blender, not \(rate.value) fps.")
             }
-            if clip.action != nil { losses.insert("Clip \(clip.name): action layers and markers stay in MacPoly.") }
+            if let action = clip.action {
+                losses.insert("Clip \(clip.name): \(action.holdsOnlyMarkers ? "markers" : "action layers and markers") stay in MacPoly.")
+            }
+            if !source.cameraCuts(clipID: clip.id).isEmpty {
+                losses.insert("Clip \(clip.name): camera changes at markers stay in MacPoly. Blender keeps one camera for the whole clip.")
+            }
         }
         if source.propertyAnimation?.custom.isEmpty == false { losses.insert("Custom animation properties stay in MacPoly.") }
         if let first = motions.first?.clip {

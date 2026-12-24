@@ -119,6 +119,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     public let pbrXRayPipeline: any MTLRenderPipelineState
     /// The same three for the stage, with its soft shadows.
     let stagePipelines: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
+    let pointColors: PointColorPipelines
     public let wireframeHDRPipeline: any MTLRenderPipelineState
 
     // Accumulation pass (RGBA32Float additive)
@@ -148,6 +149,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     // V1.8 Real-Time Post-Processing Compute Pipelines & Linear Clamp Sampler
     let skyGatherPipeline: any MTLComputePipelineState
     let skySoftPipeline: any MTLComputePipelineState
+    let brightTilesPipeline: any MTLComputePipelineState
     let skyLightPipeline: any MTLComputePipelineState
     public let postSSAOPipeline: any MTLComputePipelineState
     public let postBloomExtractPipeline: any MTLComputePipelineState
@@ -171,12 +173,17 @@ public final class PipelineCatalog: @unchecked Sendable {
 
         let shadowV = try requireFunction("shadow_vertex")
         let shadowF = try requireFunction("shadow_fragment")
-        let meshV = try requireFunction("mesh_vertex_instanced")
+        var plain = false
+        let meshConstants = MTLFunctionConstantValues()
+        meshConstants.setConstantValue(&plain, type: .bool, index: 2)
+        let meshV = try loaded.library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
+        pointColors = PointColorPipelines(library: loaded.library)
         func surfaceFunction(cutout: Bool, stage: Bool = false) throws -> any MTLFunction {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
+            constants.setConstantValue(&plain, type: .bool, index: 2)
             return try loaded.library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
         }
         let pbrF = try surfaceFunction(cutout: true)
@@ -433,6 +440,7 @@ public final class PipelineCatalog: @unchecked Sendable {
         }
         self.skyGatherPipeline = try buildCompute("sky_gather_kernel")
         self.skySoftPipeline = try buildCompute("sky_soft_kernel")
+        self.brightTilesPipeline = try buildCompute("bright_tiles_kernel")
         self.skyLightPipeline = try buildCompute("sky_light_kernel")
         self.postSSAOPipeline = try buildCompute("post_ssao_kernel")
         self.postBloomExtractPipeline = try buildCompute("post_bloom_extract_kernel")

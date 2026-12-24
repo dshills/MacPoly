@@ -41,6 +41,24 @@ final class BuildStepsTests: XCTestCase {
         XCTAssertEqual(undone.snapshot.semanticHash(), before.semanticHash())
     }
 
+    func testKeysAndMarkersWorkByName() async throws {
+        _ = try await host.applyCommand(.createClip(clip: AnimationClip(name: "Shot", endFrame: 48)), label: nil)
+        let answer = try await build("""
+        [{"op":"object.add","name":"Ball","primitive":"sphere"},
+         {"op":"curve.edit","clipID":"Shot","operation":"insert","ownerID":"Ball","channel":"position","frame":0,"vector":[0,0,0]},
+         {"op":"curve.edit","clipID":"Shot","operation":"insert","ownerID":"Ball","channel":"position","frame":24,"vector":[0,2,0]},
+         {"op":"key.move","clipID":"Shot","ownerID":"Ball","fromFrame":24,"frames":6},
+         {"op":"marker.edit","clipID":"Shot","operation":"add","name":"Land","frame":30},
+         {"op":"marker.edit","clipID":"Shot","operation":"update","markerID":"Land","frame":31}]
+        """)
+        XCTAssertFalse(answer.failed, "\(answer.reply)")
+        let ball = try await object("Ball"), scene = await host.readSnapshot(), clip = try XCTUnwrap(scene.clips.values.first { $0.name == "Shot" })
+        XCTAssertEqual(scene.animationCurves(clipID: clip.id).first { $0.owner == ball.id.rawValue }?.keys.map(\.tick), [0, clip.tick(atFrame: 30)])
+        XCTAssertEqual(clip.action?.markers.map(\.tick), [clip.tick(atFrame: 31)])
+        let later = try await build(#"[{"op":"marker.edit","clipID":"Shot","operation":"remove","markerID":"Land"},{"op":"clip.set","clipID":"Shot","name":"Bounce"}]"#)
+        XCTAssertFalse(later.failed, "\(later.reply)")
+    }
+
     func testCollectionsAndCopiesWorkByName() async throws {
         let answer = try await build("""
         [{"op":"collection.add","name":"House"},{"op":"collection.add","name":"Roof","parentCollectionID":"House"},

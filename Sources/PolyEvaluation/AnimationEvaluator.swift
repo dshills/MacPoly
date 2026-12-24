@@ -212,7 +212,13 @@ public struct AnimationEvaluator: Sendable {
         var shapeKeyWeights: [ShapeKeyID: Double] = [:]
 
         // Resolve strip timing once, then blend in authored order over the previous layer.
-        for sample in clip.actionSamples(at: tick) {
+        // Figures that this clip leaves alone go on with their own, each repeating at its own length.
+        var samples = clip.actionSamples(at: tick).map { (sample: $0, part: Companion?.none) }
+        for (rig, own, ahead) in snapshot.companions(of: clip) {
+            let part = Companion(rig, in: snapshot)
+            samples += own.actionSamples(at: own.repeated(tick - clip.startTick + ahead)).map { ($0, part) }
+        }
+        for (sample, part) in samples {
             guard let source = snapshot.clips[sample.clipID] else {
                 diagnostics.append(DiagnosticItem(code: "ANIM_ACTION_MISSING", severity: .error,
                     message: "Missing action in '\(clip.name)'.", targetEntity: sample.clipID.uuidString))
@@ -221,24 +227,23 @@ public struct AnimationEvaluator: Sendable {
             for track in source.tracks {
                 guard !track.keyframes.isEmpty else { continue }
                 let sortedKeys = ensureSortedKeyframes(track.keyframes)
-                let evalTick = remapTickForExtrapolation(sample.tick, keyframes: sortedKeys, extrapolation: track.extrapolation)
-
                 let channel = source.action?.channels.first(where: { $0.trackID == track.id })
                 let target: TrackTarget
                 if let slot = sample.slot {
                     guard let remapped = slot.remap(track.target) else { continue }
                     target = remapped
                 } else { target = track.target }
+                if let part, !part.contains(target) { continue }
                 switch target {
                 case .objectTranslation(let oid):
                     guard let object = snapshot.objects[oid] else { continue }
                     let rest = objectTransforms[oid]?.translation ?? object.transform.translation
                     let sampled = sample.blend(sampleVec3(
                         keyframes: sortedKeys,
-                        at: evalTick,
+                        at: sample.tick,
                         defaultValue: rest,
                         trackID: track.id,
-                        diagnostics: &diagnostics, channel: channel
+                        diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation
                     ), over: rest)
                     if !sampled.isFinite {
                         diagnostics.append(DiagnosticItem(code: "ANIM_NONFINITE_VALUE", severity: .error,
@@ -252,10 +257,10 @@ public struct AnimationEvaluator: Sendable {
                     let rest = objectTransforms[oid]?.rotation ?? object.transform.rotation
                     let sampled = sample.blend(sampleQuaternion(
                         keyframes: sortedKeys,
-                        at: evalTick,
+                        at: sample.tick,
                         defaultValue: rest,
                         trackID: track.id,
-                        diagnostics: &diagnostics
+                        diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation
                     ), over: rest)
                     objectTransforms[oid]?.rotation = sampled
 
@@ -268,10 +273,10 @@ public struct AnimationEvaluator: Sendable {
                     }
                     let sampled = sample.blend(sampleVec3(
                         keyframes: sortedKeys,
-                        at: evalTick,
+                        at: sample.tick,
                         defaultValue: rest,
                         trackID: track.id,
-                        diagnostics: &diagnostics, channel: channel
+                        diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation
                     ), over: rest)
                     let minMag = Transform.minScaleMagnitude
                     if !sampled.isFinite
@@ -300,10 +305,10 @@ public struct AnimationEvaluator: Sendable {
                     let rest = lightIntensities[oid] ?? lightData.intensity
                     let sampled = sample.blend(sampleScalar(
                         keyframes: sortedKeys,
-                        at: evalTick,
+                        at: sample.tick,
                         defaultValue: rest,
                         trackID: track.id,
-                        diagnostics: &diagnostics, channel: channel
+                        diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation
                     ), over: rest)
                     if !sampled.isFinite {
                         diagnostics.append(DiagnosticItem(
@@ -333,10 +338,10 @@ public struct AnimationEvaluator: Sendable {
                     let rest = cameraFocalLengths[oid] ?? restFL
                     let sampled = sample.blend(sampleScalar(
                         keyframes: sortedKeys,
-                        at: evalTick,
+                        at: sample.tick,
                         defaultValue: rest,
                         trackID: track.id,
-                        diagnostics: &diagnostics, channel: channel
+                        diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation
                     ), over: rest)
                     if !sampled.isFinite || sampled <= 0.1 {
                         diagnostics.append(DiagnosticItem(
@@ -357,10 +362,10 @@ public struct AnimationEvaluator: Sendable {
                     let rest = jointTranslations[jointID] ?? skeleton.poseOverrides[jointID]?.translation ?? joint.restLocalTransform.translation
                     let sampled = sample.blend(sampleVec3(
                         keyframes: sortedKeys,
-                        at: evalTick,
+                        at: sample.tick,
                         defaultValue: rest,
                         trackID: track.id,
-                        diagnostics: &diagnostics, channel: channel
+                        diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation
                     ), over: rest)
                     if !sampled.isFinite {
                         diagnostics.append(DiagnosticItem(code: "ANIM_NONFINITE_VALUE", severity: .error,
@@ -375,10 +380,10 @@ public struct AnimationEvaluator: Sendable {
                     let rest = jointRotations[jointID] ?? skeleton.poseOverrides[jointID]?.rotation ?? joint.restLocalTransform.rotation
                     let sampled = sample.blend(sampleQuaternion(
                         keyframes: sortedKeys,
-                        at: evalTick,
+                        at: sample.tick,
                         defaultValue: rest,
                         trackID: track.id,
-                        diagnostics: &diagnostics
+                        diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation
                     ), over: rest)
                     jointRotations[jointID] = sampled
 
@@ -386,8 +391,8 @@ public struct AnimationEvaluator: Sendable {
                     guard let skeleton = snapshot.skeletons[skeletonID],
                           let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
                     let rest = jointScales[jointID] ?? skeleton.poseOverrides[jointID]?.scale ?? joint.restLocalTransform.scale
-                    let sampled = sample.blend(sampleVec3(keyframes: sortedKeys, at: evalTick, defaultValue: rest,
-                                                          trackID: track.id, diagnostics: &diagnostics, channel: channel), over: rest)
+                    let sampled = sample.blend(sampleVec3(keyframes: sortedKeys, at: sample.tick, defaultValue: rest, trackID: track.id,
+                                                          diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation), over: rest)
                     if sampled.isFinite, simd_reduce_min(simd_abs(sampled)) >= Transform.minScaleMagnitude {
                         jointScales[jointID] = sampled
                     } else {
@@ -402,10 +407,10 @@ public struct AnimationEvaluator: Sendable {
                     let rest = shapeKeyWeights[shapeKeyID] ?? meshData.shapeKeys.first(where: { $0.id == shapeKeyID })?.weight ?? 0.0
                     let sampled = sample.blend(sampleScalar(
                         keyframes: sortedKeys,
-                        at: evalTick,
+                        at: sample.tick,
                         defaultValue: rest,
                         trackID: track.id,
-                        diagnostics: &diagnostics, channel: channel
+                        diagnostics: &diagnostics, channel: channel, extrapolation: track.extrapolation
                     ), over: rest)
                     if !sampled.isFinite {
                         diagnostics.append(DiagnosticItem(
@@ -444,8 +449,13 @@ public struct AnimationEvaluator: Sendable {
         forElapsedSeconds elapsedSeconds: Double,
         clip: AnimationClip
     ) -> Int64 {
+        playback(forElapsedSeconds: elapsedSeconds, clip: clip).tick
+    }
+
+    /// Where a repeating clip is, and how many ticks its earlier rounds took.
+    public static func playback(forElapsedSeconds elapsedSeconds: Double, clip: AnimationClip) -> (tick: Int64, passed: Int64) {
         let startTick = clip.startTick
-        guard elapsedSeconds.isFinite else { return startTick }
+        guard elapsedSeconds.isFinite else { return (startTick, 0) }
 
         let boundaryFrame: Int
         if let terminal = clip.terminalKeyFrame, terminal > clip.startFrame {
@@ -456,7 +466,7 @@ public struct AnimationEvaluator: Sendable {
 
         let cycleEndTick = clip.tick(atFrame: boundaryFrame)
         let cycleTicks = cycleEndTick - startTick
-        guard cycleTicks > 0 else { return startTick }
+        guard cycleTicks > 0 else { return (startTick, 0) }
 
         let cycleSeconds = TimeClock.ticksToSeconds(cycleTicks)
         // Guard against Int64 overflow for extraordinarily large elapsedSeconds by folding in seconds first only when needed.
@@ -473,7 +483,7 @@ public struct AnimationEvaluator: Sendable {
         if remainder < 0 {
             remainder += cycleTicks
         }
-        return startTick + remainder
+        return (startTick + remainder, max(0, elapsedTicks - remainder))
     }
 
     // MARK: - World Transform Hierarchy (SCN-01)
@@ -560,6 +570,15 @@ public struct AnimationEvaluator: Sendable {
             case .objectScale, .jointScale:
                 diagnostics.append(contentsOf: validateScaleTrack(track, channel: clip.action?.channels.first { $0.trackID == track.id }))
             case .objectRotation, .jointRotation:
+                if !track.extrapolation.worksOnRotation {
+                    diagnostics.append(DiagnosticItem(
+                        code: "ANIM_UNSUPPORTED_QUAT_EXTRAPOLATION",
+                        severity: .error,
+                        message: "A rotation track does not support \(track.extrapolation.displayName).",
+                        targetEntity: track.id.uuidString,
+                        suggestedAction: "Choose Constant, Cycle or Ping-Pong."
+                    ))
+                }
                 for key in track.keyframes where key.interpolation == .cubicHermite {
                     diagnostics.append(DiagnosticItem(
                         code: "ANIM_UNSUPPORTED_QUAT_CUBIC",
@@ -638,6 +657,19 @@ public struct AnimationEvaluator: Sendable {
                     continue
                 }
 
+                if k0.interpolation == .linear, let range = channel?.eases?.first(where: { $0.keyID == k0.id })?.curve.range {
+                    let reach = [range.lowerBound, range.upperBound].map { p0 + (p1 - p0) * $0 }
+                    if reach.contains(where: { abs($0) < minScale || $0 * p0 <= 0 }) {
+                        diagnostics.append(DiagnosticItem(
+                            code: "ANIM_SCALE_ZERO_CROSSING",
+                            severity: .error,
+                            message: "Easing takes scale \(axisNames[axis]) across zero between ticks \(k0.tick) and \(k1.tick).",
+                            targetEntity: track.id.uuidString,
+                            suggestedAction: "Choose Sine or Cubic easing, or bring the two keys closer together."
+                        ))
+                    }
+                }
+
                 // 2. Analytic cubic Hermite interior extrema check for overshoot across zero
                 if k0.interpolation == .cubicHermite && dt > 0.0 {
                     let m0 = tangentComponent(k0.outTangent, index: axis) * (channel?.handles.first { $0.keyID == k0.id }.map { $0.outgoing * 3 } ?? 1)
@@ -660,13 +692,13 @@ public struct AnimationEvaluator: Sendable {
 
     // MARK: - Channel Sampling Primitives
 
-    /// Remaps `tick` according to track extrapolation mode (`.constant`, `.cycle`, `.pingPong`).
+    /// The tick inside the keys that plays at `tick`. `.constant` and `.continueSlope` return it unchanged.
     public static func remapTickForExtrapolation(
         _ tick: Int64,
         keyframes: [Keyframe],
         extrapolation: TrackExtrapolation
     ) -> Int64 {
-        guard extrapolation != .constant,
+        guard extrapolation != .constant, extrapolation != .continueSlope,
               let first = keyframes.first,
               let last = keyframes.last,
               last.tick > first.tick else {
@@ -678,9 +710,9 @@ public struct AnimationEvaluator: Sendable {
         }
         let offset = Int128(tick) - Int128(first.tick)
         switch extrapolation {
-        case .constant:
+        case .constant, .continueSlope:
             return tick
-        case .cycle:
+        case .cycle, .cycleOffset:
             var m = offset % span
             if m < 0 { m += span }
             return Int64(Int128(first.tick) + m)
@@ -705,13 +737,12 @@ public struct AnimationEvaluator: Sendable {
     ) -> Double {
         var ignored: [DiagnosticItem] = []
         let sorted = ensureSortedKeyframes(track.keyframes)
-        let evalTick = remapTickForExtrapolation(tick, keyframes: sorted, extrapolation: track.extrapolation)
         return sampleScalar(
             keyframes: sorted,
-            at: evalTick,
+            at: tick,
             defaultValue: defaultValue,
             trackID: track.id,
-            diagnostics: &ignored, channel: channel
+            diagnostics: &ignored, channel: channel, extrapolation: track.extrapolation
         )
     }
 
@@ -724,13 +755,12 @@ public struct AnimationEvaluator: Sendable {
     ) -> SIMD3<Double> {
         var ignored: [DiagnosticItem] = []
         let sorted = ensureSortedKeyframes(track.keyframes)
-        let evalTick = remapTickForExtrapolation(tick, keyframes: sorted, extrapolation: track.extrapolation)
         return sampleVec3(
             keyframes: sorted,
-            at: evalTick,
+            at: tick,
             defaultValue: defaultValue,
             trackID: track.id,
-            diagnostics: &ignored, channel: channel
+            diagnostics: &ignored, channel: channel, extrapolation: track.extrapolation
         )
     }
 
@@ -738,17 +768,17 @@ public struct AnimationEvaluator: Sendable {
     public static func sampleQuaternion(
         track: AnimationTrack,
         at tick: Int64,
-        defaultValue: Quatd
+        defaultValue: Quatd,
+        channel: ActionChannel? = nil
     ) -> Quatd {
         var ignored: [DiagnosticItem] = []
         let sorted = ensureSortedKeyframes(track.keyframes)
-        let evalTick = remapTickForExtrapolation(tick, keyframes: sorted, extrapolation: track.extrapolation)
         return sampleQuaternion(
             keyframes: sorted,
-            at: evalTick,
+            at: tick,
             defaultValue: defaultValue,
             trackID: track.id,
-            diagnostics: &ignored
+            diagnostics: &ignored, channel: channel, extrapolation: track.extrapolation
         )
     }
 
@@ -773,14 +803,15 @@ public struct AnimationEvaluator: Sendable {
 
     static func sampleScalar(
         keyframes: [Keyframe], at tick: Int64, defaultValue: Double,
-        trackID: TrackID, diagnostics: inout [DiagnosticItem], channel: ActionChannel? = nil
+        trackID: TrackID, diagnostics: inout [DiagnosticItem], channel: ActionChannel? = nil,
+        extrapolation: TrackExtrapolation = .constant
     ) -> Double {
-        let value = rawScalar(keyframes: keyframes, at: tick, defaultValue: defaultValue,
-                            trackID: trackID, channel: channel, diagnostics: &diagnostics)
-        guard let channel else { return value }
-        return channel.modifiers.reduce(value) { current, modifier in
-            modifier.apply(current, at: tick)
-        }
+        let time = CurveTime(tick, keyframes: keyframes, extrapolation: extrapolation, channel: channel)
+        var value = rawScalar(keyframes: keyframes, at: time.tick, defaultValue: defaultValue,
+                              trackID: trackID, channel: channel, diagnostics: &diagnostics)
+        if let extra = time.extra(keyframes, channel: channel) { value += extra[0] }
+        for (modifier, tick) in time.modifiers { value = modifier.apply(value, at: tick) }
+        return value
     }
 
     private static func rawScalar(
@@ -823,7 +854,7 @@ public struct AnimationEvaluator: Sendable {
         case .step:
             return v0
         case .linear:
-            return v0 + (v1 - v0) * u
+            return v0 + (v1 - v0) * eased(u, k0, channel)
         case .cubicHermite:
             let dt = Double(spanTicks) / Double(TimeClock.ticksPerSecond)
             let weights = weightedSegment(t: u, from: k0.id, to: k1.id, channel: channel)
@@ -845,16 +876,19 @@ public struct AnimationEvaluator: Sendable {
 
     static func sampleVec3(
         keyframes: [Keyframe], at tick: Int64, defaultValue: SIMD3<Double>,
-        trackID: TrackID, diagnostics: inout [DiagnosticItem], channel: ActionChannel? = nil
+        trackID: TrackID, diagnostics: inout [DiagnosticItem], channel: ActionChannel? = nil,
+        extrapolation: TrackExtrapolation = .constant
     ) -> SIMD3<Double> {
-        let value = rawVec3(keyframes: keyframes, at: tick, defaultValue: defaultValue,
+        let time = CurveTime(tick, keyframes: keyframes, extrapolation: extrapolation, channel: channel)
+        var value = rawVec3(keyframes: keyframes, at: time.tick, defaultValue: defaultValue,
                             trackID: trackID, channel: channel, diagnostics: &diagnostics)
-        guard let channel else { return value }
-        return channel.modifiers.reduce(value) { current, modifier in
-            SIMD3(modifier.apply(current.x, at: tick),
-                  modifier.apply(current.y, at: tick),
-                  modifier.apply(current.z, at: tick))
+        if let extra = time.extra(keyframes, channel: channel), extra.count == 3 { value += SIMD3(extra[0], extra[1], extra[2]) }
+        for (modifier, tick) in time.modifiers {
+            value = SIMD3(modifier.apply(value.x, at: tick, axis: 0),
+                          modifier.apply(value.y, at: tick, axis: 1),
+                          modifier.apply(value.z, at: tick, axis: 2))
         }
+        return value
     }
 
     private static func rawVec3(
@@ -897,7 +931,7 @@ public struct AnimationEvaluator: Sendable {
         case .step:
             return v0
         case .linear:
-            return v0 + (v1 - v0) * u
+            return v0 + (v1 - v0) * eased(u, k0, channel)
         case .cubicHermite:
             let dt = Double(spanTicks) / Double(TimeClock.ticksPerSecond)
             let weights = weightedSegment(t: u, from: k0.id, to: k1.id, channel: channel)
@@ -944,8 +978,11 @@ public struct AnimationEvaluator: Sendable {
         at tick: Int64,
         defaultValue: Quatd,
         trackID: TrackID,
-        diagnostics: inout [DiagnosticItem]
+        diagnostics: inout [DiagnosticItem],
+        channel: ActionChannel?,
+        extrapolation: TrackExtrapolation
     ) -> Quatd {
+        let tick = CurveTime(tick, keyframes: keyframes, extrapolation: extrapolation, channel: channel).tick
         let fallback = defaultValue.normalized() ?? .identity
         guard let first = keyframes.first, let last = keyframes.last else {
             return fallback
@@ -981,6 +1018,9 @@ public struct AnimationEvaluator: Sendable {
         case .step:
             return q0
         case .linear:
+            if channel?.eases?.contains(where: { $0.keyID == k0.id }) == true {
+                return .turning(q0, q1, share: eased(u, k0, channel))
+            }
             // Honor sign-continuous hemisphere and normalized shortest-arc spherical linear interpolation.
             let q1Continuous = q1.ensuredSignContinuity(relativeTo: q0)
             return Quatd.slerp(q0, q1Continuous, t: u)
@@ -1130,6 +1170,8 @@ struct TransformPlan: Sendable {
     var signs: [ObjectID: SIMD3<Double>] = [:]
     var recomputed = 0
     var estimatedBytes = 0
+    /// Links to deleted objects that were left out.
+    var missing: [DiagnosticItem] = []
 }
 
 enum ConstraintEvaluator {
@@ -1153,15 +1195,31 @@ enum ConstraintEvaluator {
         let seconds = TimeClock.ticksToSeconds(pose.evaluatedTick)
 
         // Resolve the effective stack before building edges, cache inputs or
-        // solving. A keyed zero can mute a dependency for just one pose.
-        func effective(_ object: SceneObject) -> SceneObject {
-            guard !pose.propertyValues.isEmpty, !object.constraints.isEmpty else { return object }
+        // solving. A keyed zero can mute a dependency for just one pose. Links
+        // to deleted objects go here too, so a cached input never matches once
+        // the target is back.
+        func effective(_ object: SceneObject, reporting: Bool = false) -> SceneObject {
             var result = object
-            for (index, constraint) in object.constraints.enumerated() {
+            if let parent = object.parentID, snapshot.objects[parent] == nil {
+                result.parentID = nil
+                if reporting { plan.missing.append(MissingTargets.parent(of: object)) }
+            }
+            guard !object.constraints.isEmpty else { return result }
+            if !pose.propertyValues.isEmpty { for (index, constraint) in object.constraints.enumerated() {
                 guard case .childOf = constraint.kind,
                       let value = pose.propertyValues[AnimatedPath(object.id.rawValue, .constraintInfluence, element: constraint.id)]
                 else { continue }
                 result.constraints[index].influence = value
+            } }
+            result.constraints.removeAll { constraint in
+                guard constraint.enabled, constraint.influence != 0 else { return false }
+                if constraint.awaitsTarget {
+                    if reporting { plan.missing.append(MissingTargets.choice(constraint, on: object)) }
+                    return true
+                }
+                guard let problem = constraint.missingTarget(in: snapshot) else { return false }
+                if reporting { plan.missing.append(MissingTargets.constraint(constraint, on: object, problem: problem)) }
+                return true
             }
             return result
         }
@@ -1182,7 +1240,7 @@ enum ConstraintEvaluator {
                         throw WorldEvaluationError("EVAL_MISSING_DEPENDENCY", path.last ?? id,
                             "Missing parent or constraint target \(id.uuidString).")
                     }
-                    let obj = effective(object)
+                    let obj = effective(object, reporting: true)
                     visiting[id] = path.count
                     path.append(id)
                     var dependencies: [ObjectID] = []
@@ -1504,5 +1562,36 @@ enum ConstraintEvaluator {
         case .negY: axisCorrection = Quatd(axis: SIMD3<Double>(1, 0, 0), angleDegrees: 90.0)
         }
         return (camQuat * axisCorrection).normalized() ?? camQuat
+    }
+}
+
+/// What a figure moves by itself: its bones, its goals and its shapes, but not its way through the scene.
+private struct Companion {
+    let rig: SkeletonID, figure: ObjectID?, goals: Set<ObjectID>
+
+    init(_ rig: SkeletonResource, in scene: DocumentSnapshot) {
+        self.rig = rig.id
+        figure = rig.carrier?.objectID
+        let figure = figure
+        goals = Set(rig.ikConstraints.flatMap(\.objectIDs).filter { scene.objects[$0]?.parentID == figure })
+    }
+
+    func contains(_ target: TrackTarget) -> Bool {
+        switch target {
+        case .jointTranslation(rig, _), .jointRotation(rig, _), .jointScale(rig, _): true
+        case .shapeKeyWeight(let id, _): id == figure
+        case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): goals.contains(id)
+        default: false
+        }
+    }
+}
+
+private extension AnimationClip {
+    /// The tick of this clip after `time` has passed, when it plays over and over.
+    func repeated(_ time: Int64) -> Int64 {
+        let length = (terminalKeyTick ?? tick(atFrame: endFrame + 1)) - startTick
+        guard length > 0 else { return startTick }
+        let rest = time % length
+        return startTick + (rest < 0 ? rest + length : rest)
     }
 }
