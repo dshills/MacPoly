@@ -178,6 +178,22 @@ final class RoughReflectionTests: XCTestCase {
         }
     }
 
+    /// A lamp behind a ball lights its rim. What hardly bends light hardly mirrors there either, such as thin glass or the scalp under hair.
+    @MainActor
+    func testLampsLeaveNoWhiteRimOnWhatHardlyBendsLight() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), dark = sky { _ in SIMD3(repeating: 1e-6) }
+        for ior in [1.05, 1.2, 1.5] {
+            let look: Look = { var m = $0; m.baseColorFactor = [0, 0, 0, 1]; m.metallicFactor = 0; m.roughnessFactor = $1; m.ior = ior; return m }
+            let shot = ball(look, 0.3, under: dark, lamp: LightData(kind: .directional, intensity: 1), from: [1, 0, -1], calibrated: false, surfaces: true)
+            let a = level(try live(shot, device, Self.tile, Self.tile), 0.92), b = level(try trace(tracer, shot), 0.92)
+            print("ROUGH rim with refraction \(ior): live \(Int(a.rounded())), traced \(Int(b.rounded()))")
+            // The live view shades facets from each other a little more, so its rim may be darker, but never much brighter.
+            XCTAssertLessThan(a, b + 10, "refraction \(ior)")
+            XCTAssertGreaterThan(a, b * 0.5, "refraction \(ior)")
+        }
+    }
+
     /// White cloth and a white metal under an even sky send back what they get and never more, so they all but vanish against the sky.
     @MainActor
     func testNoSurfaceReturnsMoreLightThanItGets() throws {

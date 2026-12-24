@@ -605,11 +605,17 @@ inline float3 skyLean(float3 R, float3 N, float nv, float roughness) {
     return mix(R, N, saturate((roughness - 0.15f) / 0.85f) * mix(1.0f, roughness * roughness, saturate(nv)));
 }
 
+// What a facet mirrors: the exact share for a clear surface, and the artist's color with a bright edge for metal. Schlick's edge is
+// far too bright on what hardly bends light. The ray tracer uses the same rule for realistic surfaces (ptSurfaceFresnel).
+inline float3 surfaceFresnel(float vh, float3 color, float metallic, float ior) {
+    return mix(float3(interfaceReflectance(vh, 1.0f / ior)), fresnelSchlick(vh, color), metallic);
+}
+
 // How much of an even sky a surface reflects. rgb = the whole surface, w = only its clear layer, which is missing from the color below.
 inline float4 skyShare(float nv, float roughness, float3 F0, float3 color, float metallic, float ior, bool film) {
     float3 fit = facetFit(nv, roughness);
     float clear = interfaceReflectance(fit.x, 1.0f / ior);
-    float3 F = film ? fresnelSchlick(fit.x, F0) : mix(float3(clear), fresnelSchlick(fit.x, color), metallic);
+    float3 F = film ? fresnelSchlick(fit.x, F0) : surfaceFresnel(fit.x, color, metallic, ior);
     float3 average = F0 + (1.0f - F0) / 21.0f;
     float3 gain = 1.0f + average * (fit.z * fit.y) / (1.0f - average * (1.0f - fit.z));
     float f = (ior - 1.0f) / (ior + 1.0f), plain = f * f + (1.0f - f * f) / 21.0f;
@@ -3310,7 +3316,8 @@ fragment float4 pbr_fragment_instanced(
     f0Dielectric = f0Dielectric * f0Dielectric;
     float3 F0 = mix(float3(f0Dielectric), baseColor.rgb, metallic);
     float iridFactor = saturate(mat.iridescenceFactor);
-    if (iridFactor > 1e-4f) {
+    const bool film = iridFactor > 1e-4f;
+    if (film) {
         float3 iridSpec = evalThinFilmIridescence(NdotV, clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f), 1.42f);
         float3 iridF0 = mix(iridSpec * 0.85f, F0 * iridSpec * 1.45f, metallic);
         F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridFactor);
@@ -3438,7 +3445,7 @@ fragment float4 pbr_fragment_instanced(
                     ? surfaceDistribution(N, T, B, H, clampedRoughness, maps.closure.x)
                     : distributionGGX(NdotH, clampedRoughness);
                 float G = geometrySmith(NdotV, NdotL, clampedRoughness);
-                float3 F = fresnelSchlick(HdotV, F0);
+                float3 F = film ? fresnelSchlick(HdotV, F0) : surfaceFresnel(HdotV, baseColor.rgb, metallic, ior);
 
                 float3 kS = F;
                 float3 kD = (1.0f - kS) * (1.0f - metallic) * (1.0f - transmissionFactor);
@@ -3489,7 +3496,6 @@ fragment float4 pbr_fragment_instanced(
     bool skyboxVisible = (frame.hdriParams.z > 0.5f);
 
     if (ambientIntensity > 0.0f || (transmissionFactor > 1e-5f && skyboxVisible)) {
-        const bool film = iridFactor > 1e-4f;
         float4 share = skyShare(NdotV, clampedRoughness, F0, baseColor.rgb, metallic, ior, film);
         float3 kDenv = (1.0f - (film ? share.rgb : share.www)) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
