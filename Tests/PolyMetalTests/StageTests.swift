@@ -97,6 +97,7 @@ final class StageTests: XCTestCase {
         let renderer = MetalViewportRenderer(device: device)
         let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
         renderer.attach(to: view)
+        fix(view)
         renderer.shadingMode = .materialPreview
         renderer.stage = stage
         let scene = DocumentSnapshot.makeDefault()
@@ -127,6 +128,7 @@ final class StageTests: XCTestCase {
         let renderer = MetalViewportRenderer(device: device)
         let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
         renderer.attach(to: view)
+        fix(view)
         renderer.shadingMode = .materialPreview
         renderer.stage = ViewStage(look: .goldenHour, isDark: false)
         renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
@@ -147,6 +149,14 @@ final class StageTests: XCTestCase {
         XCTAssertLessThan(mean, 4, "Refining does not change the look")
         renderer.currentPacket = packet { $0.environment.exposureStops = 1 }
         XCTAssertNotEqual(try settle(1), settled, "A change shows at once")
+    }
+
+    /// One pixel per point on every screen. Attaching turns automatic sizes on, and a Retina screen then asks for twice
+    /// the size while the first drawable still has the old one, so the canvas skips that frame.
+    @MainActor
+    private func fix(_ view: MTKView) {
+        view.autoResizeDrawable = false
+        view.drawableSize = view.bounds.size
     }
 
     @MainActor
@@ -179,9 +189,8 @@ final class StageTests: XCTestCase {
             for (label, stage) in [("plain", nil), ("golden hour", ViewStage(look: .goldenHour, isDark: false))] {
                 let renderer = MetalViewportRenderer(device: device)
                 let view = MTKView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), device: device)
-                view.autoResizeDrawable = false
-                view.drawableSize = CGSize(width: 2560, height: 1440)
                 renderer.attach(to: view)
+                fix(view)
                 renderer.shadingMode = .materialPreview
                 renderer.stage = stage
                 renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
