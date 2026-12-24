@@ -271,14 +271,11 @@ static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_g
 typedef struct {
     const char *action; /* Required. Operation One of: empty, bind, append, plant, inspect, stroke, configure, rebind, remove. */
     const char *object; /* Required. Mesh object name or UUID. */
-    mp_number braid; /* 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides. */
-    const char *brush; /* What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. One of: comb, grab, slide, pinch, puff, smooth, grow, trim, density, radius. */
+    const char *brush; /* Guide operation One of: comb, grow, trim, smooth, density, radius. */
     mp_integer children; /* Interpolated children per guide, 0 to 16. */
     mp_number clump; /* Child attraction to parent tips, 0 to 1. */
     mp_integer count; /* Guide count, 1 to 100000. */
-    mp_number curl; /* 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later. */
-    mp_number frizz; /* 0 smooth to 1 wild single hairs. */
-    mp_flag invert; /* Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke. */
+    mp_flag invert; /* Reverse density, size or comb. */
     mp_number length; /* Initial guide length. */
     mp_integer material_slot; /* Zero-based emitter material slot. */
     mp_number max_distance; /* Maximum local projection distance. Required for rebind and plant. */
@@ -296,13 +293,10 @@ static inline mp_tool_reply mp_tool_mesh_groom(mp_scene *scene, mp_tool_mesh_gro
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
     mp_set_text(&w, "object", settings.object);
-    mp_set_number(&w, "braid", settings.braid);
     mp_set_text(&w, "brush", settings.brush);
     mp_set_integer(&w, "children", settings.children);
     mp_set_number(&w, "clump", settings.clump);
     mp_set_integer(&w, "count", settings.count);
-    mp_set_number(&w, "curl", settings.curl);
-    mp_set_number(&w, "frizz", settings.frizz);
     mp_set_flag(&w, "invert", settings.invert);
     mp_set_number(&w, "length", settings.length);
     mp_set_integer(&w, "materialSlot", settings.material_slot);
@@ -1276,7 +1270,7 @@ typedef struct {
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
@@ -1333,33 +1327,43 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
 }
 
 typedef struct {
-    const char *character; /* Required. Name or UUID of the character, its armature or its hair. */
-    const char *color; /* Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
-    mp_number curl; /* 0 straight to 1 curly. */
-    mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
-    const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */
-    mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
-    mp_number mess; /* 0 tidy to 1 wild. */
-    mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
-    mp_integer seed; /* Another number lays the locks a little differently. */
-    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid. */
-    mp_number volume; /* 0.3 to 2.5, where 1 is usual for the style. */
-} mp_tool_character_hair_settings;
-/* Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
-static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_character_hair_settings settings) {
+    const char *to; /* Required. Name or UUID of the armature that gets the move, or of the mesh that follows it. */
+    const char *clip; /* Name or UUID of the move. Needed when the source has more than one. */
+    mp_flag dry_run; /* Only tell how the bones match and what the result would be. Default false. */
+    mp_integer end_frame; /* Last frame of the source to use. Default its last. */
+    mp_flag faces_forward; /* Turn the move so that it begins the way the character faces. Default true. */
+    mp_integer fps; /* Frames per second of the new clip. Default as in the source, up to 60. */
+    const char *from_; /* Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'. */
+    mp_flag loops; /* Whether the move starts again. By default the clip or its poses tell. */
+    const char *matches; /* JSON. Corrections. All other bones are matched by name and by the shape of the skeleton. */
+    const char *name; /* Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
+    const char *path; /* Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+    mp_flag plant_feet; /* Hold standing feet to the floor. Default true. */
+    mp_flag replace; /* Make a clip anew that already has this name. Default false. */
+    mp_integer start_frame; /* First frame of the source to use. Default its first. */
+    const char *tempo; /* natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded. */
+    const char *travel; /* keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. One of: keep, onTheSpot, overGround. */
+} mp_tool_move_transfer_settings;
+/* Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+static inline mp_tool_reply mp_tool_move_transfer(mp_scene *scene, mp_tool_move_transfer_settings settings) {
     mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "character", settings.character);
-    mp_set_text(&w, "color", settings.color);
-    mp_set_number(&w, "curl", settings.curl);
-    mp_set_number(&w, "density", settings.density);
-    mp_set_text(&w, "finish", settings.finish);
-    mp_set_number(&w, "length", settings.length);
-    mp_set_number(&w, "mess", settings.mess);
-    mp_set_number(&w, "part", settings.part);
-    mp_set_integer(&w, "seed", settings.seed);
-    mp_set_text(&w, "style", settings.style);
-    mp_set_number(&w, "volume", settings.volume);
-    return mp_tool(scene, "character_hair", mp_end(&w));
+    mp_set_text(&w, "to", settings.to);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_flag(&w, "dryRun", settings.dry_run);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_flag(&w, "facesForward", settings.faces_forward);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_text(&w, "from", settings.from_);
+    mp_set_flag(&w, "loops", settings.loops);
+    mp_set_json(&w, "matches", settings.matches);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "plantFeet", settings.plant_feet);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_text(&w, "tempo", settings.tempo);
+    mp_set_text(&w, "travel", settings.travel);
+    return mp_tool(scene, "move_transfer", mp_end(&w));
 }
 
 typedef struct {

@@ -178,21 +178,15 @@ export interface MeshGroomTool {
   readonly action: "empty" | "bind" | "append" | "plant" | "inspect" | "stroke" | "configure" | "rebind" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides. */
-  readonly braid?: number;
-  /** What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. */
-  readonly brush?: "comb" | "grab" | "slide" | "pinch" | "puff" | "smooth" | "grow" | "trim" | "density" | "radius";
+  /** Guide operation */
+  readonly brush?: "comb" | "grow" | "trim" | "smooth" | "density" | "radius";
   /** Interpolated children per guide, 0 to 16. */
   readonly children?: number;
   /** Child attraction to parent tips, 0 to 1. */
   readonly clump?: number;
   /** Guide count, 1 to 100000. */
   readonly count?: number;
-  /** 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later. */
-  readonly curl?: number;
-  /** 0 smooth to 1 wild single hairs. */
-  readonly frizz?: number;
-  /** Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke. */
+  /** Reverse density, size or comb. */
   readonly invert?: boolean;
   /** Initial guide length. */
   readonly length?: number;
@@ -1045,29 +1039,39 @@ export interface MotionCheckTool {
   readonly speed?: number;
 }
 
-export interface CharacterHairTool {
-  /** Name or UUID of the character, its armature or its hair. */
-  readonly character: string;
-  /** Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character. */
-  readonly color?: string;
-  /** 0 straight to 1 curly. */
-  readonly curl?: number;
-  /** 0.3 to 4, where 1 is usual. More locks need more triangles. */
-  readonly density?: number;
-  /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
-  readonly finish?: "locks" | "cards" | "strands";
-  /** 0.3 to 3, where 1 is usual for the style. */
-  readonly length?: number;
-  /** 0 tidy to 1 wild. */
-  readonly mess?: number;
-  /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
-  readonly part?: number;
-  /** Another number lays the locks a little differently. */
-  readonly seed?: number;
-  /** The cut. Default short. Another style brings its own curl, mess and part. */
-  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
-  /** 0.3 to 2.5, where 1 is usual for the style. */
-  readonly volume?: number;
+export interface MoveTransferTool {
+  /** Name or UUID of the armature that gets the move, or of the mesh that follows it. */
+  readonly to: string;
+  /** Name or UUID of the move. Needed when the source has more than one. */
+  readonly clip?: string;
+  /** Only tell how the bones match and what the result would be. Default false. */
+  readonly dryRun?: boolean;
+  /** Last frame of the source to use. Default its last. */
+  readonly endFrame?: number;
+  /** Turn the move so that it begins the way the character faces. Default true. */
+  readonly facesForward?: boolean;
+  /** Frames per second of the new clip. Default as in the source, up to 60. */
+  readonly fps?: number;
+  /** Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'. */
+  readonly from?: string;
+  /** Whether the move starts again. By default the clip or its poses tell. */
+  readonly loops?: boolean;
+  /** Corrections. All other bones are matched by name and by the shape of the skeleton. */
+  readonly matches?: readonly ({ readonly bone: string; readonly follows?: string; })[];
+  /** Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
+  readonly name?: string;
+  /** Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+  readonly path?: string;
+  /** Hold standing feet to the floor. Default true. */
+  readonly plantFeet?: boolean;
+  /** Make a clip anew that already has this name. Default false. */
+  readonly replace?: boolean;
+  /** First frame of the source to use. Default its first. */
+  readonly startFrame?: number;
+  /** natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. */
+  readonly tempo?: "natural" | "recorded";
+  /** keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep. */
+  readonly travel?: "keep" | "onTheSpot" | "overGround";
 }
 
 export interface RigAnimateTool {
@@ -7068,7 +7072,7 @@ export class Tools {
     return this.session.tool("motion_trails", settings);
   }
 
-  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
   characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
     return this.session.tool("character_add", settings);
   }
@@ -7083,9 +7087,9 @@ export class Tools {
     return this.session.tool("motion_check", settings);
   }
 
-  /** Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
-  characterHair(settings: CharacterHairTool): Promise<ToolReply> {
-    return this.session.tool("character_hair", settings);
+  /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+  moveTransfer(settings: MoveTransferTool): Promise<ToolReply> {
+    return this.session.tool("move_transfer", settings);
   }
 
   /** Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */

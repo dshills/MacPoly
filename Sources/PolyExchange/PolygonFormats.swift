@@ -1,4 +1,5 @@
 import Foundation
+import PolyCore
 import simd
 
 extension Data {
@@ -214,15 +215,22 @@ extension ProfileMesh {
             default: throw ExchangeError.unsupportedFeature("Unknown PLY scalar type.")
             }
         }
+        // Scanners write red, green and blue. Some older programs put "diffuse_" before them.
+        let channels = [["red", "green", "blue"], ["diffuse_red", "diffuse_green", "diffuse_blue"]].first { Set($0).isSubset(of: names) } ?? []
         for _ in 0..<vertices {
-            var point = SIMD3<Double>()
+            var point = SIMD3<Double>(), color = SIMD4<Float>.one
             for (type, name) in properties {
                 let x = try value(type)
+                if let channel = channels.firstIndex(of: name) {
+                    let full = type.hasPrefix("float") || type.hasPrefix("double") ? 1.0 : type.contains("short") || type.contains("16") ? 65535 : 255
+                    color[channel] = ColorService.sRGBToLinear(Float(min(max(x / full, 0), 1)))
+                }
                 if name == "x" { point.x = x }
                 if name == "y" { point.y = x }
                 if name == "z" { point.z = x }
             }
             result.points.append(point)
+            if !channels.isEmpty { result.colors.append(color) }
         }
         for _ in 0..<faces {
             guard let n = UInt32(exactly: try value(list[0])), (3...4096).contains(n),
