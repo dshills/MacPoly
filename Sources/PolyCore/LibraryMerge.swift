@@ -602,6 +602,7 @@ private func validateSkinOrders(local: DocumentSnapshot, source: DocumentSnapsho
 private func graphNodes<Value>(_ resource: Value) -> Set<[String]> {
     var ids = Set<[String]>()
     if let graph = (resource as? SceneObject)?.kind.meshData?.geometryGraph {
+        for group in graph.groups { for node in group.nodes { ids.insert(["group", group.id.uuidString, node.id.uuidString]) } }
         for node in graph.nodes {
             let key = node.id.uuidString
             ids.insert([key])

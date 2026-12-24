@@ -163,8 +163,8 @@ public extension GeometryNodeGraph {
         }
         switch target.place {
         case .setting:
-            let known = node.kind.parameter(target.key)
-            guard let value = node.kind.needsSceneGraph ? known?.value : node.parameters[target.key] ?? known?.value else { return nil }
+            let known = parameter(target.key, of: node)
+            guard let value = node.kind.needsSceneGraph || node.kind == .group ? known?.value : node.parameters[target.key] ?? known?.value else { return nil }
             return kinds(value, known?.reference)
         case .field:
             guard let socket = node.fields?.sockets.first(where: { $0.id == target.key }) else { return nil }
@@ -210,7 +210,7 @@ public extension GeometryNodeGraph {
 
     /// Everything read from other objects, after inputs are applied.
     var references: [GeometryReference] {
-        let graph = applyingInputs()
+        let graph = unfolded()
         var result: [GeometryReference] = []
         for node in graph.nodes where !node.muted {
             let relative = node.setting("space") != .string("original")
@@ -247,18 +247,18 @@ public extension GeometryNodeGraph {
 
     /// True when the result depends on something besides this graph and its mesh.
     var readsScene: Bool {
-        nodes.contains { node in
+        allNodes.contains { node in
             [.objectInfo, .objectCurve, .collectionInfo].contains(node.kind)
                 || (node.fields.map { $0.nodes + $0.groups.flatMap(\.nodes) } ?? []).contains { $0.op.looksUpObject }
         }
     }
 
-    var usesSimulation: Bool { nodes.contains { $0.fields?.usesSimulation == true } }
+    var usesSimulation: Bool { allNodes.contains { $0.fields?.usesSimulation == true } }
 
     /// Needs the reader that introduced curves, scene references and inputs.
     var usesSceneFeatures: Bool {
         guard inputs.isEmpty, inputValues.isEmpty else { return true }
-        return nodes.contains { node in
+        return allNodes.contains { node in
             if node.kind.needsSceneGraph || node.kind == .extrudeMesh && (node.fields != nil || node.parameters["individual"] != nil) { return true }
             return (node.fields.map { $0.nodes + $0.groups.flatMap(\.nodes) } ?? []).contains { $0.op.needsSceneGraph }
         }
@@ -270,12 +270,23 @@ public extension GeometryNodeGraph {
     }
 
     internal func remappingReferences(object mapObject: (ObjectID) -> ObjectID, collection mapCollection: (CollectionID) -> CollectionID) -> GeometryNodeGraph {
-        guard readsScene || inputs.contains(where: { $0.kind == .object || $0.kind == .collection }) else { return self }
+        guard readsScene || (inputs + groups.flatMap(\.inputs)).contains(where: { $0.kind == .object || $0.kind == .collection }) else { return self }
         func object(_ text: String) -> String { ObjectID(uuidString: text).map { mapObject($0).uuidString } ?? text }
         func collection(_ text: String) -> String { CollectionID(uuidString: text).map { mapCollection($0).uuidString } ?? text }
+        var result = followingItems(object: object, collection: collection)
+        for i in result.groups.indices {
+            // Its own groups are followed in their own turn. Here they only tell which settings hold an item.
+            let body = groups[i].body(with: groups).followingItems(object: object, collection: collection)
+            result.groups[i].nodes = body.nodes
+            result.groups[i].inputs = body.inputs
+        }
+        return result
+    }
+
+    private func followingItems(object: (String) -> String, collection: (String) -> String) -> GeometryNodeGraph {
         var result = self
         for i in result.nodes.indices {
-            for setting in result.nodes[i].kind.parameterList {
+            for setting in parameters(of: result.nodes[i]) {
                 guard let reference = setting.reference, let text = result.nodes[i].parameters[setting.key]?.stringValue else { continue }
                 result.nodes[i].parameters[setting.key] = .string(reference == .collection ? collection(text) : object(text))
             }
@@ -358,8 +369,8 @@ public extension GeometryNodeGraph {
         let value: NodeValue, range: ClosedRange<Double>?
         switch target.place {
         case .setting:
-            value = node.setting(target.key)
-            range = node.kind.parameter(target.key)?.range
+            value = setting(target.key, of: node)
+            range = parameter(target.key, of: node)?.range
         case .field:
             value = node.fields!.sockets.first { $0.id == target.key }!.value
             range = nil
@@ -375,7 +386,7 @@ public extension GeometryNodeGraph {
         let numeric: NodeValue = if kind == .float, let x = value.floatValue { .float(x) } else { value }
         candidate.inputs.append(.init(id: id, name: name, kind: kind, value: numeric, minimum: range?.lowerBound,
                                       maximum: range?.upperBound, targets: [target]))
-        try candidate.validateForEvaluation()
+        try candidate.validateWhileEditing()
         self = candidate
     }
 

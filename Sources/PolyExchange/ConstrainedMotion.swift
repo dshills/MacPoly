@@ -511,7 +511,7 @@ private struct GraphSourceChanges {
     /// instead, which is the same only when they leave every point in place.
     func nodesMissPose(_ id: ObjectID, _ mesh: MeshObjectData) -> Bool {
         guard let graph = mesh.geometryGraph, mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty,
-              !graph.applyingInputs().keepsPosedPoints else { return false }
+              !graph.unfolded().keepsPosedPoints else { return false }
         return bends(id, mesh) || !mesh.shapeKeys.isEmpty && morphed.contains(id) || holdsPose(id)
     }
 
@@ -525,7 +525,7 @@ private struct GraphSourceChanges {
             if case .particleEmitter = modifier.kind { return true }
             guard let target = modifier.kind.targetObjectID, target != id else { return false }
             return moves(id, against: target)
-        } || mesh.geometryGraph?.nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
+        } || mesh.geometryGraph?.unfolded().nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
     }
 
     private func name(_ id: ObjectID) -> String { snapshot.objects[id]?.name ?? id.uuidString }
