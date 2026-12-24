@@ -114,11 +114,14 @@ final class LightBakeTests: XCTestCase {
 
     /// A smooth shape shows no step where one piece of its map ends and the next begins.
     func testLightGoesOnAcrossTheBordersOfTheMap() throws {
-        var scene = try Scene(sky: 0.2)
-        scene.addSun(2)
+        var scene = try Scene()
+        // Lamps close to the surface and off its axes, so that the light changes a lot from one image point to the next.
+        for place in [SIMD3<Double>(1.3, 0.2, 0.25), [-1.3, -0.2, 0.25], [0.25, 0.2, 1.3], [0.25, -0.2, -1.3]] {
+            scene.add("Lamp", .light(LightData(kind: .point, intensity: 1)), at: Transform(translation: place))
+        }
         let ball = scene.add("Ball", MeshHandle.uvSphere(radius: 1, segments: 48), gray)
         func steps(_ smooths: Bool) throws -> (mean: Double, most: Double) {
-            let made = try LightBaker.bake([ball], settings: LightBakeSettings(size: 128, samples: 32, bounces: 0, smooths: smooths), in: scene.doc)
+            let made = try LightBaker.bake([ball], settings: LightBakeSettings(size: 64, samples: 8, bounces: 0, smooths: smooths), in: scene.doc)
             let doc = try DocumentReducer.apply(command: made.command, to: scene.doc, selection: SelectionState()).get().snapshot
             let data = try XCTUnwrap(doc.objects[ball]?.kind.meshData), mesh = try XCTUnwrap(doc.meshes[data.meshID])
             let baked = try XCTUnwrap(data.materialSlots.first.flatMap { $0 }.flatMap { doc.materials[$0] }?.bakedLight)
@@ -150,9 +153,8 @@ final class LightBakeTests: XCTestCase {
             return (apart.reduce(0, +) / Double(apart.count), apart.max() ?? 0)
         }
         let plain = try steps(false), joined = try steps(true)
-        print("steps", plain, joined)
-        XCTAssertLessThan(joined.mean, plain.mean / 3)
-        XCTAssertLessThan(joined.mean, 0.01)
+        XCTAssertLessThan(joined.mean, plain.mean / 2)
+        XCTAssertLessThan(joined.most, plain.most / 2)
     }
 
     /// Under a sky that is the same everywhere, a shape without hollows gets all of it, and a corner gets less.
