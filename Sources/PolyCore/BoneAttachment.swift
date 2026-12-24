@@ -173,10 +173,10 @@ public extension DocumentSnapshot {
         for id in objects.keys.sorted() {
             guard let object = objects[id], object.followsBone || object.hasRules else { continue }
             for constraint in object.constraints {
-                do { try constraint.kind.rule?.validate() } catch { throw PolyCoreError.invalidOperation("“\(constraint.name)” on “\(object.name)”: \(error.localizedDescription)") }
+                do { try constraint.kind.rule?.validate() } catch { throw PolyCoreError.invalidOperation("“\(constraint.shownName)” on “\(object.name)”: \(error.localizedDescription)") }
                 for link in constraint.links {
                     guard constraint.targetBone == nil || constraint.kind.canTargetBone && constraint.kind.dependency == nil else {
-                        throw PolyCoreError.invalidOperation("“\(constraint.name)” on “\(object.name)” cannot follow a bone. Choose an object as its target.")
+                        throw PolyCoreError.invalidOperation("“\(constraint.shownName)” on “\(object.name)” cannot follow a bone. Choose an object as its target.")
                     }
                     let isHeld = constraint.kind.attachment != nil
                     guard bone(link) != nil else {
@@ -189,7 +189,7 @@ public extension DocumentSnapshot {
                             : "“\(object.name)” follows a bone of a character that is missing. Choose another target before deleting the character.")
                     }
                     guard (0...1).contains(constraint.influence) else {
-                        throw PolyCoreError.invalidOperation("Keep the influence of “\(constraint.name)” on “\(object.name)” between 0 and 1.")
+                        throw PolyCoreError.invalidOperation("Keep the influence of “\(constraint.shownName)” on “\(object.name)” between 0 and 1.")
                     }
                 }
             }

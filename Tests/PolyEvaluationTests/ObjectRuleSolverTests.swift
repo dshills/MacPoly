@@ -47,6 +47,18 @@ final class ObjectRuleSolverTests: XCTestCase {
     }
 
     /// Two rods that are too short together: the object stands in the middle, says how far off it is, and moves as calmly as its targets.
+    func testRodsMeetFromTheMiddleOfTheirLine() {
+        let pulls = [Pull(target: [-3, 0, 0], rule: .init(length: 5)), Pull(target: [3, 0, 0], rule: .init(length: 5))]
+        for x in [0, 1, -2.5] {
+            let found = Solver.place([x, 0, 0], pulls)
+            assertClose(found.place, [0, 4, 0], "from \(x)", within: 1e-6)
+            XCTAssertEqual(found.miss, 0, accuracy: 1e-6)
+        }
+        // Too short to meet: the middle is the best place, so nothing steps aside.
+        let short = pulls.map { Pull(target: $0.target, rule: .init(length: 1)) }
+        assertClose(Solver.place(.zero, short).place, .zero)
+    }
+
     func testTwoRodsThatCannotBothBeRightStayCalm() {
         func pulls(_ x: Double) -> [Pull] { [Pull(target: [-3, 0, 0], rule: .init(length: 1)), Pull(target: [x, 0, 0], rule: .init(length: 1))] }
         let made = Solver.place([0.5, 1, 0], pulls(3))

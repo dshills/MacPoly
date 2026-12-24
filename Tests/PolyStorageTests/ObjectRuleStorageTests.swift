@@ -85,6 +85,7 @@ final class ObjectRuleStorageTests: XCTestCase {
 
     func testDamagedRulesAreRefused() throws {
         var s = try Scene()
+        XCTAssertEqual(Set(try s.rules().compactMap(\.kind.rule?.schemaName)), ObjectRuleStorage.kinds)
         for rule in try s.rules() where rule.kind.rule != nil {
             s.doc.objects[s.owner]?.constraints = [rule]
             var json = try CanonicalJSONParser.parseObject(data: PackageCodec.encodeScene(from: s.doc)), unknown = [String: Data]()
@@ -98,7 +99,12 @@ final class ObjectRuleStorageTests: XCTestCase {
                 row["constraints"] = .array([.object(record)])
                 objects[index] = .object(row)
                 json["objects"] = .array(objects)
-                XCTAssertThrowsError(try PackageCodec.decodeScene(from: json, unknownOptionalJSON: &unknown), "\(rule.kind.displayName): \(key)")
+                if key == "kind" {
+                    // Without its kind nobody can tell that it was a rule. The project then opens as one that was not read completely.
+                    XCTAssertFalse(try PackageCodec.decodeScene(from: json, unknownOptionalJSON: &unknown).losslessUnknowns, rule.kind.displayName)
+                } else {
+                    XCTAssertThrowsError(try PackageCodec.decodeScene(from: json, unknownOptionalJSON: &unknown), "\(rule.kind.displayName): \(key)")
+                }
             }
         }
     }

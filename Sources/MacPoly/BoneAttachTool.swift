@@ -167,7 +167,9 @@ final class BoneAttachTool {
     }
 
     private func takes(_ object: ObjectID, _ editor: DocumentEditorState) -> Bool {
-        !objects.contains(object) && (purpose != .add(.followCurve) || editor.snapshot.curveSource(for: object) != nil)
+        var needsCurve = purpose == .add(.followCurve)
+        if case .followCurve? = rule(editor)?.kind { needsCurve = true }
+        return !objects.contains(object) && (!needsCurve || editor.snapshot.curveSource(for: object) != nil)
     }
 
     func choose(_ object: ObjectID, editor: DocumentEditorState) {

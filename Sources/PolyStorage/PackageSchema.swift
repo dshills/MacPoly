@@ -2195,6 +2195,9 @@ public enum PackageCodec {
                         if cVal.objectValue?["kind"]?.stringValue == "childOf" {
                             throw StorageError.schemaValidationFailed(member: member, detail: "Malformed Child Of constraint on \(oName).")
                         }
+                        if let kind = cVal.objectValue?["kind"]?.stringValue, ObjectRuleStorage.kinds.contains(kind) {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "A rule on \(oName) is damaged (\(kind)).")
+                        }
                         lossless = false
                         continue
                     }

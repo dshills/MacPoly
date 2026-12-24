@@ -48,7 +48,14 @@ enum ObjectRuleSolver {
         // Straight above a target every way is the same, so the first step has a direction of its own.
         var p = pulls.contains { simd_distance(start, $0.target) < 1e-9 } ? single(start, pulls[0]) : start
         func error(_ p: SIMD3<Double>) -> Double { pulls.reduce(0) { $0 + pow($1.gap(at: p), 2) } }
-        var now = error(p), damping = 1e-6
+        var now = error(p), damping = 1e-6, mayStepAside = true
+        /// Exactly between its targets every pull cancels out, although there may be a better place beside the line. Always looks the same way first.
+        func aside() -> SIMD3<Double>? {
+            guard mayStepAside, now > 1e-18 else { return nil }
+            mayStepAside = false
+            let reach = 1e-3 * max(1e-3, pulls.map { simd_distance(p, $0.target) }.max()!)
+            return (axis.map { [$0] } ?? [SIMD3(0, 1, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1)]).map { p + $0 * reach }.first { error($0) < now * (1 - 1e-9) }
+        }
         for _ in 0..<100 {
             var matrix = simd_double3x3(diagonal: SIMD3(repeating: 0)), slope = SIMD3<Double>.zero
             for pull in pulls {
@@ -59,7 +66,11 @@ enum ObjectRuleSolver {
                 matrix += simd_double3x3(columns: (way * way.x, way * way.y, way * way.z))
                 slope += way * gap
             }
-            guard simd_length(slope) > 1e-13 else { break }
+            guard simd_length(slope) > 1e-13 else {
+                guard let beside = aside() else { break }
+                (p, now, damping) = (beside, error(beside), 1e-6)
+                continue
+            }
             var next = p, later = now
             while damping < 1e9 {
                 next = p - (matrix + simd_double3x3(diagonal: SIMD3(repeating: damping))).inverse * slope
@@ -67,10 +78,17 @@ enum ObjectRuleSolver {
                 if later < now { break }
                 damping *= 10
             }
-            guard later < now else { break }
+            guard later < now else {
+                guard let beside = aside() else { break }
+                (p, now, damping) = (beside, error(beside), 1e-6)
+                continue
+            }
             let step = simd_distance(next, p)
             (p, now, damping) = (next, later, max(damping / 10, 1e-9))
-            if step < 1e-13 * max(1, simd_length(p)) { break }
+            if step < 1e-13 * max(1, simd_length(p)) {
+                guard let beside = aside() else { break }
+                (p, now, damping) = (beside, error(beside), 1e-6)
+            }
         }
         return p
     }

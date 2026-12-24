@@ -6,6 +6,9 @@ import simd
 enum ObjectRuleStorage {
     typealias Record = [String: CanonicalJSONValue]
 
+    /// Records of these kinds are read completely or the project is refused. Nobody should lose a rule without noticing.
+    static let kinds: Set<String> = ["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"]
+
     static func encode(_ rule: ObjectRule) -> Record {
         var record = Record()
         switch rule {
