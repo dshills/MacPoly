@@ -220,6 +220,7 @@ enum InterfaceSnapshots {
                              "objects": project.editorState.committedSnapshot.objects.values.map(\.name).sorted(),
                              "hasAgent": project.editorState.agent != nil,
                              "agent": project.editorState.agent?.session.name ?? "", "asks": project.editorState.agent?.asksAboutScript == true,
+                             "wants": project.editorState.agent?.script?.script.needs.permissions.map(\.rawValue) ?? [],
                              "runsScript": project.editorState.agent?.runsScript == true, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
                         }
                         try? JSONSerialization.data(withJSONObject: projects).write(to: file.deletingPathExtension().appendingPathExtension("json"))
