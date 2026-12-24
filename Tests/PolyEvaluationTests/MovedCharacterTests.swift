@@ -198,6 +198,54 @@ final class MovedCharacterTests: XCTestCase {
         XCTAssertThrowsError(try stretched.settlingRigs()) { XCTAssertTrue($0.localizedDescription.contains("Hero")) }
     }
 
+    /// Making a crowd: every copy stands, turns and moves on its own.
+    func testADuplicateIsAFigureOfItsOwn() throws {
+        for linked in [false, true] {
+            let hero = try hero(), history = TransactionHistory(initialSnapshot: hero.scene)
+            if case .failed(let error) = history.commit(command: .duplicateObjects(objectIDs: [hero.id], linked: linked, offset: [2, 0, 0])) { throw error }
+            let copy = try XCTUnwrap(history.currentSelection.activeObjectID)
+            XCTAssertEqual(history.currentSelection.selectedObjectIDs, [copy], "The goals are not selected.")
+            var scene = try apply(.setTransform(objectID: copy, transform: spots[3]), to: history.currentSnapshot)
+            let rig = try XCTUnwrap(scene.objects[copy]?.kind.meshData?.skinBinding?.skeletonID)
+            XCTAssertNotEqual(rig, hero.rig)
+            XCTAssertEqual(scene.objects.count, hero.scene.objects.count * 2)
+            XCTAssertEqual(scene.clips.count, kinds.count * 2)
+            let goals = Set(try XCTUnwrap(scene.skeletons[rig]).ikConstraints.flatMap(\.objectIDs))
+            XCTAssertFalse(goals.isEmpty)
+            XCTAssertTrue(goals.allSatisfy { scene.objects[$0]?.parentID == copy })
+            for move in kinds {
+                let clip = try XCTUnwrap(scene.clips.values.first { $0.name == "Hero.001 \(move.title)" }).id
+                for frame in [0, 7, 16] {
+                    XCTAssertLessThan(off(try skin(scene, copy, clip, frame), try skin(hero.scene, hero.id, hero.clip(move), frame)), 2e-5, "\(move) \(frame)")
+                    XCTAssertEqual(try skin(scene, hero.id, clip, frame), try skin(scene, hero.id, clip, 0), "The first figure stands still meanwhile.")
+                }
+                XCTAssertEqual(try MotionCheck(try XCTUnwrap(scene.clips[clip]), of: rig, in: scene).findings.map(\.message), [])
+            }
+            // A copy of the copy, and the first one deleted.
+            scene = try apply(.duplicateObjects(objectIDs: [copy], linked: linked), to: scene)
+            scene = try apply(.deleteObjects(objectIDs: [hero.id], keepChildren: false), to: scene)
+            XCTAssertEqual(scene.clips.values.filter { $0.name.hasPrefix("Hero.001.001 ") }.count, kinds.count)
+            XCTAssertLessThan(off(try skin(scene, copy, scene.clips.values.first { $0.name == "Hero.001 Walk" }!.id, 5), try skin(hero.scene, hero.id, hero.clip(.walk), 5)), 2e-5)
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), hero.scene.semanticHash())
+        }
+    }
+
+    /// Clothes share the bones of the body on purpose.
+    func testClothesStayOnTheBonesTheyHadUnlessTheBodyIsCopiedToo() throws {
+        let hero = try hero(), coat = ObjectID()
+        var scene = hero.scene, object = try XCTUnwrap(scene.objects[hero.id])
+        object = SceneObject(id: coat, name: "Coat", collectionID: object.collectionID, transform: object.transform, kind: object.kind)
+        scene = try apply(.addObject(object: object), to: scene)
+        XCTAssertEqual(scene.objects[coat]?.kind.meshData?.skinBinding?.skeletonID, hero.rig)
+        let alone = try apply(.duplicateObjects(objectIDs: [coat], linked: false), to: scene)
+        XCTAssertEqual(alone.skeletons.count, 1)
+        XCTAssertEqual(alone.clips.count, scene.clips.count)
+        let both = try apply(.duplicateObjects(objectIDs: [coat, hero.id], linked: false), to: scene), new = try XCTUnwrap(both.skeletons.keys.first { $0 != hero.rig })
+        XCTAssertEqual(both.skeletons.count, 2)
+        XCTAssertEqual(both.objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == new }.count, 2)
+    }
+
     /// Armatures from earlier versions have no carrier and stay in the world, exactly as before.
     func testAnArmatureWithoutACarrierIsLeftAlone() throws {
         var rig = SkeletonResource.makeTwoBoneRig()
