@@ -15,6 +15,7 @@ final class DeliveryQueue {
         var progress = "Queued"
         var finished = false
         var destination: URL?
+        let resetNotice: GraphicsResetNotice
     }
     private let worker = DispatchQueue(label: "com.macpoly.delivery", qos: .userInitiated)
     private(set) var jobs: [Entry] = []
@@ -25,19 +26,22 @@ final class DeliveryQueue {
     func enqueue(_ file: URL, resume: Bool) throws {
         let plan = try DeliveryPlan.load(file)
         try plan.validate()
-        let job = Entry(file: file)
+        let job = Entry(file: file, resetNotice: GraphicsResetNotice())
         jobs.append(job)
         let id = job.id
         let token = job.token
+        let listener = job.resetNotice.begin()
         worker.async {
             do {
                 guard !token.isCancelled else { throw CancellationError() }
-                let result = try DeliveryRunner.run(plan, root: file.deletingLastPathComponent(), resume: resume,
-                    backend: MetalFrameRenderBackend(), cancellation: token, progress: { task, done, total, reused in
-                        DispatchQueue.main.async {
-                            self.update(id, "\(task) · \(done) / \(total)" + (reused ? " · verified" : ""))
-                        }
-                    })
+                let result = try GraphicsResetReport.listening(listener) {
+                    try DeliveryRunner.run(plan, root: file.deletingLastPathComponent(), resume: resume,
+                        backend: MetalFrameRenderBackend(), cancellation: token, progress: { task, done, total, reused in
+                            DispatchQueue.main.async {
+                                self.update(id, "\(task) · \(done) / \(total)" + (reused ? " · verified" : ""))
+                            }
+                        })
+                }
                 DispatchQueue.main.async {
                     self.update(id, "Complete · \(result.frames) frames · \(result.reused) reused",
                                 done: true, destination: URL(fileURLWithPath: result.generation))
@@ -53,6 +57,7 @@ final class DeliveryQueue {
         guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
         jobs[index].progress = message
         jobs[index].finished = done
+        if done { jobs[index].resetNotice.end() }
         jobs[index].destination = destination
     }
 }
@@ -129,6 +134,7 @@ struct DeliveryPanel: View {
                         VStack(alignment: .leading) {
                             Text(job.file.deletingLastPathComponent().lastPathComponent).font(.caption.bold())
                             Text(job.progress).font(.caption).textSelection(.enabled)
+                            GraphicsResetLine(notice: job.resetNotice, size: 10.5)
                         }
                         Spacer()
                         if let destination = job.destination {

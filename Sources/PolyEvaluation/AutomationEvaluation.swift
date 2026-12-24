@@ -4,7 +4,7 @@ public extension AutomationServices {
     /// Lets a client apply modifiers and match IK with the evaluator the editor uses, at the
     /// frame the MCP `modifier_apply_through` tool bakes.
     static func evaluated(images: [ImageID: ImageResource] = [:]) -> Self {
-        .init(bakeModifiers: { object, modifier, scene, maxTriangles in
+        var services = Self(bakeModifiers: { object, modifier, scene, maxTriangles in
             try ModifierStackEvaluator.applyThrough(modifierID: modifier, on: object, snapshot: scene,
                 clipID: scene.renderSettings.activeClipID, frame: 0, maxTriangles: maxTriangles).mesh
         }, combineTextures: { ids, settings, scene in
@@ -40,6 +40,9 @@ public extension AutomationServices {
                 "matches": armature.joints.compactMap { bone in made.match.sources[bone.id].map { ["boneID": bone.id.uuidString, "sourceBoneID": $0.uuidString] } },
                 "findings": made.unexpected, "notes": made.notes
             ])
-        }, images: images)
+        }, images: images, settle: { BoneAttachmentMotion.releasing($0, in: $1, at: .first(of: $1)) },
+              attachments: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+        services.budgetPoses = { $1.budgetPoses(for: $0) }
+        return services
     }
 }

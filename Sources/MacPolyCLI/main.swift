@@ -1,6 +1,7 @@
 import PolyCore
 import Foundation
 import Darwin
+import PolyMetal
 
 // MARK: - Headless MacPoly CLI Entry Point (AUTO-01, ARCH-01)
 //
@@ -14,6 +15,9 @@ private func runCLI() -> CLIExitCode {
     }
     if CommandLine.arguments.dropFirst().first == "blend" {
         return BlendCommand.run(Array(CommandLine.arguments.dropFirst(2)))
+    }
+    if CommandLine.arguments.dropFirst().first == "make-materials" {
+        return MaterialsCommand.run(Array(CommandLine.arguments.dropFirst(2)))
     }
     let parsed: ParsedCLICommand
     do {
@@ -83,7 +87,9 @@ private func runCLI() -> CLIExitCode {
     case .deliver(let options):
         return DeliveryCommand.run(options)
     case .renderTiles(let options):
-        return TileCommand.run(options)
+        return GraphicsResetReport.listening({ if let line = GraphicsResetReport.line(for: $0) { CLIIO.writeStderr(line + "\n") } }) {
+            TileCommand.run(options)
+        }
 
     case .render(let options):
         return RenderCommand.run(options)

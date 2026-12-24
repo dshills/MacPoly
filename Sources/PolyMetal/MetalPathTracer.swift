@@ -445,6 +445,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Without a recovery the first loss is thrown at once, for callers on the main thread, which must not wait here.
         let build = { try Self.buildDummyAccelerationStructures(device: dev, queue: queue, simulatedFailure: simulatedFailure) }
         let (dBLAS, dTLAS) = try recovery.map { try $0.run(cancelled: { false }, build) } ?? build()
+        recovery?.progress()
         self.dummyPasses = try PTTransportPasses(device: dev, width: 1, height: 1, enabled: false, calibrated: false)
         self.dummyBLAS = dBLAS
         self.dummyTLAS = dTLAS
@@ -785,6 +786,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             try finish(buffer) { "Checkpoint at \(width)×\(height): \($0)" }
         }
         var sampleIdx = 0
+        // One batch may still be running, so the lost sample is only certain two batches later.
+        var repeatedUntil = 0
         var saved = ProcessInfo.processInfo.systemUptime
         while sampleIdx < spp {
             var due = false
@@ -842,8 +845,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                 due = tile == nil && ProcessInfo.processInfo.systemUptime - saved >= checkpointInterval
                 if batchEnd == spp || due { try flight.drain() }
                 sampleIdx = batchEnd
+                if sampleIdx >= repeatedUntil { recovery.caughtUp() }
             } catch let failure as TraceBatchFailure {
                 guard let checkpoint else { throw failure }
+                repeatedUntil = max(repeatedUntil, sampleIdx + 2 * batchSize)
                 flight.close()
                 try recovery.pause(after: failure, cancelled: isCancelled)
                 try recovery.run(cancelled: isCancelled) { try checkpoint.restore(submit: copy) }
@@ -857,6 +862,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 recovery.progress()
             }
         }
+        recovery.caughtUp() // After a loss in the last batches nothing follows that could say it.
         checkpoint = nil // Its memory is needed by the filter below.
         guard !isCancelled() else { throw CancellationError() }
 
@@ -1323,7 +1329,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     baseColorTexIndex: mat.baseColorTexture == nil ? -1 : 0,
                     normalTexIndex: mat.normalTexture == nil ? -1 : 0,
                     metallicRoughnessTexIndex: mat.metallicRoughnessTexture == nil ? -1 : 0,
-                    emissiveTexIndex: mat.emissiveTexture == nil ? -1 : 0
+                    emissiveTexIndex: mat.emissiveTexture == nil || mat.realSize?.covered == true ? -1 : 0
                 )
                 if let portal = portals[matID] {
                     // Portal materials never enter PBR evaluation. Reuse the

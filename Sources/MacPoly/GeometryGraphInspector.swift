@@ -138,6 +138,8 @@ struct GeometryGraphInspector: View {
             .controlSize(.small).disabled(picked.isEmpty)
             .help(picked.isEmpty ? "Select more objects with geometry first." : "Give them this graph. Each object can choose its own values.")
             .accessibilityIdentifier("macpoly.inspector.geometryNodes.share")
+        AssetMenuButton(editor: editor, target: .nodes(graph.id)).controlSize(.small)
+            .help("Use these nodes on objects in all your projects").accessibilityIdentifier("macpoly.inspector.geometryNodes.asset")
     }
 }
 

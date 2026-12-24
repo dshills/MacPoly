@@ -105,6 +105,7 @@ struct ViewportContainerView: View {
                 }
 
                 if editorState.agent?.isQuiet != true {
+                    if let bone = editorState.boneAttach.label(editorState, in: geo.size) { BoneNameTag(name: bone.name).position(bone.at) }
                     if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }
                     if let pointer = editorState.toolPointer, let session = editorState.modalSession {
                         ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
@@ -133,6 +134,10 @@ struct ViewportContainerView: View {
                             CameraViewfinderBar(editor: editorState, id: id, camera: camera)
                         }
                         if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
+                        if editorState.boneAttach.owns(editorState) { BoneAttachHUD(editor: editorState) }
+                        if let held = editorState.boneAttach.shownObject(editorState) {
+                            HeldObjectCard(editor: editorState, object: held.object, constraint: held.constraint, attachment: held.attachment)
+                        }
                         if editorState.rig.owns(editorState) || editorState.rig.job != nil {
                             // Below the bars of the top row and beside the view controls, without pushing either.
                             RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
@@ -147,6 +152,7 @@ struct ViewportContainerView: View {
                             VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
                         }
                     }
+                    PoseKeyCard(editor: editorState, area: geo.size)
                 } else {
                     fixableErrors.padding(12)
                 }
@@ -195,7 +201,10 @@ struct ViewportContainerView: View {
                 .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
         }
         fixableErrors
-        if editorState.shadingMode == .pathTraced && !editorState.tracingStopped {
+        if editorState.shadingMode == .pathTraced && !editorState.tracingStopped && editorState.tracingReset.isShown {
+            notice(editorState.tracingReset.text, "arrow.clockwise", help: "The view shows another picture until then")
+                .accessibilityIdentifier("macpoly.viewport.tracingResetBadge")
+        } else if editorState.shadingMode == .pathTraced && !editorState.tracingStopped {
             notice("Ray tracing, pass \(min(editorState.pathTraceSampleCount, 64)) of 64", "rays", help: "The picture gets cleaner with each pass")
                 .accessibilityIdentifier("macpoly.viewport.pathTracedBadge")
         }
@@ -224,7 +233,7 @@ struct ViewportContainerView: View {
     @ViewBuilder
     private var fixableErrors: some View {
         if editorState.shadingMode == .pathTraced && editorState.tracingStopped {
-            notice(Self.tracingStopped, "exclamationmark.triangle", help: Self.tracingStoppedHelp, action: "arrow.clockwise") {
+            notice(Self.tracingStopped(editorState), "exclamationmark.triangle", help: Self.tracingStoppedHelp, action: "arrow.clockwise") {
                 editorState.onRetryTracing?()
             }
             .accessibilityIdentifier("macpoly.viewport.tracingStoppedBadge")
@@ -232,7 +241,9 @@ struct ViewportContainerView: View {
     }
 
     /// Short, so that a small window shows all of it.
-    static let tracingStopped = "Ray tracing failed. Click to try again."
+    static func tracingStopped(_ editor: DocumentEditorState) -> String {
+        editor.tracingStoppedByResets ? GraphicsResetNotice.liveViewStopped : "Ray tracing failed. Click to try again."
+    }
     static let tracingStoppedHelp = "It failed several times, so this is the normal view. Trying again starts from the first pass."
 
     /// Something that changes what the canvas shows. The cross turns it off, another symbol names what a click does.
@@ -241,11 +252,13 @@ struct ViewportContainerView: View {
                         dismiss: (() -> Void)? = nil) -> some View {
         let label = HStack(spacing: 6) {
             Image(systemName: symbol).foregroundStyle(colors.accent)
-            Text(text).monospacedDigit()
+            // A sentence that says what to do takes two or three lines. It must never be cut.
+            if text.count > 80 { Text(text).lineLimit(nil).multilineTextAlignment(.leading).frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+            else { Text(text).monospacedDigit() }
             if dismiss != nil { Image(systemName: action).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
         }
         .font(.system(size: 11.5, weight: .medium))
-        .padding(.horizontal, 10).frame(height: 26)
+        .padding(.horizontal, 10).padding(.vertical, text.count > 80 ? 6 : 0).frame(minHeight: 26)
         .studioGlassPanel(cornerRadius: 8, elevated: false)
         if let dismiss {
             Button(action: dismiss) { label.contentShape(Rectangle()) }.buttonStyle(.plain).help(help).accessibilityHint(help)
@@ -303,6 +316,7 @@ struct ViewportContainerView: View {
             .buttonStyle(.studioPrimary)
             .controlSize(.small)
             .keyboardShortcut(.return, modifiers: [])
+            .disabled(editorState.isBudgetRefused)
             .accessibilityIdentifier("macpoly.modal.apply")
 
             Button("Cancel") {
@@ -354,6 +368,8 @@ struct ViewportContainerView: View {
             return String(format: "Slide %.3f", factor)
         case .tool(let tool, let values, _):
             return editorState.meshToolSummary(tool, values)
+        case .budget(let budget):
+            return budget.summary
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
         }
