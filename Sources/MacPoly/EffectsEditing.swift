@@ -143,8 +143,8 @@ enum ShatterFeel: String, CaseIterable {
     }
     static func matching(_ strength: Double) -> Self? { allCases.first { abs($0.strength - strength) <= 1e-9 * $0.strength } }
 
-    /// The slider runs over powers of ten.
-    static let slider = 3.0...9.0
+    /// The slider runs over powers of ten, with the usual strength in the middle.
+    static let slider = 2.0...8.0
     static func position(of strength: Double) -> Double { min(max(log10(max(strength, 1)), slider.lowerBound), slider.upperBound) }
     /// Two digits are enough for something that is judged by eye.
     static func strength(at position: Double) -> Double {
