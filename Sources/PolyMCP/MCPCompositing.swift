@@ -1,17 +1,18 @@
+import CoreGraphics
 import Foundation
 import PolyCore
 import PolyMetal
 import simd
 
 extension MCPToolRegistry {
-    private static let compositeActions = ["operations", "inspect", "look", "build", "add", "set", "connect", "disconnect", "remove", "duplicate", "mute", "output",
+    private static let compositeActions = ["operations", "inspect", "look", "build", "add", "insert", "set", "pick", "connect", "disconnect", "remove", "duplicate", "mute", "output",
                                            "source", "tidy", "activate", "render", "clear"]
 
     static let compositingSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
         let operationHelp = "Operation type from the operations action, such as glare or colorBalance."
         return [
-            MCPToolSchema(name: "composite_graph", description: "Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step.",
+            MCPToolSchema(name: "composite_graph", description: "Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.",
                 inputSchema: S.object(properties: [
                     "action": S.string("What to do", enumValues: compositeActions),
                     "node": S.string("Node name or UUID."),
@@ -29,23 +30,29 @@ extension MCPToolRegistry {
                     "name": S.string("Name of a new node, a new name for set, or the name of a source."),
                     "settings": S.object(properties: [:]),
                     "inputs": S.object(properties: [:]),
-                    "from": S.string("Node whose result goes in, for connect."),
-                    "input": S.string("Input name, for connect and disconnect. Default is the first one that fits."),
+                    "from": S.string("Node whose result goes in, for connect. For insert: connect only this node to the new one."),
+                    "input": S.string("Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs."),
                     "objects": S.array(items: S.string("Object name or UUID"), description: "Objects of an objectMask, or what the look objectInColor keeps."),
                     "materials": S.array(items: S.string("Material name or UUID"), description: "Materials of a materialMask."),
                     "look": S.string("Ready look", enumValues: CompositeLook.allCases.map(\.rawValue)),
-                    "distance": S.number("For looks with distance: meters from the camera to the subject. Default 5."),
+                    "distance": S.number("For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture."),
                     "on": S.boolean("For activate and mute. Default true."),
                     "scene": S.string("For source: scene name or UUID."),
                     "layer": S.string("For source: view layer name or UUID."),
                     "camera": S.string("For source: camera object name or UUID."),
-                    "picture": S.string("For source: project image name or UUID, instead of a render."),
-                    "x": S.number("Place of the card."), "y": S.number("Place of the card."),
+                    "picture": S.string("For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it."),
+                    "x": S.number("Place of the card. For pick: place in the picture, 0 at the left to 1."), "y": S.number("Place of the card. For pick: place in the picture, 0 at the top to 1."),
                     "path": S.string("PNG file to write, for render."),
                     "width": S.integer("For render. Default is the render width of the project."),
                     "height": S.integer("For render. Default follows the width."),
-                    "frame": S.integer("For render. Default 0."),
-                    "samples": S.integer("Path tracing samples for render, 1 to 1024. Default 32.")
+                    "frame": S.integer("For render, pick and look. Default 0."),
+                    "samples": S.integer("For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4."),
+                    "engine": S.string("For render: raster is Quick, pathtracer is Realistic. Default pathtracer.", enumValues: ["raster", "pathtracer"]),
+                    "bounces": S.integer("Path tracer maximum bounces for render (1-16, default 6)."),
+                    "denoise": S.boolean("Remove path tracer noise for render (default true)."),
+                    "shutter": shutterProperty, "region": regionProperty,
+                    "transparent": S.boolean("For render: see-through background. Default false."),
+                    "draft": S.boolean("For render: coarser surfaces, as the canvas shows while something is dragged. Default false.")
                 ], required: ["action"]))
         ]
     }()
@@ -103,7 +110,8 @@ extension MCPToolRegistry {
             let name = try requireString("look", in: args)
             guard let look = CompositeLook(rawValue: name) else { throw compositeError("Looks are \(CompositeLook.allCases.map(\.rawValue).joined(separator: ", ")).") }
             let objects = try (args["objects"]?.arrayValue ?? []).map { try resolveObject($0.stringValue ?? "", in: snapshot).id }
-            var next = try look.graph(canvas: canvas, options: .init(distance: args["distance"]?.doubleValue ?? 5, objects: objects))
+            let distance = try args["distance"]?.doubleValue ?? shot(args, snapshot: snapshot, width: canvas.width, height: canvas.height).subjectDistance(objects) ?? 5
+            var next = try look.graph(canvas: canvas, options: .init(distance: distance, objects: objects))
             next.isActive = graph.isActive
             graph = next
             label = "Apply \(look.title)"
@@ -142,8 +150,24 @@ extension MCPToolRegistry {
                 graph.layout?[id] = [old.values.map(\.x).min() ?? 0, (old.values.map(\.y).max() ?? 0) + 240]
             }
             label = "Add \(graph.nodes[graph.nodes.count - 1].operation.info.title)"
+        case "insert":
+            let new = try operation(try requireString("operation", in: args), args, canvas: canvas, snapshot: snapshot)
+            let wish = CGPoint(x: args["x"]?.doubleValue ?? 0, y: args["y"]?.doubleValue ?? 0)
+            guard abs(wish.x) <= 1_000_000, abs(wish.y) <= 1_000_000 else { throw compositeError("That place is too far away.") }
+            let wire = try args["from"]?.stringValue.map { NodeSocketID(node: try node($0), socket: CompositeCardLayout.resultName, output: true) }
+            let id = try graph.insert(new, near: wish, after: try args["node"]?.stringValue.map(node), wire: wire, pictures: true)
+            if let name = args["name"]?.stringValue, let i = graph.nodes.firstIndex(where: { $0.id == id }) { graph.nodes[i].name = name }
+            label = "Add \(new.info.title)"
+        case "pick":
+            let id = try node(try requireString("node", in: args))
+            guard case .effect(let effect)? = graph.node(id)?.operation, effect.kind == .objectMask || effect.kind == .materialMask else { throw compositeError("Pick for a node that masks objects or materials.") }
+            guard let x = args["x"]?.doubleValue, let y = args["y"]?.doubleValue, (0...1).contains(x), (0...1).contains(y) else { throw compositeError("Provide x and y from 0 to 1.") }
+            guard let spot = try shot(args, snapshot: snapshot, width: canvas.width, height: canvas.height).spot(at: [x, y]) else { throw compositeError("There is nothing at that spot. Choose a place on an object.") }
+            try graph.toggleTarget(spot.target(for: effect), on: id)
+            label = "Change \(effect.kind == .objectMask ? "Objects" : "Materials")"
         case "set":
             let id = try node(try requireString("node", in: args)), i = graph.nodes.firstIndex { $0.id == id }!
+            if let settings = args["settings"]?.objectValue, settings["socket"] == nil, let pass = Self.renderPass(settings["pass"], in: snapshot) { try graph.read(pass, on: id) }
             graph.nodes[i].operation = try configured(graph.nodes[i].operation, args, snapshot: snapshot)
             if let name = args["name"]?.stringValue { graph.nodes[i].name = name }
             if let x = args["x"]?.doubleValue, let y = args["y"]?.doubleValue { graph.layout = (graph.layout ?? [:]).merging([id: [x, y]]) { $1 } }
@@ -156,9 +180,14 @@ extension MCPToolRegistry {
             try graph.connect(from, to: to, port: port)
             label = "Connect"
         case "disconnect":
-            let id = try node(try requireString("node", in: args)), port = try requireString("input", in: args)
-            guard graph.links.contains(where: { $0.toNodeID == id && $0.toSocket == port }) else { throw compositeError("Nothing is connected to ‘\(port)’.") }
-            graph.disconnect(id, port: port)
+            let id = try node(try requireString("node", in: args))
+            if let port = args["input"]?.stringValue {
+                guard graph.links.contains(where: { $0.toNodeID == id && $0.toSocket == port }) else { throw compositeError("Nothing is connected to ‘\(port)’.") }
+                graph.disconnect(id, port: port)
+            } else {
+                guard !graph.linkedInputs(of: id).isEmpty else { throw compositeError("Nothing is connected to this node.") }
+                graph.disconnectAll(id)
+            }
             label = "Disconnect"
         case "remove":
             try graph.remove(try chosen())
@@ -174,14 +203,13 @@ extension MCPToolRegistry {
             graph.outputs[0].node = try node(try requireString("node", in: args))
             label = "Change Output"
         case "source":
-            let name = try requireString("name", in: args)
-            var sources = graph.sources ?? [:]
+            let source: CompositeSource, title: String
             if let text = args["picture"]?.stringValue {
                 guard args["scene"] == nil, args["layer"] == nil, args["camera"] == nil else { throw compositeError("A source is a picture or a render, not both.") }
                 guard let image = ImageID(uuidString: text).flatMap({ snapshot.images[$0] }) ?? snapshot.images.values.filter({ $0.name == text }).min(by: { $0.id < $1.id }) else {
                     throw compositeError("The project has no image ‘\(text)’. Import it first.")
                 }
-                sources[name] = .picture(image.id)
+                (source, title) = (.picture(image.id), image.name)
             } else {
                 let scenes = snapshot.sceneLayout?.scenes ?? []
                 let scene = try args["scene"]?.stringValue.map { text in
@@ -195,11 +223,16 @@ extension MCPToolRegistry {
                 let camera = try args["camera"]?.stringValue.map { text in
                     let object = try resolveObject(text, in: snapshot)
                     guard object.kind.cameraData != nil else { throw compositeError("‘\(object.name)’ is not a camera.") }
-                    return object.id
+                    return object
                 }
-                sources[name] = .render(scene: scene?.id, layer: layer?.id, camera: camera)
+                (source, title) = (.render(scene: scene?.id, layer: layer?.id, camera: camera?.id), camera?.name ?? layer?.name ?? scene?.name ?? "Render")
             }
-            graph.sources = sources
+            if let target = args["node"]?.stringValue {
+                // As the picker on the card does it: one node reads it, under a name of its own.
+                try graph.use(source, named: args["name"]?.stringValue ?? title, on: try node(target))
+            } else {
+                graph.sources = (graph.sources ?? [:]).merging([try requireString("name", in: args): source]) { $1 }
+            }
             label = "Change Source"
         case "tidy":
             graph.tidy()
@@ -272,6 +305,11 @@ extension MCPToolRegistry {
                 }
             }
         }
+        // What a part of the render carries follows from its name, as in the picker on the card.
+        if case .input(var reference) = next, let settings = item["settings"]?.objectValue, settings["socket"] == nil, let pass = Self.renderPass(settings["pass"], in: snapshot) {
+            reference.socket = pass.socket
+            next = .input(reference)
+        }
         for (key, kind) in [("objects", CompositeEffectKind.objectMask), ("materials", .materialMask)] where item[key] != nil {
             guard case .effect(let effect) = next, effect.kind == kind else { throw compositeError("\(key) belongs to \(kind.rawValue).") }
             guard let names = item[key]?.arrayValue, names.count <= CompositeEffect.targetLimit else { throw compositeError("\(key) is a list of up to \(CompositeEffect.targetLimit) names.") }
@@ -286,6 +324,19 @@ extension MCPToolRegistry {
             try edit { $0.targets = ids }
         }
         return next
+    }
+
+    private static func renderPass(_ name: JSONValue?, in snapshot: DocumentSnapshot) -> CompositeRenderPass? {
+        name?.stringValue.flatMap { name in CompositeRenderPass.all(custom: snapshot.shaderAOVs).first { $0.pass == name } }
+    }
+
+    /// The shot that the canvas shows at a frame.
+    private func shot(_ args: [String: JSONValue], snapshot: DocumentSnapshot, width: Int, height: Int) throws -> FrameFilmRequest {
+        let frame = args["frame"]?.intValue.flatMap { Int(exactly: $0) } ?? 0
+        guard (0...1_000_000).contains(frame) else { throw compositeError("frame goes from 0 to 1000000.") }
+        let clip = snapshot.renderSettings.activeClipID
+        return FrameFilmRequest(snapshot: snapshot, clip: clip, tick: clip.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24),
+                                camera: snapshot.renderSettings.activeCameraID, width: width, height: height)
     }
 
     private static func compositeColor(_ raw: JSONValue) -> SIMD4<Double>? {
@@ -402,20 +453,26 @@ extension MCPToolRegistry {
         guard limits.contains(width) else { throw compositeError("Pictures can be \(limits.lowerBound) to \(limits.upperBound) pixels wide here.") }
         let height = args["height"]?.intValue.flatMap { Int(exactly: $0) } ?? max(1, Int((Double(width) * Double(graph.canvas.height) / Double(graph.canvas.width)).rounded()))
         guard limits.contains(height) else { throw compositeError("Pictures can be \(limits.lowerBound) to \(limits.upperBound) pixels high here.") }
-        let samples = args["samples"]?.intValue.flatMap { Int(exactly: $0) } ?? 32, frame = args["frame"]?.intValue.flatMap { Int(exactly: $0) } ?? 0
-        guard (1...1024).contains(samples) else { throw compositeError("samples goes from 1 to 1024.") }
-        guard (0...1_000_000).contains(frame) else { throw compositeError("frame goes from 0 to 1000000.") }
+        let engine = try renderEngineKind(args, or: .pathTracer), isTraced = engine == .pathTracer
+        try refuseMotionBlur(args, on: engine)
+        let samples = args["samples"]?.intValue.flatMap { Int(exactly: $0) } ?? (isTraced ? 32 : 4)
+        guard isTraced ? (1...1024).contains(samples) : samples == 1 || samples == 4 else { throw compositeError(isTraced ? "samples goes from 1 to 1024." : "samples is 1 or 4 for raster.") }
         var node = graph.outputs[0].node
         if let text = args["node"]?.stringValue {
             let found = graph.nodes.filter { $0.id.uuidString == text || Self.compositeName($0) == text }
             guard found.count == 1 else { throw compositeError(found.isEmpty ? "There is no node ‘\(text)’." : "Several nodes are called ‘\(text)’. Use the UUID from inspect.") }
             node = found[0].id
         }
-        let clip = snapshot.renderSettings.activeClipID
-        let base = FrameFilmRequest(snapshot: snapshot, clip: clip, tick: clip.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24),
-                                    width: width, height: height, engine: .pathTracer, tracing: PathTracerSettings(samplesPerPixel: samples, maxBounces: 6, enableDenoiser: true, enableAOVExport: false))
-        try renderEngine.compositor.png(graph, of: base, showing: node) { Task.isCancelled }.write(to: url, options: .atomic)
-        return .json(.object(["path": .string(url.path), "node": .string(node.uuidString), "width": .int(Int64(width)), "height": .int(Int64(height)), "samples": .int(Int64(samples)),
+        var request = try shot(args, snapshot: snapshot, width: width, height: height)
+        request.engine = engine
+        request.tracing = try tracingSettings(args)
+        request.tracing.samplesPerPixel = isTraced ? samples : 1
+        request.samplesPerPixel = samples
+        request.region = try renderRegion(args, width: width, height: height)
+        request.isTransparent = args["transparent"]?.boolValue ?? false
+        if args["draft"]?.boolValue == true { request.quality = .viewport }
+        try renderEngine.compositor.png(graph, of: request, showing: node) { Task.isCancelled }.write(to: url, options: .atomic)
+        return .json(.object(["path": .string(url.path), "node": .string(node.uuidString), "width": .int(Int64(width)), "height": .int(Int64(height)), "samples": .int(Int64(samples)), "engine": .string(isTraced ? "pathtracer" : "raster"),
                               "note": .string("Colors look as in a render of the project. Masks and distances are shown plainly, without exposure and tone mapping.")]))
     }
 }

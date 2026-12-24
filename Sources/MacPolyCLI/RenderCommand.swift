@@ -469,7 +469,7 @@ internal enum RenderCommand {
             collisionPolicy = .refuseExisting
         }
 
-        let request = RenderJobRequest(
+        var request = RenderJobRequest(
             snapshot: snapshot,
             cameraID: explicitCameraID,
             clipID: explicitClipID,
@@ -479,6 +479,8 @@ internal enum RenderCommand {
             rendererBuild: backend.rendererBuild,
             documentName: snapshot.name
         )
+        // The option was checked when it was read.
+        if let part = options.region { request.region = try? FilmRegion.part(typed: part, width: effectiveSettings.width, height: effectiveSettings.height) }
 
         // 7. Install SIGINT / SIGTERM cancellation handler before preflight & execution
         let cancellationToken = RenderCancellationToken()

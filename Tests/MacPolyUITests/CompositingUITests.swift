@@ -35,7 +35,7 @@ final class CompositingUITests: XCTestCase {
         try openCanvas()
         defer { app.terminate() }
         let header = element("compositing.header.exposure"), before = header.frame, start = middle("compositing.header.exposure")
-        start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 70)))
+        start.click(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 60, dy: 70)))
         let after = header.frame
         XCTAssertEqual(after.minX - before.minX, 60, accuracy: 8)
         XCTAssertEqual(after.minY - before.minY, 70, accuracy: 8)
@@ -51,9 +51,9 @@ final class CompositingUITests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 5))
         let connected = input.value as? String
         let dot = middle("compositing.input.exposure.Image")
-        dot.press(forDuration: 0.1, thenDragTo: dot.withOffset(CGVector(dx: -30, dy: 130)))
+        dot.click(forDuration: 0.1, thenDragTo: dot.withOffset(CGVector(dx: -30, dy: 130)))
         XCTAssertNotEqual(input.value as? String, connected)
-        middle("compositing.output.input.Result").press(forDuration: 0.1, thenDragTo: middle("compositing.input.exposure.Image"))
+        middle("compositing.output.input.Result").click(forDuration: 0.1, thenDragTo: middle("compositing.input.exposure.Image"))
         XCTAssertEqual(input.value as? String, connected)
     }
 
@@ -61,7 +61,7 @@ final class CompositingUITests: XCTestCase {
         try openCanvas()
         defer { app.terminate() }
         let dot = middle("compositing.output.input.Result")
-        dot.press(forDuration: 0.1, thenDragTo: dot.withOffset(CGVector(dx: 20, dy: 150)))
+        dot.click(forDuration: 0.1, thenDragTo: dot.withOffset(CGVector(dx: 20, dy: 150)))
         XCTAssertTrue(element("compositing.search").waitForExistence(timeout: 5))
     }
 

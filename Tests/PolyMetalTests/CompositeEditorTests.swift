@@ -293,7 +293,7 @@ import XCTest
         let focus = try add("defocus")
         let id = try XCTUnwrap(session.graph?.nodes.first { if case .input(let read) = $0.operation { read.pass == "Depth" } else { false } }?.id)
         XCTAssertTrue(session.graph?.links.contains { $0.fromNodeID == id && $0.toNodeID == focus } == true)
-        let picture = try XCTUnwrap(CompositePass.all(custom: []).first { $0.pass == "Combined" })
+        let picture = try XCTUnwrap(CompositeRenderPass.all(custom: []).first { $0.pass == "Combined" })
         session.edit { try $0.read(picture, on: id) }
         XCTAssertFalse(session.graph?.links.contains { $0.fromNodeID == id && $0.toNodeID == focus } == true)
         try XCTUnwrap(session.graph).validateStructure()

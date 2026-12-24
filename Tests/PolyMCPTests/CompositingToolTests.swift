@@ -110,6 +110,140 @@ final class CompositingToolTests: XCTestCase {
         for word in ["Edges", "colorRamp", "Later"] { XCTAssertTrue("\(report)".contains(word), word) }
     }
 
+    private func refused(_ registry: MCPToolRegistry, _ action: String, _ more: [String: JSONValue] = [:], line: UInt = #line) async {
+        let result = await call(registry, action, more)
+        XCTAssertTrue(result.isError, "\(action) should be refused", line: line)
+    }
+
+    /// The gestures of the canvas: adding into the chain, clicking the picture, choosing what a card reads, and taking all wires away. Each is one undo step.
+    func testCanvasGestures() async throws {
+        let (host, registry) = start()
+        func graph() async throws -> CompositeGraph { try unwrap(await host.readSnapshot().compositeGraph) }
+        func step(_ action: String, _ more: [String: JSONValue], line: UInt = #line) async {
+            let before = await host.readSnapshot()
+            await good(registry, action, more, line: line)
+            let undone = await registry.callTool(name: "scene_undo", arguments: [:])
+            XCTAssertFalse(undone.isError, "\(undone)", line: line)
+            let back = await host.readSnapshot()
+            XCTAssertEqual(back.compositeGraph, before.compositeGraph, "\(action) is one undo step", line: line)
+            await good(registry, action, more, line: line)
+        }
+        await good(registry, "build", ["nodes": .array([node("Shot", "input"), node("Edges", "vignette", ["inputs": .object(["Image": .string("Shot")])])])])
+        await step("insert", ["operation": .string("defocus"), "node": .string("Shot"), "name": .string("Blur")])
+        var now = try await graph()
+        func id(_ name: String) throws -> NodeID { try XCTUnwrap(now.nodes.first { $0.name == name }?.id, name) }
+        let shot = try id("Shot"), blur = try id("Blur"), edges = try id("Edges")
+        XCTAssertTrue(now.links.contains { $0.fromNodeID == shot && $0.toNodeID == blur })
+        XCTAssertTrue(now.links.contains { $0.fromNodeID == blur && $0.toNodeID == edges }, "What followed the node now reads the new one.")
+        XCTAssertTrue(now.links.contains { $0.toNodeID == blur && now.node($0.fromNodeID)?.operation.socket == .depth }, "Blur by distance gets the distance.")
+        await step("insert", ["operation": .string("exposure")])
+        now = try await graph()
+        XCTAssertEqual(now.node(now.outputs[0].node)?.operation.typeName, "exposure", "Without a node it goes to the end.")
+
+        await step("insert", ["operation": .string("objectMask"), "node": .string("Edges"), "name": .string("Thing")])
+        await step("pick", ["node": .string("Thing"), "x": .double(0.5), "y": .double(0.5)])
+        now = try await graph()
+        guard case .effect(let mask)? = now.node(try id("Thing"))?.operation else { return XCTFail("No mask") }
+        XCTAssertEqual(mask.targets.count, 1)
+        XCTAssertTrue(now.links.contains { $0.toNodeID == edges && $0.toSocket == "Mask" }, "A new mask limits the chosen effect.")
+        await good(registry, "pick", ["node": .string("Thing"), "x": .double(0.5), "y": .double(0.5)])
+        now = try await graph()
+        guard case .effect(let empty)? = now.node(try id("Thing"))?.operation else { return XCTFail("No mask") }
+        XCTAssertEqual(empty.targets.count, 0, "A second click takes it out again.")
+
+        await step("set", ["node": .string("Shot"), "settings": .object(["pass": .string("Depth")])])
+        now = try await graph()
+        XCTAssertEqual(now.node(shot)?.operation.socket, .depth)
+        XCTAssertFalse(now.links.contains { $0.fromNodeID == shot && $0.toNodeID == blur && $0.toSocket == "Image" }, "A wire that cannot carry a distance goes.")
+        let present = await host.readSnapshot()
+        let camera = try XCTUnwrap(present.objects.values.first { $0.kind.cameraData != nil }).name
+        await step("source", ["node": .string("Shot"), "camera": .string(camera), "name": .string("Other View")])
+        now = try await graph()
+        guard case .input(let read)? = now.node(shot)?.operation else { return XCTFail("No source") }
+        XCTAssertEqual(read.source, "Other View")
+        await step("disconnect", ["node": .string("Edges")])
+        now = try await graph()
+        XCTAssertTrue(now.linkedInputs(of: edges).isEmpty)
+
+        let revision = await host.readSnapshot().revision
+        await refused(registry, "disconnect", ["node": .string("Edges")])
+        await refused(registry, "pick", ["node": .string("Edges"), "x": .double(0.5), "y": .double(0.5)])
+        await refused(registry, "pick", ["node": .string("Thing"), "x": .double(0), "y": .double(0)])
+        await refused(registry, "pick", ["node": .string("Thing"), "x": .double(2), "y": .double(0.5)])
+        await refused(registry, "insert", ["operation": .string("vignette"), "node": .string("Nobody")])
+        await refused(registry, "insert", ["operation": .string("vignette"), "x": .double(1e300), "y": .double(0)])
+        let same = await host.readSnapshot().revision
+        XCTAssertEqual(same, revision)
+    }
+
+    func testRenderOptions() async throws {
+        let (_, registry) = start()
+        await good(registry, "build", ["nodes": .array([node("Shot", "input")])])
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: path) }
+        let base: [String: JSONValue] = ["path": .string(path.path), "width": .int(64), "height": .int(36), "engine": .string("raster")]
+        func with(_ more: [String: JSONValue]) -> [String: JSONValue] { base.merging(more) { $1 } }
+        await good(registry, "render", with(["draft": .bool(true), "transparent": .bool(true), "samples": .int(1)]))
+        await good(registry, "render", with(["region": .array([.double(0.25), .double(0.25), .double(0.5), .double(0.5)])]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: path.path))
+        await good(registry, "render", with(["engine": .string("pathtracer"), "shutter": .double(0.5), "samples": .int(2)]))
+        for wrong: [String: JSONValue] in [["shutter": .double(0.5)], ["engine": .string("pathtracer"), "shutter": .double(0.05)], ["samples": .int(3)], ["engine": .string("other")],
+                                           ["region": .array([.double(0.5)])], ["region": .array([.double(0.5), .double(0), .double(0.6), .double(1)])],
+                                           ["region": .array([.string("a"), .int(0), .int(1), .int(1)])]] {
+            await refused(registry, "render", with(wrong))
+        }
+    }
+
+    /// Quick only, so nothing is path traced.
+    func testFrameRegionAndDelivery() async throws {
+        let host = InMemoryMCPDocumentHost(initialSnapshot: .makeDefault()), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func frame(_ more: [String: JSONValue]) async -> MCPToolCallResult {
+            await registry.callTool(name: "render_frame", arguments: more.merging(["width": .int(64), "height": .int(48), "includeBase64Image": .bool(false)]) { a, _ in a })
+        }
+        let part = folder.appendingPathComponent("part.png")
+        let region: JSONValue = .array([.double(0.25), .double(0.25), .double(0.5), .double(0.5)])
+        let made = await frame(["region": region, "outputPath": .string(part.path)])
+        XCTAssertFalse(made.isError, "\(made)")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: part.path))
+        for wrong: [String: JSONValue] in [["shutter": .double(0.5)], ["region": .array([])], ["region": region, "shadingMode": .string("wireframe")]] {
+            let result = await frame(wrong)
+            XCTAssertTrue(result.isError, "\(wrong)")
+        }
+
+        func deliver(_ more: [String: JSONValue]) async -> MCPToolCallResult { await registry.callTool(name: "deliver_shots", arguments: more) }
+        let before = await host.readSnapshot().revision
+        let list: [String: JSONValue] = ["action": .string("create"), "path": .string(folder.path), "width": .int(64), "height": .int(48), "samples": .int(1), "version": .string("Test"),
+                                         "shots": .array([.object(["name": .string("One"), "start": .int(0), "end": .int(1)])])]
+        func pictures(compositing: Bool?) async throws -> Data {
+            let name = compositing == nil ? "Graph" : "Plain"
+            let created = await deliver(list.merging(["version": .string(name)].merging(compositing.map { ["compositing": .bool($0)] } ?? [:]) { $1 }) { $1 })
+            XCTAssertFalse(created.isError, "\(created)")
+            let made = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first { $0.lastPathComponent.hasPrefix(name) })
+            let run = await deliver(["action": .string("run"), "path": .string(made.appendingPathComponent("job.json").path)])
+            XCTAssertFalse(run.isError, "\(run)")
+            let again = await deliver(["action": .string("run"), "path": .string(made.appendingPathComponent("job.json").path), "resume": .bool(true)])
+            XCTAssertFalse(again.isError, "\(again)")
+            let files = FileManager.default.enumerator(at: made, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+            return try Data(contentsOf: XCTUnwrap(files.first { $0.lastPathComponent == "One-0001.png" }))
+        }
+        await good(registry, "look", ["look": .string("noir")])
+        await good(registry, "activate")
+        let finished = try await pictures(compositing: nil), plain = try await pictures(compositing: false)
+        XCTAssertNotEqual(finished, plain, "The delivery uses the graph unless it is left out.")
+        for wrong: [String: JSONValue] in [["shutter": .double(0.5)], ["shots": .array([])], ["version": .string("../out")], ["fps": .int(0)], ["samples": .int(3)],
+                                           ["shots": .array([.object(["start": .int(4), "end": .int(1)])])], ["shots": .array([.object(["start": .int(0), "end": .int(1), "camera": .string("Nobody")])])]] {
+            let result = await deliver(list.merging(wrong) { $1 })
+            XCTAssertTrue(result.isError, "\(wrong)")
+        }
+        let folders = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("Test") || $0.hasPrefix("..") }
+        XCTAssertEqual(folders, [], "A refused list leaves nothing behind.")
+        let after = await host.readSnapshot().revision
+        XCTAssertEqual(after, before + 2, "Only the look and the switch changed the project.")
+    }
+
     /// Real renders through both tools give the picture that an ordinary render gives.
     func testPicturesMatchOrdinaryRenders() async throws {
         guard MetalPathTracer.isSupported() else { throw XCTSkip("Hardware ray tracing is unavailable.") }

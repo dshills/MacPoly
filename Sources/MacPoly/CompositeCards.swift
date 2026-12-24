@@ -305,7 +305,7 @@ struct CompositePassRow: View {
     let id: NodeID
 
     var body: some View {
-        let passes = CompositePass.all(custom: editor.snapshot.shaderAOVs), isQuick = editor.renderEngine != .pathTracer
+        let passes = CompositeRenderPass.all(custom: editor.snapshot.shaderAOVs), isQuick = editor.renderEngine != .pathTracer
         let reference: CompositeReference? = if case .input(let read)? = graph.node(id)?.operation { read } else { nil }
         let now = passes.first { $0.pass == reference?.pass && $0.socket == reference?.socket }
         HStack(spacing: 6) {

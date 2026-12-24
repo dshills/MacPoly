@@ -763,6 +763,11 @@ final class AcceptanceIntegrationTests: XCTestCase {
         XCTAssertEqual(graded.code, 0, graded.message)
         XCTAssertNotEqual(try XCTUnwrap(graded.data), plain.data)
 
+        let part = try picture("Part", "--region", "0.25,0.25,0.5,0.5")
+        XCTAssertEqual(part.code, 0, part.message)
+        XCTAssertNotEqual(try XCTUnwrap(part.data), graded.data)
+        for wrong in ["0.5,0,0.6,1", "a,0,1,1", "0,0,1", "0,0,0,1"] { XCTAssertNotEqual(try picture("Wrong", "--region", wrong).code, 0, wrong) }
+
         let quick = try picture("Quick", "--shutter", "0.5")
         XCTAssertNotEqual(quick.code, 0)
         XCTAssertTrue(quick.message.contains("Choose Realistic"), quick.message)

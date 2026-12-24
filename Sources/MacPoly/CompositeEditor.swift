@@ -268,7 +268,7 @@ struct CompositeEditor: View {
                 show: { session.show(session.shown == id ? nil : id) },
                 mute: { session.edit { try $0.setMuted($0.muted?.contains(id) != true, [id]) } },
                 duplicate: { duplicate(id) },
-                disconnect: { session.edit { $0.links.removeAll { $0.toNodeID == id } } },
+                disconnect: { session.edit { $0.disconnectAll(id) } },
                 remove: { remove(id) }))
             .equatable()
     }

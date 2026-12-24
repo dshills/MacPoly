@@ -28,6 +28,7 @@ struct CompositeShot: Sendable {
     }
 
     var canvas: CompositeCanvas { CompositeCanvas(width: width, height: height) }
+    var scene: FrameFilmRequest { request(canvas, engine: engine, tracing: tracing, isDraft: false) }
 
     /// A size with the shape of the shot and no side longer than `limit`.
     func size(limit: Int) -> CompositeCanvas {
@@ -261,34 +262,8 @@ final class CompositeWorker: Sendable {
     }
 
     /// The object and material under a point of the picture, from 0 to 1 across and down.
-    func pick(_ point: SIMD2<Double>, in shot: CompositeShot) async -> (object: ObjectID, material: MaterialID?, distance: Double)? {
-        let packet = evaluator.evaluate(snapshot: shot.snapshot, clipID: shot.clip, tick: shot.tick, quality: .full, cameraObjectID: shot.camera,
-                                        aspectRatio: Double(shot.width) / Double(max(1, shot.height)))
-        let size = SIMD2(Double(shot.width), Double(shot.height))
-        let view = ViewportMetrics(boundsWidth: size.x, boundsHeight: size.y, drawableWidth: shot.width, drawableHeight: shot.height)
-        guard case .hit(let hit) = PickService.pickObject(at: point * size, viewport: view, packet: packet, includeLocked: true) else { return nil }
-        let depth = simd_dot(hit.worldPoint - packet.cameraPositionWorld, packet.activeCamera.forward)
-        return (hit.objectID, Self.material(of: hit, in: shot.snapshot), max(0.001, depth))
-    }
+    func pick(_ point: SIMD2<Double>, in shot: CompositeShot) async -> CompositeSpot? { shot.scene.spot(at: point, evaluator: evaluator) }
 
     /// How far the nearest of these objects is, or whatever lies in the middle of the picture.
-    func distance(to objects: [ObjectID], in shot: CompositeShot) async -> Double? {
-        if !objects.isEmpty {
-            let packet = evaluator.evaluate(snapshot: shot.snapshot, clipID: shot.clip, tick: shot.tick, quality: .viewport, cameraObjectID: shot.camera,
-                                            aspectRatio: Double(shot.width) / Double(max(1, shot.height)))
-            let depths = packet.instances.filter { objects.contains($0.objectID) }.compactMap { item -> Double? in
-                guard let bounds = packet.meshes[item.contentKey]?.localBounds else { return nil }
-                let depth = simd_dot(item.worldMatrix.transformPoint(bounds.center) - packet.cameraPositionWorld, packet.activeCamera.forward)
-                return depth > 0.001 ? depth : nil
-            }
-            if let nearest = depths.min() { return min(100_000, nearest) }
-        }
-        return await pick([0.5, 0.5], in: shot).map { min(100_000, $0.distance) }
-    }
-
-    private static func material(of hit: ObjectPickHit, in scene: DocumentSnapshot) -> MaterialID? {
-        guard let data = scene.objects[hit.objectID]?.kind.meshData, let mesh = scene.meshes[data.meshID] else { return nil }
-        let slot = hit.faceID.flatMap { id in mesh.faces.first { $0.id == id } }.map { Int($0.materialSlot) } ?? 0
-        return data.materialSlots.indices.contains(slot) ? data.materialSlots[slot] : data.materialSlots.first ?? nil
-    }
+    func distance(to objects: [ObjectID], in shot: CompositeShot) async -> Double? { shot.scene.subjectDistance(objects, evaluator: evaluator) }
 }

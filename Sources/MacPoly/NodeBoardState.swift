@@ -4,13 +4,6 @@ import Observation
 import PolyCore
 import SwiftUI
 
-/// The end of a wire on a card.
-struct NodeSocketID: Hashable {
-    let node: NodeID
-    let socket: String
-    let output: Bool
-}
-
 /// How far along a change is that comes from a control.
 enum NodeEditPhase {
     /// A slider or stop is held. Another change with `done` follows.
@@ -236,33 +229,5 @@ struct NodeBoardWire: Identifiable {
             if let socket = card.inputs.first(where: { $0.row?.contains(y) == true }) { return .init(node: card.id, socket: socket.name, output: false) }
         }
         return main(source, card.id).map { .init(node: card.id, socket: $0, output: !source.output) }
-    }
-}
-
-enum NodeBoardPlacement {
-    /// The free place for a card of this size that is nearest to `point`.
-    static func freeSpot(near point: CGPoint, for size: CGSize, among frames: [CGRect]) -> SIMD2<Double> {
-        let taken = frames.map { $0.insetBy(dx: -18, dy: -18) }
-        func isFree(_ p: CGPoint) -> Bool { !taken.contains { $0.intersects(CGRect(origin: p, size: size)) } }
-        func distance(_ p: CGPoint) -> CGFloat { hypot(p.x - point.x, p.y - point.y) }
-        var best = point
-        search: if !isFree(point) {
-            for ring in 1...60 {
-                let reach = CGFloat(ring) * 32
-                var free: [CGPoint] = []
-                for offset in stride(from: -reach, through: reach, by: 32) {
-                    for way in [CGSize(width: offset, height: reach), CGSize(width: offset, height: -reach),
-                                CGSize(width: reach, height: offset), CGSize(width: -reach, height: offset)] {
-                        let spot = CGPoint(x: point.x + way.width, y: point.y + way.height)
-                        if isFree(spot) { free.append(spot) }
-                    }
-                }
-                if let nearest = free.min(by: { distance($0) < distance($1) }) {
-                    best = nearest
-                    break search
-                }
-            }
-        }
-        return SIMD2(Double(best.x.rounded()), Double(best.y.rounded()))
     }
 }

@@ -70,7 +70,7 @@ extension FrameFilmRequest {
 
 extension SceneFilmSource {
     /// A render without the graph, through linear light. For regions and motion blur, which the engines' direct routes do not have.
-    func png(_ request: FrameFilmRequest, packet: RenderPacket, cancelled: @Sendable () -> Bool) throws -> Data {
+    public func png(_ request: FrameFilmRequest, packet: RenderPacket, cancelled: @Sendable () -> Bool) throws -> Data {
         var read = request
         if request.engine == .pathTracer {
             read.region = request.region?.grown(by: MetalPathTracer.displayReach(packet, width: request.width, height: request.height), width: request.width, height: request.height)

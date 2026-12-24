@@ -274,9 +274,7 @@ import PolyMetal
     func pick(at point: SIMD2<Double>) async {
         guard let id = picking, let shot = host?.compositeShot, let graph, case .effect(let effect)? = graph.node(id)?.operation else { return }
         guard let hit = await worker.pick(point, in: shot) else { host?.reportTransientError("There is nothing at that spot. Click an object in the picture."); return }
-        let target = effect.kind == .materialMask ? hit.material?.rawValue : hit.object.rawValue
-        guard let target else { host?.reportTransientError("That object has no material yet. Give it one first."); return }
-        edit { try $0.toggleTarget(target, on: id) }
+        edit { try $0.toggleTarget(hit.target(for: effect), on: id) }
     }
 }
 
