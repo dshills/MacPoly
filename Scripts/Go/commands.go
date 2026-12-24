@@ -171,6 +171,86 @@ func (s *Scene) ObjectCollection(fields ObjectCollectionFields) error {
 	return s.Command("object.collection", fields, nil)
 }
 
+// ObjectsSetFields are the fields of objects.set.
+type ObjectsSetFields struct {
+	IDs           []string `json:"ids"`
+	Visible       *bool    `json:"visible,omitempty"`
+	RenderVisible *bool    `json:"renderVisible,omitempty"`
+	Locked        *bool    `json:"locked,omitempty"`
+	Part          *string  `json:"part,omitempty"` // place, light, camera
+	Settings      any      `json:"settings,omitempty"`
+}
+
+// ObjectsSetResult is what objects.set returns.
+type ObjectsSetResult struct {
+	IDs     []string `json:"ids"`
+	Skipped []string `json:"skipped"`
+}
+
+// ObjectsSet: Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.
+func (s *Scene) ObjectsSet(fields ObjectsSetFields) (ObjectsSetResult, error) {
+	var result ObjectsSetResult
+	err := s.Command("objects.set", fields, &result)
+	return result, err
+}
+
+// ObjectsMaterialFields are the fields of objects.material.
+type ObjectsMaterialFields struct {
+	IDs        []string `json:"ids"`
+	Slot       *int     `json:"slot,omitempty"`
+	MaterialID *string  `json:"materialID,omitempty"`
+	Settings   any      `json:"settings,omitempty"`
+}
+
+// ObjectsMaterialResult is what objects.material returns.
+type ObjectsMaterialResult struct {
+	IDs     []string `json:"ids"`
+	Skipped []string `json:"skipped"`
+}
+
+// ObjectsMaterial: Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.
+func (s *Scene) ObjectsMaterial(fields ObjectsMaterialFields) (ObjectsMaterialResult, error) {
+	var result ObjectsMaterialResult
+	err := s.Command("objects.material", fields, &result)
+	return result, err
+}
+
+// ObjectsModifierFields are the fields of objects.modifier.
+type ObjectsModifierFields struct {
+	IDs      []string `json:"ids"`
+	Kind     string   `json:"kind"`
+	Index    *int     `json:"index,omitempty"`
+	Enabled  *bool    `json:"enabled,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// ObjectsModifierResult is what objects.modifier returns.
+type ObjectsModifierResult struct {
+	IDs     []string `json:"ids"`
+	Skipped []string `json:"skipped"`
+}
+
+// ObjectsModifier: Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.
+func (s *Scene) ObjectsModifier(fields ObjectsModifierFields) (ObjectsModifierResult, error) {
+	var result ObjectsModifierResult
+	err := s.Command("objects.modifier", fields, &result)
+	return result, err
+}
+
+// SceneArrangeFields are the fields of scene.arrange.
+type SceneArrangeFields struct {
+	IDs            []string `json:"ids,omitempty"`
+	CollectionIDs  []string `json:"collectionIDs,omitempty"`
+	Place          string   `json:"place"` // before, after, inside
+	ToObjectID     *string  `json:"toObjectID,omitempty"`
+	ToCollectionID *string  `json:"toCollectionID,omitempty"`
+}
+
+// SceneArrange: Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.
+func (s *Scene) SceneArrange(fields SceneArrangeFields) error {
+	return s.Command("scene.arrange", fields, nil)
+}
+
 // ObjectRemoveFields are the fields of object.remove.
 type ObjectRemoveFields struct {
 	IDs []string `json:"ids"`
@@ -503,6 +583,44 @@ type MeshRemoveLayerFields struct {
 // MeshRemoveLayer: Removes a UV map or color layer.
 func (s *Scene) MeshRemoveLayer(fields MeshRemoveLayerFields) error {
 	return s.Command("mesh.removeLayer", fields, nil)
+}
+
+// MeshPaintColorsFields are the fields of mesh.paintColors.
+type MeshPaintColorsFields struct {
+	ID         string   `json:"id"`
+	Positions  Float64s `json:"positions"`
+	Radius     float64  `json:"radius"`
+	Color      *Vector  `json:"color,omitempty"`
+	Strength   *float64 `json:"strength,omitempty"`
+	Hardness   *float64 `json:"hardness,omitempty"`
+	Mode       *string  `json:"mode,omitempty"` // paint, erase, smooth
+	WholeFaces *bool    `json:"wholeFaces,omitempty"`
+	Mirror     *bool    `json:"mirror,omitempty"`
+	Faces      []int    `json:"faces,omitempty"`
+}
+
+// MeshPaintColorsResult is what mesh.paintColors returns.
+type MeshPaintColorsResult struct {
+	Corners int `json:"corners"`
+}
+
+// MeshPaintColors: Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+func (s *Scene) MeshPaintColors(fields MeshPaintColorsFields) (MeshPaintColorsResult, error) {
+	var result MeshPaintColorsResult
+	err := s.Command("mesh.paintColors", fields, &result)
+	return result, err
+}
+
+// MeshFillColorsFields are the fields of mesh.fillColors.
+type MeshFillColorsFields struct {
+	ID    string `json:"id"`
+	Color Vector `json:"color"`
+	Faces []int  `json:"faces,omitempty"`
+}
+
+// MeshFillColors: Fills a mesh, or some of its faces, with one linear color.
+func (s *Scene) MeshFillColors(fields MeshFillColorsFields) error {
+	return s.Command("mesh.fillColors", fields, nil)
 }
 
 // PhysicsRefineFields are the fields of physics.refine.
@@ -1121,6 +1239,49 @@ type MaterialClearTextureFields struct {
 // MaterialClearTexture: Removes a texture from a material.
 func (s *Scene) MaterialClearTexture(fields MaterialClearTextureFields) error {
 	return s.Command("material.clearTexture", fields, nil)
+}
+
+// TexturesCombineFields are the fields of textures.combine.
+type TexturesCombineFields struct {
+	IDs      []string `json:"ids"`
+	Name     *string  `json:"name,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesCombineResult is what textures.combine returns.
+type TexturesCombineResult struct {
+	MaterialID string         `json:"materialID"`
+	Images     map[string]any `json:"images"`
+	Notes      []string       `json:"notes"`
+}
+
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
+	var result TexturesCombineResult
+	err := s.Command("textures.combine", fields, &result)
+	return result, err
+}
+
+// TexturesBakeFields are the fields of textures.bake.
+type TexturesBakeFields struct {
+	Pairs    []map[string]any `json:"pairs"`
+	Maps     []string         `json:"maps,omitempty"`
+	Name     *string          `json:"name,omitempty"`
+	Settings any              `json:"settings,omitempty"`
+}
+
+// TexturesBakeResult is what textures.bake returns.
+type TexturesBakeResult struct {
+	MaterialID string         `json:"materialID"`
+	Images     map[string]any `json:"images"`
+	Notes      []string       `json:"notes"`
+}
+
+// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, error) {
+	var result TexturesBakeResult
+	err := s.Command("textures.bake", fields, &result)
+	return result, err
 }
 
 // ModifiersListFields are the fields of modifiers.list.

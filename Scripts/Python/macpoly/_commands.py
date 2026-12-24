@@ -16,6 +16,7 @@ BUFFERS = {
     ('mesh.add', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
     ('mesh.replace', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
     ('mesh.positions', 'fields'): {'positions': 'f64x3'},
+    ('mesh.paintColors', 'fields'): {'positions': 'f64x3'},
 }
 
 
@@ -64,6 +65,22 @@ class Commands:
     def object_collection(self, *, ids: Sequence[str], collection_id: str) -> dict:
         """Moves objects into a collection."""
         return self.command('object.collection', **{"ids": ids, "collectionID": collection_id})
+
+    def objects_set(self, *, ids: Sequence[str], visible: bool | None = None, render_visible: bool | None = None, locked: bool | None = None, part: Literal["place", "light", "camera"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped."""
+        return self.command('objects.set', **{"ids": ids, "visible": visible, "renderVisible": render_visible, "locked": locked, "part": part, "settings": settings})
+
+    def objects_material(self, *, ids: Sequence[str], slot: int | None = None, material_id: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it."""
+        return self.command('objects.material', **{"ids": ids, "slot": slot, "materialID": material_id, "settings": settings})
+
+    def objects_modifier(self, *, ids: Sequence[str], kind: str, index: int | None = None, enabled: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes one kind of modifier on many objects. Index counts from 0 among those of that kind."""
+        return self.command('objects.modifier', **{"ids": ids, "kind": kind, "index": index, "enabled": enabled, "settings": settings})
+
+    def scene_arrange(self, *, place: Literal["before", "after", "inside"], ids: Sequence[str] | None = None, collection_i_ds: Sequence[str] | None = None, to_object_id: str | None = None, to_collection_id: str | None = None) -> dict:
+        """Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene."""
+        return self.command('scene.arrange', **{"ids": ids, "collectionIDs": collection_i_ds, "place": place, "toObjectID": to_object_id, "toCollectionID": to_collection_id})
 
     def object_remove(self, *, ids: Sequence[str]) -> dict:
         """Deletes objects and keeps their children."""
@@ -136,6 +153,14 @@ class Commands:
     def mesh_remove_layer(self, *, id: str, layer: Literal["uv", "color"], layer_id: int) -> dict:
         """Removes a UV map or color layer."""
         return self.command('mesh.removeLayer', **{"id": id, "layer": layer, "layerID": layer_id})
+
+    def mesh_paint_colors(self, *, id: str, positions: Sequence[float], radius: float, color: Vector | None = None, strength: float | None = None, hardness: float | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, whole_faces: bool | None = None, mirror: bool | None = None, faces: Sequence[int] | None = None) -> dict:
+        """Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."""
+        return self.command('mesh.paintColors', **{"id": id, "positions": positions, "radius": radius, "color": color, "strength": strength, "hardness": hardness, "mode": mode, "wholeFaces": whole_faces, "mirror": mirror, "faces": faces})
+
+    def mesh_fill_colors(self, *, id: str, color: Vector, faces: Sequence[int] | None = None) -> dict:
+        """Fills a mesh, or some of its faces, with one linear color."""
+        return self.command('mesh.fillColors', **{"id": id, "color": color, "faces": faces})
 
     def physics_refine(self, *, id: str) -> dict:
         """Splits the faces of cloth or a soft body that has too few to bend."""
@@ -288,6 +313,14 @@ class Commands:
     def material_clear_texture(self, *, material_id: str, channel: Literal["baseColor", "normal", "occlusion", "metallicRoughness", "emissive"]) -> dict:
         """Removes a texture from a material."""
         return self.command('material.clearTexture', **{"materialID": material_id, "channel": channel})
+
+    def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."""
+        return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
+
+    def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
+        return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
 
     def modifiers_list(self, *, id: str) -> dict:
         """Lists the modifiers of an object, first to last."""

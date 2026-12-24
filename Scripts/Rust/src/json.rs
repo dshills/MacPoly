@@ -392,6 +392,11 @@ impl Write for &Json {
         }
     }
 }
+impl Write for &[Json] {
+    fn write(&self, out: &mut Writer) {
+        out.items(&self.iter().collect::<Vec<_>>());
+    }
+}
 impl Write for &dyn Fields {
     fn write(&self, out: &mut Writer) {
         out.record(None, *self);

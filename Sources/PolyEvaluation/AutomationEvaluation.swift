@@ -7,6 +7,10 @@ public extension AutomationServices {
         var services = Self(bakeModifiers: { object, modifier, scene, maxTriangles in
             try ModifierStackEvaluator.applyThrough(modifierID: modifier, on: object, snapshot: scene,
                 clipID: scene.renderSettings.activeClipID, frame: 0, maxTriangles: maxTriangles).mesh
+        }, combineTextures: { ids, settings, scene in
+            try TextureSetMaker.combine(ids, settings: settings, in: scene)
+        }, bakeTextures: { pairs, settings, scene in
+            try TextureSetMaker.bake(pairs, settings: settings, in: scene)
         }, matchIK: { rig, ik, weight, scene in
             try SkinningEvaluator.matchIK(rig, constraintID: ik, weight: weight,
                 objectWorldMatrices: scene.objects.keys.reduce(into: [:]) { $0[$1] = scene.worldMatrix(objectID: $1) }, curves: scene.rigCurves)

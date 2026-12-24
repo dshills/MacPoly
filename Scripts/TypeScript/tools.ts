@@ -605,6 +605,36 @@ export interface SelectionRegionTool {
   readonly object?: string;
 }
 
+export interface ObjectsEditTool {
+  /** For cameras. Lens and sensor in millimeters. */
+  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; };
+  /** For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
+  readonly light?: { readonly castsShadows?: boolean; readonly color?: readonly number[]; readonly height?: number; readonly innerCone?: number; readonly intensity?: number; readonly outerCone?: number; readonly range?: number; readonly width?: number; };
+  /** Lock them against changes. */
+  readonly locked?: boolean;
+  /** Material of one slot. A material changes on every object that uses it. */
+  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
+  /** One modifier that they already have. */
+  readonly modifier?: { readonly kind: string; readonly enabled?: boolean; readonly index?: number; readonly settings?: Json; };
+  /** Objects to change. Default: the selection. */
+  readonly objects?: readonly string[];
+  /** Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent. */
+  readonly place?: { readonly positionX?: number; readonly positionY?: number; readonly positionZ?: number; readonly rotationX?: number; readonly rotationY?: number; readonly rotationZ?: number; readonly scaleX?: number; readonly scaleY?: number; readonly scaleZ?: number; readonly world?: boolean; };
+  /** Include them in renders. */
+  readonly renderVisible?: boolean;
+  /** Show them in the view. */
+  readonly visible?: boolean;
+}
+
+export interface SceneArrangeTool {
+  /** What to move, in the order wanted. Children come along. */
+  readonly items: readonly string[];
+  /** Where it goes, seen from 'target'. */
+  readonly place: "before" | "after" | "inside";
+  /** Object or collection, by name or UUID. */
+  readonly target: string;
+}
+
 export interface UVEditTool {
   /** inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. */
   readonly action: "inspect" | "transform" | "set" | "split" | "rip" | "stitch" | "weld" | "relax" | "relaxBrush" | "pin" | "unpin" | "movePins" | "straighten" | "align" | "distribute" | "turnToEdge" | "turnUpright" | "pack" | "stack" | "copy";
@@ -677,6 +707,46 @@ export interface UVLayoutImageTool {
   readonly size?: number;
   /** UDIM tile, 1001 to 2000 (default 1001). */
   readonly tile?: number;
+}
+
+export interface TextureSetTool {
+  /** 1 to 256 objects. Include every object that uses the same mesh. */
+  readonly objects: readonly string[];
+  /** even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). */
+  readonly detail?: "even" | "asBefore";
+  /** Keep the earlier UV maps beside the new one (default true). */
+  readonly keepMaps?: boolean;
+  /** Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material. */
+  readonly name?: string;
+  /** Pixels kept free around each piece, 1 to 64 (default 8). */
+  readonly padding?: number;
+  /** How pieces may turn to fit (default quarter). */
+  readonly rotation?: "none" | "quarter" | "any";
+  /** Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light. */
+  readonly sharePlaces?: boolean;
+  /** Width and height of every shared image, 64 to 4096 (default 2048). */
+  readonly size?: number;
+}
+
+export interface DetailBakeTool {
+  /** How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
+  readonly distance?: number;
+  /** What to bake. Default: color, roughness, metal, glow, normal, occlusion. */
+  readonly maps?: readonly ("color" | "roughness" | "metal" | "glow" | "normal" | "occlusion" | "curvature" | "height")[];
+  /** Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene. */
+  readonly matchNames?: readonly string[];
+  /** Name of the material (default Baked Textures). */
+  readonly name?: string;
+  /** Rays for each occlusion pixel, 4 to 256 (default 32). */
+  readonly occlusionSamples?: number;
+  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+  readonly pack?: boolean;
+  /** Pixels kept free around each piece, 1 to 64 (default 8). */
+  readonly padding?: number;
+  /** Which detailed models belong to which low-poly object. */
+  readonly pairs?: readonly ({ readonly high: readonly string[]; readonly low: string; })[];
+  /** Width and height of every shared image, 64 to 4096 (default 2048). */
+  readonly size?: number;
 }
 
 export interface SceneReferencePictureTool {
@@ -1350,6 +1420,31 @@ export interface CameraEditTool {
   readonly shiftRight?: number;
   /** Lens shift upward. Keeps tall buildings upright. -10 to 10. */
   readonly shiftUp?: number;
+}
+
+export interface MeshPaintColorsTool {
+  /** fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. */
+  readonly action: "fill" | "stroke" | "inspect";
+  /** The meshes to color, in one undo step. */
+  readonly objects: readonly string[];
+  /** sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths. */
+  readonly color?: Vector;
+  /** Color only these faces. Works with one object. */
+  readonly faceIDs?: readonly number[];
+  /** For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
+  readonly hardness?: number;
+  /** For stroke: paint the other side too, across the object's X axis (default false). */
+  readonly mirror?: boolean;
+  /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */
+  readonly mode?: "paint" | "erase" | "smooth";
+  /** For stroke: 1 to 4096 points in meters, in order. */
+  readonly points?: readonly Vector[];
+  /** For stroke: brush radius in meters. */
+  readonly radius?: number;
+  /** For stroke: 0 to 1 (default 1). */
+  readonly strength?: number;
+  /** For stroke: give each face one flat color, the usual low-poly look (default false). */
+  readonly wholeFaces?: boolean;
 }
 
 export interface ImportSceneTool {
@@ -2634,7 +2729,7 @@ export interface BakeMapsTool {
   readonly mapType: "tangentNormal" | "ambientOcclusion" | "curvature" | "height";
   /** Cosine-hemisphere ray count for ambientOcclusion (default 32). */
   readonly aoSamples?: number;
-  /** Embed and assign baked PNG to lowPolyObject's slot 0 material (default true). */
+  /** Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project. */
   readonly assignToMaterial?: boolean;
   /** Ray projection cage offset distance in meters (default 0.15). */
   readonly cageDistance?: number;
@@ -6810,6 +6905,16 @@ export class Tools {
     return this.session.tool("selection_region", settings);
   }
 
+  /** Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step. */
+  objectsEdit(settings: ObjectsEditTool = {}): Promise<ToolReply> {
+    return this.session.tool("objects_edit", settings);
+  }
+
+  /** Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step. */
+  sceneArrange(settings: SceneArrangeTool): Promise<ToolReply> {
+    return this.session.tool("scene_arrange", settings);
+  }
+
   /** Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch. */
   uvEdit(settings: UVEditTool): Promise<ToolReply> {
     return this.session.tool("uv_edit", settings);
@@ -6818,6 +6923,16 @@ export class Tools {
   /** Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app. */
   uvLayoutImage(settings: UVLayoutImageTool): Promise<ToolReply> {
     return this.session.tool("uv_layout_image", settings);
+  }
+
+  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step. */
+  textureSet(settings: TextureSetTool): Promise<ToolReply> {
+    return this.session.tool("texture_set", settings);
+  }
+
+  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+  detailBake(settings: DetailBakeTool = {}): Promise<ToolReply> {
+    return this.session.tool("detail_bake", settings);
   }
 
   /** List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */
@@ -6943,6 +7058,11 @@ export class Tools {
   /** Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
   cameraEdit(settings: CameraEditTool): Promise<ToolReply> {
     return this.session.tool("camera_edit", settings);
+  }
+
+  /** Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
+  meshPaintColors(settings: MeshPaintColorsTool): Promise<ToolReply> {
+    return this.session.tool("mesh_paint_colors", settings);
   }
 
   /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
@@ -7275,7 +7395,7 @@ export class Tools {
     return this.session.tool("object_add_3d_text", settings);
   }
 
-  /** Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. */
+  /** Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake. */
   bakeMaps(settings: BakeMapsTool): Promise<ToolReply> {
     return this.session.tool("bake_maps", settings);
   }

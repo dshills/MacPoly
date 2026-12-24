@@ -460,6 +460,30 @@ class Tools:
         """
         return self._run('selection_region', {"outline": outline, "combine": combine, "covered": covered, "domain": domain, "object": object})
 
+    def objects_edit(self, *, camera: Mapping[str, Any] | None = None, light: Mapping[str, Any] | None = None, locked: bool | None = None, material: Mapping[str, Any] | None = None, modifier: Mapping[str, Any] | None = None, objects: Sequence[str] | None = None, place: Mapping[str, Any] | None = None, render_visible: bool | None = None, visible: bool | None = None) -> Any:
+        """Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step.
+
+        camera: For cameras. Lens and sensor in millimeters.
+        light: For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights.
+        locked: Lock them against changes.
+        material: Material of one slot. A material changes on every object that uses it.
+        modifier: One modifier that they already have.
+        objects: Objects to change. Default: the selection.
+        place: Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent.
+        render_visible: Include them in renders.
+        visible: Show them in the view.
+        """
+        return self._run('objects_edit', {"camera": camera, "light": light, "locked": locked, "material": material, "modifier": modifier, "objects": objects, "place": place, "renderVisible": render_visible, "visible": visible})
+
+    def scene_arrange(self, *, items: Sequence[str], place: Literal["before", "after", "inside"], target: str) -> Any:
+        """Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step.
+
+        items: What to move, in the order wanted. Children come along.
+        place: Where it goes, seen from 'target'.
+        target: Object or collection, by name or UUID.
+        """
+        return self._run('scene_arrange', {"items": items, "place": place, "target": target})
+
     def uv_edit(self, *, action: Literal["inspect", "transform", "set", "split", "rip", "stitch", "weld", "relax", "relaxBrush", "pin", "unpin", "movePins", "straighten", "align", "distribute", "turnToEdge", "turnUpright", "pack", "stack", "copy"], object: str, allow_shared: bool | None = None, axis: Literal["u", "v"] | None = None, box_max: Sequence[float] | None = None, box_min: Sequence[float] | None = None, corners: Sequence[int] | None = None, degrees: float | None = None, edges: Sequence[int] | None = None, equalize_scale: bool | None = None, faces: Sequence[int] | None = None, follow: bool | None = None, keep_borders: bool | None = None, keep_scale: bool | None = None, keep_stacks: bool | None = None, move: Sequence[float] | None = None, padding: int | None = None, path: Sequence[Sequence[float]] | None = None, pivot: Sequence[float] | None = None, positions: Sequence[Sequence[float]] | None = None, radius: float | None = None, rotation: Literal["none", "quarter", "any"] | None = None, scale: Sequence[float] | None = None, side: Literal["left", "right", "top", "bottom", "centerU", "centerV"] | None = None, source: str | None = None, strength: float | None = None, texture_size: int | None = None, tile: int | None = None) -> Any:
         """Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
 
@@ -505,6 +529,35 @@ class Tools:
         tile: UDIM tile, 1001 to 2000 (default 1001).
         """
         return self._run('uv_layout_image', {"object": object, "outputPath": output_path, "color": color, "filled": filled, "size": size, "tile": tile})
+
+    def texture_set(self, *, objects: Sequence[str], detail: Literal["even", "asBefore"] | None = None, keep_maps: bool | None = None, name: str | None = None, padding: int | None = None, rotation: Literal["none", "quarter", "any"] | None = None, share_places: bool | None = None, size: int | None = None) -> Any:
+        """Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+
+        objects: 1 to 256 objects. Include every object that uses the same mesh.
+        detail: even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even).
+        keep_maps: Keep the earlier UV maps beside the new one (default true).
+        name: Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material.
+        padding: Pixels kept free around each piece, 1 to 64 (default 8).
+        rotation: How pieces may turn to fit (default quarter).
+        share_places: Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
+        size: Width and height of every shared image, 64 to 4096 (default 2048).
+        """
+        return self._run('texture_set', {"objects": objects, "detail": detail, "keepMaps": keep_maps, "name": name, "padding": padding, "rotation": rotation, "sharePlaces": share_places, "size": size})
+
+    def detail_bake(self, *, distance: float | None = None, maps: Sequence[Literal["color", "roughness", "metal", "glow", "normal", "occlusion", "curvature", "height"]] | None = None, match_names: Sequence[str] | None = None, name: str | None = None, occlusion_samples: int | None = None, pack: bool | None = None, padding: int | None = None, pairs: Sequence[Mapping[str, Any]] | None = None, size: int | None = None) -> Any:
+        """Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+
+        distance: How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
+        maps: What to bake. Default: color, roughness, metal, glow, normal, occlusion.
+        match_names: Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
+        name: Name of the material (default Baked Textures).
+        occlusion_samples: Rays for each occlusion pixel, 4 to 256 (default 32).
+        pack: Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+        padding: Pixels kept free around each piece, 1 to 64 (default 8).
+        pairs: Which detailed models belong to which low-poly object.
+        size: Width and height of every shared image, 64 to 4096 (default 2048).
+        """
+        return self._run('detail_bake', {"distance": distance, "maps": maps, "matchNames": match_names, "name": name, "occlusionSamples": occlusion_samples, "pack": pack, "padding": padding, "pairs": pairs, "size": size})
 
     def scene_reference_picture(self, *, action: Literal["list", "add", "update", "calibrate", "duplicate", "remove"], depth: Literal["behind", "inScene"] | None = None, distance: float | None = None, facing: Literal["front", "back", "left", "right", "top", "bottom"] | None = None, flip_horizontal: bool | None = None, flip_vertical: bool | None = None, from_: Sequence[float] | None = None, height: float | None = None, locked: bool | None = None, name: str | None = None, only_straight_on: bool | None = None, opacity: float | None = None, path: str | None = None, picture: str | None = None, position: Vector | None = None, rotation_euler: Vector | None = None, to: Sequence[float] | None = None, visible: bool | None = None, width: float | None = None) -> Any:
         """List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
@@ -953,6 +1006,23 @@ class Tools:
         shift_up: Lens shift upward. Keeps tall buildings upright. -10 to 10.
         """
         return self._run('camera_edit', {"action": action, "camera": camera, "blur": blur, "fStop": f_stop, "focalLength": focal_length, "focusDistance": focus_distance, "focusObject": focus_object, "focusPoint": focus_point, "guides": guides, "moveWithView": move_with_view, "sensorFit": sensor_fit, "sensorHeight": sensor_height, "sensorWidth": sensor_width, "shiftRight": shift_right, "shiftUp": shift_up})
+
+    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
+        """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+
+        action: fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors.
+        objects: The meshes to color, in one undo step.
+        color: sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths.
+        face_i_ds: Color only these faces. Works with one object.
+        hardness: For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
+        mirror: For stroke: paint the other side too, across the object's X axis (default false).
+        mode: For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint).
+        points: For stroke: 1 to 4096 points in meters, in order.
+        radius: For stroke: brush radius in meters.
+        strength: For stroke: 0 to 1 (default 1).
+        whole_faces: For stroke: give each face one flat color, the usual low-poly look (default false).
+        """
+        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
@@ -1889,13 +1959,13 @@ class Tools:
         return self._run('object_add_3d_text', {"text": text, "alignment": alignment, "baselineObject": baseline_object, "bevelSize": bevel_size, "depth": depth, "editable": editable, "fontName": font_name, "heightMeters": height_meters, "material": material, "name": name, "offsetMeters": offset_meters, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def bake_maps(self, *, high_poly_object: str, low_poly_object: str, map_type: Literal["tangentNormal", "ambientOcclusion", "curvature", "height"], ao_samples: int | None = None, assign_to_material: bool | None = None, cage_distance: float | None = None, height: int | None = None, include_base64_image: bool | None = None, margin_pixels: int | None = None, output_path: str | None = None, width: int | None = None) -> Any:
-        """Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.
+        """Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.
 
         high_poly_object: Source high-poly mesh object name or UUID.
         low_poly_object: Target low-poly mesh object name or UUID (must have UVs).
         map_type: Baked map type.
         ao_samples: Cosine-hemisphere ray count for ambientOcclusion (default 32).
-        assign_to_material: Embed and assign baked PNG to lowPolyObject's slot 0 material (default true).
+        assign_to_material: Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project.
         cage_distance: Ray projection cage offset distance in meters (default 0.15).
         height: Texture height in pixels (default 1024, range 16...8192).
         include_base64_image: Include inline MCP image content block (default false).

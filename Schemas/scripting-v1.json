@@ -1,4 +1,109 @@
 {
+  "bakeSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "padding",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "distance",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "occlusionSamples",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "pack",
+      "required" : false,
+      "type" : "flag"
+    }
+  ],
+  "cameraSettings" : [
+    {
+      "name" : "focalLength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sensorWidth",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sensorHeight",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "shiftRight",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "shiftUp",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "blur",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "fStop",
+      "required" : false,
+      "type" : "number"
+    }
+  ],
+  "combineSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "padding",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "detail",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "even",
+        "asBefore"
+      ]
+    },
+    {
+      "name" : "rotation",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "none",
+        "quarter",
+        "any"
+      ]
+    },
+    {
+      "name" : "sharePlaces",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "keepMaps",
+      "required" : false,
+      "type" : "flag"
+    }
+  ],
   "commands" : [
     {
       "changes" : false,
@@ -532,6 +637,322 @@
 
       ],
       "summary" : "Moves objects into a collection."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "visible",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "renderVisible",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "locked",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "part",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "place",
+            "light",
+            "camera"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "locked" : {
+            "type" : "boolean"
+          },
+          "part" : {
+            "enum" : [
+              "place",
+              "light",
+              "camera"
+            ],
+            "type" : "string"
+          },
+          "renderVisible" : {
+            "type" : "boolean"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "visible" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "objects.set",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "slot",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "materialID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "materialID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "slot" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "objects.material",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "kind",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "index",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "enabled",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "index" : {
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "name" : "objects.modifier",
+      "permission" : "modifier.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Changes one kind of modifier on many objects. Index counts from 0 among those of that kind."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "collectionIDs",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "place",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "before",
+            "after",
+            "inside"
+          ]
+        },
+        {
+          "name" : "toObjectID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "toCollectionID",
+          "required" : false,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionIDs" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "before",
+              "after",
+              "inside"
+            ],
+            "type" : "string"
+          },
+          "toCollectionID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "toObjectID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "place"
+        ],
+        "type" : "object"
+      },
+      "name" : "scene.arrange",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene."
     },
     {
       "changes" : true,
@@ -1709,6 +2130,190 @@
 
       ],
       "summary" : "Removes a UV map or color layer."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "positions",
+          "required" : true,
+          "type" : "f64x3"
+        },
+        {
+          "name" : "radius",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "color",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "hardness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "mode",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "paint",
+            "erase",
+            "smooth"
+          ]
+        },
+        {
+          "name" : "wholeFaces",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "mirror",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "faces",
+          "required" : false,
+          "type" : "integers"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "faces" : {
+            "items" : {
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "hardness" : {
+            "type" : "number"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "mirror" : {
+            "type" : "boolean"
+          },
+          "mode" : {
+            "enum" : [
+              "paint",
+              "erase",
+              "smooth"
+            ],
+            "type" : "string"
+          },
+          "positions" : {
+            "contentEncoding" : "base64",
+            "type" : "string"
+          },
+          "radius" : {
+            "type" : "number"
+          },
+          "strength" : {
+            "type" : "number"
+          },
+          "wholeFaces" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "id",
+          "positions",
+          "radius"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.paintColors",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "corners",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "color",
+          "required" : true,
+          "type" : "vector3"
+        },
+        {
+          "name" : "faces",
+          "required" : false,
+          "type" : "integers"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "faces" : {
+            "items" : {
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id",
+          "color"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.fillColors",
+      "permission" : "mesh.edit",
+      "result" : [
+
+      ],
+      "summary" : "Fills a mesh, or some of its faces, with one linear color."
     },
     {
       "changes" : true,
@@ -4403,6 +5008,141 @@
       "summary" : "Removes a texture from a material."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.combine",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "materialID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "images",
+          "required" : true,
+          "type" : "record"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "pairs",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "maps",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "maps" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "pairs" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "pairs"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.bake",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "materialID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "images",
+          "required" : true,
+          "type" : "record"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -4961,6 +5701,48 @@
     "limit_exceeded",
     "project_changed",
     "cancelled"
+  ],
+  "lightSettings" : [
+    {
+      "name" : "color",
+      "required" : false,
+      "type" : "vector3"
+    },
+    {
+      "name" : "intensity",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "range",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "castsShadows",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "innerCone",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "outerCone",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "width",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "height",
+      "required" : false,
+      "type" : "number"
+    }
   ],
   "limits" : {
     "batchCommands" : 512,
@@ -6675,11 +7457,16 @@
       "marker.edit",
       "material.slots",
       "mesh.addLayer",
+      "mesh.fillColors",
       "mesh.layers",
+      "mesh.paintColors",
       "mesh.positions",
       "mesh.removeLayer",
       "mesh.setLayer",
       "motion.check",
+      "objects.material",
+      "objects.modifier",
+      "objects.set",
       "physics.refine",
       "property.get",
       "property.set",
@@ -6693,6 +7480,9 @@
       "rig.removeIK",
       "rig.removePose",
       "rigs.list",
+      "scene.arrange",
+      "textures.bake",
+      "textures.combine",
       "volume.add",
       "volume.emitter",
       "volume.obstacle",
@@ -7613,6 +8403,58 @@
     "modifier.edit",
     "tools.run"
   ],
+  "placeSettings" : [
+    {
+      "name" : "positionX",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "positionY",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "positionZ",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "rotationX",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "rotationY",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "rotationZ",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "scaleX",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "scaleY",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "scaleZ",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "world",
+      "required" : false,
+      "type" : "flag"
+    }
+  ],
   "protocol" : 1,
   "textureSettings" : [
     {
@@ -7651,7 +8493,7 @@
     "quaternion" : "Four numbers: x, y, z, w.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, volumeSettings and emitterSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

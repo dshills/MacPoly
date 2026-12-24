@@ -677,6 +677,58 @@ void mp_cmd_object_collection(mp_scene *scene, mp_object_collection_fields field
 
 typedef struct {
     mp_texts ids;
+    mp_flag visible; /* optional */
+    mp_flag render_visible; /* optional */
+    mp_flag locked; /* optional */
+    const char *part; /* place, light, camera, optional */
+    const char *settings; /* JSON, optional */
+} mp_objects_set_fields;
+typedef struct {
+    mp_texts ids;
+    mp_texts skipped;
+} mp_objects_set_result;
+/* Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped. */
+mp_objects_set_result mp_cmd_objects_set(mp_scene *scene, mp_objects_set_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    mp_integer slot; /* optional */
+    const char *material_id; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_objects_material_fields;
+typedef struct {
+    mp_texts ids;
+    mp_texts skipped;
+} mp_objects_material_result;
+/* Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it. */
+mp_objects_material_result mp_cmd_objects_material(mp_scene *scene, mp_objects_material_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    const char *kind;
+    mp_integer index; /* optional */
+    mp_flag enabled; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_objects_modifier_fields;
+typedef struct {
+    mp_texts ids;
+    mp_texts skipped;
+} mp_objects_modifier_result;
+/* Changes one kind of modifier on many objects. Index counts from 0 among those of that kind. */
+mp_objects_modifier_result mp_cmd_objects_modifier(mp_scene *scene, mp_objects_modifier_fields fields);
+
+typedef struct {
+    mp_texts ids; /* optional */
+    mp_texts collection_i_ds; /* optional */
+    const char *place; /* before, after, inside */
+    const char *to_object_id; /* optional */
+    const char *to_collection_id; /* optional */
+} mp_scene_arrange_fields;
+/* Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene. */
+void mp_cmd_scene_arrange(mp_scene *scene, mp_scene_arrange_fields fields);
+
+typedef struct {
+    mp_texts ids;
 } mp_object_remove_fields;
 /* Deletes objects and keeps their children. */
 void mp_cmd_object_remove(mp_scene *scene, mp_object_remove_fields fields);
@@ -886,6 +938,32 @@ typedef struct {
 } mp_mesh_remove_layer_fields;
 /* Removes a UV map or color layer. */
 void mp_cmd_mesh_remove_layer(mp_scene *scene, mp_mesh_remove_layer_fields fields);
+
+typedef struct {
+    const char *id;
+    mp_doubles positions;
+    double radius;
+    mp_vector color; /* optional */
+    mp_number strength; /* optional */
+    mp_number hardness; /* optional */
+    const char *mode; /* paint, erase, smooth, optional */
+    mp_flag whole_faces; /* optional */
+    mp_flag mirror; /* optional */
+    mp_integers faces; /* optional */
+} mp_mesh_paint_colors_fields;
+typedef struct {
+    long corners;
+} mp_mesh_paint_colors_result;
+/* Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+mp_mesh_paint_colors_result mp_cmd_mesh_paint_colors(mp_scene *scene, mp_mesh_paint_colors_fields fields);
+
+typedef struct {
+    const char *id;
+    mp_vector color;
+    mp_integers faces; /* optional */
+} mp_mesh_fill_colors_fields;
+/* Fills a mesh, or some of its faces, with one linear color. */
+void mp_cmd_mesh_fill_colors(mp_scene *scene, mp_mesh_fill_colors_fields fields);
 
 typedef struct {
     const char *id;
@@ -1296,6 +1374,33 @@ typedef struct {
 } mp_material_clear_texture_fields;
 /* Removes a texture from a material. */
 void mp_cmd_material_clear_texture(mp_scene *scene, mp_material_clear_texture_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_combine_fields;
+typedef struct {
+    const char *material_id;
+    const mp_json *images;
+    mp_texts notes;
+} mp_textures_combine_result;
+/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields);
+
+typedef struct {
+    const char *pairs; /* JSON */
+    mp_texts maps; /* optional */
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_fields;
+typedef struct {
+    const char *material_id;
+    const mp_json *images;
+    mp_texts notes;
+} mp_textures_bake_result;
+/* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
 
 typedef struct {
     const char *id;

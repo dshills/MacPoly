@@ -1,0 +1,160 @@
+#if DEBUG
+import AppKit
+import PolyCore
+import PolyGeometry
+import simd
+
+/// Interface pictures of painting colors on points and faces. "colors-check" also drives the real canvas with made-up
+/// events. A failed check ends the run with an error.
+@MainActor
+extension InterfacePicture {
+    private static func colorCheck(_ condition: Bool, _ what: String) throws {
+        guard condition else { throw CheckFailure(description: "Color check failed: \(what)") }
+    }
+
+    /// Drags over places given as shares of the canvas.
+    private static func brush(_ places: [SIMD2<Double>], _ controller: StudioWindowController, option: Bool = false, releases: Bool = true) async throws {
+        func find(_ view: NSView) -> ViewportMTKView? { (view as? ViewportMTKView) ?? view.subviews.lazy.compactMap(find).first }
+        guard let view = controller.window?.contentView.flatMap(find) else { throw CheckFailure(description: "No canvas") }
+        let state = controller.macPolyDocument.editorState
+        await state.colorPaint.settle(state)
+        view.renderer.treatCurrentFrameAsDisplayed()
+        func send(_ type: NSEvent.EventType, _ p: SIMD2<Double>) throws {
+            let place = view.convert(NSPoint(x: p.x * view.bounds.width, y: (view.isFlipped ? p.y : 1 - p.y) * view.bounds.height), to: nil)
+            guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: option ? .option : [], timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
+                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { throw CheckFailure(description: "No event") }
+            switch type {
+            case .leftMouseDown: view.mouseDown(with: event)
+            case .leftMouseUp: view.mouseUp(with: event)
+            case .mouseMoved: view.mouseMoved(with: event)
+            default: view.mouseDragged(with: event)
+            }
+        }
+        try send(.mouseMoved, places[0])
+        try send(.leftMouseDown, places[0])
+        for p in places.dropFirst() { try send(.leftMouseDragged, p); try await Task.sleep(for: .milliseconds(10)) }
+        if releases { try send(.leftMouseUp, places[places.count - 1]) }
+        try await colorPause()
+        await state.colorPaint.settle(state)
+    }
+
+    /// The undo manager gathers the changes of one event, so each pause sends the app an empty one.
+    private static func colorPause() async throws {
+        if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                          context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+        try await Task.sleep(for: .milliseconds(300))
+    }
+
+    private static func dash(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> [SIMD2<Double>] { (0...16).map { a + (b - a) * (Double($0) / 16) } }
+
+    /// A small low-poly pine on a patch of ground, all parts selected and the color brush on.
+    private static func pine(_ controller: StudioWindowController) async throws -> (state: DocumentEditorState, ids: [String: ObjectID]) {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        var commands: [DocumentCommand] = [.deleteObjects(objectIDs: old, keepChildren: false)], ids = [String: ObjectID]()
+        let parts: [(String, MeshHandle, SIMD3<Double>)] = [
+            ("Ground", .cylinder(radius: 1.7, height: 0.3, segments: 11), [0, -0.15, 0]), ("Trunk", .cylinder(radius: 0.16, height: 0.6, segments: 7), [0, 0.3, 0]),
+            ("Lower", .cone(radiusBottom: 1.0, radiusTop: 0.3, height: 0.9, segments: 9), [0, 0.95, 0]),
+            ("Middle", .cone(radiusBottom: 0.78, radiusTop: 0.2, height: 0.8, segments: 9), [0, 1.6, 0]),
+            ("Top", .cone(radiusBottom: 0.55, radiusTop: 0, height: 0.8, segments: 9), [0, 2.2, 0]), ("Stone", .uvSphere(radius: 0.32, segments: 7, rings: 4), [1.05, 0.12, 0.55])
+        ]
+        for (name, mesh, place) in parts {
+            let object = SceneObject(name: name, collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: place),
+                                     kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [state.snapshot.materials.keys.sorted().first])))
+            ids[name] = object.id
+            commands.append(.addObject(object: object, mesh: mesh))
+        }
+        commands.append(.selectObjects(ids: parts.compactMap { ids[$0.0] }))
+        _ = state.commit(.batch(commands: commands, label: "Set Up Picture"))
+        state.alignCamera(to: .front)
+        state.frameSelection()
+        state.colorPaint.choose(true, in: state)
+        await state.colorPaint.settle(state)
+        try await Task.sleep(for: .milliseconds(500))
+        return (state, ids)
+    }
+
+    private static func painted(_ controller: StudioWindowController) async throws {
+        let (state, ids) = try await pine(controller), paint = state.colorPaint
+        for (name, color) in [("Ground", 3), ("Trunk", 8), ("Lower", 4), ("Middle", 4), ("Top", 4), ("Stone", 10)] {
+            guard let id = ids[name] else { continue }
+            let c = ColorPaintTool.linear(ColorPaintPanel.ready[color].color)
+            _ = state.commit(try ColorPainting.fill([id], color: c, in: state.committedSnapshot))
+        }
+        await paint.settle(state)
+        paint.wholeFaces = true
+        paint.color = ColorPaintPanel.ready[3].color
+        paint.radius = 0.12
+        for y in [0.36, 0.46, 0.57] { try await brush([[0.46, y]], controller); try await brush([[0.545, y + 0.01]], controller) }
+        paint.color = ColorPaintPanel.ready[1].color
+        paint.wholeFaces = false
+        paint.softness = 0.7
+        paint.radius = 0.3
+        try await brush([[0.5, 0.31]], controller)
+    }
+
+    static var pointColors: [InterfacePicture] {
+        func shot(_ name: String, _ size: NSSize = NSSize(width: 1500, height: 1100), light: Bool = false,
+                  _ make: @escaping @MainActor (StudioWindowController) async throws -> Void) -> InterfacePicture {
+            InterfacePicture(name, size: size, appearance: light ? .light : .dark, settle: 1500, stage: .uvMaterials, surface: .paint, prepare: make)
+        }
+        return [
+            shot("colors-panel") { try await painted($0) }, shot("colors-panel-light", light: true) { try await painted($0) },
+            shot("colors-small", NSSize(width: 1024, height: 700)) { try await painted($0) },
+            shot("colors-check") { try await runColorChecks($0) }
+        ]
+    }
+
+    private static func runColorChecks(_ controller: StudioWindowController) async throws {
+        let (state, ids) = try await pine(controller), paint = state.colorPaint
+        func colors(_ name: String) -> [SIMD4<Float>] {
+            ids[name].flatMap { state.snapshot.objects[$0]?.kind.meshData?.meshID }.flatMap { state.snapshot.meshes[$0]?.cornerColors() } ?? []
+        }
+        try colorCheck(paint.isReady && paint.problem == nil && paint.wholeFaces, "the brush is ready and starts on whole faces for a low-poly shape")
+        try colorCheck(state.isTexturePaintModeEnabled && !state.paint.isOn, "only one brush is on")
+        let steps = state.history.undoCount
+        paint.color = [1, 0, 0]
+        paint.radius = 0.05
+        try await brush(dash([0.5, 0.25], [0.5, 0.6]), controller)
+        try colorCheck(state.history.undoCount == steps + 1, "one stroke over several shapes is one undo step")
+        for name in ["Top", "Middle", "Lower"] { try colorCheck(colors(name).contains([1, 0, 0, 1]) && colors(name).contains(.one), "the stroke painted part of \(name)") }
+        try colorCheck(colors("Stone").isEmpty, "shapes the brush did not touch get no layer")
+        // A second stroke right away, then both come back one by one.
+        paint.color = [0, 0, 1]
+        try await brush([[0.5, 0.45]], controller)
+        try colorCheck(state.history.undoCount == steps + 2 && colors("Middle").contains([0, 0, 1, 1]), "the next stroke adds to it")
+        state.performUndo()
+        try await colorPause()
+        try colorCheck(!colors("Middle").contains([0, 0, 1, 1]) && colors("Middle").contains([1, 0, 0, 1]), "undo takes back one stroke")
+        // The brush goes on from what undo left.
+        paint.mode = .erase
+        try await brush(dash([0.5, 0.25], [0.5, 0.6]), controller)
+        try colorCheck(!colors("Middle").contains([1, 0, 0, 1]), "erase brings the material back")
+        state.performUndo()
+        try await colorPause()
+        paint.mode = .paint
+        try await brush([[0.5, 0.45]], controller, option: true)
+        try colorCheck(simd_distance(paint.color, [1, 0, 0]) < 0.01, "Option-click takes the color, got \(paint.color)")
+        // Escape during a stroke keeps nothing.
+        let before = state.history.undoCount
+        paint.color = [0, 1, 0]
+        try await brush([[0.5, 0.45]], controller, releases: false)
+        try colorCheck(paint.isPainting && paint.key(53, "", editor: state), "a stroke is running")
+        await paint.settle(state)
+        try colorCheck(state.history.undoCount == before && !colors("Middle").contains([0, 1, 0, 1]), "Escape drops the stroke")
+        let radius = paint.radius
+        try colorCheck(paint.key(30, "]", editor: state) && paint.radius > radius, "the bracket keys change the size")
+        // Images and colors take turns.
+        paint.choose(false, in: state)
+        try colorCheck(state.paint.isOn && !paint.isOn, "images take over")
+        state.executeCommand(id: "colors.paint")
+        try colorCheck(paint.isOn && !state.paint.isOn, "command search starts the brush")
+        await paint.settle(state)
+        paint.color = [0.2, 0.4, 0.6]
+        state.executeCommand(id: "colors.fill")
+        try colorCheck(["Ground", "Stone", "Trunk"].allSatisfy { Set(colors($0)).count == 1 }, "fill colors every selected shape")
+        try colorCheck(paint.key(53, "", editor: state) && !paint.isOn, "Escape puts the brush away")
+        print("COLOR CHECKS PASSED")
+    }
+}
+#endif

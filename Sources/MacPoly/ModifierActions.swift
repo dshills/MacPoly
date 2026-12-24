@@ -66,10 +66,11 @@ final class ModifierAreas {
 }
 
 extension DocumentEditorState {
+    /// Everything selected that has this modifier changes with it. Its area stays with the one object.
     func changeModifier(_ modifier: ModifierSpec, on object: ObjectID, _ edit: (inout ModifierSpec) -> Void) {
         var copy = modifier
         edit(&copy)
-        if copy != modifier { _ = commit(.updateModifier(objectID: object, modifier: copy)) }
+        if copy != modifier { sharing.change(.updateModifier(objectID: object, modifier: copy), in: self) }
     }
 
     /// The points of everything selected on the mesh in Edit mode.
@@ -175,9 +176,16 @@ extension DocumentEditorState {
     }
 
     func addDetail(before modifier: ModifierSpec, on object: ObjectID) {
-        guard let place = snapshot.objects[object]?.kind.meshData?.modifiers.firstIndex(where: { $0.id == modifier.id }) else { return }
-        let subdivide = ModifierSpec(kind: .subdivide(levels: 5, viewportLevels: nil, preserveBoundaries: true, pinBoundaryCorners: true))
-        _ = commit(.addModifier(objectID: object, modifier: subdivide, index: place))
+        guard let source = snapshot.objects[object]?.kind.meshData else { return }
+        // Only where it is needed: the others may be fine enough already.
+        let edits = sharing.objects(in: self).compactMap { id -> DocumentCommand? in
+            guard !snapshot.effectiveLocked(objectID: id), let data = snapshot.objects[id]?.kind.meshData, let own = data.counterpart(of: modifier, in: source),
+                  isCoarse(for: own, on: id), let place = data.modifiers.firstIndex(where: { $0.id == own.id }) else { return nil }
+            let subdivide = ModifierSpec(kind: .subdivide(levels: 5, viewportLevels: nil, preserveBoundaries: true, pinBoundaryCorners: true))
+            return .addModifier(objectID: id, modifier: subdivide, index: place)
+        }
+        guard !edits.isEmpty else { return }
+        _ = commit(.batch(commands: edits, label: "Add Detail"))
     }
 }
 

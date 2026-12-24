@@ -60,7 +60,7 @@ struct ModifierPicker: View {
 
     private func add(_ choice: ModifierChoice) {
         editor.areas.isChoosing = false
-        do { _ = editor.commit(.addModifier(objectID: object.id, modifier: ModifierSpec(kind: try choice.make(editor, object)))) } catch {
+        do { editor.sharing.change(.addModifier(objectID: object.id, modifier: ModifierSpec(kind: try choice.make(editor, object))), in: editor) } catch {
             editor.reportTransientError("\(choice.title) could not be added: \(error.localizedDescription)")
         }
     }

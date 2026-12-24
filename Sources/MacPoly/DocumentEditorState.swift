@@ -315,6 +315,10 @@ public final class DocumentEditorState {
     let quadDraw = QuadDrawTool()
     let references = ReferenceTool()
     let cameraView = CameraViewTool()
+    let sharing = SharedEditing()
+    let sceneDrag = SceneListDrag()
+    /// The view before isolating, and the one that isolating chose.
+    @ObservationIgnored var isolatedView: (before: EditorCameraState, chosen: EditorCameraState)?
     let knife = KnifeTool()
     let uv = UVTool()
     let sculptTool = SculptTool()
@@ -326,9 +330,10 @@ public final class DocumentEditorState {
     let curves = CurveDesk()
     let lattice = LatticeTool()
     let paint = PaintTool()
+    let colorPaint = ColorPaintTool()
     let keys = KeyEditSession()
     @ObservationIgnored var keyStamp: KeyStamp?
-    public var isTexturePaintModeEnabled: Bool { paint.isOn }
+    public var isTexturePaintModeEnabled: Bool { paint.isOn || colorPaint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
     let physicsCanvas = PhysicsCanvas()
     let volumeCanvas = VolumeCanvas()
@@ -342,6 +347,7 @@ public final class DocumentEditorState {
     private var mapBake: Task<TileBakeBatch, any Error>?
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
+    let textureSets = TextureSetSession()
     @ObservationIgnored private var showedPaint = false
     let physics = PhysicsController()
     let volumes = VolumeController()
@@ -674,11 +680,13 @@ public final class DocumentEditorState {
         isPlaying = false
         cancelMapBake()
         wear.cancel()
+        textureSets.cancel()
         physics.close()
         volumes.close()
         materialNodes.close()
         rig.close()
         paint.close()
+        colorPaint.release()
         previews.close()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
@@ -882,7 +890,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if shownOverlays.showGizmos && selection.mode != .sculpt && !paint.isOn && !curve.draw.isActive && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -971,13 +979,13 @@ public final class DocumentEditorState {
 
         // Lines over the surface would hide the paint. The camera view shows the picture, without lines across it.
         var options = shownOverlays
-        if paint.isOn { options.showOutlines = false; options.showOrigin = false }
+        if isTexturePaintModeEnabled { options.showOutlines = false; options.showOrigin = false }
         if shot != nil { options.showGrid = false; options.showAxes = false }
         var context = ViewportOverlayContext(
             options: options,
             selection: selection,
             gizmo: gizmo,
-            brushCursor: selection.mode == .sculpt ? activeBrushCursor : rig.brushCursor(in: self),
+            brushCursor: selection.mode == .sculpt ? activeBrushCursor : colorPaint.cursor ?? rig.brushCursor(in: self),
             snapMarker: activeSnapMarker,
             sceneIcons: icons,
             weightHeatmapPoints: heatmapPoints,
@@ -989,7 +997,7 @@ public final class DocumentEditorState {
             ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
         rig.trails.add(to: &context.sketch, editor: self)
-        context.weights = rig.weights.surface(in: self) ?? areas.surface(in: self)
+        context.weights = colorPaint.surface(in: self) ?? rig.weights.surface(in: self) ?? areas.surface(in: self)
         context.references = references.overlays(in: self) + cameraView.overlays(in: self)
         context.showsCameraBlur = cameraView.showsBlur && cameraView.active(in: self) != nil && !xRayEnabled &&
             (shadingMode == .materialPreview || shadingMode == .sceneLit)
@@ -1255,6 +1263,8 @@ public final class DocumentEditorState {
                 target.performRedoFromNSUndoManager()
             }
             undoManager?.setActionName(label)
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             showCommittedScene()
         }
     }
@@ -1269,6 +1279,8 @@ public final class DocumentEditorState {
                 target.performUndoFromNSUndoManager()
             }
             undoManager?.setActionName(label)
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             showCommittedScene()
         }
     }
@@ -1287,6 +1299,8 @@ public final class DocumentEditorState {
             return
         }
         if case .success = history.undo() {
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             reevaluateScene()
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)
@@ -1304,6 +1318,8 @@ public final class DocumentEditorState {
             return
         }
         if case .success = history.redo() {
+            // The message told about a step that may just have gone.
+            statusBannerMessage = nil
             reevaluateScene()
             onCommittedRevisionChanged?(history.committedSnapshot)
             onDirtyStateChanged?(history.isDirty)
@@ -3648,7 +3664,13 @@ public final class DocumentEditorState {
                 switch mapType {
                 case .tangentNormal: slot = .normal
                 case .ambientOcclusion: slot = .occlusion
-                case .curvature, .height: slot = .baseColor
+                case .curvature, .height:
+                    // Data for other tools. As a color it would replace the look of the material.
+                    let images = [batch.base] + (batch.additionalTiles ?? [:]).sorted { $0.key < $1.key }.map(\.value)
+                    if self.commit(.batch(commands: images.map { .addImage(image: $0) }, label: "Bake \(mapType.displayName) Map")) {
+                        self.statusBannerMessage = "Added ‘\(batch.base.name)’ to the project's images. The material stays as it is."
+                    }
+                    return
                 }
                 if self.commit(.applyMaterialTexture(objectID: lowID, channel: slot, image: batch.base,
                                                      uvLayerID: lowMesh.activeUVLayerID, additionalTiles: batch.additionalTiles,
@@ -3676,7 +3698,8 @@ public final class DocumentEditorState {
     public func setTexturePaintMode(_ enabled: Bool) {
         // Both work in Object mode and would take the same clicks. Starting a rig tool turns painting off in turn.
         if enabled { rig.stop(editor: self) }
-        paint.setOn(enabled, in: self)
+        paint.setOn(enabled && !colorPaint.isChosen, in: self)
+        colorPaint.setOn(enabled && colorPaint.isChosen, in: self)
         if enabled && (shadingMode == .solid || shadingMode == .wireframe) {
             shadingMode = .materialPreview
             reevaluateScene()
@@ -4463,6 +4486,7 @@ public final class DocumentEditorState {
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)
         case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
+        case _ where id.hasPrefix("colors."): colorPaint.run(String(id.dropFirst(7)), editor: self)
         case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
         case _ where id.hasPrefix("volume."): runVolumeCommand(String(id.dropFirst(7)))

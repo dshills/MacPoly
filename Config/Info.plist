@@ -50,6 +50,16 @@
 		<dict>
 			<key>UTTypeConformsTo</key>
 			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Rows of the MacPoly scene list</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.macpoly.scene-rows</string>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
 				<string>com.apple.package</string>
 				<string>public.composite-content</string>
 			</array>

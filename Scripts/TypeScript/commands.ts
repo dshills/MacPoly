@@ -103,6 +103,60 @@ export interface ObjectCollectionFields {
   collectionID: string;
 }
 
+/** The fields of objects.set. */
+export interface ObjectsSetFields {
+  ids: readonly string[];
+  visible?: boolean;
+  renderVisible?: boolean;
+  locked?: boolean;
+  part?: "place" | "light" | "camera";
+  settings?: object;
+}
+
+/** What objects.set returns. */
+export interface ObjectsSetResult {
+  ids: string[];
+  skipped: string[];
+}
+
+/** The fields of objects.material. */
+export interface ObjectsMaterialFields {
+  ids: readonly string[];
+  slot?: number;
+  materialID?: string;
+  settings?: object;
+}
+
+/** What objects.material returns. */
+export interface ObjectsMaterialResult {
+  ids: string[];
+  skipped: string[];
+}
+
+/** The fields of objects.modifier. */
+export interface ObjectsModifierFields {
+  ids: readonly string[];
+  kind: string;
+  index?: number;
+  enabled?: boolean;
+  settings?: object;
+}
+
+/** What objects.modifier returns. */
+export interface ObjectsModifierResult {
+  ids: string[];
+  skipped: string[];
+}
+
+/** The fields of scene.arrange. */
+export interface SceneArrangeFields {
+  ids?: readonly string[];
+  collectionIDs?: readonly string[];
+  place: "before" | "after" | "inside";
+  toObjectID?: string;
+  toCollectionID?: string;
+}
+
 /** The fields of object.remove. */
 export interface ObjectRemoveFields {
   ids: readonly string[];
@@ -319,6 +373,32 @@ export interface MeshRemoveLayerFields {
   id: string;
   layer: "uv" | "color";
   layerID: number;
+}
+
+/** The fields of mesh.paintColors. */
+export interface MeshPaintColorsFields {
+  id: string;
+  positions: Float64Array;
+  radius: number;
+  color?: Vector;
+  strength?: number;
+  hardness?: number;
+  mode?: "paint" | "erase" | "smooth";
+  wholeFaces?: boolean;
+  mirror?: boolean;
+  faces?: readonly number[];
+}
+
+/** What mesh.paintColors returns. */
+export interface MeshPaintColorsResult {
+  corners: number;
+}
+
+/** The fields of mesh.fillColors. */
+export interface MeshFillColorsFields {
+  id: string;
+  color: Vector;
+  faces?: readonly number[];
 }
 
 /** The fields of physics.refine. */
@@ -717,6 +797,35 @@ export interface MaterialTextureFields {
 export interface MaterialClearTextureFields {
   materialID: string;
   channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive";
+}
+
+/** The fields of textures.combine. */
+export interface TexturesCombineFields {
+  ids: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.combine returns. */
+export interface TexturesCombineResult {
+  materialID: string;
+  images: Json;
+  notes: string[];
+}
+
+/** The fields of textures.bake. */
+export interface TexturesBakeFields {
+  pairs: Json[];
+  maps?: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.bake returns. */
+export interface TexturesBakeResult {
+  materialID: string;
+  images: Json;
+  notes: string[];
 }
 
 /** The fields of modifiers.list. */
@@ -1306,6 +1415,26 @@ export class Commands extends Session {
     await this.command("object.collection", fields);
   }
 
+  /** Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped. */
+  async objectsSet(fields: ObjectsSetFields): Promise<ObjectsSetResult> {
+    return (await this.command("objects.set", fields)) as unknown as ObjectsSetResult;
+  }
+
+  /** Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it. */
+  async objectsMaterial(fields: ObjectsMaterialFields): Promise<ObjectsMaterialResult> {
+    return (await this.command("objects.material", fields)) as unknown as ObjectsMaterialResult;
+  }
+
+  /** Changes one kind of modifier on many objects. Index counts from 0 among those of that kind. */
+  async objectsModifier(fields: ObjectsModifierFields): Promise<ObjectsModifierResult> {
+    return (await this.command("objects.modifier", fields)) as unknown as ObjectsModifierResult;
+  }
+
+  /** Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene. */
+  async sceneArrange(fields: SceneArrangeFields): Promise<void> {
+    await this.command("scene.arrange", fields);
+  }
+
   /** Deletes objects and keeps their children. */
   async objectRemove(fields: ObjectRemoveFields): Promise<void> {
     await this.command("object.remove", fields);
@@ -1405,6 +1534,16 @@ export class Commands extends Session {
   /** Removes a UV map or color layer. */
   async meshRemoveLayer(fields: MeshRemoveLayerFields): Promise<void> {
     await this.command("mesh.removeLayer", fields);
+  }
+
+  /** Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+  async meshPaintColors(fields: MeshPaintColorsFields): Promise<MeshPaintColorsResult> {
+    return (await this.command("mesh.paintColors", fields)) as unknown as MeshPaintColorsResult;
+  }
+
+  /** Fills a mesh, or some of its faces, with one linear color. */
+  async meshFillColors(fields: MeshFillColorsFields): Promise<void> {
+    await this.command("mesh.fillColors", fields);
   }
 
   /** Splits the faces of cloth or a soft body that has too few to bend. */
@@ -1595,6 +1734,16 @@ export class Commands extends Session {
   /** Removes a texture from a material. */
   async materialClearTexture(fields: MaterialClearTextureFields): Promise<void> {
     await this.command("material.clearTexture", fields);
+  }
+
+  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+  async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
+    return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
+  }
+
+  /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+  async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
+    return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
   }
 
   /** Lists the modifiers of an object, first to last. */

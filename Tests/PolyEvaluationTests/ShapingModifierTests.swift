@@ -67,6 +67,30 @@ final class ShapingModifierTests: XCTestCase {
         XCTAssertGreaterThan(heights.count, 25)
     }
 
+    /// Colors painted on the shape itself come through every modifier that keeps its surface.
+    func testPaintedColorsComeAlong() throws {
+        let plain = try grid(3), image = try ramp(), owners = plain.corners.map(\.vertexID)
+        let place = Dictionary(uniqueKeysWithValues: plain.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+        // Red on one side and blue on the other, with a hard line between.
+        let red = SIMD4<Float>(1, 0, 0, 1), blue = SIMD4<Float>(0, 0, 1, 1)
+        let mesh = try plain.addingColorLayer(name: "Paint", colors: owners.map { place[$0]!.x < 0 ? red : blue })
+        let half = ModifierReach(.height(.init(axis: .z, from: 0, to: 0.1)))
+        let kinds: [(ShapingModifier, ModifierReach?)] = [(.relief(.init(image: image.id)), nil), (.waves(.init(height: 0.1, length: 1)), half), (.triangulate, nil),
+                                                          (.hide, half), (.build(.init(progress: 0.5)), nil)]
+        for (operation, reach) in kinds {
+            var modifier = ModifierSpec(kind: .shape(operation))
+            modifier.reach = reach
+            let result = try evaluate(scene(mesh, [modifier], images: [image]))
+            XCTAssertTrue(result.isValid, "\(operation.name): \(result.allDiagnostics)")
+            let layer = try XCTUnwrap(result.mesh.activeColorLayerID, operation.name), colors = try XCTUnwrap(result.mesh.cornerColors(layerID: layer), operation.name)
+            let found = Dictionary(uniqueKeysWithValues: result.mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+            for (corner, color) in zip(result.mesh.corners, colors) {
+                let x = try XCTUnwrap(found[corner.vertexID]).x
+                if abs(x) > 0.05 { XCTAssertEqual(color, x < 0 ? red : blue, operation.name) }
+            }
+        }
+    }
+
     func testReliefNeedsAPictureAndSaysSo() throws {
         let result = try evaluate(scene(grid(), [ModifierSpec(kind: .shape(.relief(.init(image: nil))))]))
         XCTAssertFalse(result.isValid)
