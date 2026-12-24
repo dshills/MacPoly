@@ -537,20 +537,7 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
-        // Joints are drawn over the model, so they are also picked before it.
-        if !mods.contains(.shift), editorState.physicsCanvas.pick(at: SIMD2(Double(pt.x), Double(pt.y)),
-                                                                size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState) {
-            dragMode = .none
-            return
-        }
-
-        if editorState.effectsCanvas.pick(at: SIMD2(Double(pt.x), Double(pt.y)), toggle: mods.contains(.shift), in: editorState) {
-            dragMode = .none
-            return
-        }
-
-        // So are the outlines of smoke, fire and fog.
-        if let view = volumeView(), editorState.pickVolume(at: SIMD2(Double(pt.x), Double(pt.y)), view, toggle: mods.contains(.shift)) {
+        if pickSymbol(at: pt, toggle: mods.contains(.shift)) {
             dragMode = .none
             return
         }
@@ -1293,6 +1280,14 @@ public final class ViewportMTKView: MTKView {
         dragMode = .none
     }
 
+    /// Joints, forces and the outlines of smoke, fire and fog are drawn over the model, so they are also picked before it.
+    private func pickSymbol(at pt: NSPoint, toggle: Bool) -> Bool {
+        let point = SIMD2(Double(pt.x), Double(pt.y))
+        if !toggle, editorState.physicsCanvas.pick(at: point, size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState) { return true }
+        if editorState.effectsCanvas.pick(at: point, toggle: toggle, in: editorState) { return true }
+        return volumeView().map { editorState.pickVolume(at: point, $0, toggle: toggle) } ?? false
+    }
+
     private func finishSelectDrag(at pt: NSPoint, _ flags: NSEvent.ModifierFlags, token: PickContextToken) {
         let tool = editorState.select
         defer { tool.cancel() }
@@ -1317,6 +1312,8 @@ public final class ViewportMTKView: MTKView {
         } else if let points = editorState.pointTool {
             // A press on a point never gets here.
             if !toggle { points.clear(editorState) }
+        } else if pickSymbol(at: start, toggle: toggle) {
+            return
         } else if !(!toggle && pickReference(at: start, overModel: true, token: token)),
                   !performClickPick(at: start, toggle: toggle, token: token), !toggle,
                   !pickReference(at: start, overModel: false, token: token) {

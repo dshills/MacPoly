@@ -230,11 +230,15 @@ extension InterfacePicture {
             send(.leftMouseUp, steps.last ?? .zero)
         }
         try await pause()
-        for kind in ForceField.Kind.allCases {
-            state.clearSelection()
-            try await click(place(kind), controller)
-            try check(state.selection.selectedObjectIDs == [ids[kind]!], "a click selects \(kind.title)")
+        for tool in [GizmoToolKind.select, .translate] {
+            state.setActiveGizmoTool(tool)
+            for kind in ForceField.Kind.allCases {
+                state.clearSelection()
+                try await click(place(kind), controller)
+                try check(state.selection.selectedObjectIDs == [ids[kind]!], "a click selects \(kind.title) with \(tool)")
+            }
         }
+        state.setActiveGizmoTool(.select)
         state.clearSelection()
         state.overlayOptions.showPhysics = false
         try await click(place(.wind), controller)
