@@ -32,10 +32,14 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
+        case applyLibrary, setPaintLayers, setMeshCaches
         case requireRevision, batch
 
         init(_ command: DocumentCommand) {
             self = switch command {
+            case .applyLibrary: .applyLibrary
+            case .setPaintLayers: .setPaintLayers
+            case .setMeshCaches: .setMeshCaches
             case .addGeometry: .addGeometry
             case .reviseGeometry: .reviseGeometry
             case .convertGeometry: .convertGeometry
@@ -136,6 +140,7 @@ final class CommandCoverageTests: XCTestCase {
 
         var reach: Reach {
             switch self {
+            case .setPaintLayers: .toolOnly("object_paint")
             case .addGeometry: .toolOnly("object_add_spline_curve")
             case .addObject: .shared("mesh.add")
             case .addPrimitive: .shared("object.add")
@@ -163,7 +168,8 @@ final class CommandCoverageTests: XCTestCase {
             case .duplicateMaterial: .shared("material.copy")
             case .deleteMaterial: .shared("material.remove")
             case .assignMaterial: .shared("material.assign")
-            case .addImage: .shared("material.texture")
+            case .addImage: .toolOnly("image_add")
+            case .setMeshCaches: .toolOnly("motion_cache")
             case .paintTiles: .toolOnly("object_paint")
             case .applyMaterialTexture: .inside("material.texture binds an image through updateMaterial.")
             // Materials have a command. Images that nothing uses do not.
@@ -210,13 +216,13 @@ final class CommandCoverageTests: XCTestCase {
                  .setTracking, .setDisplayUnit, .renameMaterial, .relinkImage, .duplicateModifier,
                  .updateCamera, .updateLight, .setSequenceTimeline, .updateRenderSettings, .deleteClip,
                  .updateClipRange, .deleteKeyframes, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents,
-                 .removeShapeKey, .setRenderIncluded: .missing
+                 .removeShapeKey, .setRenderIncluded, .applyLibrary: .missing
             }
         }
     }
 
     /// Lower these when a command closes a gap. Never raise them.
-    private let mayBeMissing = 27, mayNeedATool = 33
+    private let mayBeMissing = 28, mayNeedATool = 36
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

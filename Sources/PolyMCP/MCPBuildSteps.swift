@@ -49,7 +49,7 @@ struct BuildSteps {
         // The commands themselves refuse an unknown op.
         guard let op = step["op"]?.stringValue, let fields = Self.fields[op] else { return step }
         // Some clients send null for a field they leave out.
-        var step = step.filter { !$0.value.isNull }
+        var step = try Self.packed(step.filter { !$0.value.isNull }, op: op, fields: fields)
         let created: Set<String> = switch op {
         case "object.add", "mesh.add": ["id", "meshID"]
         case "material.add": ["materialID"]
@@ -85,6 +85,48 @@ struct BuildSteps {
         return step
     }
 
+    /// Geometry goes to the commands as packed numbers, which nobody can write by hand. Plain lists work here too,
+    /// nested or not, and 'faces' can stand for 'counts' and 'indices'.
+    private static func packed(_ given: [String: JSONValue], op: String, fields: [Field]) throws -> [String: JSONValue] {
+        var step = given
+        func fail(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_LIST", message: "\(op): \(message)", suggestedAction: listHelp) }
+        func numbers(_ value: JSONValue, _ name: String) throws -> [Double] {
+            if let list = value.arrayValue { return try list.flatMap { try numbers($0, name) } }
+            guard let number = value.doubleValue, number.isFinite else { throw fail("'\(name)' may only hold numbers.") }
+            return [number]
+        }
+        func whole(_ value: Double, _ name: String) throws -> UInt32 {
+            guard let number = UInt32(exactly: value) else { throw fail("'\(name)' needs whole numbers from 0.") }
+            return number
+        }
+        func bytes<T>(_ values: [T]) -> JSONValue { .string(values.withUnsafeBytes { Data($0) }.base64EncodedString()) }
+        if let faces = step["faces"], fields.contains(where: { $0.name == "counts" }) {
+            guard step["counts"] == nil, step["indices"] == nil else { throw fail("use 'faces', or 'counts' with 'indices', not both.") }
+            guard let list = faces.arrayValue, !list.isEmpty else { throw fail("'faces' has to be a list of faces.") }
+            let corners = try list.enumerated().map { index, face in
+                guard let items = face.arrayValue, items.count >= 3 else { throw fail("face \(index) needs at least 3 vertex numbers.") }
+                return try numbers(face, "faces").map { try whole($0, "faces") }
+            }
+            step["counts"] = bytes(corners.map { UInt32($0.count) })
+            step["indices"] = bytes(corners.flatMap { $0 })
+            step["faces"] = nil
+        }
+        for field in fields {
+            guard let list = step[field.name], list.arrayValue != nil, ["f64", "f32", "u32"].contains(where: field.type.hasPrefix) else { continue }
+            let values = try numbers(list, field.name), group = field.type.split(separator: "x").dropFirst().first.flatMap { Int($0) } ?? 1
+            guard values.count.isMultiple(of: group) else { throw fail("'\(field.name)' needs groups of \(group) numbers.") }
+            switch field.type.prefix(3) {
+            case "f64": step[field.name] = bytes(values)
+            case "f32": step[field.name] = bytes(values.map { Float($0) })
+            default: step[field.name] = bytes(try values.map { try whole($0, field.name) })
+            }
+        }
+        return step
+    }
+
+    static let listHelp = "Write geometry as plain lists: positions [[0,0,0],[1,0,0],[1,0,1]], faces [[0,2,1]] with vertex numbers from 0, counterclockwise seen from outside, "
+        + "uvs [[0.5,0.5],...] (V points down) and colors [[r,g,b,a],...] with one entry per face corner in the order of faces, and materials [0,...] with one slot per face."
+
     private mutating func name(new field: String, _ given: String?, called name: String?) -> String {
         let id = given.flatMap(UUID.init(uuidString:))?.uuidString ?? UUID().uuidString
         let kind = field == "newMaterialID" ? "materialID" : field
@@ -98,6 +140,7 @@ struct BuildSteps {
         if let id = made[kind]?[text] { return id }
         let (word, found): (String, [String]) = switch kind {
         case "id": ("object", scene.objects.values.filter { $0.name == text }.map(\.id.uuidString))
+        case "imageID": ("image", scene.images.values.filter { $0.name == text }.map(\.id.uuidString))
         case "materialID": ("material", scene.materials.values.filter { $0.name == text }.map(\.id.uuidString))
         case "collectionID": ("collection", scene.collections.values.filter { $0.name == text }.map(\.id.uuidString))
         case "modifierID": ("modifier", scene.objects.values.flatMap { $0.kind.meshData?.modifiers ?? [] }.filter { $0.name == text }.map(\.id.uuidString))
@@ -207,6 +250,7 @@ extension MCPToolRegistry {
         if names.contains(where: { $0.hasPrefix("material.") }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
         if names.contains("material.texture") { reply["textureSettings"] = BuildSteps.description["textureSettings"] }
         reply["types"] = BuildSteps.description["types"]
+        if names.contains(where: { ["mesh.add", "mesh.replace", "mesh.positions"].contains($0) }) { reply["plainLists"] = .string(BuildSteps.listHelp) }
         return .json(.object(reply))
     }
 }

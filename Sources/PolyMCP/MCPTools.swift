@@ -85,7 +85,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + physicsSchemas + sceneFileSchemas + gameAssetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + poseKeySchemas + addImageSchemas + physicsSchemas + sceneFileSchemas + gameAssetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4610,7 +4610,7 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_extrude_bone": return try await handleRigExtrudeBone(arguments)
             case "rig_bind_automatic_weights": return try await handleRigBindAutomaticWeights(arguments)
             case "rig_pose_joint": return try await handleRigPoseJoint(arguments)
-            case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "motion_trails":
+            case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "rig_animate", "motion_trails":
                 return try await handleRigging(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
@@ -4642,6 +4642,7 @@ internal struct MCPToolRegistry: Sendable {
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
             case "object_physics": return try await handleObjectPhysics(arguments)
+            case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
             case "game_asset_check": return try await handleGameAssetCheck(arguments)
             case "game_asset_export": return try await handleGameAssetExport(arguments)

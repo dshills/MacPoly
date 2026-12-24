@@ -81,15 +81,30 @@ enum MCPToolGuide {
         ["game", "unreal", "unity", "godot", "engine"], ["lod", "lods", "detail"], ["collision", "collider", "colliders", "hitbox"]
     ]
 
+    /// What people call these tools when neither the name nor the description says it that way.
+    private static let nicknames: [String: Set<String>] = [
+        "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
+        "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
+        "image_add": ["palette", "texture", "atlas", "picture", "import", "load", "swatches", "png", "jpeg"],
+        "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
+        "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
+        "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
+        "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
+        "build_steps": ["mesh", "custom", "vertices", "faces", "parts", "batch"]
+    ]
+
     static func search(_ query: String) -> [MCPToolSchema] {
         let small: Set<String> = ["a", "an", "the", "to", "of", "with", "and", "for", "in", "on", "my", "make", "add", "create", "some"]
         let terms = split(query).filter { !small.contains($0) }
         guard !terms.isEmpty else { return [] }
         let ranked: [(MCPToolSchema, Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
-            let name = split(schema.name), text = Set(split(schema.description))
+            let name = split(schema.name), text = Set(split(schema.description)), nicknames = nicknames[schema.name] ?? []
             var score = 0
             for term in terms {
-                if name.contains(term) { score += 12 }
+                // One letter less finds "games" and "clips" by the name of one.
+                let single = term.count > 3 && term.hasSuffix("s") ? String(term.dropLast()) : term
+                if name.contains(term) || name.contains(single) { score += 12 }
+                else if nicknames.contains(term) || nicknames.contains(single) { score += 11 }
                 else if name.contains(where: { $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { score += 8 }
                 else if text.contains(term) { score += 4 }
                 else if let family = alike.first(where: { $0.contains(term) }) {
@@ -157,6 +172,8 @@ enum MCPToolGuide {
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check": return "Preparing game assets"
+        case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
+        case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"
         case "material_create": return "Mixing \(name ?? "a material")"
         case "material_assign": return with("Coloring", "an object")
         case "modifier_add": return with("Shaping", "an object")
