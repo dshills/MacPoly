@@ -158,12 +158,13 @@ extension MCPToolRegistry {
         let wanted = args["clips"]?.arrayValue?.compactMap(\.stringValue)
         var found = Set<String>(), list = [JSONValue](), isGood = true
         for rig in rigs {
+            let figure = try MotionCheck.Figure(rig.id, in: snapshot)
             for clip in MotionCheck.clips(of: rig, in: snapshot) {
                 if let wanted {
                     guard let name = wanted.first(where: { $0.lowercased() == clip.name.lowercased() || $0.lowercased() == clip.id.uuidString.lowercased() }) else { continue }
                     found.insert(name)
                 }
-                let check = try MotionCheck(clip, of: rig.id, in: snapshot, speed: args["speed"]?.doubleValue, cancelled: { Task.isCancelled })
+                let check = try MotionCheck(clip, of: figure, in: snapshot, speed: args["speed"]?.doubleValue, cancelled: { Task.isCancelled })
                 isGood = isGood && check.findings.isEmpty
                 var item: [String: JSONValue] = [
                     "clip": .string(check.name), "skeleton": .string(rig.name), "ok": .bool(check.findings.isEmpty), "seconds": .double(Self.rounded(check.seconds)), "loops": .bool(check.loops),

@@ -97,6 +97,19 @@ final class CharacterMotionTests: XCTestCase {
         }
     }
 
+    /// The points that hands and feet follow stay out of sight. One that a person took for something else does not.
+    func testHelpersAreKnownAsSuch() throws {
+        var (scene, id, _) = try made(moves: .init(moves: [.walk, .frontFlip]))
+        let hero = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData?.skinBinding?.skeletonID == id }), helpers = scene.quietHelpers
+        XCTAssertEqual(helpers.count, scene.objects.count - 1)
+        XCTAssertGreaterThanOrEqual(helpers.count, 4)
+        XCTAssertTrue(helpers.values.allSatisfy { $0 == hero.id })
+        let one = try XCTUnwrap(helpers.keys.first)
+        scene.objects[one]?.name = "Lantern"
+        XCTAssertNil(scene.quietHelpers[one])
+        XCTAssertEqual(scene.quietHelpers.count, helpers.count - 1)
+    }
+
     /// An armature from before keeps every clip as it was when it learns to flip.
     func testOldClipsStayTheSameWhenARigLearnsToFlip() throws {
         let (scene, id, moves) = try made(moves: .init(moves: [.idle, .walk, .run]))
@@ -152,6 +165,24 @@ final class CharacterMotionTests: XCTestCase {
         XCTAssertTrue(try check(id, rig, try shift(end...end, in: scene)).findings.contains { $0.problem == .loopJumps && $0.frame == end })
         XCTAssertTrue(try check(id, rig, try shift(20...30, in: scene)).findings.contains { $0.problem == .suddenJump && ($0.frame == 20 || $0.frame == 31) })
         _ = (moves, id); moves = []; scene = .makeEmpty()
+    }
+
+    /// A run of an earlier version took the upper arm almost level behind the back.
+    func testTheCheckFindsAnArmTooFarBack() throws {
+        let (first, rig, moves) = try made(moves: .init(moves: [.run])), id = moves[0].clipID
+        var scene = first
+        XCTAssertEqual(try check(id, rig, scene).findings.map(\.message), [])
+        // The arms follow their hands, which now go farther up and back.
+        for goal in try XCTUnwrap(scene.skeletons[rig]).ikConstraints where goal.name.hasPrefix("Hand") {
+            let target = TrackTarget.objectTranslation(try XCTUnwrap(goal.targetObjectID))
+            for key in try XCTUnwrap(scene.clips[id]?.tracks.first { $0.target == target }).keyframes {
+                guard case .vec3(let v) = key.value else { continue }
+                scene = try DocumentReducer.apply(command: .insertKeyframe(clipID: id, target: target, keyframe: Keyframe(tick: key.tick, value: .vec3(v + SIMD3(0, 0.1, -0.1)), interpolation: .linear), replaceExisting: true), to: scene, selection: .init()).get().snapshot
+            }
+        }
+        let found = try check(id, rig, scene).findings
+        XCTAssertEqual(found.map(\.problem), [.armTooFarBack], "\(found.map(\.message))")
+        XCTAssertGreaterThan(try XCTUnwrap(found.first).amount, 55)
     }
 
     func testTheCheckFindsAGapBetweenPartsAndAFootInTheFloor() throws {

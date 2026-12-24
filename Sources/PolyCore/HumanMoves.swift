@@ -349,15 +349,15 @@ private struct Gait {
         var g = Gait(stride: 2.50, pace: 1.20, stance: 0.34, middle: -0.02, strike: -8, push: 52, rollDown: 0.05, rollUp: 0.12,
                      lift: 0.30, liftAt: 0.36, tuck: 34, bob: 0.065, lowest: 0.17, sway: 0.018, sink: 0.05,
                      hipTurn: 11, chestTurn: 16, tilt: 3, lean: 13, nod: 2,
-                     front: [-0.10, -0.30, 0.52], back: [0.20, -0.52, -0.34], narrow: 0.25)
+                     front: [-0.09, -0.26, 0.60], back: [0.20, -0.66, -0.13], narrow: 0.25)
         switch style {
         case .natural: break
         case .bouncy:
             g.bob = 0.10; g.lift = 0.36; g.pace = 1.12; g.lean = 9; g.chestTurn = 20; g.tilt = 5; g.nod = 4
-            g.front = [-0.08, -0.12, 0.58]; g.back = [0.26, -0.44, -0.42]
+            g.front = [-0.06, -0.18, 0.64]; g.back = [0.24, -0.62, -0.20]
         case .heavy:
             g.pace = 0.92; g.stride = 2.05; g.bob = 0.075; g.sway = 0.05; g.lean = 18; g.tilt = 6; g.sink = 0.09; g.lift = 0.22; g.narrow = 0.0
-            g.front = [0.0, -0.40, 0.46]; g.back = [0.28, -0.55, -0.26]
+            g.front = [-0.02, -0.34, 0.60]; g.back = [0.28, -0.66, -0.10]
         }
         return g
     }
@@ -441,7 +441,8 @@ public extension HumanBones {
                 // The left hand is behind while the left foot is in front, a little late, as a hanging weight would be.
                 let s = (1 - wave(t + (i == 0 ? 0 : 0.5), peak: 0.03)) / 2
                 var hand = g.back + (g.front - g.back) * s
-                hand.y -= 0.06 * sin(.pi * s)
+                // Lower on the way past the hip. A runner keeps the elbows bent about the same all the time.
+                hand.y -= (move == .run ? 0.13 : 0.06) * sin(.pi * s)
                 m.hands[i] = clear(hand, mover.size)
             }
             return m

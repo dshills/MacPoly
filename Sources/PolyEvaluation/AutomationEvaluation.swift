@@ -12,8 +12,9 @@ public extension AutomationServices {
                 objectWorldMatrices: scene.objects.keys.reduce(into: [:]) { $0[$1] = scene.worldMatrix(objectID: $1) }, curves: scene.rigCurves)
         }, checkMotion: { rig, only, speed, scene in
             guard let armature = scene.skeletons[rig] else { return [] }
+            let figure = try MotionCheck.Figure(rig, in: scene)
             return try MotionCheck.clips(of: armature, in: scene).filter { only == nil || $0.id == only }.map { clip in
-                let check = try MotionCheck(clip, of: rig, in: scene, speed: speed, cancelled: { Task.isCancelled })
+                let check = try MotionCheck(clip, of: figure, in: scene, speed: speed, cancelled: { Task.isCancelled })
                 var item: [String: Any] = ["clipID": clip.id.uuidString, "name": clip.name, "ok": check.findings.isEmpty, "loops": check.loops, "seconds": check.seconds, "travel": check.travel]
                 item["speed"] = check.speed
                 item["slide"] = check.slide
