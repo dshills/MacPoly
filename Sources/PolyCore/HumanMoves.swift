@@ -4,10 +4,17 @@ import simd
 /// Ready moves for any human armature. Nothing here is a stored clip: each move is worked out from the legs, arms and
 /// feet of the body at hand, so a short figure takes short, quick steps, and a planted foot keeps pace with the ground.
 public enum HumanMove: String, Sendable, CaseIterable, Codable, Identifiable {
-    case idle, walk, run, jump, attack
+    case idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip
+    case swordReady, swordSlash, twoHandReady, twoHandChop
     public var id: String { rawValue }
-    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
-    public var loops: Bool { self == .idle || self == .walk || self == .run }
+    /// “backFlip” becomes “Back Flip”.
+    public var title: String { rawValue.reduce(into: "") { $0 += $1.isUppercase ? " \($1)" : $0.isEmpty ? $1.uppercased() : String($1) } }
+    /// What a new character gets when nothing else is asked for.
+    public static let basic: [HumanMove] = [.idle, .walk, .run, .jump, .attack]
+    public var isFlip: Bool { self == .frontFlip || self == .backFlip || self == .sideFlip }
+    public var loops: Bool { [.idle, .walk, .run, .swordReady, .twoHandReady].contains(self) }
+    /// The moves that hold something, and in how many hands.
+    public var handsOnWeapon: Int { self == .swordReady || self == .swordSlash ? 1 : self == .twoHandReady || self == .twoHandChop ? 2 : 0 }
 
     public enum Style: String, Sendable, CaseIterable, Codable, Identifiable {
         case natural, bouncy, heavy
@@ -42,6 +49,13 @@ struct Moment {
     /// From the shoulder to the wrist in arm lengths: outward, up and forward. Left, then right.
     var hands = [SIMD3<Double>(0.12, -0.95, 0.05), SIMD3<Double>(0.12, -0.95, 0.05)]
 
+    /// Where a held blade points: to the left, up and forward. Zero leaves the hand as the forearm carries it. Left, then right.
+    var blades = [SIMD3<Double>.zero, SIMD3<Double>.zero]
+    /// How far each hand is closed, from 0 to 1.
+    var grips = [0.0, 0.0]
+    /// Above zero the left hand holds the same handle, this far behind the right one, in arm lengths.
+    var handle = 0.0
+
     struct Step {
         /// Where the ankle is, measured from where it rests, in leg lengths: outward, up and forward.
         var ankle = SIMD3<Double>.zero
@@ -49,6 +63,8 @@ struct Moment {
         var pitch = 0.0
         /// How much of the pitch the toes undo, so that they stay on the floor.
         var toesFlat = 1.0
+        /// How far the toes point outward, in degrees.
+        var out = 0.0
     }
 
     /// All numbers in one row, for running smoothly from one moment to the next.
@@ -56,15 +72,18 @@ struct Moment {
         get {
             func three(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
             return three(hips) + three(hipTurn) + three(chestTurn) + three(headTurn)
-                + feet.flatMap { three($0.ankle) + [$0.pitch, $0.toesFlat] } + hands.flatMap(three)
+                + feet.flatMap { three($0.ankle) + [$0.pitch, $0.toesFlat, $0.out] } + hands.flatMap(three) + blades.flatMap(three) + grips + [handle]
         }
         set {
             var at = 0
             func one() -> Double { at += 1; return newValue[at - 1] }
             func three() -> SIMD3<Double> { let x = one(), y = one(), z = one(); return [x, y, z] }
             hips = three(); hipTurn = three(); chestTurn = three(); headTurn = three()
-            for i in 0..<2 { feet[i].ankle = three(); feet[i].pitch = one(); feet[i].toesFlat = one() }
+            for i in 0..<2 { feet[i].ankle = three(); feet[i].pitch = one(); feet[i].toesFlat = one(); feet[i].out = one() }
             for i in 0..<2 { hands[i] = three() }
+            for i in 0..<2 { blades[i] = three() }
+            for i in 0..<2 { grips[i] = one() }
+            handle = one()
         }
     }
 }
@@ -72,6 +91,8 @@ struct Moment {
 /// Places the bones of one body for a moment.
 struct Mover {
     let body: HumanBones, size: BodyMeasure
+    /// Knees and elbows get keys for where they point. Needed when a body turns over or lifts its arms high.
+    var aims = false
     private let order: [Int], places: [JointID: SIMD3<Double>], turns: [JointID: Quatd]
 
     init(_ body: HumanBones, _ size: BodyMeasure) throws {
@@ -142,15 +163,24 @@ struct Mover {
         rest(body.side(isLeft: isLeft).foot) + world([isLeft ? step.ankle.x : -step.ankle.x, step.ankle.y, step.ankle.z]) * size.leg
     }
 
+    /// Where a limb bends to at rest.
     private func pole(_ end: JointID, _ fallback: SIMD3<Double>) -> SIMD3<Double> {
         body.skeleton.ikConstraints.last { $0.endEffectorJointID == end && $0.weight > 0 && $0.chainLength == 2 }?.poleTargetPosition ?? fallback
     }
 
+    /// Where an elbow points when the hand goes in this direction: back for a hanging arm, down for a hand in front, forward for a hand held high.
+    /// It always stands off the arm, so an elbow never has to snap over.
+    private func elbow(_ reach: SIMD3<Double>, out: Double) -> SIMD3<Double> {
+        let way = reach.normalized() ?? -body.up, up = simd_dot(way, body.up), front = simd_dot(way, body.forward)
+        // A little outward and down in all cases, which is where the elbow passes when the hand comes close to the shoulder.
+        return body.up * (-front - 0.25) + body.forward * up + body.side * out * 0.4
+    }
+
     /// Turns that carry a limb from rest so that it ends at `goal`, bent toward the pole as the armature's own IK does.
-    private func limb(_ a: JointID, _ b: JointID, _ c: JointID, from root: SIMD3<Double>, to goal: SIMD3<Double>, pole: SIMD3<Double>)
+    private func limb(_ a: JointID, _ b: JointID, _ c: JointID, from root: SIMD3<Double>, to goal: SIMD3<Double>, pole: (rest: SIMD3<Double>, now: SIMD3<Double>))
         -> (upper: Quatd, lower: Quatd, end: SIMD3<Double>) {
         let l1 = simd_distance(rest(a), rest(b)), l2 = simd_distance(rest(b), rest(c))
-        func bend(_ root: SIMD3<Double>, _ dir: SIMD3<Double>) -> SIMD3<Double> {
+        func bend(_ root: SIMD3<Double>, _ dir: SIMD3<Double>, _ pole: SIMD3<Double>) -> SIMD3<Double> {
             let out = (pole - root) - dir * simd_dot(pole - root, dir)
             return out.normalized() ?? body.forward
         }
@@ -160,23 +190,59 @@ struct Mover {
         }
         let toGoal = goal - root, dir = toGoal.normalized() ?? -body.up
         let d = min(max(simd_length(toGoal), abs(l1 - l2) * 1.001 + 1e-9), (l1 + l2) * 0.99999)
-        let way = bend(root, dir), cosine = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
+        let way = bend(root, dir, pole.now), cosine = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
         let joint = root + dir * (l1 * cosine) + way * (l1 * max(0, 1 - cosine * cosine).squareRoot()), end = root + dir * d
         let hinge = simd_cross(dir, way)
-        let home = (rest(c) - rest(a)).normalized() ?? -body.up, still = simd_cross(home, bend(rest(a), home))
+        let home = (rest(c) - rest(a)).normalized() ?? -body.up, still = simd_cross(home, bend(rest(a), home, pole.rest))
         let upper = frame(joint - root, hinge) * frame(rest(b) - rest(a), still).inverse
         let lower = frame(end - joint, hinge) * frame(rest(c) - rest(b), still).inverse
         return (upper, lower, end)
     }
 
-    func change(_ m: Moment) -> PoseChange {
+    func change(_ m: Moment) -> PoseChange { pose(m).change }
+
+    /// How a closed hand holds a handle at rest: which way the fingers, the palm and the thumb point, and where the middle of the handle is.
+    func hold(isLeft: Bool) -> (fingers: SIMD3<Double>, palm: SIMD3<Double>, thumb: SIMD3<Double>, middle: SIMD3<Double>) {
+        let s = body.side(isLeft: isLeft), wrist = rest(s.hand)
+        let fingers = (wrist - rest(s.forearm)).normalized() ?? body.side
+        let thumb = (body.forward - fingers * simd_dot(body.forward, fingers)).normalized() ?? body.up
+        var palm = simd_cross(thumb, fingers)
+        if simd_dot(palm, body.up) > 0 { palm = -palm }
+        return (fingers, palm, thumb, wrist + fingers * size.hand * 0.40 + palm * size.hand * 0.20)
+    }
+
+    /// The bones for a moment, and where each joint is then.
+    func pose(_ m: Moment) -> (change: PoseChange, places: [JointID: SIMD3<Double>]) {
+        guard m.handle > 0.01 else { let p = place(m, left: nil); return (p.change, p.places) }
+        // The left hand goes where the right hand has the handle. Its own turn moves its wrist, so it takes a few looks.
+        // When that is out of reach, the handle comes closer.
+        var m = m, made = place(m, left: nil), wrist: SIMD3<Double>?
+        let own = hold(isLeft: true), other = hold(isLeft: false)
+        for _ in 0..<8 {
+            let r = made.turns[body.right.hand] ?? .identity, l = made.turns[body.left.hand] ?? .identity
+            let grip = (made.places[body.right.hand] ?? .zero) + r.rotate(other.middle - rest(body.right.hand)) - r.rotate(other.thumb) * m.handle * size.arm
+            wrist = grip - l.rotate(own.middle - rest(body.left.hand))
+            if let goal = wrist, let shoulder = made.places[body.left.upperArm] {
+                let way = goal - shoulder, over = simd_length(way) - size.arm * 0.97
+                if over > 0 {
+                    let pull = simd_normalize(way) * (-over / size.arm)
+                    m.hands[1] += [-simd_dot(pull, body.side), simd_dot(pull, body.up), simd_dot(pull, body.forward)]
+                    wrist = goal - simd_normalize(way) * over
+                }
+            }
+            made = place(m, left: wrist)
+        }
+        return (made.change, made.places)
+    }
+
+    private func place(_ m: Moment, left: SIMD3<Double>?) -> (change: PoseChange, places: [JointID: SIMD3<Double>], turns: [JointID: Quatd]) {
         let rig = body.skeleton, hips = turn(m.hipTurn), chest = turn(m.chestTurn), head = turn(m.headTurn)
         // How each part is turned from rest, in the world. Bones that are not named go along with their parent.
         var turned = [body.hips: hips, body.chest: chest, body.head: head]
         if let spine = body.spine { turned[spine] = Quatd.slerp(hips, chest, t: 0.5) }
         if let neck = body.neck { turned[neck] = Quatd.slerp(chest, head, t: 0.5) }
         let start = rest(body.hips) + world(m.hips) * size.leg
-        var at = [JointID: SIMD3<Double>](), change = PoseChange(), goals = [JointID: SIMD3<Double>]()
+        var at = [JointID: SIMD3<Double>](), change = PoseChange(), goals = [JointID: SIMD3<Double>](), fingers = [JointID: Quatd](), poles = [JointID: SIMD3<Double>]()
         for index in order {
             let bone = rig.joints[index], id = bone.id, parent = bone.parentJointID
             let above = parent.flatMap { turned[$0] } ?? .identity
@@ -185,23 +251,44 @@ struct Mover {
                 let side = body.side(isLeft: isLeft), out = isLeft ? 1.0 : -1
                 if id == side.thigh {
                     let far = rest(id) + (body.forward * 5 + body.up) * size.leg
-                    let leg = limb(side.thigh, side.shin, side.foot, from: at[id]!, to: ankle(m.feet[i], isLeft), pole: pole(side.foot, far))
+                    let bent = pole(side.foot, far), aim = aims ? at[id]! + hips.rotate(bent - rest(id)) : bent
+                    let leg = limb(side.thigh, side.shin, side.foot, from: at[id]!, to: ankle(m.feet[i], isLeft), pole: (bent, aim))
+                    poles[side.foot] = aim
                     turned[side.thigh] = leg.upper
                     turned[side.shin] = leg.lower
                     goals[side.foot] = leg.end
-                    turned[side.foot] = Quatd(axis: body.side, angleDegrees: m.feet[i].pitch)
-                    if let toes = side.toes { turned[toes] = Quatd(axis: body.side, angleDegrees: m.feet[i].pitch * (1 - m.feet[i].toesFlat)) }
+                    let yaw = Quatd(axis: body.up, angleDegrees: m.feet[i].out * out)
+                    turned[side.foot] = yaw * Quatd(axis: body.side, angleDegrees: m.feet[i].pitch)
+                    if let toes = side.toes { turned[toes] = yaw * Quatd(axis: body.side, angleDegrees: m.feet[i].pitch * (1 - m.feet[i].toesFlat)) }
                 }
                 if id == side.upperArm {
                     let far = rest(id) + (body.forward * -4 - body.up * 2 + body.side * out) * size.arm
                     let hand = m.hands[i] * size.arm
-                    let arm = limb(side.upperArm, side.forearm, side.hand, from: at[id]!, to: at[id]! + world([hand.x * out, hand.y, hand.z]), pole: pole(side.hand, far))
+                    let goal = (isLeft ? left : nil) ?? at[id]! + world([hand.x * out, hand.y, hand.z])
+                    let bent = pole(side.hand, far), aim = aims ? at[id]! + elbow(goal - at[id]!, out: out) * size.arm * 5 : bent
+                    let arm = limb(side.upperArm, side.forearm, side.hand, from: at[id]!, to: goal, pole: (bent, aim))
+                    poles[side.hand] = aim
                     turned[side.upperArm] = arm.upper
                     turned[side.forearm] = arm.lower
                     goals[side.hand] = arm.end
+                    let hold = hold(isLeft: isLeft)
+                    if let blade = world(m.blades[isLeft && m.handle > 0.01 ? 1 : i]).normalized() {
+                        // The forearm rolls until the thumb lies toward the blade, and the wrist bends the rest of the way, as far as a wrist can.
+                        let along = arm.lower.rotate(hold.fingers), thumb = arm.lower.rotate(hold.thumb)
+                        let flat = (blade - along * simd_dot(blade, along)).normalized() ?? thumb
+                        let roll = atan2(simd_dot(simd_cross(thumb, flat), along), simd_dot(thumb, flat)) * 180 / .pi
+                        let bend = min(max(asin(min(max(simd_dot(blade, along), -1), 1)) * 180 / .pi, -50), 65)
+                        turned[side.forearm] = Quatd(axis: along, angleDegrees: roll / 2) * arm.lower
+                        turned[side.hand] = Quatd(axis: simd_cross(flat, along), angleDegrees: bend) * Quatd(axis: along, angleDegrees: roll) * arm.lower
+                    }
+                    for (finger, share) in side.fingers {
+                        guard m.grips[i] > 1e-3 else { break }
+                        fingers[finger] = Quatd(axis: simd_cross(hold.fingers, hold.palm), angleDegrees: 88 * share * m.grips[i])
+                    }
                 }
             }
-            let now = turned[id] ?? above
+            // A finger bends in the hand that carries it.
+            let now = turned[id] ?? fingers[id].map { above * $0 } ?? above
             turned[id] = now
             let own = now * (turns[id] ?? .identity), over = parent.map { above * (turns[$0] ?? .identity) } ?? .identity
             var local = bone.restLocalTransform
@@ -213,14 +300,14 @@ struct Mover {
             // Only bones that a move turns get keys.
             if id == body.hips || local.rotation.angularDistanceRadians(to: bone.restLocalTransform.rotation) > 1e-7 { change.bones[id] = local }
         }
-        for goal in rig.ikConstraints where goal.weight > 0 { change.goals[goal.id] = goals[goal.endEffectorJointID] }
-        return change
+        for goal in rig.ikConstraints where goal.weight > 0 { change.goals[goal.id] = goals[goal.endEffectorJointID]; if aims, goal.chainLength == 2 { change.poles[goal.id] = poles[goal.endEffectorJointID] } }
+        return (change, at, turned)
     }
 }
 
 // MARK: - The moves
 
-private func ease(_ x: Double) -> Double { let t = min(max(x, 0), 1); return t * t * (3 - 2 * t) }
+func ease(_ x: Double) -> Double { let t = min(max(x, 0), 1); return t * t * (3 - 2 * t) }
 /// A wave that is highest at `peak`, as part of a cycle.
 private func wave(_ phase: Double, peak: Double = 0) -> Double { cos(2 * .pi * (phase - peak)) }
 
@@ -281,17 +368,22 @@ public extension HumanBones {
     func motion(_ move: HumanMove, style: HumanMove.Style = .natural, speed: Double = 1, size: BodyMeasure? = nil, fps: Int = 30) throws -> HumanMotion {
         guard (0.25...3).contains(speed) else { throw PolyCoreError.invalidOperation("The speed of a move goes from 0.25 to 3.") }
         guard (12...TimeClock.maxFPS).contains(fps) else { throw PolyCoreError.invalidOperation("Use 12 to \(TimeClock.maxFPS) frames per second.") }
-        let size = size ?? BodyMeasure(self), mover = try Mover(self, size)
+        let size = size ?? BodyMeasure(self)
+        var mover = try Mover(self, size)
+        mover.aims = move == .jump || move == .attack || move.isFlip || move.handsOnWeapon > 0
         switch move {
         case .walk, .run: return try gait(move, move == .walk ? .walk(style) : .run(style), speed, mover, fps)
         case .idle: return idle(style, speed, mover, fps)
         case .jump: return jump(style, speed, mover, fps)
         case .attack: return attack(style, speed, mover, fps)
+        case .frontFlip, .backFlip, .sideFlip: return try flip(move, style, speed, mover, fps)
+        case .swordReady, .twoHandReady: return guarded(move, style, speed, mover, fps)
+        case .swordSlash, .twoHandChop: return strike(move, style, speed, mover, fps)
         }
     }
 
     /// How far a hanging hand has to stay out, in arm lengths.
-    private func clear(_ hand: SIMD3<Double>, _ size: BodyMeasure) -> SIMD3<Double> {
+    internal func clear(_ hand: SIMD3<Double>, _ size: BodyMeasure) -> SIMD3<Double> {
         let need = size.clearance / size.arm, low = ease((-hand.y - 0.35) / 0.3)
         var out = hand
         out.x = max(hand.x, need * low + hand.x * (1 - low))
@@ -365,7 +457,7 @@ public extension HumanBones {
     }
 
     /// The stance that idle starts from, and that jump and attack leave and come back to, so that they join up.
-    private func ready(_ style: HumanMove.Style, _ mover: Mover) -> Moment {
+    internal func ready(_ style: HumanMove.Style, _ mover: Mover) -> Moment {
         var m = Moment()
         let hand: SIMD3<Double> = style == .heavy ? [0.24, -0.88, 0.10] : [0.12, -0.92, 0.12]
         m.hands = [clear(hand, mover.size), clear(hand, mover.size)]
@@ -394,7 +486,7 @@ public extension HumanBones {
     }
 
     /// Runs smoothly through moments without swinging past any of them.
-    private func through(_ keys: [(time: Double, moment: Moment)], at time: Double) -> Moment {
+    internal func through(_ keys: [(time: Double, moment: Moment)], at time: Double) -> Moment {
         guard let next = keys.firstIndex(where: { $0.time > time }), next > 0 else { return time < (keys.first?.time ?? 0) ? keys[0].moment : keys[keys.count - 1].moment }
         let rows = keys.map(\.moment.numbers), i = next - 1, h = keys[next].time - keys[i].time, t = (time - keys[i].time) / h
         func slope(_ k: Int, _ n: Int) -> Double {
@@ -413,10 +505,24 @@ public extension HumanBones {
         return m
     }
 
+    /// Before a leap the arms go back while the knees bend, and swing round past the thighs to the front, beginning before the legs push.
+    /// They follow a circle. A straight line would take the hands through the shoulders.
+    internal func swingArms(_ m: inout Moment, at time: Double, from start: Moment, by crouch: Moment, to off: Moment, back: Double, leave: Double, _ size: BodyMeasure) {
+        guard time < leave else { return }
+        func angle(_ hand: SIMD3<Double>) -> Double { let a = atan2(hand.z, -hand.y); return a < -2.2 ? a + 2 * .pi : a }
+        for i in 0..<2 {
+            let far = crouch.hands[i], high = off.hands[i]
+            if time < back { m.hands[i] = clear(start.hands[i] + (far - start.hands[i]) * ease(time / back), size); continue }
+            let k = ease((time - back) / (leave - back)), turn = angle(far) + (angle(high) - angle(far)) * k
+            let long = (far.y * far.y + far.z * far.z).squareRoot() * (1 - k) + (high.y * high.y + high.z * high.z).squareRoot() * k
+            m.hands[i] = clear([far.x + (high.x - far.x) * k, -cos(turn) * long, sin(turn) * long], size)
+        }
+    }
+
     private func jump(_ style: HumanMove.Style, _ speed: Double, _ mover: Mover, _ fps: Int) -> HumanMotion {
         let leg = mover.size.leg, high = style == .bouncy ? 0.62 : style == .heavy ? 0.30 : 0.48, deep = style == .heavy ? 0.30 : 0.26
-        // The flight takes as long as gravity says for this height.
-        let flight = 2 * (2 * high * leg / 9.81).squareRoot() / speed, unit = (leg / 0.9).squareRoot() / speed
+        // The flight takes as long as gravity says for this height, at every pace.
+        let flight = 2 * (2 * high * leg / 9.81).squareRoot(), unit = max(0.7, (leg / 0.9).squareRoot()) / speed
         let start = ready(style, mover), crouched = 0.26 * unit, leave = crouched + 0.13 * unit, land = leave + flight, settled = land + 0.13 * unit, end = settled + 0.30 * unit
         func rolled(_ m: inout Moment, _ pitch: Double, rise: Double = 0) {
             for i in 0..<2 { m.feet[i] = .init(ankle: mover.rolled(pitch, isLeft: i == 0) + [0, rise, 0], pitch: pitch, toesFlat: 1) }
@@ -439,6 +545,7 @@ public extension HumanBones {
         let poses = (0...frames).map { frame -> (frame: Int, change: PoseChange) in
             let time = min(end, Double(frame) / Double(fps))
             var m = through(keys, at: time)
+            swingArms(&m, at: time, from: start, by: crouch, to: off, back: crouched * 0.6, leave: leave, mover.size)
             if time > leave, time < land {
                 // Free fall for the hips, whatever arms and legs do.
                 let k = (time - leave) / flight

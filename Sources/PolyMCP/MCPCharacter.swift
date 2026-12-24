@@ -7,7 +7,7 @@ import simd
 extension MCPToolRegistry {
     static let characterSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
-        let moves = S.array(items: S.string("A move.", enumValues: HumanMove.allCases.map(\.rawValue)), description: "Ready moves, one clip for each. Default all five: idle, walk, run, jump and attack.")
+        let moves = S.array(items: S.string("A move.", enumValues: HumanMove.allCases.map(\.rawValue)), description: "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.")
         let style = S.string("How the moves feel. Default natural.", enumValues: HumanMove.Style.allCases.map(\.rawValue))
         let speed = S.number("Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs."), fps = S.integer("Frames per second of the clips. Default 30.")
         let colors = CharacterBody.Part.allCases.map { ($0.rawValue, S.string("Color of the \($0.rawValue), such as #c98a5e.")) }
@@ -30,8 +30,8 @@ extension MCPToolRegistry {
                 ], required: ["name"])),
             MCPToolSchema(
                 name: "character_moves",
-                description: "Give any armature of a person ready moves in one undo step: idle, walk, run, jump or attack, as clips named '<character> Walk' and so on. "
-                    + "Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For a move of your own, use rig_animate.",
+                description: "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. "
+                    + "Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.",
                 inputSchema: S.object(properties: [
                     "skeleton": S.string("Name or UUID of the armature, or of the mesh that follows it."), "moves": moves, "style": style, "speed": speed, "fps": fps,
                     "name": S.string("First word of the clip names. Default the name of the character."),
@@ -40,7 +40,7 @@ extension MCPToolRegistry {
             MCPToolSchema(
                 name: "motion_check",
                 description: "Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, "
-                    + "whether loops start again without a jump, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.",
+                    + "whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.",
                 inputSchema: S.object(properties: [
                     "skeleton": S.string("Name or UUID of the armature, or of the mesh that follows it. Leave out to check every armature."),
                     "clips": S.array(items: S.string("Clip name or UUID."), description: "Default all clips that move the armature."),
@@ -71,7 +71,7 @@ extension MCPToolRegistry {
 
     private static func choice<T: RawRepresentable & CaseIterable>(_ type: T.Type, _ value: JSONValue?, _ setting: String) throws -> T? where T.RawValue == String {
         guard let text = value?.stringValue else { return nil }
-        guard let found = T(rawValue: text.lowercased()) else { throw refused("'\(text)' is not a choice for \(setting). Use \(T.allCases.map(\.rawValue).joined(separator: ", ")).") }
+        guard let found = T.allCases.first(where: { $0.rawValue.lowercased() == text.lowercased() }) else { throw refused("'\(text)' is not a choice for \(setting). Use \(T.allCases.map(\.rawValue).joined(separator: ", ")).") }
         return found
     }
 
@@ -103,6 +103,13 @@ extension MCPToolRegistry {
         return .object(item)
     }
 
+    /// Where a weapon goes, once a move holds one.
+    private static func grip(_ made: [MadeMove], _ skeletonID: SkeletonID, in scene: DocumentSnapshot) throws -> JSONValue? {
+        guard made.contains(where: { $0.motion.move.handsOnWeapon > 0 }), let grip = try scene.weaponGrip(skeletonID: skeletonID) else { return nil }
+        return .object(["bone": .string(grip.bone), "position": .from(grip.position), "direction": .from(grip.direction), "palm": .from(grip.palm),
+                        "note": .string("World space at rest. Put the middle of the handle at position, with the blade along direction. An object that follows this bone from there stays in the fist.")])
+    }
+
     private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
 
     private func characterAdd(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
@@ -123,6 +130,7 @@ extension MCPToolRegistry {
             "skeleton": .string(done.skeletons[made.skeletonID]?.name ?? ""), "skeletonID": .string(made.skeletonID.uuidString),
             "height": .double(body.height), "triangles": .int(Int64(mesh.map { $0.cornerCount - 2 * $0.faceCount } ?? 0)),
             "bones": .array((done.skeletons[made.skeletonID]?.joints ?? []).map { .string($0.name) }), "clips": .array(made.moves.map(Self.describe)),
+            "grip": try Self.grip(made.moves, made.skeletonID, in: done) ?? .null,
             "next": .string("Look at it with render_frame. Change the feel with character_moves and replace, and write the file for your engine with game_asset_export.")
         ]))
     }
@@ -138,8 +146,9 @@ extension MCPToolRegistry {
     private func characterMoves(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         let rig = try armature(try requireString("skeleton", in: args), in: snapshot)
         let made = try snapshot.humanMovesCommand(try Self.moveSettings(args), skeletonID: rig.id, name: args["name"]?.stringValue)
-        _ = try await applyRigging(made.command, from: snapshot, label: made.moves.count == 1 ? "Add \(made.moves[0].name)" : "Add Moves")
+        let done = try await applyRigging(made.command, from: snapshot, label: made.moves.count == 1 ? "Add \(made.moves[0].name)" : "Add Moves")
         return .json(.object(["skeleton": .string(rig.name), "clips": .array(made.moves.map(Self.describe)),
+                              "grip": try Self.grip(made.moves, rig.id, in: done) ?? .null,
                               "next": .string("Look at a few frames with render_frame, or check the motion with motion_check.")]))
     }
 
@@ -166,6 +175,10 @@ extension MCPToolRegistry {
                 ]
                 if let speed = check.speed { item["metersPerSecond"] = .double(Self.rounded(speed)) }
                 if let slide = check.slide { item["slideMeters"] = .double(Self.rounded(slide)) }
+                if let flight = check.flight {
+                    item["flight"] = .object(["firstFrame": .int(Int64(flight.first)), "lastFrame": .int(Int64(flight.last)), "seconds": .double(Self.rounded(flight.seconds)),
+                                              "riseMeters": .double(Self.rounded(flight.rise)), "gravity": .double(Self.rounded(flight.gravity))])
+                }
                 if check.travel > 0.001 { item["travelMeters"] = .double(Self.rounded(check.travel)) }
                 if !check.notes.isEmpty { item["notes"] = .array(check.notes.map { .string($0) }) }
                 list.append(.object(item))

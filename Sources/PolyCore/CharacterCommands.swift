@@ -11,7 +11,7 @@ public struct HumanMoveSettings: Sendable, Equatable {
     /// A clip with the same name is made anew. Otherwise it stops the work.
     public var replaces: Bool
 
-    public init(moves: [HumanMove] = HumanMove.allCases, style: HumanMove.Style = .natural, speed: Double = 1, fps: Int = 30, replaces: Bool = false) {
+    public init(moves: [HumanMove] = HumanMove.basic, style: HumanMove.Style = .natural, speed: Double = 1, fps: Int = 30, replaces: Bool = false) {
         self.moves = moves
         self.style = style
         self.speed = speed
@@ -96,6 +96,14 @@ public extension DocumentSnapshot {
         return (.batch(commands: commands, label: made.count == 1 ? "Add \(made[0].name)" : "Add Moves to \(owner)"), made)
     }
 
+    /// Where the handle of a weapon goes in the right hand at rest, and which way its blade points, in world space.
+    func weaponGrip(skeletonID: SkeletonID) throws -> (bone: String, position: SIMD3<Double>, direction: SIMD3<Double>, palm: SIMD3<Double>)? {
+        guard let rig = skeletons[skeletonID] else { return nil }
+        let body = try HumanBones(rig), hold = try body.handle(BodyMeasure(body, in: self))
+        guard let bone = rig.joints.first(where: { $0.id == body.right.hand }) else { return nil }
+        return (bone.name, hold.place, hold.blade, hold.palm)
+    }
+
     /// The figure that follows this armature, or the armature's own name without "Rig".
     private func moveOwner(of rig: SkeletonResource) -> String {
         let followers = objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == rig.id }
@@ -105,7 +113,7 @@ public extension DocumentSnapshot {
     }
 
     private func onlyMoves(_ rig: SkeletonResource, in clip: AnimationClip) -> Bool {
-        let goals = Set(rig.ikConstraints.compactMap(\.targetObjectID))
+        let goals = Set(rig.ikConstraints.flatMap(\.objectIDs))
         return clip.action?.layers.isEmpty ?? true && clip.tracks.allSatisfy { track in
             switch track.target {
             case .jointRotation(let id, _), .jointTranslation(let id, _), .jointScale(let id, _): id == rig.id

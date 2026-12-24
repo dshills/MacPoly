@@ -17,6 +17,7 @@ public extension AutomationServices {
                 var item: [String: Any] = ["clipID": clip.id.uuidString, "name": clip.name, "ok": check.findings.isEmpty, "loops": check.loops, "seconds": check.seconds, "travel": check.travel]
                 item["speed"] = check.speed
                 item["slide"] = check.slide
+                item["flight"] = check.flight.map { ["firstFrame": $0.first, "lastFrame": $0.last, "seconds": $0.seconds, "rise": $0.rise, "gravity": $0.gravity] as [String: Any] }
                 item["findings"] = check.findings.map { finding in
                     var entry: [String: Any] = ["problem": finding.problem.rawValue, "message": finding.message, "fix": finding.fix]
                     entry["frame"] = finding.frame

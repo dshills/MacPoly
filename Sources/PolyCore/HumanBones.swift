@@ -6,6 +6,8 @@ public struct HumanBones: Sendable {
     public struct Side: Sendable {
         public var thigh, shin, foot, upperArm, forearm, hand: JointID
         public var toes, shoulder: JointID?
+        /// Finger bones, and how much of a full bend each takes when the hand closes.
+        public var fingers: [(JointID, Double)] = []
     }
 
     public let skeleton: SkeletonResource
@@ -37,8 +39,16 @@ public struct HumanBones: Sendable {
         let back = try? find("spine", ["spine", "spine01", "spine1"])
         spine = back == chest ? nil : back
         neck = try? find("neck", ["neck", "neck01"])
-        left = try body("l")
-        right = try body("r")
+        var both = [try body("l"), try body("r")]
+        // Everything below the hand is a finger. A thumb closes over the others and bends less.
+        for i in 0..<2 {
+            var under = Set([both[i].hand])
+            for _ in 0..<6 { for bone in rig.joints { if let parent = bone.parentJointID, under.contains(parent) { under.insert(bone.id) } } }
+            under.remove(both[i].hand)
+            both[i].fingers = rig.joints.filter { under.contains($0.id) }.map { ($0.id, $0.name.lowercased().contains("thumb") ? 0.45 : 1) }
+        }
+        left = both[0]
+        right = both[1]
 
         let worlds = rig.restWorldMatrices()
         func place(_ id: JointID) -> SIMD3<Double> { worlds[id]?.transformPoint(.zero) ?? .zero }
@@ -82,6 +92,8 @@ public struct BodyMeasure: Sendable, Equatable {
     public var heel, toe: Double
     /// How far the wrist has to stay outside the shoulder joint, so that a hanging hand clears the body.
     public var clearance: Double
+    /// Wrist to fingertips.
+    public var hand: Double
 
     public init(_ body: HumanBones, in scene: DocumentSnapshot? = nil) {
         let rig = body.skeleton, worlds = rig.restWorldMatrices()
@@ -96,9 +108,11 @@ public struct BodyMeasure: Sendable, Equatable {
         heel = length * 0.55
         toe = length * 1.6
         clearance = arm * 0.10
+        self.hand = arm * 0.33
 
-        var soles = [SIMD3<Double>](), sides = [(width: Double, height: Double)](), hand = 0.0
+        var soles = [SIMD3<Double>](), sides = [(width: Double, height: Double)](), hand = 0.0, reach = 0.0
         let index = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($0.element.id, $0.offset) })
+        let held = Set(([l.hand] + l.fingers.map(\.0)).compactMap { index[$0] }), along = (wrist - elbow).normalized() ?? body.side
         let feet = Set([l.foot, l.toes].compactMap { $0.flatMap { index[$0] } }), hands = index[l.hand]
         let trunk = Set([body.hips, body.spine, body.chest, l.thigh, body.right.thigh].compactMap { $0.flatMap { index[$0] } })
         for object in scene?.objects.values.sorted(by: { $0.id < $1.id }) ?? [] {
@@ -109,10 +123,12 @@ public struct BodyMeasure: Sendable, Equatable {
                 let strongest = (0..<4).max { pull.weights[$0] < pull.weights[$1] } ?? 0, owner = Int(pull.jointIndices[strongest])
                 let p = world.transformPoint(SIMD3(pgVec3d: vertex.position))
                 if feet.contains(owner) { soles.append(p) }
+                if held.contains(owner), simd_distance(p, wrist) < arm * 0.6 { reach = max(reach, simd_dot(p - wrist, along)) }
                 if owner == hands { hand = max(hand, abs(simd_dot(p - wrist, body.up)), abs(simd_dot(p - wrist, body.forward))) }
                 if trunk.contains(owner) { sides.append((abs(simd_dot(p - shoulder, body.side) + simd_dot(shoulder - place(body.hips), body.side)), p.y)) }
             }
         }
+        if reach > arm * 0.05 { self.hand = reach }
         if let low = soles.map(\.y).min() {
             floor = low
             let flat = soles.filter { $0.y < low + leg * 0.06 }.map { simd_dot($0 - ankle, body.forward) }

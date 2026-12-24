@@ -22,7 +22,7 @@ struct CharacterMovesPanel: View {
     @Bindable var editor: DocumentEditorState
     let skeletonID: SkeletonID?
     @Environment(\.studioColors) private var colors
-    @State private var moves = Set(HumanMove.allCases)
+    @State private var moves = Set(HumanMove.basic)
     @State private var style = HumanMove.Style.natural
     @State private var speed = 1.0
     @State private var checks: [MotionCheck]?
@@ -33,9 +33,9 @@ struct CharacterMovesPanel: View {
     var body: some View {
         let problem = problem, busy = editor.rig.job != nil
         StudioCaption(rig.map { "Moves for \($0.name)" } ?? "Ready Moves")
-        HStack(spacing: 6) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 8) {
             ForEach(HumanMove.allCases) { move in
-                StudioSymbolTile(title: move.title, symbol: move.symbol, height: 40, chosen: moves.contains(move), help: move.hint) {
+                StudioSymbolTile(title: move.short, symbol: move.symbol, height: 34, chosen: moves.contains(move), help: move.hint) {
                     if moves.remove(move) == nil { moves.insert(move) }
                 }
                 .accessibilityIdentifier("macpoly.character.move.\(move.rawValue)")
@@ -122,7 +122,14 @@ private extension HumanMove {
         case .walk: "figure.walk"
         case .run: "figure.run"
         case .jump: "figure.jumprope"
-        case .attack: "figure.fencing"
+        case .attack: "figure.boxing"
+        case .frontFlip: "arrow.clockwise"
+        case .backFlip: "arrow.counterclockwise"
+        case .sideFlip: "figure.gymnastics"
+        case .swordReady: "figure.martial.arts"
+        case .swordSlash: "figure.fencing"
+        case .twoHandReady: "figure.hockey"
+        case .twoHandChop: "figure.baseball"
         }
     }
     var hint: String {
@@ -132,6 +139,23 @@ private extension HumanMove {
         case .run: "Run on the spot, for the game to move along"
         case .jump: "Crouch, leap and land"
         case .attack: "Strike from above with the right hand"
+        case .frontFlip: "Leap, tuck and turn over forward"
+        case .backFlip: "Leap, tuck and turn over backward"
+        case .sideFlip: "Leap, tuck and turn over to the side"
+        case .swordReady: "Stand ready with a sword in the right hand"
+        case .swordSlash: "Slash across with a sword in the right hand"
+        case .twoHandReady: "Stand ready with a long sword in both hands"
+        case .twoHandChop: "Chop down with a long sword in both hands"
+        }
+    }
+    /// The title where there is little room.
+    var short: String {
+        switch self {
+        case .swordReady: "Sword"
+        case .swordSlash: "Slash"
+        case .twoHandReady: "Two Hands"
+        case .twoHandChop: "Chop"
+        default: title
         }
     }
 }
