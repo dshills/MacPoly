@@ -154,6 +154,7 @@ extension MeshHandle {
 
 public enum UVPickMode: String, CaseIterable, Sendable {
     case point = "Point"
+    case edge = "Edge"
     case face = "Face"
     case island = "Island"
 }
@@ -193,6 +194,16 @@ public extension MeshHandle {
         if mode == .point {
             result.corners = try uvPointIDs(near: point, radius: radius)
             return result.corners.isEmpty ? nil : result
+        }
+        if mode == .edge {
+            let layout = try UVLayout(self)
+            guard let index = layout.line(near: point, radius: radius) else { return nil }
+            var marks = [Bool](repeating: false, count: layout.points.count)
+            marks[Int(layout.lines[index].a)] = true
+            marks[Int(layout.lines[index].b)] = true
+            result.corners = layout.cornerIDs(marks)
+            result.edges = [corners[Int(layout.lineCorners[index])].edgeID]
+            return result
         }
         let records = corners
         for face in faces {
@@ -281,11 +292,58 @@ public extension MeshHandle {
 }
 
 public extension SelectionState {
-    /// Point and polygon picks are exclusive. Shift toggles within either
+    /// Box and lasso picks. They replace, add to or take away from the selection.
+    mutating func selectUVRegion(_ picked: MeshComponentSelection, on mesh: MeshHandle, adding: Bool, removing: Bool) {
+        if !picked.edges.isEmpty { selectUVEdges(picked, on: mesh, adding ? .add : removing ? .remove : .replace); return }
+        if !picked.faces.isEmpty || !picked.corners.isEmpty {
+            if removing {
+                // Remove what is selected, never add the rest.
+                var part = picked
+                part.faces.formIntersection(selectedFaceIDs)
+                part.corners.formIntersection(selectedCornerIDs.isEmpty ? UVSelection.corners(of: selectedFaceIDs, on: mesh) : selectedCornerIDs)
+                if !part.corners.isEmpty, part.faces.isEmpty == selectedFaceIDs.isEmpty { selectUV(part, on: mesh, additive: true) }
+                return
+            }
+            var whole = picked
+            if adding, picked.faces.isEmpty == selectedFaceIDs.isEmpty {
+                whole.faces.formUnion(selectedFaceIDs)
+                whole.corners.formUnion(selectedCornerIDs.isEmpty ? UVSelection.corners(of: selectedFaceIDs, on: mesh) : selectedCornerIDs)
+            }
+            selectUV(whole, on: mesh, additive: false)
+        } else if !adding && !removing {
+            selectUV(MeshComponentSelection(), on: mesh, additive: false)
+        }
+    }
+
+    private enum EdgeChange { case replace, toggle, add, remove }
+
+    /// Edges are kept as edges, because two selected points do not always mean the edge between them. The corners say
+    /// which side of an open edge is meant.
+    private mutating func selectUVEdges(_ picked: MeshComponentSelection, on mesh: MeshHandle, _ change: EdgeChange) {
+        let old = selectedFaceIDs.isEmpty && !selectedCornerIDs.isEmpty ? selectedEdgeIDs : []
+        var edges = picked.edges, corners = picked.corners
+        if change != .replace, !old.isEmpty {
+            // Picking the other side of a selected edge adds that side.
+            let removes = change == .remove || (change == .toggle && edges.isSubset(of: old) && corners.isSubset(of: selectedCornerIDs))
+            guard let layout = try? UVLayout(mesh) else { return }
+            (edges, corners) = removes
+                ? layout.sides(ofEdges: old, within: layout.marks(selectedCornerIDs), without: edges, droppedMarks: layout.marks(corners))
+                : layout.sides(ofEdges: old.union(edges), within: layout.marks(corners.union(selectedCornerIDs)))
+        } else if change == .remove { return }
+        domain = .face
+        selectedVertexIDs.removeAll()
+        selectedFaceIDs.removeAll()
+        selectedEdgeIDs = edges
+        selectedCornerIDs = corners
+        activeElementID = nil
+    }
+
+    /// Point, edge and polygon picks are exclusive. Shift toggles within either
     /// group, with a partially selected island expanded on the first click.
     mutating func selectUV(_ picked: MeshComponentSelection, on mesh: MeshHandle, additive: Bool) {
+        if !picked.edges.isEmpty { selectUVEdges(picked, on: mesh, additive ? .toggle : .replace); return }
         domain = .face
-        if !additive || picked.faces.isEmpty != selectedFaceIDs.isEmpty {
+        if !additive || !selectedEdgeIDs.isEmpty || picked.faces.isEmpty != selectedFaceIDs.isEmpty {
             selectedFaceIDs.removeAll()
             selectedCornerIDs.removeAll()
         } else if !picked.faces.isEmpty && !selectedFaceIDs.isEmpty && selectedCornerIDs.isEmpty {

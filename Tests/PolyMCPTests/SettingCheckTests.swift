@@ -58,7 +58,7 @@ final class SettingCheckTests: XCTestCase {
         has("constraint_add", ["useX", "useY", "useZ"])
         has("modifier_add", ["operation", "target"])
         for shape in ["terrain", "gemstone", "archway", "geodesic_dome", "arched_bridge", "boat_hull", "wine_glass", "cliff_island",
-                      "ceramic_teapot", "battlement_wall"] { has("object_add_" + shape, ["scale", "rotationDegrees"]) }
+                      "ceramic_teapot", "battlement_wall", "lantern_post", "airship", "royal_crown"] { has("object_add_" + shape, ["scale", "rotationDegrees"]) }
     }
 
     /// A setting that a tool looks at but does not describe is refused, so an agent could never use it.
