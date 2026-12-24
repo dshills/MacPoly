@@ -349,10 +349,10 @@ public final class MacPolyDocument: NSDocument {
     }
 
     public override func save(withDelegate delegate: Any?, didSave didSaveSelector: Selector?, contextInfo: UnsafeMutableRawPointer?) {
-        afterMaterialEdits { [self] in
+        afterMaterialEdits {
             // An example gets a place of its own the first time, also when Save comes from closing its window.
-            if fileURL?.isInsideAnApp == true {
-                runModalSavePanel(for: .saveAsOperation, delegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo)
+            if self.fileURL?.isInsideAnApp == true {
+                self.runModalSavePanel(for: .saveAsOperation, delegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo)
             } else {
                 super.save(withDelegate: delegate, didSave: didSaveSelector, contextInfo: contextInfo)
             }
