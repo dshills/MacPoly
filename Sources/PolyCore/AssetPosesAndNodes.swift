@@ -65,6 +65,13 @@ extension AssetImport {
             graph = brought
             after = try DocumentReducer.apply(command: .deleteObjects(objectIDs: [standIn], keepChildren: false), to: plan.transition.after,
                                               selection: .init()).get().snapshot
+            // Deleting an object leaves its mesh in the project, and nothing here needs that of the stand-in.
+            if !after.objects.values.contains(where: { $0.kind.meshData?.meshID == made.meshID }) {
+                after.meshes[made.meshID] = nil
+                after.meshNames[made.meshID] = nil
+                after.sculpts[made.meshID] = nil
+                after.geometrySources[made.meshID] = nil
+            }
             holder = try AssetExtract(target, from: library).holder.map(plan.namespace.map).flatMap { after.objects[$0] == nil ? nil : $0 }
             notes += plan.notes
         }

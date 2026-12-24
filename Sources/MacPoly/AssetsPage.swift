@@ -38,15 +38,9 @@ struct AssetsPage: View {
         let chosen = catalog.flatMap { catalogs.contains($0) ? $0 : nil }
         let shown = all.filter { entry in kind.shows(entry.target) && entry.matches(search) && (chosen.map { entry.isIn(catalog: $0) } ?? true) }
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("Kind of Asset")
-                Spacer(minLength: 4)
-                Picker("Bring in by", selection: $shelf.method) { ForEach(AssetMethod.allCases, id: \.self) { Text($0.title).tag($0) } }
-                    .fixedSize().help(shelf.method.detail).accessibilityIdentifier("macpoly.assets.method")
-            }
+            Picker("Show", selection: $kind) { ForEach(Kind.allCases) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("Kind of Asset")
             HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 10) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         row("All Assets", nil, depth: 0, chosen: chosen == nil)
@@ -57,8 +51,6 @@ struct AssetsPage: View {
                     }
                 }
                 .accessibilityLabel("Catalogs")
-                librariesMenu
-                }
                 .frame(width: 138)
                 ScrollView {
                     if shown.isEmpty { empty(nothingYet: all.isEmpty) } else {
@@ -69,6 +61,12 @@ struct AssetsPage: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            HStack(spacing: 10) {
+                librariesMenu
+                Spacer(minLength: 4)
+                Picker("Bring in by", selection: $shelf.method) { ForEach(AssetMethod.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .fixedSize().help(shelf.method.detail).accessibilityIdentifier("macpoly.assets.method")
             }
             if !shelf.unreadable.isEmpty {
                 Label("Could not read \(shelf.unreadable.map(\.lastPathComponent).formatted(.list(type: .and)))", systemImage: "exclamationmark.triangle")

@@ -54,7 +54,7 @@ final class AssetToolTests: XCTestCase {
             XCTAssertFalse(marked.isError, "\(marked)")
         }
         let lost = await call(tools, ["action": .string("use"), "asset": .string("Bent")])
-        XCTAssertTrue("\(lost)".contains("Give 'skeleton'"), "\(lost)")
+        XCTAssertTrue("\(lost)".contains("needs an armature"), "\(lost)")
         let given = await call(tools, ["action": .string("use"), "asset": .string("Pattern"), "object": .string("Second")])
         XCTAssertFalse(given.isError, "\(given)")
         let posed = await call(tools, ["action": .string("use"), "asset": .string("Bent"), "skeleton": .string(rig.name)])
