@@ -1058,7 +1058,7 @@ public final class DocumentEditorState {
             return false
         }
         if !isMetalAvailable && isGeometryEditingCommand(command) {
-            reportTransientError("Geometry editing is disabled until a valid Metal GPU device is available.")
+            reportTransientError("This Mac’s graphics chip is not available, so shapes can’t be changed right now.")
             return false
         }
 
@@ -1108,7 +1108,7 @@ public final class DocumentEditorState {
         }
         if !isMetalAvailable && shapesMeshes {
             throw PolyCoreError.invalidOperation(
-                "Geometry editing is disabled until a valid Metal GPU device is available."
+                "This Mac’s graphics chip is not available, so shapes can’t be changed right now."
             )
         }
 
@@ -1434,7 +1434,7 @@ public final class DocumentEditorState {
     public func setWorkspace(_ newWorkspace: WorkspaceKind) {
         if newWorkspace == .render {
             guard !hasActivePreview else {
-                reportTransientError("Apply or cancel the active preview before opening Render Studio.")
+                reportTransientError("Apply or cancel the change you are making before you open Render.")
                 return
             }
             stopTurntable()
@@ -4694,11 +4694,11 @@ public final class DocumentEditorState {
             )
             if commit(cmd) {
                 shadingMode = .sceneLit
-                statusBannerMessage = String(format: "Auto Studio Stage (%@) ready — 3-point Softboxes + 50mm Hero Camera (focus %.2fm)", style.rawValue, plan.focusDistance)
+                statusBannerMessage = "The photo studio is ready, with three soft lights and a camera focused on your scene."
                 reevaluateScene()
             }
         } catch {
-            reportTransientError("Auto Studio Stage failed: \(error.localizedDescription)")
+            reportTransientError("The photo studio could not be set up: \(error.localizedDescription)")
         }
     }
 
@@ -4714,11 +4714,11 @@ public final class DocumentEditorState {
             if commit(cmd) {
                 showTimeline = true
                 currentFrame = 0
-                statusBannerMessage = "Created 360° Turntable '\(plan.clip.name)' (\(frameCount) frames @ \(fps) fps)"
+                statusBannerMessage = "Made a full turn of \(frameCount) frames, called “\(plan.clip.name)”. Press Space to play it."
                 reevaluateScene()
             }
         } catch {
-            reportTransientError("Turntable creation failed: \(error.localizedDescription)")
+            reportTransientError("The full turn could not be made: \(error.localizedDescription)")
         }
     }
 
@@ -4787,11 +4787,11 @@ public final class DocumentEditorState {
                 pose: pose
             )
             if commit(cmd) {
-                statusBannerMessage = "Added Articulated IK Robot '\(plan.meshObject.name)' (\(plan.skeleton.joints.count) joints, \(plan.skeleton.ikConstraints.count) IK)"
+                statusBannerMessage = "Added the robot “\(plan.meshObject.name)”. It has \(plan.skeleton.joints.count) joints you can pose."
                 reevaluateScene()
             }
         } catch {
-            reportTransientError("Articulated Character failed: \(error.localizedDescription)")
+            reportTransientError("The robot could not be added: \(error.localizedDescription)")
         }
     }
 }

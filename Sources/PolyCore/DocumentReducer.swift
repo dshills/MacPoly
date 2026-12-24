@@ -300,7 +300,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setReferencePictures: return "Edit Reference Pictures"
         case .setAssets: return "Edit Assets"
         case .setDrawing: return "Edit Drawing"
-        case .setShaderAOVs: return "Edit Shader Passes"
+        case .setShaderAOVs: return "Change Separate Layers"
         case .setFilmColor: return "Set Film Color"
         case .setCalibratedLighting: return "Change Lighting Units"
         case .setCompositeGraph: return "Edit Compositor"

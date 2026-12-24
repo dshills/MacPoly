@@ -275,7 +275,7 @@ private extension DocumentCommand {
         case .setAssets: return "Edit Assets"
         case .setDrawing: return "Edit Drawing"
         case .setFilmColor: return "Set Film Color"
-        case .setShaderAOVs: return "Edit Shader Passes"
+        case .setShaderAOVs: return "Change Separate Layers"
         case .setCalibratedLighting: return "Change Lighting Units"
         case .setCompositeGraph: return "Edit Compositor"
         case .setPropertyAnimation: return "Edit Properties and Drivers"

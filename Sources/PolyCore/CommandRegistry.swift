@@ -575,9 +575,9 @@ public final class CommandRegistry: @unchecked Sendable {
         // Component domains (1, 2, 3)
         reg.register(CommandDescriptor(
             id: "edit.domain.vertex",
-            title: "Vertex Domain",
+            title: "Choose Points",
             category: "Edit Mode",
-            tooltip: "Switch component selection to vertices.",
+            tooltip: "Click points (vertices) of the shape.",
             scope: .editMode,
             defaultShortcut: KeyShortcut(key: "1")
         )) { ctx in
@@ -586,9 +586,9 @@ public final class CommandRegistry: @unchecked Sendable {
 
         reg.register(CommandDescriptor(
             id: "edit.domain.edge",
-            title: "Edge Domain",
+            title: "Choose Edges",
             category: "Edit Mode",
-            tooltip: "Switch component selection to edges.",
+            tooltip: "Click edges of the shape.",
             scope: .editMode,
             defaultShortcut: KeyShortcut(key: "2")
         )) { ctx in
@@ -597,9 +597,9 @@ public final class CommandRegistry: @unchecked Sendable {
 
         reg.register(CommandDescriptor(
             id: "edit.domain.face",
-            title: "Face Domain",
+            title: "Choose Faces",
             category: "Edit Mode",
-            tooltip: "Switch component selection to faces.",
+            tooltip: "Click faces of the shape.",
             scope: .editMode,
             defaultShortcut: KeyShortcut(key: "3")
         )) { ctx in
