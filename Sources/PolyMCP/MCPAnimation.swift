@@ -188,200 +188,80 @@ extension MCPToolRegistry {
             report["note"] = snapshot.editableCopyNote(of: clip.id).map { .string($0) }
             return .json(.object(report))
         }
-        let all = snapshot.animationCurves(clipID: clip.id)
-        let curves = try chosenCurves(args, from: all, in: snapshot)
-        var target = clip, edits = [(ClipID, KeyCurveEdit)](), notes = [String]()
-
-        func keys() throws -> Set<KeyRef> { try chosenKeys(args, from: curves, clip: clip) }
-        func oneCurve() throws -> AnimationCurve {
-            guard args["curves"] != nil, curves.count == 1 else {
-                throw animationError("Name exactly one curve in curves. Labels match on every object, so add object or use the UUID.")
-            }
-            return curves[0]
-        }
-        func paste(_ refs: Set<KeyRef>, at tick: Int64, into: AnimationClip, onto: ObjectID?) throws {
-            let copied = try snapshot.copyingKeys(refs, clipID: clip.id)
-            let skipped = snapshot.channelsSkipped(pasting: copied, onto: onto)
-            if operation == "cut", !skipped.isEmpty {
-                throw animationError("Nothing was cut, because these channels have no place there. \(skipped.joined(separator: " "))")
-            }
-            notes += skipped
-            if operation == "cut" { edits.append((clip.id, .delete(refs))) }
-            edits.append((into.id, .paste(copied, at: tick, onto: onto)))
-        }
-
-        switch operation {
-        case "move":
-            guard args["frames"] != nil || args["value"] != nil else { throw animationError("Give frames, value or both.") }
-            let axes = try args["axes"].map { raw -> Set<Int> in
-                guard let list = raw.arrayValue?.map(\.intValue), !list.contains(nil) else { throw animationError("axes is a list of whole numbers from 0 to 2.") }
-                return Set(list.compactMap { $0 })
-            } ?? [0, 1, 2]
-            edits = [(clip.id, .move(try keys(), ticks: try ticks(optionalNumber("frames", args) ?? 0, clip), value: try optionalNumber("value", args) ?? 0, axes: axes))]
-        case "scaleTime":
-            edits = [(clip.id, .scaleTime(try keys(), pivot: try ticks(number("pivotFrame", args), clip), factor: try number("factor", args)))]
-        case "handle":
-            let refs = try keys()
-            guard refs.count == 1, let ref = refs.first else { throw animationError("Choose exactly one key for its handle.") }
-            let side = try requireString("side", in: args)
-            guard ["incoming", "outgoing"].contains(side) else { throw animationError("Use incoming or outgoing for side.") }
-            guard let axis = args["axis"].map(\.intValue) ?? 0 else { throw animationError("axis is a whole number from 0 to 2.") }
-            edits = [(clip.id, .tangent(ref, axis: axis, incoming: side == "incoming", slope: try number("slope", args),
-                                        weight: try optionalNumber("weight", args) ?? 1.0 / 3, aligned: try optionalFlag("aligned", args, default: true)))]
-        case "interpolation":
-            guard let mode = InterpolationMode(rawValue: try requireString("interpolation", in: args)) else { throw animationError("Use step, linear or cubicHermite.") }
-            edits = [(clip.id, .interpolation(try keys(), mode))]
-        case "ease":
-            let name = try requireString("ease", in: args), direction = try optionalText("direction", args) ?? "easeInOut"
-            var ease: KeyEaseCurve?
-            if name != "none" {
-                guard let shape = KeyEaseCurve.Shape(rawValue: name), let way = KeyEaseCurve.Direction(rawValue: direction) else {
-                    throw animationError("Use none, \(KeyEaseCurve.Shape.allCases.map(\.rawValue).joined(separator: ", ")), with easeIn, easeOut or easeInOut.")
-                }
-                ease = .init(shape, way)
-            }
-            edits = [(clip.id, .ease(try keys(), ease))]
-        case "insert":
-            let goal: CurveTarget, label: String
-            if let channel = try optionalText("channel", args) {
-                guard args["curves"] == nil else { throw animationError("Give curves or channel, not both.") }
-                goal = try insertTarget(channel, args, in: snapshot)
-                label = channel
-            } else {
-                let curve = try oneCurve()
-                (goal, label) = (curve.target, curve.label)
-            }
-            let size = goal.componentCount
-            guard let raw = args["newValue"] else { throw animationError("Give newValue.") }
-            let numbers = raw.arrayValue?.map(\.doubleValue) ?? [raw.doubleValue]
-            guard !numbers.contains(nil), numbers.count == (size == 1 ? 1 : 3) else {
-                throw animationError("newValue of ‘\(label)’ is \(size == 1 ? "a number" : goal.isRotation ? "[x, y, z] in degrees" : "[x, y, z]").")
-            }
-            let v = numbers.compactMap { $0 }
-            let value: KeyframeValue = size == 1 ? .scalar(v[0]) : goal.isRotation ? .quat(Quatd.fromEulerXYZDegrees([v[0], v[1], v[2]])) : .vec3([v[0], v[1], v[2]])
-            guard let mode = InterpolationMode(rawValue: try optionalText("interpolation", args) ?? "linear") else { throw animationError("Use step, linear or cubicHermite.") }
-            edits = [(clip.id, .paste(KeyClipboard(value, interpolation: mode, on: goal, name: label), at: try ticks(number("frame", args), clip), onto: nil))]
-        case "delete":
-            // An empty choice must not mean everything.
-            guard ["keys", "curves", "object", "fromFrame", "toFrame"].contains(where: { args[$0] != nil }) else {
-                throw animationError("Choose what to delete with keys, curves, object, fromFrame or toFrame.")
-            }
-            edits = [(clip.id, .delete(try keys()))]
-        case "copy", "cut":
-            if args["toClip"] != nil { target = try resolveClip(try requireString("toClip", in: args), in: snapshot) }
-            let onto = try optionalText("toObject", args).map { try resolveObject($0, in: snapshot).id }
-            try paste(try keys(), at: try ticks(number("toTimeFrame", args), target), into: target, onto: onto)
-        case "duplicate":
-            let refs = try keys(), shift = try ticks(number("frames", args), clip)
-            let first = curves.flatMap { curve in curve.keys.filter { refs.contains(.init(curve: curve.id, key: $0.id)) }.map(\.tick) }.min() ?? 0
-            let (tick, overflow) = first.addingReportingOverflow(shift)
-            guard !overflow else { throw animationError("The keys would land outside the time range.") }
-            try paste(refs, at: tick, into: clip, onto: nil)
-        case "modifiers":
-            guard let list = args["modifiers"]?.arrayValue else { throw animationError("modifiers is a list. An empty list removes them.") }
-            edits = [(clip.id, .modifiers(try oneCurve().id, try list.map { try modifier($0, clip: clip) }))]
-        case "extrapolation":
-            guard let mode = TrackExtrapolation(rawValue: try requireString("extrapolation", in: args)) else {
-                throw animationError("Use \(TrackExtrapolation.allCases.map(\.rawValue).joined(separator: ", ")).")
-            }
-            edits = [(clip.id, .extrapolation(try oneCurve().id, mode))]
-        default: throw animationError("Unknown operation ‘\(operation)’.")
-        }
-
-        let label = ["cut": "Cut Keys", "copy": "Paste Keys", "duplicate": "Duplicate Keys", "insert": "Set Key"][operation] ?? edits[0].1.undoLabel
-        let commands = edits.map { DocumentCommand.editCurves(clipID: $0.0, edit: $0.1) }
-        let next = try await host.applyCommand(commands.count == 1 ? commands[0] : .batch(commands: commands, label: label), label: label).snapshot
+        let edit = try refusing { try snapshot.prepare(try curveRequest(operation, args, in: snapshot), clipID: clip.id) }, target = snapshot.clips[edit.target] ?? clip
+        let next = try await host.applyCommand(edit.command, label: edit.label).snapshot
         let changed = Set(next.keysLost(in: snapshot, clipID: target.id)), lost = snapshot.keysLost(in: next, clipID: target.id)
         var touched = Set(changed.union(lost).map(\.curve))
-        if touched.isEmpty { touched = Set(curves.map(\.id)) }
+        if touched.isEmpty { touched = Set(edit.curves) }
         guard case .object(var report) = try curveReport(next.clips[target.id] ?? target, args: [:], in: next, only: touched) else { return .json(.null) }
         report["operation"] = .string(operation)
         report["keysAdded"] = .array(changed.map { .string($0.key.uuidString) }.sorted { $0.stringValue! < $1.stringValue! })
         let left = target.id == clip.id ? 0 : snapshot.keysLost(in: next, clipID: clip.id).count
         report["keysRemoved"] = .int(Int64(lost.count + left))
-        if !notes.isEmpty { report["skipped"] = .array(notes.map(JSONValue.string)) }
+        if !edit.skipped.isEmpty { report["skipped"] = .array(edit.skipped.map(JSONValue.string)) }
         return .json(.object(report))
     }
 
-    /// The channel a first key goes to. Pasting checks that the project still has it.
-    private func insertTarget(_ channel: String, _ args: [String: JSONValue], in snapshot: DocumentSnapshot) throws -> CurveTarget {
-        let owner = try curveOwner(try requireString("object", in: args), in: snapshot)
-        let element = try optionalText("element", args).map { text in
+    /// The settings by type, with names turned into IDs. `CurveRequest` decides what each operation accepts.
+    private func curveRequest(_ operation: String, _ args: [String: JSONValue], in snapshot: DocumentSnapshot) throws -> CurveRequest {
+        func texts(_ key: String, _ message: String) throws -> [String]? {
+            guard let raw = args[key] else { return nil }
+            guard let list = raw.arrayValue?.map(\.stringValue), !list.contains(nil) else { throw animationError(message) }
+            return list.compactMap { $0 }
+        }
+        var request = CurveRequest(operation: operation)
+        request.owner = try optionalText("object", args).map { try curveOwner($0, in: snapshot) }
+        request.curves = try texts("curves", "curves is a list of UUIDs or labels.")
+        request.keys = try texts("keys", "keys is a list of key UUIDs.")
+        request.fromFrame = try optionalNumber("fromFrame", args)
+        request.toFrame = try optionalNumber("toFrame", args)
+        request.frames = try optionalNumber("frames", args)
+        request.value = try optionalNumber("value", args)
+        request.axes = try args["axes"].map { raw in
+            guard let list = raw.arrayValue?.map(\.intValue), !list.contains(nil) else { throw animationError("axes is a list of whole numbers from 0 to 2.") }
+            return list.compactMap { $0 }
+        }
+        request.pivotFrame = try optionalNumber("pivotFrame", args)
+        request.factor = try optionalNumber("factor", args)
+        request.side = try optionalText("side", args)
+        request.axis = try args["axis"].map { raw in
+            guard let axis = raw.intValue else { throw animationError("axis is a whole number from 0 to 2.") }
+            return axis
+        }
+        request.slope = try optionalNumber("slope", args)
+        request.weight = try optionalNumber("weight", args)
+        request.aligned = try optionalFlag("aligned", args, default: true)
+        request.interpolation = try optionalText("interpolation", args)
+        request.ease = try optionalText("ease", args)
+        request.direction = try optionalText("direction", args)
+        request.extrapolation = try optionalText("extrapolation", args)
+        request.modifiers = try args["modifiers"].map { raw in
+            guard let list = raw.arrayValue else { throw animationError("modifiers is a list. An empty list removes them.") }
+            return try list.map { item in
+                guard let item = item.objectValue else { throw animationError("Each modifier is an object with a type.") }
+                let settings = item.filter { $0.key != "type" }
+                return .init(kind: item["type"]?.stringValue ?? "", settings: try settings.reduce(into: [:]) { $0[$1.key] = try number($1.key, settings) })
+            }
+        }
+        request.frame = try optionalNumber("frame", args)
+        request.newValue = try args["newValue"].map { raw in
+            let numbers = raw.arrayValue?.map(\.doubleValue) ?? [raw.doubleValue]
+            guard !numbers.contains(nil) else { throw animationError("newValue is a number or [x, y, z].") }
+            return numbers.compactMap { $0 }
+        }
+        request.channel = try optionalText("channel", args)
+        request.bone = try optionalText("bone", args)
+        request.key = try optionalText("key", args)
+        request.element = try optionalText("element", args).map { text in
             guard let id = UUID(uuidString: text) else { throw animationError("element is a UUID.") }
             return id
         }
-        var joint: JointID?
-        if let name = try optionalText("bone", args) {
-            guard let rig = snapshot.skeletons[SkeletonID(rawValue: owner)] else { throw animationError("object names no skeleton, so it has no bone ‘\(name)’.") }
-            let found = rig.joints.filter { $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame || $0.name == name }
-            guard found.count == 1 else { throw animationError(found.isEmpty ? "‘\(rig.name)’ has no bone ‘\(name)’." : "Several bones are named ‘\(name)’. Use the UUID.") }
-            joint = found[0].id
+        request.toTimeFrame = try optionalNumber("toTimeFrame", args)
+        if ["copy", "cut"].contains(operation) {
+            request.toClip = try optionalText("toClip", args).map { try resolveClip($0, in: snapshot).id }
+            request.toObject = try optionalText("toObject", args).map { try resolveObject($0, in: snapshot).id }
         }
-        let object = ObjectID(rawValue: owner), rig = SkeletonID(rawValue: owner)
-        switch channel {
-        case "position": return .track(joint.map { .jointTranslation(rig, $0) } ?? .objectTranslation(object))
-        case "rotation": return .track(joint.map { .jointRotation(rig, $0) } ?? .objectRotation(object))
-        case "scale": return .track(joint.map { .jointScale(rig, $0) } ?? .objectScale(object))
-        default:
-            guard let property = AnimatedChannel(rawValue: channel) else { throw animationError("Unknown channel ‘\(channel)’.") }
-            return .property(AnimatedPath(owner, property, element: element ?? joint?.rawValue, key: try optionalText("key", args)))
-        }
-    }
-
-    private func chosenCurves(_ args: [String: JSONValue], from all: [AnimationCurve], in snapshot: DocumentSnapshot) throws -> [AnimationCurve] {
-        var result = all
-        if let name = try optionalText("object", args) {
-            let owner = try curveOwner(name, in: snapshot)
-            result = result.filter { $0.owner == owner }
-        }
-        guard let raw = args["curves"] else { return result }
-        guard let names = raw.arrayValue?.map(\.stringValue), !names.contains(nil), !names.isEmpty else { throw animationError("curves is a list of UUIDs or labels.") }
-        var ids = Set<CurveID>()
-        for name in names.compactMap({ $0 }) {
-            let found = result.filter { $0.id.trackID.uuidString.caseInsensitiveCompare(name) == .orderedSame || $0.label.caseInsensitiveCompare(name) == .orderedSame }
-            guard !found.isEmpty else { throw animationError("No curve ‘\(name)’ here. List them with animation_curves.") }
-            ids.formUnion(found.map(\.id))
-        }
-        return result.filter { ids.contains($0.id) }
-    }
-
-    private func chosenKeys(_ args: [String: JSONValue], from curves: [AnimationCurve], clip: AnimationClip) throws -> Set<KeyRef> {
-        var wanted: Set<String>?
-        if let raw = args["keys"] {
-            guard let list = raw.arrayValue?.map(\.stringValue), !list.contains(nil) else { throw animationError("keys is a list of key UUIDs.") }
-            wanted = Set(list.compactMap { $0?.uppercased() })
-        }
-        let from = try optionalNumber("fromFrame", args).map { try ticks($0, clip) } ?? .min
-        let to = try optionalNumber("toFrame", args).map { try ticks($0, clip) } ?? .max
-        guard from <= to else { throw animationError("fromFrame must not be after toFrame.") }
-        var refs = Set<KeyRef>(), seen = Set<String>()
-        for curve in curves {
-            for key in curve.keys where (from...to).contains(key.tick) {
-                if wanted != nil {
-                    let name = key.id.uuidString.uppercased()
-                    guard wanted!.contains(name) else { continue }
-                    seen.insert(name)
-                }
-                refs.insert(.init(curve: curve.id, key: key.id))
-            }
-        }
-        if let missing = wanted?.subtracting(seen).sorted().first { throw animationError("Key \(missing) is not among these curves. List the keys with animation_curves.") }
-        guard !refs.isEmpty else { throw animationError("No keys match. List them with animation_curves.") }
-        return refs
-    }
-
-    private func modifier(_ raw: JSONValue, clip: AnimationClip) throws -> ActionModifier {
-        guard let item = raw.objectValue else { throw animationError("Each modifier is an object with a type.") }
-        switch item["type"]?.stringValue {
-        case "affine": return .affine(scale: try optionalNumber("scale", item) ?? 1, offset: try optionalNumber("offset", item) ?? 0)
-        case "limit": return .limit(minimum: try number("minimum", item), maximum: try number("maximum", item))
-        case "wave": return .wave(amplitude: try number("amplitude", item), hertz: try number("hertz", item))
-        case "noise":
-            guard let seed = item["seed"].map(\.intValue) ?? 0 else { throw animationError("seed is a whole number.") }
-            return .noise(amplitude: try number("amplitude", item), hertz: try number("hertz", item), seed: Int64(seed))
-        case "stepped": return .stepped(ticks: try ticks(number("frames", item), clip))
-        default: throw animationError("Modifier types are affine, limit, wave, noise and stepped.")
-        }
+        return request
     }
 
     // MARK: - Markers
@@ -390,36 +270,19 @@ extension MCPToolRegistry {
         var snapshot = await host.readSnapshot()
         let clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
         let operation = try requireString("operation", in: args)
-        var markers = clip.action?.markers ?? []
-        let tick = try optionalNumber("frame", args).map { try ticks($0, clip) }
-
-        func camera(_ old: ObjectID?) throws -> ObjectID? {
-            guard let raw = args["camera"] else { return old }
-            guard let name = raw.stringValue else { throw animationError("camera is a name or UUID. An empty string removes it.") }
-            return name.isEmpty ? nil : try resolveObject(name, in: snapshot).id
-        }
-        func index() throws -> Int {
-            let name = try requireString("marker", in: args)
-            let found = markers.indices.filter { markers[$0].id.uuidString.caseInsensitiveCompare(name) == .orderedSame || markers[$0].name == name }
-            guard let first = found.first else { throw animationError("No marker ‘\(name)’ in this clip.") }
-            guard found.count == 1 else { throw animationError("Several markers are named ‘\(name)’. Use the UUID.") }
-            return first
-        }
-        switch operation {
-        case "inspect": break
-        case "add":
-            guard let tick else { throw animationError("Give the frame of the marker.") }
-            markers.append(.init(name: try requireString("name", in: args), tick: tick, camera: try camera(nil)))
-        case "update":
-            let at = try index()
-            if args["name"] != nil { markers[at].name = try requireString("name", in: args) }
-            if let tick { markers[at].tick = tick }
-            markers[at].camera = try camera(markers[at].camera)
-        case "remove": markers.remove(at: try index())
-        default: throw animationError("Use inspect, add, update or remove.")
-        }
+        let frame = try optionalNumber("frame", args), tick = try frame.map { try ticks($0, clip) }
         if operation != "inspect" {
-            snapshot = try await host.applyCommand(.setMarkers(clipID: clip.id, markers: markers), label: nil).snapshot
+            var request = MarkerRequest(operation: operation)
+            request.marker = try optionalText("marker", args)
+            request.name = try optionalText("name", args)
+            request.frame = frame
+            if let raw = args["camera"] {
+                guard let name = raw.stringValue else { throw animationError("camera is a name or UUID. An empty string removes it.") }
+                request.camera = name.isEmpty ? nil : try resolveObject(name, in: snapshot).id
+                request.removesCamera = name.isEmpty
+            }
+            let command = try refusing { try snapshot.prepare(request, clipID: clip.id) }
+            snapshot = try await host.applyCommand(command, label: nil).snapshot
         }
         let stored = snapshot.clips[clip.id]?.action?.markers ?? []
         var report: [String: JSONValue] = ["clip": .string(clip.id.uuidString), "markers": .array(stored.sorted { $0.tick < $1.tick }.map { marker in
@@ -592,11 +455,7 @@ extension MCPToolRegistry {
         }
         var commands = [DocumentCommand]()
         let name = try optionalText("name", args), start = try whole("startFrame"), end = try whole("endFrame")
-        if name != nil || start != nil || end != nil {
-            // A loop key right after the last frame moves along with it.
-            let loop = clip.terminalKeyFrame.flatMap { old in end.map { $0 + old - clip.endFrame } }
-            commands.append(.updateClipRange(clipID: clip.id, fps: nil, startFrame: start, endFrame: end, terminalKeyFrame: loop, name: name))
-        }
+        if let command = try refusing({ try snapshot.clipCommand(clipID: clip.id, name: name, startFrame: start, endFrame: end) }) { commands.append(command) }
         let rate = try whole("frameRate"), divisor = try whole("frameRateDenominator")
         guard divisor == nil || rate != nil else { throw animationError("Give frameRate together with frameRateDenominator.") }
         if let rate {
@@ -645,11 +504,10 @@ extension MCPToolRegistry {
         return value
     }
 
-    /// Whole frames land exactly on the clip's frames.
-    private func ticks(_ frames: Double, _ clip: AnimationClip) throws -> Int64 {
-        guard abs(frames) <= 100_000_000 else { throw animationError("Frames must be within 100,000,000 of zero.") }
-        if let frame = Int(exactly: frames) { return clip.tick(atFrame: frame) }
-        return Int64((frames / clip.preciseFPS * Double(TimeClock.ticksPerSecond)).rounded())
+    private func ticks(_ frames: Double, _ clip: AnimationClip) throws -> Int64 { try refusing { try clip.ticks(inFrames: frames) } }
+
+    private func refusing<T>(_ body: () throws -> T) throws -> T {
+        do { return try body() } catch let refusal as AnimationRefusal { throw animationError(refusal.message) }
     }
 
     /// Objects first, then skeletons and materials.

@@ -342,6 +342,35 @@ void mp_cmd_mesh_remove_layer(mp_scene *scene, mp_mesh_remove_layer_fields field
     mp_command(scene, "mesh.removeLayer", mp_end(&w));
 }
 
+mp_mesh_paint_colors_result mp_cmd_mesh_paint_colors(mp_scene *scene, mp_mesh_paint_colors_fields fields) {
+    mp_mesh_paint_colors_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_buffer(&w, "positions", fields.positions.items, fields.positions.count * sizeof(double), true);
+    mp_put_double(&w, "radius", fields.radius);
+    if (fields.color.set) mp_put_numbers(&w, "color", (double[]){fields.color.x, fields.color.y, fields.color.z}, 3);
+    if (fields.strength.set) mp_put_double(&w, "strength", fields.strength.value);
+    if (fields.hardness.set) mp_put_double(&w, "hardness", fields.hardness.value);
+    mp_put_text(&w, "mode", fields.mode, false);
+    if (fields.whole_faces.set) mp_put_bool(&w, "wholeFaces", fields.whole_faces.value);
+    if (fields.mirror.set) mp_put_bool(&w, "mirror", fields.mirror.value);
+    mp_put_integers(&w, "faces", fields.faces, false);
+    const mp_json *reply = mp_command(scene, "mesh.paintColors", mp_end(&w));
+    if (!reply) return result;
+    result.corners = (long)mp_value(mp_get(reply, "corners"));
+    return result;
+}
+
+void mp_cmd_mesh_fill_colors(mp_scene *scene, mp_mesh_fill_colors_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_numbers(&w, "color", (double[]){fields.color.x, fields.color.y, fields.color.z}, 3);
+    mp_put_integers(&w, "faces", fields.faces, false);
+    mp_command(scene, "mesh.fillColors", mp_end(&w));
+}
+
 mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refine_fields fields) {
     mp_physics_refine_result result = {0};
     if (mp_failed(scene)) return result;
@@ -516,6 +545,121 @@ mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fiel
     if (!reply) return result;
     result.clips = mp_get(reply, "clips");
     return result;
+}
+
+void mp_cmd_key_move(mp_scene *scene, mp_key_move_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    if (fields.frames.set) mp_put_double(&w, "frames", fields.frames.value);
+    if (fields.value.set) mp_put_double(&w, "value", fields.value.value);
+    mp_put_integers(&w, "axes", fields.axes, false);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    mp_put_text(&w, "ownerID", fields.owner_id, false);
+    mp_put_texts(&w, "curves", fields.curves, false);
+    mp_put_texts(&w, "keys", fields.keys, false);
+    if (fields.from_frame.set) mp_put_double(&w, "fromFrame", fields.from_frame.value);
+    if (fields.to_frame.set) mp_put_double(&w, "toFrame", fields.to_frame.value);
+    mp_command(scene, "key.move", mp_end(&w));
+}
+
+void mp_cmd_key_scale(mp_scene *scene, mp_key_scale_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_double(&w, "pivotFrame", fields.pivot_frame);
+    mp_put_double(&w, "factor", fields.factor);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    mp_put_text(&w, "ownerID", fields.owner_id, false);
+    mp_put_texts(&w, "curves", fields.curves, false);
+    mp_put_texts(&w, "keys", fields.keys, false);
+    if (fields.from_frame.set) mp_put_double(&w, "fromFrame", fields.from_frame.value);
+    if (fields.to_frame.set) mp_put_double(&w, "toFrame", fields.to_frame.value);
+    mp_command(scene, "key.scale", mp_end(&w));
+}
+
+void mp_cmd_key_handle(mp_scene *scene, mp_key_handle_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "side", fields.side, true);
+    mp_put_double(&w, "slope", fields.slope);
+    if (fields.axis.set) mp_put_long(&w, "axis", fields.axis.value);
+    if (fields.weight.set) mp_put_double(&w, "weight", fields.weight.value);
+    if (fields.aligned.set) mp_put_bool(&w, "aligned", fields.aligned.value);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    mp_put_text(&w, "ownerID", fields.owner_id, false);
+    mp_put_texts(&w, "curves", fields.curves, false);
+    mp_put_texts(&w, "keys", fields.keys, false);
+    if (fields.from_frame.set) mp_put_double(&w, "fromFrame", fields.from_frame.value);
+    if (fields.to_frame.set) mp_put_double(&w, "toFrame", fields.to_frame.value);
+    mp_command(scene, "key.handle", mp_end(&w));
+}
+
+void mp_cmd_key_remove(mp_scene *scene, mp_key_remove_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    mp_put_text(&w, "ownerID", fields.owner_id, false);
+    mp_put_texts(&w, "curves", fields.curves, false);
+    mp_put_texts(&w, "keys", fields.keys, false);
+    if (fields.from_frame.set) mp_put_double(&w, "fromFrame", fields.from_frame.value);
+    if (fields.to_frame.set) mp_put_double(&w, "toFrame", fields.to_frame.value);
+    mp_command(scene, "key.remove", mp_end(&w));
+}
+
+mp_curve_edit_result mp_cmd_curve_edit(mp_scene *scene, mp_curve_edit_fields fields) {
+    mp_curve_edit_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "operation", fields.operation, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    mp_put_text(&w, "ownerID", fields.owner_id, false);
+    mp_put_texts(&w, "curves", fields.curves, false);
+    mp_put_texts(&w, "keys", fields.keys, false);
+    if (fields.from_frame.set) mp_put_double(&w, "fromFrame", fields.from_frame.value);
+    if (fields.to_frame.set) mp_put_double(&w, "toFrame", fields.to_frame.value);
+    if (fields.frame.set) mp_put_double(&w, "frame", fields.frame.value);
+    if (fields.value.set) mp_put_double(&w, "value", fields.value.value);
+    if (fields.vector.set) mp_put_numbers(&w, "vector", (double[]){fields.vector.x, fields.vector.y, fields.vector.z}, 3);
+    mp_put_text(&w, "channel", fields.channel, false);
+    mp_put_text(&w, "boneID", fields.bone_id, false);
+    mp_put_text(&w, "elementID", fields.element_id, false);
+    mp_put_text(&w, "key", fields.key, false);
+    mp_put_text(&w, "interpolation", fields.interpolation, false);
+    mp_put_text(&w, "ease", fields.ease, false);
+    mp_put_text(&w, "direction", fields.direction, false);
+    if (fields.frames.set) mp_put_double(&w, "frames", fields.frames.value);
+    if (fields.to_time_frame.set) mp_put_double(&w, "toTimeFrame", fields.to_time_frame.value);
+    mp_put_text(&w, "toClipID", fields.to_clip_id, false);
+    mp_put_text(&w, "toObjectID", fields.to_object_id, false);
+    mp_put_text(&w, "extrapolation", fields.extrapolation, false);
+    mp_put_text(&w, "kind", fields.kind, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "curve.edit", mp_end(&w));
+    if (!reply) return result;
+    result.skipped = mp_take_texts(scene, mp_get(reply, "skipped"));
+    return result;
+}
+
+void mp_cmd_marker_edit(mp_scene *scene, mp_marker_edit_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "operation", fields.operation, true);
+    mp_put_text(&w, "markerID", fields.marker_id, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    mp_put_text(&w, "name", fields.name, false);
+    if (fields.frame.set) mp_put_double(&w, "frame", fields.frame.value);
+    mp_put_text(&w, "cameraID", fields.camera_id, false);
+    if (fields.clear_camera.set) mp_put_bool(&w, "clearCamera", fields.clear_camera.value);
+    mp_command(scene, "marker.edit", mp_end(&w));
+}
+
+void mp_cmd_clip_set(mp_scene *scene, mp_clip_set_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    mp_put_text(&w, "name", fields.name, false);
+    if (fields.start_frame.set) mp_put_long(&w, "startFrame", fields.start_frame.value);
+    if (fields.end_frame.set) mp_put_long(&w, "endFrame", fields.end_frame.value);
+    mp_command(scene, "clip.set", mp_end(&w));
 }
 
 mp_materials_list_result mp_cmd_materials_list(mp_scene *scene, mp_materials_list_fields fields) {

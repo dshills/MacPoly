@@ -55,7 +55,7 @@ export interface ObjectAddFields {
   id: string;
   meshID: string;
   name: string;
-  primitive: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus";
+  primitive: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere";
 }
 
 /** What object.add returns. */
@@ -302,6 +302,32 @@ export interface MeshRemoveLayerFields {
   layerID: number;
 }
 
+/** The fields of mesh.paintColors. */
+export interface MeshPaintColorsFields {
+  id: string;
+  positions: Float64Array;
+  radius: number;
+  color?: Vector;
+  strength?: number;
+  hardness?: number;
+  mode?: "paint" | "erase" | "smooth";
+  wholeFaces?: boolean;
+  mirror?: boolean;
+  faces?: readonly number[];
+}
+
+/** What mesh.paintColors returns. */
+export interface MeshPaintColorsResult {
+  corners: number;
+}
+
+/** The fields of mesh.fillColors. */
+export interface MeshFillColorsFields {
+  id: string;
+  color: Vector;
+  faces?: readonly number[];
+}
+
 /** The fields of physics.refine. */
 export interface PhysicsRefineFields {
   id: string;
@@ -451,6 +477,108 @@ export interface MotionCheckFields {
 /** What motion.check returns. */
 export interface MotionCheckResult {
   clips: Json[];
+}
+
+/** The fields of key.move. */
+export interface KeyMoveFields {
+  frames?: number;
+  value?: number;
+  axes?: readonly number[];
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+}
+
+/** The fields of key.scale. */
+export interface KeyScaleFields {
+  pivotFrame: number;
+  factor: number;
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+}
+
+/** The fields of key.handle. */
+export interface KeyHandleFields {
+  side: "incoming" | "outgoing";
+  slope: number;
+  axis?: number;
+  weight?: number;
+  aligned?: boolean;
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+}
+
+/** The fields of key.remove. */
+export interface KeyRemoveFields {
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+}
+
+/** The fields of curve.edit. */
+export interface CurveEditFields {
+  operation: "insert" | "interpolation" | "ease" | "copy" | "cut" | "duplicate" | "extrapolation" | "addModifier" | "clearModifiers";
+  clipID?: string;
+  ownerID?: string;
+  curves?: readonly string[];
+  keys?: readonly string[];
+  fromFrame?: number;
+  toFrame?: number;
+  frame?: number;
+  value?: number;
+  vector?: Vector;
+  channel?: "position" | "rotation" | "scale" | "constraintInfluence" | "locationX" | "locationY" | "locationZ" | "scaleX" | "scaleY" | "scaleZ" | "lightIntensity" | "lightRed" | "lightGreen" | "lightBlue" | "cameraFocalLength" | "cameraSensorWidth" | "cameraSensorHeight" | "cameraShiftX" | "cameraShiftY" | "cameraFocusDistance" | "cameraFStop" | "baseRed" | "baseGreen" | "baseBlue" | "opacity" | "roughness" | "metallic" | "emissionRed" | "emissionGreen" | "emissionBlue" | "jointX" | "jointY" | "jointZ" | "jointAngle" | "shapeWeight" | "bevelWidth" | "thickness" | "deformFactor" | "geometryInput" | "shaderInput" | "custom";
+  boneID?: string;
+  elementID?: string;
+  key?: string;
+  interpolation?: "step" | "linear" | "cubicHermite";
+  ease?: "none" | "sine" | "cubic" | "back" | "bounce" | "elastic";
+  direction?: "easeIn" | "easeOut" | "easeInOut";
+  frames?: number;
+  toTimeFrame?: number;
+  toClipID?: string;
+  toObjectID?: string;
+  extrapolation?: "constant" | "cycle" | "pingPong" | "continueSlope" | "cycleOffset";
+  kind?: "affine" | "limit" | "wave" | "noise" | "stepped";
+  settings?: object;
+}
+
+/** What curve.edit returns. */
+export interface CurveEditResult {
+  skipped: string[];
+}
+
+/** The fields of marker.edit. */
+export interface MarkerEditFields {
+  operation: "add" | "update" | "remove";
+  markerID: string;
+  clipID?: string;
+  name?: string;
+  frame?: number;
+  cameraID?: string;
+  clearCamera?: boolean;
+}
+
+/** The fields of clip.set. */
+export interface ClipSetFields {
+  clipID?: string;
+  name?: string;
+  startFrame?: number;
+  endFrame?: number;
 }
 
 /** The fields of materials.list. */
@@ -1156,6 +1284,16 @@ export class Commands extends Session {
     await this.command("mesh.removeLayer", fields);
   }
 
+  /** Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+  async meshPaintColors(fields: MeshPaintColorsFields): Promise<MeshPaintColorsResult> {
+    return (await this.command("mesh.paintColors", fields)) as unknown as MeshPaintColorsResult;
+  }
+
+  /** Fills a mesh, or some of its faces, with one linear color. */
+  async meshFillColors(fields: MeshFillColorsFields): Promise<void> {
+    await this.command("mesh.fillColors", fields);
+  }
+
   /** Splits the faces of cloth or a soft body that has too few to bend. */
   async physicsRefine(fields: PhysicsRefineFields): Promise<PhysicsRefineResult> {
     return (await this.command("physics.refine", fields)) as unknown as PhysicsRefineResult;
@@ -1224,6 +1362,41 @@ export class Commands extends Session {
   /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
   async motionCheck(fields: MotionCheckFields): Promise<MotionCheckResult> {
     return (await this.command("motion.check", fields)) as unknown as MotionCheckResult;
+  }
+
+  /** Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip. */
+  async keyMove(fields: KeyMoveFields = {}): Promise<void> {
+    await this.command("key.move", fields);
+  }
+
+  /** Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed. */
+  async keyScale(fields: KeyScaleFields): Promise<void> {
+    await this.command("key.scale", fields);
+  }
+
+  /** Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans. */
+  async keyHandle(fields: KeyHandleFields): Promise<void> {
+    await this.command("key.handle", fields);
+  }
+
+  /** Deletes keys. Choose them by owner, curve, ID or frames. */
+  async keyRemove(fields: KeyRemoveFields = {}): Promise<void> {
+    await this.command("key.remove", fields);
+  }
+
+  /** Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity. */
+  async curveEdit(fields: CurveEditFields): Promise<CurveEditResult> {
+    return (await this.command("curve.edit", fields)) as unknown as CurveEditResult;
+  }
+
+  /** Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera. */
+  async markerEdit(fields: MarkerEditFields): Promise<void> {
+    await this.command("marker.edit", fields);
+  }
+
+  /** Renames a clip or changes its first and last frame. A loop key right after the end moves along. */
+  async clipSet(fields: ClipSetFields = {}): Promise<void> {
+    await this.command("clip.set", fields);
   }
 
   /** Lists the materials in the project, one page at a time. */
@@ -1334,8 +1507,8 @@ export class Commands extends Session {
 
 /** The project's scene, on a copy that belongs to this script. */
 export class Scene extends Commands {
-  /** Adds a cube, plane, sphere, cylinder, cone or torus. */
-  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus"): Promise<SceneObject> {
+  /** Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. */
+  async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere"): Promise<SceneObject> {
     const made = new SceneObject(newID(), this);
     await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape });
     return made;

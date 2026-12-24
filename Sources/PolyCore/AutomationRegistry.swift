@@ -49,6 +49,7 @@ public enum AutomationRegistry {
         .merging(AutomationOrganizing.fields) { first, _ in first }
         .merging(AutomationRigging.fields) { first, _ in first }
         .merging(AutomationColors.fields) { first, _ in first }
+        .merging(AutomationAnimation.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
         "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
         "object.add": ["id","meshID","primitive","name"], "object.rename": ["id","name"],
@@ -111,6 +112,17 @@ public enum AutomationRegistry {
         let color: [Double]?
         let mode: String?
         let wholeFaces, mirror: Bool?
+        // Keys, curves, markers and clips
+        let ownerID, elementID, markerID: UUID?
+        let cameraID, toObjectID: ObjectID?
+        let toClipID: ClipID?
+        let curves, keys: [String]?
+        let fromFrame, toFrame, frames, frame, toTimeFrame, pivotFrame, factor, slope, weight: Double?
+        let startFrame, endFrame, axis: Int?
+        let axes: [Int]?
+        let vector: [Double]?
+        let side, interpolation, ease, direction, extrapolation, key: String?
+        let aligned, clearCamera: Bool?
         let imageID: ImageID?
         let operation, target, channel, kind: String?
         let vertices, edges, faces: [Int]?
@@ -403,6 +415,7 @@ public enum AutomationRegistry {
             default:
                 let outcome = try AutomationOrganizing.perform(a, scene: scene)
                     ?? AutomationColors.perform(a, scene: scene, cancelled: cancelled)
+                    ?? AutomationAnimation.perform(a, scene: scene)
                     ?? AutomationRigging.perform(a, scene: scene, services: services) ?? AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
                                                               services: services, cancelled: cancelled)
                 output.merge(outcome.output) { _,new in new }
