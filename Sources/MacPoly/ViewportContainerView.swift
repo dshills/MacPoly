@@ -146,7 +146,7 @@ struct ViewportContainerView: View {
                 .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
         }
         if editorState.shadingMode == .pathTraced && editorState.tracingStopped {
-            notice(Self.tracingStopped, "exclamationmark.triangle", help: "Ray tracing starts again from the first pass", action: "arrow.clockwise") {
+            notice(Self.tracingStopped, "exclamationmark.triangle", help: Self.tracingStoppedHelp, action: "arrow.clockwise") {
                 editorState.onRetryTracing?()
             }
             .accessibilityIdentifier("macpoly.viewport.tracingStoppedBadge")
@@ -175,7 +175,9 @@ struct ViewportContainerView: View {
         }
     }
 
-    static let tracingStopped = "Ray tracing kept failing, so this is the normal view. Click to try again."
+    /// Short, so that a small window shows all of it.
+    static let tracingStopped = "Ray tracing failed. Click to try again."
+    static let tracingStoppedHelp = "It failed several times, so this is the normal view. Trying again starts from the first pass."
 
     /// Something that changes what the canvas shows. The cross turns it off, another symbol names what a click does.
     @ViewBuilder
