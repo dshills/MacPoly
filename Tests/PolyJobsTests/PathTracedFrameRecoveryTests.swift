@@ -17,16 +17,14 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
         let rendererBuild: String
         let images = MockFrameRenderBackend()
         let calls = OSAllocatedUnfairLock(initialState: [Int]())
-        let invalidations = OSAllocatedUnfairLock(initialState: 0)
+        let waits = OSAllocatedUnfairLock(initialState: 0.0)
 
         init(build: String) { rendererBuild = build }
 
         func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int,
                          transparentBackground: Bool) throws -> Data {
-            try TraceBatchFailure.replayFrame(budget: 384*384, cancelled: { false }, invalidate: {
-                self.invalidations.withLock { $0 += 1 }
-            }) { limit in
-                let index = calls.withLock { state in state.append(limit); return state.count }
+            try TraceRecovery(wait: { seconds in self.waits.withLock { $0 += seconds } }).run(cancelled: { false }) {
+                let index = calls.withLock { state in state.append(TimeClock.nearestFrame(forTicks: packet.evaluatedTick, fps: 24)); return state.count }
                 if index == 2 {
                     let error = NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.internal.rawValue),
                         userInfo: [NSLocalizedDescriptionKey: PathTracedFrameRecoveryTests.discarded])
@@ -69,8 +67,8 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
             XCTAssertGreaterThan(Set(bytes).count, 4)
         }
         XCTAssertEqual(backend.images.renderedFrames, [40,41,42])
-        XCTAssertEqual(backend.calls.withLock { $0 }, [384*384,384*384,64*64,384*384])
-        XCTAssertEqual(backend.invalidations.withLock { $0 }, 1)
+        XCTAssertEqual(backend.calls.withLock { $0 }, [40,41,41,42])
+        XCTAssertEqual(backend.waits.withLock { $0 }, 0.25, accuracy: 0.001)
         let resume = try RenderJobRunner.preflight(request: request("Recovered",build,.resume))
         XCTAssertTrue(resume.framesToRender.isEmpty)
         XCTAssertThrowsError(try RenderJobRunner.preflight(request: request("Recovered",base,.resume)))
@@ -89,29 +87,28 @@ final class PathTracedFrameRecoveryTests: XCTestCase {
     }
 
     func testRetryBoundAndCancellationBeforePublication() {
-        for (code,count) in [(MTLCommandBufferError.Code.timeout,2),(.internal,2),(.pageFault,1),(.outOfMemory,1),
+        let limit = TraceRecovery.limitInARow + 1
+        for (code,count) in [(MTLCommandBufferError.Code.timeout,limit),(.internal,limit),(.pageFault,1),(.outOfMemory,1),
                              (.invalidResource,1),(.accessRevoked,1),(.notPermitted,1)] {
             var attempts = 0
-            var invalidations = 0
+            var waited = 0.0
             var published = [Data]()
             let error = NSError(domain: MTLCommandBufferErrorDomain, code: Int(code.rawValue),
                                 userInfo: [NSLocalizedDescriptionKey: Self.discarded])
-            XCTAssertThrowsError(try published.append(TraceBatchFailure.replayFrame(budget: 8192,
-                cancelled: { false }, invalidate: { invalidations += 1 }) { _ in
+            XCTAssertThrowsError(try published.append(TraceRecovery(wait: { waited += $0 }).run(cancelled: { false }) {
                     attempts += 1
                     try TraceBatchFailure.checkBuild(completed: false, error: error, stage: "BLAS")
                     return Data()
                 }))
             XCTAssertEqual(attempts, count)
-            XCTAssertEqual(invalidations, count == 2 ? 2 : 0)
+            XCTAssertEqual(waited, count == limit ? 7.75 : 0, accuracy: 0.001)
             XCTAssertTrue(published.isEmpty)
         }
         for when in 0...2 {
             var attempts = 0
             var stopped = when == 0
             let error = NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.internal.rawValue))
-            XCTAssertThrowsError(try TraceBatchFailure.replayFrame(budget: 8192, cancelled: { stopped },
-                invalidate: { stopped = when == 1 }) { _ in
+            XCTAssertThrowsError(try TraceRecovery(wait: { _ in stopped = when == 1 }).run(cancelled: { stopped }) {
                     attempts += 1
                     try TraceBatchFailure.checkBuild(completed: attempts == 2, error: error, stage: "TLAS")
                     stopped = true

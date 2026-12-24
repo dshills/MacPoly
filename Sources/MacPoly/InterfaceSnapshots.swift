@@ -286,6 +286,44 @@ struct InterfacePicture {
         }
     }
 
+    /// The Scripts window with an example, up to the step in `until`.
+    private static func scriptsWindow(_ name: String, light: Bool = false, example: String = "stool.py",
+                                until: @escaping @MainActor (ScriptDesk) async throws -> Void) -> InterfacePicture {
+        InterfacePicture("scripts-\(name)", size: NSSize(width: 1440, height: 900), appearance: light ? .light : .dark) { controller in
+            controller.scriptsAction(nil)
+            guard let panel = controller.scriptWindow else { return }
+            panel.setFrameOrigin(NSPoint(x: InterfaceSnapshots.origin.x + 840, y: InterfaceSnapshots.origin.y + 120))
+            if let file = ScriptDesk.examples.first(where: { $0.lastPathComponent == example }) { panel.desk.openExample(file) }
+            try await until(panel.desk)
+            controller.macPolyDocument.editorState.frameSelection()
+        }
+    }
+
+    private static func run(_ desk: ScriptDesk) async throws {
+        desk.start()
+        while desk.isRunning {
+            if desk.question != nil { desk.answer(true) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    private static func askOnly(_ desk: ScriptDesk) async throws {
+        desk.start()
+        while desk.isRunning, desk.question == nil { try await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    private static func runBroken(_ desk: ScriptDesk) async throws {
+        desk.text = desk.text.replacingOccurrences(of: "leg.set_material", with: "leg.paint")
+        try await run(desk)
+    }
+
+    private static func startNew(_ desk: ScriptDesk) async throws { desk.start(.python) }
+
+    private static let scripts = [
+        scriptsWindow("new", until: startNew), scriptsWindow("ask", until: askOnly), scriptsWindow("done", until: run),
+        scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken)
+    ]
+
     static let all: [InterfacePicture] = [
         InterfacePicture("curve-chain") { try chain(editor($0)) },
         InterfacePicture("curve-chain-light", appearance: .light) { try chain(editor($0)) },
@@ -345,6 +383,6 @@ struct InterfacePicture {
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ] + references + materialNodes + [materialNodeKeys] + physics + physicsCanvas + volumes
+    ] + scripts + references + materialNodes + [materialNodeKeys] + physics + physicsCanvas + volumes
 }
 #endif

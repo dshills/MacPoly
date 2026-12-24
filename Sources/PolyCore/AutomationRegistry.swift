@@ -10,9 +10,30 @@ public struct AutomationPlan: Sendable {
 }
 
 public struct AutomationError: LocalizedError, Sendable {
+    /// Stable names for programs. The message is for people and can change.
+    public enum Code: String, Sendable {
+        case invalid = "invalid_command", unknown = "unknown_command", limit = "limit_exceeded"
+    }
     public let message: String
-    public init(_ message: String) { self.message = message }
+    public let code: Code
+    public init(_ message: String) { self.init(message, code: .invalid) }
+    public init(_ message: String, code: Code) {
+        self.message = message
+        self.code = code
+    }
     public var errorDescription: String? { message }
+}
+
+/// What a caller needs to carry from one request to the next, or to report a
+/// refusal. A script session keeps one for its whole run.
+struct AutomationProgress {
+    /// Lets `"target": "result"` name components of an earlier request.
+    var authored = AutomationAuthoring.Results()
+    /// Reducer commands of the latest request, in order.
+    var edits = [DocumentCommand]()
+    var editBytes = 0
+    /// The command being checked, and so the one refused when a request throws.
+    var index: Int?
 }
 
 /// A bounded document-only vocabulary. No operation reads an ambient resource,
@@ -26,7 +47,7 @@ public enum AutomationRegistry {
 
     private static let fields = documentFields.merging(AutomationAuthoring.fields) { first, _ in first }
     private static let documentFields: [String:Set<String>] = [
-        "capabilities": [], "objects.list": ["offset","count"], "selection.get": [], "selection.set": ["ids"],
+        "capabilities": [], "objects.list": ["offset","count"], "object.get": ["id"], "selection.get": [], "selection.set": ["ids"],
         "object.add": ["id","meshID","primitive","name"], "object.rename": ["id","name"],
         "object.transform": ["id","translation","rotation","scale"], "object.remove": ["ids"],
         "object.parent": ["id","parentID","preserveWorld"], "object.visibility": ["ids","visible"],
@@ -36,6 +57,8 @@ public enum AutomationRegistry {
         "mesh.positions": ["id","positions"], "graph.get": ["id"], "graph.mute": ["id","nodeID","muted"],
         "graph.clear": ["id"]
     ]
+
+    static func fieldNames(_ operation: String) -> Set<String> { fields[operation] ?? [] }
 
     private struct Request: Decodable {
         let version: Int
@@ -71,7 +94,7 @@ public enum AutomationRegistry {
     }
 
     private static func bound(_ data: Data) throws {
-        guard !data.isEmpty, data.count <= maxBytes else { throw AutomationError("Expected at most 24 MiB of JSON.") }
+        guard !data.isEmpty, data.count <= maxBytes else { throw AutomationError("Expected at most 24 MiB of JSON.", code: .limit) }
         var quoted = false, escaped = false, depth = 0, separators = 0
         for byte in data {
             if escaped { escaped = false; continue }
@@ -81,7 +104,7 @@ public enum AutomationRegistry {
             if byte == 91 || byte == 123 { depth += 1 }
             if byte == 93 || byte == 125 { depth -= 1 }
             if byte == 44 { separators += 1 }
-            guard (0...8).contains(depth), separators < 100_000 else { throw AutomationError("Command complexity limit exceeded.") }
+            guard (0...8).contains(depth), separators < 100_000 else { throw AutomationError("Command complexity limit exceeded.", code: .limit) }
         }
     }
 
@@ -98,7 +121,7 @@ public enum AutomationRegistry {
         for (index, cmd) in commands.enumerated() {
             let action = request.commands[index]
             guard let allowed = fields[action.op] else {
-                throw AutomationError("Unsupported operation '\(action.op.prefix(96))'. Query capabilities for available operations.")
+                throw AutomationError("Unsupported operation '\(action.op.prefix(96))'. Query capabilities for available operations.", code: .unknown)
             }
             guard Set(cmd.keys).subtracting(["op"]).isSubset(of: allowed),
                   !cmd.values.contains(where: { $0 is NSNull }) else {
@@ -156,7 +179,7 @@ public enum AutomationRegistry {
         }
         guard mesh.vertices.count <= maxVertices, mesh.corners.count <= 2_000_000,
               mesh.vertices.count * 24 + mesh.corners.count * 4 + mesh.faces.count * 4 + extra <= 16 << 20 else {
-            throw AutomationError("Mesh exceeds the v1 bulk read budget.")
+            throw AutomationError("Mesh exceeds the v1 bulk read budget.", code: .limit)
         }
         var positions = Data(), counts = Data(), indices = Data()
         var map = [UInt64:UInt32]()
@@ -190,6 +213,16 @@ public enum AutomationRegistry {
     static func preview(_ data: Data, snapshot: DocumentSnapshot, selection: SelectionState,
                         services: AutomationServices = .init(),
                         cancelled: () -> Bool) throws -> (plan: AutomationPlan, scene: DocumentSnapshot) {
+        var progress = AutomationProgress()
+        return try preview(data, snapshot: snapshot, selection: selection, services: services,
+                           progress: &progress, cancelled: cancelled)
+    }
+
+    static func preview(_ data: Data, snapshot: DocumentSnapshot, selection: SelectionState,
+                        services: AutomationServices, progress: inout AutomationProgress,
+                        cancelled: () -> Bool) throws -> (plan: AutomationPlan, scene: DocumentSnapshot) {
+        progress.edits = []
+        progress.index = nil
         if cancelled() { throw CancellationError() }
         let request = try decode(data)
         if let id = request.documentID, id != snapshot.documentID { throw AutomationError("Document has changed.") }
@@ -198,10 +231,10 @@ public enum AutomationRegistry {
         var scene = snapshot, current = selection, edits = [DocumentCommand]()
         var replies = [[String:Any]](), events = [[String:Any]](), remaining = maxBytes
         var verticesRemaining = maxVertices
-        var editBytes = 0
-        var authored = AutomationAuthoring.Results()
+        progress.authored.topologyChanged = false
         for (index, a) in request.commands.enumerated() {
             if cancelled() { throw CancellationError() }
+            progress.index = index
             let invalid = AutomationError("Missing or invalid field for \(a.op) at command \(index).")
             var output: [String:Any] = ["op":a.op]
             var command: DocumentCommand?
@@ -244,6 +277,16 @@ public enum AutomationRegistry {
                     if let parent = obj.parentID { item["parentID"] = parent.uuidString }
                     return item
                 }
+            case "object.get":
+                let obj = try object(), t = obj.transform
+                output["id"] = obj.id.uuidString
+                output["name"] = obj.name
+                output["translation"] = [t.translation.x, t.translation.y, t.translation.z]
+                output["rotation"] = [t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w]
+                output["scale"] = [t.scale.x, t.scale.y, t.scale.z]
+                output["visible"] = scene.effectiveViewportVisible(objectID: obj.id)
+                if let mesh = obj.kind.meshData { output["meshID"] = mesh.meshID.uuidString }
+                if let parent = obj.parentID { output["parentID"] = parent.uuidString }
             case "selection.get":
                 output["ids"] = current.selectedObjectIDs.map(\.uuidString)
             case "selection.set":
@@ -330,16 +373,16 @@ public enum AutomationRegistry {
                     command = .setGeometryGraph(objectID: obj.id, graph: graph)
                 }
             default:
-                let outcome = try AutomationAuthoring.perform(a, scene: scene, label: label, results: &authored,
+                let outcome = try AutomationAuthoring.perform(a, scene: scene, label: label, results: &progress.authored,
                                                               services: services, cancelled: cancelled)
                 output.merge(outcome.output) { _,new in new }
                 command = outcome.command
             }
             if let command {
                 let outcome = try DocumentReducer.apply(command: command, to: scene, selection: current, nextRevision: scene.revision).get()
-                editBytes += max(outcome.estimatedDeltaBytes, 0)
-                guard editBytes <= TransactionHistory.defaultBudgetBytes else {
-                    throw AutomationError("Edits exceed the v1 undo memory budget. Split the operation into smaller groups.")
+                progress.editBytes += max(outcome.estimatedDeltaBytes, 0)
+                guard progress.editBytes <= TransactionHistory.defaultBudgetBytes else {
+                    throw AutomationError("Edits exceed the v1 undo memory budget. Split the operation into smaller groups.", code: .limit)
                 }
                 scene = outcome.snapshot
                 current = outcome.selection
@@ -348,13 +391,14 @@ public enum AutomationRegistry {
                                "objects":outcome.inversePatch.affectedObjectIDs.map(\.uuidString)])
             }
             remaining -= try JSONSerialization.data(withJSONObject: output).count
-            guard remaining >= 0 else { throw AutomationError("Reply exceeds the maximum size. Use a smaller page.") }
+            guard remaining >= 0 else { throw AutomationError("Reply exceeds the maximum size. Use a smaller page.", code: .limit) }
             replies.append(output)
         }
+        progress.index = nil
         if cancelled() { throw CancellationError() }
         if !edits.isEmpty, request.commands.contains(where: { $0.op == "selection.set" }) {
             edits.append(.selectObjects(ids: current.selectedObjectIDs))
-        } else if authored.topologyChanged, current.mode != .object {
+        } else if progress.authored.topologyChanged, current.mode != .object {
             // Component IDs held by an open edit session may no longer exist.
             current = SelectionState(selectedObjectIDs: current.selectedObjectIDs, activeObjectID: current.selectedObjectIDs.last)
             edits.append(.selectObjects(ids: current.selectedObjectIDs))
@@ -363,7 +407,8 @@ public enum AutomationRegistry {
             "revision":snapshot.revision,"results":replies,"events":events,"undoSteps":edits.isEmpty ? 0 : 1,
             "selection":current.selectedObjectIDs.map(\.uuidString)]
         let reply = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys,.withoutEscapingSlashes])
-        guard reply.count <= maxBytes else { throw AutomationError("Reply exceeds 24 MiB.") }
+        guard reply.count <= maxBytes else { throw AutomationError("Reply exceeds 24 MiB.", code: .limit) }
+        progress.edits = edits
         if !edits.isEmpty {
             edits.insert(.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), at: 0)
         }
