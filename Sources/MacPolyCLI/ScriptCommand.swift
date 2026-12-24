@@ -7,7 +7,7 @@ import PolyStorage
 struct ScriptOptions: Sendable, Equatable {
     static let help = """
     Usage: macpoly script run <script> --project <package.macpoly> (--output <new.macpoly> | --preview)
-                   [--allow <permission,...>] [--libraries <folder>] [--json] [-- <arguments for the script>]
+                   [--allow <permission,...>] [--python <program>] [--libraries <folder>] [--json] [-- <arguments for the script>]
            macpoly script describe
 
     Runs a script in any language against a copy of a project. The result is saved
@@ -20,6 +20,7 @@ struct ScriptOptions: Sendable, Equatable {
       --allow <list>         What the script may do, separated by commas: document.read,
                              document.edit, mesh.read, mesh.edit, material.read, material.edit,
                              modifier.read, modifier.edit. Nothing is allowed by default.
+      --python <program>     Python that runs a .py script. The first one found on this Mac by default.
       --libraries <folder>   Folder with the Python and Go client code.
       --json                 Print one JSON result. What the script prints goes to stderr.
 
@@ -35,6 +36,7 @@ struct ScriptOptions: Sendable, Equatable {
     var output: URL?
     var allowed = Set<ExtensionPermission>()
     var libraries: URL?
+    var python: URL?
     var arguments = [String]()
     let json: Bool
 
@@ -61,7 +63,7 @@ struct ScriptOptions: Sendable, Equatable {
             guard token.hasPrefix("--") else { files.append(token); continue }
             guard values[token] == nil else { throw usage("\(token) is given twice.") }
             if ["--json", "--preview"].contains(token) { values[token] = ""; continue }
-            guard ["--project", "--output", "--allow", "--libraries"].contains(token) else { throw usage("Unknown option \(token).") }
+            guard ["--project", "--output", "--allow", "--python", "--libraries"].contains(token) else { throw usage("Unknown option \(token).") }
             guard let value = rest.next(), !value.isEmpty, !value.hasPrefix("--") else { throw usage("\(token) needs a value.") }
             values[token] = value
         }
@@ -73,6 +75,7 @@ struct ScriptOptions: Sendable, Equatable {
         output = values["--output"].map { URL(fileURLWithPath: $0) }
         if let output, output.pathExtension.lowercased() != "macpoly" { throw usage("--output must end in .macpoly.") }
         libraries = values["--libraries"].map { URL(fileURLWithPath: $0) }
+        python = values["--python"].map { URL(fileURLWithPath: $0) }
         for name in (values["--allow"] ?? "").split(separator: ",") {
             guard let permission = ExtensionPermission(rawValue: String(name)), ScriptingAPI.permissions.contains(permission) else {
                 throw usage("Scripts cannot have the permission '\(name)'.")
@@ -112,7 +115,7 @@ enum ScriptCommand {
             guard !source.requiresRepair else { return fail(.invalidInput, "Repair the project first.") }
             let history = TransactionHistory(initialSnapshot: source.snapshot)
             let program = try ScriptProgram(script: options.script, arguments: options.arguments,
-                                            libraries: options.libraries ?? bundledLibraries)
+                                            libraries: options.libraries ?? bundledLibraries, python: options.python)
             let result = try ScriptRunner.run(program, snapshot: source.snapshot, selection: history.effectiveSelection,
                 label: options.script.deletingPathExtension().lastPathComponent, services: .evaluated(),
                 approve: { Set($0).isSubset(of: options.allowed) },

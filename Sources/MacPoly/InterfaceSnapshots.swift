@@ -294,6 +294,7 @@ struct InterfacePicture {
             guard let panel = controller.scriptWindow else { return }
             panel.setFrameOrigin(NSPoint(x: InterfaceSnapshots.origin.x + 840, y: InterfaceSnapshots.origin.y + 120))
             if let file = ScriptDesk.examples.first(where: { $0.lastPathComponent == example }) { panel.desk.openExample(file) }
+            await panel.desk.findPythons()
             try await until(panel.desk)
             controller.macPolyDocument.editorState.frameSelection()
         }

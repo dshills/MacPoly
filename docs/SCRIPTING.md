@@ -24,7 +24,9 @@ Safe mode in **Edit → Extensions…** also stops scripts.
 
 ## Python
 
-Scripts use the Python on your Mac, version 3.9 or later. You can get it from [python.org](https://www.python.org).
+Scripts use a Python on your Mac, version 3.9 or later. MacPoly finds the one from Apple and newer ones, such as Homebrew's. Pick one from the **Python** menu at the top of the window, or choose **Other…** for one in a virtual environment. **Automatic** prefers one you installed over Apple's.
+
+If there is no Python on your Mac, you can get it from [python.org](https://www.python.org).
 
 ```python
 import macpoly
@@ -66,7 +68,7 @@ macpoly script run stool.py --project room.macpoly --output room-with-stool.macp
   --allow document.edit,mesh.read,mesh.edit,material.edit,modifier.edit -- 4
 ```
 
-Everything after `--` goes to the script. `--preview` runs it without saving. A script that fails or is not allowed exits with code 3.
+Everything after `--` goes to the script. `--preview` runs it without saving. `--python` names the Python to use. A script that fails or is not allowed exits with code 3.
 
 ## Other languages
 

@@ -784,6 +784,7 @@
 		C7E0883CE2AA39285F13CD93 /* NordicFantasyGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7918ED962CC549971BAC8828 /* NordicFantasyGenerators.swift */; };
 		C82130A3CFB86ABE46A91A20 /* DocumentChanges.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9638A62F5F9B4E11CF3A262 /* DocumentChanges.swift */; };
 		C826C82FE60CB4C7906108EB /* LooseGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79C8B50420276951EA24F2AE /* LooseGeometryTests.swift */; };
+		C85D6798CDD12F86381DAA29 /* InstalledPython.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAC2867A3A036B2459A837EF /* InstalledPython.swift */; };
 		C8B5C540B2887E0C605B364B /* vertexfilter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4F63B38882314BF96DBF0C09 /* vertexfilter.cpp */; };
 		C8E4A0518BEC29998D446FF2 /* TextBlockTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16C7DE38A1DB0517BD0B3600 /* TextBlockTests.swift */; };
 		C9140A9522FFC517DE58A1A9 /* PortalMetalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B981A64AAFEE9AC8DD4FECC0 /* PortalMetalTests.swift */; };
@@ -2336,6 +2337,7 @@
 		B9E7D4CE72C5D524883446CA /* MaterialBake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialBake.swift; sourceTree = "<group>"; };
 		BA17A071DD0E786471888970 /* RenderCompareSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderCompareSheetView.swift; sourceTree = "<group>"; };
 		BAB1CEB0041128DDEB7866C4 /* PathTraceTileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathTraceTileTests.swift; sourceTree = "<group>"; };
+		BAC2867A3A036B2459A837EF /* InstalledPython.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstalledPython.swift; sourceTree = "<group>"; };
 		BCB42AAADDB932EDDDBF8814 /* AcousticInstrumentGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcousticInstrumentGenerators.swift; sourceTree = "<group>"; };
 		BCD4F8AF80EFF14321E1F6EB /* RiggingSkinningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiggingSkinningTests.swift; sourceTree = "<group>"; };
 		BD3BAB12362B7BBDBA24808F /* RenderPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderPacket.swift; sourceTree = "<group>"; };
@@ -3616,6 +3618,7 @@
 				381974C5B83756DFA7989212 /* HexText.swift */,
 				F6A430F707AA5A913B37506F /* HimalayanAlpineGenerators.swift */,
 				967B881D73DF50964236076F /* Identifiers.swift */,
+				BAC2867A3A036B2459A837EF /* InstalledPython.swift */,
 				0572EDB812631C4E6F8E017E /* JapaneseArchitectureGenerators.swift */,
 				41C14024201C58816306B3E5 /* JapaneseGardenGenerators.swift */,
 				960F2368BE5D22CD67318AFC /* JazzAgeAtelierGenerators.swift */,
@@ -4917,6 +4920,7 @@
 				CB1AD06BE5AC9A556880C0DA /* HexText.swift in Sources */,
 				1743273BDB4B4910E0A4B323 /* HimalayanAlpineGenerators.swift in Sources */,
 				EC9DCB1144498BB76563E76A /* Identifiers.swift in Sources */,
+				C85D6798CDD12F86381DAA29 /* InstalledPython.swift in Sources */,
 				150C81E2A0AA3B38E7DCEE12 /* JapaneseArchitectureGenerators.swift in Sources */,
 				D2B0D7D61EA819EAC6A25487 /* JapaneseGardenGenerators.swift in Sources */,
 				EB877E552261E51F6E4FE984 /* JazzAgeAtelierGenerators.swift in Sources */,

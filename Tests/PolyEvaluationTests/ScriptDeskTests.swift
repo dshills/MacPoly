@@ -153,6 +153,33 @@ extension DocumentEditorState {
         XCTAssertTrue(message.contains("Safe mode"))
     }
 
+    func testTheChosenPythonRunsAndIsRemembered() async throws {
+        let program = folder.appending(path: "mine")
+        try Data("#!/bin/sh\n[ \"$1\" = --version ] && echo Python 3.12.1 && exit\necho mine\n".utf8).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        let first = desk()
+        await first.findPythons()
+        XCTAssertNil(first.python)
+        XCTAssertEqual(first.pythons?.isEmpty, false)
+        await first.choosePython(at: program)
+        XCTAssertEqual(first.python?.version, "3.12.1")
+        first.start()
+        try await wait("end") { !first.isRunning }
+        XCTAssertEqual(first.output.map(\.text), ["mine\n"])
+
+        let second = desk()
+        await second.findPythons()
+        XCTAssertEqual(second.python, first.python)
+        // One that was removed since then falls back to automatic.
+        try FileManager.default.removeItem(at: program)
+        let third = desk()
+        await third.findPythons()
+        XCTAssertNil(third.python)
+        await third.choosePython(at: folder)
+        guard case .failed = third.result else { return XCTFail() }
+        XCTAssertNil(third.python)
+    }
+
     func testEndlessPrintingStaysSmallAndStops() async throws {
         let desk = desk()
         desk.text = "while True: print('x' * 99)\n"

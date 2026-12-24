@@ -34,6 +34,7 @@ struct ScriptDeskView: View {
         .background(colors.sidebar)
         .environment(\.studioColors, colors)
         .tint(colors.accent)
+        .task { await desk.findPythons() }
         .animation(.easeOut(duration: 0.18), value: desk.question)
         .animation(.easeOut(duration: 0.18), value: desk.result)
         .alert("Save your changes to \(desk.name)?", isPresented: Binding(get: { next != nil }, set: { if !$0 { next = nil } }), presenting: next) { step in
@@ -74,6 +75,7 @@ struct ScriptDeskView: View {
             .disabled(desk.isRunning)
             .accessibilityIdentifier("scripts.file")
             Spacer(minLength: 8)
+            if desk.language == .python { pythonMenu }
             Button("Save") { save() }.keyboardShortcut("s").disabled(desk.isRunning || (desk.file != nil && !desk.isEdited))
             if desk.isRunning {
                 Button("Stop", systemImage: "stop.fill") { desk.stop() }
@@ -88,6 +90,42 @@ struct ScriptDeskView: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+
+    private var pythonMenu: some View {
+        Menu {
+            Picker("Python", selection: Binding(get: { desk.python }, set: { desk.choose($0) })) {
+                Text(desk.pythons?.first.map { "Automatic, \($0.title)" } ?? "Automatic").tag(InstalledPython?.none)
+                ForEach(others) { Text($0.title).tag(Optional($0)) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+            Divider()
+            Button("Other…") { pickPython() }
+        } label: {
+            Text((desk.python ?? desk.pythons?.first).map { "Python \($0.version)" } ?? (desk.pythons == nil ? "Python" : "No Python found"))
+                .font(.system(size: 12)).lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(desk.isRunning)
+        .help("The Python that runs your scripts")
+        .accessibilityLabel("Python")
+        .accessibilityIdentifier("scripts.python")
+    }
+
+    /// Every one that was found, and the chosen one when it is somewhere else.
+    private var others: [InstalledPython] {
+        let found = desk.pythons ?? []
+        return found + (desk.python.map { found.contains($0) ? [] : [$0] } ?? [])
+    }
+
+    private func pickPython() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose a Python program, such as bin/python3 in a virtual environment."
+        panel.showsHiddenFiles = true
+        // A virtual environment's Python is a link, and it only works by its own name.
+        panel.resolvesAliases = false
+        if panel.runModal() == .OK, let program = panel.url { Task { await desk.choosePython(at: program) } }
     }
 
     private func ask(_ question: ScriptDesk.Question) -> some View {

@@ -19,8 +19,9 @@ public struct ScriptProgram: Sendable, Equatable {
     static let languages: [String: [String]] = ["py": ["python3"], "go": ["go", "run"], "js": ["node"], "rb": ["ruby"], "sh": ["sh"]]
 
     /// An executable file runs as it is. Others need a known extension.
-    /// `libraries` is the folder with the Python and Go client code.
-    public init(script: URL, arguments: [String] = [], libraries: URL?,
+    /// `libraries` is the folder with the Python and Go client code. `python` is
+    /// the Python the person chose, which comes before the file's own choice.
+    public init(script: URL, arguments: [String] = [], libraries: URL?, python: URL? = nil,
                 environment: [String: String] = ProcessInfo.processInfo.environment) throws {
         let script = script.standardizedFileURL
         var isFolder: ObjCBool = false
@@ -46,6 +47,14 @@ public struct ScriptProgram: Sendable, Equatable {
         // Printed lines show while the script runs.
         environment["PYTHONUNBUFFERED"] = "1"
         self.environment = environment
+        if kind == "py", let python {
+            guard Self.canStart(python) else {
+                throw ScriptRunError.start("The Python you chose is no longer at \(python.path). Choose another one.")
+            }
+            executable = python
+            self.arguments = [script.path] + arguments
+            return
+        }
         if FileManager.default.isExecutableFile(atPath: script.path) {
             executable = script
             self.arguments = arguments
@@ -54,13 +63,19 @@ public struct ScriptProgram: Sendable, Equatable {
         guard let command = Self.languages[kind] else {
             throw ScriptRunError.start("MacPoly cannot start a .\(kind) file by itself. Make the file executable, or use a Python (.py) or Go (.go) script.")
         }
-        guard let program = places.map({ URL(filePath: $0).appending(path: command[0]) })
-            .first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) else {
-            throw ScriptRunError.start(Self.missing(command[0]))
-        }
-        if program.path == "/usr/bin/python3", !Self.hasDeveloperTools { throw ScriptRunError.start(Self.missing(command[0])) }
+        guard let program = Self.locate(command[0], environment) else { throw ScriptRunError.start(Self.missing(command[0])) }
         executable = program
         self.arguments = command.dropFirst() + [script.path] + arguments
+    }
+
+    /// The program a command name means, or nil when this Mac does not have it.
+    static func locate(_ command: String, _ environment: [String: String]) -> URL? {
+        places(environment).map { URL(filePath: $0).appending(path: command) }.first(where: canStart)
+    }
+
+    static func canStart(_ program: URL) -> Bool {
+        FileManager.default.isExecutableFile(atPath: program.path)
+            && (hasDeveloperTools || !program.path.hasPrefix("/usr/bin/python3"))
     }
 
     private static func missing(_ command: String) -> String {
@@ -78,7 +93,7 @@ public struct ScriptProgram: Sendable, Equatable {
     }
 
     /// Installed languages come before the older ones that macOS brings.
-    private static func places(_ environment: [String: String]) -> [String] {
+    static func places(_ environment: [String: String]) -> [String] {
         let path = (environment["PATH"] ?? "").split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
         let system = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         var seen = Set<String>()
