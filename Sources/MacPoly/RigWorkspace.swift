@@ -107,6 +107,8 @@ struct RigWorkspace: View {
             load()
         }
         .onChange(of: editor.snapshot.revision) { _, _ in load() }
+        // All steps of a drag share one revision.
+        .onChange(of: editor.hasActivePreview) { _, _ in load() }
     }
 
     private func sidebar(_ rig: SkeletonResource) -> some View {

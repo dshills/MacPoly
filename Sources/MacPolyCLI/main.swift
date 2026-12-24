@@ -71,6 +71,9 @@ private func runCLI() -> CLIExitCode {
     case .inspect(let options):
         return InspectCommand.run(options)
 
+    case .script(let options):
+        return ScriptCommand.run(options)
+
     case .automate(let options):
         return AutomationCommand.run(options)
 
