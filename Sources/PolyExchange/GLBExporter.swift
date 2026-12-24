@@ -178,6 +178,7 @@ public enum GLBExporter {
         options: GLBExportOptions
     ) -> ExportPlan {
         var losses: [ExchangeLossItem] = []
+        var lensCameras: [String] = []
         var informationalNotes: [String] = []
         var warnings: [DiagnosticItem] = []
         var errors: [DiagnosticItem] = []
@@ -262,7 +263,7 @@ public enum GLBExporter {
         for oid in allOrderedIDs where scopeIDs.contains(oid) {
             guard let obj = snapshot.objects[oid] else { continue }
             let renderVis = snapshot.effectiveRenderVisible(objectID: oid)
-            let viewportVis = snapshot.effectiveViewportVisible(objectID: oid)
+            let viewportVis = snapshot.viewportVisibleIgnoringIsolation(objectID: oid)
 
             if case .light(let light) = obj.kind,
                PunctualLight(light, intensity: light.intensity, calibrated: snapshot.calibratedLighting == true) == nil {
@@ -484,7 +485,10 @@ public enum GLBExporter {
                     if !data.castsShadows { shadowlessLights.append(obj.name) }
 
                 case .camera(let cam):
-                    cameraData = cam
+                    var lens = cam
+                    lens.optics = CameraOptics.evaluated(cam.optics, of: oid, pose: packet.evaluatedPose, worldMatrices: packet.worldMatrices)
+                    cameraData = lens
+                    if lens.optics.shiftX != 0 || lens.optics.shiftY != 0 || lens.optics.focus?.isEnabled == true { lensCameras.append(obj.name) }
                     if case .perspective(let restFL) = cam.projection {
                         if options.currentPoseFrame != nil {
                             evaluatedFocalLength = packet.evaluatedPose.cameraFocalLengths[oid] ?? restFL
@@ -1083,6 +1087,11 @@ public enum GLBExporter {
             }
         }
 
+        if !lensCameras.isEmpty {
+            losses.append(ExchangeLossItem(code: .optics,
+                message: "glTF has no lens shift or depth of field. MacPoly reads them back from this file, but other apps show the picture without them.",
+                affectedEntities: lensCameras.sorted()))
+        }
         if !opticsTrackEntities.isEmpty {
             losses.append(ExchangeLossItem(
                 code: .optics,
@@ -2508,7 +2517,8 @@ public enum GLBExporter {
                 switch camData.projection {
                 case .perspective(let restFL):
                     let fl = nodePlan.evaluatedFocalLengthMM ?? restFL
-                    let yfov = CameraMath.verticalFOVRadians(focalLengthMM: fl, aspectRatio: renderAspect)
+                    let yfov = CameraMath.verticalFOVRadians(
+                        focalLengthMM: camData.optics.fullFrameFocalLengthMM(fl, aspectRatio: renderAspect), aspectRatio: renderAspect)
                     camObj["type"] = "perspective"
                     camObj["perspective"] = [
                         "aspectRatio": renderAspect,
@@ -2527,6 +2537,8 @@ public enum GLBExporter {
                         "zfar": zfar
                     ]
                 }
+
+                if let extras = GLBCameraLens.extras(camData.optics) { camObj["extras"] = extras }
 
                 let camIdx = camerasJSON.count
                 camerasJSON.append(camObj)

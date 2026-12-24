@@ -966,6 +966,96 @@ impl Fields for MeshCutTool<'_> {
     }
 }
 
+/// The settings of `Tools::visibility_change`.
+#[derive(Clone, Copy, Default)]
+pub struct VisibilityChangeTool<'a> {
+    /// What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again. One of: hide, hideOthers, reveal, isolate, endIsolation.
+    pub action: &'a str,
+    /// Act on mesh parts of this kind. Needs exactly one mesh object. One of: vertex, edge, face.
+    pub domain: Option<&'a str>,
+    /// Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it.
+    pub ids: Option<&'a [usize]>,
+    /// Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'.
+    pub objects: Option<&'a [&'a str]>,
+}
+impl Fields for VisibilityChangeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("domain", &self.domain);
+        out.optional("ids", &self.ids);
+        out.optional("objects", &self.objects);
+    }
+}
+
+/// The settings of `Tools::clipboard_use`.
+#[derive(Clone, Copy, Default)]
+pub struct ClipboardUseTool<'a> {
+    /// What to do. One of: copy, cut, paste.
+    pub action: &'a str,
+    /// Copy and cut: the objects. Default: the current selection.
+    pub objects: Option<&'a [&'a str]>,
+    /// Paste: how far to move the copy, as x, y and z. Default: none.
+    pub offset: Option<&'a [f64]>,
+}
+impl Fields for ClipboardUseTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("objects", &self.objects);
+        out.optional("offset", &self.offset);
+    }
+}
+
+/// The settings of `Tools::selection_transform`.
+#[derive(Clone, Copy, Default)]
+pub struct SelectionTransformTool<'a> {
+    /// What to do. One of: move, turn, resize.
+    pub action: &'a str,
+    /// Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size.
+    pub amount: &'a [f64],
+    /// Puts the anchor at this x, y and z first. Default: where it is.
+    pub anchor: Option<&'a [f64]>,
+    /// The point that turn and resize work around. Default: middle. One of: middle, box, each, last, anchor.
+    pub around: Option<&'a str>,
+    /// Which directions X, Y and Z follow. Default: world. One of: world, object, parent, surface, anchor.
+    pub directions: Option<&'a str>,
+    /// Whole objects to change. Default: the selection.
+    pub objects: Option<&'a [&'a str]>,
+}
+impl Fields for SelectionTransformTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("amount", &self.amount);
+        out.optional("anchor", &self.anchor);
+        out.optional("around", &self.around);
+        out.optional("directions", &self.directions);
+        out.optional("objects", &self.objects);
+    }
+}
+
+/// The settings of `Tools::selection_region`.
+#[derive(Clone, Copy)]
+pub struct SelectionRegionTool<'a> {
+    /// At least three points.
+    pub outline: &'a Json,
+    /// What happens to the selection. Default: replace. One of: replace, add, subtract.
+    pub combine: Option<&'a str>,
+    /// Also select what other surfaces cover. Default: false.
+    pub covered: Option<bool>,
+    /// Which parts. Default: face. One of: vertex, edge, face.
+    pub domain: Option<&'a str>,
+    /// Mesh object whose parts to select, by name or UUID. Leave out to select whole objects.
+    pub object: Option<&'a str>,
+}
+impl Fields for SelectionRegionTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("outline", &self.outline);
+        out.optional("combine", &self.combine);
+        out.optional("covered", &self.covered);
+        out.optional("domain", &self.domain);
+        out.optional("object", &self.object);
+    }
+}
+
 /// The settings of `Tools::uv_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct UVEditTool<'a> {
@@ -1562,7 +1652,7 @@ pub struct AnimationEditTool<'a> {
     pub axis: Option<i64>,
     /// insert with channel: bone name or UUID. object then names the skeleton.
     pub bone: Option<&'a str>,
-    /// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom.
+    /// insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom.
     pub channel: Option<&'a str>,
     /// Clip name or UUID, defaults to active.
     pub clip: Option<&'a str>,
@@ -2020,6 +2110,192 @@ impl Fields for PhysicsSimulateTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
         out.optional("sourceClip", &self.source_clip);
+    }
+}
+
+/// The settings of `Tools::scene_volume`.
+#[derive(Clone, Copy, Default)]
+pub struct SceneVolumeTool<'a> {
+    /// Operation One of: add, update, remove, inspect.
+    pub action: &'a str,
+    /// Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95.
+    pub anisotropy: Option<f64>,
+    /// How fast the hottest gas speeds up, meters per second squared.
+    pub buoyancy: Option<f64>,
+    /// Fuel burnt per second.
+    pub burn: Option<f64>,
+    /// Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box.
+    pub cells: Option<i64>,
+    /// Linear red, green and blue from 0 to 1. The share of light that scatters on.
+    pub color: Option<Vector>,
+    /// Share of heat lost per second.
+    pub cooling: Option<f64>,
+    /// Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000.
+    pub density: Option<f64>,
+    /// Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold. One of: draft, normal, fine, finest.
+    pub detail: Option<&'a str>,
+    /// Fog: how the noise moves, meters per second.
+    pub drift: Option<Vector>,
+    /// Fog: share of the box over which it fades in from its sides, 0 to 1.
+    pub edge: Option<f64>,
+    /// Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+    pub emitters: Option<&'a Json>,
+    /// Last baked frame. Default 119. At most 2000 frames.
+    pub end_frame: Option<i64>,
+    /// Share of smoke that disappears per second.
+    pub fade: Option<f64>,
+    /// Fog: the same everywhere, or thinner higher up. One of: uniform, height.
+    pub falloff: Option<&'a str>,
+    /// add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.
+    pub fit: Option<bool>,
+    /// Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.
+    pub flame_detail: Option<f64>,
+    /// Brightness of flames. 0 is dark.
+    pub glow: Option<f64>,
+    /// Fog with height falloff: meters over which it thins to about a third.
+    pub height: Option<f64>,
+    /// update with size: sides that stay where they are, such as \[bottom\], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle.
+    pub keep: Option<&'a [&'a str]>,
+    /// Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells. One of: smoke, fire, fog.
+    pub kind: Option<&'a str>,
+    /// add: name of the new object. By default the kind, numbered when taken.
+    pub name: Option<&'a str>,
+    /// Fog: how much noise thins it, 0 to 1.
+    pub noise: Option<f64>,
+    /// Fog: size of its patches in meters.
+    pub noise_size: Option<f64>,
+    /// Volume object name or UUID. Required for update and remove.
+    pub object: Option<&'a str>,
+    /// Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out.
+    pub obstacles: Option<&'a Json>,
+    /// Sides of the box that gas leaves through.
+    pub open_sides: Option<&'a [&'a str]>,
+    /// Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
+    pub position: Option<Vector>,
+    /// Another number gives other whirls or patches.
+    pub seed: Option<i64>,
+    /// Sides of the box in meters, each 0.1 to 100. Default \[2, 3, 2\]. A box that would hold too many cells gets fewer, unless you pass cells.
+    pub size: Option<Vector>,
+    /// First baked frame. Default 0.
+    pub start_frame: Option<i64>,
+    /// Keeps small whirls alive, 0 to 10.
+    pub swirl: Option<f64>,
+    /// Color of the hottest flames in kelvin, 500 to 20000.
+    pub temperature: Option<f64>,
+    /// Strength of random pushes, meters per second squared.
+    pub turbulence: Option<f64>,
+    /// How fast smoke of density 1 pulls itself down, meters per second squared.
+    pub weight: Option<f64>,
+}
+impl Fields for SceneVolumeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("anisotropy", &self.anisotropy);
+        out.optional("buoyancy", &self.buoyancy);
+        out.optional("burn", &self.burn);
+        out.optional("cells", &self.cells);
+        out.optional("color", &self.color);
+        out.optional("cooling", &self.cooling);
+        out.optional("density", &self.density);
+        out.optional("detail", &self.detail);
+        out.optional("drift", &self.drift);
+        out.optional("edge", &self.edge);
+        out.optional("emitters", &self.emitters);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("fade", &self.fade);
+        out.optional("falloff", &self.falloff);
+        out.optional("fit", &self.fit);
+        out.optional("flameDetail", &self.flame_detail);
+        out.optional("glow", &self.glow);
+        out.optional("height", &self.height);
+        out.optional("keep", &self.keep);
+        out.optional("kind", &self.kind);
+        out.optional("name", &self.name);
+        out.optional("noise", &self.noise);
+        out.optional("noiseSize", &self.noise_size);
+        out.optional("object", &self.object);
+        out.optional("obstacles", &self.obstacles);
+        out.optional("openSides", &self.open_sides);
+        out.optional("position", &self.position);
+        out.optional("seed", &self.seed);
+        out.optional("size", &self.size);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("swirl", &self.swirl);
+        out.optional("temperature", &self.temperature);
+        out.optional("turbulence", &self.turbulence);
+        out.optional("weight", &self.weight);
+    }
+}
+
+/// The settings of `Tools::volume_bake`.
+#[derive(Clone, Copy, Default)]
+pub struct VolumeBakeTool<'a> {
+    /// Operation One of: run, cancel, clear, status.
+    pub action: &'a str,
+    /// Smoke or fire object, by name or UUID.
+    pub object: &'a str,
+    /// run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true.
+    pub wait: Option<bool>,
+}
+impl Fields for VolumeBakeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("wait", &self.wait);
+    }
+}
+
+/// The settings of `Tools::camera_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct CameraEditTool<'a> {
+    /// set changes the camera. inspect only reports it. One of: set, inspect.
+    pub action: &'a str,
+    /// Camera name or UUID.
+    pub camera: &'a str,
+    /// Blur what is out of focus. Shows in Realistic pictures.
+    pub blur: Option<bool>,
+    /// 0.1 to 1024. Smaller blurs more. Portraits use about 1.8.
+    pub f_stop: Option<f64>,
+    /// Lens in millimeters. Switches a camera without perspective to one with perspective.
+    pub focal_length: Option<f64>,
+    /// Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint.
+    pub focus_distance: Option<f64>,
+    /// Object name or UUID that stays sharp as it moves. null keeps the present distance. `Json::Null` clears it.
+    pub focus_object: Option<&'a Json>,
+    /// A world position to keep sharp. With focusObject the point moves with that object.
+    pub focus_point: Option<Vector>,
+    /// Lines in the camera view. Replaces the present ones. They never show in renders.
+    pub guides: Option<&'a [&'a str]>,
+    /// The camera follows orbiting and panning while the app looks through it.
+    pub move_with_view: Option<bool>,
+    /// The side of the picture that the sensor spans. automatic is the longer side. One of: automatic, horizontal, vertical.
+    pub sensor_fit: Option<&'a str>,
+    /// Sensor height in millimeters, 1 to 1000. Full frame is 24.
+    pub sensor_height: Option<f64>,
+    /// Sensor width in millimeters, 1 to 1000. Full frame is 36.
+    pub sensor_width: Option<f64>,
+    /// Lens shift, as a part of the side that the sensor spans. -10 to 10.
+    pub shift_right: Option<f64>,
+    /// Lens shift upward. Keeps tall buildings upright. -10 to 10.
+    pub shift_up: Option<f64>,
+}
+impl Fields for CameraEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("camera", &self.camera);
+        out.optional("blur", &self.blur);
+        out.optional("fStop", &self.f_stop);
+        out.optional("focalLength", &self.focal_length);
+        out.optional("focusDistance", &self.focus_distance);
+        out.optional("focusObject", &self.focus_object);
+        out.optional("focusPoint", &self.focus_point);
+        out.optional("guides", &self.guides);
+        out.optional("moveWithView", &self.move_with_view);
+        out.optional("sensorFit", &self.sensor_fit);
+        out.optional("sensorHeight", &self.sensor_height);
+        out.optional("sensorWidth", &self.sensor_width);
+        out.optional("shiftRight", &self.shift_right);
+        out.optional("shiftUp", &self.shift_up);
     }
 }
 
@@ -3592,7 +3868,7 @@ impl Fields for PoseEvaluateTool<'_> {
 pub struct RenderFrameTool<'a> {
     /// Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
     pub aov_dir: Option<&'a str>,
-    /// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0).
+    /// Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
     pub aperture_f_stop: Option<f64>,
     /// Path tracer maximum bounces (1-16, default 6).
     pub bounces: Option<i64>,
@@ -3604,7 +3880,7 @@ pub struct RenderFrameTool<'a> {
     pub denoise: Option<bool>,
     /// Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
-    /// Thin-lens focus distance in meters (default 6.0).
+    /// Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
     pub focus_distance: Option<f64>,
     /// Animation frame to render (default 0).
     pub frame: Option<i64>,
@@ -3614,11 +3890,13 @@ pub struct RenderFrameTool<'a> {
     pub include_base64_image: Option<bool>,
     /// Optional file path to save the rendered PNG.
     pub output_path: Option<&'a str>,
+    /// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
+    pub quality: Option<&'a str>,
     /// Raster spatial supersampling count: 1 or 4 (default 1).
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
-    /// Path tracer samples per pixel (1-4096, default 32).
+    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
     /// Transparent alpha background (default false).
     pub transparent: Option<bool>,
@@ -3639,6 +3917,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("height", &self.height);
         out.optional("includeBase64Image", &self.include_base64_image);
         out.optional("outputPath", &self.output_path);
+        out.optional("quality", &self.quality);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
         out.optional("spp", &self.spp);
@@ -11209,6 +11488,26 @@ impl Tools<'_> {
         self.0.tool("mesh_cut", &settings)
     }
 
+    /// Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step.
+    pub fn visibility_change(&self, settings: VisibilityChangeTool) -> Result<ToolReply> {
+        self.0.tool("visibility_change", &settings)
+    }
+
+    /// Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
+    pub fn clipboard_use(&self, settings: ClipboardUseTool) -> Result<ToolReply> {
+        self.0.tool("clipboard_use", &settings)
+    }
+
+    /// Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
+    pub fn selection_transform(&self, settings: SelectionTransformTool) -> Result<ToolReply> {
+        self.0.tool("selection_transform", &settings)
+    }
+
+    /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
+    pub fn selection_region(&self, settings: SelectionRegionTool) -> Result<ToolReply> {
+        self.0.tool("selection_region", &settings)
+    }
+
     /// Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
     pub fn uv_edit(&self, settings: UVEditTool) -> Result<ToolReply> {
         self.0.tool("uv_edit", &settings)
@@ -11327,6 +11626,21 @@ impl Tools<'_> {
     /// Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes.
     pub fn physics_simulate(&self, settings: PhysicsSimulateTool) -> Result<ToolReply> {
         self.0.tool("physics_simulate", &settings)
+    }
+
+    /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
+    pub fn scene_volume(&self, settings: SceneVolumeTool) -> Result<ToolReply> {
+        self.0.tool("scene_volume", &settings)
+    }
+
+    /// Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.
+    pub fn volume_bake(&self, settings: VolumeBakeTool) -> Result<ToolReply> {
+        self.0.tool("volume_bake", &settings)
+    }
+
+    /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
+    pub fn camera_edit(&self, settings: CameraEditTool) -> Result<ToolReply> {
+        self.0.tool("camera_edit", &settings)
     }
 
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.

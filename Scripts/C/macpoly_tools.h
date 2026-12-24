@@ -708,6 +708,74 @@ static inline mp_tool_reply mp_tool_mesh_cut(mp_scene *scene, mp_tool_mesh_cut_s
 }
 
 typedef struct {
+    const char *action; /* Required. What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again. One of: hide, hideOthers, reveal, isolate, endIsolation. */
+    const char *domain; /* Act on mesh parts of this kind. Needs exactly one mesh object. One of: vertex, edge, face. */
+    mp_integers ids; /* Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it. */
+    mp_texts objects; /* Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'. */
+} mp_tool_visibility_change_settings;
+/* Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step. */
+static inline mp_tool_reply mp_tool_visibility_change(mp_scene *scene, mp_tool_visibility_change_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "domain", settings.domain);
+    mp_set_integers(&w, "ids", settings.ids);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "visibility_change", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. What to do. One of: copy, cut, paste. */
+    mp_texts objects; /* Copy and cut: the objects. Default: the current selection. */
+    mp_doubles offset; /* Paste: how far to move the copy, as x, y and z. Default: none. */
+} mp_tool_clipboard_use_settings;
+/* Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone. */
+static inline mp_tool_reply mp_tool_clipboard_use(mp_scene *scene, mp_tool_clipboard_use_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_numbers(&w, "offset", settings.offset);
+    return mp_tool(scene, "clipboard_use", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. What to do. One of: move, turn, resize. */
+    mp_doubles amount; /* Required. Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size. */
+    mp_doubles anchor; /* Puts the anchor at this x, y and z first. Default: where it is. */
+    const char *around; /* The point that turn and resize work around. Default: middle. One of: middle, box, each, last, anchor. */
+    const char *directions; /* Which directions X, Y and Z follow. Default: world. One of: world, object, parent, surface, anchor. */
+    mp_texts objects; /* Whole objects to change. Default: the selection. */
+} mp_tool_selection_transform_settings;
+/* Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step. */
+static inline mp_tool_reply mp_tool_selection_transform(mp_scene *scene, mp_tool_selection_transform_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_numbers(&w, "amount", settings.amount);
+    mp_set_numbers(&w, "anchor", settings.anchor);
+    mp_set_text(&w, "around", settings.around);
+    mp_set_text(&w, "directions", settings.directions);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "selection_transform", mp_end(&w));
+}
+
+typedef struct {
+    const char *outline; /* Required. JSON. At least three points. */
+    const char *combine; /* What happens to the selection. Default: replace. One of: replace, add, subtract. */
+    mp_flag covered; /* Also select what other surfaces cover. Default: false. */
+    const char *domain; /* Which parts. Default: face. One of: vertex, edge, face. */
+    const char *object; /* Mesh object whose parts to select, by name or UUID. Leave out to select whole objects. */
+} mp_tool_selection_region_settings;
+/* Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default. */
+static inline mp_tool_reply mp_tool_selection_region(mp_scene *scene, mp_tool_selection_region_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "outline", settings.outline);
+    mp_set_text(&w, "combine", settings.combine);
+    mp_set_flag(&w, "covered", settings.covered);
+    mp_set_text(&w, "domain", settings.domain);
+    mp_set_text(&w, "object", settings.object);
+    return mp_tool(scene, "selection_region", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. One of: inspect, transform, set, split, rip, stitch, weld, relax, relaxBrush, pin, unpin, movePins, straighten, align, distribute, turnToEdge, turnUpright, pack, stack, copy. */
     const char *object; /* Required. Mesh object name or UUID. */
     mp_flag allow_shared; /* Several objects can use one mesh. Allow the edit to change all of them (default false). */
@@ -1133,7 +1201,7 @@ typedef struct {
     mp_integers axes; /* move: axes the value applies to, 0 to 2. Default all. */
     mp_integer axis; /* handle: 0 for X or a single value, 1 for Y, 2 for Z. */
     const char *bone; /* insert with channel: bone name or UUID. object then names the skeleton. */
-    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom. */
+    const char *channel; /* insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material. One of: position, rotation, scale, constraintInfluence, locationX, locationY, locationZ, scaleX, scaleY, scaleZ, lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength, cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop, baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue, jointX, jointY, jointZ, shapeWeight, bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom. */
     const char *clip; /* Clip name or UUID, defaults to active. */
     mp_texts curves; /* Curve UUIDs, or labels such as Position. */
     const char *direction; /* ease: where it acts. Default easeInOut. One of: easeIn, easeOut, easeInOut. */
@@ -1459,6 +1527,136 @@ static inline mp_tool_reply mp_tool_physics_simulate(mp_scene *scene, mp_tool_ph
     mp_set_text(&w, "action", settings.action);
     mp_set_text(&w, "sourceClip", settings.source_clip);
     return mp_tool(scene, "physics_simulate", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: add, update, remove, inspect. */
+    mp_number anisotropy; /* Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95. */
+    mp_number buoyancy; /* How fast the hottest gas speeds up, meters per second squared. */
+    mp_number burn; /* Fuel burnt per second. */
+    mp_integer cells; /* Cells along the longest side, 8 to 256, with at most 2097152 cells in all. Default 64. Use this or detail. inspect tells the largestCells of the box. */
+    mp_vector color; /* Linear red, green and blue from 0 to 1. The share of light that scatters on. */
+    mp_number cooling; /* Share of heat lost per second. */
+    mp_number density; /* Light removed per meter where the baked density is 1, or everywhere in fog. 0 to 1000. */
+    const char *detail; /* Smoke and fire: chooses the cells. draft 32, normal 64, fine 128 or fewer if the box cannot hold them. finest is as many as the box can hold. One of: draft, normal, fine, finest. */
+    mp_vector drift; /* Fog: how the noise moves, meters per second. */
+    mp_number edge; /* Fog: share of the box over which it fades in from its sides, 0 to 1. */
+    const char *emitters; /* JSON. Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out. */
+    mp_integer end_frame; /* Last baked frame. Default 119. At most 2000 frames. */
+    mp_number fade; /* Share of smoke that disappears per second. */
+    const char *falloff; /* Fog: the same everywhere, or thinner higher up. One of: uniform, height. */
+    mp_flag fit; /* add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size. */
+    mp_number flame_detail; /* Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation. */
+    mp_number glow; /* Brightness of flames. 0 is dark. */
+    mp_number height; /* Fog with height falloff: meters over which it thins to about a third. */
+    mp_texts keep; /* update with size: sides that stay where they are, such as [bottom], as when a dot on the box is dragged. Objects parented to the box keep their place too. Without it the box grows around its middle. */
+    const char *kind; /* Required for add. Changing it on update keeps the box, and between smoke and fire also the emitters, obstacles, frames and cells. One of: smoke, fire, fog. */
+    const char *name; /* add: name of the new object. By default the kind, numbered when taken. */
+    mp_number noise; /* Fog: how much noise thins it, 0 to 1. */
+    mp_number noise_size; /* Fog: size of its patches in meters. */
+    const char *object; /* Volume object name or UUID. Required for update and remove. */
+    const char *obstacles; /* JSON. Smoke and fire: up to 16 mesh objects that gas flows around, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out. */
+    mp_texts open_sides; /* Sides of the box that gas leaves through. */
+    mp_vector position; /* Middle of the box, relative to its parent. By default add stands the box on the ground at the origin. */
+    mp_integer seed; /* Another number gives other whirls or patches. */
+    mp_vector size; /* Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+    mp_integer start_frame; /* First baked frame. Default 0. */
+    mp_number swirl; /* Keeps small whirls alive, 0 to 10. */
+    mp_number temperature; /* Color of the hottest flames in kelvin, 500 to 20000. */
+    mp_number turbulence; /* Strength of random pushes, meters per second squared. */
+    mp_number weight; /* How fast smoke of density 1 pulls itself down, meters per second squared. */
+} mp_tool_scene_volume_settings;
+/* Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
+static inline mp_tool_reply mp_tool_scene_volume(mp_scene *scene, mp_tool_scene_volume_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_number(&w, "anisotropy", settings.anisotropy);
+    mp_set_number(&w, "buoyancy", settings.buoyancy);
+    mp_set_number(&w, "burn", settings.burn);
+    mp_set_integer(&w, "cells", settings.cells);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_number(&w, "cooling", settings.cooling);
+    mp_set_number(&w, "density", settings.density);
+    mp_set_text(&w, "detail", settings.detail);
+    mp_set_vector(&w, "drift", settings.drift);
+    mp_set_number(&w, "edge", settings.edge);
+    mp_set_json(&w, "emitters", settings.emitters);
+    mp_set_integer(&w, "endFrame", settings.end_frame);
+    mp_set_number(&w, "fade", settings.fade);
+    mp_set_text(&w, "falloff", settings.falloff);
+    mp_set_flag(&w, "fit", settings.fit);
+    mp_set_number(&w, "flameDetail", settings.flame_detail);
+    mp_set_number(&w, "glow", settings.glow);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_texts(&w, "keep", settings.keep);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_number(&w, "noise", settings.noise);
+    mp_set_number(&w, "noiseSize", settings.noise_size);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_json(&w, "obstacles", settings.obstacles);
+    mp_set_texts(&w, "openSides", settings.open_sides);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_vector(&w, "size", settings.size);
+    mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_number(&w, "swirl", settings.swirl);
+    mp_set_number(&w, "temperature", settings.temperature);
+    mp_set_number(&w, "turbulence", settings.turbulence);
+    mp_set_number(&w, "weight", settings.weight);
+    return mp_tool(scene, "scene_volume", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. Operation One of: run, cancel, clear, status. */
+    const char *object; /* Required. Smoke or fire object, by name or UUID. */
+    mp_flag wait; /* run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true. */
+} mp_tool_volume_bake_settings;
+/* Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes. */
+static inline mp_tool_reply mp_tool_volume_bake(mp_scene *scene, mp_tool_volume_bake_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_flag(&w, "wait", settings.wait);
+    return mp_tool(scene, "volume_bake", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. set changes the camera. inspect only reports it. One of: set, inspect. */
+    const char *camera; /* Required. Camera name or UUID. */
+    mp_flag blur; /* Blur what is out of focus. Shows in Realistic pictures. */
+    mp_number f_stop; /* 0.1 to 1024. Smaller blurs more. Portraits use about 1.8. */
+    mp_number focal_length; /* Lens in millimeters. Switches a camera without perspective to one with perspective. */
+    mp_number focus_distance; /* Meters in front of the camera, at least 0.05. Do not combine with focusObject or focusPoint. */
+    const char *focus_object; /* JSON. Object name or UUID that stays sharp as it moves. null keeps the present distance. null clears it. */
+    mp_vector focus_point; /* A world position to keep sharp. With focusObject the point moves with that object. */
+    mp_texts guides; /* Lines in the camera view. Replaces the present ones. They never show in renders. */
+    mp_flag move_with_view; /* The camera follows orbiting and panning while the app looks through it. */
+    const char *sensor_fit; /* The side of the picture that the sensor spans. automatic is the longer side. One of: automatic, horizontal, vertical. */
+    mp_number sensor_height; /* Sensor height in millimeters, 1 to 1000. Full frame is 24. */
+    mp_number sensor_width; /* Sensor width in millimeters, 1 to 1000. Full frame is 36. */
+    mp_number shift_right; /* Lens shift, as a part of the side that the sensor spans. -10 to 10. */
+    mp_number shift_up; /* Lens shift upward. Keeps tall buildings upright. -10 to 10. */
+} mp_tool_camera_edit_settings;
+/* Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
+static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_flag(&w, "blur", settings.blur);
+    mp_set_number(&w, "fStop", settings.f_stop);
+    mp_set_number(&w, "focalLength", settings.focal_length);
+    mp_set_number(&w, "focusDistance", settings.focus_distance);
+    mp_set_json(&w, "focusObject", settings.focus_object);
+    mp_set_vector(&w, "focusPoint", settings.focus_point);
+    mp_set_texts(&w, "guides", settings.guides);
+    mp_set_flag(&w, "moveWithView", settings.move_with_view);
+    mp_set_text(&w, "sensorFit", settings.sensor_fit);
+    mp_set_number(&w, "sensorHeight", settings.sensor_height);
+    mp_set_number(&w, "sensorWidth", settings.sensor_width);
+    mp_set_number(&w, "shiftRight", settings.shift_right);
+    mp_set_number(&w, "shiftUp", settings.shift_up);
+    return mp_tool(scene, "camera_edit", mp_end(&w));
 }
 
 typedef struct {
@@ -2712,20 +2910,21 @@ static inline mp_tool_reply mp_tool_pose_evaluate(mp_scene *scene, mp_tool_pose_
 
 typedef struct {
     const char *aov_dir; /* Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff). */
-    mp_number aperture_f_stop; /* Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0). */
+    mp_number aperture_f_stop; /* Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's. */
     mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
     const char *camera; /* Optional camera object name or UUID. */
     const char *clip; /* Optional clip name or UUID. */
     mp_flag denoise; /* Enable À-Trous wavelet denoiser for path tracer (default true). */
     const char *engine; /* Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer). One of: raster, pathtracer. */
-    mp_number focus_distance; /* Thin-lens focus distance in meters (default 6.0). */
+    mp_number focus_distance; /* Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's. */
     mp_integer frame; /* Animation frame to render (default 0). */
     mp_integer height; /* Render height in pixels (16-4096, default 512). */
     mp_flag include_base64_image; /* Include inline MCP image content block (default true). */
     const char *output_path; /* Optional file path to save the rendered PNG. */
+    const char *quality; /* Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_integer samples; /* Raster spatial supersampling count: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
-    mp_integer spp; /* Path tracer samples per pixel (1-4096, default 32). */
+    mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_flag transparent; /* Transparent alpha background (default false). */
     mp_integer width; /* Render width in pixels (16-4096, default 512). */
 } mp_tool_render_frame_settings;
@@ -2744,6 +2943,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_integer(&w, "height", settings.height);
     mp_set_flag(&w, "includeBase64Image", settings.include_base64_image);
     mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_text(&w, "quality", settings.quality);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
     mp_set_integer(&w, "spp", settings.spp);

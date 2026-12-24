@@ -4,6 +4,7 @@ public enum AnimatedChannel: String, Codable, CaseIterable, Sendable {
     case constraintInfluence
     case locationX, locationY, locationZ, scaleX, scaleY, scaleZ
     case lightIntensity, lightRed, lightGreen, lightBlue, cameraFocalLength
+    case cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop
     case baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue
     case jointX, jointY, jointZ, jointAngle, shapeWeight
     case bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom
@@ -73,6 +74,8 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
             }
         case .cameraFocalLength:
             if case .camera(let camera) = host?.kind, case .perspective(let mm) = camera.projection { return mm }
+        case .cameraSensorWidth, .cameraSensorHeight, .cameraShiftX, .cameraShiftY, .cameraFocusDistance, .cameraFStop:
+            if let value = host?.kind.cameraData?.optics.value(of: channel) { return value }
         case .baseRed, .baseGreen, .baseBlue, .opacity:
             if let material { return material.baseColorFactor[axis] }
         case .roughness:
@@ -122,6 +125,10 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
              .lightRed, .lightGreen, .lightBlue: (0...1).contains(value)
         case .lightIntensity, .emissionRed, .emissionGreen, .emissionBlue: value >= 0
         case .cameraFocalLength, .bevelWidth: value > 0
+        case .cameraSensorWidth, .cameraSensorHeight: CameraOptics.sensorRange.contains(value)
+        case .cameraShiftX, .cameraShiftY: CameraOptics.shiftRange.contains(value)
+        case .cameraFocusDistance: CameraFocus.distanceRange.contains(value)
+        case .cameraFStop: CameraFocus.fStopRange.contains(value)
         case .scaleX, .scaleY, .scaleZ, .thickness: abs(value) >= 1e-9
         default: true
         }

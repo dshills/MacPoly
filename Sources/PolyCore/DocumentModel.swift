@@ -109,7 +109,8 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
 public enum ObjectKind: Sendable, Hashable, Codable {
     case mesh(MeshObjectData)
     case empty
-    case camera(CameraData)
+    /// Kept apart, because every object is as large as the largest kind, and debug builds hold many copies on the stack.
+    indirect case camera(CameraData)
     case light(LightData)
 
     public var meshData: MeshObjectData? {
@@ -167,6 +168,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         set { physicsApart = Apart(newValue) }
     }
     private var physicsApart: Apart<ObjectPhysics>
+    /// Smoke, fire or fog around an empty object. Nil on ordinary objects.
+    public var volume: SceneVolume? {
+        get { volumeApart.value }
+        set { volumeApart = Apart(newValue) }
+    }
+    private var volumeApart: Apart<SceneVolume>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -182,7 +189,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         constraints: [ObjectConstraint] = [],
         gameAsset: GameAssetSpec? = nil,
         surfaceWear: SurfaceWear? = nil,
-        physics: ObjectPhysics? = nil
+        physics: ObjectPhysics? = nil,
+        volume: SceneVolume? = nil
     ) {
         self.id = id
         self.name = name
@@ -198,11 +206,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.gameAsset = gameAsset
         self.wearApart = Apart(surfaceWear)
         self.physicsApart = Apart(physics)
+        self.volumeApart = Apart(volume)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
-        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics
+        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
     }
 
     public init(from decoder: any Decoder) throws {
@@ -221,6 +230,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
         wearApart = Apart(try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear))
         physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
+        volumeApart = Apart(try c.decodeIfPresent(SceneVolume.self, forKey: .volume))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -239,6 +249,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(gameAsset, forKey: .gameAsset)
         try c.encodeIfPresent(surfaceWear, forKey: .surfaceWear)
         try c.encodeIfPresent(physics, forKey: .physics)
+        try c.encodeIfPresent(volume, forKey: .volume)
     }
 }
 
@@ -273,6 +284,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var physics: ScenePhysics?
     /// Solved cloth and soft bodies. They play with the clip in `physics.result`.
     public var meshMotions: [ObjectID: MeshMotion]
+    /// Baked smoke and fire. They play at their own frames, whichever clip is active.
+    public var volumeBakes: [ObjectID: VolumeBake]
     /// Recorded or imported points. They play with the timeline, whichever clip is active.
     public var meshCaches: [ObjectID: MeshCache]
     public var objects: [ObjectID: SceneObject]
@@ -292,6 +305,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var unknownOptionalJSON: [String: Data]
     public var isReadOnly: Bool
     public var repairIssues: [DiagnosticItem]
+    /// Objects shown alone. Part of the session: it is undone like an edit and never written to a file.
+    public var isolatedObjectIDs: Set<ObjectID>?
 
     public init(
         documentID: DocumentID = DocumentID(),
@@ -317,6 +332,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         paintStacks: [MaterialID: PaintStack] = [:],
         physics: ScenePhysics? = nil,
         meshMotions: [ObjectID: MeshMotion] = [:],
+        volumeBakes: [ObjectID: VolumeBake] = [:],
         meshCaches: [ObjectID: MeshCache] = [:],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
@@ -358,6 +374,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.paintStacks = paintStacks
         self.physics = physics
         self.meshMotions = meshMotions
+        self.volumeBakes = volumeBakes
         self.meshCaches = meshCaches
         self.objects = objects
         self.objectOrder = objectOrder
@@ -503,8 +520,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     // MARK: - Hierarchy & Visibility Helpers (SCN-02)
 
     public func effectiveViewportVisible(objectID: ObjectID) -> Bool {
-        guard let obj = objects[objectID], obj.viewportVisible else { return false }
-        return collectionChainViewportVisible(obj.collectionID)
+        isolatedObjectIDs?.contains(objectID) != false && viewportVisibleIgnoringIsolation(objectID: objectID)
     }
 
     public func effectiveRenderVisible(objectID: ObjectID) -> Bool {
@@ -854,6 +870,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedString(id.uuidString)
             feedString(meshMotions[id]!.digest)
         }
+        for id in volumeBakes.keys.sorted() {
+            feedTag("volume-bake.v1")
+            feedString(id.uuidString)
+            feedString(volumeBakes[id]!.digest)
+        }
         for id in meshCaches.keys.sorted() {
             let cache = meshCaches[id]!
             feedTag("mesh-cache.v1")
@@ -1002,6 +1023,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 if let data = try? LibraryCoding.data(physics) { hasher.update(data: data) }
             }
 
+            if let volume = o.volume {
+                feedTag("sceneVolume")
+                if let data = try? LibraryCoding.data(volume) { hasher.update(data: data) }
+            }
+
             switch o.kind {
             case .empty:
                 feedTag("empty")
@@ -1108,6 +1134,34 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedDouble(cam.farClip)
                 feedBool(cam.showSafeFrame)
                 feedBool(cam.lockedToView)
+                if cam.optics != .standard {
+                    let optics = cam.optics
+                    feedTag("camera-optics.v1")
+                    feedDouble(optics.sensorWidthMM); feedDouble(optics.sensorHeightMM); feedString(optics.fit.rawValue)
+                    feedDouble(optics.shiftX); feedDouble(optics.shiftY)
+                    feedBool(optics.focus != nil)
+                    if let focus = optics.focus {
+                        feedBool(focus.isEnabled); feedDouble(focus.distance); feedOptionalID(focus.objectID)
+                        feedDouble(focus.fStop); feedInt64(Int64(focus.blades)); feedDouble(focus.bladeRotationDegrees)
+                        feedVec3(focus.localPoint)
+                    }
+                }
+                if cam.viewfinder != .standard {
+                    let view = cam.viewfinder
+                    feedTag("camera-viewfinder.v1")
+                    for guide in CameraGuide.allCases { feedBool(view.guides.contains(guide)) }
+                    feedDouble(view.surround)
+                    feedInt64(Int64(view.backdrops.count))
+                    for item in view.backdrops {
+                        feedString(item.id.uuidString); feedString(item.name)
+                        switch item.source {
+                        case .picture(let id): feedTag("picture"); feedString(id.uuidString)
+                        case .movie(let path): feedTag("movie"); feedString(path)
+                        }
+                        feedDouble(item.opacity); feedBool(item.isInFront); feedString(item.fit.rawValue)
+                        feedBool(item.isVisible); feedInt64(Int64(item.startFrame))
+                    }
+                }
             case .light(let l):
                 feedTag("light")
                 switch l.kind {
@@ -1290,6 +1344,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedBool(renderSettings.transparentBackground)
         feedOptionalID(renderSettings.activeCameraID)
         feedOptionalID(renderSettings.activeClipID)
+        if let realistic = renderSettings.realistic {
+            feedTag("realistic-settings.v1")
+            feedInt64(Int64(realistic.samplesPerPixel)); feedInt64(Int64(realistic.maxBounces))
+            feedBool(realistic.enableDenoiser); feedBool(realistic.enableAOVExport)
+            feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
+            feedDouble(realistic.motionBlurShutter)
+        }
 
         // Unknown optional JSON members sorted by key
         feedTag("unknownOptionalJSON")
