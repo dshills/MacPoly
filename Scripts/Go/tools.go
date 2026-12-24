@@ -1729,7 +1729,7 @@ type ObjectDuplicateTool struct {
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).
+// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }

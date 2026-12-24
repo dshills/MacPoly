@@ -25,6 +25,23 @@ extension DocumentEditorState {
 }
 
 extension DocumentEditorState {
+    /// Shows another clip. The undo step says which.
+    func showClip(_ id: ClipID?) {
+        var render = snapshot.renderSettings
+        guard render.activeClipID != id else { return }
+        render.activeClipID = id
+        _ = commit(.batch(commands: [.updateRenderSettings(render)], label: id.flatMap { snapshot.clips[$0] }.map { "Show \($0.name)" } ?? "Show No Animation"))
+    }
+
+    /// Adds ready moves and shows the first one, so that the change is seen. One step to undo.
+    func addMoves(_ made: (command: DocumentCommand, moves: [MadeMove])) -> Bool {
+        var render = snapshot.renderSettings
+        render.activeClipID = made.moves.first?.clipID ?? render.activeClipID
+        guard commit(.batch(commands: [made.command, .updateRenderSettings(render)], label: made.moves.count == 1 ? "Add Move" : "Add Moves")) else { return false }
+        if !isPlaying { startPlayback() }
+        return true
+    }
+
     /// Where a figure can stand without touching anything: in the middle, else in a row to both sides, else anywhere near.
     private func freePlace(height: Double) -> SIMD3<Double> {
         let taken = currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? []
@@ -108,13 +125,7 @@ struct CharacterMovesPanel: View {
         guard let rig else { return }
         let settings = HumanMoveSettings(moves: HumanMove.allCases.filter(moves.contains), style: style, speed: speed, replaces: true), scene = editor.committedSnapshot
         editor.rig.calculate("Making Moves", editor: editor) { _, _ in try scene.humanMovesCommand(settings, skeletonID: rig.id) } then: { made in
-            guard editor.commit(made.command) else { return }
-            // Show the first new move, so that the change is seen.
-            if let first = made.moves.first {
-                var render = editor.snapshot.renderSettings
-                if render.activeClipID != first.clipID { render.activeClipID = first.clipID; _ = editor.commit(.updateRenderSettings(render)) }
-                if !editor.isPlaying { editor.startPlayback() }
-            }
+            guard editor.addMoves(made) else { return }
             check()
         }
     }
@@ -123,10 +134,10 @@ struct CharacterMovesPanel: View {
         guard let rig else { return }
         let scene = editor.committedSnapshot
         editor.rig.calculate("Checking Motion", editor: editor) { work, report in
-            let clips = MotionCheck.clips(of: rig, in: scene)
+            let clips = MotionCheck.clips(of: rig, in: scene), figure = try MotionCheck.Figure(rig.id, in: scene)
             return try clips.enumerated().map { index, clip in
                 report(Double(index) / Double(clips.count))
-                return try MotionCheck(clip, of: rig.id, in: scene, cancelled: { work.isCancelled })
+                return try MotionCheck(clip, of: figure, in: scene, cancelled: { work.isCancelled })
             }
         } then: { found in
             checks = found

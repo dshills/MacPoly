@@ -452,7 +452,8 @@ private struct GraphSourceChanges {
         // Joints are solved in the scene, so a skinned object that moves away from them bends as well.
         if bent.contains(binding.skeletonID) || moves(id) { return true }
         guard let skeleton = snapshot.skeletons[binding.skeletonID] else { return false }
-        return skeleton.ikConstraints.contains { $0.weight > 0 && $0.objectIDs.contains(where: moves) }
+        return skeleton.carrier.map { moves($0.objectID) } == true
+            || skeleton.ikConstraints.contains { $0.weight > 0 && $0.objectIDs.contains(where: moves) }
             || skeleton.relations.contains { $0.isActive && $0.kind.objectID.map(moves) == true }
     }
 

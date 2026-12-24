@@ -216,6 +216,24 @@ final class CharacterMotionTests: XCTestCase {
         _ = (moves, id); moves = []; scene = .makeEmpty()
     }
 
+    /// A run of an earlier version took the upper arm almost level behind the back.
+    func testTheCheckFindsAnArmTooFarBack() throws {
+        let (first, rig, moves) = try made(moves: .init(moves: [.run])), id = moves[0].clipID
+        var scene = first
+        XCTAssertEqual(try check(id, rig, scene).findings.map(\.message), [])
+        // The arms follow their hands, which now go farther up and back.
+        for goal in try XCTUnwrap(scene.skeletons[rig]).ikConstraints where goal.name.hasPrefix("Hand") {
+            let target = TrackTarget.objectTranslation(try XCTUnwrap(goal.targetObjectID))
+            for key in try XCTUnwrap(scene.clips[id]?.tracks.first { $0.target == target }).keyframes {
+                guard case .vec3(let v) = key.value else { continue }
+                scene = try DocumentReducer.apply(command: .insertKeyframe(clipID: id, target: target, keyframe: Keyframe(tick: key.tick, value: .vec3(v + SIMD3(0, 0.1, -0.1)), interpolation: .linear), replaceExisting: true), to: scene, selection: .init()).get().snapshot
+            }
+        }
+        let found = try check(id, rig, scene).findings
+        XCTAssertEqual(found.map(\.problem), [.armTooFarBack], "\(found.map(\.message))")
+        XCTAssertGreaterThan(try XCTUnwrap(found.first).amount, 55)
+    }
+
     func testTheCheckFindsAGapBetweenPartsAndAFootInTheFloor() throws {
         // A head of its own that stays behind when the chest leans, and shoes through the floor.
         let (scene, rig, moves) = try made(moves: .init(moves: [.attack]))

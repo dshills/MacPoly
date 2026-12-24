@@ -68,7 +68,7 @@ struct SceneTreeIndex {
         var counts: [MeshID: Int] = [:]
         for object in scene.objects.values {
             if let parent = object.parentID, scene.objects[parent]?.collectionID == object.collectionID {
-                children[parent, default: []].append(object.id)
+                if !isQuiet(object.id) { children[parent, default: []].append(object.id) }
             } else if let owner = figure(object.id), !isQuiet(object.id) { children[owner, default: []].append(object.id) }
             if let mesh = object.kind.meshData { counts[mesh.meshID, default: 0] += 1 }
         }

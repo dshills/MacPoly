@@ -78,6 +78,9 @@ final class RigTool {
         case .human: return human.objectID.map { editor.snapshot.objects[$0] != nil } ?? false
         }
     }
+    /// Posing, painting weights or placing bones.
+    func isWorking(_ editor: DocumentEditorState) -> Bool { stage != nil && owns(editor) }
+
     func isPosing(_ editor: DocumentEditorState) -> Bool { stage == .pose && owns(editor) }
 
     func rig(_ editor: DocumentEditorState) -> SkeletonResource? { skeletonID.flatMap { editor.snapshot.skeletons[$0] } }
@@ -221,7 +224,7 @@ final class RigTool {
             editor.reportTransientError("Select a mesh and choose a skeleton to bind.")
             return
         }
-        let world = editor.currentPacket?.worldMatrices[objectID] ?? editor.snapshot.worldMatrix(objectID: objectID)
+        let world = editor.snapshot.matrix(of: objectID, asSeenBy: rig, objects: editor.currentPacket?.worldMatrices ?? [:])
         unsolved = nil
         calculate("Weights by Shape", editor: editor) { work, report in
             try HeatWeights.solve(mesh: mesh, meshWorldMatrix: world, skeleton: rig, useDualQuaternion: dualQuaternion, work: work, progress: report)

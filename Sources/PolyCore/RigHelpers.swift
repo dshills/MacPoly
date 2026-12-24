@@ -10,7 +10,7 @@ public extension DocumentSnapshot {
         for rig in skeletons.values {
             for goal in rig.ikConstraints {
                 for (id, ending) in [(goal.targetObjectID, "Goal"), (goal.poleObjectID, "Pole")] {
-                    guard let id, let object = objects[id], case .empty = object.kind, !object.renderVisible, object.parentID == nil,
+                    guard let id, let object = objects[id], case .empty = object.kind, !object.renderVisible, object.parentID == nil || object.parentID == figures[rig.id],
                           object.name.hasPrefix("\(goal.name) \(ending)") else { continue }
                     result[id] = .some(figures[rig.id])
                 }

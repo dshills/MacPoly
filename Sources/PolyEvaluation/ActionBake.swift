@@ -26,7 +26,9 @@ public extension AnimationEvaluator {
     /// Produce a fresh frame-sampled action, preserving all editable sources.
     /// On export, use it on a copy without the procedural rig and constraints.
     /// The flat motion format contains TRS, joints, shapes and optical channels.
-    static func bakedAction(snapshot: DocumentSnapshot, clipID: ClipID) throws -> AnimationClip {
+    /// `inWorld` is for files that keep bones apart from the object that carries them.
+    static func bakedAction(snapshot: DocumentSnapshot, clipID: ClipID, inWorld: Bool = false) throws -> AnimationClip {
+        let snapshot = snapshot.withoutCompanions()
         guard let clip = snapshot.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
         try snapshot.validateActions()
         let stop = clip.terminalKeyFrame ?? clip.endFrame
@@ -48,7 +50,7 @@ public extension AnimationEvaluator {
                 throw PolyCoreError.invalidAnimationParameter(result.diagnostics.map(\.message).joined(separator: " "))
             }
             let worlds = try evaluatedWorldMatrices(snapshot: snapshot, pose: result.pose)
-            let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds)
+            let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds, inWorld: inWorld)
             func append(_ target: TrackTarget, _ value: KeyframeValue) throws {
                 guard value.isFinite else { throw PolyCoreError.invalidAnimationParameter("Non-finite bake at frame \(frame).") }
                 let index: Int
