@@ -463,9 +463,10 @@ internal enum MCPSchemaBuilder {
     }
 
     /// A number, a switch, or 2 to 4 numbers such as a place or color.
-    static func nodeValue(_ desc: String, orNull: Bool = false) -> JSONValue {
+    static func nodeValue(_ desc: String, orNull: Bool = false, orName: Bool = false) -> JSONValue {
         var choices: [JSONValue] = [.object(["type": .string("number")]), .object(["type": .string("boolean")]),
                                     .object(["type": .string("array"), "items": .object(["type": .string("number")]), "minItems": .int(2), "maxItems": .int(4)])]
+        if orName { choices.append(.object(["type": .string("string")])) }
         if orNull { choices.append(.object(["type": .string("null")])) }
         return .object(["anyOf": .array(choices), "description": .string(desc)])
     }

@@ -203,10 +203,12 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
     public var inputs: [GeometryGraphInput]
     /// What this object chose for those settings. A missing entry uses the default.
     public var inputValues: [String: NodeValue]
+    /// Color inputs that follow a color of the project's palette, by its slot. Their color is in `inputValues` too.
+    public var inputColors: [String: Int] = [:]
     /// The groups that its nodes use, and those that these use.
     public var groups: [GeometryNodeGroup]
 
-    private enum CodingKeys: String, CodingKey { case id, name, nodes, links, formatVersion, inputs, inputValues, groups }
+    private enum CodingKeys: String, CodingKey { case id, name, nodes, links, formatVersion, inputs, inputValues, inputColors, groups }
 
     public init(
         id: NodeGraphID = NodeGraphID(),
@@ -239,6 +241,7 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
         try c.encode(formatVersion, forKey: .formatVersion)
         if !inputs.isEmpty { try c.encode(inputs, forKey: .inputs) }
         if !inputValues.isEmpty { try c.encode(inputValues, forKey: .inputValues) }
+        if !inputColors.isEmpty { try c.encode(inputColors, forKey: .inputColors) }
         if !groups.isEmpty { try c.encode(groups, forKey: .groups) }
     }
 
@@ -251,9 +254,12 @@ public struct GeometryNodeGraph: Sendable, Hashable, Codable, Identifiable {
                   inputs: try c.decodeIfPresent([GeometryGraphInput].self, forKey: .inputs) ?? [],
                   inputValues: try c.decodeIfPresent([String: NodeValue].self, forKey: .inputValues) ?? [:],
                   groups: try c.decodeIfPresent([GeometryNodeGroup].self, forKey: .groups) ?? [])
+        inputColors = try c.decodeIfPresent([String: Int].self, forKey: .inputColors) ?? [:]
         // References to objects are text inside node settings, so a library has to be followed by hand.
         if let namespace = decoder.userInfo[LibraryCoding.namespaceKey] as? LibraryNamespace {
             self = remappingReferences(object: { namespace.map($0) }, collection: { namespace.map($0) })
+            // Colors from another project cannot follow the palette of this one.
+            inputColors = [:]
         }
         if let found = decoder.userInfo[LibraryReferences.key] as? LibraryReferences {
             _ = remappingReferences(object: { found.add($0); return $0 }, collection: { found.add($0); return $0 })

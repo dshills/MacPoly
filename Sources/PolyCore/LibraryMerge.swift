@@ -286,7 +286,7 @@ public enum LibraryService {
             return value
         }
         var objects = destination.objects.mapValues { ObjectBundle(object:$0,bake:destination.volumeBakes[$0.id]) }
-        try merge.merge(.object,remote:source.objects.mapValues { ObjectBundle(object:$0,bake:source.volumeBakes[$0.id]) },local:&objects,fields:[
+        try merge.merge(.object,remote:source.recoloringGraphs { $0.following(nil) }.mapValues { ObjectBundle(object:$0,bake:source.volumeBakes[$0.id]) },local:&objects,fields:[
             .init("name",\.object.name),.init("translation",\.object.transform.translation),.init("rotation",\.object.transform.rotation),
             .init("scale",\.object.transform.scale),.init("parent",\.object.parentID),.init("collection",\.object.collectionID),
             .init("order",\.object.childOrder),.init("viewport",\.object.viewportVisible),.init("render",\.object.renderVisible),
