@@ -14,7 +14,7 @@ struct AssetsPage: View {
     @State private var kind = Kind.all
 
     enum Kind: String, CaseIterable, Identifiable {
-        case all = "All", models = "Models", materials = "Materials", worlds = "Worlds"
+        case all = "All", models = "Models", materials = "Materials", worlds = "Worlds", poses = "Poses", nodes = "Nodes"
         var id: Self { self }
         func shows(_ target: AssetTarget) -> Bool {
             switch self {
@@ -22,6 +22,8 @@ struct AssetsPage: View {
             case .models: target.kind == .object || target.kind == .collection
             case .materials: target.kind == .material
             case .worlds: target.kind == .world
+            case .poses: target.kind == .pose
+            case .nodes: target.kind == .nodes
             }
         }
     }
@@ -100,6 +102,12 @@ struct AssetsPage: View {
                 Button("Add “\(object.name)” to the Library…") { mark(.object(id)) }
                 ForEach(object.referencedMaterialIDs.sorted(), id: \.self) { material in
                     if let name = editor.snapshot.materials[material]?.name { Button("Add Material “\(name)”…") { mark(.material(material)) } }
+                }
+                if let graph = object.kind.meshData?.geometryGraph { Button("Add Geometry Nodes “\(graph.name)”…") { mark(.nodes(graph.id)) } }
+                if let binding = object.kind.meshData?.skinBinding {
+                    ForEach(editor.snapshot.skeletons[binding.skeletonID]?.rigAuthoring?.poses ?? []) { pose in
+                        Button("Add Pose “\(pose.name)”…") { mark(.pose(pose.id)) }
+                    }
                 }
             }
             Button("Add This Scene’s World…") { mark(.world) }
@@ -234,6 +242,8 @@ private struct AssetTile: View {
         case .collection: "collection"
         case .material: "material"
         case .world: "world"
+        case .pose: "pose"
+        case .nodes: "geometry nodes"
         }
     }
     private var help: String {
@@ -259,6 +269,22 @@ extension DocumentEditorState {
         guard snapshot.assetName(target) != nil else { return }
         // A panel that is closing would take a sheet opened in the same moment with it.
         DispatchQueue.main.async { self.assetEditing = AssetEditing(target: target) }
+    }
+
+    /// Keeps the newest saved pose of the armature in hand, or its pose right now when none was saved.
+    func addPoseAsset() {
+        guard let id = rig.likelySkeleton(self) else { return reportTransientError("Add an armature and pose it first.") }
+        if snapshot.skeletons[id]?.rigAuthoring?.poses.isEmpty ?? true {
+            guard rig.isPosing(self) else { return reportTransientError("Start posing the armature first. Its pose can then go into the Library.") }
+            rig.savePose("Pose 1", editor: self)
+        }
+        guard let pose = snapshot.skeletons[id]?.rigAuthoring?.poses.last else { return }
+        editAsset(.pose(pose.id))
+    }
+
+    func addNodesAsset() {
+        guard let graph = activeObject?.kind.meshData?.geometryGraph else { return reportTransientError("Select an object with geometry nodes first.") }
+        editAsset(.nodes(graph.id))
     }
 
     func unmarkAsset(_ target: AssetTarget) {

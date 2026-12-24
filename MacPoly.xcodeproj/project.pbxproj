@@ -435,6 +435,7 @@
 		5C5AEDD8C0B3C1B4FB566EA3 /* SculptToolsStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E2FB8E0BC4B3CEF26CB19A8 /* SculptToolsStorageTests.swift */; };
 		5C61429C83F5CAE76A8386FE /* GrandWondersGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F4A0CA96A6805114299A76 /* GrandWondersGenerators.swift */; };
 		5C6DC821063B690DCC274663 /* WindmillBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2CE600B092BA00D2A78B2A /* WindmillBuilder.swift */; };
+		5C77FAF5F07438240BC9441A /* AssetPoseNodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BADA71B6B2B8566C7707012E /* AssetPoseNodeTests.swift */; };
 		5C9FD91174583D5EDF7EC9A0 /* AutomationMCPTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9744D73B09997A6A20A7709 /* AutomationMCPTests.swift */; };
 		5CC56029B66310686864945D /* SettingCheckTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A5EA86B0A72B7670274C43 /* SettingCheckTests.swift */; };
 		5D0D9A39B01E19E2CBB59F4E /* MeshShortestPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7DD783F897123D9D429B59B /* MeshShortestPath.swift */; };
@@ -776,6 +777,7 @@
 		A85B95E787E42369729FB631 /* PhysicsOutline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E39C246591B7F881B6F7C3E /* PhysicsOutline.swift */; };
 		A8668DBE1B01CBD137D6B0BA /* FBXImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B0BCAC2E08195ED92EEA78D /* FBXImporter.swift */; };
 		A883A6A51C6C6E1E86F5F2CA /* libPolyGeometry.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 4A9DE96C107F5C4150419A54 /* libPolyGeometry.a */; };
+		A89BCAD723AB1D94CA8FD148 /* AssetPosesAndNodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8B40B733F5A2009EB9E0DBB /* AssetPosesAndNodes.swift */; };
 		A8B242D50548364726A4AEB6 /* MCPGroom.swift in Sources */ = {isa = PBXBuildFile; fileRef = 219A2E2E5A705EB829E47D9F /* MCPGroom.swift */; };
 		A8F32258AC883420CA6ECD6C /* pg_uv_internal.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = 1F5CBFC7F9A8F362DBBDACCA /* pg_uv_internal.hpp */; };
 		A8F901A8664DE966FD38172C /* DrawingStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A6A65D234BB8A2EA67891F /* DrawingStorageTests.swift */; };
@@ -2637,6 +2639,7 @@
 		B9E7D4CE72C5D524883446CA /* MaterialBake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialBake.swift; sourceTree = "<group>"; };
 		BA17A071DD0E786471888970 /* RenderCompareSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderCompareSheetView.swift; sourceTree = "<group>"; };
 		BAB1CEB0041128DDEB7866C4 /* PathTraceTileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PathTraceTileTests.swift; sourceTree = "<group>"; };
+		BADA71B6B2B8566C7707012E /* AssetPoseNodeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetPoseNodeTests.swift; sourceTree = "<group>"; };
 		BCB42AAADDB932EDDDBF8814 /* AcousticInstrumentGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcousticInstrumentGenerators.swift; sourceTree = "<group>"; };
 		BCD4F8AF80EFF14321E1F6EB /* RiggingSkinningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiggingSkinningTests.swift; sourceTree = "<group>"; };
 		BD3BAB12362B7BBDBA24808F /* RenderPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderPacket.swift; sourceTree = "<group>"; };
@@ -2819,6 +2822,7 @@
 		E84C856E80CB6DDDA8315B0C /* PhysicsEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsEditing.swift; sourceTree = "<group>"; };
 		E881EDFD9C223B71F2D68B38 /* GeometryZoneSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryZoneSolver.swift; sourceTree = "<group>"; };
 		E898CE1F62117348FBBB4BFB /* pg_quad_field.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_quad_field.cpp; sourceTree = "<group>"; };
+		E8B40B733F5A2009EB9E0DBB /* AssetPosesAndNodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetPosesAndNodes.swift; sourceTree = "<group>"; };
 		E90AAF210F08D7E2D0312ED1 /* BlendPoseReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlendPoseReader.swift; sourceTree = "<group>"; };
 		E9E3C83C6E71BA4B959CB9CF /* SelectionSets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionSets.swift; sourceTree = "<group>"; };
 		E9F574B73D127E01F71EC76E /* ScriptRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptRunner.swift; sourceTree = "<group>"; };
@@ -3809,6 +3813,7 @@
 		9039D7384A6F4D1F75952B7B /* PolyCoreTests */ = {
 			isa = PBXGroup;
 			children = (
+				BADA71B6B2B8566C7707012E /* AssetPoseNodeTests.swift */,
 				E3000BAB133839EEBFD2AA99 /* AssetTests.swift */,
 				93EA4C7B8BF103AD36A25E64 /* AutomationRegistryTests.swift */,
 				397B87FE8BC77714A6F49C78 /* BevelAnywhereTests.swift */,
@@ -4034,6 +4039,7 @@
 				D9D787FB93008FD4D6A769AA /* AssetExtract.swift */,
 				C7078F1185CE8C5F058F597E /* AssetImport.swift */,
 				A75B3D298B250C094701571F /* AssetMark.swift */,
+				E8B40B733F5A2009EB9E0DBB /* AssetPosesAndNodes.swift */,
 				32EDFECC27F682549B3E4A96 /* AtlantisSanctuaryGenerators.swift */,
 				097B59DABFC85D9C8B39AD54 /* AutomationAuthoring.swift */,
 				85A797EC3B03B191500B1502 /* AutomationModifiers.swift */,
@@ -5407,6 +5413,7 @@
 				E97D8161349006CA21B67B17 /* AssetExtract.swift in Sources */,
 				0E8C2A0E56D8044B4D6B9DB6 /* AssetImport.swift in Sources */,
 				5F1E5315E370BF1F216AFD1B /* AssetMark.swift in Sources */,
+				A89BCAD723AB1D94CA8FD148 /* AssetPosesAndNodes.swift in Sources */,
 				3A58612197FB6A5CDA40DFB5 /* AtlantisSanctuaryGenerators.swift in Sources */,
 				365BC5B7085E7FB8A6117483 /* AutomationAuthoring.swift in Sources */,
 				7A40F7A617551F92A9A95752 /* AutomationModifiers.swift in Sources */,
@@ -5878,6 +5885,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5C77FAF5F07438240BC9441A /* AssetPoseNodeTests.swift in Sources */,
 				D919F4F0ABDC99560217651F /* AssetTests.swift in Sources */,
 				8FAD35C08D9D0487190E166B /* AutomationRegistryTests.swift in Sources */,
 				03ABDDDE53BCAD6393006171 /* BevelAnywhereTests.swift in Sources */,

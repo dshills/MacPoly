@@ -4179,6 +4179,8 @@ public final class DocumentEditorState {
             }
         case "asset.add":
             if let id = selection.activeObjectID ?? selection.selectedObjectIDs.first { editAsset(.object(id)) }
+        case "asset.addPose": addPoseAsset()
+        case "asset.addNodes": addNodesAsset()
         case "asset.browse": onBrowseAssets?()
         case "edit.batchRename":
             Task { @MainActor [weak self] in
