@@ -45,6 +45,34 @@ final class EditManyUITests: XCTestCase {
         XCTAssertTrue((height.value as? String)?.hasPrefix("3") == true, "\(height.value ?? "")")
     }
 
+    /// Shift and Command add a row to the selection and take it away again, wherever the row is clicked.
+    @MainActor
+    func testClicksWithKeysAddAndRemove() throws {
+        continueAfterFailure = false
+        let app = isolatedMacPolyApp()
+        app.launch()
+        defer { app.terminate() }
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'macpoly.sceneTree.object.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertGreaterThan(rows.count, 1)
+        let first = rows.element(boundBy: 0), second = rows.element(boundBy: 1)
+        func wait(_ row: XCUIElement, _ value: String, _ note: String) {
+            let shown = NSPredicate { _, _ in MainActor.assumeIsolated { row.value as? String == value } }
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: shown, object: nil)], timeout: 5), .completed, note)
+        }
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).click()
+        wait(first, "Selected", "a plain click")
+        for (key, keys) in [("Shift", XCUIElement.KeyModifierFlags.shift), ("Command", .command)] {
+            for place in [0.03, 0.2, 0.4, 0.6] {
+                for value in ["Selected", "Not selected"] {
+                    XCUIElement.perform(withKeyModifiers: keys) { second.coordinate(withNormalizedOffset: CGVector(dx: place, dy: 0.5)).click() }
+                    wait(second, value, "\(key) at \(place)")
+                    wait(first, "Selected", "\(key) at \(place) leaves the first row")
+                }
+            }
+        }
+    }
+
     /// A row follows the pointer after a short or a long press, whether the hand is slow or quick.
     @MainActor
     func testWhenADragStarts() throws {

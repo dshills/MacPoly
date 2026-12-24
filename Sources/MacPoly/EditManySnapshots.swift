@@ -160,20 +160,20 @@ extension InterfacePicture {
             guard let found = window.contentView.map(handles)?.first(where: { $0.handle?.title == name }) else { throw CheckFailure(description: "No row \(name)") }
             return found
         }
-        func send(_ type: NSEvent.EventType, _ place: NSPoint) throws {
-            guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+        func send(_ type: NSEvent.EventType, _ place: NSPoint, _ keys: NSEvent.ModifierFlags = []) throws {
+            guard let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { throw CheckFailure(description: "No event") }
             NSApp.postEvent(event, atStart: false)
         }
         /// Moves `count` times by `step` points down with `pause` between, after resting on the row for `rest`.
-        func pull(from place: NSPoint, rest: Int = 0, step: CGFloat = 0, pause: Int = 8, count: Int = 0) async throws {
-            try send(.leftMouseDown, place)
+        func pull(from place: NSPoint, rest: Int = 0, step: CGFloat = 0, pause: Int = 8, count: Int = 0, keys: NSEvent.ModifierFlags = []) async throws {
+            try send(.leftMouseDown, place, keys)
             try await Task.sleep(for: .milliseconds(rest + 30))
             for index in 0..<count {
                 try send(.leftMouseDragged, NSPoint(x: place.x, y: place.y - step * CGFloat(index + 1)))
                 try await Task.sleep(for: .milliseconds(pause))
             }
-            try send(.leftMouseUp, NSPoint(x: place.x, y: place.y - step * CGFloat(count)))
+            try send(.leftMouseUp, NSPoint(x: place.x, y: place.y - step * CGFloat(count)), keys)
             try await Task.sleep(for: .milliseconds(250))
         }
         func middle(_ name: String) throws -> NSPoint {
@@ -200,6 +200,20 @@ extension InterfacePicture {
         try await pull(from: middle("Lamp 1"), step: 1, count: 2)
         try must(state.snapshot.semanticHash() == scene, "a click leaves the scene as it is")
         try must(started.isEmpty && state.selection.selectedObjectIDs == [lamp], "a click with a slight shake only selects (started \(started.count), selected \(state.selection.selectedObjectIDs.count))")
+        // Each press counts once, all along the row. Twice would add an object and take it away again.
+        let other = stools[0]
+        for (key, keys) in [("Shift", NSEvent.ModifierFlags.shift), ("Command", .command)] {
+            for part in [0.02, 0.25, 0.5, 0.75, 0.98] {
+                select([lamp], state)
+                try await Task.sleep(for: .milliseconds(100))
+                for (step, wanted) in [("adds", [lamp, other]), ("removes", [lamp])] {
+                    let view = try row("Stool 1")
+                    try await pull(from: view.convert(NSPoint(x: view.bounds.width * part, y: view.bounds.midY), to: nil), keys: keys)
+                    try must(state.selection.selectedObjectIDs == wanted, "a \(key) click \(step) once at \(Int(part * 100))% of the row (selected \(state.selection.selectedObjectIDs.count))")
+                }
+            }
+        }
+        select([lamp], state)
         // The eye of the selected row lies right of what can be pulled.
         try await Task.sleep(for: .milliseconds(300))
         let edge = try row("Lamp 1"), eye = edge.convert(NSPoint(x: edge.bounds.maxX + 13, y: edge.bounds.midY), to: nil)
@@ -209,6 +223,11 @@ extension InterfacePicture {
         class_replaceMethod(object_getClass(pressed), #selector(NSView.acceptsFirstMouse(for:)), imp_implementationWithBlock(accepts), "B@:@")
         try await pull(from: eye)
         try must(state.snapshot.objects[lamp]?.viewportVisible == false && state.selection.selectedObjectIDs == [lamp], "the eye still hides the object (the press went to \(Swift.type(of: pressed)))")
+        select([lamp, other], state)
+        try await Task.sleep(for: .milliseconds(300))
+        let side = try row("Lamp 1")
+        try await pull(from: side.convert(NSPoint(x: side.bounds.maxX + 2, y: side.bounds.midY), to: nil))
+        try must(state.selection.selectedObjectIDs == [lamp], "the space beside the buttons selects too (selected \(state.selection.selectedObjectIDs.count))")
         try must(edge.hitTest(edge.convert(NSPoint(x: edge.bounds.midX, y: edge.bounds.midY), to: edge.superview)) == nil, "everything but a press goes on to the row")
 
         // A drop on New Collection opens the name with the keyboard in it, also after a press on the canvas.

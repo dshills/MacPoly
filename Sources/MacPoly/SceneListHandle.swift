@@ -10,9 +10,10 @@ struct SceneListHandle: NSViewRepresentable {
     let drag: SceneListDrag
     let title: String
     let symbol: String
-    /// Called when the drag starts.
+    /// Called when the drag starts. Empty for a row that has to stay where it is.
     let items: () -> [SceneListItem]
-    var click: () -> Void = {}
+    /// Gets the keys that were held at the press. Nothing above the handle may take clicks too, or Shift would add and remove at once.
+    var click: (NSEvent.ModifierFlags) -> Void = { _ in }
 
     func makeNSView(context: Context) -> SceneListHandleView { SceneListHandleView() }
     func updateNSView(_ view: SceneListHandleView, context: Context) { view.handle = self }
@@ -26,6 +27,7 @@ final class SceneListHandleView: NSView, NSDraggingSource {
 
     var handle: SceneListHandle?
     private var start: NSPoint?
+    private var keys: NSEvent.ModifierFlags = []
 
     #if DEBUG
     /// Set by checks off screen, where no real drag may begin.
@@ -45,6 +47,7 @@ final class SceneListHandleView: NSView, NSDraggingSource {
 
     override func mouseDown(with event: NSEvent) {
         start = event.locationInWindow
+        keys = event.modifierFlags
         // A name that is being typed ends as it does with a press anywhere else in the list.
         guard let window, window.firstResponder is NSText else { return }
         var list = superview
@@ -54,9 +57,9 @@ final class SceneListHandleView: NSView, NSDraggingSource {
 
     override func mouseDragged(with event: NSEvent) {
         guard let start, let handle, hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= Self.reach else { return }
-        self.start = nil
         let items = handle.items()
         guard !items.isEmpty else { return }
+        self.start = nil
         handle.drag.begin(items)
         #if DEBUG
         if let rehearsal = Self.rehearsal { return rehearsal(items) }
@@ -66,7 +69,7 @@ final class SceneListHandleView: NSView, NSDraggingSource {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if start != nil, bounds.contains(convert(event.locationInWindow, from: nil)) { handle?.click() }
+        if start != nil, bounds.contains(convert(event.locationInWindow, from: nil)) { handle?.click(keys) }
         start = nil
     }
 

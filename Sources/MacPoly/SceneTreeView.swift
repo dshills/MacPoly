@@ -501,25 +501,27 @@ public struct SceneTreeView: View {
                                 open: { var ids = collapsed; ids.remove(row.id); setCollapsed(ids) })
     }
 
-    /// Lies over a row that can be dragged and takes its clicks too.
-    @ViewBuilder private func handle(_ row: SceneTreeIndex.Row, _ index: SceneTreeIndex, click: @escaping () -> Void = {}) -> some View {
+    /// Lies over a row and takes both its clicks and its drags. Objects that cannot be dragged now still take clicks.
+    @ViewBuilder private func handle(_ row: SceneTreeIndex.Row, _ index: SceneTreeIndex, click: ((NSEvent.ModifierFlags) -> Void)? = nil) -> some View {
         let scene = editorState.snapshot
-        let (title, symbol, isFree) = switch row.id {
+        let (title, symbol, isFree, isNamed) = switch row.id {
         case .collection(let id):
-            (scene.collections[id]?.name ?? "", "folder.fill", row.depth > 0 && renamingCollectionID != id && !scene.collectionChainLocked(id))
+            (scene.collections[id]?.name ?? "", "folder.fill", row.depth > 0 && !scene.collectionChainLocked(id), renamingCollectionID == id)
         case .object(let id):
-            (scene.objects[id]?.name ?? "", scene.objects[id].map(iconName) ?? "cube.fill", renamingObjectID != id && !scene.effectiveLocked(objectID: id))
+            (scene.objects[id]?.name ?? "", scene.objects[id].map(iconName) ?? "cube.fill", !scene.effectiveLocked(objectID: id), renamingObjectID == id)
         }
-        if isFree, SceneListDrag.mayArrange(editorState) {
+        let canMove = isFree && SceneListDrag.mayArrange(editorState)
+        if !isNamed, canMove || click != nil {
             SceneListHandle(drag: drag, title: title, symbol: symbol,
-                            items: { SceneListDrag.items(from: row.id, rows: index.rows, selected: editorState.selection.selectedObjectIDs) }, click: click)
+                            items: { canMove ? SceneListDrag.items(from: row.id, rows: index.rows, selected: editorState.selection.selectedObjectIDs) : [] },
+                            click: click ?? { _ in })
                 .accessibilityHidden(true)
         }
     }
 
-    private func click(_ object: SceneObject) {
+    private func click(_ object: SceneObject, _ keys: NSEvent.ModifierFlags) {
         guard !editorState.snapshot.effectiveLocked(objectID: object.id) else { return }
-        let additive = NSEvent.modifierFlags.contains(.shift) || NSEvent.modifierFlags.contains(.command)
+        let additive = !keys.isDisjoint(with: [.shift, .command])
         editorState.updateSelection { sel in
             if additive {
                 if let idx = sel.selectedObjectIDs.firstIndex(of: object.id) {
@@ -693,7 +695,8 @@ public struct SceneTreeView: View {
 
             Spacer(minLength: 2)
         }
-        .overlay { handle(row, index) { click(object) }.padding(.vertical, -3.5).padding(.leading, -6) }
+        // The whole row up to the buttons, or up to its end when it shows none.
+        .overlay { handle(row, index) { click(object, $0) }.padding(.vertical, -3.5).padding(.leading, -6).padding(.trailing, showFlags ? 0 : -6) }
         .followed(spacing: 6) {
             // Serene hover-reveal visibility / render / lock flags (always visible if overridden!)
             if showFlags {
@@ -703,6 +706,11 @@ public struct SceneTreeView: View {
                     effectiveRender: effectiveRender,
                     effectiveLocked: effectiveLocked
                 )
+                // The space around the buttons selects too. It ends where the handle begins, so a press never counts twice.
+                .background {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { click(object, NSEvent.modifierFlags) }
+                        .padding(.horizontal, -6).padding(.vertical, -3.5)
+                }
             }
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -721,8 +729,6 @@ public struct SceneTreeView: View {
                 .stroke(isActive ? colors.accent.opacity(0.65) : Color.clear, lineWidth: editorState.preferences.effectiveHighContrast ? 2 : 0.9)
         )
         .contentShape(Rectangle())
-        // Where no handle lies: the edge of the row, and rows that cannot be dragged now.
-        .onTapGesture { click(object) }
         .contextMenu {
             Button("Rename") {
                 renameText = object.name
