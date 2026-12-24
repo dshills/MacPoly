@@ -22,7 +22,7 @@ Click a piece that is worn to change it.
 | Sleeves | For a shirt or jacket, from short to the wrist |
 | Colors | One for the cloth and one for the collar, waistband, sole or band |
 
-On a detailed character the clothes follow when you let go of a slider.
+The clothes follow a slider while you drag it. If fitting a detailed character takes too long for that, they follow when you let go.
 
 New clothes take the colors of the project palette when the project has one. Clothes that you gave a color of your own keep it.
 

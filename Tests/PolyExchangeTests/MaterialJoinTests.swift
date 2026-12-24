@@ -128,6 +128,22 @@ final class MaterialJoinTests: XCTestCase {
         XCTAssertTrue(fbx.kept.contains { $0.contains("Color 5") })
     }
 
+    /// Clothes join the same picture as the body that wears them.
+    func testADressedCharacterJoinsItsClothes() throws {
+        func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
+        let bare = try run(empty.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, moves: .init(moves: [.walk])).command, empty)
+        let worn = try run(bare.dressCommand(Outfit.explorer.pieces, on: hero).command, bare)
+        for format in [ExchangeFormat.glb, .fbx] {
+            let made = try same(format, worn).joined
+            print("JOIN", format, made.join.sentence, made.join.kept)
+            XCTAssertLessThan(made.join.joinedMaterials, made.join.materials, format.rawValue)
+            XCTAssertLessThan(made.join.joinedDraws, made.join.draws, format.rawValue)
+            XCTAssertEqual(made.doc.skeletons.count, 1, format.rawValue)
+            XCTAssertEqual(made.doc.objects.values.filter { $0.kind.meshData?.skinBinding != nil }.count, 6, format.rawValue)
+        }
+    }
+
     func testGlassGlowTexturesAndBackSidesStayApart() throws {
         var glass = color(3), glow = color(4), leaf = color(5), textured = color(6), leaf2 = color(7)
         glass.alphaMode = .blend
