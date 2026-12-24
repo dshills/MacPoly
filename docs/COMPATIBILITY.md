@@ -131,6 +131,8 @@ A figure that takes its bones along when it is moved, turned or resized has the 
 
 A figure also remembers the clip that was last shown for it, and plays it by itself while the scene shows a clip without a part for it. Such a project has the required feature `own-clips.v1`. Files for other programs hold each clip with its own keys only.
 
+Hair made from a hairstyle keeps its settings, and the project then has the required feature `hair-styles.v1`. Groomed hair with curl, frizz or a braid has `groom-shape.v1`. Earlier versions of MacPoly refuse to open such a project. Groomed hair without them is written as before.
+
 A motion cache holds the place of every point of a mesh for every frame, recorded from the object itself or read from a file. A project with one has the required feature `mesh-cache.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
 - While a cache plays, it stands in for the object's bones and shape keys. Modifiers still run on top. Solved physics comes before a cache.
