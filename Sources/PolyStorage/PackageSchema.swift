@@ -1398,7 +1398,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes",
+        "textBlocks", "referencePictures", "palettes", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1717,6 +1717,10 @@ public enum PackageCodec {
             try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
             sceneObj["referencePictures"] = encodeReferencePictures(snapshot.referencePictures)
         }
+        if !snapshot.palettes.isEmpty {
+            try ProjectPalette.validate(snapshot.palettes)
+            sceneObj["palettes"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(snapshot.palettes), memberName: member, limits: limits)
+        }
         if !snapshot.assets.isEmpty {
             try snapshot.validateAssets()
             sceneObj["assets"] = encodeAssets(snapshot)
@@ -1783,6 +1787,7 @@ public enum PackageCodec {
         let sceneLayout: SceneLayout?
         let textBlocks: [TextBlock]
         let referencePictures: [ReferencePicture]
+        let palettes: [ProjectPalette]
         let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
@@ -2566,6 +2571,13 @@ public enum PackageCodec {
         let physics = try dict["physics"].map {
             try decodePhysics(ScenePhysics.self, from: $0, name: "the scene", member: member, lossless: &lossless, limits: limits)
         }
+        let palettes: [ProjectPalette] = try dict["palettes"].map { value in
+            do {
+                let palettes = try JSONDecoder().decode([ProjectPalette].self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                try ProjectPalette.validate(palettes)
+                return palettes
+            } catch { throw StorageError.schemaValidationFailed(member: member, detail: "The project palette is damaged. \(error.localizedDescription)") }
+        } ?? []
         return DecodedScenePayload(
             sequenceTimeline: sequenceTimeline,
             name: name,
@@ -2576,6 +2588,7 @@ public enum PackageCodec {
             sceneLayout: layout,
             textBlocks: textBlocks,
             referencePictures: try dict["referencePictures"].map { try decodeReferencePictures($0, member: member) } ?? [],
+            palettes: palettes,
             assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,
             drawing: drawing,

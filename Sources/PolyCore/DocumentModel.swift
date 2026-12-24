@@ -268,6 +268,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var libraryLinks: [LibraryLink]
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
+    /// Colors that the whole project shares. At most one for now.
+    public var palettes: [ProjectPalette] = []
     /// What other projects can use from this one.
     public var assets: [AssetMark]
     public var drawing: DrawingProject?
@@ -811,6 +813,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedBool(flag)
             }
             feedString(picture.depth.rawValue)
+        }
+        for palette in palettes {
+            feedTag("palettes.v1")
+            if let data = try? LibraryCoding.data(palette) { hasher.update(data: data) }
         }
         for mark in assets {
             feedTag("asset-marks.v1")

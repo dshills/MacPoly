@@ -99,6 +99,7 @@ enum MCPToolGuide {
         "texture_set": ["atlas", "combine", "merge", "shared", "share", "pack", "one", "material", "draw", "calls"],
         "detail_bake": ["high", "low", "poly", "highpoly", "lowpoly", "roughness", "metal", "emission", "glow", "transfer", "texture", "normal"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
+        "project_palette": ["palette", "colors", "theme", "season", "summer", "winter", "night", "look", "looks", "recolor", "swap", "style", "scheme"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
@@ -201,6 +202,7 @@ enum MCPToolGuide {
         case "texture_set": return "Sharing one set of textures"
         case "detail_bake": return "Drawing fine detail onto light models"
         case "game_asset_palette": return "Sharing one color palette"
+        case "project_palette": return "Choosing the colors of the project"
         case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"
         case "material_create": return "Mixing \(name ?? "a material")"
         case "material_assign": return with("Coloring", "an object")

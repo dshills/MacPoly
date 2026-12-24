@@ -262,7 +262,7 @@ public extension DocumentSnapshot {
             next.grooms[object.id] = source.grooms[id]
             if let mesh = original.kind.meshData?.meshID, next.meshes[ns.map(mesh)] == nil {
                 let new = ns.map(mesh), bundle = try MeshBundle(source, mesh, as: new)
-                next.meshes[new] = bundle.mesh
+                next.meshes[new] = home ? bundle.mesh : try bundle.mesh.withoutPaletteKeys()
                 next.sculpts[new] = bundle.sculpt
                 next.geometrySources[new] = bundle.geometry
                 next.meshNames[new] = object.name

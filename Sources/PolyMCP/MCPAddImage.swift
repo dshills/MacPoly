@@ -51,7 +51,7 @@ extension MCPToolRegistry {
                     }
                 }
             }
-            guard let data = Self.png(pixels, width: width, height: height) else { throw fail("The picture could not be made.") }
+            guard let data = PaletteSheet.png(pixels, width: width, height: height) else { throw fail("The picture could not be made.") }
             let name = args["name"]?.stringValue ?? ""
             image = ImageResource(name: name.isEmpty ? "Palette" : name, format: .png, width: width, height: height, encodedBytes: data)
             cells = .array(rows.enumerated().map { y, row in
