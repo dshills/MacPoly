@@ -270,6 +270,10 @@ class Commands:
         """Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear."""
         return self.command('character.hair', **{"id": id, "skeletonID": skeleton_id, "style": style, "finish": finish, "length": length, "volume": volume, "parting": parting, "curl": curl, "mess": mess, "density": density, "seed": seed, "color": color})
 
+    def character_blink(self, *, id: str, enabled: bool | None = None) -> dict:
+        """Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already."""
+        return self.command('character.blink', **{"id": id, "enabled": enabled})
+
     def character_moves(self, *, skeleton_id: str, name: str | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
         """Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters."""
         return self.command('character.moves', **{"skeletonID": skeleton_id, "name": name, "moves": moves, "style": style, "speed": speed, "fps": fps, "replace": replace})

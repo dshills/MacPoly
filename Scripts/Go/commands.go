@@ -1094,6 +1094,25 @@ func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, 
 	return result, err
 }
 
+// CharacterBlinkFields are the fields of character.blink.
+type CharacterBlinkFields struct {
+	ID      string `json:"id"`
+	Enabled *bool  `json:"enabled,omitempty"`
+}
+
+// CharacterBlinkResult is what character.blink returns.
+type CharacterBlinkResult struct {
+	ID      string `json:"id"`
+	Enabled bool   `json:"enabled"`
+}
+
+// CharacterBlink: Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
+func (s *Scene) CharacterBlink(fields CharacterBlinkFields) (CharacterBlinkResult, error) {
+	var result CharacterBlinkResult
+	err := s.Command("character.blink", fields, &result)
+	return result, err
+}
+
 // CharacterMovesFields are the fields of character.moves.
 type CharacterMovesFields struct {
 	SkeletonID string   `json:"skeletonID"`

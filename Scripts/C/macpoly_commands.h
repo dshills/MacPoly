@@ -1316,6 +1316,17 @@ typedef struct {
 mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields);
 
 typedef struct {
+    const char *id;
+    mp_flag enabled; /* optional */
+} mp_character_blink_fields;
+typedef struct {
+    const char *id;
+    bool enabled;
+} mp_character_blink_result;
+/* Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already. */
+mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_blink_fields fields);
+
+typedef struct {
     const char *skeleton_id;
     const char *name; /* optional */
     mp_texts moves; /* optional */

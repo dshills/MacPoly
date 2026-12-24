@@ -807,6 +807,19 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
     return result;
 }
 
+mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_blink_fields fields) {
+    mp_character_blink_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    if (fields.enabled.set) mp_put_bool(&w, "enabled", fields.enabled.value);
+    const mp_json *reply = mp_command(scene, "character.blink", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.enabled = mp_get(reply, "enabled") && mp_get(reply, "enabled")->flag;
+    return result;
+}
+
 mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields) {
     mp_character_moves_result result = {0};
     if (mp_failed(scene)) return result;

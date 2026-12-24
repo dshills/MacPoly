@@ -1711,6 +1711,36 @@ impl FromJson for CharacterHairResult {
     }
 }
 
+/// The fields of character.blink.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterBlinkFields<'a> {
+    pub id: &'a str,
+    pub enabled: Option<bool>,
+}
+
+impl Fields for CharacterBlinkFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("enabled", &self.enabled);
+    }
+}
+
+/// What character.blink returns.
+#[derive(Clone, Debug)]
+pub struct CharacterBlinkResult {
+    pub id: String,
+    pub enabled: bool,
+}
+
+impl FromJson for CharacterBlinkResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterBlinkResult {
+            id: needed(json, "id")?,
+            enabled: needed(json, "enabled")?,
+        })
+    }
+}
+
 /// The fields of character.moves.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterMovesFields<'a> {
@@ -3036,6 +3066,11 @@ impl Scene {
     /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
     pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
         self.command("character.hair", &fields)
+    }
+
+    /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
+    pub fn character_blink(&self, fields: CharacterBlinkFields) -> Result<CharacterBlinkResult> {
+        self.command("character.blink", &fields)
     }
 
     /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.

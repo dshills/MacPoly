@@ -4361,6 +4361,52 @@
       "changes" : true,
       "fields" : [
         {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "enabled",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "character.blink",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "enabled",
+          "required" : true,
+          "type" : "flag"
+        }
+      ],
+      "summary" : "Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
           "name" : "skeletonID",
           "required" : true,
           "type" : "id"
@@ -9125,6 +9171,7 @@
     "plain" : [
       "capabilities",
       "character.add",
+      "character.blink",
       "character.gun",
       "character.hair",
       "character.moves",
