@@ -43,6 +43,23 @@ final class HairStyleTests: XCTestCase {
         }
     }
 
+    func testHairAroundTheEarsLiesCloseWhenTheTopStandsUp() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
+            let scene = try run(empty.characterCommand(CharacterBody(.hero, detail: detail), name: "Hero", objectID: hero, moves: .init(moves: [.idle])).command, empty), head = try scene.hairHead(of: hero)
+            for cut in [HairStyle.Cut.swept, .spiky] {
+                for finish in HairStyle.Finish.allCases {
+                    for seed in 1...4 as ClosedRange<UInt64> {
+                        var growth = HairGrowth(HairStyle(cut, finish: finish, seed: seed), on: head)
+                        let points = growth.locks().flatMap(\.points), off = points.filter { $0.y < 0 }.map { simd_length(SIMD2($0.x, $0.z)) - head.radius(HairHead.way(atan2($0.x, $0.z), 0)) }
+                        XCTAssertLessThan(try XCTUnwrap(off.max()), 0.1, "\(cut) as \(finish) on \(detail) sticks out like whiskers")
+                        XCTAssertGreaterThan(try XCTUnwrap(points.map { simd_length($0) - head.radius(simd_normalize($0)) }.max()), 0.12, "\(cut) as \(finish) on \(detail) still stands up on top")
+                    }
+                }
+            }
+        }
+    }
+
     func testFollowsTheHeadAndLongHairFollowsTheChest() throws {
         let (scene, hero, hair) = try dressed(HairStyle(.long), turn: 90), data = try XCTUnwrap(scene.objects[hair]?.kind.meshData), binding = try XCTUnwrap(data.skinBinding)
         XCTAssertEqual(binding.skeletonID, scene.objects[hero]?.kind.meshData?.skinBinding?.skeletonID)
