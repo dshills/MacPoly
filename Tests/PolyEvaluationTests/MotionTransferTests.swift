@@ -94,6 +94,36 @@ final class MotionTransferTests: XCTestCase {
         }
     }
 
+    /// Where a figure stands, which way it looks and how big somebody made it later must not matter.
+    func testMovedTurnedAndResizedFigures() throws {
+        for (sourceTurn, targetTurn, size) in [(130.0, 0.0, 1.0), (-60, 75, 1.7), (0, 180, 0.4)] {
+            let hero = try add(CharacterBody(.hero), "Hero", at: [2, 0.5, -3], turn: sourceTurn, moves: .init(moves: [.walk, .attack, .jump]))
+            let both = try add(CharacterBody(.tall), "Friend", at: [-4, 0, 1], turn: targetTurn, moves: .init(moves: []), to: hero.scene)
+            var scene = both.scene, rig = try XCTUnwrap(scene.skeletons[both.rig])
+            for i in rig.joints.indices {
+                rig.joints[i].restLocalTransform.translation *= size
+                rig.joints[i].boneLength *= size
+            }
+            for i in rig.ikConstraints.indices {
+                rig.ikConstraints[i].targetWorldPosition *= size
+                rig.ikConstraints[i].poleTargetPosition = rig.ikConstraints[i].poleTargetPosition.map { $0 * size }
+            }
+            rig.recomputeInverseBindMatrices()
+            scene.skeletons[both.rig] = rig
+            let body = try XCTUnwrap(scene.objects.values.first { $0.name == "Friend" }).id
+            scene.objects[body]?.transform.translation *= size
+            scene.objects[body]?.transform.scale = SIMD3(repeating: size)
+            for move in hero.moves {
+                let place = "\(move.name), size \(size)", made = try bring(move.clipID, from: hero.rig, to: both.rig, in: scene, .init(tempo: .recorded)), found = try check(made.clip, both.rig, made.scene)
+                // Gravity does not grow with a figure, so a giant at the pace of a child falls too fast.
+                XCTAssertEqual(found.findings.filter { size == 1 || $0.problem != .wrongFall }.map(\.message), [], place)
+                for pair in [(BodyPart.leftUpperArm, BodyPart.leftForearm), (.rightForearm, .rightHand), (.neck, .head)] {
+                    XCTAssertLessThan(try turnedAway(pair, (try XCTUnwrap(scene.clips[move.clipID]), hero.rig), (made.clip, both.rig), made.scene, turn: targetTurn - sourceTurn), 2, "\(place) \(pair)")
+                }
+            }
+        }
+    }
+
     func testForeignNamesAndRestPosesKeepDirections() throws {
         for (tool, names) in foreign {
             let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk, .attack])), both = try add(CharacterBody(.realistic), "Guest", moves: .init(moves: []), to: hero.scene)
