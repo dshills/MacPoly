@@ -281,7 +281,7 @@ public struct InspectorView: View {
                         Text(editorState.snapshot.displayUnit.format(dist))
                             .font(.caption.monospacedDigit())
                     }
-                case .inset(_, _, let thick, let depth):
+                case .inset(_, _, let thick, let depth, let each):
                     HStack {
                         Text("Thickness")
                         Slider(value: Binding(
@@ -300,6 +300,12 @@ public struct InspectorView: View {
                         Text(editorState.snapshot.displayUnit.format(depth))
                             .font(.caption.monospacedDigit())
                     }
+                    Toggle("Each Face", isOn: Binding(
+                        get: { each },
+                        set: { editorState.updateInsetPreview(thickness: thick, depth: depth, individual: $0) }
+                    ))
+                    .help("Give every selected face its own border. Off, faces that lie in one plane share one.")
+                    .accessibilityIdentifier("macpoly.modal.inset.eachFace")
                 case .bevel(_, _, let width, let segs):
                     let unit = editorState.snapshot.displayUnit
                     editFactor("Width (\(unit.symbol))", unit.fromMeters(width),

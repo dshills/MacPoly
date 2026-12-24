@@ -358,4 +358,20 @@ final class ModelingToolsUITests: XCTestCase {
         undo("Use “Gable Roof”")
         XCTAssertTrue(heading.waitForNonExistence(timeout: 5), "One undo must take the roof away.")
     }
+
+    /// Inset on a whole cube starts with Each Face on, because its faces have no common border, and the switch can be clicked.
+    @MainActor
+    func testInsetGivesEveryFaceItsOwnBorder() throws {
+        startEditing()
+        app.typeKey("a", modifierFlags: .command)
+        waitForCanvas("6 faces selected")
+        app.typeKey("i", modifierFlags: [])
+        let each = element("macpoly.modal.inset.eachFace")
+        XCTAssertTrue(each.waitForExistence(timeout: 5), "Inset must offer Each Face.")
+        XCTAssertEqual("\(each.value ?? "")", "1", "A whole cube can only be inset face by face.")
+        apply()
+        waitForParts("3", 30, "Every face must have a border of four.")
+        undo("Inset Faces")
+        waitForParts("3", 6, "One undo must take all borders away.")
+    }
 }

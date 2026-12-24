@@ -709,6 +709,13 @@ PGStatus pg_mesh_inset_faces(
     PGDiagnosticList* outDiagnostics
 );
 
+// Inset every selected face on its own in one pass. Faces that touch get a
+// border each, need not lie in one plane, and may be slightly bent.
+PGStatus pg_mesh_inset_individual(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double thickness, double depth,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+);
+
 PGStatus pg_mesh_loop_cut(
     PGMeshRef mesh,
     uint64_t startEdgeID,

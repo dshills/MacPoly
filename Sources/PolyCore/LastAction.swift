@@ -502,8 +502,9 @@ extension MeshEditOperation {
             return [factor(value), .init("neighbor", "Direction", .count, Double(neighbor + 1), 1...64)]
         case .extrude(let distance, let individual):
             return [.init("distance", "Distance", .length, distance, any), .init("individual", "Each face on its own", .toggle, individual ? 1 : 0, 0...1)]
-        case .inset(let thickness, let depth):
-            return [.init("thickness", "Width", .length, thickness, 0...1e6), .init("depth", "Depth", .length, depth, any)]
+        case .inset(let thickness, let depth, let individual):
+            return [.init("thickness", "Width", .length, thickness, 0...1e6), .init("depth", "Depth", .length, depth, any),
+                    .init("individual", "Each face on its own", .toggle, individual ? 1 : 0, 0...1)]
         case .bevel(let width, let segments, let profile, let corner):
             return [.init("width", "Width", .length, width, 1e-6...1e6), .init("segments", "Steps", .count, Double(segments), 1...32),
                     .init("profile", "Profile", .number, profile, 0...1),
@@ -549,7 +550,8 @@ extension MeshEditOperation {
         case .extrudeEdges(let delta): return .extrudeEdges(worldDelta: LastAction.setting(delta, "move", id, v))
         case .vertexSlide(let factor, let neighbor): return .vertexSlide(factor: pick("factor", factor), neighborIndex: id == "neighbor" ? Int(v) - 1 : neighbor)
         case .extrude(let distance, let individual): return .extrude(distance: pick("distance", distance), individual: id == "individual" ? v > 0.5 : individual)
-        case .inset(let thickness, let depth): return .inset(thickness: pick("thickness", thickness), depth: pick("depth", depth))
+        case .inset(let thickness, let depth, let individual):
+            return .inset(thickness: pick("thickness", thickness), depth: pick("depth", depth), individual: id == "individual" ? v > 0.5 : individual)
         case .bevel(let width, let segments, let profile, let corner):
             return .bevel(width: pick("width", width), segments: pick("segments", segments), profile: pick("profile", profile),
                           corner: id == "corner" ? MeshBevelCorner.allCases[Int(v)] : corner)

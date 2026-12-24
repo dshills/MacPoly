@@ -967,12 +967,14 @@ PGStatus pg_mesh_extrude_region(
 // pg_mesh_inset_faces
 // ============================================================================
 
-PGStatus pg_mesh_inset_faces(
+/// One region for all faces, or a region for every face on its own.
+static PGStatus insetRegions(
     PGMeshRef mesh,
     const uint64_t* faceIDs,
     size_t faceCount,
     double thickness,
     double depth,
+    bool eachFace,
     PGMeshRef* outMesh,
     PGRemapTable* outRemap,
     PGDiagnosticList* outDiagnostics
@@ -998,6 +1000,43 @@ PGStatus pg_mesh_inset_faces(
             return PG_ERR_INVALID_ARGUMENT;
         }
 
+        struct BoundEdge {
+            uint32_t faceIdx;
+            uint32_t cornerIdx;
+            uint64_t v0;
+            uint64_t v1;
+        };
+        struct Region {
+            std::unordered_set<uint64_t> verts;
+            std::vector<BoundEdge> loop;
+            std::vector<PGVec3d> origPts, insetPts;
+            PGVec3d normal;
+        };
+        std::vector<std::unordered_set<uint32_t>> selections;
+        if (eachFace) {
+            // Mesh order makes new IDs independent of the order of the selection.
+            std::vector<uint32_t> order(selFaces.begin(), selFaces.end());
+            std::sort(order.begin(), order.end());
+            size_t sides = 0;
+            for (uint32_t fi : order) sides += mesh->faces[fi].cornerCount;
+            if (mesh->corners.size() + 4 * sides - 2 * (mesh->faces.size() + sides) > 5'000'000) {
+                db.add(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_FACE, faceIDs[0], "Select fewer faces, so that the result fits five million triangles.");
+                db.flush(outDiagnostics);
+                return PG_ERR_LIMIT_EXCEEDED;
+            }
+            selections.reserve(order.size());
+            for (uint32_t fi : order) selections.push_back({fi});
+        } else {
+            selections.push_back(std::move(selFaces));
+        }
+        constexpr size_t kNoRegion = SIZE_MAX;
+        std::vector<size_t> regionOf(mesh->faces.size(), kNoRegion);
+        std::vector<Region> regions;
+        regions.reserve(selections.size());
+
+        for (const auto& selFaces : selections) {
+        const uint64_t firstFace = eachFace ? mesh->faces[*selFaces.begin()].id : faceIDs[0];
+        for (uint32_t fi : selFaces) regionOf[fi] = regions.size();
         // Compute plane normal and verify planarity across selected faces
         PGVec3d planeNormal{0, 0, 0};
         PGVec3d centroid{0, 0, 0};
@@ -1014,13 +1053,14 @@ PGStatus pg_mesh_inset_faces(
         }
         planeNormal = normalize(planeNormal);
         if (lengthSq(planeNormal) < 0.5 || ptCount == 0) {
-            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, faceIDs[0], "These faces point in opposite directions, so they have no common plane to inset in. Inset each face on its own, or choose faces that lie in one plane.");
+            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, firstFace, "These faces point in opposite directions, so they have no common plane to inset in. Inset each face on its own, or choose faces that lie in one plane.");
             db.flush(outDiagnostics);
             return PG_ERR_DEGENERATE_GEOMETRY;
         }
         centroid = mul(centroid, 1.0 / static_cast<double>(ptCount));
 
-        double planarityTol = std::max(1e-5, mesh->tolerance * 1e4);
+        // A face on its own may be slightly bent. Its border follows its own corners.
+        double planarityTol = eachFace ? INFINITY : std::max(1e-5, mesh->tolerance * 1e4);
         for (uint32_t fi : selFaces) {
             const auto& f = mesh->faces[fi];
             for (uint32_t k = 0; k < f.cornerCount; ++k) {
@@ -1034,12 +1074,6 @@ PGStatus pg_mesh_inset_faces(
         }
 
         // Collect boundary edges of selFaces
-        struct BoundEdge {
-            uint32_t faceIdx;
-            uint32_t cornerIdx;
-            uint64_t v0;
-            uint64_t v1;
-        };
         std::vector<BoundEdge> bEdges;
         std::unordered_map<uint64_t, BoundEdge> nextByV0;
         std::unordered_map<uint64_t, BoundEdge> prevByV1;
@@ -1069,7 +1103,7 @@ PGStatus pg_mesh_inset_faces(
         }
 
         if (bEdges.empty()) {
-            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, faceIDs[0], "Closed selection without boundary cannot be inset");
+            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, firstFace, "Closed selection without boundary cannot be inset");
             db.flush(outDiagnostics);
             return PG_ERR_UNSUPPORTED_OPERATION;
         }
@@ -1090,7 +1124,7 @@ PGStatus pg_mesh_inset_faces(
         } while (curV != startV && loop.size() <= bEdges.size());
 
         if (curV != startV || loop.size() != bEdges.size()) {
-            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, faceIDs[0], "Inset region has holes or multiple disconnected loops");
+            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, firstFace, "Inset region has holes or multiple disconnected loops");
             db.flush(outDiagnostics);
             return PG_ERR_UNSUPPORTED_OPERATION;
         }
@@ -1149,9 +1183,11 @@ PGStatus pg_mesh_inset_faces(
         double insetArea = computePolygonArea(insetPts, planeNormal);
         if (dot(insetN, planeNormal) < 0.5 || insetArea <= mesh->tolerance * mesh->tolerance ||
             isPolygonSelfCrossing2D(insetPts, planeNormal, mesh->tolerance)) {
-            db.add(PG_ERR_COLLISION, PG_DOMAIN_FACE, faceIDs[0], insetArea, mesh->tolerance * mesh->tolerance, "Inset offset collapses or self-intersects");
+            db.add(PG_ERR_COLLISION, PG_DOMAIN_FACE, firstFace, insetArea, mesh->tolerance * mesh->tolerance, "Inset offset collapses or self-intersects");
             db.flush(outDiagnostics);
             return PG_ERR_COLLISION;
+        }
+        regions.push_back({std::move(selVerts), std::move(loop), std::move(origPts), std::move(insetPts), planeNormal});
         }
 
         // Build new vertices & faces
@@ -1160,10 +1196,15 @@ PGStatus pg_mesh_inset_faces(
         uint64_t nextID = mesh->nextID;
 
         std::vector<PGVertexRecord> newVerts = mesh->vertices;
-        std::unordered_map<uint64_t, uint64_t> insetVertMap;
+        std::vector<std::unordered_map<uint64_t, uint64_t>> insetVertMaps(regions.size());
+        std::vector<BoundEdge> allLoops;
+        for (size_t r = 0; r < regions.size(); ++r) {
+        const auto& [selVerts, loop, origPts, insetPts, planeNormal] = regions[r];
+        auto& insetVertMap = insetVertMaps[r];
         std::unordered_set<uint64_t> bVertSet;
+        allLoops.insert(allLoops.end(), loop.begin(), loop.end());
 
-        for (size_t i = 0; i < n; ++i) {
+        for (size_t i = 0; i < loop.size(); ++i) {
             uint64_t origVID = loop[i].v0;
             bVertSet.insert(origVID);
             uint32_t origVI = mesh->vertIndex.at(origVID);
@@ -1184,15 +1225,17 @@ PGStatus pg_mesh_inset_faces(
                 insetVertMap[vid] = vid;
             }
         }
+        }
 
         auto preservedEdges = collectPreservedEdges(*mesh);
         std::vector<FaceSpec> newFaces;
-        newFaces.reserve(mesh->faces.size() + n);
+        newFaces.reserve(mesh->faces.size() + allLoops.size());
 
         // Retain cap corner IDs, UVs, pins and authored layers.
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
             FaceSpec fs = faceToSpec(*mesh, fi, false);
-            if (selFaces.count(fi)) {
+            if (regionOf[fi] != kNoRegion) {
+                const auto& insetVertMap = insetVertMaps[regionOf[fi]];
                 for (auto& vid : fs.vertexIDs) vid = insetVertMap.at(vid);
                 for (auto& cf : fs.cornerFlags) cf &= ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL);
                 remap.selectedResult.push_back(fs.id);
@@ -1202,8 +1245,13 @@ PGStatus pg_mesh_inset_faces(
 
         // A duplicated pair of edge UVs would collapse every rim quad.
         // Unroll a strip using the boundary length and the sloped rim width.
-        double runningU = 0.0;
         const auto vSpan = static_cast<float>(std::hypot(thickness, depth));
+        for (size_t r = 0; r < regions.size(); ++r) {
+        const auto& loop = regions[r].loop;
+        const auto& origPts = regions[r].origPts;
+        const auto& insetVertMap = insetVertMaps[r];
+        const size_t n = loop.size();
+        double runningU = 0.0;
         for (size_t i = 0; i < n; ++i) {
             const auto& be = loop[i];
             uint64_t i0 = insetVertMap.at(be.v0);
@@ -1223,10 +1271,11 @@ PGStatus pg_mesh_inset_faces(
             remap.createdFaces.push_back(rim.id);
             newFaces.push_back(std::move(rim));
         }
+        }
 
         std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
             mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false));
-        finishRegionEdit(*mesh, *candidate, loop);
+        finishRegionEdit(*mesh, *candidate, allLoops);
         PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
@@ -1235,6 +1284,20 @@ PGStatus pg_mesh_inset_faces(
     } catch (...) {
         return handleUnknownException(outDiagnostics);
     }
+}
+
+PGStatus pg_mesh_inset_faces(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double thickness, double depth,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+) {
+    return insetRegions(mesh, faceIDs, faceCount, thickness, depth, false, outMesh, outRemap, outDiagnostics);
+}
+
+PGStatus pg_mesh_inset_individual(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double thickness, double depth,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
+) {
+    return insetRegions(mesh, faceIDs, faceCount, thickness, depth, true, outMesh, outRemap, outDiagnostics);
 }
 
 // ============================================================================

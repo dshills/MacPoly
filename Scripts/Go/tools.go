@@ -3117,6 +3117,8 @@ type MeshInsetTool struct {
 	FaceDirection *string `json:"faceDirection,omitempty"`
 	// Explicit face IDs to inset.
 	FaceIDs []int `json:"faceIDs,omitempty"`
+	// Give each face its own border, so the faces need not lie in one plane. Default false.
+	Individual *bool `json:"individual,omitempty"`
 }
 
 // MeshInset: Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
