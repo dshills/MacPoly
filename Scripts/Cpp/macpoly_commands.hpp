@@ -118,6 +118,8 @@ public:
     void rig_drive_shape(mp_rig_drive_shape_fields fields) const { mp_cmd_rig_drive_shape(raw, fields); check(raw); }
     /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
     mp_character_add_result character_add(mp_character_add_fields fields) const { auto result = mp_cmd_character_add(raw, fields); check(raw); return result; }
+    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+    mp_character_hair_result character_hair(mp_character_hair_fields fields) const { auto result = mp_cmd_character_hair(raw, fields); check(raw); return result; }
     /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
     mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.

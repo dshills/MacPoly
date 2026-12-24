@@ -343,7 +343,9 @@ pub struct MeshGroomTool<'a> {
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Guide operation One of: comb, grow, trim, smooth, density, radius.
+    /// 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides.
+    pub braid: Option<f64>,
+    /// What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. One of: comb, grab, slide, pinch, puff, smooth, grow, trim, density, radius.
     pub brush: Option<&'a str>,
     /// Interpolated children per guide, 0 to 16.
     pub children: Option<i64>,
@@ -351,7 +353,11 @@ pub struct MeshGroomTool<'a> {
     pub clump: Option<f64>,
     /// Guide count, 1 to 100000.
     pub count: Option<i64>,
-    /// Reverse density, size or comb.
+    /// 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later.
+    pub curl: Option<f64>,
+    /// 0 smooth to 1 wild single hairs.
+    pub frizz: Option<f64>,
+    /// Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke.
     pub invert: Option<bool>,
     /// Initial guide length.
     pub length: Option<f64>,
@@ -380,10 +386,13 @@ impl Fields for MeshGroomTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
         out.field("object", &self.object);
+        out.optional("braid", &self.braid);
         out.optional("brush", &self.brush);
         out.optional("children", &self.children);
         out.optional("clump", &self.clump);
         out.optional("count", &self.count);
+        out.optional("curl", &self.curl);
+        out.optional("frizz", &self.frizz);
         out.optional("invert", &self.invert);
         out.optional("length", &self.length);
         out.optional("materialSlot", &self.material_slot);
@@ -1804,6 +1813,48 @@ impl Fields for MotionCheckTool<'_> {
         out.optional("clips", &self.clips);
         out.optional("skeleton", &self.skeleton);
         out.optional("speed", &self.speed);
+    }
+}
+
+/// The settings of `Tools::character_hair`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHairTool<'a> {
+    /// Name or UUID of the character, its armature or its hair.
+    pub character: &'a str,
+    /// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+    pub color: Option<&'a str>,
+    /// 0 straight to 1 curly.
+    pub curl: Option<f64>,
+    /// 0.3 to 4, where 1 is usual. More locks need more triangles.
+    pub density: Option<f64>,
+    /// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
+    pub finish: Option<&'a str>,
+    /// 0.3 to 3, where 1 is usual for the style.
+    pub length: Option<f64>,
+    /// 0 tidy to 1 wild.
+    pub mess: Option<f64>,
+    /// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+    pub part: Option<f64>,
+    /// Another number lays the locks a little differently.
+    pub seed: Option<i64>,
+    /// The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid.
+    pub style: Option<&'a str>,
+    /// 0.3 to 2.5, where 1 is usual for the style.
+    pub volume: Option<f64>,
+}
+impl Fields for CharacterHairTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("color", &self.color);
+        out.optional("curl", &self.curl);
+        out.optional("density", &self.density);
+        out.optional("finish", &self.finish);
+        out.optional("length", &self.length);
+        out.optional("mess", &self.mess);
+        out.optional("part", &self.part);
+        out.optional("seed", &self.seed);
+        out.optional("style", &self.style);
+        out.optional("volume", &self.volume);
     }
 }
 
@@ -12016,7 +12067,7 @@ impl Tools<'_> {
         self.0.tool("motion_trails", &settings)
     }
 
-    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
     pub fn character_add(&self, settings: CharacterAddTool) -> Result<ToolReply> {
         self.0.tool("character_add", &settings)
     }
@@ -12029,6 +12080,11 @@ impl Tools<'_> {
     /// Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
     pub fn motion_check(&self, settings: MotionCheckTool) -> Result<ToolReply> {
         self.0.tool("motion_check", &settings)
+    }
+
+    /// Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
+    pub fn character_hair(&self, settings: CharacterHairTool) -> Result<ToolReply> {
+        self.0.tool("character_hair", &settings)
     }
 
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: \[{"frame":0,"moves":\[{"bone":"Thigh.L","axis":\[1,0,0\],"degrees":-25},{"bone":"Thigh.R","axis":\[1,0,0\],"degrees":25}\]},{"frame":12,"mirrorOf":0}\] with loopFrame 24.
