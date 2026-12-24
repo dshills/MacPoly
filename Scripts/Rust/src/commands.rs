@@ -768,6 +768,50 @@ impl FromJson for MeshEditResult {
     }
 }
 
+/// The fields of mesh.reduce.
+#[derive(Clone, Copy, Default)]
+pub struct MeshReduceFields<'a> {
+    pub id: &'a str,
+    pub triangles: i64,
+    pub protect: Option<&'a [&'a str]>,
+    pub protection: Option<f64>,
+    pub symmetric: Option<bool>,
+}
+
+impl Fields for MeshReduceFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("triangles", &self.triangles);
+        out.optional("protect", &self.protect);
+        out.optional("protection", &self.protection);
+        out.optional("symmetric", &self.symmetric);
+    }
+}
+
+/// What mesh.reduce returns.
+#[derive(Clone, Debug)]
+pub struct MeshReduceResult {
+    pub vertex_count: i64,
+    pub edge_count: i64,
+    pub face_count: i64,
+    pub triangles: i64,
+    pub before: i64,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for MeshReduceResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MeshReduceResult {
+            vertex_count: needed(json, "vertexCount")?,
+            edge_count: needed(json, "edgeCount")?,
+            face_count: needed(json, "faceCount")?,
+            triangles: needed(json, "triangles")?,
+            before: needed(json, "before")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of mesh.layers.
 #[derive(Clone, Copy, Default)]
 pub struct MeshLayersFields<'a> {
@@ -1066,6 +1110,140 @@ impl FromJson for RigsListResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(RigsListResult {
             rigs: needed(json, "rigs")?,
+        })
+    }
+}
+
+/// The fields of object.attachToBone.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectAttachToBoneFields<'a> {
+    pub ids: &'a [&'a str],
+    pub skeleton_id: &'a str,
+    pub bone_id: &'a str,
+    /// keep, bone
+    pub place: Option<&'a str>,
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectAttachToBoneFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("boneID", &self.bone_id);
+        out.optional("place", &self.place);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.attachToBone returns.
+#[derive(Clone, Debug)]
+pub struct ObjectAttachToBoneResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectAttachToBoneResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectAttachToBoneResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of object.pickUp.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectPickUpFields<'a> {
+    pub ids: &'a [&'a str],
+    pub skeleton_id: &'a str,
+    pub bone_id: &'a str,
+    /// keep, bone
+    pub place: Option<&'a str>,
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectPickUpFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("boneID", &self.bone_id);
+        out.optional("place", &self.place);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.pickUp returns.
+#[derive(Clone, Debug)]
+pub struct ObjectPickUpResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectPickUpResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectPickUpResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of object.letGo.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectLetGoFields<'a> {
+    pub ids: &'a [&'a str],
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectLetGoFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.letGo returns.
+#[derive(Clone, Debug)]
+pub struct ObjectLetGoResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectLetGoResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectLetGoResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of object.detachFromBone.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectDetachFromBoneFields<'a> {
+    pub ids: &'a [&'a str],
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectDetachFromBoneFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.detachFromBone returns.
+#[derive(Clone, Debug)]
+pub struct ObjectDetachFromBoneResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectDetachFromBoneResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectDetachFromBoneResult {
+            notes: needed(json, "notes")?,
         })
     }
 }
@@ -1396,6 +1574,82 @@ impl FromJson for MotionCheckResult {
     fn from_json(json: &Json) -> Option<Self> {
         Some(MotionCheckResult {
             clips: needed(json, "clips")?,
+        })
+    }
+}
+
+/// The fields of motion.transfer.
+#[derive(Clone, Copy, Default)]
+pub struct MotionTransferFields<'a> {
+    pub skeleton_id: &'a str,
+    pub source_skeleton_id: &'a str,
+    pub clip_id: &'a str,
+    pub name: Option<&'a str>,
+    /// natural, recorded
+    pub tempo: Option<&'a str>,
+    /// keep, onTheSpot, overGround
+    pub travel: Option<&'a str>,
+    pub faces_forward: Option<bool>,
+    pub plant_feet: Option<bool>,
+    pub loops: Option<bool>,
+    pub start_frame: Option<i64>,
+    pub end_frame: Option<i64>,
+    pub fps: Option<i64>,
+    pub bones: Option<&'a [&'a str]>,
+    pub source_bones: Option<&'a [&'a str]>,
+    pub still_bones: Option<&'a [&'a str]>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for MotionTransferFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("sourceSkeletonID", &self.source_skeleton_id);
+        out.field("clipID", &self.clip_id);
+        out.optional("name", &self.name);
+        out.optional("tempo", &self.tempo);
+        out.optional("travel", &self.travel);
+        out.optional("facesForward", &self.faces_forward);
+        out.optional("plantFeet", &self.plant_feet);
+        out.optional("loops", &self.loops);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("fps", &self.fps);
+        out.optional("bones", &self.bones);
+        out.optional("sourceBones", &self.source_bones);
+        out.optional("stillBones", &self.still_bones);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What motion.transfer returns.
+#[derive(Clone, Debug)]
+pub struct MotionTransferResult {
+    pub clip_id: String,
+    pub name: String,
+    pub frames: i64,
+    pub fps: i64,
+    pub loops: bool,
+    pub speed: f64,
+    pub feet_planted: bool,
+    pub matches: Vec<Json>,
+    pub findings: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for MotionTransferResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MotionTransferResult {
+            clip_id: needed(json, "clipID")?,
+            name: needed(json, "name")?,
+            frames: needed(json, "frames")?,
+            fps: needed(json, "fps")?,
+            loops: needed(json, "loops")?,
+            speed: needed(json, "speed")?,
+            feet_planted: needed(json, "feetPlanted")?,
+            matches: needed(json, "matches")?,
+            findings: needed(json, "findings")?,
+            notes: needed(json, "notes")?,
         })
     }
 }
@@ -1903,6 +2157,7 @@ pub struct TexturesCombineResult {
     pub material_id: String,
     pub images: Json,
     pub notes: Vec<String>,
+    pub sets: Vec<Json>,
 }
 
 impl FromJson for TexturesCombineResult {
@@ -1911,6 +2166,7 @@ impl FromJson for TexturesCombineResult {
             material_id: needed(json, "materialID")?,
             images: needed(json, "images")?,
             notes: needed(json, "notes")?,
+            sets: needed(json, "sets")?,
         })
     }
 }
@@ -1939,6 +2195,7 @@ pub struct TexturesBakeResult {
     pub material_id: String,
     pub images: Json,
     pub notes: Vec<String>,
+    pub sets: Vec<Json>,
 }
 
 impl FromJson for TexturesBakeResult {
@@ -1947,6 +2204,7 @@ impl FromJson for TexturesBakeResult {
             material_id: needed(json, "materialID")?,
             images: needed(json, "images")?,
             notes: needed(json, "notes")?,
+            sets: needed(json, "sets")?,
         })
     }
 }
@@ -2168,7 +2426,7 @@ impl Scene {
         self.command("object.get", &fields)
     }
 
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     pub fn object_add(&self, fields: ObjectAddFields) -> Result<ObjectAddResult> {
         self.command("object.add", &fields)
     }
@@ -2288,6 +2546,11 @@ impl Scene {
         self.command("mesh.edit", &fields)
     }
 
+    /// Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+    pub fn mesh_reduce(&self, fields: MeshReduceFields) -> Result<MeshReduceResult> {
+        self.command("mesh.reduce", &fields)
+    }
+
     /// Lists the UV maps and color layers of a mesh.
     pub fn mesh_layers(&self, fields: MeshLayersFields) -> Result<MeshLayersResult> {
         self.command("mesh.layers", &fields)
@@ -2353,6 +2616,26 @@ impl Scene {
         self.command("rigs.list", &NoFields)
     }
 
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    pub fn object_attach_to_bone(&self, fields: ObjectAttachToBoneFields) -> Result<ObjectAttachToBoneResult> {
+        self.command("object.attachToBone", &fields)
+    }
+
+    /// Lets a bone take objects from a frame on.
+    pub fn object_pick_up(&self, fields: ObjectPickUpFields) -> Result<ObjectPickUpResult> {
+        self.command("object.pickUp", &fields)
+    }
+
+    /// Lets go of objects from a frame on. They stay where they are at that frame.
+    pub fn object_let_go(&self, fields: ObjectLetGoFields) -> Result<ObjectLetGoResult> {
+        self.command("object.letGo", &fields)
+    }
+
+    /// Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
+    pub fn object_detach_from_bone(&self, fields: ObjectDetachFromBoneFields) -> Result<ObjectDetachFromBoneResult> {
+        self.command("object.detachFromBone", &fields)
+    }
+
     /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
     pub fn rig_get(&self, fields: RigGetFields) -> Result<RigGetResult> {
         self.command("rig.get", &fields)
@@ -2411,6 +2694,11 @@ impl Scene {
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     pub fn motion_check(&self, fields: MotionCheckFields) -> Result<MotionCheckResult> {
         self.command("motion.check", &fields)
+    }
+
+    /// Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
+    pub fn motion_transfer(&self, fields: MotionTransferFields) -> Result<MotionTransferResult> {
+        self.command("motion.transfer", &fields)
     }
 
     /// Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.
@@ -2508,7 +2796,7 @@ impl Scene {
         self.command("material.clearTexture", &fields).map(|_: Json| ())
     }
 
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
     pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
         self.command("textures.combine", &fields)
     }
@@ -2751,17 +3039,19 @@ impl MeshOperation for FlipNormals {
     }
 }
 
-/// For `Object::edit`. Makes smaller faces inside faces.
+/// For `Object::edit`. Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
 #[derive(Clone, Copy, Default)]
 pub struct Inset {
     pub thickness: f64,
     pub depth: Option<f64>,
+    pub individual: Option<bool>,
 }
 
 impl Fields for Inset {
     fn write(&self, out: &mut Writer) {
         out.field("thickness", &self.thickness);
         out.optional("depth", &self.depth);
+        out.optional("individual", &self.individual);
     }
 }
 

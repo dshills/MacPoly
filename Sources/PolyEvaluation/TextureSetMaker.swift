@@ -7,6 +7,7 @@ import simd
 /// Everything here is plain computation on a snapshot, so callers run it on a background task.
 public enum TextureSetMaker {
     /// Packs the UV maps of several objects into one and draws what they show now into shared images.
+    /// Objects whose materials cannot be one, such as those with another clear coat, get a set of their own in the same step.
     /// - Parameter progress: From 0 to 1, on the calling thread.
     public static func combine(_ ids: [ObjectID], settings: TextureSetSettings, in snapshot: DocumentSnapshot,
                                progress: (Double) -> Void = { _ in }) throws -> TextureSetResult {
@@ -16,23 +17,87 @@ public enum TextureSetMaker {
         let misfits = misfits(ids, in: snapshot)
         if misfits.count > 1 { throw refusal(misfits) }
         let found = try TextureSetLayout.parts(ids, in: snapshot, moves: true)
-        try check(found, moves: true, in: snapshot)
-        let parts = try TextureSetLayout.arrange(found, settings: settings, shares: settings.sharesPlaces, in: snapshot, notes: &notes)
-        progress(0.2)
+        try check(found, moves: true, splits: true, in: snapshot)
+
+        let groups = groups(found, images: snapshot.images), names = names(groups, settings.name, in: snapshot)
+        var sets = [(settings: TextureSetSettings, pieces: [[SIMD2<Float>]], layout: TextureSetLayout.Arranged)]()
+        for (parts, name) in zip(groups, names) {
+            var own = settings
+            own.name = name
+            let pieces = try TextureSetLayout.pieces(parts, settings: own, in: snapshot, notes: &notes)
+            sets.append((own, pieces, try TextureSetLayout.arrange(parts, pieces, settings: own, shares: own.sharesPlaces)))
+            progress(0.2 * Double(sets.count) / Double(groups.count))
+        }
+        // The fullest set decides how sharp everything is. The others do not need images of the same size for that.
+        if settings.detail == .even, let least = sets.map(\.layout.density).min(), least > 0 {
+            for (i, set) in sets.enumerated() {
+                var size = set.settings.size
+                while size / 2 >= max(TextureSetSettings.sizes.lowerBound, settings.padding * 8),
+                      set.layout.density * Double(size / 2) / Double(settings.size) >= least * 0.97 { size /= 2 }
+                while size < settings.size {
+                    var smaller = set.settings
+                    smaller.size = size
+                    // The gaps between the pieces weigh more in a small image.
+                    if let layout = try? TextureSetLayout.arrange(groups[i], set.pieces, settings: smaller, shares: smaller.sharesPlaces), layout.density >= least * 0.9 {
+                        sets[i].settings = smaller
+                        sets[i].layout = layout
+                        break
+                    }
+                    try Task.checkCancellation()
+                    size *= 2
+                }
+            }
+        }
+        let cuts = sets.reduce(0) { $0 + $1.layout.cuts }
+        if cuts > 0 { notes.append(seams(cuts)) }
+
         let library = SurfaceImages(snapshot.images)
-        var canvas = SetCanvas(size: settings.size)
-        let targets = try parts.map { part in
-            try SetTarget(part, shape: SurfaceShape(part.drawn), size: settings.size, own: true, detail: nil, library: library, images: snapshot.images)
+        var drawn = [DrawnSet]()
+        for (number, set) in sets.enumerated() {
+            let start = 0.2 + 0.7 * Double(number) / Double(sets.count), share = 0.7 / Double(sets.count)
+            var canvas = SetCanvas(size: set.settings.size)
+            let targets = try set.layout.parts.map { part in
+                try SetTarget(part, shape: SurfaceShape(part.drawn), size: set.settings.size, own: true, detail: nil, library: library, images: snapshot.images)
+            }
+            try canvas.prepare(targets, maps: [])
+            for (i, target) in targets.enumerated() {
+                try canvas.paint(target, number: i, maps: [])
+                progress(start + share * 0.9 * Double(i + 1) / Double(targets.count))
+            }
+            drawn.append(try finish(&canvas, layout: set.layout, targets: targets, settings: set.settings, maps: [], moves: true, label: "Make Texture Set", in: snapshot))
         }
-        try canvas.prepare(targets, maps: [])
-        for (i, target) in targets.enumerated() {
-            try canvas.paint(target, number: i, maps: [])
-            progress(0.2 + 0.6 * Double(i + 1) / Double(targets.count))
-        }
-        let result = try finish(&canvas, parts: parts, targets: targets, settings: settings, maps: [], moves: true, label: "Make Texture Set",
-                                notes: notes, in: snapshot)
+        let result = try put(drawn, keepsMaps: settings.keepsMaps, label: "Make Texture Set", notes: notes, in: snapshot)
         progress(1)
         return result
+    }
+
+    /// A name for each set. A set that these objects alone already show keeps its name, so it is updated and not made twice.
+    private static func names(_ groups: [[TextureSetPart]], _ name: String, in snapshot: DocumentSnapshot) -> [String] {
+        guard groups.count > 1 else { return [name] }
+        // After "Crates 2" comes "Crates 3".
+        let words = name.split(separator: " "), number = words.count > 1 ? words.last.flatMap { Int($0) } : nil
+        let base = number == nil ? name : words.dropLast().joined(separator: " ")
+        let own = groups.map { ownMaterial($0, in: snapshot)?.name }
+        var taken = Set(snapshot.materials.values.map(\.name)).union([name]), next = (number ?? 1) + 1
+        return own.enumerated().map { i, present in
+            if i == 0 { return name }
+            if let present, present != name, present == base || present.hasPrefix(base + " ") { return present }
+            while taken.contains("\(base) \(next)") { next += 1 }
+            taken.insert("\(base) \(next)")
+            return "\(base) \(next)"
+        }
+    }
+
+    /// The only material of `parts`, when no other object shows it.
+    private static func ownMaterial(_ parts: [TextureSetPart], in snapshot: DocumentSnapshot) -> MaterialResource? {
+        let used = Set(parts.flatMap { part in part.slots.map { part.look($0) } })
+        guard used.count == 1, let id = used.first ?? nil, let present = snapshot.materials[id], snapshot.paintStacks[id] == nil,
+              Set(snapshot.objectsUsingMaterial(id)).isSubset(of: Set(parts.flatMap(\.ids))) else { return nil }
+        return present
+    }
+
+    private static func seams(_ cuts: Int) -> String {
+        "\(cuts == 1 ? "1 ring-shaped or curved piece" : "\(cuts) ring-shaped or curved pieces") of the new UV map got extra seams, which fills the images better."
     }
 
     /// Draws what detailed models show into the images of their low-poly copies. Whatever is not baked keeps its present look.
@@ -53,10 +118,13 @@ public enum TextureSetMaker {
         set.sharesPlaces = false
         var parts = try TextureSetLayout.parts(pairs.map(\.low), in: snapshot, moves: settings.packs)
         let own = !settings.maps.isSuperset(of: [.color, .roughness, .metal, .glow, .normal, .occlusion])
-        if own { try check(parts, moves: settings.packs, in: snapshot) }
-        var working = snapshot
+        if own { try check(parts, moves: settings.packs, splits: false, in: snapshot) }
+        var working = snapshot, layout = TextureSetLayout.Arranged(parts: parts, height: 1, cuts: 0, density: 0, size: settings.size)
         if settings.packs {
-            parts = try TextureSetLayout.arrange(parts, settings: set, shares: false, in: snapshot, notes: &notes)
+            let pieces = try TextureSetLayout.pieces(parts, settings: set, in: snapshot, notes: &notes)
+            layout = try TextureSetLayout.arrange(parts, pieces, settings: set, shares: false)
+            parts = layout.parts
+            if layout.cuts > 0 { notes.append(seams(layout.cuts)) }
             for part in parts {
                 working.meshes[part.meshID] = part.drawn
                 for id in part.ids {
@@ -108,8 +176,8 @@ public enum TextureSetMaker {
         if missed > 0.005 {
             notes.append("\(Int((missed * 100).rounded(.up)))% of the surface had no detailed model near it and was filled in from its surroundings. Check the pairs, or raise the distance.")
         }
-        let result = try finish(&canvas, parts: parts, targets: targets, settings: set, maps: settings.maps, moves: settings.packs, label: "Bake Detail",
-                                notes: notes, in: snapshot)
+        let drawn = try finish(&canvas, layout: layout, targets: targets, settings: set, maps: settings.maps, moves: settings.packs, label: "Bake Detail", in: snapshot)
+        let result = try put([drawn], keepsMaps: set.keepsMaps, label: "Bake Detail", notes: notes, in: snapshot)
         progress(1)
         return result
     }
@@ -117,8 +185,8 @@ public enum TextureSetMaker {
     // MARK: - Checks
 
     /// Refuses materials that would look different afterwards, before any long work.
-    private static func check(_ parts: [TextureSetPart], moves: Bool, in snapshot: DocumentSnapshot) throws {
-        let misfits = misfits(parts.flatMap(\.ids), moves: moves, in: snapshot)
+    private static func check(_ parts: [TextureSetPart], moves: Bool, splits: Bool, in snapshot: DocumentSnapshot) throws {
+        let misfits = misfits(parts.flatMap(\.ids), moves: moves, splits: splits, in: snapshot)
         guard !misfits.isEmpty else { return }
         // A single broken material has advice of its own.
         if misfits.count == 1 {
@@ -131,25 +199,37 @@ public enum TextureSetMaker {
 
     // MARK: - Result
 
-    private static func finish(_ canvas: inout SetCanvas, parts: [TextureSetPart], targets: [SetTarget], settings: TextureSetSettings,
-                               maps: Set<DetailMap>, moves: Bool, label: String, notes: [String], in snapshot: DocumentSnapshot) throws -> TextureSetResult {
+    /// One finished set, before it goes into the document.
+    private struct DrawnSet {
+        let made: TextureSetResult.Made
+        let parts: [TextureSetPart]
+        let used: Set<MaterialID?>
+        /// Images and the material, meshes that become copies, new meshes, and who shows the material.
+        var resources = [DocumentCommand](), copies = [DocumentCommand](), replace = [DocumentCommand](), assign = [DocumentCommand]()
+        let drawn: Int
+        let missed: Int
+        let notes: [String]
+    }
+
+    private static func finish(_ canvas: inout SetCanvas, layout: TextureSetLayout.Arranged, targets: [SetTarget], settings: TextureSetSettings,
+                               maps: Set<DetailMap>, moves: Bool, label: String, in snapshot: DocumentSnapshot) throws -> DrawnSet {
         try Task.checkCancellation()
+        let parts = layout.parts
         let present = parts.flatMap { part in part.slots.compactMap { part.materials[$0] } }
         // Opacity comes with the color, from the detailed models or from the objects themselves.
         var opacity = AlphaMode.opaque
         for source in maps.contains(.color) ? targets.flatMap({ $0.detail?.looks.flatMap { $0.values.map(\.material) } ?? [] }) : present {
             if case .blend = source.alphaMode { opacity = .blend } else if case .mask = source.alphaMode, opacity == .opaque { opacity = .mask(cutoff: 0.5) }
         }
-        let made = try canvas.images(name: settings.name, padding: settings.padding, alpha: opacity != .opaque)
+        let rows = Int((Double(settings.size) * layout.height).rounded())
+        let made = try canvas.images(name: settings.name, rows: rows, padding: settings.padding, alpha: opacity != .opaque)
         let looks = targets.flatMap { $0.looks.values }
-        var notes = notes, seen = Set<String>()
+        var notes = [String](), seen = Set<String>()
         for note in targets.flatMap({ $0.looks.values.flatMap(\.notes) + ($0.detail?.notes ?? []) }) where seen.insert(note).inserted { notes.append(note) }
 
         // The material keeps its identity when these objects alone already show it, so making the set again does not pile up copies.
-        let used = Set(parts.flatMap { part in part.slots.map { part.look($0) } }), objects = Set(parts.flatMap(\.ids))
-        var kept: MaterialResource?
-        if used.count == 1, let id = used.first ?? nil, let present = snapshot.materials[id], present.name == settings.name,
-           Set(snapshot.objectsUsingMaterial(id)).isSubset(of: objects), snapshot.paintStacks[id] == nil { kept = present }
+        let used = Set(parts.flatMap { part in part.slots.map { part.look($0) } }), own = ownMaterial(parts, in: snapshot)
+        let kept = own?.name == settings.name ? own : nil
         var material = kept ?? MaterialResource(name: settings.name)
         if let model = looks.first?.material ?? parts.lazy.compactMap({ part in part.slots.lazy.compactMap { part.materials[$0] }.first }).first {
             material.clearcoatFactor = model.clearcoatFactor
@@ -187,18 +267,24 @@ public enum TextureSetMaker {
         material.emissiveFactor = SIMD3(repeating: made.glow)
 
         // Without a map of its own, a layer that no longer belongs to the render map must not decide where the images go.
-        var commands = made.images.sorted { $0.key < $1.key }.map { DocumentCommand.addImage(image: $0.value) }
-        commands.append(kept == nil ? .createMaterial(material: material) : .updateMaterial(material: material))
-        var assign = [DocumentCommand](), replace = [DocumentCommand]()
+        var resources = made.images.sorted { $0.key < $1.key }.map { DocumentCommand.addImage(image: $0.value) }
+        resources.append(kept == nil ? .createMaterial(material: material) : .updateMaterial(material: material))
+        var assign = [DocumentCommand](), replace = [DocumentCommand](), copies = [DocumentCommand]()
         for part in parts {
             // One material needs one slot. Fewer slots mean fewer draw calls in a game.
-            var mesh = part.drawn
+            var mesh = part.placed
             let single = moves && part.slots != [0]
             if single { mesh = try mesh.setFaceAttributes(faceIDs: withExtendedLifetime(mesh) { mesh.faces.map(\.id) }, materialSlot: 0).get().mesh }
-            if moves {
-                if !settings.keepsMaps { for layer in mesh.uvLayers where layer.id != part.newLayer { mesh = try mesh.removingLayer(layer.id) } }
+            if moves, !settings.keepsMaps { for layer in mesh.uvLayers where layer.id != part.newLayer { mesh = try mesh.removingLayer(layer.id) } }
+            // Baked color holds the painted point colors too. Colors left on the simple model would count twice.
+            let painted = maps.contains(.color) && mesh.cornerColors()?.contains { $0 != .one } == true
+            if painted, let layer = mesh.renderColorLayerID {
+                mesh = try mesh.replacingColorLayer(layer, colors: [SIMD4<Float>](repeating: .one, count: mesh.cornerCount))
+                notes.append("Painted point colors of the low-poly objects are part of the image now, so their points turned white.")
+            }
+            if moves || painted {
                 if part.isCopy, let first = part.ids.first {
-                    commands.append(.makeMeshUnique(objectID: first, newMeshID: part.meshID, sharedWith: Array(part.ids.dropFirst())))
+                    copies.append(.makeMeshUnique(objectID: first, newMeshID: part.meshID, sharedWith: Array(part.ids.dropFirst())))
                 }
                 replace.append(.replaceMesh(meshID: part.meshID, newMesh: mesh, label: label))
             }
@@ -209,25 +295,36 @@ public enum TextureSetMaker {
                 }
             }
         }
+        let spacing = targets.map(\.spacing).filter { $0.isFinite && $0 > 0 }.max() ?? 0
+        let result = TextureSetResult.Made(materialID: material.id, name: material.name, images: made.images.mapValues(\.id), objectIDs: parts.flatMap(\.ids),
+                                           width: settings.size, height: rows, coverage: Double(canvas.drawn) / Double(settings.size * rows),
+                                           pointsPerMeter: spacing > 0 ? 1 / spacing : 0)
+        return DrawnSet(made: result, parts: parts, used: used, resources: resources, copies: copies, replace: replace, assign: assign,
+                        drawn: canvas.drawn, missed: canvas.missed, notes: notes)
+    }
+
+    /// Everything as one undo step.
+    private static func put(_ sets: [DrawnSet], keepsMaps: Bool, label: String, notes: [String], in snapshot: DocumentSnapshot) throws -> TextureSetResult {
+        // A mesh can go to one set and its copy to another, so copies are made while the mesh is still the old one.
         // Old materials may name a map that goes away, so they leave first.
-        commands += settings.keepsMaps ? replace + assign : assign + replace
-        let command = DocumentCommand.batch(commands: commands, label: label)
+        let replace = sets.flatMap(\.replace), assign = sets.flatMap(\.assign)
+        let command = DocumentCommand.batch(commands: sets.flatMap(\.resources) + sets.flatMap(\.copies) + (keepsMaps ? replace + assign : assign + replace), label: label)
         _ = try DocumentReducer.apply(command: command, to: snapshot, selection: SelectionState()).get()
 
+        var notes = notes, seen = Set(notes)
+        for note in sets.flatMap(\.notes) where seen.insert(note).inserted { notes.append(note) }
         if let animation = snapshot.propertyAnimation {
-            let owners = Set(present.map(\.id.rawValue))
+            let owners = Set(sets.flatMap(\.used).compactMap { $0?.rawValue })
             if animation.curves.contains(where: { owners.contains($0.target.owner) }) || animation.drivers.contains(where: { owners.contains($0.target.owner) }) {
                 notes.append("An animated material was drawn with the values it has at rest.")
             }
         }
-        if moves, parts.contains(where: \.isCopy) {
+        if sets.contains(where: { !$0.copies.isEmpty }) {
             notes.append("Objects with the same mesh but another look got meshes of their own, because each look needs its own place in the images.")
         }
-        let spacing = targets.map(\.spacing).filter { $0.isFinite && $0 > 0 }.max() ?? 0
-        return TextureSetResult(command: command, materialID: material.id, images: made.images.mapValues(\.id), objectIDs: parts.flatMap(\.ids),
-                                materialsBefore: used.count, coverage: Double(canvas.drawn) / Double(settings.size * settings.size),
-                                pointsPerMeter: spacing > 0 ? 1 / spacing : 0,
-                                missed: Double(canvas.missed) / Double(max(1, canvas.missed + canvas.drawn)), notes: notes)
+        let drawn = sets.reduce(0) { $0 + $1.drawn }, missed = sets.reduce(0) { $0 + $1.missed }
+        return TextureSetResult(command: command, sets: sets.map(\.made), materialsBefore: Set(sets.flatMap(\.used)).count,
+                                missed: Double(missed) / Double(max(1, missed + drawn)), notes: notes)
     }
 }
 
@@ -467,8 +564,8 @@ struct SetCanvas {
         }
     }
 
-    /// Fills the space around the pieces and packs everything into images.
-    func images(name: String, padding: Int, alpha: Bool) throws -> (images: [String: ImageResource], glow: Double) {
+    /// Fills the space around the pieces and packs the first rows, which hold all of them, into images.
+    func images(name: String, rows: Int, padding: Int, alpha: Bool) throws -> (images: [String: ImageResource], glow: Double) {
         let covered = owner.map { $0 == 0 ? UInt8(0) : 1 }, size = size
         var jobs: [(key: String, title: String, pixels: NodePixels, srgb: Bool, alpha: Bool, mean: Bool)] = [
             ("color", "Color", color, true, alpha, true), ("surface", "Surface", surface, false, false, true)]
@@ -504,8 +601,8 @@ struct SetCanvas {
             }
             var pixels = Array(bytes)
             SurfaceWearSampler.dilate(&pixels, covered: covered, size: size, steps: padding)
-            let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: size, height: size, isSRGB: job.srgb, preserveAlpha: job.alpha).get()
-            images[job.key] = ImageResource(name: "\(name) \(job.title).png", format: .png, width: size, height: size, encodedBytes: png)
+            let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels.prefix(size * rows * 4)), width: size, height: rows, isSRGB: job.srgb, preserveAlpha: job.alpha).get()
+            images[job.key] = ImageResource(name: "\(name) \(job.title).png", format: .png, width: size, height: rows, encodedBytes: png)
         }
         return (images, Double(min(peak, 1e6)))
     }

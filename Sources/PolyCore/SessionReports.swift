@@ -275,7 +275,7 @@ private extension DocumentCommand {
         case .setAssets: return "Edit Assets"
         case .setDrawing: return "Edit Drawing"
         case .setFilmColor: return "Set Film Color"
-        case .setShaderAOVs: return "Edit Shader Passes"
+        case .setShaderAOVs: return "Change Separate Layers"
         case .setCalibratedLighting: return "Change Lighting Units"
         case .setCompositeGraph: return "Edit Compositor"
         case .setPropertyAnimation: return "Edit Properties and Drivers"
@@ -325,6 +325,7 @@ private extension DocumentCommand {
         case .addConstraint: return "Add Constraint"
         case .updateConstraint: return "Update Constraint"
         case .removeConstraint: return "Remove Constraint"
+        case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"

@@ -363,7 +363,7 @@ struct RenderWorkspaceView: View {
                     Button("Separate Layers for Compositing…") { showingShaderPasses = true }
                         .accessibilityIdentifier("macpoly.render.shaderPasses")
                     Toggle("Also save color, normal and depth layers", isOn: $editorState.pathTracerSettings.enableAOVExport)
-                        .help("Save albedo, normal, depth and 32-bit linear beauty passes alongside the current frame.")
+                        .help("Puts the plain colors, surface directions, distances and the full-range picture in a folder next to the image, for a compositing app.")
                         .accessibilityIdentifier("macpoly.render.pathTracer.aovExportToggle")
                 }
                 Picker("If the file exists", selection: $collisionPolicy) {
@@ -613,7 +613,7 @@ struct RenderWorkspaceView: View {
                     engine: engine,
                     pathTracerSettings: ptSettings
                 )
-                submissionFeedback = "Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName), \(engine.displayName))."
+                submissionFeedback = "Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName), \(engine == .pathTracer ? "Realistic" : "Quick"))."
             } catch {
                 submissionFeedback = error.localizedDescription
             }
@@ -695,7 +695,7 @@ struct RenderWorkspaceView: View {
         let ptSettings = editorState.pathTracerSettings
         let aovDir: URL? = (engine == .pathTracer && ptSettings.enableAOVExport)
             ? url.deletingLastPathComponent().appendingPathComponent(
-                "\(url.deletingPathExtension().lastPathComponent)-AOVs",
+                "\(url.deletingPathExtension().lastPathComponent)-Layers",
                 isDirectory: true
             )
             : nil
@@ -709,9 +709,9 @@ struct RenderWorkspaceView: View {
                     aovDirectory: aovDir
                 )
                 if let aovDir {
-                    submissionFeedback = "Submitted path-traced frame \(editorState.currentFrame) to \(url.lastPathComponent) (+ AOVs in \(aovDir.lastPathComponent)/)."
+                    submissionFeedback = "Rendering frame \(editorState.currentFrame) to \(url.lastPathComponent). Its layers go into the folder “\(aovDir.lastPathComponent)”."
                 } else {
-                    submissionFeedback = "Submitted frame \(editorState.currentFrame) to \(url.lastPathComponent) (\(engine.displayName))."
+                    submissionFeedback = "Rendering frame \(editorState.currentFrame) to \(url.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick"))."
                 }
             } catch {
                 submissionFeedback = error.localizedDescription
@@ -749,7 +749,7 @@ struct RenderWorkspaceView: View {
                     pathTracerSettings: ptSettings,
                     aovDirectory: nil
                 )
-                submissionFeedback = "Submitted sequence \(rangeStart)…\(rangeEnd) to \(dirURL.lastPathComponent) (\(engine.displayName))."
+                submissionFeedback = "Rendering frames \(rangeStart)…\(rangeEnd) to \(dirURL.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick"))."
             } catch {
                 submissionFeedback = error.localizedDescription
             }

@@ -96,6 +96,8 @@ internal struct BenchmarkOptions: Sendable, Equatable {
     let quick: Bool
     let json: Bool
     var scenePath: String? = nil
+    var waits: WaitBenchmark.Part? = nil
+    var referencePath: String? = nil
 }
 
 internal struct MCPOptions: Sendable, Equatable {
@@ -206,7 +208,7 @@ internal enum CLIArgumentParser {
                 command: nil,
                 code: "cli.unknown_command",
                 message: "Unknown command or option '\(first)'.",
-                suggestedAction: "Use validate, inspect, export, render, render-tiles, deliver, benchmark, mcp, --version or --help.",
+                suggestedAction: "Run 'macpoly --help' to see every command.",
                 jsonRequested: jsonRequested
             )
         }
@@ -964,6 +966,8 @@ internal enum CLIArgumentParser {
         let jsonHint = args.contains("--json")
         var outputPath: String?
         var scenePath: String?
+        var waits: WaitBenchmark.Part?
+        var referencePath: String?
         var seed: UInt32 = 421
         var quick = false
         var json = false
@@ -984,6 +988,20 @@ internal enum CLIArgumentParser {
                     outputPath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
                 case "--scene":
                     scenePath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
+                case "--references":
+                    referencePath = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
+                case "--waits":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
+                    guard let part = WaitBenchmark.Part(rawValue: val) else {
+                        throw CLIUsageError(
+                            command: nil,
+                            code: "cli.invalid_part",
+                            message: "Unknown part '\(val)' for '--waits'.",
+                            suggestedAction: "Use live, traced, reference or final.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    waits = part
                 case "--seed":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: nil, jsonRequested: jsonHint)
                     guard let parsed = UInt32(val) else {
@@ -1021,7 +1039,17 @@ internal enum CLIArgumentParser {
             i += 1
         }
 
-        return BenchmarkOptions(outputPath: outputPath, seed: seed, quick: quick, json: json, scenePath: scenePath)
+        if waits != nil, scenePath == nil {
+            throw CLIUsageError(
+                command: nil,
+                code: "cli.missing_scene",
+                message: "'--waits' needs a scene.",
+                suggestedAction: "Add --scene <package.macpoly>.",
+                jsonRequested: jsonHint
+            )
+        }
+        return BenchmarkOptions(outputPath: outputPath, seed: seed, quick: quick, json: json, scenePath: scenePath,
+                                waits: waits, referencePath: referencePath)
     }
 
     // MARK: - mcp
@@ -1153,6 +1181,7 @@ internal enum CLIArgumentParser {
             """
         case "deliver": return DeliveryOptions.help
         case "render-tiles": return TileOptions.help
+        case "make-materials": return MaterialsCommand.help
         case "render":
             return """
             Usage: macpoly render <package.macpoly> [--clip <name|uuid>]
@@ -1207,6 +1236,9 @@ internal enum CLIArgumentParser {
 
             Options:
               --scene <package>       Time opening, playback, orbiting and frame drawing of a real scene instead.
+              --waits <part>          With --scene, time what a person waits for: live, traced, reference or final.
+                                      Run reference once before final. Scripts/Performance/speed.py runs them all.
+              --references <folder>   Where --waits keeps its pictures (default: .build/speed/references).
               --output <jsonPath>     Write benchmark JSON report to file path.
               --seed <N>              Deterministic RNG seed (default: 421).
               --quick                 Reduced sample counts for fast smoke verification.
@@ -1242,7 +1274,7 @@ internal enum CLIArgumentParser {
               macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly automate <package.macpoly> --request <file.json|-> [--output <copy.macpoly>] [--json]
-              macpoly script run <script> --project <package.macpoly> (--output <new.macpoly> | --preview) [options]
+              macpoly script run <script> [--project <package.macpoly>] (--output <new.macpoly> | --preview) [options]
               macpoly script describe
               macpoly exchange profiles|preflight|export|import|collection-preflight|collection-export|game-asset [options]
               macpoly splats <source.spz|scene.macpoly> <image.png|original.spz> [options]

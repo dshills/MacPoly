@@ -123,7 +123,7 @@ public final class MacPolyMCPServer: Sendable {
                     "name": .string("MacPoly"),
                     "version": .string(PolyMCPModule.version)
                 ]),
-                "instructions": .string("MacPoly is a 3D studio on this Mac. A person may be watching you build, and may pause you or change things by hand. Start with scene_inspect. Build in small, named steps, or several at once with build_steps, and say what comes next with session_say. Look at your work with render_frame. The listed tools are the everyday ones: tools_find searches several hundred more, and tools_run runs them. If a tool answers PERSON_IN_CONTROL, call session_wait. Keep what the person changed.")
+                "instructions": .string("MacPoly is a 3D studio on this Mac. A person may be watching you build, and may pause you or change things by hand. Start with scene_inspect. Build in small, named steps, or several at once with build_steps, and say what comes next with session_say. For loops and math, script_run runs a script after the person has read it. Look at your work with render_frame. The listed tools are the everyday ones: tools_find searches several hundred more, and tools_run runs them. If a tool answers PERSON_IN_CONTROL, call session_wait. Keep what the person changed.")
             ])
             return encodeResponse(JSONRPCResponse(id: responseID, result: result))
 

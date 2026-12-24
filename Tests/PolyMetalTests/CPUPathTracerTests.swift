@@ -1,4 +1,6 @@
 import Foundation
+import Metal
+import simd
 import XCTest
 import PolyCore
 import PolyEvaluation
@@ -42,6 +44,39 @@ final class CPUPathTracerTests: XCTestCase {
         XCTAssertThrowsError(try renderer.renderTiles(packet:packet,settings:config,plan:plan,
             isCancelled:{ true },consume:{ _ in XCTFail("Cancelled tile published") })) {
             XCTAssertTrue($0 is CancellationError)
+        }
+    }
+
+    /// A lamp is as bright on the processor as on the graphics chip, whatever its size and with or without physical units.
+    func testLampsAreAsBrightAsOnTheGraphicsChip() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let lamps: [(String, LightKind)] = [("large panel", .area(width: 2, height: 1.5)), ("small panel", .area(width: 0.4, height: 0.3)),
+                                            ("point", .point), ("spot", .spot(innerConeDegrees: 20, outerConeDegrees: 40))]
+        let settings = PathTracerSettings(samplesPerPixel: 32, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        for calibrated in [false, true] {
+            for (name, kind) in lamps {
+                var scene = DocumentSnapshot.makeDefault()
+                for id in scene.objectOrder where scene.objects[id]?.kind.cameraData == nil { scene.objects[id]?.renderVisible = false }
+                scene.environment.ambientIntensity = 0
+                let floor = MeshHandle.plane(width: 8, depth: 8), chalk = MaterialResource(name: "Chalk", baseColorFactor: [0.7, 0.7, 0.7, 1], roughnessFactor: 1)
+                let ground = SceneObject(name: "Floor", collectionID: scene.rootCollectionID, kind: .mesh(MeshObjectData(meshID: floor.meshID, materialSlots: [chalk.id])))
+                let down = Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2)
+                let lamp = SceneObject(name: "Lamp", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 2, 0], rotation: down),
+                                       kind: .light(LightData(kind: kind, intensity: 6)))
+                scene = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: chalk), .addObject(object: ground, mesh: floor),
+                    .addObject(object: lamp, mesh: nil)], label: "Lamp"), to: scene, selection: SelectionState()).get().snapshot
+                let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+                let plan = PathTraceTilePlan(width: 48, height: 48, transparentBackground: true, calibrated: calibrated)
+                func mean(_ render: ((PathTraceTile) throws -> Void) throws -> Void) throws -> Double {
+                    var sum = 0.0, count = 0.0
+                    try render { tile in for pixel in tile.beauty { sum += Double(pixel.y); count += 1 } }
+                    return sum / count
+                }
+                let chip = try mean { _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: settings, plan: plan, consume: $0) }
+                let processor = try mean { _ = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan, consume: $0) }
+                XCTAssertGreaterThan(chip, 0.001, name)
+                XCTAssertEqual(processor / chip, 1, accuracy: 0.03, "\(name), \(calibrated ? "with" : "without") physical units: \(processor) against \(chip)")
+            }
         }
     }
 }
