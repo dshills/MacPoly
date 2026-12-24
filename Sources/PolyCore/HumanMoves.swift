@@ -327,7 +327,9 @@ public extension HumanBones {
             let b = ground(0, isLeft), vb = (ground(dt, isLeft) - b) / dt * span
             let k2 = k * k, k3 = k2 * k
             step.ankle = a * (2 * k3 - 3 * k2 + 1) + va * (k3 - 2 * k2 + k) + b * (3 * k2 - 2 * k3) + vb * (k3 - k2)
-            let bump = k < g.liftAt ? ease(k / g.liftAt) : 1 - ease((k - g.liftAt) / (1 - g.liftAt))
+            // The toe leaves the floor at once and the heel comes down on it, so neither drags.
+            func rise(_ t: Double) -> Double { 0.4 * ease(t) + 0.6 * sin(.pi / 2 * t) }
+            let bump = k < g.liftAt ? rise(k / g.liftAt) : rise((1 - k) / (1 - g.liftAt))
             step.ankle.y += g.lift * bump
             step.toesFlat = 1 - ease(k / 0.35) * (1 - ease((k - 0.75) / 0.25))
             // The toes never scrape.
@@ -486,7 +488,9 @@ public extension HumanBones {
             var m = through(keys, at: min(end, Double(frame) / Double(fps)))
             // The back foot rolls over its ball, which stays put.
             m.feet[1].ankle = mover.rolled(m.feet[1].pitch, isLeft: false)
-            m.feet[0].ankle.y += max(0, -mover.soleHeight(m.feet[0], isLeft: true))
+            // The front foot is clear of the floor whenever it is on its way.
+            let gone = min(abs(m.feet[0].ankle.z), abs(forward - m.feet[0].ankle.z)) + (m.feet[0].ankle.z < forward / 2 ? abs(m.feet[0].ankle.x) : 0)
+            m.feet[0].ankle.y += max(0, min(0.05, gone * 0.8) - mover.soleHeight(m.feet[0], isLeft: true))
             m.hips.y -= max(0, mover.lack(m))
             return (frame, mover.change(m))
         }

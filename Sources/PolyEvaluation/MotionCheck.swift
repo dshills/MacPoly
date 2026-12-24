@@ -109,7 +109,7 @@ public struct MotionCheck: Sendable {
         // Feet.
         var pace: Double?, worstSlide: Double?
         if let human, let size, feet.allSatisfy({ !$0.isEmpty }) {
-            let near = size.floor + size.leg * 0.008, dt = 1 / Double(clip.fps)
+            let near = size.floor + size.leg * 0.006, dt = 1 / Double(clip.fps)
             // For each foot and each step between two frames, the way of the point that stands.
             var ways = [[SIMD3<Double>?]](repeating: [], count: 2), lowest = (y: Double.infinity, frame: 0, foot: 0)
             for foot in 0..<2 {
@@ -121,7 +121,7 @@ public struct MotionCheck: Sendable {
                     ways[foot].append(standing.map { var way = b[$0] - a[$0]; way.y = 0; return way })
                 }
             }
-            let paces = ways.joined().compactMap { $0 }.map { -simd_dot($0, human.forward) / dt / Double(1) }.sorted()
+            let paces = ways.joined().compactMap { $0 }.map { -simd_dot($0, human.forward) / dt }.sorted()
             if paces.isEmpty {
                 if frames.count > 1 {
                     findings.append(.init(problem: .neverTouchesFloor, message: "No foot ever stands on the floor, which is at \(cm(size.floor)).",
@@ -167,10 +167,12 @@ public struct MotionCheck: Sendable {
                 let turn = simd_distance(joints[1][j] - joints[0][j], joints[n][j] - joints[n - 1][j])
                 if turn > kink.amount { kink = (turn, j) }
             }
+            // Quick moves turn sharply everywhere. Only a turn that stands out is a seam.
+            let usual = (1..<n).map { i in simd_distance(joints[i + 1][kink.bone] - joints[i][kink.bone], joints[i][kink.bone] - joints[i - 1][kink.bone]) }.max() ?? 0
             if worst.amount > tall * 0.008 {
                 findings.append(.init(problem: .loopJumps, message: "\(bones[worst.bone]) jumps \(cm(worst.amount)) where the loop starts again, at frame \(frames[n]).",
                                       fix: "Give frame \(frames[n]) the same pose as frame \(frames[0]).", frame: frames[n], amount: worst.amount))
-            } else if kink.amount * Double(fps) / 30 > tall * 0.045 {
+            } else if kink.amount * Double(fps) / 30 > tall * 0.045, kink.amount > 1.8 * usual {
                 findings.append(.init(problem: .loopJumps, message: "\(bones[kink.bone]) changes its speed at once where the loop starts again, at frame \(frames[n]).",
                                       fix: "Let the motion run evenly through the first and last pose.", frame: frames[n], amount: kink.amount))
             }
