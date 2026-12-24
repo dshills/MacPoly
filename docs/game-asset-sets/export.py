@@ -12,4 +12,4 @@ for name,parts in {'Hero':['Hero'],'Tree':['Tree'],'Rock':['Rock'],'Chest':['Che
         r=cli('exchange','game-asset',cur,'--object',p,'--output',nxt,'--lods','0.5','--screen','0.15',*([] if name=='Hero' else ['--collision','convex']))
         if r.returncode==0: cur=nxt
     r=cli('exchange','preflight',cur,'--format','glb','--engine','godot'); print('   ',r.stdout.strip()[:900])
-    cli('exchange','export',cur,'--format','glb','--engine','godot','--output',f'{G}/glb/{name}.glb','--allow-loss','lighting')
+    cli('exchange','export',cur,'--format','glb','--engine','godot','--output',f'{G}/glb/{name}.glb','--allow-loss','lighting,animation,materials')

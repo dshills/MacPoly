@@ -16,15 +16,34 @@ def clips(m):
     for f in range(0,49,8):
         b=math.sin(2*pi*f/48); 
         pose(m,'Idle',f,{'Hips':(0,-.006+.006*b,0),'Hand.L':(-.145,-.232+.006*b,.035),'Hand.R':(.145,-.232+.006*b,.035)},[('Chest',[1,0,0],-1.5*b),('Head',[0,1,0],5*math.sin(2*pi*f/48+.8))])
-    m.call('clip_create',name='Walk',startFrame=0,endFrame=23,fps=24,terminalKeyFrame=24)
-    for f in range(0,25,3):
-        t=2*pi*f/24; mv={}
-        for s,ph in(('L',0),('R',pi)):
-            u=t+ph; z=.125*math.cos(u); y=.075*max(0,-math.sin(u))
-            mv['Foot.'+s]=(0,y,z); k=1 if s=='L' else -1
-            mv['Hand.'+s]=(-.150*k,-.222+.02*abs(math.cos(u)),-.13*math.cos(u)+.02)
-        mv['Hips']=(0,-.018-.012*math.cos(2*t),0)
-        pose(m,'Walk',f,mv,[('Chest',[0,1,0],-6*math.cos(t)),('Chest',[1,0,0],4),('Head',[0,1,0],4*math.cos(t))])
+    walk(m)
+def shin(hip,ank,a=.1789,b=.1773):
+    """Angle of the shin in the side view, knee forward."""
+    y,z=ank[0]-hip[0],ank[1]-hip[1]; d=min(math.hypot(y,z),(a+b)*.9995); base=math.atan2(z,-y)
+    bend=math.acos(max(-1,min(1,(b*b+d*d-a*a)/(2*b*d)))); return base-bend
+def ease(x): x=max(0,min(1,x)); return x*x*(3-2*x)
+def walk(m,name='Walk',frames=24,stride=.125,lift=.05):
+    """Heel strike, flat, push off with the toes, swing. Hips sink onto each step, sway over it and turn with it."""
+    m.call('clip_create',name=name,startFrame=0,endFrame=frames-1,fps=24,terminalKeyFrame=frames)
+    pi=math.pi; rest=shin((.4405,0),(.085,0))
+    def foot(u):
+        u%=1
+        if u<.6:
+            z=stride*(1-2*u/.6); up=20*(1-ease(u/.12))-34*ease((u-.38)/.22); y=0
+        else:
+            k=(u-.6)/.4; z=stride*(-1+2*ease(k)); up=-34+54*ease(k*1.15); y=lift*math.sin(pi*k)
+        a=math.radians(abs(up)); return y+max(0,.085*(math.cos(a)-1)+.085*math.sin(a)),z,up
+    for f in range(0,frames+1,2):
+        c=(f%frames)/frames; t=2*pi*c; mv={}; turns=[]
+        hy=-.030-.013*math.cos(2*(t-.55)); hx=.013*math.sin(t+.35)
+        mv['Hips']=(hx,hy,0)
+        turns+=[('Hips',[0,1,0],-7*math.cos(t)),('Hips',[0,0,1],2.5*math.sin(t)),('Chest',[0,1,0],14*math.cos(t)),('Chest',[1,0,0],5+1.5*math.cos(2*t-.8)),('Head',[0,1,0],-6*math.cos(t)),('Head',[1,0,0],-3-2*math.cos(2*t-1.4))]
+        for s,k,ph in(('L',1,0),('R',-1,.5)):
+            y,z,up=foot(c+ph); mv['Foot.'+s]=(0,y,z)
+            now=shin((.4405+hy,0),(.085+y,z)); turns.append(('Foot.'+s,[1,0,0],math.degrees(now-rest)-up))
+            w=-math.cos(t+2*pi*ph-.25)
+            mv['Hand.'+s]=(-.150*k-.030*k*max(0,w),-.215+.055*max(0,w)+.012*max(0,-w),.015+(.15 if w>0 else .105)*w)
+        pose(m,name,f,mv,turns)
 if __name__=='__main__':
     m=MP(); build(m); rig(m); clips(m)
     m.call('object_add_primitive',kind='cylinder',name='Ground',radius=3.4,height=.2,segments=28,translation=[0,-.1,0],material='Moss')

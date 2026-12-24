@@ -8,7 +8,7 @@ m.call('object_add_light',kind='directional',name='Sun',intensity=2.4,color=[1,.
 m.call('object_add_light',ok=False,kind='point',name='Lantern Glow',intensity=2.2,color=[1,.62,.28],position=[-.60,1.18,.45])
 m.call('camera_frame_subject',objects=[*ASSETS],azimuthDegrees=6,elevationDegrees=11,distanceScale=3.3,name='Wide')
 m.call('scene_save',path=OUT+'/Set.macpoly')
-m.call('render_frame',ok=False,clip='Walk',frame=22,width=1600,height=1000,samples=4,png=OUT+'/set.png')
+m.call('render_frame',ok=False,clip='Walk',frame=1,width=1600,height=1000,samples=4,png=OUT+'/set.png')
 m.call('camera_frame_subject',objects=['Hero'],azimuthDegrees=48,elevationDegrees=9,distanceScale=3.4,name='Loop')
 for n in('Tree','Rock','Chest','Chest Lid','Lantern'): m.call('object_delete',object=n)
 for f in range(24): m.call('render_frame',ok=False,clip='Walk',frame=f,width=560,height=640,samples=4,png=f'{OUT}/loop{f:02}.png')
