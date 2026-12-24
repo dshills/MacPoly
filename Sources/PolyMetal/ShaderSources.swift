@@ -3767,6 +3767,14 @@ inline bool brightNear(texture2d<float> tiles, int2 coord, int2 reach, int2 size
     return false;
 }
 
+// Pictures for the screen keep 8 bits a channel, which shows as steps in soft backdrops. Shifting every pixel by less than
+// half a level hides them. The shift depends only on the place in the whole picture, so it is the same every time and in every
+// tile, and colors that already are a whole level stay exact. FineDither.swift does the same on the CPU.
+inline float fineDither(uint2 pixel) {
+    uint h = pixel.x * 3242174889u + pixel.y * 2447445414u;
+    return ((float(h >> 24u) + 0.5f) / 256.0f - 0.5f) / 255.0f;
+}
+
 fragment float4 resolve_linear_to_srgb_fragment(
     FullscreenVaryings in [[stage_in]],
     constant ResolveUniforms& resolve [[buffer(0)]],
@@ -3922,6 +3930,7 @@ fragment float4 resolve_linear_to_srgb_fragment(
     }
 
     float3 finalRGB = encodeSRGB ? linearToSRGB(mapped) : mapped;
+    if (encodeSRGB && (resolve.pad0 & 0x200u) != 0u) finalRGB = saturate(finalRGB + fineDither(coord));
 
     return float4(finalRGB, alpha);
 }

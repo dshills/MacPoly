@@ -4501,6 +4501,14 @@ kernel void atrous_denoise_kernel(
 // Compute Kernel 3: Linear HDR -> Exposure -> ACES Filmic -> sRGB Resolve
 // ============================================================================
 
+// Pictures for the screen keep 8 bits a channel, which shows as steps in soft backdrops. Shifting every pixel by less than
+// half a level hides them. The shift depends only on the place in the whole picture, so it is the same every time and in every
+// tile, and colors that already are a whole level stay exact. FineDither.swift does the same on the CPU.
+inline float ptFineDither(uint2 pixel) {
+    uint h = pixel.x * 3242174889u + pixel.y * 2447445414u;
+    return ((float(h >> 24u) + 0.5f) / 256.0f - 0.5f) / 255.0f;
+}
+
 kernel void pathtrace_resolve_srgb_kernel(
     uint2 gid [[thread_position_in_grid]],
     constant PTResolveUniforms& params [[buffer(0)]],
@@ -4664,7 +4672,7 @@ kernel void pathtrace_resolve_srgb_kernel(
         mapped = saturate(mapped + triNoise * (0.055f * grainStrength * midWeight));
     }
 
-    float3 finalRGB = encodeSRGB ? ptLinearToSRGB(mapped) : mapped;
+    float3 finalRGB = encodeSRGB ? saturate(ptLinearToSRGB(mapped) + ptFineDither(pixel)) : mapped;
 
     outputSRGB.write(float4(finalRGB, alpha), gid);
 }

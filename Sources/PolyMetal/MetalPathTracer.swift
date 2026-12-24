@@ -942,7 +942,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 finalLinearBeauty.getBytes(bytes.baseAddress!,bytesPerRow:width*16,
                     from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
             }
-            rgba8 = color.displayRGBA8(hdr,premultiplied:true)
+            rgba8 = color.displayRGBA8(hdr, premultiplied: true, dither: FineDither(width: width))
         }
         let pngData = try OffscreenRenderer.encodeSRGBPNG(
             rgba8Bytes: rgba8,

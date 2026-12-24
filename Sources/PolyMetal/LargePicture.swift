@@ -265,7 +265,7 @@ private final class LensStrips {
         let linear = Array(pixels[part])
         let colors: [UInt8]
         if let film = packet.filmColor {
-            colors = film.displayRGBA8(linear, premultiplied: true)
+            colors = film.displayRGBA8(linear, premultiplied: true, dither: FineDither(width: plan.width, top: next))
         } else {
             colors = try autoreleasepool { try recovery.run(cancelled: isCancelled) { try resolve(count, part) } }
         }

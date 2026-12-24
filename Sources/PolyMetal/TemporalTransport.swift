@@ -137,14 +137,14 @@ public enum TemporalTransport {
 
         mutating func finish(work: PathTraceTileWork, packet: RenderPacket) -> PathTraceTile {
             if let vectors { passes["Vector"] = vectors }
-            let bytes: [UInt8]
+            let bytes: [UInt8], dither = FineDither(width: work.width, left: work.filmX, top: work.filmY)
             if let processor = packet.filmColor {
-                bytes = processor.displayRGBA8(beauty, premultiplied: true)
+                bytes = processor.displayRGBA8(beauty, premultiplied: true, dither: dither)
             } else {
                 let gain = Float(exp2(packet.environment.exposureStops))
                 var pixels = [UInt8](repeating: 0, count: beauty.count * 4)
                 for (index, rgb) in beauty.enumerated() where rgb.w > 0 {
-                    for c in 0..<3 { pixels[index * 4 + c] = ColorService.linearToSRGB8(rgb[c] * gain / rgb.w) }
+                    for c in 0..<3 { pixels[index * 4 + c] = ColorService.linearToSRGB8(rgb[c] * gain / rgb.w, shift: dither.shift(index)) }
                     pixels[index * 4 + 3] = ColorService.linearToUInt8(rgb.w)
                 }
                 bytes = pixels
