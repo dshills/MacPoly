@@ -275,8 +275,14 @@ public enum TextureSetMaker {
             var mesh = part.placed
             let single = moves && part.slots != [0]
             if single { mesh = try mesh.setFaceAttributes(faceIDs: withExtendedLifetime(mesh) { mesh.faces.map(\.id) }, materialSlot: 0).get().mesh }
-            if moves {
-                if !settings.keepsMaps { for layer in mesh.uvLayers where layer.id != part.newLayer { mesh = try mesh.removingLayer(layer.id) } }
+            if moves, !settings.keepsMaps { for layer in mesh.uvLayers where layer.id != part.newLayer { mesh = try mesh.removingLayer(layer.id) } }
+            // Baked color holds the painted point colors too. Colors left on the simple model would count twice.
+            let painted = maps.contains(.color) && mesh.cornerColors()?.contains { $0 != .one } == true
+            if painted, let layer = mesh.renderColorLayerID {
+                mesh = try mesh.replacingColorLayer(layer, colors: [SIMD4<Float>](repeating: .one, count: mesh.cornerCount))
+                notes.append("Painted point colors of the low-poly objects are part of the image now, so their points turned white.")
+            }
+            if moves || painted {
                 if part.isCopy, let first = part.ids.first {
                     copies.append(.makeMeshUnique(objectID: first, newMeshID: part.meshID, sharedWith: Array(part.ids.dropFirst())))
                 }
