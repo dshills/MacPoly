@@ -339,6 +339,21 @@ PGStatus pg::surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& 
     uint64_t nextID = 1;
     std::vector<PGVertexRecord> verts;
 
+    // The surface can cross one cell face twice within the same sheet. When that is so on both sides of the face, the two seams
+    // would become the same mesh edge, with four faces. Each of them then gets a vertex of its own in the middle.
+    struct TwoSeams {
+        uint64_t vertex;
+        size_t gridEdges[2][2]; // the two grid edges that each seam joins
+        PGVec3d middles[2];
+    };
+    struct Seam { uint64_t a, b, middle; };
+    std::unordered_map<size_t, TwoSeams> waiting; // by cell face
+    std::unordered_map<size_t, std::vector<Seam>> seams; // by grid edge
+    auto gridEdge = [&](uint32_t ix, uint32_t iy, uint32_t iz, int e) -> size_t {
+        const int c = kEdgeCorners[e][0];
+        return gIdx(ix + (c & 1), iy + ((c >> 1) & 1), iz + ((c >> 2) & 1)) * 3 + static_cast<size_t>(e / 4);
+    };
+
     for (uint32_t iz = 0; iz < czCount; ++iz) {
         for (uint32_t iy = 0; iy < cyCount; ++iy) {
             for (uint32_t ix = 0; ix < cxCount; ++ix) {
@@ -381,7 +396,9 @@ PGStatus pg::surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& 
                     if (a != b) parent[a] = b;
                 };
 
+                int turned[6]; // of a face with two seams: 0 when they join edges (0,1) and (2,3), 1 for (3,0) and (1,2), or -1
                 for (int f = 0; f < 6; ++f) {
+                    turned[f] = -1;
                     const auto& cf = kCubeFaces[f];
                     int activeOnFace[4];
                     int cnt = 0;
@@ -395,6 +412,7 @@ PGStatus pg::surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& 
                         double avg = 0.25 * (cv[cf.c[0]] + cv[cf.c[1]] + cv[cf.c[2]] + cv[cf.c[3]]);
                         bool c0In = (cv[cf.c[0]] < 0.0);
                         bool centerIn = (avg < 0.0);
+                        turned[f] = c0In == centerIn ? 0 : 1;
                         if (c0In == centerIn) {
                             // c0 and c2 are joined inside -> edges (0,1) and (2,3) pair
                             unite(cf.e[0], cf.e[1]);
@@ -436,6 +454,33 @@ PGStatus pg::surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& 
                     PGVec3d worldP = add(cellOrig, mul(avg, h));
                     verts.push_back({vid, worldP, 0.0f});
                     for (int e : edges) cellV.edgeVert[e] = vid;
+                }
+                for (int f = 0; f < 6; ++f) {
+                    if (turned[f] < 0) continue;
+                    const auto& cf = kCubeFaces[f];
+                    const uint64_t vid = cellV.edgeVert[cf.e[0]];
+                    if (vid != cellV.edgeVert[cf.e[1]] || vid != cellV.edgeVert[cf.e[2]]) continue;
+                    // Axis f / 2, and the grid point where the face starts. Both cells beside it find the same number.
+                    const uint32_t side = static_cast<uint32_t>(f % 2);
+                    const size_t key = gIdx(ix + (f / 2 == 0 ? side : 0), iy + (f / 2 == 1 ? side : 0), iz + (f / 2 == 2 ? side : 0)) * 3 + static_cast<size_t>(f / 2);
+                    const auto other = waiting.find(key);
+                    if (other == waiting.end()) {
+                        TwoSeams two{vid, {}, {}};
+                        for (int s = 0; s < 2; ++s) {
+                            const int from = turned[f] ? (3 + 2 * s) % 4 : 2 * s, e0 = cf.e[from], e1 = cf.e[(from + 1) % 4];
+                            two.gridEdges[s][0] = gridEdge(ix, iy, iz, e0);
+                            two.gridEdges[s][1] = gridEdge(ix, iy, iz, e1);
+                            two.middles[s] = add(cellOrig, mul(add(edgeCross[e0], edgeCross[e1]), 0.5 * h));
+                        }
+                        waiting.emplace(key, two);
+                        continue;
+                    }
+                    for (int s = 0; s < 2; ++s) {
+                        const uint64_t middle = nextID++;
+                        verts.push_back({middle, other->second.middles[s], 0.0f});
+                        for (size_t edge : other->second.gridEdges[s]) seams[edge].push_back({other->second.vertex, vid, middle});
+                    }
+                    waiting.erase(other);
                 }
                 cellMap.emplace(cIdx(ix, iy, iz), cellV);
             }
@@ -505,6 +550,32 @@ PGStatus pg::surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& 
         }
     };
 
+    auto emitAround = [&](size_t gridEdge, uint64_t v0, uint64_t v1, uint64_t v2, uint64_t v3) {
+        const auto found = seams.empty() ? seams.end() : seams.find(gridEdge);
+        if (found == seams.end()) { emitQuadOrTris(v0, v1, v2, v3); return; }
+        const uint64_t around[4] = {v0, v1, v2, v3};
+        std::vector<uint64_t> loop;
+        size_t first = 0;
+        for (int i = 0; i < 4; ++i) {
+            const uint64_t a = around[i], b = around[(i + 1) % 4];
+            if (a == 0) return;
+            loop.push_back(a);
+            for (const Seam& seam : found->second) {
+                if ((seam.a != a || seam.b != b) && (seam.a != b || seam.b != a)) continue;
+                first = loop.size();
+                loop.push_back(seam.middle);
+            }
+        }
+        for (size_t i = 1; i + 1 < loop.size(); ++i) {
+            FaceSpec fs;
+            fs.id = nextID++;
+            fs.flags = PG_FACE_SMOOTH;
+            fs.vertexIDs = {loop[first], loop[(first + i) % loop.size()], loop[(first + i + 1) % loop.size()]};
+            assignBoxUVs(fs, {vPos[fs.vertexIDs[0]], vPos[fs.vertexIDs[1]], vPos[fs.vertexIDs[2]]}, uvOrigin, invBoxSpan);
+            faces.push_back(std::move(fs));
+        }
+    };
+
     auto lookupVert = [&](uint32_t ix, uint32_t iy, uint32_t iz, int localEdge) -> uint64_t {
         auto it = cellMap.find(cIdx(ix, iy, iz));
         return (it != cellMap.end()) ? it->second.edgeVert[localEdge] : 0;
@@ -523,8 +594,8 @@ PGStatus pg::surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& 
                 uint64_t v1 = lookupVert(ix, iy,     iz - 1, 2);
                 uint64_t v2 = lookupVert(ix, iy,     iz,     0);
                 uint64_t v3 = lookupVert(ix, iy - 1, iz,     1);
-                if (s0 && !s1) emitQuadOrTris(v0, v1, v2, v3); // normal +X
-                else           emitQuadOrTris(v0, v3, v2, v1); // normal -X
+                if (s0 && !s1) emitAround(gIdx(ix, iy, iz) * 3 + 0, v0, v1, v2, v3); // normal +X
+                else           emitAround(gIdx(ix, iy, iz) * 3 + 0, v0, v3, v2, v1); // normal -X
             }
         }
     }
@@ -541,8 +612,8 @@ PGStatus pg::surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& 
                 uint64_t v1 = lookupVert(ix - 1, iy, iz,     5);
                 uint64_t v2 = lookupVert(ix,     iy, iz,     4);
                 uint64_t v3 = lookupVert(ix,     iy, iz - 1, 6);
-                if (s0 && !s1) emitQuadOrTris(v0, v1, v2, v3); // normal +Y
-                else           emitQuadOrTris(v0, v3, v2, v1); // normal -Y
+                if (s0 && !s1) emitAround(gIdx(ix, iy, iz) * 3 + 1, v0, v1, v2, v3); // normal +Y
+                else           emitAround(gIdx(ix, iy, iz) * 3 + 1, v0, v3, v2, v1); // normal -Y
             }
         }
     }
@@ -559,8 +630,8 @@ PGStatus pg::surfaceFromGrid(const uint8_t uuid[16], const std::vector<double>& 
                 uint64_t v1 = lookupVert(ix,     iy - 1, iz, 10);
                 uint64_t v2 = lookupVert(ix,     iy,     iz, 8);
                 uint64_t v3 = lookupVert(ix - 1, iy,     iz, 9);
-                if (s0 && !s1) emitQuadOrTris(v0, v1, v2, v3); // normal +Z
-                else           emitQuadOrTris(v0, v3, v2, v1); // normal -Z
+                if (s0 && !s1) emitAround(gIdx(ix, iy, iz) * 3 + 2, v0, v1, v2, v3); // normal +Z
+                else           emitAround(gIdx(ix, iy, iz) * 3 + 2, v0, v3, v2, v1); // normal -Z
             }
         }
     }

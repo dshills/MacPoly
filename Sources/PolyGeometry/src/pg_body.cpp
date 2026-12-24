@@ -65,11 +65,11 @@ PGStatus pg_mesh_edge_body(PGMeshRef mesh, double radius, uint32_t detail, uint3
             limbs.push_back(limb);
         }
         const PGVec3d size = sub(high, low);
-        double h = 2 * M_PI * thinnest / detail;
+        double h = std::min(2 * M_PI / detail, 1.1) * thinnest;
         const double cells = (size.x / h + 5) * (size.y / h + 5) * (size.z / h + 5);
         if (cells > kMostCells) h *= std::cbrt(cells / kMostCells) * 1.02;
         // Below about one cell in every radius the limbs would break apart.
-        if (h > thinnest * 1.1) return refuse(PG_ERR_LIMIT_EXCEEDED, "The body is too thin for its size. Raise the radius, or split the mesh into parts", outDiagnostics);
+        if (h > thinnest * 1.1001) return refuse(PG_ERR_LIMIT_EXCEEDED, "The body is too thin for its size. Raise the radius, or split the mesh into parts", outDiagnostics);
         const PGVec3d origin = sub(low, {2 * h, 2 * h, 2 * h});
         const uint32_t nx = uint32_t(size.x / h) + 5, ny = uint32_t(size.y / h) + 5, nz = uint32_t(size.z / h) + 5;
         std::vector<double> phi(size_t(nx) * ny * nz, 1e3 * h);
