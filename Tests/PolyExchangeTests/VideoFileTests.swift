@@ -125,5 +125,17 @@ final class VideoFileTests: XCTestCase {
         XCTAssertTrue(take { body in for point in [BodyPoint.leftKnee, .leftAnkle, .rightKnee, .rightAnkle] { body.picture[point] = nil } }.advice?.contains("legs") == true)
         XCTAssertTrue(take { body in for point in [BodyPoint.leftAnkle, .rightAnkle] { body.picture[point] = nil } }.advice?.contains("feet") == true)
         XCTAssertTrue(take { $0 = self.person(500, $0.time, high: 60) }.advice?.contains("small") == true)
+        // Somebody far away whose legs are not found has to come closer, not step back.
+        XCTAssertTrue(take { body in body = self.person(500, body.time, high: 60); for point in [BodyPoint.leftKnee, .leftAnkle, .rightKnee, .rightAnkle] { body.picture[point] = nil } }.advice?.contains("closer") == true)
+    }
+
+    /// The whole body is in view but far away, and is found only now and then.
+    func testSomebodyTooSmallIsToldToStepCloser() {
+        func words(high: Double) -> String {
+            let take = VideoTake(name: "A", start: 0, end: 3, rate: 30, size: [1000, 800], pictures: 90, seen: [0, 30, 60].map { person(500, Double($0) / 30, high: high) }, previews: [])
+            do { _ = try take.motion(0...3); return "" } catch { return error.localizedDescription }
+        }
+        XCTAssertTrue(words(high: 80).contains("Step closer"), words(high: 80))
+        XCTAssertTrue(words(high: 500).contains("whole body"), words(high: 500))
     }
 }

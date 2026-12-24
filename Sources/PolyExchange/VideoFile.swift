@@ -49,7 +49,7 @@ public enum VideoFile {
         let way = orientation(turn), isTurned = [.left, .right, .leftMirrored, .rightMirrored].contains(way)
         let size = isTurned ? SIMD2(Double(natural.height), Double(natural.width)) : SIMD2(Double(natural.width), Double(natural.height))
         let painter = previews ? CIContext(options: [.cacheIntermediates: false]) : nil, step = max(1 / 15.0, seconds / Double(mostPreviews))
-        var people = PeopleSeen(), kept = [VideoTake.Preview](), count = 0, last = -Double.infinity
+        var people = PeopleSeen(), small: (part: CGRect, time: Double)?, kept = [VideoTake.Preview](), count = 0, last = -Double.infinity
         while true {
             if cancelled() { throw CancellationError() }
             let isDone = try autoreleasepool { () throws -> Bool in
@@ -59,7 +59,7 @@ public enum VideoFile {
                 // Thirty pictures a second tell all there is to a move. More only take longer.
                 guard time - last > 0.85 / 30 else { return false }
                 last = time
-                let body = people.add(try Self.people(pixels, way, size, time))
+                let body = people.add(try Self.people(pixels, way, size, time, &small))
                 count += 1
                 var preview: VideoTake.Preview?
                 if let painter, kept.last.map({ time - $0.time >= step - 1e-6 }) ?? true {
@@ -73,7 +73,7 @@ public enum VideoFile {
         }
         if reader.status == .failed { throw reader.error ?? ExchangeError.invalidInput("“\(title)” cannot be read to its end.") }
         let seen = people.main
-        guard !seen.isEmpty else { throw ExchangeError.invalidInput("No person was found in this video. It works best with the whole body in view, good light, and clothes that stand out from the room.") }
+        guard !seen.isEmpty else { throw ExchangeError.invalidInput("No person was found in this video. It works best with the whole body in view and not too far away, good light, and clothes that stand out from the room.") }
         return VideoTake(name: url.deletingPathExtension().lastPathComponent, start: from, end: to, rate: pace > 0 ? Double(pace) : 30, size: size, pictures: count, seen: seen, previews: kept, others: people.hasOthers)
     }
 
@@ -91,20 +91,22 @@ public enum VideoFile {
     private static let mostPreviews = 240
 
     /// Everybody in one picture. Usually that is one person, and then nothing is looked at twice.
-    private static func people(_ pixels: CVPixelBuffer, _ way: CGImagePropertyOrientation, _ size: SIMD2<Double>, _ time: Double) throws -> [SeenBody] {
-        let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: way), flat = VNDetectHumanBodyPoseRequest()
-        try handler.perform([flat])
-        let found = (flat.results ?? []).map { one -> [BodyPoint: SeenBody.Spot] in
-            var picture = [BodyPoint: SeenBody.Spot]()
-            for (point, name) in inPicture {
-                guard let spot = try? one.recognizedPoint(name), spot.confidence > 0 else { continue }
-                picture[point] = .init([spot.location.x * size.x, spot.location.y * size.y], trust: Double(spot.confidence))
-            }
-            return picture
-        }
+    private static func people(_ pixels: CVPixelBuffer, _ way: CGImagePropertyOrientation, _ size: SIMD2<Double>, _ time: Double, _ small: inout (part: CGRect, time: Double)?) throws -> [SeenBody] {
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: way), found = try flat(handler, CGRect(origin: .zero, size: CGSize(width: size.x, height: size.y)))
         // Somebody small in the background is no actor.
         let tall = found.map(PeopleSeen.height), most = tall.max() ?? 0
         let near = found.indices.filter { tall[$0] > most * 0.4 && found[$0].values.filter { $0.trust > 0.2 }.count >= 5 }.sorted { tall[$0] > tall[$1] }.prefix(3).map { found[$0] }
+        // Somebody far away is looked at once more, cut out and larger, or their depth is not found. Whoever was just lost is looked for where they were.
+        if near.count == 1, most < size.y * smallest { small = (around(near[0], size), time) } else if near.count > 0 || small.map({ time - $0.time > VideoMotion.longestHole }) ?? false { small = nil }
+        if let part = small?.part, let closer = enlarged(pixels, way, part) {
+            let handler = VNImageRequestHandler(cgImage: closer), deep = VNDetectHumanBodyPose3DRequest()
+            let again = try flat(handler, part).filter { $0.values.filter { $0.trust > 0.2 }.count >= 5 }.max { PeopleSeen.height($0) < PeopleSeen.height($1) }
+            if let picture = again ?? near.first {
+                try handler.perform([deep])
+                small = (around(picture, size), time)
+                return [SeenBody(time: time, body: deep.results?.first.map(joints) ?? [:], picture: picture)]
+            }
+        }
         let deep = VNDetectHumanBodyPose3DRequest()
         try handler.perform([deep])
         let whole = deep.results?.first
@@ -130,6 +132,40 @@ public enum VideoFile {
             // Without depth the picture still tells most of it.
             return SeenBody(time: time, body: deep.results?.first.map(joints) ?? [:], picture: picture)
         }
+    }
+
+    /// Below this share of the picture's height, macOS finds a person but not their depth.
+    private static let smallest = 0.3
+    private static let painter = CIContext(options: [.cacheIntermediates: false])
+
+    /// The bodies in a picture that shows a part of the whole one. Places are those in the whole picture.
+    private static func flat(_ handler: VNImageRequestHandler, _ part: CGRect) throws -> [[BodyPoint: SeenBody.Spot]] {
+        let flat = VNDetectHumanBodyPoseRequest()
+        try handler.perform([flat])
+        return (flat.results ?? []).map { one in
+            var picture = [BodyPoint: SeenBody.Spot]()
+            for (point, name) in inPicture {
+                guard let spot = try? one.recognizedPoint(name), spot.confidence > 0 else { continue }
+                picture[point] = .init([part.minX + spot.location.x * part.width, part.minY + spot.location.y * part.height], trust: Double(spot.confidence))
+            }
+            return picture
+        }
+    }
+
+    /// The part of the picture around a person, with room to move.
+    private static func around(_ picture: [BodyPoint: SeenBody.Spot], _ size: SIMD2<Double>) -> CGRect {
+        let sure = picture.values.filter { $0.trust > 0.2 }.map(\.place)
+        guard let first = sure.first else { return CGRect(x: 0, y: 0, width: size.x, height: size.y) }
+        let low = sure.reduce(first) { simd_min($0, $1) }, high = sure.reduce(first) { simd_max($0, $1) }
+        let side = max(high.x - low.x, high.y - low.y) * 2, middle = (low + high) / 2, wide = min(side, size.x), tall = min(side, size.y)
+        return CGRect(x: min(max(0, middle.x - wide / 2), size.x - wide), y: min(max(0, middle.y - tall / 2), size.y - tall), width: wide, height: tall)
+    }
+
+    private static func enlarged(_ pixels: CVPixelBuffer, _ way: CGImagePropertyOrientation, _ part: CGRect) -> CGImage? {
+        guard part.width >= 8, part.height >= 8 else { return nil }
+        let scale = max(1, 720 / part.height)
+        let picture = CIImage(cvPixelBuffer: pixels).oriented(way).cropped(to: part).transformed(by: .init(translationX: -part.minX, y: -part.minY)).transformed(by: .init(scaleX: scale, y: scale))
+        return painter.createCGImage(picture, from: CGRect(x: 0, y: 0, width: (part.width * scale).rounded(.down), height: (part.height * scale).rounded(.down)))
     }
 
     private static func joints(_ one: VNHumanBodyPose3DObservation) -> [BodyPoint: SIMD3<Double>] {
@@ -358,14 +394,18 @@ public struct VideoTake: Sendable {
         focus = to.x - from.x > 0.05 && to.y - from.y > 0.05 ? CGRect(x: from.x, y: 1 - to.y, width: to.x - from.x, height: to.y - from.y) : whole
     }
 
+    /// How much of the picture's height the person usually fills.
+    var tall: Double { MotionTransfer.median(seen.filter { !$0.picture.isEmpty }.map { PeopleSeen.height($0.picture) }) / max(size.y, 1) }
+
     /// What would make the move better, or nil when the video is fine.
     public var advice: String? {
         let sure = seen.filter { !$0.picture.isEmpty }
         guard !sure.isEmpty else { return nil }
         func share(_ points: [BodyPoint]) -> Double { Double(sure.filter { body in points.contains { (body.picture[$0]?.trust ?? 0) > 0.15 } }.count) / Double(sure.count) }
+        // First, or somebody far away would be told to step back.
+        if tall < 0.12 { return "The person is very small in the picture. Step closer for a better move." }
         if share([.leftAnkle, .rightAnkle, .leftKnee, .rightKnee]) < 0.5 { return "The legs are out of the picture, so they are guessed. Step back until head and feet can be seen." }
         if share([.leftAnkle, .rightAnkle]) < 0.4 { return "The feet can hardly be seen, so they are guessed." }
-        if MotionTransfer.median(sure.map { PeopleSeen.height($0.picture) }) < size.y * 0.12 { return "The person is very small in the picture. Step closer for a better move." }
         return nil
     }
 
@@ -392,6 +432,11 @@ public struct VideoTake: Sendable {
 
     public func motion(_ part: ClosedRange<Double>? = nil, cancelled: () -> Bool = { false }) throws -> SkeletonMotion {
         let part = part ?? best
-        return try VideoMotion.motion(from: seen.filter { $0.time >= part.lowerBound - 1e-6 && $0.time <= part.upperBound + 1e-6 }, name: name, cancelled: cancelled)
+        let used = seen.filter { $0.time >= part.lowerBound - 1e-6 && $0.time <= part.upperBound + 1e-6 }
+        do { return try VideoMotion.motion(from: used, name: name, cancelled: cancelled) } catch let error as PolyCoreError {
+            // The whole body may well be in view, only too far away.
+            guard used.contains(where: { !$0.picture.isEmpty }), tall < 0.2 else { throw error }
+            throw PolyCoreError.invalidOperation("The person is too small in this video to be followed. Step closer, so that they fill at least half of the picture's height.")
+        }
     }
 }

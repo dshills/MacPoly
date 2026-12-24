@@ -70,6 +70,7 @@ This part is new and marked **Try It**. Drop an MP4, MOV or M4V of up to 60 seco
 - The body is found with what macOS brings. The video is read on this Mac and sent nowhere. Neither the video nor its pictures are saved in the project.
 - The joints that were found lie over the picture. The strip below shows the whole video, with a line where the person was found. Drag its ends to choose the move.
 - When somebody else walks past, the move stays with the person who is seen longest and largest. A person who is away for up to half a second is bridged. After a longer time away, the longest part is chosen, and the strip shows the gap.
+- Somebody far away is cut out and looked at larger. In tests with our own figures, a person who fills a tenth of the picture's height could still be followed. Below that MacPoly asks to step closer.
 - Videos from a phone can be upright or turned. Of 60 pictures a second every second one is read, which is enough for a move and takes half the time.
 - One camera does not see depth, so it is estimated. Limbs that point at the camera are the least exact, and fingers, toes and the face are not seen at all. In 36 test videos of two of our own characters the bones were 15° off on average, and 28° in the worst tenth. A jump on the spot landed at most 17 cm away from where it left. With **On the Spot**, uneven steps slide a little, since a game moves the figure evenly. No video of a real person has been measured yet.
 
