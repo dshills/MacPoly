@@ -108,7 +108,7 @@ final class VolumeAgentTests: XCTestCase {
         return Stage(window: window, solver: solver, tools: tools, smoke: try id("Smoke"), steam: try id("Steam"))
     }
 
-    private nonisolated func bake(_ tools: MCPToolRegistry, _ action: String, _ name: String = "Smoke", wait: Bool? = nil) async -> String {
+    private func bake(_ tools: MCPToolRegistry, _ action: String, _ name: String = "Smoke", wait: Bool? = nil) async -> String {
         var settings: [String: JSONValue] = ["action": .string(action), "object": .string(name)]
         settings["wait"] = wait.map { .bool($0) }
         let reply = await tools.callTool(name: "volume_bake", arguments: settings)
