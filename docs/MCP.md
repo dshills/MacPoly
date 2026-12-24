@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**306 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**311 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -11,7 +11,7 @@ MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP
 
 | Mode | Command | GUI Required | Live Metal Viewport | `Cmd-Z` Undo | Best For |
 | --- | --- | --- | --- | --- | --- |
-| **Live Studio Bridge** | `macpoly mcp --live` | Running `MacPoly.app` | Real-time updates | Full `NSUndoManager` | Interactive AI co-modeling, visual review, iterative sculpting/staging |
+| **Live in the app** | `macpoly mcp --live` | MacPoly opens by itself | You watch each step | One step per tool call | Building with an agent while you watch or help |
 | **Headless Server** | `macpoly mcp [--file <path.macpoly>]` | None (zero `NSApplication`) | Offscreen Metal `OffscreenRenderer` | In-memory `TransactionHistory` | CI pipelines, automated prop generation, batch scene edits & renders |
 
 ### CLI Usage
@@ -23,40 +23,41 @@ macpoly mcp
 # Headless MCP server preloaded with an existing .macpoly package
 macpoly mcp --file Examples/Windmill.macpoly
 
-# Live bridge connected to the frontmost open MacPoly.app document
+# Build in the MacPoly app while the person watches
 macpoly mcp --live
+
+# List every tool instead of the everyday ones
+macpoly mcp --live --all-tools
 
 # Live bridge targeting a custom Unix domain socket path
 macpoly mcp --live --socket /path/to/macpoly.sock
 ```
 
-> **Note:** In `--live` mode, if `MacPoly.app` is not running (or the Live MCP Bridge is disabled in **Settings → MCP Control**), `macpoly mcp --live` prints a diagnostic message to `stderr` and exits with code **5**. Standard output (`stdout`) is strictly reserved for newline-delimited JSON-RPC 2.0 MCP frames.
+> **Note:** `--live` opens the MacPoly app that the helper came with when it is not running, without bringing it to the front. With `--socket`, or when the helper is outside the app, MacPoly must already be running; otherwise the command explains this on `stderr` and exits with code **5**. `stdout` only carries MCP messages.
 
 ---
 
-## 2. Client Setup (Claude Desktop, Cursor, Antigravity)
+## 2. Connect an Agent
 
-The fastest way to configure your MCP client is inside **MacPoly → Settings (`⌘,`) → MCP Control** (or by clicking the **`MCP` status pill** in the bottom status strip of any studio window):
+Open **MacPoly → Settings (`⌘,`) → Agents** and use the button beside your agent:
 
-- Click **Copy Live MCP Config** for real-time viewport co-editing.
-- Click **Copy Headless MCP Config** for standalone headless automation.
+| Agent | What the button does |
+| --- | --- |
+| Claude Code, Codex | Copies one command to paste in Terminal |
+| Claude desktop app, Antigravity | Asks first, then adds MacPoly to the agent's settings file. Other settings stay, and a copy of the old file is kept beside it |
+| Cursor | Opens Cursor, which asks you to confirm |
+| Another agent | Copies the settings below |
 
-### Live Studio Bridge Configuration (`--live`)
+Then ask for something, such as "Build me a small cabin at sunset in MacPoly."
 
-Paste into your client's MCP server configuration file:
-- **Claude Desktop:** `~/Library/Application Support/Claude/claude_desktop_config.json`
-- **Cursor:** `~/.cursor/mcp.json` (or `.cursor/mcp.json` per workspace)
-- **Antigravity:** `~/.gemini/antigravity/mcp_config.json`
+### Settings for another agent
 
 ```json
 {
   "mcpServers": {
     "macpoly": {
       "command": "/Applications/MacPoly.app/Contents/Helpers/macpoly",
-      "args": [
-        "mcp",
-        "--live"
-      ]
+      "args": ["mcp", "--live"]
     }
   }
 }
@@ -80,6 +81,8 @@ Paste into your client's MCP server configuration file:
 ---
 
 ## 3. Tool Catalog
+
+Agents see a short list of everyday tools first. `tools_find` searches all the others by what the agent wants to do, and `tools_run` runs any of them. Calling any tool by its name also works. A setting that a tool does not have is refused, with the nearest right name.
 
 MCP clients automatically discover full JSON input schemas via `tools/list`. Tools are organized across the full MacPoly authoring pipeline:
 
@@ -128,13 +131,19 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 ---
 
-## 4. Live Status & Controls in `MacPoly.app`
+## 4. Watch, Pause, Take Over, Hand Back
 
-- **Bottom Status Strip Pill:** Displays a green indicator when the live bridge is listening, shows the most recently invoked MCP tool name (e.g., `MCP · render_multiview_contact_sheet`), and opens **Settings → MCP Control** on click.
-- **Settings → MCP Control:**
-  - **Enable Live MCP Bridge** toggle (persisted in `UserPreferences`; starts automatically on launch when enabled).
-  - Live connection status, Unix domain socket path, total requests served, and last tool invoked.
-  - 1-click **Copy Live MCP Config** and **Copy Headless MCP Config** buttons.
+When an agent starts, its project opens in a window that shows only the work. A caption lists what it is doing.
+
+- **Pause** stops the agent before its next change. It can still look at the scene.
+- **Take Over** brings back all tools for you, and the agent waits.
+- **Hand Back** lets the agent go on. It is told what you changed and asked to keep it.
+- **Build Together** lets you and the agent both make changes.
+- Each tool call is one undo step, marked with the agent's name. The agent can only undo its own latest step, never yours.
+
+Agents use three tools for this: `session_status` says whether they may build and what changed, `session_say` shows the person one line, and `session_wait` waits for the person.
+
+**Settings → Agents** turns this on or off and lists the connected agents.
 
 ---
 
@@ -142,9 +151,9 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 MacPoly's MCP architecture is designed to be **local-first, zero-network, and non-destructive**:
 
-1. **Owner-Only Local Unix Domain Socket (`0600`):** The live bridge listens exclusively on a per-user local Unix domain socket protected with POSIX `0600` permissions. No TCP or UDP ports are ever opened, and no remote network connections are accepted.
+1. **Owner-Only Local Unix Domain Socket (`0600`):** The live bridge listens exclusively on a per-user local Unix domain socket protected with POSIX `0600` permissions, and the app refuses connections from other users. No TCP or UDP ports are ever opened, and no remote network connections are accepted.
 2. **Zero Cloud / Zero Telemetry:** All geometry evaluation, Metal rendering, and JSON-RPC handling execute strictly offline on your Mac.
-3. **Full `NSUndoManager` Integration:** Every AI edit in `--live` mode executes through `DocumentEditorState.executeCommand` on `@MainActor`, creating an individual undo group so `⌘Z` cleanly undoes any AI action step-by-step.
+3. **Undo:** Every tool call in `--live` mode is one undo step, so `⌘Z` takes back an agent's work step by step.
 4. **Live Preview Protection:** If you are mid-drag in an interactive modal tool preview (Move, Extrude, Inset, Bevel, Loop Cut), incoming conflicting MCP mutations are rejected cleanly rather than corrupting your in-progress edit.
 5. **No Silent Overwrites:** Scene mutations happen in memory; saving to disk uses MacPoly's atomic, generation-checked `PackageWriter` and never silently overwrites external changes.
 6. **Test Isolation:** When `MACPOLY_ISOLATED_DEFAULTS=1` is set (such as during automated UI test runs), the live MCP bridge auto-start is skipped so test runs remain fully isolated from active user sessions.
@@ -154,7 +163,7 @@ MacPoly's MCP architecture is designed to be **local-first, zero-network, and no
 ## 6. Example Agent Workflows
 
 ### A. Iterative Prop Modeling with Visual Self-Critique (Live Mode)
-1. Launch `MacPoly.app` (verify the green **MCP** pill in the status strip).
+1. Connect your agent in **Settings → Agents**. MacPoly opens when the agent starts.
 2. Prompt your MCP-connected agent:
    > *"Build a stylized lantern prop centered on the origin with a beveled base, four corner struts, glass core, and warm point light inside. Inspect the proportions after blocking it out and refine before saving to `Lantern.macpoly`."*
 3. The agent:
