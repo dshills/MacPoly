@@ -105,12 +105,14 @@ final class SharedEditTests: XCTestCase {
         camera.projection = .perspective(focalLengthMM: 35)
         let a = add("A", .camera(camera))
         camera.optics.shiftX = 0.2
+        camera.optics.squeeze = 2
         let b = add("B", .camera(camera))
         guard var next = scene.objects[a]?.kind.cameraData else { return XCTFail() }
         next.projection = .perspective(focalLengthMM: 85)
         let after = try share(.updateCamera(objectID: a, camera: next), [b, a]).scene
         XCTAssertEqual(after.objects[b]?.kind.cameraData?.projection, .perspective(focalLengthMM: 85))
         XCTAssertEqual(after.objects[b]?.kind.cameraData?.optics.shiftX, 0.2)
+        XCTAssertEqual(after.objects[b]?.kind.cameraData?.optics.squeeze, 2)
         // A camera cannot focus on itself.
         next.optics.focus = CameraFocus()
         next.optics.focus?.objectID = b
