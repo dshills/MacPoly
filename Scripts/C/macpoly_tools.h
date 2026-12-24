@@ -123,11 +123,11 @@ static inline mp_tool_reply mp_tool_geo_nodes_get(mp_scene *scene, mp_tool_geo_n
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *starter; /* Required. Starter graph One of: vine, fence, scatterAvoiding. */
+    const char *starter; /* Required. Starter graph One of: vine, fence, scatterAvoiding, building. */
     mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
     const char *source; /* Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene. */
 } mp_tool_geo_nodes_apply_starter_settings;
-/* Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object. */
+/* Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ. */
 static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_tool_geo_nodes_apply_starter_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -139,7 +139,7 @@ static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
+    const char *steps; /* Required. JSON. Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID. */
     mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
 } mp_tool_geo_nodes_edit_graph_settings;
 /* Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none. */
@@ -266,6 +266,52 @@ static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_g
     mp_set_text(&w, "node", settings.node);
     mp_set_text(&w, "object", settings.object);
     return mp_tool(scene, "geo_group_ungroup", mp_end(&w));
+}
+
+typedef struct {
+    mp_number balconies; /* Share of the upper windows with a balcony, 0 to 1. By default 0.3. */
+    mp_number depth; /* Depth in meters. By default 8. */
+    mp_integer floors; /* Number of floors. By default 5. */
+    mp_integer front; /* Windows in a row on the front and back. By default 5. */
+    mp_doubles ground_color; /* Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
+    mp_number height; /* Height of one floor in meters. By default 3.2. */
+    mp_number lights; /* Share of the windows that are lit, 0 to 1. By default 0.35. */
+    const char *name; /* Name of the new object. By default Building. */
+    mp_integer panes_across; /* Panes of glass side by side in a window. By default 2. */
+    mp_integer panes_down; /* Panes of glass above each other in a window. By default 1. */
+    mp_vector position; /* Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
+    mp_integer seed; /* Another number puts balconies and lights elsewhere. By default 4. */
+    mp_integer side; /* Windows in a row on each side. By default 3. */
+    mp_flag simple; /* True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false. */
+    mp_doubles trim_color; /* Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1]. */
+    mp_doubles wall_color; /* Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1]. */
+    mp_number width; /* Width of the front in meters. By default 12. */
+    mp_number window_height; /* Height of a window in meters. By default 1.7. */
+    mp_number window_width; /* Width of a window in meters. By default 1.2. */
+} mp_tool_building_add_settings;
+/* Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable. */
+static inline mp_tool_reply mp_tool_building_add(mp_scene *scene, mp_tool_building_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "balconies", settings.balconies);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_integer(&w, "floors", settings.floors);
+    mp_set_integer(&w, "front", settings.front);
+    mp_set_numbers(&w, "groundColor", settings.ground_color);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "lights", settings.lights);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "panesAcross", settings.panes_across);
+    mp_set_integer(&w, "panesDown", settings.panes_down);
+    mp_set_vector(&w, "position", settings.position);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_integer(&w, "side", settings.side);
+    mp_set_flag(&w, "simple", settings.simple);
+    mp_set_numbers(&w, "trimColor", settings.trim_color);
+    mp_set_numbers(&w, "wallColor", settings.wall_color);
+    mp_set_number(&w, "width", settings.width);
+    mp_set_number(&w, "windowHeight", settings.window_height);
+    mp_set_number(&w, "windowWidth", settings.window_width);
+    return mp_tool(scene, "building_add", mp_end(&w));
 }
 
 typedef struct {
@@ -1945,7 +1991,7 @@ typedef struct {
     mp_number strength; /* For stroke: 0 to 1 (default 1). */
     mp_flag whole_faces; /* For stroke: give each face one flat color, the usual low-poly look (default false). */
 } mp_tool_mesh_paint_colors_settings;
-/* Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
+/* Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
 static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_mesh_paint_colors_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -2050,6 +2096,28 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_texts(&w, "tags", settings.tags);
     mp_set_flag(&w, "world", settings.world);
     return mp_tool(scene, "asset_library", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. One of: attach, detach, pick_up, let_go, list. */
+    const char *bone; /* attach and pick_up: name or ID of the bone, such as Hand.R. */
+    const char *character; /* Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one. */
+    const char *clip; /* Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips. */
+    mp_integer frame; /* pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0. */
+    const char *object; /* Name or ID of the object to attach. Required except for list. */
+    const char *place; /* attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone. */
+} mp_tool_object_attach_to_bone_settings;
+/* Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold. */
+static inline mp_tool_reply mp_tool_object_attach_to_bone(mp_scene *scene, mp_tool_object_attach_to_bone_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "bone", settings.bone);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_text(&w, "place", settings.place);
+    return mp_tool(scene, "object_attach_to_bone", mp_end(&w));
 }
 
 typedef struct {
@@ -2616,7 +2684,7 @@ typedef struct {
     mp_vector color; /* Linear RGB color [r,g,b] (default [1,1,1]). */
     mp_number height; /* Height of an area light in meters (default 1.5). */
     mp_number inner_cone_degrees; /* Spot light inner cone angle in degrees (default 20). */
-    mp_number intensity; /* Intensity (lux for directional, candela for point/spot). */
+    mp_number intensity; /* Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene. */
     const char *kind; /* Light kind. One of: directional, point, spot, area. */
     const char *name; /* Optional light name. */
     mp_number outer_cone_degrees; /* Spot light outer cone angle in degrees (default 35). */
@@ -2679,14 +2747,16 @@ static inline mp_tool_reply mp_tool_object_transform(mp_scene *scene, mp_tool_ob
 
 typedef struct {
     const char *object; /* Required. Object name or UUID to duplicate. */
+    mp_texts alongside; /* List what belongs to it, such as a held sword or a horse, so the copies stay together. */
     mp_flag linked; /* Share base mesh data with source object (default false). */
     const char *new_name; /* Optional name for the duplicated object. */
     mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
+/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
+    mp_set_texts(&w, "alongside", settings.alongside);
     mp_set_flag(&w, "linked", settings.linked);
     mp_set_text(&w, "newName", settings.new_name);
     mp_set_vector(&w, "offset", settings.offset);
@@ -3152,7 +3222,7 @@ typedef struct {
     mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
     const char *preset; /* Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
 } mp_tool_environment_set_settings;
-/* Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. */
+/* Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset. */
 static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_environment_set_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "ambientIntensity", settings.ambient_intensity);
@@ -8460,6 +8530,7 @@ typedef struct {
     mp_number phase_degrees; /* Initial orbit angle phase in degrees (default 0.0). */
     mp_number radius; /* Orbit radius in meters for orbitAround (default 3.0). */
     mp_number speed_degrees_per_second; /* Angular velocity in deg/s for orbitAround (default 45.0). */
+    const char *target_bone; /* Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
     const char *target_object; /* Target name or UUID, required for a new Child Of. */
     const char *track_axis; /* Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y. */
     const char *up_axis; /* Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y). One of: x, y, z. */
@@ -8483,6 +8554,7 @@ static inline mp_tool_reply mp_tool_constraint_add(mp_scene *scene, mp_tool_cons
     mp_set_number(&w, "phaseDegrees", settings.phase_degrees);
     mp_set_number(&w, "radius", settings.radius);
     mp_set_number(&w, "speedDegreesPerSecond", settings.speed_degrees_per_second);
+    mp_set_text(&w, "targetBone", settings.target_bone);
     mp_set_text(&w, "targetObject", settings.target_object);
     mp_set_text(&w, "trackAxis", settings.track_axis);
     mp_set_text(&w, "upAxis", settings.up_axis);

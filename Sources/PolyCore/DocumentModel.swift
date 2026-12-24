@@ -1003,6 +1003,18 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         feedString(target.uuidString)
                         for value in inverse.values { feedDouble(value) }
                     }
+                    if case .attachToBone(let attachment) = c.kind {
+                        feedString(attachment.bone.skeletonID.uuidString)
+                        feedString(attachment.bone.jointID.uuidString)
+                        feedOptionalID(attachment.bone.characterID)
+                        for value in attachment.offset.values { feedDouble(value) }
+                    }
+                    if let bone = c.targetBone {
+                        feedTag("targetBone")
+                        feedString(bone.skeletonID.uuidString)
+                        feedString(bone.jointID.uuidString)
+                        feedOptionalID(bone.characterID)
+                    }
                     if case .followCurve(let id, let speed, let phase, let align) = c.kind {
                         feedString(id.uuidString)
                         feedDouble(speed)

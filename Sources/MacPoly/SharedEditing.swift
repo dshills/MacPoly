@@ -1,4 +1,5 @@
 import PolyCore
+import PolyEvaluation
 import SwiftUI
 
 /// Makes a change in the inspector to everything that is selected. Only the inspector uses it: tools on the canvas and agents say themselves what they change.
@@ -282,8 +283,10 @@ struct SharedTransformRows: View {
 
     private func read() {
         do {
+            let ids = editor.sharing.objects(in: editor)
             // Keyed objects show where the playhead puts them, because an edit continues from there.
-            cells = try SharedTransformFields(scene: editor.hasActivePreview ? editor.snapshot : editor.sceneToMove, objects: editor.sharing.objects(in: editor), world: world)
+            cells = try SharedTransformFields(scene: editor.hasActivePreview ? editor.snapshot : editor.sceneToMove, objects: ids, world: world,
+                                              frames: editor.boneAttach.frames(of: ids, editor))
             issue = nil
         } catch TransformError.unrepresentableShear {
             (cells, issue) = (nil, "One of these objects is slanted in the world. Switch to Local to change them together.")
@@ -294,7 +297,9 @@ struct SharedTransformRows: View {
         defer { read() }
         guard let cells, !editor.hasActivePreview else { return }
         do {
-            let scene = editor.sceneToMove, places = try cells.transforms(in: scene).filter { !scene.effectiveLocked(objectID: $0.key) }
+            let scene = editor.sceneToMove, places = try cells.transforms(in: scene, bones: {
+                    BoneAttachmentMotion.frames(of: $1, in: $0, movedFrom: editor.committedSnapshot, at: editor.attachmentMoment)
+                }).filter { !scene.effectiveLocked(objectID: $0.key) }
             guard !places.isEmpty, editor.commit(try editor.moveCommand(places, label: "Transform \(places.count) Objects")) else { return }
             editor.noteMove(of: Array(places.keys))
         } catch TransformError.unrepresentableShear {

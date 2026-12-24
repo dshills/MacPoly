@@ -2158,6 +2158,9 @@ public enum PackageCodec {
                 for cVal in cArr {
                     guard let c = decodeConstraint(cVal), let raw = cVal.objectValue,
                           let known = encodeConstraint(c).objectValue else {
+                        if cVal.objectValue?["kind"]?.stringValue == "attachToBone" || cVal.objectValue?["targetBone"] != nil {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "Malformed bone attachment on \(oName).")
+                        }
                         if cVal.objectValue?["kind"]?.stringValue == "childOf" {
                             throw StorageError.schemaValidationFailed(member: member, detail: "Malformed Child Of constraint on \(oName).")
                         }
@@ -3526,6 +3529,9 @@ public enum PackageCodec {
             ]
             if node.muted { properties["muted"] = .bool(true) }
             if let group = node.group { properties["group"] = .string(group.uuidString) }
+            if let each = node.each {
+                properties["each"] = .object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode(each), memberName: "scene.json", limits: limits))
+            }
             if let fields = node.fields {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -3615,8 +3621,14 @@ public enum PackageCodec {
                 }
                 group = known
             }
+            var each: GeometryEachPart?
+            if let raw = nObj["each"] {
+                do { each = try JSONDecoder().decode(GeometryEachPart.self, from: try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)) } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid choice of parts on '\(nName)'.")
+                }
+            }
             nodes.append(GeometryNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos,
-                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false, group: group))
+                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false, group: group, each: each))
         }
         var links: [NodeLink] = []
         links.reserveCapacity(linksArr.count)
@@ -3810,6 +3822,11 @@ public enum PackageCodec {
         case .childOf(let target, let inverse):
             dict["targetObjectID"] = .string(target.uuidString)
             dict["inverse"] = .array(inverse.values.map { .double($0) })
+        case .attachToBone(let attachment):
+            dict["skeletonID"] = .string(attachment.bone.skeletonID.uuidString)
+            dict["jointID"] = .string(attachment.bone.jointID.uuidString)
+            if let character = attachment.bone.characterID { dict["characterID"] = .string(character.uuidString) }
+            dict["offset"] = .array(attachment.offset.values.map { .double($0) })
         case .trackTo(let target, let trackAxis, let upAxis):
             dict["targetObjectID"] = target.map { .string($0.uuidString) } ?? .null
             dict["trackAxis"] = .string(trackAxis.rawValue)
@@ -3848,6 +3865,11 @@ public enum PackageCodec {
             dict["phase"] = .double(phase)
             dict["alignToTangent"] = .bool(align)
         }
+        if let bone = c.targetBone {
+            var target: [String: CanonicalJSONValue] = ["skeletonID": .string(bone.skeletonID.uuidString), "jointID": .string(bone.jointID.uuidString)]
+            if let character = bone.characterID { target["characterID"] = .string(character.uuidString) }
+            dict["targetBone"] = .object(target)
+        }
         return .object(dict)
     }
 
@@ -3875,6 +3897,16 @@ public enum PackageCodec {
                   let values = d["inverse"]?.arrayValue, values.count == 16,
                   let inverse = try? ChildOfInverse(values: values.compactMap(\.doubleValue)) else { return nil }
             kind = .childOf(targetObjectID: targetID, inverse: inverse)
+        case "attachToBone":
+            guard d["id"]?.stringValue.flatMap(UUID.init(uuidString:)) != nil, name != nil, d["enabled"]?.boolValue != nil,
+                  d["influence"]?.doubleValue != nil, (0...1).contains(influence),
+                  let skeleton = d["skeletonID"]?.stringValue.flatMap(SkeletonID.init(uuidString:)),
+                  let joint = d["jointID"]?.stringValue.flatMap(JointID.init(uuidString:)),
+                  let values = d["offset"]?.arrayValue, values.count == 16,
+                  let offset = try? ChildOfInverse(values: values.compactMap(\.doubleValue)) else { return nil }
+            let character = d["characterID"]?.stringValue.flatMap(ObjectID.init(uuidString:))
+            guard d["characterID"] == nil || character != nil else { return nil }
+            kind = .attachToBone(.init(bone: .init(skeletonID: skeleton, jointID: joint, characterID: character), offset: offset))
         case "trackTo":
             let ta = d["trackAxis"]?.stringValue.flatMap(TrackAimAxis.init(rawValue:)) ?? .negZ
             let ua = d["upAxis"]?.stringValue.flatMap(Axis3D.init(rawValue:)) ?? .y
@@ -3933,6 +3965,14 @@ public enum PackageCodec {
         default:
             return nil
         }
-        return ObjectConstraint(id: id, name: name, enabled: enabled, influence: influence, kind: kind)
+        var bone: BoneLink?
+        if let raw = d["targetBone"] {
+            guard kind.canTargetBone, let target = raw.objectValue, let skeleton = target["skeletonID"]?.stringValue.flatMap(SkeletonID.init(uuidString:)),
+                  let joint = target["jointID"]?.stringValue.flatMap(JointID.init(uuidString:)) else { return nil }
+            let character = target["characterID"]?.stringValue.flatMap(ObjectID.init(uuidString:))
+            guard target["characterID"] == nil || character != nil else { return nil }
+            bone = BoneLink(skeletonID: skeleton, jointID: joint, characterID: character)
+        }
+        return ObjectConstraint(id: id, name: name, enabled: enabled, influence: influence, kind: kind, targetBone: bone)
     }
 }

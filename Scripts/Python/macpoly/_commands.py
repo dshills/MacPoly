@@ -1,10 +1,10 @@
 """Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit."""
 from __future__ import annotations
-from typing import Any, Literal, Mapping, Sequence, Tuple
+from typing import Any, Literal, Mapping, Sequence, Tuple, Union
 
 Vector = Tuple[float, float, float]
 Quaternion = Tuple[float, float, float, float]
-Color = Tuple[float, float, float, float]
+Color = Union[Tuple[float, float, float], Tuple[float, float, float, float]]
 
 PROTOCOL = 1
 PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit', 'tools.run')
@@ -39,7 +39,7 @@ class Commands:
         return self.command('object.get', **{"id": id})
 
     def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]) -> dict:
-        """Adds a basic shape."""
+        """Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
         return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
 
     def object_rename(self, *, id: str, name: str) -> dict:
@@ -189,6 +189,22 @@ class Commands:
     def rigs_list(self) -> dict:
         """Lists the armatures in the project."""
         return self.command('rigs.list', **{})
+
+    def object_attach_to_bone(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone."""
+        return self.command('object.attachToBone', **{"ids": ids, "skeletonID": skeleton_id, "boneID": bone_id, "place": place, "clipID": clip_id, "frame": frame})
+
+    def object_pick_up(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Lets a bone take objects from a frame on."""
+        return self.command('object.pickUp', **{"ids": ids, "skeletonID": skeleton_id, "boneID": bone_id, "place": place, "clipID": clip_id, "frame": frame})
+
+    def object_let_go(self, *, ids: Sequence[str], clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Lets go of objects from a frame on. They stay where they are at that frame."""
+        return self.command('object.letGo', **{"ids": ids, "clipID": clip_id, "frame": frame})
+
+    def object_detach_from_bone(self, *, ids: Sequence[str], clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Takes objects off their bone for the whole animation, and leaves them where they are at the frame."""
+        return self.command('object.detachFromBone', **{"ids": ids, "clipID": clip_id, "frame": frame})
 
     def rig_get(self, *, skeleton_id: str) -> dict:
         """Lists the bones, saved poses, IK chains and driven shapes of an armature."""
@@ -415,9 +431,9 @@ class MeshOperations:
         """Turns faces inside out."""
         return self.edit('flipNormals', {}, faces, None, None, target)
 
-    def inset(self, thickness: float, *, depth: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
-        """Makes smaller faces inside faces."""
-        return self.edit('inset', {"thickness": thickness, "depth": depth}, faces, None, None, target)
+    def inset(self, thickness: float, *, depth: float | None = None, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."""
+        return self.edit('inset', {"thickness": thickness, "depth": depth, "individual": individual}, faces, None, None, target)
 
     def loop_cut(self, *, count: int | None = None, slide: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
         """Adds rings of edges across a strip of faces."""

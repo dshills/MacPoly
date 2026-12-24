@@ -48,6 +48,64 @@ final class AutomationRegistryTests: XCTestCase {
         XCTAssertEqual(results.count, 1)
     }
 
+    func testRefusalsNameTheFieldAndWhatBelongsThere() throws {
+        let doc = DocumentSnapshot.makeEmpty(), id = UUID().uuidString, material = UUID().uuidString
+        let add: Action = ["op": "object.add", "id": id, "meshID": UUID().uuidString, "name": "Box", "primitive": "cube"]
+        func refusal(_ action: Action, line: UInt = #line) throws -> String {
+            var message = ""
+            XCTAssertThrowsError(try AutomationRegistry.prepare(request([add, action]), snapshot: doc), line: line) { message = ($0 as? AutomationError)?.message ?? "\($0)" }
+            return message
+        }
+        let cases: [(Action, [String])] = [
+            (["op": "object.transform", "id": id, "translation": [1, 2]], ["object.transform", "'translation'", "x, y, z"]),
+            (["op": "object.transform", "id": id, "rotation": [1, 2]], ["'rotation'", "degrees"]),
+            (["op": "object.transform", "id": id, "scale": 2], ["object.transform", "'scale'", "Three numbers"]),
+            (["op": "object.transform", "id": id, "position": [1, 2, 3]], ["'position'", "translation"]),
+            (["op": "object.transform", "id": material, "scale": [1, 1, 1]], [material.lowercased()]),
+            (["op": "object.add", "id": material, "meshID": UUID().uuidString, "name": "B", "primitive": "box"], ["'primitive'", "cube"]),
+            (["op": "material.add", "materialID": material, "name": "Red", "settings": ["baseColor": [255, 0, 0]]], ["'baseColor'", "0 to 1"]),
+            (["op": "material.add", "materialID": material, "name": "Red", "settings": ["surfacePattern": "nothing"]], ["'surfacePattern'", ProceduralSurfacePattern.allCases[0].rawValue])
+        ]
+        for (action, words) in cases {
+            let message = try refusal(action)
+            for word in words { XCTAssertTrue(message.contains(word), "\(word) is missing in: \(message)") }
+        }
+    }
+
+    func testInsetsEveryFaceOfACubeOnItsOwn() throws {
+        let doc = DocumentSnapshot.makeEmpty(), id = UUID().uuidString
+        let add: Action = ["op": "object.add", "id": id, "meshID": UUID().uuidString, "name": "Crate", "primitive": "cube"]
+        func inset(_ settings: Action) -> Action { ["op": "mesh.edit", "id": id, "operation": "inset", "target": "all", "settings": settings] }
+        XCTAssertThrowsError(try AutomationRegistry.prepare(request([add, inset(["thickness": 0.1])]), snapshot: doc)) {
+            XCTAssertTrue("\($0.localizedDescription)".contains("on its own"), $0.localizedDescription)
+        }
+        let plan = try AutomationRegistry.prepare(request([
+            add, inset(["thickness": 0.1, "individual": true]),
+            ["op": "mesh.edit", "id": id, "operation": "extrude", "target": "result", "settings": ["distance": -0.04, "individual": true]]
+        ]), snapshot: doc)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: plan.reply) as? Action)
+        let results = try XCTUnwrap(json["results"] as? [Action])
+        // Six panels, each with a border of four faces, and then four sides around each sunken panel.
+        XCTAssertEqual(results[1]["faceCount"] as? Int, 30)
+        XCTAssertEqual(results[1]["resultCount"] as? Int, 6)
+        XCTAssertEqual(results[2]["faceCount"] as? Int, 54)
+    }
+
+    func testTurnsInDegreesAndColorsWithoutOpacity() throws {
+        let doc = DocumentSnapshot.makeEmpty(), id = ObjectID(), material = MaterialID()
+        let plan = try AutomationRegistry.prepare(request([
+            ["op": "object.add", "id": id.uuidString, "meshID": UUID().uuidString, "name": "Box", "primitive": "cube"],
+            ["op": "object.transform", "id": id.uuidString, "rotation": [0, 90, 0]],
+            ["op": "material.add", "materialID": material.uuidString, "name": "Red", "settings": ["baseColor": [0.8, 0.1, 0.1]]]
+        ]), snapshot: doc)
+        let history = TransactionHistory(initialSnapshot: doc)
+        XCTAssertTrue(history.commit(command: try XCTUnwrap(plan.command)).isCommitted)
+        let turn = try XCTUnwrap(history.currentSnapshot.objects[id]?.transform.rotation)
+        XCTAssertEqual(turn.y, 0.5.squareRoot(), accuracy: 1e-9)
+        XCTAssertEqual(turn.w, 0.5.squareRoot(), accuracy: 1e-9)
+        XCTAssertEqual(history.currentSnapshot.materials[material]?.baseColorFactor, SIMD4(0.8, 0.1, 0.1, 1))
+    }
+
     func testBulkTriangleAndPositionReplacement() throws {
         let doc = DocumentSnapshot.makeEmpty()
         let id = ObjectID(), mid = MeshID()

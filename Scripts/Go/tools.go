@@ -127,7 +127,7 @@ func (t Tools) GeoNodesGet(settings GeoNodesGetTool) (*ToolReply, error) {
 type GeoNodesApplyStarterTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Starter graph One of: vine, fence, scatterAvoiding.
+	// Starter graph One of: vine, fence, scatterAvoiding, building.
 	Starter string `json:"starter"`
 	// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
 	RemoveKeys *bool `json:"removeKeys,omitempty"`
@@ -135,7 +135,7 @@ type GeoNodesApplyStarterTool struct {
 	Source *string `json:"source,omitempty"`
 }
 
-// GeoNodesApplyStarter: Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object.
+// GeoNodesApplyStarter: Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
 func (t Tools) GeoNodesApplyStarter(settings GeoNodesApplyStarterTool) (*ToolReply, error) {
 	return t.scene.Tool("geo_nodes_apply_starter", settings)
 }
@@ -144,7 +144,7 @@ func (t Tools) GeoNodesApplyStarter(settings GeoNodesApplyStarterTool) (*ToolRep
 type GeoNodesEditGraphTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
+	// Up to 256 steps. Name nodes by name or UUID. {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, {do:forEach, node, part, name?, placed?, settings?} runs a group node once for every copy, face, piece, or stored value called name; part null runs it once. Its settings map a group setting to {from:number|count|random|stored|width|height|depth|place|turn, name?, low?, high?, seed?}, and placed sets results built at the origin onto each face. {do:addForEach} adds such a group before the result. {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?, heading?}, {do:hideFromObject, input}, {do:editInput, input, name?, minimum?, maximum?, heading?} where a null limit or heading removes it. Inputs with the same heading are shown together. Settings are numbers, booleans, text, or [x,y,z]. Object, curve and collection settings take a name or UUID.
 	Steps []map[string]any `json:"steps"`
 	// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
 	RemoveKeys *bool `json:"removeKeys,omitempty"`
@@ -278,6 +278,53 @@ type GeoGroupUngroupTool struct {
 // GeoGroupUngroup: Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
 func (t Tools) GeoGroupUngroup(settings GeoGroupUngroupTool) (*ToolReply, error) {
 	return t.scene.Tool("geo_group_ungroup", settings)
+}
+
+// BuildingAddTool holds the settings of Tools.BuildingAdd.
+type BuildingAddTool struct {
+	// Share of the upper windows with a balcony, 0 to 1. By default 0.3.
+	Balconies *float64 `json:"balconies,omitempty"`
+	// Depth in meters. By default 8.
+	Depth *float64 `json:"depth,omitempty"`
+	// Number of floors. By default 5.
+	Floors *int `json:"floors,omitempty"`
+	// Windows in a row on the front and back. By default 5.
+	Front *int `json:"front,omitempty"`
+	// Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
+	GroundColor *[4]float64 `json:"groundColor,omitempty"`
+	// Height of one floor in meters. By default 3.2.
+	Height *float64 `json:"height,omitempty"`
+	// Share of the windows that are lit, 0 to 1. By default 0.35.
+	Lights *float64 `json:"lights,omitempty"`
+	// Name of the new object. By default Building.
+	Name *string `json:"name,omitempty"`
+	// Panes of glass side by side in a window. By default 2.
+	PanesAcross *int `json:"panesAcross,omitempty"`
+	// Panes of glass above each other in a window. By default 1.
+	PanesDown *int `json:"panesDown,omitempty"`
+	// Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
+	Position *Vector `json:"position,omitempty"`
+	// Another number puts balconies and lights elsewhere. By default 4.
+	Seed *int `json:"seed,omitempty"`
+	// Windows in a row on each side. By default 3.
+	Side *int `json:"side,omitempty"`
+	// True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
+	Simple *bool `json:"simple,omitempty"`
+	// Color of frames, ledges and balcony floors, [r,g,b,a] from 0 to 1. By default [0.75, 0.7, 0.6, 1].
+	TrimColor *[4]float64 `json:"trimColor,omitempty"`
+	// Color of the walls, [r,g,b,a] from 0 to 1. By default [0.5, 0.21, 0.12, 1].
+	WallColor *[4]float64 `json:"wallColor,omitempty"`
+	// Width of the front in meters. By default 12.
+	Width *float64 `json:"width,omitempty"`
+	// Height of a window in meters. By default 1.7.
+	WindowHeight *float64 `json:"windowHeight,omitempty"`
+	// Width of a window in meters. By default 1.2.
+	WindowWidth *float64 `json:"windowWidth,omitempty"`
+}
+
+// BuildingAdd: Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
+func (t Tools) BuildingAdd(settings BuildingAddTool) (*ToolReply, error) {
+	return t.scene.Tool("building_add", settings)
 }
 
 // MeshGroomTool holds the settings of Tools.MeshGroom.
@@ -2235,7 +2282,7 @@ type MeshPaintColorsTool struct {
 	WholeFaces *bool `json:"wholeFaces,omitempty"`
 }
 
-// MeshPaintColors: Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+// MeshPaintColors: Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
 func (t Tools) MeshPaintColors(settings MeshPaintColorsTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_paint_colors", settings)
 }
@@ -2331,6 +2378,29 @@ type AssetLibraryTool struct {
 // AssetLibrary: Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
+}
+
+// ObjectAttachToBoneTool holds the settings of Tools.ObjectAttachToBone.
+type ObjectAttachToBoneTool struct {
+	// attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. One of: attach, detach, pick_up, let_go, list.
+	Action string `json:"action"`
+	// attach and pick_up: name or ID of the bone, such as Hand.R.
+	Bone *string `json:"bone,omitempty"`
+	// Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one.
+	Character *string `json:"character,omitempty"`
+	// Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
+	Clip *string `json:"clip,omitempty"`
+	// pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
+	Frame *int `json:"frame,omitempty"`
+	// Name or ID of the object to attach. Required except for list.
+	Object *string `json:"object,omitempty"`
+	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+	Place *string `json:"place,omitempty"`
+}
+
+// ObjectAttachToBone: Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
+func (t Tools) ObjectAttachToBone(settings ObjectAttachToBoneTool) (*ToolReply, error) {
+	return t.scene.Tool("object_attach_to_bone", settings)
 }
 
 // GameAssetSetCollision is one part of GameAssetSetCollision.
@@ -2990,7 +3060,7 @@ type ObjectAddLightTool struct {
 	Height *float64 `json:"height,omitempty"`
 	// Spot light inner cone angle in degrees (default 20).
 	InnerConeDegrees *float64 `json:"innerConeDegrees,omitempty"`
-	// Intensity (lux for directional, candela for point/spot).
+	// Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
 	Intensity *float64 `json:"intensity,omitempty"`
 	// Light kind. One of: directional, point, spot, area.
 	Kind *string `json:"kind,omitempty"`
@@ -3053,6 +3123,8 @@ func (t Tools) ObjectTransform(settings ObjectTransformTool) (*ToolReply, error)
 type ObjectDuplicateTool struct {
 	// Object name or UUID to duplicate.
 	Object string `json:"object"`
+	// List what belongs to it, such as a held sword or a horse, so the copies stay together.
+	Alongside []string `json:"alongside,omitempty"`
 	// Share base mesh data with source object (default false).
 	Linked *bool `json:"linked,omitempty"`
 	// Optional name for the duplicated object.
@@ -3061,7 +3133,7 @@ type ObjectDuplicateTool struct {
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }
@@ -3552,7 +3624,7 @@ type EnvironmentSetTool struct {
 	Preset *string `json:"preset,omitempty"`
 }
 
-// EnvironmentSet: Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.
+// EnvironmentSet: Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
 func (t Tools) EnvironmentSet(settings EnvironmentSetTool) (*ToolReply, error) {
 	return t.scene.Tool("environment_set", settings)
 }
@@ -9349,6 +9421,8 @@ type ConstraintAddTool struct {
 	Radius *float64 `json:"radius,omitempty"`
 	// Angular velocity in deg/s for orbitAround (default 45.0).
 	SpeedDegreesPerSecond *float64 `json:"speedDegreesPerSecond,omitempty"`
+	// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+	TargetBone *string `json:"targetBone,omitempty"`
 	// Target name or UUID, required for a new Child Of.
 	TargetObject *string `json:"targetObject,omitempty"`
 	// Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y.

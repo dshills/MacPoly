@@ -105,6 +105,7 @@ struct ViewportContainerView: View {
                 }
 
                 if editorState.agent?.isQuiet != true {
+                    if let bone = editorState.boneAttach.label(editorState, in: geo.size) { BoneNameTag(name: bone.name).position(bone.at) }
                     if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }
                     if let pointer = editorState.toolPointer, let session = editorState.modalSession {
                         ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
@@ -136,6 +137,10 @@ struct ViewportContainerView: View {
                             CameraViewfinderBar(editor: editorState, id: id, camera: camera)
                         }
                         if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
+                        if editorState.boneAttach.owns(editorState) { BoneAttachHUD(editor: editorState) }
+                        if let held = editorState.boneAttach.shownObject(editorState) {
+                            HeldObjectCard(editor: editorState, object: held.object, constraint: held.constraint, attachment: held.attachment)
+                        }
                         if editorState.rig.owns(editorState) || editorState.rig.job != nil {
                             // Below the bars of the top row and beside the view controls, without pushing either.
                             RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))

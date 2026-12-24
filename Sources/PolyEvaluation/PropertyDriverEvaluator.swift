@@ -51,7 +51,7 @@ public enum PropertyDriverEvaluator {
 
             if let clip = pose.clipID.flatMap({ snapshot.clips[$0] }) {
                 let curves = Dictionary(grouping: animation.curves, by: \.clipID)
-                for sample in clip.actionSamples(at: pose.evaluatedTick) {
+                for (sample, part) in Companion.samples(of: clip, at: pose.evaluatedTick, in: snapshot) {
                     for curve in curves[sample.clipID] ?? [] {
                         var target = curve.target
                         if let slot = sample.slot {
@@ -59,6 +59,7 @@ public enum PropertyDriverEvaluator {
                             target = .init(slot.target.rawValue, target.channel, element: target.element, key: target.key)
                             _ = try target.defaultValue(in: snapshot, custom: animation.custom)
                         }
+                        if let part, !part.contains(target) { continue }
                         let base = try read(target)
                         guard sample.tick.magnitude <= 1 << 61 else {
                             throw DriverError(target.description, "Sample time is outside the supported tick range.")

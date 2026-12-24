@@ -1114,6 +1114,140 @@ impl FromJson for RigsListResult {
     }
 }
 
+/// The fields of object.attachToBone.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectAttachToBoneFields<'a> {
+    pub ids: &'a [&'a str],
+    pub skeleton_id: &'a str,
+    pub bone_id: &'a str,
+    /// keep, bone
+    pub place: Option<&'a str>,
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectAttachToBoneFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("boneID", &self.bone_id);
+        out.optional("place", &self.place);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.attachToBone returns.
+#[derive(Clone, Debug)]
+pub struct ObjectAttachToBoneResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectAttachToBoneResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectAttachToBoneResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of object.pickUp.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectPickUpFields<'a> {
+    pub ids: &'a [&'a str],
+    pub skeleton_id: &'a str,
+    pub bone_id: &'a str,
+    /// keep, bone
+    pub place: Option<&'a str>,
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectPickUpFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("boneID", &self.bone_id);
+        out.optional("place", &self.place);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.pickUp returns.
+#[derive(Clone, Debug)]
+pub struct ObjectPickUpResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectPickUpResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectPickUpResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of object.letGo.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectLetGoFields<'a> {
+    pub ids: &'a [&'a str],
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectLetGoFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.letGo returns.
+#[derive(Clone, Debug)]
+pub struct ObjectLetGoResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectLetGoResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectLetGoResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of object.detachFromBone.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectDetachFromBoneFields<'a> {
+    pub ids: &'a [&'a str],
+    pub clip_id: Option<&'a str>,
+    pub frame: Option<i64>,
+}
+
+impl Fields for ObjectDetachFromBoneFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("clipID", &self.clip_id);
+        out.optional("frame", &self.frame);
+    }
+}
+
+/// What object.detachFromBone returns.
+#[derive(Clone, Debug)]
+pub struct ObjectDetachFromBoneResult {
+    pub notes: Vec<String>,
+}
+
+impl FromJson for ObjectDetachFromBoneResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(ObjectDetachFromBoneResult {
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of rig.get.
 #[derive(Clone, Copy, Default)]
 pub struct RigGetFields<'a> {
@@ -2288,7 +2422,7 @@ impl Scene {
         self.command("object.get", &fields)
     }
 
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     pub fn object_add(&self, fields: ObjectAddFields) -> Result<ObjectAddResult> {
         self.command("object.add", &fields)
     }
@@ -2476,6 +2610,26 @@ impl Scene {
     /// Lists the armatures in the project.
     pub fn rigs_list(&self) -> Result<RigsListResult> {
         self.command("rigs.list", &NoFields)
+    }
+
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    pub fn object_attach_to_bone(&self, fields: ObjectAttachToBoneFields) -> Result<ObjectAttachToBoneResult> {
+        self.command("object.attachToBone", &fields)
+    }
+
+    /// Lets a bone take objects from a frame on.
+    pub fn object_pick_up(&self, fields: ObjectPickUpFields) -> Result<ObjectPickUpResult> {
+        self.command("object.pickUp", &fields)
+    }
+
+    /// Lets go of objects from a frame on. They stay where they are at that frame.
+    pub fn object_let_go(&self, fields: ObjectLetGoFields) -> Result<ObjectLetGoResult> {
+        self.command("object.letGo", &fields)
+    }
+
+    /// Takes objects off their bone for the whole animation, and leaves them where they are at the frame.
+    pub fn object_detach_from_bone(&self, fields: ObjectDetachFromBoneFields) -> Result<ObjectDetachFromBoneResult> {
+        self.command("object.detachFromBone", &fields)
     }
 
     /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
@@ -2881,17 +3035,19 @@ impl MeshOperation for FlipNormals {
     }
 }
 
-/// For `Object::edit`. Makes smaller faces inside faces.
+/// For `Object::edit`. Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
 #[derive(Clone, Copy, Default)]
 pub struct Inset {
     pub thickness: f64,
     pub depth: Option<f64>,
+    pub individual: Option<bool>,
 }
 
 impl Fields for Inset {
     fn write(&self, out: &mut Writer) {
         out.field("thickness", &self.thickness);
         out.optional("depth", &self.depth);
+        out.optional("individual", &self.individual);
     }
 }
 

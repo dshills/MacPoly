@@ -62,7 +62,7 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
         }
         switch channel {
         case .constraintInfluence:
-            if let c = host?.constraints.first(where: { $0.id == element }), case .childOf = c.kind {
+            if let c = host?.constraints.first(where: { $0.id == element }), c.kind.carriesObject {
                 return c.influence
             }
         case .locationX, .locationY, .locationZ:
