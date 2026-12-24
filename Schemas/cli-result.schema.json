@@ -29,7 +29,8 @@
         "automate",
         "exchange",
         "export",
-        "render"
+        "render",
+        "physics"
       ]
     },
     "status": {
@@ -81,6 +82,7 @@
         { "$ref": "#/$defs/inspectResult" },
         { "$ref": "#/$defs/automationResult" },
         { "$ref": "#/$defs/exchangeResult" },
+        { "$ref": "#/$defs/physicsResult" },
         { "$ref": "#/$defs/exportResult" },
         { "$ref": "#/$defs/renderResult" },
         { "$ref": "#/$defs/deliveryResult" },
@@ -430,6 +432,41 @@
             "undoSteps": { "enum": [0, 1] }
           }
         }
+      },
+      "additionalProperties": false
+    },
+    "physicsResult": {
+      "type": "object",
+      "required": ["kind", "operation", "status", "startFrame", "endFrame", "rigid", "obstacles", "cloth", "soft", "joints", "deformedObjects", "problems", "elapsedSeconds"],
+      "properties": {
+        "kind": { "const": "physics" },
+        "operation": { "enum": ["run", "status", "remove"] },
+        "status": { "enum": ["empty", "neverRun", "current", "outOfDate"] },
+        "startFrame": { "type": "integer" },
+        "endFrame": { "type": "integer" },
+        "rigid": { "type": "integer", "minimum": 0 },
+        "obstacles": { "type": "integer", "minimum": 0 },
+        "cloth": { "type": "integer", "minimum": 0 },
+        "soft": { "type": "integer", "minimum": 0 },
+        "joints": { "type": "integer", "minimum": 0 },
+        "clipID": { "type": "string" },
+        "clipName": { "type": "string" },
+        "deformedObjects": { "type": "integer", "minimum": 0 },
+        "problems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["message", "isWarning"],
+            "properties": {
+              "object": { "type": "string" },
+              "objectID": { "type": "string" },
+              "message": { "type": "string" },
+              "isWarning": { "type": "boolean" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "elapsedSeconds": { "type": "number", "minimum": 0 }
       },
       "additionalProperties": false
     },

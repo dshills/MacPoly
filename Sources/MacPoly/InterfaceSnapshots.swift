@@ -401,7 +401,7 @@ struct InterfacePicture {
         }
     }
 
-    static let all: [InterfacePicture] = [basics, [sculptDetail], references, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], everyday].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, [sculptDetail], references, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], physics, physicsCanvas, screenFaults, everyday].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),

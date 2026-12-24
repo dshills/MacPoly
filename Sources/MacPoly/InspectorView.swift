@@ -124,7 +124,8 @@ struct InspectorTransformFields {
     func commit(to editor: DocumentEditorState) throws -> Bool {
         guard editor.activeObject?.id == objectID, editor.snapshot.revision == revision,
               editor.snapshot.displayUnit == unit, let transform = try editedTransform() else { return false }
-        return editor.commit(.setTransform(objectID: objectID, transform: transform))
+        guard editor.autoKeyEnabled else { return editor.commit(.setTransform(objectID: objectID, transform: transform)) }
+        return editor.commit(try editor.moveCommand([objectID: transform], label: "Transform Object"))
     }
 }
 
@@ -202,6 +203,7 @@ public struct InspectorView: View {
     @State private var bakeResolution: Int = 1024
     @State private var bakeCage: ObjectID?
     @State private var bakeMargin = 4
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bakeUDIM = false
     @State private var bakeReach = 0.15
 
@@ -222,7 +224,7 @@ public struct InspectorView: View {
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 6)
 
-            ScrollView {
+            ScrollViewReader { reader in ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     // Active Live Tool Preview Parameters (always visible regardless of tab!)
                     if let session = editorState.modalSession {
@@ -245,6 +247,7 @@ public struct InspectorView: View {
                             switch obj.kind {
                             case .mesh(let mData):
                                 modifierStackSection(obj: obj, meshData: mData)
+                                PhysicsSection(editor: editorState)
                                 sharedMeshSection(obj: obj, meshData: mData)
                                 shapeKeysSection(obj: obj, meshData: mData)
                                 advancedModelingSection(obj: obj)
@@ -305,8 +308,9 @@ public struct InspectorView: View {
                     case .scene:
                         environmentSection
                         if editorState.activeObject?.kind.meshData == nil { riggingAndSkinningSection(activeObject: nil) }
+                        PhysicsSceneSection(editor: editorState)
                         StudioSection("Simulation", systemImage: "wind") {
-                            StudioHint("Work out cloth, water and falling objects once, then play them back smoothly.")
+                            StudioHint("Water, smoke, particles and hair, worked out once and kept on disk.")
                             Button("Open Simulation…") { showSimulationBake = true }
                                 .controlSize(.small)
                                 .accessibilityIdentifier("macpoly.inspector.simulationCache")
@@ -317,6 +321,11 @@ public struct InspectorView: View {
                 .padding(.horizontal, 10).padding(.bottom, 12)
             }
             .groupBoxStyle(AppleStudioGroupBoxStyle())
+            // A joint chosen on the canvas brings its settings into view, once they are laid out.
+            .task(id: editorState.selectedPhysicsJointID) {
+                guard let joint = editorState.selectedPhysicsJointID, (try? await Task.sleep(for: .milliseconds(80))) != nil else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { reader.scrollTo(PhysicsJointList.place(of: joint)) }
+            } }
         }
         .background(colors.sidebar)
         .onAppear { syncTransformFields() }
@@ -324,6 +333,8 @@ public struct InspectorView: View {
         .onChange(of: editorState.snapshot.revision) { _, _ in syncTransformFields() }
         .onChange(of: editorState.snapshot.displayUnit) { _, _ in syncTransformFields() }
         .onChange(of: useWorldTransformFields) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.autoKeyEnabled) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.autoKeyEnabled && !editorState.isPlaying ? editorState.currentFrame : nil) { _, _ in syncTransformFields() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.root")
     }
@@ -783,7 +794,9 @@ public struct InspectorView: View {
             return
         }
         do {
-            transformFields = try InspectorTransformFields(snapshot: editorState.snapshot, object: object,
+            // While recording, the fields show the pose at the playhead, because an edit keys all of it.
+            let scene = editorState.autoKeyEnabled && !editorState.hasActivePreview ? editorState.sceneToMove : editorState.snapshot
+            transformFields = try InspectorTransformFields(snapshot: scene, object: scene.objects[object.id] ?? object,
                                                            world: useWorldTransformFields)
             transformIssue = nil
         } catch TransformError.unrepresentableShear {
@@ -810,12 +823,10 @@ public struct InspectorView: View {
         }
 
         // ANIM-02: if object has transform animation tracks and Auto Key is OFF, notify user to insert key or revert
-        if editorState.snapshot.hasTransformAnimationTracks(for: obj.id) {
-            if editorState.autoKeyEnabled {
-                editorState.insertKeyframeForActiveSelection()
-            } else {
-                editorState.pendingTemporaryPoseWarning = "Modified keyed object '\(obj.name)' with Auto Key OFF. Press K to keyframe."
-            }
+        if editorState.autoKeyEnabled {
+            editorState.pendingTemporaryPoseWarning = nil // the move has its keys
+        } else if editorState.snapshot.hasTransformAnimationTracks(for: obj.id) {
+            editorState.pendingTemporaryPoseWarning = "Modified keyed object '\(obj.name)' with Auto Key OFF. Press K to keyframe."
         }
     }
 
@@ -2005,36 +2016,6 @@ public struct InspectorView: View {
                             Text(msg)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Divider()
-
-                    // V2.0 Deterministic Physics Simulation (Rigid Body & Cloth)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Physics Simulation")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            Button {
-                                editorState.simulateAndBakeRigidBodies()
-                            } label: {
-                                Label("Bake Rigid Drop", systemImage: "cube.transparent")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .controlSize(.small)
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("macpoly.inspector.physicsRigidDrop")
-
-                            Button {
-                                editorState.drapeActiveMeshAsCloth()
-                            } label: {
-                                Label("Drape Cloth", systemImage: "wind")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .controlSize(.small)
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("macpoly.inspector.physicsClothDrape")
                         }
                     }
                 }

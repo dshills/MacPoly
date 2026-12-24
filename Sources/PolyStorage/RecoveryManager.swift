@@ -440,6 +440,24 @@ private enum RecoveryIO {
         return UInt64(firstPart)
     }
 
+    /// Keeps a verified blob that is already there.
+    private static func storeBlob(_ data: Data, named name: String, sha: String, in directory: URL, fileSystem: any StorageFileSystem) throws {
+        let url = directory.appendingPathComponent(name, isDirectory: false)
+        if fileSystem.itemExists(at: url), let existing = try? fileSystem.readData(at: url), existing.count == data.count,
+           PackageCodec.sha256Hex(existing) == sha { return }
+        let staged = directory.appendingPathComponent(".macpoly-staging-blob-\(UUID().uuidString.lowercased())", isDirectory: false)
+        defer {
+            if fileSystem.itemExists(at: staged) { try? fileSystem.removeItem(at: staged) }
+        }
+        try fileSystem.writeData(data, to: staged)
+        let readBack = try fileSystem.readData(at: staged)
+        guard readBack.count == data.count && PackageCodec.sha256Hex(readBack) == sha else {
+            throw StorageError.recoveryFailed(detail: "Shared blob verification failed for \(name).")
+        }
+        try fileSystem.fsync(at: staged)
+        try fileSystem.replaceItem(at: url, withItemAt: staged)
+    }
+
     static func writeVerifiedCheckpoint(
         snapshot: DocumentSnapshot,
         isUntitled: Bool,
@@ -464,7 +482,7 @@ private enum RecoveryIO {
             try fileSystem.createDirectory(at: docDir, withIntermediateDirectories: true)
         }
 
-        // 1. Persist valid images to shared content-addressed blobs/ directory (deduplicated by SHA-256)
+        // 1. Persist valid images and motions to shared content-addressed blobs/ directory (deduplicated by SHA-256)
         var blobRefs: [RecoveryBlobReference] = []
         var seenBlobNames = Set<String>()
 
@@ -480,38 +498,20 @@ private enum RecoveryIO {
 
             guard seenBlobNames.insert(blobName).inserted else { continue }
 
-            let blobURL = blobsDir.appendingPathComponent(blobName, isDirectory: false)
-            var needsWrite = true
-            if fileSystem.itemExists(at: blobURL) {
-                if let existing = try? fileSystem.readData(at: blobURL),
-                   existing.count == img.encodedBytes.count,
-                   PackageCodec.sha256Hex(existing) == sha {
-                    needsWrite = false
-                }
-            }
-
-            if needsWrite {
-                let tmpBlob = blobsDir.appendingPathComponent(".macpoly-staging-blob-\(UUID().uuidString.lowercased())", isDirectory: false)
-                defer {
-                    if fileSystem.itemExists(at: tmpBlob) {
-                        try? fileSystem.removeItem(at: tmpBlob)
-                    }
-                }
-                try fileSystem.writeData(img.encodedBytes, to: tmpBlob)
-                let readBack = try fileSystem.readData(at: tmpBlob)
-                guard readBack.count == img.encodedBytes.count && PackageCodec.sha256Hex(readBack) == sha else {
-                    throw StorageError.recoveryFailed(detail: "Shared image blob verification failed for \(blobName).")
-                }
-                try fileSystem.fsync(at: tmpBlob)
-                try fileSystem.replaceItem(at: blobURL, withItemAt: tmpBlob)
-            }
-
+            try storeBlob(img.encodedBytes, named: blobName, sha: sha, in: blobsDir, fileSystem: fileSystem)
             blobRefs.append(RecoveryBlobReference(
                 relativePath: relPath,
                 blobFileName: blobName,
                 bytes: UInt64(img.encodedBytes.count),
                 sha256: sha
             ))
+        }
+        // A solved motion can be large and rarely changes between two checkpoints.
+        for item in MotionMember.members(of: snapshot) {
+            let data = MotionMember.encode(item.motion, for: item.id), sha = PackageCodec.sha256Hex(data)
+            let name = sha + MotionMember.suffix
+            try storeBlob(data, named: name, sha: sha, in: blobsDir, fileSystem: fileSystem)
+            blobRefs.append(RecoveryBlobReference(relativePath: item.path, blobFileName: name, bytes: UInt64(data.count), sha256: sha))
         }
         blobRefs.sort { $0.relativePath < $1.relativePath }
 
@@ -792,17 +792,17 @@ private enum RecoveryIO {
             }
         }
 
-        // Verify all referenced shared image blobs
+        // Verify all referenced shared blobs
         let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
         for blob in meta.blobRefs {
             try PackagePathValidator.validateRelativeMemberPath(blob.blobFileName)
             let blobURL = blobsDir.appendingPathComponent(blob.blobFileName, isDirectory: false)
             guard fileSystem.itemExists(at: blobURL), !(try fileSystem.isSymlink(at: blobURL)) else {
-                throw StorageError.recoveryFailed(detail: "Missing shared image blob '\(blob.blobFileName)'.")
+                throw StorageError.recoveryFailed(detail: "Missing shared file '\(blob.blobFileName)'.")
             }
             let blobData = try fileSystem.readData(at: blobURL)
             guard UInt64(blobData.count) == blob.bytes && PackageCodec.sha256Hex(blobData) == blob.sha256 else {
-                throw StorageError.recoveryFailed(detail: "Corrupt shared image blob '\(blob.blobFileName)'.")
+                throw StorageError.recoveryFailed(detail: "Corrupt shared file '\(blob.blobFileName)'.")
             }
         }
 
@@ -928,6 +928,11 @@ private enum RecoveryIO {
         }
 
         let blobsDir = baseDirectory.appendingPathComponent("blobs", isDirectory: true)
+        var motions: [ObjectID: MotionMember.Loaded] = [:]
+        for ref in meta.blobRefs where MotionMember.isMember(ref.relativePath) {
+            let id = try MotionMember.objectID(of: ref.relativePath)
+            motions[id] = MotionMember.load(try fileSystem.readData(at: blobsDir.appendingPathComponent(ref.blobFileName, isDirectory: false)), for: id)
+        }
         var images: [ImageID: ImageResource] = [:]
         var repairIssues: [DiagnosticItem] = []
 
@@ -977,7 +982,7 @@ private enum RecoveryIO {
         let freshDocumentID = DocumentID()
         let snapshot = try decodedScene.snapshot(
             documentID: freshDocumentID, generation: 0, revision: meta.revision,
-            meshes: meshes, materials: materials, paintStacks: paintStacks, images: images, clips: clips, skeletons: skeletons,
+            meshes: meshes, motions: decodedScene.motions(from: motions), materials: materials, paintStacks: paintStacks, images: images, clips: clips, skeletons: skeletons,
             renderSettings: renderSettings, unknownOptionalJSON: unknownOptionalJSON,
             readOnly: !lossless, repairIssues: repairIssues)
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)

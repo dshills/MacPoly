@@ -138,6 +138,16 @@ struct LibraryNamespace: Sendable {
         } else {
             input = "macpoly.library.v1/\(id.uuidString)/\(tag)/\(source.uuidString)"
         }
+        return Self.derive(input)
+    }
+
+    /// Joints share one list per document, so their plain IDs need a namespace too.
+    func mapJoint(_ source: UUID) -> UUID {
+        let joint: ObjectID = Self.derive("macpoly.library.v1/\(id.uuidString)/joint/\(source.uuidString)")
+        return joint.rawValue
+    }
+
+    private static func derive<T: EntityID>(_ input: String) -> T {
         var bytes = Array(SHA256.hash(data:Data(input.utf8)).prefix(16))
         bytes[6] = (bytes[6] & 15) | 0x80
         bytes[8] = (bytes[8] & 63) | 0x80
@@ -213,6 +223,8 @@ public struct LibraryTransition: Sendable {
 public struct LibraryPlan: Sendable {
     public let conflicts: [LibraryConflict]
     public let changes: LibraryChange
+    /// What does not come along, or was dropped because its object is gone.
+    public let notes: [String]
     public let sourceID: DocumentID
     public let sourceGeneration: UInt64
     public let sourceHash: String

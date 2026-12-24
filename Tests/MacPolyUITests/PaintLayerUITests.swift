@@ -30,7 +30,8 @@ final class PaintLayerUITests: XCTestCase {
         }
         let ready = app.descendants(matching: .any)["Preparing the surface"].firstMatch
         XCTAssertTrue(ready.waitForNonExistence(timeout: 10))
-        canvas.press(forDuration: 0.1, thenDragTo: canvas.withOffset(CGVector(dx: 60, dy: 20)))
+        // press(forDuration:thenDragTo:) does not reach a Mac app as a mouse drag.
+        canvas.click(forDuration: 0.1, thenDragTo: canvas.withOffset(CGVector(dx: 60, dy: 20)))
         XCTAssertTrue(element("macpoly.paint.layer.Layer 1").waitForExistence(timeout: 10))
         expectUndo("Paint")
         element("macpoly.paint.tool.fill").click()

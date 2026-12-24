@@ -127,6 +127,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public var gameAsset: GameAssetSpec?
     /// Editable wear and dirt. The slots hold the generated materials, this holds the originals.
     public var surfaceWear: SurfaceWear?
+    /// How the object takes part in physics. Nil on ordinary objects.
+    public var physics: ObjectPhysics?
 
     public init(
         id: ObjectID = ObjectID(),
@@ -141,7 +143,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         kind: ObjectKind,
         constraints: [ObjectConstraint] = [],
         gameAsset: GameAssetSpec? = nil,
-        surfaceWear: SurfaceWear? = nil
+        surfaceWear: SurfaceWear? = nil,
+        physics: ObjectPhysics? = nil
     ) {
         self.id = id
         self.name = name
@@ -156,11 +159,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.constraints = constraints
         self.gameAsset = gameAsset
         self.surfaceWear = surfaceWear
+        self.physics = physics
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
-        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear
+        case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics
     }
 
     public init(from decoder: any Decoder) throws {
@@ -178,6 +182,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.constraints = try c.decodeIfPresent([ObjectConstraint].self, forKey: .constraints) ?? []
         self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
         self.surfaceWear = try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear)
+        self.physics = try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics)
     }
 }
 
@@ -206,6 +211,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var grooms: [ObjectID: GroomResource]
     /// Paint layers of materials. The materials show their flattened result.
     public var paintStacks: [MaterialID: PaintStack]
+    /// Physics settings and joints. Nil until physics is first used.
+    public var physics: ScenePhysics?
+    /// Solved cloth and soft bodies. They play with the clip in `physics.result`.
+    public var meshMotions: [ObjectID: MeshMotion]
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
     public var meshes: [MeshID: MeshHandle]
@@ -247,6 +256,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
         tracking: TrackingProject? = nil,
         grooms: [ObjectID: GroomResource] = [:],
         paintStacks: [MaterialID: PaintStack] = [:],
+        physics: ScenePhysics? = nil,
+        meshMotions: [ObjectID: MeshMotion] = [:],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
         meshes: [MeshID: MeshHandle] = [:],
@@ -284,6 +295,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.tracking = tracking
         self.grooms = grooms
         self.paintStacks = paintStacks
+        self.physics = physics
+        self.meshMotions = meshMotions
         self.objects = objects
         self.objectOrder = objectOrder
         self.meshes = meshes
@@ -756,6 +769,15 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("tracking.v1")
             feedString((try? tracking.encoded().base64EncodedString()) ?? "invalid")
         }
+        if let physics {
+            feedTag("physics.v1")
+            if let data = try? LibraryCoding.data(physics) { hasher.update(data: data) }
+        }
+        for id in meshMotions.keys.sorted() {
+            feedTag("mesh-motion.v1")
+            feedString(id.uuidString)
+            feedString(meshMotions[id]!.digest)
+        }
         for host in grooms.keys.sorted() {
             feedTag("groom.v1")
             feedString(host.uuidString)
@@ -890,6 +912,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let wear = o.surfaceWear {
                 feedTag("surfaceWear")
                 if let data = try? LibraryCoding.data(wear) { hasher.update(data: data) }
+            }
+
+            if let physics = o.physics {
+                feedTag("objectPhysics")
+                if let data = try? LibraryCoding.data(physics) { hasher.update(data: data) }
             }
 
             switch o.kind {

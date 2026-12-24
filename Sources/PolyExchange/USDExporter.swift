@@ -40,7 +40,7 @@ public enum USDExporter {
         snapshot: DocumentSnapshot,
         options: USDExportOptions = USDExportOptions()
     ) -> ExchangeConversionReport {
-        prepare(snapshot: snapshot, options: options).report
+        prepare(snapshot: snapshot, options: options, writing: false).report
     }
 
     private typealias MotionSample = ConstrainedMotion.Sample
@@ -51,12 +51,13 @@ public enum USDExporter {
         let includedIDs: Set<ObjectID>
         let payloadIDs: Set<ObjectID>
         let motion: [ObjectID: [MotionSample]]
+        let shapes: [ObjectID: MeshMotionExport.Samples]
         let materials: [MaterialID: MaterialResource]
     }
 
     // Preflight and writing use the same plan. A failed sample can never fall back to authored TRS.
     private static func prepare(
-        snapshot source: DocumentSnapshot, options: USDExportOptions
+        snapshot source: DocumentSnapshot, options: USDExportOptions, writing: Bool
     ) -> (report: ExchangeConversionReport, plan: ExportPlan?) {
         let snapshot = source.withoutVisualNodes().usingOnlyBoundMap()
         var losses: [ExchangeLossItem] = []
@@ -138,9 +139,29 @@ public enum USDExporter {
             return (ExchangeConversionReport(errors: errors), nil)
         }
         let evaluator = options.evaluator ?? SceneEvaluator()
-        let packet = evaluator.evaluate(snapshot: snapshot, clipID: clipID, frame: frame ?? clip?.startFrame ?? 0, quality: .full)
-        if packet.hasBlockingErrors {
-            errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
+        let solved = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
+        let packet: RenderPacket
+        var shapes = [ObjectID: MeshMotionExport.Samples]()
+        do {
+            let posed = try clip.map { try MeshMotionExport.posed(snapshot, solved, clip: $0, frame: frame ?? $0.startFrame) } ?? snapshot
+            packet = evaluator.evaluate(snapshot: posed, clipID: clipID, frame: frame ?? clip?.startFrame ?? 0, quality: .full)
+            if packet.hasBlockingErrors {
+                errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
+            } else if let activeClip {
+                let tracks = try MeshMotionExport.sample(snapshot, solved, clip: activeClip, first: packet, evaluator: evaluator, writing: writing)
+                shapes = tracks.samples
+                errors += tracks.diagnostics
+                let still = Set(tracks.frozen), names = MeshMotionExport.names(solved.filter { !still.contains($0) }, snapshot)
+                if !names.isEmpty { notes.append("Solved cloth and soft-body motion is written as point samples for \(names.joined(separator: ", ")).") }
+                if !still.isEmpty {
+                    losses.append(.init(code: .animation, message: "USD keeps only the first frame of this solved motion. It is too large, drawn as placements, or its number of points changes. Shorten the clip or export one frame at a time.",
+                                        affectedEntities: MeshMotionExport.names(tracks.frozen, snapshot)))
+                }
+            }
+        } catch {
+            errors.append(DiagnosticItem(code: "exchange.usd.motion", severity: .error,
+                message: "Unable to write solved motion. \(error.localizedDescription)"))
+            return (ExchangeConversionReport(errors: errors), nil)
         }
 
         errors.append(contentsOf: PlacementExport.preflight(
@@ -276,14 +297,15 @@ public enum USDExporter {
         let report = ExchangeConversionReport(losses: losses, informationalNotes: notes,
             warnings: warnings, errors: errors)
         return (report, ExportPlan(packet: packet, pose: pose, clip: activeClip, includedIDs: includedIDs,
-                                  payloadIDs: payloadIDs, motion: motion, materials: materials))
+                                  payloadIDs: payloadIDs, motion: motion, shapes: shapes, materials: materials))
     }
 
     public static func exportUSDA(
         snapshot: DocumentSnapshot,
         options: USDExportOptions = USDExportOptions()
     ) throws -> (usdaString: String, textures: [String: Data], report: ExchangeConversionReport) {
-        let (report, prepared) = prepare(snapshot: snapshot, options: options)
+        let (report, prepared) = prepare(snapshot: snapshot, options: options, writing: true)
+        try Task.checkCancellation()
         guard !report.isBlocked, let plan = prepared else {
             throw ExchangeError.blocked(report)
         }
@@ -319,7 +341,7 @@ public enum USDExporter {
         lines.append("    defaultPrim = \"Scene\"")
         lines.append("    metersPerUnit = 1")
         lines.append("    upAxis = \"Y\"")
-        if let clip = plan.clip, !plan.motion.isEmpty {
+        if let clip = plan.clip, !plan.motion.isEmpty || !plan.shapes.isEmpty {
             let lastFrame = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
             let rate = clip.action?.frameRate.map { String($0.value) } ?? String(clip.fps)
             lines.append("    framesPerSecond = \(rate)")
@@ -444,6 +466,7 @@ public enum USDExporter {
                     pose: plan.pose,
                     clip: plan.clip,
                     samples: plan.motion[oid] ?? [],
+                    shape: plan.shapes[oid],
                     emitChildren: { childIndent, childOut in
                         emitSubtree(parentID: oid, indent: childIndent, into: &childOut)
                     },
@@ -687,6 +710,7 @@ public enum USDExporter {
         pose: EvaluatedPose,
         clip: AnimationClip?,
         samples: [MotionSample],
+        shape: MeshMotionExport.Samples?,
         emitChildren: (String, inout [String]) -> Void,
         into lines: inout [String]
     ) {
@@ -733,6 +757,7 @@ public enum USDExporter {
                     materialSlots: inst.materialSlots,
                     materialPrimNames: materialPrimNames,
                     doubleSided: inst.materialSlots.first.flatMap { $0 }.flatMap { snapshot.materials[$0]?.doubleSided } ?? false,
+                    shape: shape,
                     indent: childIndent,
                     into: &lines
                 )
@@ -787,6 +812,7 @@ public enum USDExporter {
         materialSlots: [MaterialID?],
         materialPrimNames: [MaterialID: String],
         doubleSided: Bool,
+        shape: MeshMotionExport.Samples? = nil,
         indent: String,
         into lines: inout [String]
     ) {
@@ -830,6 +856,10 @@ public enum USDExporter {
         lines.append("\(mi)normal3f[] normals = [\(nrmStr)] (")
         lines.append("\(mi)    interpolation = \"vertex\"")
         lines.append("\(mi))")
+        if let shape {
+            lines.append("\(mi)point3f[] points.timeSamples = { \(shape.points.joined(separator: ", ")) }")
+            lines.append("\(mi)normal3f[] normals.timeSamples = { \(shape.normals.joined(separator: ", ")) }")
+        }
         lines.append("\(mi)texCoord2f[] primvars:st = [\(uvStr)] (")
         lines.append("\(mi)    interpolation = \"vertex\"")
         lines.append("\(mi))")

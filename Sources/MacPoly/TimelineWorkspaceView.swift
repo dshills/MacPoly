@@ -29,6 +29,7 @@ public struct TimelineWorkspaceView: View {
                 ScrollView(.horizontal, showsIndicators: false) { transportBar }
             }
             .fixedSize(horizontal: false, vertical: true)
+            PhysicsTimelineStrip(editor: editorState)
             if let warn = editorState.pendingTemporaryPoseWarning {
                 HStack(spacing: 8) {
                     Image(systemName: "key.fill").foregroundStyle(.orange)
@@ -173,9 +174,13 @@ public struct TimelineWorkspaceView: View {
             Toggle(isOn: $editorState.autoKeyEnabled) {
                 Label("Record", systemImage: "record.circle")
                     .foregroundStyle(editorState.autoKeyEnabled ? Color.white : Color.primary)
+                    .padding(.horizontal, 9).frame(height: 24)
+                    // A tinted button is only pale pink here, too light for white text.
+                    .background(editorState.autoKeyEnabled ? Color(red: 0.76, green: 0.09, blue: 0.09) : Color.primary.opacity(0.08), in: Capsule())
+                    .contentShape(Capsule())
             }
             .toggleStyle(.button)
-            .tint(.red)
+            .buttonStyle(.plain)
             .help("While this is on, moving an object adds a key for you")
             .accessibilityIdentifier("macpoly.timeline.autoKeyToggle")
 

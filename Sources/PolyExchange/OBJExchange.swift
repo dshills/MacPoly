@@ -814,6 +814,7 @@ public enum OBJExchange {
             )
         }
 
+        MeshMotionExport.appendLoss(snapshot, ids: scopeIDs, format: "OBJ", frame: options.currentPoseFrame ?? 0, to: &losses)
         ExchangeRegistry.appendAuthoringLosses(snapshot, to: &losses)
         let report = ExchangeConversionReport(
             losses: losses,
