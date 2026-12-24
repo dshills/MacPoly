@@ -121,6 +121,7 @@ struct RealSurface {
     float3 packed;
     float3 slope;    // how the relief leans, along the surface
     float spread;    // relief too small to see at this distance
+    float3 across;   // across brushed lines and threads, where shine spreads widest
 };
 
 constant uint kRealGrain = 1u, kRealUnwrapped = 2u;
@@ -210,6 +211,7 @@ inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
     out.packed = float3(0.0f);
     out.slope = float3(0.0f);
     out.spread = 0.0f;
+    out.across = float3(0.0f);
     float3 sides = float3(1.0f, 0.0f, 0.0f);
     bool unwrapped = (s.flags & kRealUnwrapped) != 0u;
     if (!unwrapped) {
@@ -306,6 +308,7 @@ inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
         out.color.rgb *= 1.0f + 0.05f * slow * share;
         out.packed.g *= 1.0f + 0.05f * slow * share;
         out.slope += T * lean.x + B * lean.y;
+        out.across += B * share;
     }
     float total = max(normalSum.x, 1e-4f);
     out.color = maps.base.w != 0xffffffffu ? max(out.color / total, 0.0f) : float4(1.0f);
@@ -3004,6 +3007,8 @@ fragment float4 pbr_fragment_instanced(
     float3 N = geomN;
     if (sized) {
         N = realNormal(real, geomN, mat.pbrParams.z);
+        T = safeNormalize(real.across - N * dot(real.across, N), T);
+        B = cross(N, T);
     } else if ((mat.flags & kMatFlagNormalTex) != 0u && (mat.flags & kMatFlagMissingTexture) == 0u) {
         float3 nTS = sampleSurfaceMap(normalTex, normalSampler, in.normalUV, maps.normal, tiles).xyz * 2.0f - 1.0f;
         nTS.xy *= mat.pbrParams.z;
@@ -3168,6 +3173,8 @@ fragment float4 pbr_fragment_instanced(
                 continue;
             }
 
+            // Relief on a side that faces away from the light must not catch it.
+            if (sized) shadowFactor *= smoothstep(0.0f, 0.12f, dot(geomN, L));
             float3 radiance = lightColor * (intensity * attenuation * shadowFactor);
             float3 directContrib = float3(0.0f);
 

@@ -97,6 +97,7 @@ struct RealSurface {
     float3 packed;
     float3 slope;    // how the relief leans, along the surface
     float spread;    // relief too small to see at this distance
+    float3 across;   // across brushed lines and threads, where shine spreads widest
 };
 
 constant uint kRealGrain = 1u, kRealUnwrapped = 2u;
@@ -186,6 +187,7 @@ inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
     out.packed = float3(0.0f);
     out.slope = float3(0.0f);
     out.spread = 0.0f;
+    out.across = float3(0.0f);
     float3 sides = float3(1.0f, 0.0f, 0.0f);
     bool unwrapped = (s.flags & kRealUnwrapped) != 0u;
     if (!unwrapped) {
@@ -282,6 +284,7 @@ inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
         out.color.rgb *= 1.0f + 0.05f * slow * share;
         out.packed.g *= 1.0f + 0.05f * slow * share;
         out.slope += T * lean.x + B * lean.y;
+        out.across += B * share;
     }
     float total = max(normalSum.x, 1e-4f);
     out.color = maps.base.w != 0xffffffffu ? max(out.color / total, 0.0f) : float4(1.0f);
@@ -3481,7 +3484,7 @@ kernel void pathtrace_rows_kernel(
         float3 T, B;
         ptMakeOrthoBasis(N, T, B);
         if (mat.maps.closure.x > 0 || mat.maps.closure.z > 0) {
-            float3 direction = p1w - p0w;
+            float3 direction = sized ? real.across : p1w - p0w;
             T = ptSafeNormalize(direction - N * dot(N, direction), T);
             B = cross(N, T);
         }

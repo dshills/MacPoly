@@ -181,7 +181,7 @@ extension RealMaterial {
         .init("car-paint-red", "Red Car Paint", "Paint/Car", "paint car red metallic gloss", "Metallic flakes under a deep clear coat.", pixels: 1024, tune: coat(1, 0.02)),
         .init("car-paint-blue", "Blue Car Paint", "Paint/Car", "paint car blue metallic gloss", "Metallic flakes under a deep clear coat.", pixels: 1024, tune: coat(1, 0.02)),
         .init("lacquer-black", "Black Lacquer", "Paint/Car", "lacquer black piano gloss", "Mirror-smooth black lacquer with hairline swirls.", pixels: 1024, tune: coat(1, 0.02)),
-        .init("steel-brushed", "Brushed Steel", "Metal/Steel", "metal steel brushed kitchen", "Stainless steel brushed in one direction.", tune: { $0.anisotropy = 0.6; $0.realSize?.followsLength = true }),
+        .init("steel-brushed", "Brushed Steel", "Metal/Steel", "metal steel brushed kitchen", "Stainless steel brushed in one direction.", tune: { $0.anisotropy = 0.6 }),
         .init("steel-galvanized", "Galvanized Steel", "Metal/Steel", "metal steel zinc galvanized", "Zinc crystals on sheet steel."),
         .init("chrome", "Chrome", "Metal/Steel", "metal chrome mirror polished", "Mirror chrome with faint wipe marks.", pixels: 1024),
         .init("iron-cast", "Cast Iron", "Metal/Iron", "metal iron cast dark pan", "Dark, grainy cast iron."),
