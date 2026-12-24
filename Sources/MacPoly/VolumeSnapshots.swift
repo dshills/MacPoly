@@ -213,10 +213,15 @@ extension InterfacePicture {
         window.contentViewController = nil
         window.contentView = NSHostingView(rootView: ViewportContainerView(editorState: state, chrome: controller.chrome))
         let scale = window.backingScaleFactor
-        window.setContentSize(NSSize(width: 480 / scale, height: 270 / scale))
+        window.setContentSize(NSSize(width: 480 / scale, height: 320 / scale))
         try await Task.sleep(for: .milliseconds(800))
         try setUpAll(state)
-        let view = try canvas(controller), size = view.drawableSize
+        // The canvas has a smallest size. Its picture keeps that shape and stays within 480 x 270.
+        let view = try canvas(controller)
+        view.autoResizeDrawable = false
+        let fit = min(480 / view.drawableSize.width, 270 / view.drawableSize.height, 1)
+        view.drawableSize = CGSize(width: (view.drawableSize.width * fit).rounded(.down), height: (view.drawableSize.height * fit).rounded(.down))
+        let size = view.drawableSize
         try require(size.width * size.height <= 480 * 270, "the traced canvas is small, not \(size)")
         view.renderer.maxViewportPathTraceSamples = 32
         state.shadingMode = .pathTraced
