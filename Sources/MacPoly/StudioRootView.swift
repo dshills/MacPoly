@@ -210,7 +210,14 @@ public struct StudioRootView: View {
                     HStack(spacing: 10) {
                         Label(editorState.currentPacket?.activeCamera.name ?? "Shot", systemImage: "video")
                         Text("Frame \(editorState.currentFrame)")
-                        if editorState.renderPreviewShading == .pathTraced {
+                        if editorState.renderPreviewShading == .pathTraced && editorState.tracingStopped {
+                            Button { editorState.onRetryTracing?() } label: {
+                                Label(ViewportContainerView.tracingStopped, systemImage: "arrow.clockwise")
+                            }
+                            .buttonStyle(.plain)
+                            .help("Ray tracing starts again from the first pass")
+                            .accessibilityIdentifier("macpoly.render.tracingStoppedButton")
+                        } else if editorState.renderPreviewShading == .pathTraced {
                             Text("Ray traced, pass \(editorState.pathTraceSampleCount)")
                         }
                     }

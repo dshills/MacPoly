@@ -137,7 +137,12 @@ struct ViewportContainerView: View {
                    help: "Renders and exports use full detail. Click to show full detail here too.") { editorState.viewportDetailMode = .lockedFull }
                 .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
         }
-        if editorState.shadingMode == .pathTraced {
+        if editorState.shadingMode == .pathTraced && editorState.tracingStopped {
+            notice(Self.tracingStopped, "exclamationmark.triangle", help: "Ray tracing starts again from the first pass", action: "arrow.clockwise") {
+                editorState.onRetryTracing?()
+            }
+            .accessibilityIdentifier("macpoly.viewport.tracingStoppedBadge")
+        } else if editorState.shadingMode == .pathTraced {
             notice("Ray tracing, pass \(min(editorState.pathTraceSampleCount, 64)) of 64", "rays", help: "The picture gets cleaner with each pass")
                 .accessibilityIdentifier("macpoly.viewport.pathTracedBadge")
         }
@@ -158,13 +163,16 @@ struct ViewportContainerView: View {
         }
     }
 
-    /// Something that changes what the canvas shows. The cross turns it off.
+    static let tracingStopped = "Ray tracing kept failing, so this is the normal view. Click to try again."
+
+    /// Something that changes what the canvas shows. The cross turns it off, another symbol names what a click does.
     @ViewBuilder
-    private func notice(_ text: String, _ symbol: String, help: String, dismiss: (() -> Void)? = nil) -> some View {
+    private func notice(_ text: String, _ symbol: String, help: String, action: String = "xmark",
+                        dismiss: (() -> Void)? = nil) -> some View {
         let label = HStack(spacing: 6) {
             Image(systemName: symbol).foregroundStyle(colors.accent)
             Text(text).monospacedDigit()
-            if dismiss != nil { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
+            if dismiss != nil { Image(systemName: action).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
         }
         .font(.system(size: 11.5, weight: .medium))
         .padding(.horizontal, 10).frame(height: 26)

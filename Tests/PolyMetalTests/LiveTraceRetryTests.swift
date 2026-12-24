@@ -40,6 +40,7 @@ final class LiveTraceRetryTests: XCTestCase {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
             throw XCTSkip("Requires a graphics processor with Metal ray tracing.")
         }
+        _ = try SharedShaders.tracer(device: device) // Compiling them takes its own time once.
         let renderer = MetalViewportRenderer(device: device)
         var seen = 0
         renderer.simulatedTraceFailure = { buffer in
@@ -75,6 +76,8 @@ final class LiveTraceRetryTests: XCTestCase {
             let (view, renderer, seen) = try view(failing: part, 2, with: Self.hang)
             let start = CACurrentMediaTime()
             let longest = try await draw(view, for: 20) { renderer.pathTraceSampleCount >= 2 }
+            // Longer than any of the pauses would mean that the main thread waited for one.
+            XCTAssertLessThan(longest, 0.25, "\(part): one draw kept the main thread")
             print("LIVE \(part): traced after \(Int((CACurrentMediaTime() - start) * 1000)) ms, longest draw \(Int(longest * 1000)) ms")
             XCTAssertGreaterThanOrEqual(renderer.pathTraceSampleCount, 2, part)
             XCTAssertGreaterThanOrEqual(seen(), 3, part)
@@ -94,15 +97,38 @@ final class LiveTraceRetryTests: XCTestCase {
     }
 
     func testChoosingTheModeAgainStartsOver() async throws {
-        let (view, renderer, seen) = try view(failing: "BuildDummy", 6, with: Self.hang)
+        let (view, renderer, seen) = try view(failing: "BuildDummy", 13, with: Self.hang)
+        var told: [Bool] = []
+        renderer.onTracingStopped = { told.append($0) }
         _ = try await draw(view, for: 20) { renderer.traceRetry.gaveUp }
         XCTAssertTrue(renderer.traceRetry.gaveUp)
+        XCTAssertTrue(renderer.tracingStopped)
+        XCTAssertEqual(told, [true])
         XCTAssertEqual(seen(), 6)
         _ = try await draw(view, for: 0.3) { false }
         XCTAssertEqual(seen(), 6, "Nothing is tried after the last attempt.")
+        renderer.retryTracing()
+        XCTAssertEqual(told, [true, false])
+        _ = try await draw(view, for: 20) { renderer.traceRetry.gaveUp }
+        XCTAssertEqual(seen(), 12, "A click gives it the same attempts once more.")
+        XCTAssertEqual(told, [true, false, true])
         renderer.shadingMode = .solid
+        XCTAssertFalse(renderer.tracingStopped)
         renderer.shadingMode = .pathTraced
         _ = try await draw(view, for: 10) { renderer.pathTraceSampleCount >= 1 }
         XCTAssertGreaterThanOrEqual(renderer.pathTraceSampleCount, 1)
+        XCTAssertEqual(told, [true, false, true, false])
+    }
+
+    func testLeavingRayTracedDuringAPauseCancelsTheRetry() async throws {
+        let (view, renderer, seen) = try view(failing: "BuildDummy", .max, with: Self.hang)
+        _ = try await draw(view, for: 10) { renderer.traceRetry.losses == 2 }
+        let retry = try XCTUnwrap(renderer.nextAttempt)
+        renderer.shadingMode = .solid
+        XCTAssertTrue(retry.isCancelled)
+        XCTAssertNil(renderer.nextAttempt)
+        _ = try await draw(view, for: 0.8) { false }
+        XCTAssertEqual(seen(), 2, "Nothing is tried in another mode.")
+        XCTAssertEqual(renderer.traceRetry.losses, 0)
     }
 }
