@@ -658,6 +658,9 @@ struct SurfaceSource: Sendable {
         guard original.surfacePattern == .none else {
             throw PolyCoreError.invalidOperation("‘\(original.name)’ uses the \(original.surfacePattern.displayName) pattern, which is drawn only while rendering. Set Pattern to None under Coat, Glass and Pattern, or use an image, then \(purpose).")
         }
+        if purpose == "paint", original.realSize != nil {
+            throw PolyCoreError.invalidOperation("‘\(original.name)’ keeps its real size on every object, and paint follows the UV map. Turn off Keep the true size under Real Size, then paint.")
+        }
         if original.shaderGraph?.program != nil, try MaterialIR.compile(material: original).rayPortal != nil {
             throw PolyCoreError.invalidOperation("‘\(original.name)’ is a ray portal and has no surface to \(purpose == "paint" ? "paint" : "wear").")
         }
