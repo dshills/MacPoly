@@ -99,19 +99,45 @@ struct LampThrow: View {
     let profile: LightProfile
 
     var body: some View {
-        Canvas { context, size in
-            let lamp = CGPoint(x: size.width / 2, y: size.height * 0.36), step = 2.0
-            for y in stride(from: 0.0, to: size.height, by: step) {
-                for x in stride(from: 0.0, to: size.width, by: step) {
-                    let dx = (x + step / 2 - lamp.x) / size.height, dy = (y + step / 2 - lamp.y) / size.height, wall = 0.16
-                    let distance = (dx * dx + dy * dy + wall * wall).squareRoot()
-                    let ahead = acos(min(1, max(-1, dy / distance))) * 180 / .pi, around = atan2(dx, wall) * 180 / .pi
-                    let light = profile.strength(ahead: ahead, around: around) * wall / (distance * distance * distance) * 0.05
-                    let level = pow(1 - exp(-light), 1 / 2.2)
-                    context.fill(Path(CGRect(x: x, y: y, width: step + 0.3, height: step + 0.3)), with: .color(Color(red: 0.07 + level * 0.93, green: 0.07 + level * 0.80, blue: 0.08 + level * 0.56)))
-                }
+        if let picture = Self.paint(profile) {
+            Image(decorative: picture, scale: 1).resizable().interpolation(.high).accessibilityHidden(true)
+        }
+    }
+
+    private static func paint(_ profile: LightProfile) -> CGImage? {
+        let columns = 72, rows = 48, wall = 0.14
+        var light = [Double]()
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let across = (Double(column) + 0.5 - Double(columns) / 2) / Double(rows), down = (Double(row) + 0.5) / Double(rows) - 0.36
+                let distance = (across * across + down * down + wall * wall).squareRoot()
+                let ahead = acos(min(1, max(-1, down / distance))) * 180 / .pi, around = atan2(across, wall) * 180 / .pi
+                // Falls off more slowly than real light, so the whole shape can be seen.
+                light.append(profile.strength(ahead: ahead, around: around) * wall / pow(distance, 2))
             }
         }
-        .accessibilityHidden(true)
+        // Every lamp fills its picture, however narrow its beam is.
+        let bright = max(1e-9, light.sorted()[light.count * 98 / 100])
+        return CGImage.opaque(columns: columns, rows: rows) { column, row in
+            let level = 1 - exp(-1.9 * light[row * columns + column] / bright)
+            return SIMD3(0.012, 0.012, 0.015) + SIMD3(1, 0.72, 0.36) * level + SIMD3(0, 0.2, 0.4) * level * level * level
+        }
+    }
+}
+
+extension CGImage {
+    /// A small picture from linear colors. The first row is at the top.
+    static func opaque(columns: Int, rows: Int, color: (_ column: Int, _ row: Int) -> SIMD3<Double>) -> CGImage? {
+        var pixels = [UInt8](repeating: 255, count: columns * rows * 4)
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let rgb = color(column, row)
+                for channel in 0..<3 { pixels[(row * columns + column) * 4 + channel] = UInt8((pow(min(1, max(0, rgb[channel])), 1 / 2.2) * 255).rounded()) }
+            }
+        }
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let data = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(width: columns, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: columns * 4, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: data, decode: nil,
+                       shouldInterpolate: true, intent: .defaultIntent)
     }
 }

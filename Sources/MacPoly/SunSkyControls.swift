@@ -60,7 +60,7 @@ struct SunSkyControls: View {
         HStack(spacing: 5) {
             ForEach(Self.looks, id: \.title) { look in
                 Button(look.title) { edit { $0.placement = .angles(elevation: look.elevation, azimuth: sun.azimuth); $0.haze = look.haze } }
-                    .controlSize(.small).fixedSize()
+                    .controlSize(.small).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
         if case .moment(let moment) = sky.placement {
@@ -202,21 +202,11 @@ struct SkyDome: View {
         var level = sky
         level.northDegrees = 0
         let light = SkyLight(level)
-        var pixels = [UInt8](repeating: 255, count: columns * rows * 4)
-        for row in 0..<rows {
+        return CGImage.opaque(columns: columns, rows: rows) { column, row in
             let up = elevation(1 - (Double(row) + 0.5) / Double(rows)) * .pi / 180
-            for column in 0..<columns {
-                let turn = (Double(column) + 0.5) / Double(columns) * 2 * .pi
-                let rgb = light.color(SIMD3(cos(up) * sin(turn), sin(up), -cos(up) * cos(turn)))
-                for channel in 0..<3 {
-                    let v = rgb[channel] * 0.8, shown = min(1, max(0, v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14)))
-                    pixels[(row * columns + column) * 4 + channel] = UInt8((pow(shown, 1 / 2.2) * 255).rounded())
-                }
-            }
+            let turn = (Double(column) + 0.5) / Double(columns) * 2 * .pi
+            let v = light.color(SIMD3(cos(up) * sin(turn), sin(up), -cos(up) * cos(turn))) * 0.8
+            return v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14)
         }
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let data = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
-        return CGImage(width: columns, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: columns * 4, space: space,
-                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: data, decode: nil,
-                       shouldInterpolate: true, intent: .defaultIntent)
     }
 }

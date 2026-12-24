@@ -146,7 +146,7 @@ public struct SkyLight: Sendable {
             // Light that arrives after more than one turn comes from everywhere.
             // It is as warm as the sunlight that started it, and turns blue as the sun sinks away.
             let warm = SIMD3(lit.x.squareRoot(), lit.y.squareRoot(), lit.z.squareRoot())
-            let again = SIMD3(0.034, 0.036, 0.040) * (warm * 0.75 + SIMD3(0.10, 0.15, 0.27)) * exp(min(0, sunUp) * 14)
+            let again = SIMD3(0.034, 0.036, 0.040) * (warm * 0.75 + SIMD3(0.13, 0.16, 0.24)) * exp(min(0, sunUp) * 14)
             let air = rayleigh * density.x, dust = SIMD3(repeating: mie * density.y)
             let once = lit * (air * rayleighPhase + dust * miePhase), more = again * (air + dust) * 0.55
             sum += seen * (once + more) * step
