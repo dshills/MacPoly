@@ -27,6 +27,7 @@ extension InterfacePicture {
         InterfacePicture("tracing-stopped", size: NSSize(width: 1440, height: 900), appearance: .light) { try await stopTracing($0) },
         InterfacePicture("tracing-stopped-small", size: NSSize(width: 1024, height: 700), appearance: .dark) { try await stopTracing($0) },
         InterfacePicture("tracing-stopped-render", size: NSSize(width: 1440, height: 900), appearance: .dark, stage: .render) { try await stopTracing($0) },
+        InterfacePicture("tracing-stopped-agent", size: NSSize(width: 1024, height: 700), appearance: .dark) { try await stopTracingWhileAnAgentBuilds($0) },
         InterfacePicture("record-check", size: NSSize(width: 1440, height: 900), appearance: .light, stage: .animate) { try await record($0) },
     ]
 
@@ -58,6 +59,54 @@ extension InterfacePicture {
         try await Task.sleep(for: .milliseconds(100))
         try expectFault(!state.tracingStopped, "a click tries again")
         try expectFault(try await stops(), "it stops again when nothing got better")
+    }
+
+    /// Everything in the window that a screen reader finds under one of these names.
+    @MainActor private static func elements(_ names: [String], in window: NSWindow) -> [String: AnyObject] {
+        var found: [String: AnyObject] = [:], seen = Set<ObjectIdentifier>(), open: [AnyObject] = window.contentView.map { [$0] } ?? []
+        while let element = open.popLast() {
+            guard seen.insert(ObjectIdentifier(element)).inserted else { continue }
+            if let name = element.accessibilityIdentifier?(), names.contains(name) { found[name] = element }
+            open += (element.accessibilityChildren?() ?? []).map { $0 as AnyObject }
+            open += (element as? NSView)?.subviews ?? []
+        }
+        return found
+    }
+
+    /// Only what the person can fix shows while an agent builds. The picture is taken then.
+    @MainActor private static func stopTracingWhileAnAgentBuilds(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        guard let window = controller.window else { throw FaultFailure(description: "no window") }
+        let message = "macpoly.viewport.tracingStoppedBadge", other = "macpoly.viewport.turntableBadge", status = "macpoly.agent.status"
+        func shown(_ names: Set<String>) async throws -> Bool {
+            for _ in 0..<30 {
+                if Set(elements([message, other, status], in: window).keys) == names { return true }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            print("FOUND", elements([message, other, status], in: window).keys.sorted())
+            return false
+        }
+        // SwiftUI describes its views only when somebody listens, as a screen reader does.
+        let listening = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        NSApp.accessibilitySetValue(true, forAttribute: listening)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: listening) }
+        let agent = LiveAgent(id: 1)
+        _ = agent.status()
+        try expectFault(agent.isQuiet && state.agent === agent, "an agent builds in quiet mode")
+        try await stopTracing(controller)
+        state.isTurntableActive = true
+        try expectFault(try await shown([message, status]), "quiet mode shows the message and no other badge")
+        agent.takeOver()
+        try expectFault(try await shown([message, other, status]), "both badges show when the person takes over")
+        agent.handBack()
+        try expectFault(try await shown([message, status]), "only the message stays when the agent goes on")
+        let button = elements([message], in: window)[message]
+        try expectFault(button?.accessibilityPerformPress?() == true, "the message can be pressed in quiet mode")
+        for _ in 0..<20 where state.tracingStopped { try await Task.sleep(for: .milliseconds(20)) }
+        try expectFault(!state.tracingStopped, "pressing it tries again")
+        for _ in 0..<150 where !state.tracingStopped { try await Task.sleep(for: .milliseconds(100)) }
+        try expectFault(try await shown([message, status]), "the message comes back when nothing got better")
+        state.isTurntableActive = false
     }
 
     @MainActor private static func record(_ controller: StudioWindowController) async throws {
