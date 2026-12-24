@@ -11,6 +11,7 @@ public struct EvaluatedPose: Sendable, Equatable {
     public var cameraFocalLengths: [ObjectID: Double]
     public var jointTranslations: [JointID: SIMD3<Double>]
     public var jointRotations: [JointID: Quatd]
+    public var jointScales: [JointID: SIMD3<Double>] = [:]
     public var shapeKeyWeights: [ShapeKeyID: Double]
     public var propertyValues: [AnimatedPath: Double] = [:]
     public var evaluatedTick: Int64
@@ -207,6 +208,7 @@ public struct AnimationEvaluator: Sendable {
         var diagnostics: [DiagnosticItem] = []
         var jointTranslations: [JointID: SIMD3<Double>] = [:]
         var jointRotations: [JointID: Quatd] = [:]
+        var jointScales: [JointID: SIMD3<Double>] = [:]
         var shapeKeyWeights: [ShapeKeyID: Double] = [:]
 
         // Resolve strip timing once, then blend in authored order over the previous layer.
@@ -380,6 +382,20 @@ public struct AnimationEvaluator: Sendable {
                     ), over: rest)
                     jointRotations[jointID] = sampled
 
+                case .jointScale(let skeletonID, let jointID):
+                    guard let skeleton = snapshot.skeletons[skeletonID],
+                          let joint = skeleton.joints.first(where: { $0.id == jointID }) else { continue }
+                    let rest = jointScales[jointID] ?? skeleton.poseOverrides[jointID]?.scale ?? joint.restLocalTransform.scale
+                    let sampled = sample.blend(sampleVec3(keyframes: sortedKeys, at: evalTick, defaultValue: rest,
+                                                          trackID: track.id, diagnostics: &diagnostics, channel: channel), over: rest)
+                    if sampled.isFinite, simd_reduce_min(simd_abs(sampled)) >= Transform.minScaleMagnitude {
+                        jointScales[jointID] = sampled
+                    } else {
+                        diagnostics.append(DiagnosticItem(code: "ANIM_NONFINITE_VALUE", severity: .error,
+                            message: "Bone '\(joint.name)' shrinks to nothing at tick \(tick).", targetEntity: track.id.uuidString,
+                            suggestedAction: "Keep every scale key above zero and avoid curves that cross zero."))
+                    }
+
                 case .shapeKeyWeight(let oid, let shapeKeyID):
                     guard let object = snapshot.objects[oid],
                           case .mesh(let meshData) = object.kind else { continue }
@@ -406,7 +422,7 @@ public struct AnimationEvaluator: Sendable {
             }
         }
 
-        let pose = EvaluatedPose(
+        var pose = EvaluatedPose(
             objectTransforms: objectTransforms,
             lightIntensities: lightIntensities,
             cameraFocalLengths: cameraFocalLengths,
@@ -416,6 +432,7 @@ public struct AnimationEvaluator: Sendable {
             evaluatedTick: tick,
             clipID: clipID
         )
+        pose.jointScales = jointScales
         return AnimationEvaluationResult(pose: pose, diagnostics: diagnostics)
     }
 
@@ -540,7 +557,7 @@ public struct AnimationEvaluator: Sendable {
         var diagnostics: [DiagnosticItem] = []
         for track in clip.tracks {
             switch track.target {
-            case .objectScale:
+            case .objectScale, .jointScale:
                 diagnostics.append(contentsOf: validateScaleTrack(track, channel: clip.action?.channels.first { $0.trackID == track.id }))
             case .objectRotation, .jointRotation:
                 for key in track.keyframes where key.interpolation == .cubicHermite {
@@ -562,7 +579,10 @@ public struct AnimationEvaluator: Sendable {
     /// Analytically checks every segment of a scale track for degenerate scale (`|s| < 1e-6`),
     /// sign flips across keys, or cubic Hermite overshoot crossing zero between keys.
     public static func validateScaleTrack(_ track: AnimationTrack, channel: ActionChannel? = nil) -> [DiagnosticItem] {
-        guard case .objectScale = track.target else { return [] }
+        switch track.target {
+        case .objectScale, .jointScale: break
+        default: return []
+        }
         let keys = ensureSortedKeyframes(track.keyframes)
         guard !keys.isEmpty else { return [] }
 

@@ -9,9 +9,13 @@ public enum ConstrainedMotion {
     public typealias Sample = (tick: Int64, transform: Transform)
 
     // A zero authored influence can be keyed or driven above zero.
-    private static func needsSampling(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
+    fileprivate static func needsSampling(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
         guard constraint.enabled else { return false }
         if constraint.influence > 0 { return true }
+        return keysInfluence(constraint, in: snapshot)
+    }
+
+    fileprivate static func keysInfluence(_ constraint: ObjectConstraint, in snapshot: DocumentSnapshot) -> Bool {
         guard case .childOf = constraint.kind, let animation = snapshot.propertyAnimation else { return false }
         func matches(_ path: AnimatedPath) -> Bool {
             path.channel == .constraintInfluence && path.element == constraint.id
@@ -76,7 +80,11 @@ public enum ConstrainedMotion {
         return nil
     }
 
-    static func unsupportedMotion(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>) -> [DiagnosticItem] {
+    /// `sampledJoints` says that the file's action holds solved joints, so IK on an exported skin is kept.
+    /// `basePose` says that the file's shapes are made without skins and shape keys. Neither helps geometry
+    /// that a graph copied from another object, or nodes that work on the posed shape of their own object.
+    static func unsupportedMotion(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>, sampledJoints: Bool = false,
+                                  basePose: Bool = false) -> [DiagnosticItem] {
         let animated = Set(snapshot.clips.values.flatMap { clip in
             clip.actionTargets(in: snapshot).filter(\.isTransformChannel).map(\.objectID)
         })
@@ -89,12 +97,16 @@ public enum ConstrainedMotion {
             }
             return false
         }
+        let sources = GraphSourceChanges(snapshot)
         return ids.sorted().compactMap { id in
             guard let obj = snapshot.objects[id], case .mesh(let mesh) = obj.kind else { return nil }
             let reason: String
-            if let binding = mesh.skinBinding,
+            if !sampledJoints, let binding = mesh.skinBinding,
                snapshot.skeletons[binding.skeletonID]?.ikConstraints.contains(where: { $0.weight > 0 }) == true {
                 reason = "IK deformation"
+            } else if !sampledJoints, let binding = mesh.skinBinding,
+                      snapshot.skeletons[binding.skeletonID]?.relations.contains(where: \.isActive) == true {
+                reason = "bones that follow other objects or bones"
             } else if mesh.modifiers.contains(where: {
                 if case .particleEmitter = $0.kind { return $0.enabled }
                 return false
@@ -105,6 +117,11 @@ public enum ConstrainedMotion {
                 return canMove(id) || canMove(target)
             }) {
                 reason = "changing target-dependent geometry"
+            } else if let graph = mesh.geometryGraph, graph.readsScene,
+                      let change = sources.change(host: id, graph: graph) ?? (basePose ? sources.lostPose(host: id, graph: graph) : nil) {
+                reason = change
+            } else if basePose, sources.nodesMissPose(id, mesh) {
+                reason = "geometry nodes that change the posed shape"
             } else { return nil }
             return DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error,
                 message: "Cannot export \(reason) on '\(obj.name)' as animated TRS.",
@@ -349,5 +366,255 @@ public enum ConstrainedMotion {
             previous = values
         }
         return output
+    }
+}
+
+/// Finds what makes the geometry that a graph reads from other objects change over time.
+private struct GraphSourceChanges {
+    let snapshot: DocumentSnapshot
+    private var moved = Set<ObjectID>()
+    private var shaped = Set<ObjectID>()
+    private var bent = Set<SkeletonID>()
+    private var morphed = Set<ObjectID>()
+
+    init(_ snapshot: DocumentSnapshot) {
+        self.snapshot = snapshot
+        // Solved cloth and soft bodies change shape without any track.
+        shaped.formUnion(MeshMotionExport.moving(snapshot, clipID: snapshot.physics?.result?.clipID))
+        for target in snapshot.clips.values.flatMap({ $0.actionTargets(in: snapshot) }) {
+            switch target {
+            case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): moved.insert(id)
+            case .shapeKeyWeight(let id, _): shaped.insert(id); morphed.insert(id)
+            case .jointTranslation(let id, _), .jointRotation(let id, _), .jointScale(let id, _): bent.insert(id)
+            case .lightIntensity, .cameraFocalLength: break
+            }
+        }
+        guard let animation = snapshot.propertyAnimation else { return }
+        for path in animation.curves.map(\.target) + animation.drivers.map(\.target) {
+            let object = ObjectID(rawValue: path.owner)
+            switch path.channel {
+            case .locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ: moved.insert(object)
+            case .jointX, .jointY, .jointZ, .jointAngle: bent.insert(SkeletonID(rawValue: path.owner))
+            case .shapeWeight: shaped.insert(object); morphed.insert(object)
+            case .geometryInput: shaped.insert(object)
+            case .bevelWidth, .thickness, .deformFactor:
+                let modifiers = snapshot.objects[object]?.kind.meshData?.modifiers ?? []
+                if modifiers.contains(where: { $0.enabled && $0.id.rawValue == path.element }) { shaped.insert(object) }
+            // Influence is checked with its constraint. The rest does not reach geometry.
+            case .constraintInfluence, .lightIntensity, .lightRed, .lightGreen, .lightBlue, .cameraFocalLength,
+                 .baseRed, .baseGreen, .baseBlue, .opacity, .roughness, .metallic, .emissionRed, .emissionGreen, .emissionBlue,
+                 .shaderInput, .custom: break
+            }
+        }
+    }
+
+    /// Follows parents and constraint targets. A constraint to something still is still.
+    private func moves(_ id: ObjectID) -> Bool {
+        var pending = [id], seen = Set<ObjectID>()
+        while let current = pending.popLast() {
+            guard seen.insert(current).inserted, let object = snapshot.objects[current] else { continue }
+            if moved.contains(current) || ConstrainedMotion.timeDriven(object) { return true }
+            if let parent = object.parentID { pending.append(parent) }
+            for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
+                if ConstrainedMotion.keysInfluence(constraint, in: snapshot) { return true }
+                if let target = constraint.kind.dependency { pending.append(target) }
+            }
+        }
+        return false
+    }
+
+    /// Whether one object moves as seen from the other. Parents they share carry both along, unless a
+    /// constraint ties one of them to the scene.
+    private func moves(_ a: ObjectID, against b: ObjectID) -> Bool {
+        func chain(_ id: ObjectID) -> [ObjectID] {
+            var result = [ObjectID](), next: ObjectID? = id
+            while let current = next, !result.contains(current) {
+                result.append(current)
+                next = snapshot.objects[current]?.parentID
+            }
+            return result
+        }
+        let first = chain(a), second = chain(b), shared = first.first(where: second.contains)
+        let carried = shared.map(moves) ?? false
+        for id in first.prefix(while: { $0 != shared }) + second.prefix(while: { $0 != shared }) {
+            guard let object = snapshot.objects[id] else { continue }
+            if moved.contains(id) || ConstrainedMotion.timeDriven(object) { return true }
+            for constraint in object.constraints where ConstrainedMotion.needsSampling(constraint, in: snapshot) {
+                if carried || ConstrainedMotion.keysInfluence(constraint, in: snapshot) || constraint.kind.dependency.map(moves) == true { return true }
+            }
+        }
+        return false
+    }
+
+    /// Whether the skin of an object changes its shape over time.
+    private func bends(_ id: ObjectID, _ mesh: MeshObjectData) -> Bool {
+        guard let binding = mesh.skinBinding else { return false }
+        // Joints are solved in the scene, so a skinned object that moves away from them bends as well.
+        if bent.contains(binding.skeletonID) || moves(id) { return true }
+        guard let skeleton = snapshot.skeletons[binding.skeletonID] else { return false }
+        return skeleton.ikConstraints.contains { $0.weight > 0 && $0.targetObjectID.map(moves) == true }
+            || skeleton.relations.contains { $0.isActive && $0.kind.objectID.map(moves) == true }
+    }
+
+    /// The scene runs nodes on the posed shape. A file with a skin or shape keys poses the result of the nodes
+    /// instead, which is the same only when they leave every point in place.
+    func nodesMissPose(_ id: ObjectID, _ mesh: MeshObjectData) -> Bool {
+        guard let graph = mesh.geometryGraph, mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty,
+              !graph.applyingInputs().keepsPosedPoints else { return false }
+        return bends(id, mesh) || !mesh.shapeKeys.isEmpty && morphed.contains(id) || holdsPose(id)
+    }
+
+    /// Whether the finished mesh changes, apart from what its own graph reads.
+    private func changesShape(_ id: ObjectID, _ mesh: MeshObjectData) -> Bool {
+        if shaped.contains(id) { return true }
+        if bends(id, mesh) { return true }
+        // Modifiers read the base mesh of their target, so only its place matters.
+        return mesh.modifiers.contains { modifier in
+            guard modifier.enabled else { return false }
+            if case .particleEmitter = modifier.kind { return true }
+            guard let target = modifier.kind.targetObjectID, target != id else { return false }
+            return moves(id, against: target)
+        } || mesh.geometryGraph?.nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
+    }
+
+    private func name(_ id: ObjectID) -> String { snapshot.objects[id]?.name ?? id.uuidString }
+
+    /// Why the result of `graph` changes, or nil when everything it reads is still. Keys on the graph's
+    /// own inputs are not included. Those are reported with every other keyed property.
+    func change(host: ObjectID, graph: GeometryNodeGraph) -> String? {
+        var pending = [(id: host, graph: graph)], seen: Set<ObjectID> = [host]
+        while let reader = pending.popLast() {
+            for reference in reader.graph.references {
+                let targets: [ObjectID], geometry: Bool
+                var placed = false
+                switch reference.source {
+                case .geometry(let id): (targets, geometry) = ([id], true)
+                case .curve(let id): (targets, geometry) = ([id], false)
+                // Members keep their places in the scene when they are not relative to the reader.
+                case .collection(let id): (targets, geometry, placed) = (snapshot.geometryMembers(of: id), true, true)
+                }
+                if targets.contains(where: { reference.relative ? moves($0, against: reader.id) : placed && moves($0) }) {
+                    return "geometry nodes that follow a moving object"
+                }
+                guard geometry else { continue }
+                for id in targets where seen.insert(id).inserted {
+                    guard let mesh = snapshot.objects[id]?.kind.meshData else { continue }
+                    if changesShape(id, mesh) { return "geometry nodes that read the changing object '\(name(id))'" }
+                    if let own = mesh.geometryGraph { pending.append((id, own)) }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Names a still source whose skin or shape keys hold a pose that a file made of base shapes would drop.
+    func lostPose(host: ObjectID, graph: GeometryNodeGraph) -> String? {
+        var sources = [ObjectID](), seen: Set<ObjectID> = [host], pending = Array(snapshot.geometryDependencies(of: graph))
+        while let id = pending.popLast() {
+            guard seen.insert(id).inserted else { continue }
+            sources.append(id)
+            if let own = snapshot.objects[id]?.kind.meshData?.geometryGraph { pending += snapshot.geometryDependencies(of: own) }
+        }
+        return sources.sorted().first(where: holdsPose).map { "geometry nodes that read the posed object '\(name($0))'" }
+    }
+
+    /// Whether a skin or shape keys move the points of a still object away from its base shape.
+    private func holdsPose(_ id: ObjectID) -> Bool {
+        guard let object = snapshot.objects[id], var mesh = object.kind.meshData,
+              mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty,
+              let base = snapshot.sculpts[mesh.meshID]?.activeMesh ?? snapshot.meshes[mesh.meshID] else { return false }
+        var posed = snapshot
+        posed.renderSettings.activeClipID = nil
+        posed.propertyAnimation = nil
+        // Only the deformed base matters here, so leave out everything that comes after it.
+        mesh.modifiers = []
+        mesh.geometryGraph = nil
+        posed.objects[id]?.kind = .mesh(mesh)
+        // An object cannot read itself, so a stand-in does.
+        let reader = SceneObject(name: "Pose", collectionID: snapshot.rootCollectionID, kind: .empty)
+        posed.objects[reader.id] = reader
+        posed.objectOrder.append(reader.id)
+        let probe = GeometryNodeGraph(nodes: [GeometryNode(name: "Pose", kind: .objectInfo, parameters: ["object": .string(id.uuidString)])], links: [])
+        guard let shown = try? SceneEvaluator().geometryScene(for: reader.id, graph: probe, snapshot: posed, quality: .full)?.objects[id]?.mesh else { return false }
+        let limit = 1e-5 * max(1e-3, simd_length(base.bounds.extents))
+        return shown.vertexCount != base.vertexCount || zip(shown.vertices, base.vertices).contains {
+            simd_distance(SIMD3(pgVec3d: $0.position), SIMD3(pgVec3d: $1.position)) > limit
+        }
+    }
+}
+
+private extension GeometryNodeGraph {
+    /// True when the output holds points of the object's own mesh, unmoved, and which ones it holds does not
+    /// depend on where they are. Anything unknown counts as a change.
+    var keepsPosedPoints: Bool {
+        let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Without an output the last node wins, so all of them have to keep the points.
+        guard let output = nodes.last(where: { $0.kind == .groupOutput }) else { return nodes.allSatisfy { $0.keptPort != nil } }
+        guard nodes.filter({ $0.kind == .groupOutput }).count == 1 else { return false }
+        var node = output
+        for _ in nodes {
+            if node.kind == .groupInput { return true }
+            guard let port = node.keptPort else { return false }
+            let incoming = links.filter { $0.toNodeID == node.id }
+            // A free port reads the object's own mesh. A free side of a switch is empty.
+            guard let link = node.kind == .joinGeometry ? incoming.first : incoming.first(where: { $0.toSocket == port })
+                    ?? incoming.first(where: { $0.toSocket.lowercased() == port.lowercased() }) else { return true }
+            guard node.kind != .joinGeometry || incoming.count == 1, let next = byID[link.fromNodeID] else { return false }
+            node = next
+        }
+        return false
+    }
+}
+
+private extension GeometryNode {
+    /// The port whose points come out in the same place, or nil when this node moves, makes or picks points by shape.
+    var keptPort: String? {
+        if muted, let port = kind.bypassSocket { return port }
+        switch kind {
+        case .groupInput, .groupOutput, .setMaterial, .triangulate, .realizeInstances, .translateInstances, .rotateInstances, .scaleInstances,
+             .joinGeometry: return "Geometry"
+        case .flipFaces, .shadeSmooth, .deleteGeometry, .separateGeometry: return fields?.readsShape == true ? nil : "Geometry"
+        case .switchGeometry: return setting("switch").boolValue == true ? "GeometryB" : "GeometryA"
+        case .setPosition:
+            let moves = fields.map { $0.outputs["position"] != nil || $0.outputs["offset"] != nil } ?? false
+            return !moves && setting("offset").vec3Value == .zero ? "Geometry" : nil
+        case .transform:
+            let turn = (parameters["rotationDegrees"] ?? parameters["rotation"])?.vec3Value ?? .zero
+            let scale = parameters["scale"]?.vec3Value ?? parameters["scale"]?.floatValue.map(SIMD3.init(repeating:)) ?? .one
+            return (parameters["translation"]?.vec3Value ?? .zero) == .zero && turn == .zero && scale == .one ? "Geometry" : nil
+        case .subdivide: return (parameters["levels"]?.intValue ?? 1) == 0 ? "Geometry" : nil
+        default: return nil
+        }
+    }
+}
+
+private extension GeometryFieldProgram {
+    /// Whether any output uses the place, direction or size of the mesh elements.
+    var readsShape: Bool {
+        let bodies = Dictionary(groups.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var visited = Set<String>()
+        func reads(_ start: [String], in nodes: [GeometryFieldNode]) -> Bool {
+            let byID = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            var pending = start, seen = Set<String>()
+            while let id = pending.popLast() {
+                guard seen.insert(id).inserted else { continue }
+                guard let node = byID[id] else { return true }
+                if node.muted, let source = node.inputs["a"] ?? node.inputs["value"] ?? node.inputs["initial"] {
+                    pending.append(source)
+                    continue
+                }
+                switch node.op {
+                case .position, .normal, .edgeLength, .faceArea, .curveParameter, .curveTangent: return true
+                case .attribute: pending += nodes.filter { $0.op == .capture && $0.key == node.key }.map(\.id)
+                case .group, .repeatZone, .simulationZone:
+                    guard let body = node.key.flatMap({ bodies[$0] }) else { return true }
+                    if visited.insert(body.id).inserted, reads([body.output], in: body.nodes) { return true }
+                default: break
+                }
+                pending += node.inputs.values
+            }
+            return false
+        }
+        return reads(Array(outputs.values), in: nodes)
     }
 }

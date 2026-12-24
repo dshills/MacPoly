@@ -166,4 +166,46 @@ final class PhysicsExchangeTests: XCTestCase {
                                           .setObjectPhysics(settings: Dictionary(uniqueKeysWithValues: doc.objectOrder.map { ($0, nil) }))))
         XCTAssertFalse(plain.report.losses.contains { $0.contains("soft-body motion") })
     }
+
+    /// A box whose nodes show the flag.
+    private func readingScene() throws -> (doc: DocumentSnapshot, reader: ObjectID, flag: ObjectID) {
+        let (start, box, flag) = try scene()
+        var info = GeometryNode.fresh(.objectInfo)
+        info.parameters["object"] = .string(flag.uuidString)
+        info.parameters["asInstance"] = .bool(false)
+        let out = GeometryNode(name: "Out", kind: .groupOutput)
+        let mesh = MeshHandle.cube(), reader = SceneObject(name: "Reader", collectionID: start.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        var doc = try run(start, .addObject(object: reader, mesh: mesh))
+        doc = try run(doc, .setGeometryGraph(objectID: reader.id, graph: GeometryNodeGraph(nodes: [info, out],
+            links: [NodeLink(fromNodeID: info.id, fromSocket: "Geometry", toNodeID: out.id, toSocket: "Geometry")], formatVersion: 2)))
+        doc.renderSettings.activeClipID = doc.physics?.result?.clipID
+        XCTAssertNotNil(doc.objects[box])
+        return (doc, reader.id, flag)
+    }
+
+    func testNodesThatReadSolvedClothAreNotFrozenWithoutAWord() throws {
+        let (doc, reader, flag) = try readingScene(), only: Set<ObjectID> = [reader]
+        func named(_ report: ExchangeConversionReport) -> Bool {
+            report.errors.contains { $0.message.contains("geometry nodes that read the changing object 'Flag'") && $0.targetEntity == reader.uuidString }
+        }
+        XCTAssertTrue(named(USDExporter.preflightUSDExport(snapshot: doc, options: .init(selectedObjectIDs: only))))
+        XCTAssertTrue(named(GLBExporter.preflightGLBExport(snapshot: doc, options: .init(selectedObjectIDs: only))))
+        XCTAssertTrue(named(FBXExporter(doc, options: .init(selection: only, convention: .unreal)).report))
+        // Without the motion the flag stands still.
+        var still = doc
+        still.meshMotions = [:]
+        XCTAssertFalse(named(USDExporter.preflightUSDExport(snapshot: still, options: .init(selectedObjectIDs: only))))
+
+        // One frame shows what the scene shows, also when only another solved cloth is exported with the reader.
+        let cloth = MeshHandle.plane(segX: 2, segZ: 2), other = SceneObject(name: "Other", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: cloth.meshID)))
+        var both = try run(doc, .addObject(object: other, mesh: cloth))
+        both.meshMotions[other.id] = both.meshMotions[flag]
+        XCTAssertEqual(both.meshMotions[other.id]?.matches(cloth), true)
+        for ids in [only, [reader, other.id]] {
+            let options = USDExportOptions(selectedObjectIDs: ids, currentPoseFrame: 4, approvedLosses: Set(ExchangeLossCode.allCases))
+            let shown = try points(USDExporter.exportUSDA(snapshot: both, options: options).usdaString, "Reader").rest
+            XCTAssertEqual(try XCTUnwrap(shown.min()), 1.9, accuracy: 0.51)
+            XCTAssertGreaterThan(try XCTUnwrap(shown.min()), 1, "The flag has risen by two metres.")
+        }
+    }
 }

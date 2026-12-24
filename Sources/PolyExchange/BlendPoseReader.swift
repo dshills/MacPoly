@@ -22,7 +22,18 @@ extension BlendRecord {
             for lane in curves["scale"] ?? [] {
                 if let first = lane.keys.first?.value, lane.isConstant { basis.scale[lane.axis] = first }
             }
-            if curves["scale"] != nil { rig.poseOverrides[joint.id] = joint.posed(basis,connected:connected) }
+            if let lanes = curves["scale"] {
+                rig.poseOverrides[joint.id] = joint.posed(basis,connected:connected)
+                if !lanes.allSatisfy(\.isConstant) {
+                    let keys = try BlendCurve.aligned(lanes,fps:fps,place:{ rest.scale*$0 },turn:{ rest.scale*$0 }) ??
+                        BlendCurve.sampled(lanes,fps:fps,budget:&budget) { frame in
+                            var v = basis.scale
+                            for lane in lanes { v[lane.axis] = lane.value(at:frame) }
+                            return .vec3(rest.scale*v)
+                        }
+                    clip.tracks.append(.init(target:.jointScale(id,joint.id),keyframes:keys))
+                }
+            }
             if let lanes = curves["location"], !connected {
                 func place(_ v: SIMD3<Double>) -> SIMD3<Double> { rest.translation+rest.rotation.rotate(rest.scale*v) }
                 let keys = try BlendCurve.aligned(lanes,fps:fps,place:place,turn:{ rest.rotation.rotate(rest.scale*$0) }) ??

@@ -12,13 +12,17 @@ struct SculptLevelsView: View {
         VStack(alignment: .leading, spacing: 9) {
             if let id = editor.activeMeshObjectData?.meshID, let cage = editor.snapshot.meshes[id] {
                 if let sculpt = editor.snapshot.sculpts[id] {
-                    Picker("Detail level", selection: Binding(get: { sculpt.activeLevel }, set: { value in
+                    // A segmented picker can give every level the width of "Base", which is too wide for the panel.
+                    StudioSegments(items: (0...sculpt.levels).map {
+                        .init(value: $0, title: $0 == 0 ? "Base" : "\($0)", systemImage: nil, help: $0 == 0 ? "The simple base shape" : "Detail level \($0)",
+                              label: $0 == 0 ? "Base level" : "Detail level \($0)", identifier: "macpoly.sculpt.level.\($0)")
+                    }, selection: sculpt.activeLevel, height: 22, fill: true) { value in
+                        guard value != sculpt.activeLevel else { return }
                         editor.changeSculpt { _, mesh in try sculpt.switching(to: value, cage: mesh) }
-                    })) {
-                        Text("Base").tag(0)
-                        ForEach(1...sculpt.levels, id: \.self) { Text("\($0)").tag($0) }
                     }
-                    .pickerStyle(.segmented).labelsHidden()
+                    .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Detail level")
                     .accessibilityIdentifier("macpoly.sculpt.level")
                     StudioHint(sculpt.activeLevel == 0
                         ? "You see the simple base shape. Use Edit mode to move its points without losing the detail."
@@ -69,7 +73,10 @@ struct SculptLevelsView: View {
             TextField("Brush name", text: $brushName)
             Button("Save Brush") {
                 editor.changeSculpt { _, mesh in
-                    try sculpt.savingBrush(editor.currentSculptBrush, name: brushName, cage: mesh)
+                    // A picture of the artist's own is not part of the file.
+                    var brush = editor.currentSculptBrush
+                    if editor.sculptSettings.stampPicture != nil { brush.options?.stamp = nil; brush.options?.spacing = nil }
+                    return try sculpt.savingBrush(brush, name: brushName, cage: mesh)
                 }
             }
         }
@@ -137,7 +144,8 @@ extension DocumentEditorState {
         get {
             MultiresBrush(kind: sculptSettings.brush, radius: sculptSettings.radiusMeters,
                           strength: sculptSettings.strength, symmetryX: sculptSettings.symmetryX,
-                          invert: sculptSettings.invert, frontFaceOnly: sculptSettings.frontFaceOnly)
+                          invert: sculptSettings.invert, frontFaceOnly: sculptSettings.frontFaceOnly,
+                          options: sculptSettings.activeOptions)
         }
         set {
             sculptSettings.brush = newValue.kind
@@ -146,6 +154,8 @@ extension DocumentEditorState {
             sculptSettings.symmetryX = newValue.symmetryX
             sculptSettings.invert = newValue.invert
             sculptSettings.frontFaceOnly = newValue.frontFaceOnly
+            sculptSettings.options = newValue.options ?? .init()
+            sculptSettings.stampPicture = nil
         }
     }
 
@@ -163,7 +173,7 @@ extension DocumentEditorState {
             reportTransientError("Apply the source stack and remove rig or shape bindings on a separate copy first.")
             return
         }
-        let copy = (snapshot.sculpts[data.meshID]?.activeMesh ?? cage).clone(withNewID: MeshID())
+        let copy = (snapshot.sculpts[data.meshID]?.surface ?? cage).clone(withNewID: MeshID())
         var transform = source.transform
         transform.translation.x += max(0.1, copy.bounds.extents.x * abs(transform.scale.x) * 1.1)
         let object = SceneObject(name: source.name + " Dynamic", collectionID: source.collectionID,

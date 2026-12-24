@@ -137,7 +137,13 @@ public extension EvaluatedPose {
             case .geometryInput:
                 if var data = doc.objects[object]?.kind.meshData, let key = path.key,
                    let i = data.geometryGraph?.nodes.firstIndex(where: { $0.id.rawValue == path.element }) {
-                    data.geometryGraph?.nodes[i].parameters[key] = .float(value)
+                    // Newer nodes refuse what is outside their range. A curve may overshoot it between keys.
+                    let node = data.geometryGraph!.nodes[i], range = node.kind.needsSceneGraph ? node.kind.parameter(key)?.range : nil
+                    data.geometryGraph!.nodes[i].parameters[key] = .float(range.map { min($0.upperBound, max($0.lowerBound, value)) } ?? value)
+                    doc.objects[object]?.kind = .mesh(data)
+                } else if var data = doc.objects[object]?.kind.meshData, let key = path.key,
+                          data.geometryGraph?.id.rawValue == path.element {
+                    data.geometryGraph?.animate(key, to: value)
                     doc.objects[object]?.kind = .mesh(data)
                 }
             case .bevelWidth, .thickness, .deformFactor:
