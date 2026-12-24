@@ -81,7 +81,7 @@ struct LiveAgentCaption: View {
     }
 
     private var detail: String {
-        if agent.asksAboutScript { return "Waiting for your answer about its script" }
+        if agent.asksAboutScript { return "Waiting for your answer" }
         if let run = agent.script, agent.runsScript { return run.script.label }
         return controlDetail
     }

@@ -81,7 +81,7 @@ extension ScriptRunner {
         let folder = try ScriptFolder()
         defer { folder.remove() }
         try Data(text.utf8).write(to: folder.url.appending(path: language.fileName))
-        let sandbox = Sandbox(folder: folder.url, libraries: libraries.resolvingSymlinksInPath(), roots: chain.roots)
+        let sandbox = Sandbox(folder: folder.url, libraries: Sandbox.real(libraries), roots: chain.roots)
 
         var tail = Data(), isCut = false
         func note(_ stream: Stream, _ data: Data) {
@@ -386,6 +386,13 @@ private struct Sandbox {
 
     let folder: URL
     let libraries: URL
+
+    /// macOS compares the real path, such as /private/var, and Foundation can leave out /private.
+    static func real(_ place: URL) -> URL {
+        guard let path = realpath(place.path, nil) else { return place }
+        defer { free(path) }
+        return URL(filePath: String(cString: path))
+    }
     let roots: [URL]
 
     /// The environment starts empty, because MacPoly's own can hold keys.
@@ -398,10 +405,9 @@ private struct Sandbox {
                            // Homebrew's Node stops when it cannot read its own settings for OpenSSL.
                            "OPENSSL_CONF": "/dev/null"]
         if case .running(let socket) = purpose {
-            // macOS compares the real path, such as /private/var, and Foundation can leave out /private.
-            guard let real = realpath(socket, nil) else { throw Self.unavailable }
-            defer { free(real) }
-            named["SOCKET"] = String(cString: real)
+            guard let path = realpath(socket, nil) else { throw Self.unavailable }
+            defer { free(path) }
+            named["SOCKET"] = String(cString: path)
         }
         environment.merge(step.environment) { _, new in new }
         let parameters = named.sorted { $0.key < $1.key }.flatMap { ["-D", "\($0.key)=\($0.value)"] }
