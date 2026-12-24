@@ -161,11 +161,12 @@ final class TriangleBudgetTests: XCTestCase {
     }
 
     func testALargeMeshIsQuick() throws {
-        let (scene, id) = scene(MeshHandle.uvSphere(radius: 1, segments: 512, rings: 256)), start = Date()
+        let (scene, id) = scene(MeshHandle.uvSphere(radius: 1, segments: 512, rings: 256)), start = clock()
         let made = try scene.triangleBudget(.init(triangles: 800), for: id)
         XCTAssertLessThanOrEqual(made.after, 800)
         XCTAssertGreaterThan(made.after, 780)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 20)
+        // Processor time, so that a busy Mac does not count against it.
+        XCTAssertLessThan(Double(clock() - start) / Double(CLOCKS_PER_SEC), 20)
     }
 
     /// Thin triangles crowd around the poles, and both halves meet there.
