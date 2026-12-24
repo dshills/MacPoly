@@ -1230,6 +1230,75 @@ impl Fields for UVLayoutImageTool<'_> {
     }
 }
 
+/// The settings of `Tools::texture_set`.
+#[derive(Clone, Copy, Default)]
+pub struct TextureSetTool<'a> {
+    /// 1 to 256 objects. Include every object that uses the same mesh.
+    pub objects: &'a [&'a str],
+    /// even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore.
+    pub detail: Option<&'a str>,
+    /// Keep the earlier UV maps beside the new one (default true).
+    pub keep_maps: Option<bool>,
+    /// Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material.
+    pub name: Option<&'a str>,
+    /// Pixels kept free around each piece, 1 to 64 (default 8).
+    pub padding: Option<i64>,
+    /// How pieces may turn to fit (default quarter). One of: none, quarter, any.
+    pub rotation: Option<&'a str>,
+    /// Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
+    pub share_places: Option<bool>,
+    /// Width and height of every shared image, 64 to 4096 (default 2048).
+    pub size: Option<i64>,
+}
+impl Fields for TextureSetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("detail", &self.detail);
+        out.optional("keepMaps", &self.keep_maps);
+        out.optional("name", &self.name);
+        out.optional("padding", &self.padding);
+        out.optional("rotation", &self.rotation);
+        out.optional("sharePlaces", &self.share_places);
+        out.optional("size", &self.size);
+    }
+}
+
+/// The settings of `Tools::detail_bake`.
+#[derive(Clone, Copy, Default)]
+pub struct DetailBakeTool<'a> {
+    /// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
+    pub distance: Option<f64>,
+    /// What to bake. Default: color, roughness, metal, glow, normal, occlusion.
+    pub maps: Option<&'a [&'a str]>,
+    /// Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
+    pub match_names: Option<&'a [&'a str]>,
+    /// Name of the material (default Baked Textures).
+    pub name: Option<&'a str>,
+    /// Rays for each occlusion pixel, 4 to 256 (default 32).
+    pub occlusion_samples: Option<i64>,
+    /// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+    pub pack: Option<bool>,
+    /// Pixels kept free around each piece, 1 to 64 (default 8).
+    pub padding: Option<i64>,
+    /// Which detailed models belong to which low-poly object.
+    pub pairs: Option<&'a Json>,
+    /// Width and height of every shared image, 64 to 4096 (default 2048).
+    pub size: Option<i64>,
+}
+impl Fields for DetailBakeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+        out.optional("maps", &self.maps);
+        out.optional("matchNames", &self.match_names);
+        out.optional("name", &self.name);
+        out.optional("occlusionSamples", &self.occlusion_samples);
+        out.optional("pack", &self.pack);
+        out.optional("padding", &self.padding);
+        out.optional("pairs", &self.pairs);
+        out.optional("size", &self.size);
+    }
+}
+
 /// The settings of `Tools::scene_reference_picture`.
 #[derive(Clone, Copy, Default)]
 pub struct SceneReferencePictureTool<'a> {
@@ -2350,6 +2419,48 @@ impl Fields for CameraEditTool<'_> {
         out.optional("sensorWidth", &self.sensor_width);
         out.optional("shiftRight", &self.shift_right);
         out.optional("shiftUp", &self.shift_up);
+    }
+}
+
+/// The settings of `Tools::mesh_paint_colors`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshPaintColorsTool<'a> {
+    /// fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. One of: fill, stroke, inspect.
+    pub action: &'a str,
+    /// The meshes to color, in one undo step.
+    pub objects: &'a [&'a str],
+    /// sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths.
+    pub color: Option<Vector>,
+    /// Color only these faces. Works with one object.
+    pub face_i_ds: Option<&'a [usize]>,
+    /// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
+    pub hardness: Option<f64>,
+    /// For stroke: paint the other side too, across the object's X axis (default false).
+    pub mirror: Option<bool>,
+    /// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
+    pub mode: Option<&'a str>,
+    /// For stroke: 1 to 4096 points in meters, in order.
+    pub points: Option<&'a [Vector]>,
+    /// For stroke: brush radius in meters.
+    pub radius: Option<f64>,
+    /// For stroke: 0 to 1 (default 1).
+    pub strength: Option<f64>,
+    /// For stroke: give each face one flat color, the usual low-poly look (default false).
+    pub whole_faces: Option<bool>,
+}
+impl Fields for MeshPaintColorsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("objects", &self.objects);
+        out.optional("color", &self.color);
+        out.optional("faceIDs", &self.face_i_ds);
+        out.optional("hardness", &self.hardness);
+        out.optional("mirror", &self.mirror);
+        out.optional("mode", &self.mode);
+        out.optional("points", &self.points);
+        out.optional("radius", &self.radius);
+        out.optional("strength", &self.strength);
+        out.optional("wholeFaces", &self.whole_faces);
     }
 }
 
@@ -4540,7 +4651,7 @@ pub struct BakeMapsTool<'a> {
     pub map_type: &'a str,
     /// Cosine-hemisphere ray count for ambientOcclusion (default 32).
     pub ao_samples: Option<i64>,
-    /// Embed and assign baked PNG to lowPolyObject's slot 0 material (default true).
+    /// Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project.
     pub assign_to_material: Option<bool>,
     /// Ray projection cage offset distance in meters (default 0.15).
     pub cage_distance: Option<f64>,
@@ -11732,6 +11843,16 @@ impl Tools<'_> {
         self.0.tool("uv_layout_image", &settings)
     }
 
+    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+    pub fn texture_set(&self, settings: TextureSetTool) -> Result<ToolReply> {
+        self.0.tool("texture_set", &settings)
+    }
+
+    /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+    pub fn detail_bake(&self, settings: DetailBakeTool) -> Result<ToolReply> {
+        self.0.tool("detail_bake", &settings)
+    }
+
     /// List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
     pub fn scene_reference_picture(&self, settings: SceneReferencePictureTool) -> Result<ToolReply> {
         self.0.tool("scene_reference_picture", &settings)
@@ -11855,6 +11976,11 @@ impl Tools<'_> {
     /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
     pub fn camera_edit(&self, settings: CameraEditTool) -> Result<ToolReply> {
         self.0.tool("camera_edit", &settings)
+    }
+
+    /// Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+    pub fn mesh_paint_colors(&self, settings: MeshPaintColorsTool) -> Result<ToolReply> {
+        self.0.tool("mesh_paint_colors", &settings)
     }
 
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
@@ -12182,7 +12308,7 @@ impl Tools<'_> {
         self.0.tool("object_add_3d_text", &settings)
     }
 
-    /// Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.
+    /// Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.
     pub fn bake_maps(&self, settings: BakeMapsTool) -> Result<ToolReply> {
         self.0.tool("bake_maps", &settings)
     }

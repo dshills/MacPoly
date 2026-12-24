@@ -1032,6 +1032,66 @@ func (t Tools) UVLayoutImage(settings UVLayoutImageTool) (*ToolReply, error) {
 	return t.scene.Tool("uv_layout_image", settings)
 }
 
+// TextureSetTool holds the settings of Tools.TextureSet.
+type TextureSetTool struct {
+	// 1 to 256 objects. Include every object that uses the same mesh.
+	Objects []string `json:"objects"`
+	// even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore.
+	Detail *string `json:"detail,omitempty"`
+	// Keep the earlier UV maps beside the new one (default true).
+	KeepMaps *bool `json:"keepMaps,omitempty"`
+	// Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material.
+	Name *string `json:"name,omitempty"`
+	// Pixels kept free around each piece, 1 to 64 (default 8).
+	Padding *int `json:"padding,omitempty"`
+	// How pieces may turn to fit (default quarter). One of: none, quarter, any.
+	Rotation *string `json:"rotation,omitempty"`
+	// Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
+	SharePlaces *bool `json:"sharePlaces,omitempty"`
+	// Width and height of every shared image, 64 to 4096 (default 2048).
+	Size *int `json:"size,omitempty"`
+}
+
+// TextureSet: Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+func (t Tools) TextureSet(settings TextureSetTool) (*ToolReply, error) {
+	return t.scene.Tool("texture_set", settings)
+}
+
+// DetailBakePairs is one part of DetailBakePairs.
+type DetailBakePairs struct {
+	// Detailed objects in the same place.
+	High []string `json:"high"`
+	// Low-poly object name or UUID.
+	Low string `json:"low"`
+}
+
+// DetailBakeTool holds the settings of Tools.DetailBake.
+type DetailBakeTool struct {
+	// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
+	Distance *float64 `json:"distance,omitempty"`
+	// What to bake. Default: color, roughness, metal, glow, normal, occlusion.
+	Maps []string `json:"maps,omitempty"`
+	// Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
+	MatchNames []string `json:"matchNames,omitempty"`
+	// Name of the material (default Baked Textures).
+	Name *string `json:"name,omitempty"`
+	// Rays for each occlusion pixel, 4 to 256 (default 32).
+	OcclusionSamples *int `json:"occlusionSamples,omitempty"`
+	// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+	Pack *bool `json:"pack,omitempty"`
+	// Pixels kept free around each piece, 1 to 64 (default 8).
+	Padding *int `json:"padding,omitempty"`
+	// Which detailed models belong to which low-poly object.
+	Pairs []DetailBakePairs `json:"pairs,omitempty"`
+	// Width and height of every shared image, 64 to 4096 (default 2048).
+	Size *int `json:"size,omitempty"`
+}
+
+// DetailBake: Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+func (t Tools) DetailBake(settings DetailBakeTool) (*ToolReply, error) {
+	return t.scene.Tool("detail_bake", settings)
+}
+
 // SceneReferencePictureTool holds the settings of Tools.SceneReferencePicture.
 type SceneReferencePictureTool struct {
 	// Operation One of: list, add, update, calibrate, duplicate, remove.
@@ -1939,6 +1999,37 @@ type CameraEditTool struct {
 // CameraEdit: Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
 func (t Tools) CameraEdit(settings CameraEditTool) (*ToolReply, error) {
 	return t.scene.Tool("camera_edit", settings)
+}
+
+// MeshPaintColorsTool holds the settings of Tools.MeshPaintColors.
+type MeshPaintColorsTool struct {
+	// fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. One of: fill, stroke, inspect.
+	Action string `json:"action"`
+	// The meshes to color, in one undo step.
+	Objects []string `json:"objects"`
+	// sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths.
+	Color *Vector `json:"color,omitempty"`
+	// Color only these faces. Works with one object.
+	FaceIDs []int `json:"faceIDs,omitempty"`
+	// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
+	Hardness *float64 `json:"hardness,omitempty"`
+	// For stroke: paint the other side too, across the object's X axis (default false).
+	Mirror *bool `json:"mirror,omitempty"`
+	// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
+	Mode *string `json:"mode,omitempty"`
+	// For stroke: 1 to 4096 points in meters, in order.
+	Points []Vector `json:"points,omitempty"`
+	// For stroke: brush radius in meters.
+	Radius *float64 `json:"radius,omitempty"`
+	// For stroke: 0 to 1 (default 1).
+	Strength *float64 `json:"strength,omitempty"`
+	// For stroke: give each face one flat color, the usual low-poly look (default false).
+	WholeFaces *bool `json:"wholeFaces,omitempty"`
+}
+
+// MeshPaintColors: Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
+func (t Tools) MeshPaintColors(settings MeshPaintColorsTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_paint_colors", settings)
 }
 
 // ImportSceneTool holds the settings of Tools.ImportScene.
@@ -3850,7 +3941,7 @@ type BakeMapsTool struct {
 	MapType string `json:"mapType"`
 	// Cosine-hemisphere ray count for ambientOcclusion (default 32).
 	AoSamples *int `json:"aoSamples,omitempty"`
-	// Embed and assign baked PNG to lowPolyObject's slot 0 material (default true).
+	// Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project.
 	AssignToMaterial *bool `json:"assignToMaterial,omitempty"`
 	// Ray projection cage offset distance in meters (default 0.15).
 	CageDistance *float64 `json:"cageDistance,omitempty"`
@@ -3866,7 +3957,7 @@ type BakeMapsTool struct {
 	Width *int `json:"width,omitempty"`
 }
 
-// BakeMaps: Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk.
+// BakeMaps: Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake.
 func (t Tools) BakeMaps(settings BakeMapsTool) (*ToolReply, error) {
 	return t.scene.Tool("bake_maps", settings)
 }

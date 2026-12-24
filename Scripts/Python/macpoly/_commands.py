@@ -16,6 +16,7 @@ BUFFERS = {
     ('mesh.add', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
     ('mesh.replace', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
     ('mesh.positions', 'fields'): {'positions': 'f64x3'},
+    ('mesh.paintColors', 'fields'): {'positions': 'f64x3'},
 }
 
 
@@ -148,6 +149,14 @@ class Commands:
     def mesh_remove_layer(self, *, id: str, layer: Literal["uv", "color"], layer_id: int) -> dict:
         """Removes a UV map or color layer."""
         return self.command('mesh.removeLayer', **{"id": id, "layer": layer, "layerID": layer_id})
+
+    def mesh_paint_colors(self, *, id: str, positions: Sequence[float], radius: float, color: Vector | None = None, strength: float | None = None, hardness: float | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, whole_faces: bool | None = None, mirror: bool | None = None, faces: Sequence[int] | None = None) -> dict:
+        """Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."""
+        return self.command('mesh.paintColors', **{"id": id, "positions": positions, "radius": radius, "color": color, "strength": strength, "hardness": hardness, "mode": mode, "wholeFaces": whole_faces, "mirror": mirror, "faces": faces})
+
+    def mesh_fill_colors(self, *, id: str, color: Vector, faces: Sequence[int] | None = None) -> dict:
+        """Fills a mesh, or some of its faces, with one linear color."""
+        return self.command('mesh.fillColors', **{"id": id, "color": color, "faces": faces})
 
     def physics_refine(self, *, id: str) -> dict:
         """Splits the faces of cloth or a soft body that has too few to bend."""
@@ -300,6 +309,14 @@ class Commands:
     def material_clear_texture(self, *, material_id: str, channel: Literal["baseColor", "normal", "occlusion", "metallicRoughness", "emissive"]) -> dict:
         """Removes a texture from a material."""
         return self.command('material.clearTexture', **{"materialID": material_id, "channel": channel})
+
+    def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."""
+        return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
+
+    def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
+        return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
 
     def modifiers_list(self, *, id: str) -> dict:
         """Lists the modifiers of an object, first to last."""

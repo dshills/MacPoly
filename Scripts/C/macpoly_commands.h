@@ -923,6 +923,32 @@ void mp_cmd_mesh_remove_layer(mp_scene *scene, mp_mesh_remove_layer_fields field
 
 typedef struct {
     const char *id;
+    mp_doubles positions;
+    double radius;
+    mp_vector color; /* optional */
+    mp_number strength; /* optional */
+    mp_number hardness; /* optional */
+    const char *mode; /* paint, erase, smooth, optional */
+    mp_flag whole_faces; /* optional */
+    mp_flag mirror; /* optional */
+    mp_integers faces; /* optional */
+} mp_mesh_paint_colors_fields;
+typedef struct {
+    long corners;
+} mp_mesh_paint_colors_result;
+/* Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+mp_mesh_paint_colors_result mp_cmd_mesh_paint_colors(mp_scene *scene, mp_mesh_paint_colors_fields fields);
+
+typedef struct {
+    const char *id;
+    mp_vector color;
+    mp_integers faces; /* optional */
+} mp_mesh_fill_colors_fields;
+/* Fills a mesh, or some of its faces, with one linear color. */
+void mp_cmd_mesh_fill_colors(mp_scene *scene, mp_mesh_fill_colors_fields fields);
+
+typedef struct {
+    const char *id;
 } mp_physics_refine_fields;
 typedef struct {
     long faces;
@@ -1330,6 +1356,33 @@ typedef struct {
 } mp_material_clear_texture_fields;
 /* Removes a texture from a material. */
 void mp_cmd_material_clear_texture(mp_scene *scene, mp_material_clear_texture_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_combine_fields;
+typedef struct {
+    const char *material_id;
+    const mp_json *images;
+    mp_texts notes;
+} mp_textures_combine_result;
+/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields);
+
+typedef struct {
+    const char *pairs; /* JSON */
+    mp_texts maps; /* optional */
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_fields;
+typedef struct {
+    const char *material_id;
+    const mp_json *images;
+    mp_texts notes;
+} mp_textures_bake_result;
+/* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
 
 typedef struct {
     const char *id;

@@ -869,6 +869,67 @@ impl Fields for MeshRemoveLayerFields<'_> {
     }
 }
 
+/// The fields of mesh.paintColors.
+#[derive(Clone, Copy, Default)]
+pub struct MeshPaintColorsFields<'a> {
+    pub id: &'a str,
+    pub positions: Buffer<'a>,
+    pub radius: f64,
+    pub color: Option<Vector>,
+    pub strength: Option<f64>,
+    pub hardness: Option<f64>,
+    /// paint, erase, smooth
+    pub mode: Option<&'a str>,
+    pub whole_faces: Option<bool>,
+    pub mirror: Option<bool>,
+    pub faces: Option<&'a [usize]>,
+}
+
+impl Fields for MeshPaintColorsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("positions", &self.positions);
+        out.field("radius", &self.radius);
+        out.optional("color", &self.color);
+        out.optional("strength", &self.strength);
+        out.optional("hardness", &self.hardness);
+        out.optional("mode", &self.mode);
+        out.optional("wholeFaces", &self.whole_faces);
+        out.optional("mirror", &self.mirror);
+        out.optional("faces", &self.faces);
+    }
+}
+
+/// What mesh.paintColors returns.
+#[derive(Clone, Debug)]
+pub struct MeshPaintColorsResult {
+    pub corners: i64,
+}
+
+impl FromJson for MeshPaintColorsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MeshPaintColorsResult {
+            corners: needed(json, "corners")?,
+        })
+    }
+}
+
+/// The fields of mesh.fillColors.
+#[derive(Clone, Copy, Default)]
+pub struct MeshFillColorsFields<'a> {
+    pub id: &'a str,
+    pub color: Vector,
+    pub faces: Option<&'a [usize]>,
+}
+
+impl Fields for MeshFillColorsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("color", &self.color);
+        out.optional("faces", &self.faces);
+    }
+}
+
 /// The fields of physics.refine.
 #[derive(Clone, Copy, Default)]
 pub struct PhysicsRefineFields<'a> {
@@ -1809,6 +1870,76 @@ impl Fields for MaterialClearTextureFields<'_> {
     }
 }
 
+/// The fields of textures.combine.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesCombineFields<'a> {
+    pub ids: &'a [&'a str],
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesCombineFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.combine returns.
+#[derive(Clone, Debug)]
+pub struct TexturesCombineResult {
+    pub material_id: String,
+    pub images: Json,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesCombineResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesCombineResult {
+            material_id: needed(json, "materialID")?,
+            images: needed(json, "images")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of textures.bake.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakeFields<'a> {
+    pub pairs: &'a [Json],
+    pub maps: Option<&'a [&'a str]>,
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakeFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("pairs", &self.pairs);
+        out.optional("maps", &self.maps);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bake returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakeResult {
+    pub material_id: String,
+    pub images: Json,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesBakeResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakeResult {
+            material_id: needed(json, "materialID")?,
+            images: needed(json, "images")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of modifiers.list.
 #[derive(Clone, Copy, Default)]
 pub struct ModifiersListFields<'a> {
@@ -2166,6 +2297,16 @@ impl Scene {
         self.command("mesh.removeLayer", &fields).map(|_: Json| ())
     }
 
+    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+    pub fn mesh_paint_colors(&self, fields: MeshPaintColorsFields) -> Result<MeshPaintColorsResult> {
+        self.command("mesh.paintColors", &fields)
+    }
+
+    /// Fills a mesh, or some of its faces, with one linear color.
+    pub fn mesh_fill_colors(&self, fields: MeshFillColorsFields) -> Result<()> {
+        self.command("mesh.fillColors", &fields).map(|_: Json| ())
+    }
+
     /// Splits the faces of cloth or a soft body that has too few to bend.
     pub fn physics_refine(&self, fields: PhysicsRefineFields) -> Result<PhysicsRefineResult> {
         self.command("physics.refine", &fields)
@@ -2354,6 +2495,16 @@ impl Scene {
     /// Removes a texture from a material.
     pub fn material_clear_texture(&self, fields: MaterialClearTextureFields) -> Result<()> {
         self.command("material.clearTexture", &fields).map(|_: Json| ())
+    }
+
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+    pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
+        self.command("textures.combine", &fields)
+    }
+
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
+        self.command("textures.bake", &fields)
     }
 
     /// Lists the modifiers of an object, first to last.

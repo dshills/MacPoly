@@ -123,7 +123,8 @@ public indirect enum DocumentCommand: Sendable {
     case reparentObject(objectID: ObjectID, newParentID: ObjectID?, preserveWorld: Bool = true)
     case setOrigin(objectID: ObjectID, newWorldOrigin: SIMD3<Double>, makeUniqueIfShared: Bool = true)
     case applyObjectTransform(objectID: ObjectID, rotation: Bool, scale: Bool, makeUniqueIfShared: Bool = true)
-    case makeMeshUnique(objectID: ObjectID)
+    /// `sharedWith` names other objects on the same mesh that move to the new one together with the first.
+    case makeMeshUnique(objectID: ObjectID, newMeshID: MeshID = MeshID(), sharedWith: [ObjectID] = [])
     case setVisibility(objectIDs: [ObjectID], viewportVisible: Bool)
     case setIsolation(Set<ObjectID>?)
     case setRenderIncluded(objectIDs: [ObjectID], renderVisible: Bool)
@@ -665,7 +666,7 @@ public enum DocumentReducer {
                 affectedObjectIDs = createdObjectIDs
             }
 
-            func makeMeshUnique(_ objectID: ObjectID) throws {
+            func makeMeshUnique(_ objectID: ObjectID, _ newMeshID: MeshID = MeshID(), _ sharedWith: [ObjectID] = []) throws {
                 guard var obj = next.objects[objectID] else { throw PolyCoreError.objectNotFound(objectID) }
                 try ensureUnlocked(objectID, in: next)
                 guard case .mesh(var mData) = obj.kind else {
@@ -674,7 +675,8 @@ public enum DocumentReducer {
                 guard let existingMesh = next.meshes[mData.meshID] else {
                     throw PolyCoreError.meshNotFound(mData.meshID)
                 }
-                let newMeshID = MeshID()
+                guard next.meshes[newMeshID] == nil else { throw PolyCoreError.duplicateIdentifier("Mesh \(newMeshID.uuidString)") }
+                let oldMeshID = mData.meshID
                 let cloned = existingMesh.clone(withNewID: newMeshID)
                 next.meshes[newMeshID] = cloned
                 next.sculpts[newMeshID] = snapshot.sculpts[mData.meshID]
@@ -683,7 +685,15 @@ public enum DocumentReducer {
                 mData.meshID = newMeshID
                 obj.kind = .mesh(mData)
                 next.objects[objectID] = obj
-                affectedObjectIDs = [objectID]
+                for id in sharedWith {
+                    try ensureUnlocked(id, in: next)
+                    guard var data = next.objects[id]?.kind.meshData, data.meshID == oldMeshID else {
+                        throw PolyCoreError.invalidOperation("Only objects on the same mesh can move to the new one together.")
+                    }
+                    data.meshID = newMeshID
+                    next.objects[id]?.kind = .mesh(data)
+                }
+                affectedObjectIDs = [objectID] + sharedWith
             }
 
             // Each family has a separate stack frame. In Debug, a single exhaustive
@@ -1079,8 +1089,8 @@ public enum DocumentReducer {
                     }
                     affectedObjectIDs.append(objectID)
 
-                case .makeMeshUnique(let objectID):
-                    try makeMeshUnique(objectID)
+                case .makeMeshUnique(let objectID, let newMeshID, let sharedWith):
+                    try makeMeshUnique(objectID, newMeshID, sharedWith)
 
                 case .setVisibility(let objectIDs, let viewportVisible):
                     for oid in objectIDs {

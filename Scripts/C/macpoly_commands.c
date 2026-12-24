@@ -401,6 +401,35 @@ void mp_cmd_mesh_remove_layer(mp_scene *scene, mp_mesh_remove_layer_fields field
     mp_command(scene, "mesh.removeLayer", mp_end(&w));
 }
 
+mp_mesh_paint_colors_result mp_cmd_mesh_paint_colors(mp_scene *scene, mp_mesh_paint_colors_fields fields) {
+    mp_mesh_paint_colors_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_buffer(&w, "positions", fields.positions.items, fields.positions.count * sizeof(double), true);
+    mp_put_double(&w, "radius", fields.radius);
+    if (fields.color.set) mp_put_numbers(&w, "color", (double[]){fields.color.x, fields.color.y, fields.color.z}, 3);
+    if (fields.strength.set) mp_put_double(&w, "strength", fields.strength.value);
+    if (fields.hardness.set) mp_put_double(&w, "hardness", fields.hardness.value);
+    mp_put_text(&w, "mode", fields.mode, false);
+    if (fields.whole_faces.set) mp_put_bool(&w, "wholeFaces", fields.whole_faces.value);
+    if (fields.mirror.set) mp_put_bool(&w, "mirror", fields.mirror.value);
+    mp_put_integers(&w, "faces", fields.faces, false);
+    const mp_json *reply = mp_command(scene, "mesh.paintColors", mp_end(&w));
+    if (!reply) return result;
+    result.corners = (long)mp_value(mp_get(reply, "corners"));
+    return result;
+}
+
+void mp_cmd_mesh_fill_colors(mp_scene *scene, mp_mesh_fill_colors_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_numbers(&w, "color", (double[]){fields.color.x, fields.color.y, fields.color.z}, 3);
+    mp_put_integers(&w, "faces", fields.faces, false);
+    mp_command(scene, "mesh.fillColors", mp_end(&w));
+}
+
 mp_physics_refine_result mp_cmd_physics_refine(mp_scene *scene, mp_physics_refine_fields fields) {
     mp_physics_refine_result result = {0};
     if (mp_failed(scene)) return result;
@@ -866,6 +895,37 @@ void mp_cmd_material_clear_texture(mp_scene *scene, mp_material_clear_texture_fi
     mp_put_text(&w, "materialID", fields.material_id, true);
     mp_put_text(&w, "channel", fields.channel, true);
     mp_command(scene, "material.clearTexture", mp_end(&w));
+}
+
+mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields) {
+    mp_textures_combine_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "textures.combine", mp_end(&w));
+    if (!reply) return result;
+    result.material_id = mp_text(mp_get(reply, "materialID"));
+    result.images = mp_get(reply, "images");
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields) {
+    mp_textures_bake_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_json(&w, "pairs", fields.pairs);
+    mp_put_texts(&w, "maps", fields.maps, false);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "textures.bake", mp_end(&w));
+    if (!reply) return result;
+    result.material_id = mp_text(mp_get(reply, "materialID"));
+    result.images = mp_get(reply, "images");
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
 }
 
 mp_modifiers_list_result mp_cmd_modifiers_list(mp_scene *scene, mp_modifiers_list_fields fields) {

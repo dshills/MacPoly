@@ -356,6 +356,32 @@ export interface MeshRemoveLayerFields {
   layerID: number;
 }
 
+/** The fields of mesh.paintColors. */
+export interface MeshPaintColorsFields {
+  id: string;
+  positions: Float64Array;
+  radius: number;
+  color?: Vector;
+  strength?: number;
+  hardness?: number;
+  mode?: "paint" | "erase" | "smooth";
+  wholeFaces?: boolean;
+  mirror?: boolean;
+  faces?: readonly number[];
+}
+
+/** What mesh.paintColors returns. */
+export interface MeshPaintColorsResult {
+  corners: number;
+}
+
+/** The fields of mesh.fillColors. */
+export interface MeshFillColorsFields {
+  id: string;
+  color: Vector;
+  faces?: readonly number[];
+}
+
 /** The fields of physics.refine. */
 export interface PhysicsRefineFields {
   id: string;
@@ -752,6 +778,35 @@ export interface MaterialTextureFields {
 export interface MaterialClearTextureFields {
   materialID: string;
   channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive";
+}
+
+/** The fields of textures.combine. */
+export interface TexturesCombineFields {
+  ids: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.combine returns. */
+export interface TexturesCombineResult {
+  materialID: string;
+  images: Json;
+  notes: string[];
+}
+
+/** The fields of textures.bake. */
+export interface TexturesBakeFields {
+  pairs: Json[];
+  maps?: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.bake returns. */
+export interface TexturesBakeResult {
+  materialID: string;
+  images: Json;
+  notes: string[];
 }
 
 /** The fields of modifiers.list. */
@@ -1457,6 +1512,16 @@ export class Commands extends Session {
     await this.command("mesh.removeLayer", fields);
   }
 
+  /** Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+  async meshPaintColors(fields: MeshPaintColorsFields): Promise<MeshPaintColorsResult> {
+    return (await this.command("mesh.paintColors", fields)) as unknown as MeshPaintColorsResult;
+  }
+
+  /** Fills a mesh, or some of its faces, with one linear color. */
+  async meshFillColors(fields: MeshFillColorsFields): Promise<void> {
+    await this.command("mesh.fillColors", fields);
+  }
+
   /** Splits the faces of cloth or a soft body that has too few to bend. */
   async physicsRefine(fields: PhysicsRefineFields): Promise<PhysicsRefineResult> {
     return (await this.command("physics.refine", fields)) as unknown as PhysicsRefineResult;
@@ -1645,6 +1710,16 @@ export class Commands extends Session {
   /** Removes a texture from a material. */
   async materialClearTexture(fields: MaterialClearTextureFields): Promise<void> {
     await this.command("material.clearTexture", fields);
+  }
+
+  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. */
+  async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
+    return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
+  }
+
+  /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+  async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
+    return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
   }
 
   /** Lists the modifiers of an object, first to last. */

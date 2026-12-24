@@ -559,6 +559,44 @@ func (s *Scene) MeshRemoveLayer(fields MeshRemoveLayerFields) error {
 	return s.Command("mesh.removeLayer", fields, nil)
 }
 
+// MeshPaintColorsFields are the fields of mesh.paintColors.
+type MeshPaintColorsFields struct {
+	ID         string   `json:"id"`
+	Positions  Float64s `json:"positions"`
+	Radius     float64  `json:"radius"`
+	Color      *Vector  `json:"color,omitempty"`
+	Strength   *float64 `json:"strength,omitempty"`
+	Hardness   *float64 `json:"hardness,omitempty"`
+	Mode       *string  `json:"mode,omitempty"` // paint, erase, smooth
+	WholeFaces *bool    `json:"wholeFaces,omitempty"`
+	Mirror     *bool    `json:"mirror,omitempty"`
+	Faces      []int    `json:"faces,omitempty"`
+}
+
+// MeshPaintColorsResult is what mesh.paintColors returns.
+type MeshPaintColorsResult struct {
+	Corners int `json:"corners"`
+}
+
+// MeshPaintColors: Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+func (s *Scene) MeshPaintColors(fields MeshPaintColorsFields) (MeshPaintColorsResult, error) {
+	var result MeshPaintColorsResult
+	err := s.Command("mesh.paintColors", fields, &result)
+	return result, err
+}
+
+// MeshFillColorsFields are the fields of mesh.fillColors.
+type MeshFillColorsFields struct {
+	ID    string `json:"id"`
+	Color Vector `json:"color"`
+	Faces []int  `json:"faces,omitempty"`
+}
+
+// MeshFillColors: Fills a mesh, or some of its faces, with one linear color.
+func (s *Scene) MeshFillColors(fields MeshFillColorsFields) error {
+	return s.Command("mesh.fillColors", fields, nil)
+}
+
 // PhysicsRefineFields are the fields of physics.refine.
 type PhysicsRefineFields struct {
 	ID string `json:"id"`
@@ -1175,6 +1213,49 @@ type MaterialClearTextureFields struct {
 // MaterialClearTexture: Removes a texture from a material.
 func (s *Scene) MaterialClearTexture(fields MaterialClearTextureFields) error {
 	return s.Command("material.clearTexture", fields, nil)
+}
+
+// TexturesCombineFields are the fields of textures.combine.
+type TexturesCombineFields struct {
+	IDs      []string `json:"ids"`
+	Name     *string  `json:"name,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesCombineResult is what textures.combine returns.
+type TexturesCombineResult struct {
+	MaterialID string         `json:"materialID"`
+	Images     map[string]any `json:"images"`
+	Notes      []string       `json:"notes"`
+}
+
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
+	var result TexturesCombineResult
+	err := s.Command("textures.combine", fields, &result)
+	return result, err
+}
+
+// TexturesBakeFields are the fields of textures.bake.
+type TexturesBakeFields struct {
+	Pairs    []map[string]any `json:"pairs"`
+	Maps     []string         `json:"maps,omitempty"`
+	Name     *string          `json:"name,omitempty"`
+	Settings any              `json:"settings,omitempty"`
+}
+
+// TexturesBakeResult is what textures.bake returns.
+type TexturesBakeResult struct {
+	MaterialID string         `json:"materialID"`
+	Images     map[string]any `json:"images"`
+	Notes      []string       `json:"notes"`
+}
+
+// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, error) {
+	var result TexturesBakeResult
+	err := s.Command("textures.bake", fields, &result)
+	return result, err
 }
 
 // ModifiersListFields are the fields of modifiers.list.

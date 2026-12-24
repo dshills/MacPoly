@@ -900,6 +900,56 @@ static inline mp_tool_reply mp_tool_uv_layout_image(mp_scene *scene, mp_tool_uv_
 }
 
 typedef struct {
+    mp_texts objects; /* Required. 1 to 256 objects. Include every object that uses the same mesh. */
+    const char *detail; /* even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore. */
+    mp_flag keep_maps; /* Keep the earlier UV maps beside the new one (default true). */
+    const char *name; /* Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material. */
+    mp_integer padding; /* Pixels kept free around each piece, 1 to 64 (default 8). */
+    const char *rotation; /* How pieces may turn to fit (default quarter). One of: none, quarter, any. */
+    mp_flag share_places; /* Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light. */
+    mp_integer size; /* Width and height of every shared image, 64 to 4096 (default 2048). */
+} mp_tool_texture_set_settings;
+/* Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step. */
+static inline mp_tool_reply mp_tool_texture_set(mp_scene *scene, mp_tool_texture_set_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "detail", settings.detail);
+    mp_set_flag(&w, "keepMaps", settings.keep_maps);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "padding", settings.padding);
+    mp_set_text(&w, "rotation", settings.rotation);
+    mp_set_flag(&w, "sharePlaces", settings.share_places);
+    mp_set_integer(&w, "size", settings.size);
+    return mp_tool(scene, "texture_set", mp_end(&w));
+}
+
+typedef struct {
+    mp_number distance; /* How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
+    mp_texts maps; /* What to bake. Default: color, roughness, metal, glow, normal, occlusion. */
+    mp_texts match_names; /* Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene. */
+    const char *name; /* Name of the material (default Baked Textures). */
+    mp_integer occlusion_samples; /* Rays for each occlusion pixel, 4 to 256 (default 32). */
+    mp_flag pack; /* Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+    mp_integer padding; /* Pixels kept free around each piece, 1 to 64 (default 8). */
+    const char *pairs; /* JSON. Which detailed models belong to which low-poly object. */
+    mp_integer size; /* Width and height of every shared image, 64 to 4096 (default 2048). */
+} mp_tool_detail_bake_settings;
+/* Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+static inline mp_tool_reply mp_tool_detail_bake(mp_scene *scene, mp_tool_detail_bake_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_number(&w, "distance", settings.distance);
+    mp_set_texts(&w, "maps", settings.maps);
+    mp_set_texts(&w, "matchNames", settings.match_names);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "occlusionSamples", settings.occlusion_samples);
+    mp_set_flag(&w, "pack", settings.pack);
+    mp_set_integer(&w, "padding", settings.padding);
+    mp_set_json(&w, "pairs", settings.pairs);
+    mp_set_integer(&w, "size", settings.size);
+    return mp_tool(scene, "detail_bake", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. Operation One of: list, add, update, calibrate, duplicate, remove. */
     const char *depth; /* Stay behind the model or stand in the scene. One of: behind, inScene. */
     mp_number distance; /* Calibrate: real distance between the two points. */
@@ -1697,6 +1747,36 @@ static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_
     mp_set_number(&w, "shiftRight", settings.shift_right);
     mp_set_number(&w, "shiftUp", settings.shift_up);
     return mp_tool(scene, "camera_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors. One of: fill, stroke, inspect. */
+    mp_texts objects; /* Required. The meshes to color, in one undo step. */
+    mp_vector color; /* sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths. */
+    mp_integers face_i_ds; /* Color only these faces. Works with one object. */
+    mp_number hardness; /* For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
+    mp_flag mirror; /* For stroke: paint the other side too, across the object's X axis (default false). */
+    const char *mode; /* For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth. */
+    mp_vectors points; /* For stroke: 1 to 4096 points in meters, in order. */
+    mp_number radius; /* For stroke: brush radius in meters. */
+    mp_number strength; /* For stroke: 0 to 1 (default 1). */
+    mp_flag whole_faces; /* For stroke: give each face one flat color, the usual low-poly look (default false). */
+} mp_tool_mesh_paint_colors_settings;
+/* Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools. */
+static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_mesh_paint_colors_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_number(&w, "hardness", settings.hardness);
+    mp_set_flag(&w, "mirror", settings.mirror);
+    mp_set_text(&w, "mode", settings.mode);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_number(&w, "radius", settings.radius);
+    mp_set_number(&w, "strength", settings.strength);
+    mp_set_flag(&w, "wholeFaces", settings.whole_faces);
+    return mp_tool(scene, "mesh_paint_colors", mp_end(&w));
 }
 
 typedef struct {
@@ -3289,7 +3369,7 @@ typedef struct {
     const char *low_poly_object; /* Required. Target low-poly mesh object name or UUID (must have UVs). */
     const char *map_type; /* Required. Baked map type. One of: tangentNormal, ambientOcclusion, curvature, height. */
     mp_integer ao_samples; /* Cosine-hemisphere ray count for ambientOcclusion (default 32). */
-    mp_flag assign_to_material; /* Embed and assign baked PNG to lowPolyObject's slot 0 material (default true). */
+    mp_flag assign_to_material; /* Embed and assign baked PNG to lowPolyObject's slot 0 material (default true for tangentNormal and ambientOcclusion). Curvature and height are data, not a color: by default they join the project's images and the material stays as it is. Pass true to show one as the base color, or false to keep it out of the project. */
     mp_number cage_distance; /* Ray projection cage offset distance in meters (default 0.15). */
     mp_integer height; /* Texture height in pixels (default 1024, range 16...8192). */
     mp_flag include_base64_image; /* Include inline MCP image content block (default false). */
@@ -3297,7 +3377,7 @@ typedef struct {
     const char *output_path; /* Optional file path to save the baked PNG on disk. */
     mp_integer width; /* Texture width in pixels (default 1024, range 16...8192). */
 } mp_tool_bake_maps_settings;
-/* Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. */
+/* Bake high-poly surface detail onto a low-poly mesh's UV layout (tangentNormal, ambientOcclusion, curvature, or height), optionally assigning the PNG to the low-poly material and/or saving to disk. For color, roughness, metal and glow, or for several objects at once, use detail_bake. */
 static inline mp_tool_reply mp_tool_bake_maps(mp_scene *scene, mp_tool_bake_maps_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "highPolyObject", settings.high_poly_object);
