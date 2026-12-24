@@ -84,7 +84,7 @@ final class DeformationCacheTests: XCTestCase {
     /// A pose that folds a face is shown in triangles. The lines of the selection still show the faces that the model has.
     func testLinesShowTheRealFacesInEveryPose() throws {
         func lines(_ mesh: MeshHandle) throws -> Set<Set<UInt64>> {
-            let shown = try mesh.triangulateDisplay().get(), ids = shown.vertices.map(\.vertexID), ends = Array(shown.wireIndices)
+            let shown = try mesh.triangulateDisplay().get().displayMesh, ids = shown.vertices.map(\.vertexID), ends = Array(shown.wireIndices)
             return Set(stride(from: 0, to: ends.count, by: 2).map { [ids[Int(ends[$0])], ids[Int(ends[$0 + 1])]] })
         }
         let mesh = MeshHandle.cube(size: [1, 1, 1]), real = try lines(mesh), split = try XCTUnwrap(mesh.splitForBending())
