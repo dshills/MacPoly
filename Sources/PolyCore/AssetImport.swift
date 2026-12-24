@@ -178,7 +178,7 @@ public struct AssetImport: Sendable {
             var local = placement * (start ?? matrix_identity_double4x4)
             if let scene = after.placementTransform(for: root.collectionID) { local = scene.matrix.inverse * local }
             root.transform = try Transform.decompose(matrix: local)
-            if renames { root.name = after.unusedName(root.name, for: object) }
+            if renames { root.name = before.unusedName(root.name, for: object) }
             after.objects[object] = root
         }
         if let slot, let material {
