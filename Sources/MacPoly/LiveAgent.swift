@@ -90,7 +90,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
 
     func runScript(_ asked: AgentScript) async throws {
         lastActive = .now
-        guard allowsScripts() else { throw MCPToolRegistry.scriptsAreOff }
+        guard allowsScripts() else { throw AgentScript.areOff }
         guard !ExtensionHost.shared.safeMode else {
             throw MCPToolError(code: "SAFE_MODE", message: "MacPoly is in safe mode, so scripts cannot run.", suggestedAction: "Go on with build_steps and the other tools.")
         }

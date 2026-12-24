@@ -9,6 +9,10 @@ public struct AgentScript: Sendable, Equatable {
     public let language: ScriptLanguage
     public let label: String
 
+    public static let areOff = MCPToolError(
+        code: "SCRIPTS_ARE_OFF", message: "The person has not turned on scripts for agents. Nothing was run.",
+        suggestedAction: "Go on with build_steps and the other tools. If a script would help a lot, the person can turn on scripts in MacPoly under Settings, Agents.")
+
     public init(text: String, language: ScriptLanguage, label: String) {
         self.text = text
         self.language = language
@@ -233,7 +237,7 @@ extension MCPToolRegistry {
             }
             let label = try requireString("label", in: settings).unicodeScalars.filter { AgentScript.hidden(in: String($0)) == nil && !["\n", "\r", "\t"].contains($0) }
             let title = String(String.UnicodeScalarView(label)).trimmingCharacters(in: .whitespaces)
-            guard await live.allowsScripts() else { throw Self.scriptsAreOff }
+            guard await live.allowsScripts() else { throw AgentScript.areOff }
             if let status = await scripts.languages().first(where: { $0.language == language }), !status.isReady {
                 throw refuse("This Mac cannot run \(language.title) yet. \(status.note ?? "")")
             }
@@ -241,10 +245,6 @@ extension MCPToolRegistry {
             return Self.describe(await live.scriptReport(within: 45) ?? AgentScriptReport(.asking, ""))
         }
     }
-
-    public static let scriptsAreOff = MCPToolError(
-        code: "SCRIPTS_ARE_OFF", message: "The person has not turned on scripts for agents. Nothing was run.",
-        suggestedAction: "Go on with build_steps and the other tools. If a script would help a lot, the person can turn on scripts in MacPoly under Settings, Agents.")
 
     private static func describe(_ report: AgentScriptReport) -> MCPToolCallResult {
         var reply: [String: JSONValue] = ["state": .string(report.state.rawValue), "message": .string(report.message)]
@@ -278,7 +278,7 @@ extension MCPToolRegistry {
                 "There are no files, network or other programs. Everything has to be in the one script."
             ].map { .string($0) })
         ]
-        if !isAllowed { reply["note"] = .string("\(scriptsAreOff.message) \(scriptsAreOff.suggestedAction ?? "")") }
+        if !isAllowed { reply["note"] = .string("\(AgentScript.areOff.message) \(AgentScript.areOff.suggestedAction ?? "")") }
         if let language {
             let examples = ["light", "stool"].compactMap { try? String(contentsOf: scripts.examples.appending(path: "\($0).\(language.rawValue)"), encoding: .utf8) }
             reply["examples"] = .array(examples.map { .string($0) })
