@@ -30,6 +30,7 @@ enum AutomationAuthoring {
         "mesh.replace": ["id", "positions", "counts", "indices", "uvs", "colors", "materials"],
         "mesh.edit": ["id", "operation", "vertices", "edges", "faces", "target", "settings"],
         "materials.list": ["offset", "count"], "images.list": ["offset", "count"],
+        "material.slots": ["id"],
         "material.add": ["materialID", "name", "settings"], "material.set": ["materialID", "name", "settings"],
         "material.assign": ["id", "slot", "materialID"], "material.unassign": ["id", "slot"],
         "material.texture": ["materialID", "channel", "imageID", "settings"],
@@ -138,6 +139,9 @@ enum AutomationAuthoring {
         case "images.list":
             let all = scene.images.values.sorted { $0.id < $1.id }
             result.output = ["total": all.count, "images": try page(all).map(describe)]
+
+        case "material.slots":
+            result.output["slots"] = try object().1.materialSlots.map { $0?.uuidString as Any? ?? NSNull() }
 
         case "material.add":
             guard let id = a.materialID, scene.materials[id] == nil else {
@@ -250,7 +254,7 @@ enum AutomationAuthoring {
             result.output = counts(baked)
 
         default:
-            throw AutomationError("Unsupported operation '\(a.op.prefix(96))'.")
+            throw AutomationError("Unsupported operation '\(a.op.prefix(96))'.", code: .unknown)
         }
         return result
     }
@@ -264,7 +268,7 @@ enum AutomationAuthoring {
 
     static func requireBounded(_ mesh: MeshHandle, _ op: String) throws {
         guard mesh.vertexCount <= AutomationRegistry.maxVertices, mesh.cornerCount <= maxCorners else {
-            throw AutomationError("\(op): the result exceeds \(AutomationRegistry.maxVertices) vertices or \(maxCorners) corners.")
+            throw AutomationError("\(op): the result exceeds \(AutomationRegistry.maxVertices) vertices or \(maxCorners) corners.", code: .limit)
         }
     }
 
@@ -453,7 +457,7 @@ extension AutomationAuthoring {
         }
 
         guard mesh.cornerCount * growth <= maxCorners else {
-            throw AutomationError("\(context): the result could exceed \(maxCorners) corners. Edit a smaller mesh or use fewer steps.")
+            throw AutomationError("\(context): the result could exceed \(maxCorners) corners. Edit a smaller mesh or use fewer steps.", code: .limit)
         }
         let components = try resolveComponents(a, domain: domain, mesh: mesh, previous: previous, context: context)
         guard let operation else {

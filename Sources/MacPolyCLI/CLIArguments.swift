@@ -109,6 +109,7 @@ internal enum ParsedCLICommand: Sendable, Equatable {
     case validate(ValidateOptions)
     case inspect(InspectOptions)
     case automate(AutomationOptions)
+    case script(ScriptOptions)
     case exchange(ExchangeOptions)
     case export(ExportOptions)
     case render(RenderOptions)
@@ -161,6 +162,10 @@ internal enum CLIArgumentParser {
         case "inspect":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "inspect") }
             return try .inspect(parseInspect(Array(args.dropFirst())))
+        case "script":
+            // Help after "--" belongs to the script.
+            if hasHelpFlag(Array(args.dropFirst().prefix { $0 != "--" })) { return .help(topic: "script") }
+            return try .script(ScriptOptions(Array(args.dropFirst())))
         case "automate":
             if hasHelpFlag(Array(args.dropFirst())) { return .help(topic: "automate") }
             return try .automate(AutomationOptions(Array(args.dropFirst())))
@@ -1159,6 +1164,7 @@ internal enum CLIArgumentParser {
               -h, --help                Show this help message.
             """
         case "automate": return AutomationOptions.help
+        case "script": return ScriptOptions.help
         case "exchange": return ExchangeOptions.help
         case "sequence": return SequenceOptions.help
         case "benchmark":
@@ -1205,6 +1211,8 @@ internal enum CLIArgumentParser {
               macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly automate <package.macpoly> --request <file.json|-> [--output <copy.macpoly>] [--json]
+              macpoly script run <script> --project <package.macpoly> (--output <new.macpoly> | --preview) [options]
+              macpoly script describe
               macpoly exchange profiles|preflight|export|import|collection-preflight|collection-export|game-asset [options]
               macpoly splats <source.spz|scene.macpoly> <image.png|original.spz> [options]
               macpoly sequence <edit.mpsequence> --output <directory> [options]
