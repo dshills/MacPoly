@@ -12,7 +12,12 @@ Everything is in the inspector under **Shape Keys** while a mesh is selected. Th
 Click the name to choose a shape, or double-click it to rename it. Double-click the picture to edit the shape again. Click the **Base** picture to edit the base shape. The bar above the canvas always says which of the two you are changing.
 
 A key can only move points. To add or remove points, choose **Done** and change the base shape.
-Meshes with sculpted detail levels cannot have shape keys. The message says so.
+
+### Not yet: shapes on sculpt levels
+
+A mesh with sculpt levels cannot have shape keys, and a mesh with shape keys cannot get sculpt levels. MacPoly refuses both. A shape holds a move for each point of the base mesh only, so the points that a level adds would stay behind.
+
+To give a detailed head shapes, sculpt it first. Then choose **Make a Detail Copy** in Sculpt and add the shapes to the copy. The copy keeps every point of the finest level, but its levels are gone.
 
 ## Make the other side
 

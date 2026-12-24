@@ -33,7 +33,7 @@ final class ShapeKeyTool {
     func shape(_ id: ShapeKeyID, of objectID: ObjectID, sculpting: Bool? = nil, editor: DocumentEditorState) {
         guard !editor.hasActivePreview, let data = editor.committedSnapshot.objects[objectID]?.kind.meshData else { return }
         if editor.committedSnapshot.sculpts[data.meshID] != nil {
-            return editor.reportTransientError("Detail levels cannot be combined with shape keys. Apply the detail levels first.")
+            return editor.reportTransientError("Sculpt levels and shape keys cannot be on the same mesh yet. Sculpt first, choose Make a Detail Copy, then add the shapes to the copy.")
         }
         if editor.committedSnapshot.geometrySources[data.meshID] != nil {
             return editor.reportTransientError("This shape still follows its settings. Convert it to a mesh first, then edit its shape keys.")

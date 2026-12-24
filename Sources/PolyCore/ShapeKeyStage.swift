@@ -106,7 +106,7 @@ public final class ShapeKeyStage {
             keys[keys.firstIndex { $0.id == keyID }!] = key
             return .setShapeKeys(objectID: objectID, keys: keys, label: label, newSelection: selection)
         case .setMultires(let id, _) where id == meshID:
-            throw PolyCoreError.invalidOperation("Detail levels cannot be combined with shape keys.")
+            throw PolyCoreError.invalidOperation("Sculpt levels and shape keys cannot be on the same mesh yet. Sculpt first, choose Make a Detail Copy, then add the shapes to the copy.")
         case .addObject(let object, _, _) where object.kind.meshData?.meshID == meshID: throw Self.pointsOnly
         case .addGeometry(let object, _) where object.kind.meshData?.meshID == meshID: throw Self.pointsOnly
         default:

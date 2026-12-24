@@ -89,4 +89,34 @@ final class MultiresTests: XCTestCase {
         XCTAssertEqual(evaluated.contentHashHex, changed.activeMesh.contentHashHex)
         XCTAssertEqual(history.currentSnapshot.meshes[cage.meshID]?.faceCount, 4)
     }
+
+    /// Shape keys hold offsets for the points of the cage only, so points that a level adds would stay behind.
+    /// Until levels pass offsets on to new points, the two are turned away together, in either order.
+    func testSculptLevelsAndShapeKeysAreTurnedAwayTogether() throws {
+        let cage = MeshHandle.plane(width: 2, depth: 2, segX: 2, segZ: 2)
+        var scene = DocumentSnapshot.makeEmpty()
+        let head = SceneObject(name: "Head", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: cage.meshID)))
+        scene = try DocumentReducer.apply(command: .addObject(object: head, mesh: cage), to: scene, selection: .init()).get().snapshot
+        let lift = Dictionary(uniqueKeysWithValues: cage.vertices.map { ($0.id, SIMD3<Double>(0, 1, 0)) })
+        let key = ShapeKey(name: "Smile", weight: 1, vertexDeltas: lift)
+        let addLevels = DocumentCommand.setMultires(meshID: cage.meshID, sculpt: try MultiresSculpt(cage: cage, levels: 2))
+        let addKey = DocumentCommand.addShapeKey(objectID: head.id, shapeKey: key)
+        for pair in [[addLevels, addKey], [addKey, addLevels]] {
+            let first = try DocumentReducer.apply(command: pair[0], to: scene, selection: .init()).get().snapshot
+            XCTAssertThrowsError(try DocumentReducer.apply(command: pair[1], to: first, selection: .init()).get()) {
+                XCTAssertTrue($0.localizedDescription.contains("Make a Detail Copy"), $0.localizedDescription)
+            }
+        }
+
+        // What it would look like without that rule: the whole plane should rise by 1.
+        var forced = try DocumentReducer.apply(command: addLevels, to: scene, selection: .init()).get().snapshot
+        guard var object = forced.objects[head.id], var data = object.kind.meshData else { return XCTFail("The head is gone") }
+        data.shapeKeys = [key]
+        object.kind = .mesh(data)
+        forced.objects[head.id] = object
+        let packet = SceneEvaluator(mode: .differential).evaluate(snapshot: forced, frame: 0, quality: .full)
+        let points = try XCTUnwrap(packet.meshes.values.first?.meshHandle).vertices
+        let behind = points.filter { abs($0.position.y - 1) > 1e-6 }.count
+        print("LEVELS AND SHAPES: \(behind) of \(points.count) points stay behind, the cage has \(cage.vertices.count)")
+    }
 }
