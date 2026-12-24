@@ -69,7 +69,7 @@ struct HairSection: View {
             Spacer()
             if let hair = pair.hair {
                 Text("\(triangles(hair).formatted()) triangles").monospacedDigit().foregroundStyle(.secondary).font(.system(size: 11))
-                Button(role: .destructive) { _ = editor.commit(.batch(commands: [.deleteObjects(ids: [hair]), .selectObjects(ids: [pair.wearer])], label: "Remove Hair")) } label: { Image(systemName: "trash") }
+                Button(role: .destructive) { _ = editor.commit(.batch(commands: [.deleteObjects(objectIDs: [hair], keepChildren: false), .selectObjects(ids: [pair.wearer])], label: "Remove Hair")) } label: { Image(systemName: "trash") }
                     .help("Remove the hair").accessibilityLabel("Remove Hair").accessibilityIdentifier("macpoly.hair.remove")
             }
         }

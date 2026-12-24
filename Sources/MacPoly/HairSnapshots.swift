@@ -19,7 +19,7 @@ extension InterfacePicture {
         if let style { try run(scene.hairCommand(style, on: id).command) }
     }
 
-    private static func gallery(_ finish: HairStyle.Finish, _ build: CharacterBody.Build = .hero, turn: Double) -> () -> DocumentSnapshot {
+    private static func gallery(_ finish: HairStyle.Finish, _ build: CharacterBody.Build = .hero, turn: Double) -> @MainActor () -> DocumentSnapshot {
         {
             var scene = DocumentSnapshot.makeEmpty(name: "Hair Salon")
             for (i, cut) in HairStyle.Cut.allCases.enumerated() {
@@ -30,7 +30,7 @@ extension InterfacePicture {
         }
     }
 
-    private static func one(_ style: HairStyle?, moves: [HumanMove] = []) -> () -> DocumentSnapshot {
+    private static func one(_ style: HairStyle?, moves: [HumanMove] = []) -> @MainActor () -> DocumentSnapshot {
         {
             var scene = DocumentSnapshot.makeEmpty(name: "Hero")
             try? figure(.hero, style, at: .zero, name: "Hero", in: &scene, moves: moves)
@@ -50,7 +50,7 @@ extension InterfacePicture {
         state.reevaluateScene()
     }
 
-    private static func picture(_ name: String, _ scene: @escaping () -> DocumentSnapshot, size: NSSize = NSSize(width: 1728, height: 1080), light: Bool = false,
+    private static func picture(_ name: String, _ scene: @escaping @MainActor () -> DocumentSnapshot, size: NSSize = NSSize(width: 1728, height: 1080), light: Bool = false,
                                 prepare: @escaping @MainActor (StudioWindowController) async throws -> Void) -> InterfacePicture {
         var result = InterfacePicture(name + (light ? "-light" : ""), size: size, appearance: light ? .light : .dark, settle: 6000, prepare: prepare)
         result.scene = scene
