@@ -254,4 +254,16 @@ final class CompositeCanvasTests: XCTestCase {
         try apply(.removeUnusedResources)
         XCTAssertNil(doc.images[image.id])
     }
+
+    /// The two older windows are gone, and whoever looks for them finds the canvas.
+    func testTheCommandSearchFindsCompositingByItsOldNames() throws {
+        let registry = CommandRegistry.makeStandard()
+        for words in ["Compositing", "compositor", "Combine Render Layers", "render layers", "AOV", "glow"] {
+            XCTAssertTrue(registry.paletteResults(query: words, keymap: Keymap()).contains { $0.id == "render.compositing" }, words)
+        }
+        XCTAssertEqual(registry.descriptor(for: "render.compositing")?.title, "Compositing")
+        XCTAssertTrue(registry.evaluateAvailability(commandID: "render.compositing", context: CommandContext()).isEnabled)
+        XCTAssertFalse(registry.evaluateAvailability(commandID: "render.compositing", context: CommandContext(hasActivePreview: true)).isEnabled)
+        XCTAssertFalse(registry.evaluateAvailability(commandID: "render.compositing", context: CommandContext(hasMetalDevice: false)).isEnabled)
+    }
 }

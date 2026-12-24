@@ -398,6 +398,7 @@ public final class DocumentEditorState {
     var assetEditing: AssetEditing?
     /// Opens the Library on the artist's own assets. The window sets it.
     @ObservationIgnored var onBrowseAssets: (@MainActor () -> Void)?
+    @ObservationIgnored var onShowCompositing: (@MainActor () -> Void)?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
     // This session is local to the open shot. It grants no persistent access.
@@ -4526,6 +4527,9 @@ public final class DocumentEditorState {
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)
+        case "render.compositing":
+            setWorkspace(.render)
+            if workspace == .render { onShowCompositing?() }
         case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("colors."): colorPaint.run(String(id.dropFirst(7)), editor: self)
         case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))

@@ -41,7 +41,8 @@ struct CompositeEffectProgram {
 
         switch effect.kind {
         case .colorBalance:
-            let shadows = rgb("shadows"), middle = rgb("midtones"), high = rgb("highlights"), one = SIMD3<Float>.one
+            let shadows = rgb("shadows"), middle = rgb("midtones"), warmth = number("warmth"), one = SIMD3<Float>.one
+            let high = rgb("highlights") * SIMD4(1 + warmth / 2, 1, 1 - warmth / 2, 1)
             func same(_ c: SIMD4<Float>) -> Bool { SIMD3(c.x, c.y, c.z) == one }
             if same(shadows), same(middle), same(high) { result = add(.copy, [image]) } else {
                 let power = SIMD3<Float>(repeating: 2.2) / SIMD3(middle.x, middle.y, middle.z)

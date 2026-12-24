@@ -293,7 +293,8 @@ public extension CompositeEffectKind {
         let own: [CompositeSetting]
         switch self {
         case .colorBalance:
-            own = [.color("shadows", "Shadows", .one, 0...2, help: "White changes nothing."), .color("midtones", "Middle Tones", .one, 0.1...4),
+            own = [.number("warmth", "Warmth", 0, -1...1, help: "Right is warmer, like evening sun. Left is cooler."),
+                   .color("shadows", "Shadows", .one, 0...2, help: "White changes nothing."), .color("midtones", "Middle Tones", .one, 0.1...4),
                    .color("highlights", "Highlights", .one, 0...4)]
         case .hueSaturation:
             own = [.number("hue", "Hue", 0, -180...180, help: "Degrees around the color wheel."), .number("saturation", "Saturation", 1, 0...4),

@@ -31,6 +31,7 @@ final class StudioChrome {
     init(editor: DocumentEditorState) {
         photo = StudioPhotoDesk(editor: editor)
         editor.onBrowseAssets = { [weak self] in DispatchQueue.main.async { self?.openLibrary(.assets) } }
+        editor.onShowCompositing = { [weak self] in self?.showsCompositing = true }
     }
 
     /// The page the Library shows, remembered while the window is open.

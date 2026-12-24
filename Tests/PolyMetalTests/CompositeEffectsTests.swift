@@ -68,7 +68,7 @@ final class CompositeEffectsTests: XCTestCase {
     private static let variants: [CompositeEffect] = {
         var list = CompositeEffectKind.allCases.map { CompositeEffect($0) }
         func add(_ kind: CompositeEffectKind, _ values: [String: NodeValue]) { list.append(.init(kind, values)) }
-        add(.colorBalance, ["shadows": .color([0.6, 1.2, 1.7, 1]), "midtones": .color([0.4, 1.5, 3, 1]), "highlights": .color([2, 0.7, 1.1, 1])])
+        add(.colorBalance, ["warmth": .float(0.6), "shadows": .color([0.6, 1.2, 1.7, 1]), "midtones": .color([0.4, 1.5, 3, 1]), "highlights": .color([2, 0.7, 1.1, 1])])
         for hue in [-170.0, -60, 20, 120] { add(.hueSaturation, ["hue": .float(hue), "saturation": .float(1.7), "brightness": .float(1.3), "amount": .float(0.7)]) }
         for contrast in [-1.0, 0.6, 1] { add(.brightnessContrast, ["contrast": .float(contrast), "brightness": .float(-1.5)]) }
         for mode in PaintBlend.allCases { add(.blend, ["mode": .string(mode.rawValue), "amount": .float(0.8)]) }
@@ -171,6 +171,8 @@ final class CompositeEffectsTests: XCTestCase {
         near(try plain(.brightnessContrast, ["contrast": .float(1)], gray)[0], gray.pixels[0], 1e-4, "Middle gray stays.")
         near(try plain(.brightnessContrast, ["contrast": .float(1)], flat([0.36, 0.09, 0.18, 1]))[0], [0.72, 0.045, 0.18, 1])
         near(try plain(.colorBalance, ["highlights": .color([2, 1, 1, 1])], gray)[0], [0.18 * powf(2, 2.2), 0.18, 0.18, 1])
+        near(try plain(.colorBalance, ["warmth": .float(0.5)], gray)[0], [0.18 * powf(1.25, 2.2), 0.18, 0.18 * powf(0.75, 2.2), 1], 1e-4, "Warmth turns gray to orange.")
+        near(try plain(.colorBalance, ["warmth": .float(-0.5)], gray)[0], [0.18 * powf(0.75, 2.2), 0.18, 0.18 * powf(1.25, 2.2), 1], 1e-4, "And to blue.")
         near(try plain(.colorBalance, ["shadows": .color([0, 1, 1, 1])], flat([1, 0.5, 0.5, 1]))[0], [1, 0.5, 0.5, 1], 1e-4, "Shadows leave white alone.")
         let half = try plain(.brightnessContrast, ["contrast": .float(1)], flat([0.18, 0.045, 0.09, 0.5]))[0]
         near(half, [0.36, 0.0225, 0.09, 0.5], 1e-4, "Opacity is taken out first.")

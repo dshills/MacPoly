@@ -44,6 +44,7 @@ private struct CompositeLookTile: View {
 extension CompositeLook {
     var symbol: String {
         switch self {
+        case .studio: "camera.filters"
         case .softGlow: "sun.max"
         case .cinema: "film"
         case .crisp: "triangle"
@@ -68,7 +69,7 @@ struct CompositeLookMenu: View {
             }
             ScrollView { CompositeLookGrid(session: session, choose: choose).padding(.bottom, 4) }
         }
-        .padding(14).frame(width: 620, height: 330)
+        .padding(14).frame(width: 760, height: 330)
     }
 }
 

@@ -4405,7 +4405,7 @@ internal struct MCPToolRegistry: Sendable {
         // V9.5 Blender Parity Post-Render Node Compositor, AOV Pass Export & 20 Geometry Nodes (278 Native MCP Tools!)
         MCPToolSchema(
             name: "render_aov_passes",
-            description: "Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call.",
+            description: "Hardware ray-trace the current scene and export Beauty, Albedo AOV, Normal AOV, Depth AOV, and an optional Composited PNG into an output directory in one call. The preset here grades files only. For the finished look of the project itself, with changeable steps, use composite_graph.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputDirectory": MCPSchemaBuilder.string("Directory path to write beauty.png, albedo.png, normal.png, depth.png, and composited.png."),
@@ -4419,7 +4419,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "compositor_apply_graph",
-            description: "Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG.",
+            description: "Apply a Post-Render Node Compositor preset or custom node chain (colorBalance, hueSaturation, glareBloom, sharpen, lensDistortion, vignette, exposureContrast) to an input PNG and write the composited PNG. It changes a file, not the project. For the finished look of the project itself, with changeable steps, use composite_graph.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "inputPath": MCPSchemaBuilder.string("Source PNG file path."),

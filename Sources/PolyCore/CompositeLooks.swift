@@ -3,12 +3,13 @@ import simd
 
 /// Ready looks. Each makes an ordinary graph that can be edited further.
 public enum CompositeLook: String, CaseIterable, Codable, Sendable, Identifiable {
-    case softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor
+    case studio, softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
+        case .studio: "Studio"
         case .softGlow: "Soft Glow"
         case .cinema: "Cinema"
         case .crisp: "Crisp"
@@ -22,6 +23,7 @@ public enum CompositeLook: String, CaseIterable, Codable, Sendable, Identifiable
 
     public var help: String {
         switch self {
+        case .studio: "A gentle finish: a little contrast, glow and detail, with slightly darker edges."
         case .softGlow: "Bright areas shine gently into their surroundings."
         case .cinema: "Cool shadows, warm highlights and darker edges."
         case .crisp: "More detail, contrast and color."
@@ -66,6 +68,11 @@ public enum CompositeLook: String, CaseIterable, Codable, Sendable, Identifiable
         }
         func depth() throws -> NodeID { try place(.input(.init("Render", pass: "Depth", socket: .depth)), "Distance") }
         switch self {
+        case .studio:
+            try apply(.sharpen, ["strength": .float(0.25), "radius": length(1.2, 0.5...32)])
+            try apply(.brightnessContrast, ["brightness": .float(0.05), "contrast": .float(0.08)])
+            try apply(.glare, ["threshold": .float(0.78), "strength": .float(0.2), "size": length(36, 1...256)])
+            try apply(.vignette, ["strength": .float(0.2)])
         case .softGlow:
             try apply(.glare, ["threshold": .float(0.7), "strength": .float(0.45), "size": length(60, 1...256)])
         case .cinema:
