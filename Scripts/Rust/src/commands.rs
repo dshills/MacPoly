@@ -2157,6 +2157,7 @@ pub struct TexturesCombineResult {
     pub material_id: String,
     pub images: Json,
     pub notes: Vec<String>,
+    pub sets: Vec<Json>,
 }
 
 impl FromJson for TexturesCombineResult {
@@ -2165,6 +2166,7 @@ impl FromJson for TexturesCombineResult {
             material_id: needed(json, "materialID")?,
             images: needed(json, "images")?,
             notes: needed(json, "notes")?,
+            sets: needed(json, "sets")?,
         })
     }
 }
@@ -2193,6 +2195,7 @@ pub struct TexturesBakeResult {
     pub material_id: String,
     pub images: Json,
     pub notes: Vec<String>,
+    pub sets: Vec<Json>,
 }
 
 impl FromJson for TexturesBakeResult {
@@ -2201,6 +2204,7 @@ impl FromJson for TexturesBakeResult {
             material_id: needed(json, "materialID")?,
             images: needed(json, "images")?,
             notes: needed(json, "notes")?,
+            sets: needed(json, "sets")?,
         })
     }
 }
@@ -2422,7 +2426,7 @@ impl Scene {
         self.command("object.get", &fields)
     }
 
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     pub fn object_add(&self, fields: ObjectAddFields) -> Result<ObjectAddResult> {
         self.command("object.add", &fields)
     }
@@ -2792,7 +2796,7 @@ impl Scene {
         self.command("material.clearTexture", &fields).map(|_: Json| ())
     }
 
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
     pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
         self.command("textures.combine", &fields)
     }
@@ -3035,17 +3039,19 @@ impl MeshOperation for FlipNormals {
     }
 }
 
-/// For `Object::edit`. Makes smaller faces inside faces.
+/// For `Object::edit`. Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
 #[derive(Clone, Copy, Default)]
 pub struct Inset {
     pub thickness: f64,
     pub depth: Option<f64>,
+    pub individual: Option<bool>,
 }
 
 impl Fields for Inset {
     fn write(&self, out: &mut Writer) {
         out.field("thickness", &self.thickness);
         out.optional("depth", &self.depth);
+        out.optional("individual", &self.individual);
     }
 }
 

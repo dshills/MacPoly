@@ -206,7 +206,7 @@ internal enum CLIArgumentParser {
                 command: nil,
                 code: "cli.unknown_command",
                 message: "Unknown command or option '\(first)'.",
-                suggestedAction: "Use validate, inspect, export, render, render-tiles, deliver, benchmark, mcp, --version or --help.",
+                suggestedAction: "Run 'macpoly --help' to see every command.",
                 jsonRequested: jsonRequested
             )
         }
@@ -1152,6 +1152,7 @@ internal enum CLIArgumentParser {
             """
         case "deliver": return DeliveryOptions.help
         case "render-tiles": return TileOptions.help
+        case "make-materials": return MaterialsCommand.help
         case "render":
             return """
             Usage: macpoly render <package.macpoly> [--clip <name|uuid>]
@@ -1242,7 +1243,7 @@ internal enum CLIArgumentParser {
               macpoly render-tiles <package.macpoly> --output <image.exr|image.png> [options]
               macpoly render <package.macpoly> (--frame <N> | --range <start:end>) --output <path> [options]
               macpoly automate <package.macpoly> --request <file.json|-> [--output <copy.macpoly>] [--json]
-              macpoly script run <script> --project <package.macpoly> (--output <new.macpoly> | --preview) [options]
+              macpoly script run <script> [--project <package.macpoly>] (--output <new.macpoly> | --preview) [options]
               macpoly script describe
               macpoly exchange profiles|preflight|export|import|collection-preflight|collection-export|game-asset [options]
               macpoly splats <source.spz|scene.macpoly> <image.png|original.spz> [options]

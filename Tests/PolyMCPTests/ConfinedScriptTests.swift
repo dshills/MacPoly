@@ -4,14 +4,14 @@ import XCTest
 
 /// Runs scripts in the real sandbox and tries to get out of it.
 final class ConfinedScriptTests: XCTestCase {
-    private static let libraries = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Scripts").standardizedFileURL
+    fileprivate static let libraries = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Scripts").standardizedFileURL
     private let scene = DocumentSnapshot.makeDefault()
 
-    private func run(_ text: String, _ language: ScriptLanguage = .python, limits: ScriptLimits = .init(), environment: [String: String]? = nil,
+    private func run(_ text: String, _ language: ScriptLanguage = .python, limits: ScriptLimits = .init(), environment: [String: String]? = nil, libraries: URL = ConfinedScriptTests.libraries,
                      progress: @escaping (DocumentSnapshot, SelectionState) -> Void = { _, _ in }, isHeld: @escaping () -> Bool = { false },
                      cancelled: @escaping () -> Bool = { false }) throws -> ConfinedRun {
         try ScriptRunner.runConfined(text: text, language: language, label: "Agent", snapshot: scene, selection: .init(), services: .init(),
-                                     tools: MCPScriptTools(folder: nil, isConfined: true), limits: limits, libraries: Self.libraries,
+                                     tools: MCPScriptTools(folder: nil, isConfined: true), limits: limits, libraries: libraries,
                                      environment: environment ?? ProcessInfo.processInfo.environment,
                                      approve: { if case .permissions = $0 { true } else { false } }, progress: progress, isHeld: isHeld, cancelled: cancelled)
     }
@@ -134,6 +134,17 @@ final class ConfinedScriptTests: XCTestCase {
         XCTAssertTrue(done.output.contains("own fine"), done.output)
         XCTAssertTrue(done.output.contains("keys ['MACPOLY_TOKEN'] []"), done.output)
         XCTAssertEqual(try String(contentsOf: secret, encoding: .utf8), "secret")
+    }
+
+    /// macOS runs an app straight from a download out of a place like this, whose real path starts with /private.
+    func testLibraryInATemporaryPlaceIsFound() throws {
+        try require(.python)
+        let place = FileManager.default.temporaryDirectory.appending(path: "libraries-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: place) }
+        try FileManager.default.copyItem(at: Self.libraries.appending(path: "Python"), to: place.appending(path: "Python"))
+        let done = try run("import macpoly\nprint('found it')\n", libraries: place)
+        XCTAssertTrue(done.output.contains("found it"), done.output)
     }
 
     func testCompilersAreConfinedToo() throws {

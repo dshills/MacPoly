@@ -61,9 +61,9 @@ def py_values(fields):
 
 
 def python():
-    out = [f'"""{NOTE}"""', "from __future__ import annotations", "from typing import Any, Literal, Mapping, Sequence, Tuple", "",
+    out = [f'"""{NOTE}"""', "from __future__ import annotations", "from typing import Any, Literal, Mapping, Sequence, Tuple, Union", "",
            "Vector = Tuple[float, float, float]", "Quaternion = Tuple[float, float, float, float]",
-           "Color = Tuple[float, float, float, float]", "",
+           "Color = Union[Tuple[float, float, float], Tuple[float, float, float, float]]", "",
            f"PROTOCOL = {API['protocol']}", f"PERMISSIONS = {tuple(API['permissions'])!r}",
            f"BATCH = {API['limits']['batchCommands']}", "",
            "# The buffer fields of each command, which travel as base64.",
@@ -650,6 +650,9 @@ def ts_method(concept, method):
     elif kind == "new":
         result = ts_class(reply["type"])
         body = [f"const made = {make(reply['type'], 'newID()')};", f"await {call}({passed.replace('newID()', 'made.id', 1)});", "return made;"]
+        if method["command"] == "object.add":
+            optional.append("place?: Place")
+            body.insert(2, "if (place) await made.place(place);")
     elif kind == "ids":
         result, body = ts_class(reply["type"]) + "[]", [f"return (await {call}({passed})).{reply['field']}.map((id) => {make(reply['type'], 'id')});"]
     elif kind == "value":
@@ -674,7 +677,9 @@ def ts():
            "/** One from a list, with its name. */", "export type Named<T> = T & { readonly name: string };", ""]
     for command in API["commands"]:
         _, fields, result = ts_command(command)
-        out += ts_interface(fields, f"The fields of {command['name']}.", command["fields"]) if fields else []
+        lines = ts_interface(fields, f"The fields of {command['name']}.", command["fields"]) if fields else []
+        # This one also takes the degrees around x, y and z.
+        out += [line.replace("rotation?: Quaternion", "rotation?: Vector | Quaternion") for line in lines] if command["name"] == "object.transform" else lines
         out += ts_interface(result, f"What {command['name']} returns.", command["result"], True) if result else []
     for name, fields in SETTINGS.items():
         out += ts_interface(pascal(name), "Settings that are left out keep their values.", fields)

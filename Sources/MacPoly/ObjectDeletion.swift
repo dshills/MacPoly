@@ -11,20 +11,26 @@ struct ObjectDeletion: Identifiable {
     let hidden: Set<ObjectID>
     let tracked: Set<ObjectID>
     let camera: ObjectID?
+    /// Bones, moves, hair and helpers of the characters among the targets. They go along without being listed.
+    let characters: FigureRemoval
 
     init(scene: DocumentSnapshot, stamp: HistoryRequest, ids: [ObjectID]) {
         self.stamp = stamp
         let requested = Set(ids)
-        targets = scene.objectOrder.filter(requested.contains)
+        characters = FigureRemoval(of: ids, in: scene)
+        let parts = Set(characters.parts)
+        targets = scene.objectOrder.filter { requested.contains($0) && !(parts.contains($0) && requested.count > 1) }
         let included = scene.objectSubtrees(rootedAt: requested)
-        descendants = scene.objectOrder.filter { included.contains($0) && !requested.contains($0) }
-        hidden = Set(included.filter { !scene.effectiveViewportVisible(objectID: $0) })
+        descendants = scene.objectOrder.filter { included.contains($0) && !requested.contains($0) && !parts.contains($0) }
+        hidden = Set(included.filter { !parts.contains($0) && !scene.effectiveViewportVisible(objectID: $0) })
         tracked = Set(scene.clips.values.flatMap { $0.tracks.map(\.target.objectID) }).intersection(included)
         camera = scene.renderSettings.activeCameraID.flatMap { included.contains($0) ? $0 : nil }
     }
 
     var needsReview: Bool {
-        targets.count > 1 || !descendants.isEmpty || !hidden.isEmpty || !tracked.isEmpty || camera != nil
+        // A character is one thing. It goes at once, and undo brings all of it back.
+        if !characters.isEmpty, targets.allSatisfy(characters.figures.contains), hidden.isDisjoint(with: targets) { return false }
+        return targets.count > 1 || !descendants.isEmpty || !hidden.isEmpty || !tracked.isEmpty || camera != nil
     }
 
     func affected(includeDescendants: Bool) -> [ObjectID] {
@@ -32,7 +38,7 @@ struct ObjectDeletion: Identifiable {
     }
 
     func blocker(in scene: DocumentSnapshot, includeDescendants: Bool) -> String? {
-        let removing = Set(affected(includeDescendants: includeDescendants))
+        let removing = Set(affected(includeDescendants: includeDescendants) + characters.parts)
         for id in removing {
             guard let object = scene.objects[id], scene.belongsToSelectedScene(id) else {
                 return "Deletion would affect an object outside the active scene."
@@ -58,23 +64,24 @@ extension DocumentEditorState {
             return
         }
         let review = ObjectDeletion(scene: snapshot, stamp: history.request, ids: ids)
-        guard review.targets.count == Set(ids).count else {
+        guard ids.allSatisfy({ snapshot.objects[$0] != nil }) else {
             reportTransientError("The selection changed. Select the objects again.")
             return
         }
         if review.needsReview {
             deletionReview = review
         } else if let reason = review.blocker(in: snapshot, includeDescendants: false) {
-            reportTransientError(reason)
+            // Something in a character's hands may be unable to stay on its own. Then the person decides.
+            if review.descendants.isEmpty { reportTransientError(reason) } else { deletionReview = review }
         } else {
-            _ = commit(.deleteObjects(objectIDs: review.targets, keepChildren: true))
+            _ = commit(review.characters.command(deleting: review.targets, keepChildren: true, in: snapshot))
         }
     }
 
     func confirmDeletion(_ review: ObjectDeletion, includeDescendants: Bool) -> Bool {
         guard deletionReview?.id == review.id, review.stamp == history.request, !hasActivePreview,
               review.blocker(in: snapshot, includeDescendants: includeDescendants) == nil else { return false }
-        return commit(.deleteObjects(objectIDs: review.targets, keepChildren: !includeDescendants))
+        return commit(review.characters.command(deleting: review.targets, keepChildren: !includeDescendants, in: snapshot))
     }
 }
 

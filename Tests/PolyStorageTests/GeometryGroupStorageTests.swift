@@ -20,8 +20,19 @@ final class GeometryGroupStorageTests: XCTestCase {
         XCTAssertEqual(try PackageReader().read(at: url).snapshot.objects[id]?.kind.meshData?.geometryGraph, graph)
     }
 
+    func testStoredValuesAndPartsAreKeptAndNeedTheNewerApp() throws {
+        let graph = GeometryStarter.building.graph()
+        let (url, manifest, id) = try write(graph)
+        XCTAssertTrue(manifest.requiredFeatures.contains("geometry-values.v1"))
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        let opened = try PackageReader().read(at: url).snapshot
+        XCTAssertFalse(opened.isReadOnly)
+        XCTAssertEqual(opened.objects[id]?.kind.meshData?.geometryGraph, graph)
+        XCTAssertEqual(graph.nodes.first { $0.kind == .group }?.each?.settings.count, 5)
+    }
+
     func testGroupsAndTheirValuesSurviveAndOtherGraphsStayAsTheyWere() throws {
-        for starter in GeometryStarter.allCases where starter != .scatterAvoiding {
+        for starter in GeometryStarter.allCases where starter != .scatterAvoiding && starter != .building {
             let plain = starter.graph(path: .line)
             var graph = plain
             let host = NodeID()
@@ -40,7 +51,7 @@ final class GeometryGroupStorageTests: XCTestCase {
             XCTAssertFalse(before.requiredFeatures.contains("geometry-groups.v1"))
             let files = try XCTUnwrap(FileManager.default.enumerator(at: old, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }
             let text = try files.filter { $0.pathExtension == "json" }.map { try String(contentsOf: $0, encoding: .utf8) }.joined()
-            for word in ["\"ports\"", "\"group\":", "geometry-groups", "\"panel\""] { XCTAssertFalse(text.contains(word), word) }
+            for word in ["\"each\"", "geometry-values", "storeValue", "\"ports\"", "\"group\":", "geometry-groups", "\"panel\""] { XCTAssertFalse(text.contains(word), word) }
         }
     }
 }

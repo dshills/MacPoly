@@ -354,7 +354,8 @@ public enum LibraryService {
         target.removeUnusedNodeImages(merge.nodeImages, before: destination, removed: &merge.removed)
         var fresh = append
         if case .link = mode { fresh = true }
-        var notes = try merge.properties(source:source,destination:&target,link:link,fresh:fresh)
+        var notes = fresh ? extract?.notes ?? [] : []
+        notes += try merge.properties(source:source,destination:&target,link:link,fresh:fresh)
         try merge.scenes(source:source,destination:&target)
         target.rebuildLibraryOrder(source:source,namespace:ns)
         notes += target.pruneLibraryPhysics()
@@ -421,6 +422,7 @@ public enum LibraryService {
         return choices
     }
 
+    /// Links from earlier versions do not know a field that is added later, so a new one has to be `optional:`.
     private static var materialFields: [Field<PaintedMaterial>] { [
         .init("name",\.material.name),
         .init("baseColorFactor",\.material.baseColorFactor),
@@ -452,6 +454,7 @@ public enum LibraryService {
         .init("anisotropy",\.material.anisotropy),
         .init("volumeDensity",\.material.volumeDensity),
         .init("hairRoughness",\.material.hairRoughness),
+        .init(optional:"realSize",\.material.realSize),
         .init("shaderGraph",\.material.shaderGraph),
         .paintLayers,
     ] }

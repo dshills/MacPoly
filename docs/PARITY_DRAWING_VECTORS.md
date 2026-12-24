@@ -4,7 +4,7 @@ This P13 follow-up covers a static, editable subset of B27. The Blender comparis
 
 ## Working with a shot
 
-1. In Drawing Studio, move to the desired frame and choose **Open → Add SVG Layers…**. The artwork is centered and uniformly fitted inside the current canvas. Existing keys and materials stay in place. Every imported layer starts with a held key at the selected frame.
+1. In the Drawing window, move to the desired frame and choose **Open → Add SVG Layers…**. The artwork is centered and uniformly fitted inside the current canvas. Existing keys and materials stay in place. Every imported layer starts with a held key at the selected frame.
 2. Select an imported layer, move a stroke, change the ink or add exposures. Local Undo and Redo cover the entire import as one change. Use **Apply to Document** or save a drawing file to retain the editable resource.
 3. **Export → SVG Frame…** writes the visible drawing at the current frame. Groups retain layer names. IDs are unique ASCII-safe labels and `data-layer` retains the original label. **PDF Frame…** creates a single page. **PDF Key Pages…** uses the distinct key frames on visible layers, in time order, up to 240 pages. Each page evaluates all layers at that time. PDF pages have a physical resolution of 96 canvas pixels per inch.
 4. For the tested Blender workflow, import with scale 1, resolution 1 and recentering disabled. One pixel spans 0.0254 / 96 metres. Screen X maps to X and screen Y maps to negative Z. For a matching export, point an orthographic camera down positive Y, use the canvas resolution, set the horizontal scale to the canvas width in metres and center the camera over the artwork. See the probe for exact settings.

@@ -75,6 +75,7 @@ public final class UserPreferences {
         static let highContrastOverlays = "macpoly.accessibility.highContrastOverlays"
         static let reduceMotionOverride = "macpoly.accessibility.reduceMotionOverride"
         static let mcpBridgeEnabled = "macpoly.mcp.bridgeEnabled"
+        static let agentScripts = "macpoly.mcp.scripts"
         static let snapping = "macpoly.viewport.snapping"
         static let openDocumentsInTabs = "macpoly.window.openDocumentsInTabs"
     }
@@ -177,6 +178,11 @@ public final class UserPreferences {
         didSet { defaults.set(mcpBridgeEnabled, forKey: Keys.mcpBridgeEnabled) }
     }
 
+    /// Whether agents may send scripts. Off until the person turns it on. A script still asks, unless the person allowed exactly that one.
+    public var agentScripts: Bool {
+        didSet { defaults.set(agentScripts, forKey: Keys.agentScripts) }
+    }
+
     /// When true (default), new and opened documents join the active window as native macOS tabs.
     /// When false, each document opens in its own independent window.
     public var openDocumentsInTabs: Bool {
@@ -277,6 +283,7 @@ public final class UserPreferences {
         self.highContrastOverlays = defaults.bool(forKey: Keys.highContrastOverlays)
         self.reduceMotionOverride = defaults.bool(forKey: Keys.reduceMotionOverride)
 
+        self.agentScripts = defaults.bool(forKey: Keys.agentScripts)
         if defaults.object(forKey: Keys.mcpBridgeEnabled) != nil {
             self.mcpBridgeEnabled = defaults.bool(forKey: Keys.mcpBridgeEnabled)
         } else {
