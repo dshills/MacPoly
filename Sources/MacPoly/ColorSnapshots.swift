@@ -93,6 +93,17 @@ extension InterfacePicture {
         try await brush([[0.5, 0.31]], controller)
     }
 
+    /// The colors in the ordinary views, with the brush put away and nothing selected.
+    private static func shown(_ controller: StudioWindowController, _ mode: ShadingMode) async throws {
+        try await painted(controller)
+        let state = controller.macPolyDocument.editorState
+        state.setTexturePaintMode(false)
+        _ = state.commit(.selectObjects(ids: []))
+        state.shadingMode = mode
+        try colorCheck(!state.isTexturePaintModeEnabled, "the brush is off")
+        try await Task.sleep(for: .seconds(mode == .pathTraced ? 12 : 2))
+    }
+
     static var pointColors: [InterfacePicture] {
         func shot(_ name: String, _ size: NSSize = NSSize(width: 1500, height: 1100), light: Bool = false,
                   _ make: @escaping @MainActor (StudioWindowController) async throws -> Void) -> InterfacePicture {
@@ -101,6 +112,9 @@ extension InterfacePicture {
         return [
             shot("colors-panel") { try await painted($0) }, shot("colors-panel-light", light: true) { try await painted($0) },
             shot("colors-small", NSSize(width: 1024, height: 700)) { try await painted($0) },
+            shot("colors-live") { try await shown($0, .materialPreview) }, shot("colors-live-light", light: true) { try await shown($0, .materialPreview) },
+            shot("colors-lit") { try await shown($0, .sceneLit) }, shot("colors-solid") { try await shown($0, .solid) },
+            shot("colors-traced") { try await shown($0, .pathTraced) },
             shot("colors-check") { try await runColorChecks($0) }
         ]
     }
