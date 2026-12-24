@@ -2210,6 +2210,14 @@ public final class DocumentEditorState {
         reevaluateScene()
     }
 
+    /// Refuses a tool that makes new faces before it opens, when sculpted detail depends on the faces there are.
+    func mayChangeFaces() -> Bool {
+        let shapes = selection.selectedObjectIDs.filter { !selection.components(for: $0)[selection.domain].isEmpty }.compactMap { snapshot.objects[$0]?.kind.meshData?.meshID }
+        guard shapes.contains(where: { snapshot.sculpts[$0] != nil }) else { return true }
+        reportTransientError(MultiresSculpt.keepsFaces)
+        return false
+    }
+
     func previewMeshEdit(_ operation: MeshEditOperation) {
         if let tool = pointTool {
             guard case .transform(let request) = operation else { return }
@@ -2299,6 +2307,9 @@ public final class DocumentEditorState {
         // While a rig is posed, these keys pick the tool that turns the bones. They must never move the object behind it.
         if rig.owns(self) {
             if rig.isPosing(self), kind != .extrudeEdges { setActiveGizmoTool(kind == .move ? .translate : kind == .rotate ? .rotate : .scale) }
+            if rig.isPosing(self), !rig.bones.isEmpty, !hasActivePreview {
+                statusBannerMessage = kind == .move ? "Drag an arrow to move the bone." : kind == .rotate ? "Drag a ring to turn the bone." : "Drag a handle to scale the bone."
+            }
             onRequestViewportRedraw?()
             return
         }
@@ -2573,7 +2584,7 @@ public final class DocumentEditorState {
             return
         }
         let label = individual ? "Extrude Individual Faces" : "Extrude Region"
-        guard personMayEdit(), case .success = history.beginPreview(label: label) else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: label) else { return }
         activeTool = .extrude
         modalSession = .extrude(objectID: activeID, faceIDs: faces, distance: initialDistance, individual: individual)
         updateExtrudePreview(distance: initialDistance)
@@ -2600,7 +2611,7 @@ public final class DocumentEditorState {
             reportTransientError("Select at least one face before running Inset.")
             return
         }
-        guard personMayEdit(), case .success = history.beginPreview(label: "Inset Faces") else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Inset Faces") else { return }
         activeTool = .inset
         modalSession = .inset(objectID: activeID, faceIDs: faces, thickness: initialThickness, depth: depth)
         updateInsetPreview(thickness: initialThickness, depth: depth)
@@ -2627,7 +2638,7 @@ public final class DocumentEditorState {
             reportTransientError("Select at least one manifold edge before running Bevel.")
             return
         }
-        guard personMayEdit(), case .success = history.beginPreview(label: "Bevel Edges") else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Bevel Edges") else { return }
         activeTool = .bevel
         modalSession = .bevel(objectID: activeID, edgeIDs: edges, width: initialWidth, segments: segments)
         updateBevelPreview(width: initialWidth, segments: segments)
@@ -2676,7 +2687,7 @@ public final class DocumentEditorState {
             reportTransientError("Select two edges on each mesh with a unique route across the surface.")
             return
         }
-        guard personMayEdit(), case .success = history.beginPreview(label: "Knife Between Edges") else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Knife Between Edges") else { return }
         modalSession = .knife(first: 0.5, active: 0.5)
         updateKnifePreview(first: 0.5, active: 0.5)
     }
@@ -2750,7 +2761,7 @@ public final class DocumentEditorState {
             reportTransientError("Select a starting edge on a quad strip for Loop Cut.")
             return
         }
-        guard personMayEdit(), case .success = history.beginPreview(label: "Loop Cut") else { return }
+        guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Loop Cut") else { return }
         activeTool = .loopCut
         modalSession = .loopCut(objectID: activeID, startEdgeID: edgeID, cutCount: cuts, slide: slide)
         updateLoopCutPreview(cutCount: cuts, slide: slide)
@@ -4242,8 +4253,20 @@ public final class DocumentEditorState {
         }
     }
 
+    /// The Frame field also writes back what it shows while the animation plays. Only another frame is a wish to go there.
+    public func goToTypedFrame(_ frame: Int) {
+        guard let frame = TimelineAxis.typedFrame(frame, shown: currentFrame) else { return }
+        stopPlayback()
+        currentFrame = frame
+    }
+
     public func startPlayback() {
         guard !isPlaying else { return }
+        // A field that is still being edited takes its value first. Later it would stop the playback again.
+        if let window = NSApp?.keyWindow, window.firstResponder is NSText {
+            window.makeFirstResponder(nil)
+            workspaceSplit.focusViewport()
+        }
         isPlaying = true
         playbackStartTime = CFAbsoluteTimeGetCurrent()
         playbackStartFrame = currentFrame
