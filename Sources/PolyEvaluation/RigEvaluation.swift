@@ -49,9 +49,10 @@ extension SkinningEvaluator {
         }
     }
 
-    private static func solvedLocal(_ joint: JointNode, _ worlds: [JointID: simd_double4x4]) -> Transform? {
+    /// `place` is where the armature stands, for worlds that are not in its own space.
+    private static func solvedLocal(_ joint: JointNode, _ worlds: [JointID: simd_double4x4], place: simd_double4x4? = nil) -> Transform? {
         guard let world = worlds[joint.id] else { return nil }
-        let parent = joint.parentJointID.flatMap { worlds[$0] } ?? matrix_identity_double4x4
+        let parent = joint.parentJointID.flatMap { worlds[$0] } ?? place ?? matrix_identity_double4x4
         return try? Transform.decompose(matrix: parent.inverse * world)
     }
 
@@ -64,7 +65,7 @@ extension SkinningEvaluator {
         for driver in drivers {
             guard let i = shapeKeys.firstIndex(where: { $0.id == driver.shapeKeyID }),
                   let joint = skeleton.joints.first(where: { $0.id == driver.jointID }),
-                  let solved = solvedLocal(joint, evaluated.jointWorldMatrices)?.rotation.normalized(),
+                  let solved = solvedLocal(joint, evaluated.jointWorldMatrices, place: evaluated.place)?.rotation.normalized(),
                   let target = driver.rotation.normalized(), (0.001...180).contains(driver.falloffDegrees),
                   (0...1).contains(driver.amplitude) else { continue }
             let angle = 2 * acos(min(1,abs(Quatd.dot(solved, target)))) * 180 / Double.pi
@@ -75,12 +76,13 @@ extension SkinningEvaluator {
     }
 
     /// Sample only the animation and rig, without evaluating the full deformed mesh.
+    /// `inWorld` puts the way of an object that carries an armature into its root bones, for files that keep bones apart from objects.
     public static func bakingRig(snapshot: DocumentSnapshot, pose: EvaluatedPose,
-                                 objectWorldMatrices: [ObjectID: simd_double4x4]) throws -> EvaluatedPose {
+                                 objectWorldMatrices: [ObjectID: simd_double4x4], inWorld: Bool = false) throws -> EvaluatedPose {
         var result = pose
         let curves = snapshot.rigCurves
         for skeleton in snapshot.skeletons.values {
-            let solved = try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices, curves: curves)
+            let solved = try checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: objectWorldMatrices, curves: curves, inOwnSpace: !inWorld)
             for bone in skeleton.joints {
                 guard let local = solvedLocal(bone, solved.jointWorldMatrices), local.isValid else {
                     throw PolyCoreError.invalidOperation("Bake cannot encode the scale on joint '\(bone.name)'.")
@@ -110,7 +112,7 @@ extension SkinningEvaluator {
         }
         let constraint = skeleton.ikConstraints[i]
         guard (1...32).contains(constraint.chainLength) else { throw PolyCoreError.invalidOperation("Invalid IK chain length.") }
-        let previous = try checkedSkeleton(skeleton, pose: .init(), objectWorldMatrices: objectWorldMatrices, curves: curves)
+        let previous = try checkedSkeleton(skeleton, pose: .init(), objectWorldMatrices: objectWorldMatrices, curves: curves, inOwnSpace: true)
         let worlds = previous.jointWorldMatrices
         var next = skeleton
         var cursor: JointID? = constraint.endEffectorJointID
@@ -129,7 +131,7 @@ extension SkinningEvaluator {
             if points.count == 3 { next.ikConstraints[i].poleTargetPosition = points[1] }
         }
         next.ikConstraints[i].weight = weight
-        let after = try checkedSkeleton(next, pose: .init(), objectWorldMatrices: objectWorldMatrices, curves: curves)
+        let after = try checkedSkeleton(next, pose: .init(), objectWorldMatrices: objectWorldMatrices, curves: curves, inOwnSpace: true)
         for (id, world) in worlds {
             guard let newWorld = after.jointWorldMatrices[id] else { throw PolyCoreError.invalidOperation("Lost joint.") }
             let a = try Transform.decompose(matrix: world)

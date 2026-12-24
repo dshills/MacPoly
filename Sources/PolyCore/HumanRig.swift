@@ -216,8 +216,11 @@ public extension DocumentSnapshot {
         let taken = Set(skeletons.values.map(\.name)), base = name ?? "\(object.name) Rig"
         var title = base, number = 2
         while taken.contains(title) { title = "\(base) \(number)"; number += 1 }
-        let rig = try markers.skeleton(name: title)
-        let weights = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: meshWorldMatrix ?? worldMatrix(objectID: objectID), skeleton: rig, work: work, progress: progress)
+        var rig = try markers.skeleton(name: title)
+        let meshWorld = meshWorldMatrix ?? worldMatrix(objectID: objectID)
+        let weights = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: meshWorld, skeleton: rig, work: work, progress: progress)
+        // From here on the body takes its bones along.
+        rig.carrier = (try? ChildOfInverse(targetWorld: meshWorld)).map { RigCarrier(objectID: objectID, inverse: $0) }
         return (.batch(commands: [
             .requireRevision(documentID: documentID, revision: revision),
             .createSkeleton(skeleton: rig),
