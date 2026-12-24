@@ -9,7 +9,7 @@ extension DocumentSnapshot {
         var bytes = 0, left = [String]()
         let held = Set(before.volumeBakes.keys)
         for id in volumeBakes.keys.sorted(by: { held.contains($0) == held.contains($1) ? $0 < $1 : held.contains($0) }) {
-            guard objects[id]?.volume?.needsBake == true else { volumeBakes[id] = nil; continue }
+            guard objects[id]?.volume?.holdsCells == true else { volumeBakes[id] = nil; continue }
             let size = volumeBakes[id]!.byteCount
             guard bytes + size <= VolumeBake.maximumBytes else {
                 left.append(objects[id]!.name)

@@ -217,7 +217,7 @@ public extension GeometryNodeGraph {
         for input in inputs where input.targets.contains(where: { byID[$0.nodeID]?.kind == .group }) {
             guard let i = inputs.firstIndex(where: { $0.id == input.id }) else { continue }
             inputs[i].value = clamped(input.value, for: input)
-            if let value = inputValues[input.id], !narrowed(input).accepts(value) { inputValues[input.id] = nil }
+            if let value = inputValues[input.id], !narrowed(input).accepts(value) { choose(nil, for: input.id) }
         }
     }
 
