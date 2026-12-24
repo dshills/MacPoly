@@ -92,6 +92,7 @@ struct Reducer {
         uint32_t u, v, versionU, versionV;
         PGVec3d p;
         bool open; // could also end up at u or at v
+        bool lone; // goes without its image on the other side
         bool operator>(const Join& o) const { return cost != o.cost ? cost > o.cost : u != o.u ? u > o.u : v > o.v; }
     };
 
@@ -108,6 +109,7 @@ struct Reducer {
     double scale = 1, plane = 0;
     int axis = -1;
     size_t live = 0;
+    static constexpr double kLone = 0.02; // the price of left and right being cut into different triangles
     int stage = 0; // 0 keeps every line, 1 lets UV seams go, 2 also material borders and sharp edges
     std::vector<uint32_t> stamp;
     uint32_t tick = 0;
@@ -389,6 +391,14 @@ struct Reducer {
 
     int linesAt(const Vertex& v) const { return stage == 0 ? v.lines[0] : stage == 1 ? v.lines[1] : 0; }
 
+    // With bones, both sides have to be cut alike, or they would bend differently.
+    static bool movesNothing(const Vertex& a, const Vertex& b, const PGVec3d& p) {
+        if (!a.bones.empty() || !b.bones.empty()) return false;
+        Quadric q = a.q;
+        q += b.q;
+        return q.at(p) <= 1e-9 * (a.area + b.area);
+    }
+
     bool judge(uint32_t u, uint32_t v, Join& out, int place = 0) const { // place: 1 at u, 2 at v
         const auto &a = verts[u], &b = verts[v];
         if (u == v || !a.alive || !b.alive || (a.locked() && b.locked())) return false;
@@ -404,10 +414,16 @@ struct Reducer {
         bool holdA = a.locked() || (la && !lb) || (la && lb && la != 2 && lb == 2) || (a.border && !b.border);
         bool holdB = b.locked() || (lb && !la) || (la && lb && lb != 2 && la == 2) || (b.border && !a.border);
         const bool ends = la && lb && la != 2 && lb != 2;
+        bool lone = false;
         const bool across = a.mirror == v, evenA = a.mirror == u, evenB = b.mirror == v;
         if (axis >= 0 && !across) {
-            if (evenA && !evenB) holdA = true;
-            if (evenB && !evenA) holdB = true;
+            // A point in the middle, or one with a partner, stays. It gives way to a corner if the surface does not move.
+            const auto stays = [&](bool first) {
+                if ((first ? holdB : holdA) && movesNothing(a, b, first ? b.p : a.p)) lone = true;
+                else (first ? holdA : holdB) = true;
+            };
+            if (evenA != evenB) stays(evenA);
+            else if (stage == 0 && (a.mirror != kNone) != (b.mirror != kNone)) stays(a.mirror != kNone);
         }
         if (holdA && holdB) return false;
         PGVec3d p = center;
@@ -442,8 +458,9 @@ struct Reducer {
         }
         double cost = q.at(p) + a.bending + b.bending + (0.15 * bend * bend + 2e-4) * apart * area;
         const double keep = std::max(a.keep, b.keep);
-        if (keep > 0 && !a.locked() && !b.locked()) cost *= 1 + 60 * keep * keep / (1.02 - keep);
-        out = {cost, u, v, a.version, b.version, p, !holdA && !holdB && !across && !place};
+        if (keep > 0 && !a.locked() && !b.locked()) cost *= 1 + 12 * keep * keep / (1.02 - keep);
+        out = {cost, u, v, a.version, b.version, p, !holdA && !holdB && !across && !place, lone};
+        if (lone) out.cost += kLone * apart * area;
         return true;
     }
 
@@ -713,7 +730,17 @@ struct Reducer {
         if (verts[v].locked() || (verts[v].mirror == v && verts[u].mirror != u)) std::swap(u, v);
         const uint32_t mu = verts[u].mirror, mv = verts[v].mirror;
         const bool alone = axis < 0 || mu == kNone || mv == kNone;
-        if (axis >= 0 && (mu == kNone) != (mv == kNone) && stage == 0) return false;
+        const bool halfPaired = axis >= 0 && (mu == kNone) != (mv == kNone) && stage == 0;
+        if (entry.lone || halfPaired) {
+            // One goes without a partner, and the one that stays does not move.
+            if (dist(entry.p, verts[u].p) != 0) std::swap(u, v);
+            if (dist(entry.p, verts[u].p) != 0 || !fits(u, v, entry.p)) return false;
+            const uint32_t partner = verts[v].mirror;
+            join(u, v, entry.p);
+            if (partner != kNone && partner != u && partner != v) verts[partner].mirror = kNone;
+            offerAround(heap, u);
+            return true;
+        }
         if (alone || mu == v || (mu == u && mv == v)) {
             if (!fits(u, v, entry.p)) return false;
             join(u, v, entry.p);
@@ -754,7 +781,18 @@ struct Reducer {
                     heap.pop();
                     if (!verts[next.u].alive || !verts[next.v].alive || verts[next.u].version != next.versionU || verts[next.v].version != next.versionV) continue;
                     if (work(next, heap)) report.crossedSeams = report.crossedSeams || stage > 0;
-                    else if (next.open) for (int place : {1, 2}) if (judge(next.u, next.v, join, place)) heap.push(join);
+                    else {
+                        if (next.open) for (int place : {1, 2}) if (judge(next.u, next.v, join, place)) heap.push(join);
+                        // Its image may be what does not fit. Where the surface stays the same, it can go alone.
+                        const auto &a = verts[next.u], &b = verts[next.v];
+                        if (axis >= 0 && !next.lone && a.mirror != next.v && movesNothing(a, b, next.p)) {
+                            join = next;
+                            join.lone = true;
+                            join.open = false;
+                            join.cost += kLone * lengthSq(sub(a.p, b.p)) * (a.area + b.area);
+                            heap.push(join);
+                        }
+                    }
                 }
                 if (live == before) break;
             }

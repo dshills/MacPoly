@@ -88,6 +88,22 @@ final class TriangleBudgetTests: XCTestCase {
         XCTAssertTrue(made.mesh.validate().isValid)
     }
 
+    /// Points on one side that have no partner on the other must not stay behind as a heap of needless triangles.
+    func testPointsWithoutAPartnerGiveWay() throws {
+        let even = try box(), inside = even.vertices.filter { $0.position.x == 1 && abs($0.position.y) < 0.9 && abs($0.position.z) < 0.9 }
+        XCTAssertEqual(inside.count, 121)
+        let moved = Dictionary(uniqueKeysWithValues: inside.enumerated().map { i, v in
+            (v.id, SIMD3<Double>(1, v.position.y + 0.03 * sin(Double(i)), v.position.z + 0.03 * cos(Double(i) * 1.7)))
+        })
+        let (scene, id) = scene(try even.rebuildingWithPositions(even.vertices.map { moved[$0.id] ?? SIMD3(pgVec3d: $0.position) }).get())
+        let made = try scene.triangleBudget(.init(triangles: 12), for: id)
+        XCTAssertNotNil(made.mirroredAcross)
+        XCTAssertEqual(made.after, 12)
+        XCTAssertEqual(made.notes, [], "no line had to give way for them")
+        XCTAssertEqual(made.mesh.vertexCount, 8)
+        XCTAssertEqual(area(made.mesh, slot: 0) + area(made.mesh, slot: 1), 24, accuracy: 1e-4)
+    }
+
     func testShapeKeysGroupsAndUndoKeepWorking() throws {
         let mesh = MeshHandle.uvSphere(radius: 1, segments: 48, rings: 24)
         let group = VertexGroup(name: "Top", weights: .init(Dictionary(uniqueKeysWithValues: mesh.vertices.filter { $0.position.y > 0.5 }.map { ($0.id, 1) })))
