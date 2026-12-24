@@ -24,6 +24,7 @@ final class LiveSpeedTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["MACPOLY_LIVE_SPEED"] == "1" else { throw XCTSkip("Set MACPOLY_LIVE_SPEED=1 to measure.") }
         let device = try XCTUnwrap(MTLCreateSystemDefaultDevice()), passes = 64
         for smoke in [false, true] {
+            if smoke { _ = try SharedShaders.volumeTracer(device: device) }
             var scene = DocumentSnapshot.makeDefault()
             if smoke {
                 var cloud = SceneObject(name: "Smoke", collectionID: scene.rootCollectionID, transform: .init(), kind: .empty)

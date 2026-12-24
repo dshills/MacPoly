@@ -50,6 +50,7 @@ final class LivePassTests: XCTestCase {
             throw XCTSkip("Requires a graphics processor with Metal ray tracing.")
         }
         _ = try SharedShaders.tracer(device: device)
+        if !packet.volumes.isEmpty { _ = try SharedShaders.volumeTracer(device: device) } // Otherwise it compiles on the side first.
         let renderer = MetalViewportRenderer(device: device)
         renderer.simulatedTraceFailure = faults.judge
         let view = MTKView(frame: CGRect(origin: .zero, size: size), device: device)
