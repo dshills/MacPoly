@@ -84,19 +84,22 @@ final class LivePass: Sendable {
 }
 
 extension MetalPathTracer.ProgressiveViewportState {
-    /// A band should take 10 to 20 ms: long enough to be worth its start, short enough to let other work in between.
-    /// The upper limit keeps the first band after a move into thick smoke from getting very long.
-    static let bandRange = 4 * 1024 ... 512 * 1024
+    /// The sizes of a band. With smoke the upper limit keeps the first band after a move into thick smoke from getting very long.
+    /// Without smoke a fast scene may go in one piece.
+    var bandRange: ClosedRange<Int> { 4 * 1024 ... (tracesSmoke ? 512 * 1024 : 64 * 1024 * 1024) }
+    /// How long the slowest band may take, in seconds: long enough to be worth its start, short enough to let other work in between.
+    /// Without smoke rows differ more, and on an M1 Pro each band added 1.6 ms to a pass. So those bands are longer.
+    var bandTime: ClosedRange<Double> { tracesSmoke ? 0.010 ... 0.020 : 0.040 ... 0.080 }
     static let mostBands = 48
 
     func rowsPerBand(width: Int, height: Int) -> Int {
-        max(16, bandPixels / max(1, width), (height + Self.mostBands - 1) / Self.mostBands)
+        max(16, min(bandPixels, bandRange.upperBound) / max(1, width), (height + Self.mostBands - 1) / Self.mostBands)
     }
 
     /// Several passes are in flight, so go from the size that was measured and not from the current one.
     func adaptBands(from pixels: Int, slowest seconds: Double) {
-        guard adaptsBands, seconds > 0, seconds < 0.010 || seconds > 0.020 else { return }
-        let next = Double(pixels) * min(2, 0.015 / seconds)
-        bandPixels = min(max(Int(next), Self.bandRange.lowerBound), Self.bandRange.upperBound)
+        guard adaptsBands, seconds > 0, !bandTime.contains(seconds) else { return }
+        let next = Double(pixels) * min(2, (bandTime.lowerBound + bandTime.upperBound) / 2 / seconds)
+        bandPixels = min(max(Int(next), bandRange.lowerBound), bandRange.upperBound)
     }
 }

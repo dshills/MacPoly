@@ -101,16 +101,20 @@ final class LivePassTests: XCTestCase {
             let calm = try open(packet)
             let expected = try await trace(calm.view, calm.renderer).sum
             XCTAssertEqual(Set(expected).count > 8, true, "There is a picture.")
-            var plans: [(String, [String: Set<Int>], Int)] = [
-                ("first", ["ViewportFrame": [1]], 1), ("middle", ["ViewportFrame": [6]], 1), ("last", ["ViewportFrame": [Self.passes]], 1)]
-            if smoke { plans.append(("one band", ["ViewportBand": [8]], 1)) }
+            let undivided = try open(packet)
+            undivided.renderer.pathTraceViewportState.bandPixels = Self.side * Self.side
+            let whole = try await trace(undivided.view, undivided.renderer).sum
+            XCTAssertTrue(whole == expected, "smoke \(smoke): bands change the picture")
+            let plans: [(String, [String: Set<Int>], Int)] = [
+                ("first", ["ViewportFrame": [1]], 1), ("middle", ["ViewportFrame": [6]], 1), ("last", ["ViewportFrame": [Self.passes]], 1),
+                ("one band", ["ViewportBand": [8]], 1)]
             for (name, plan, losses) in plans {
                 let faults = LiveFaults(plan), (view, renderer) = try open(packet, faults)
                 let found = try await trace(view, renderer)
                 XCTAssertTrue(found.sum == expected, "\(name), smoke \(smoke)")
                 XCTAssertEqual(renderer.traceRetry.losses, losses, "\(name), smoke \(smoke)")
                 XCTAssertLessThan(found.longest, 0.25, "\(name), smoke \(smoke): the main thread waited")
-                if smoke { XCTAssertGreaterThanOrEqual(faults.seen("ViewportBand"), 3 * Self.passes, "Each band has its own buffer.") }
+                XCTAssertGreaterThanOrEqual(faults.seen("ViewportBand"), 3 * Self.passes, "\(name), smoke \(smoke): each band has its own buffer.")
             }
         }
     }
@@ -209,6 +213,7 @@ final class LivePassTests: XCTestCase {
 
     func testBandsFollowTheirTime() {
         let state = MetalPathTracer.ProgressiveViewportState()
+        state.tracesSmoke = true
         state.adaptBands(from: 200_000, slowest: 0.015)
         XCTAssertEqual(state.bandPixels, 256 * 1024, "In the range nothing changes.")
         state.adaptBands(from: 200_000, slowest: 0.060)
@@ -222,5 +227,17 @@ final class LivePassTests: XCTestCase {
         XCTAssertEqual(state.bandPixels, 4 * 1024)
         XCTAssertEqual(state.rowsPerBand(width: 3840, height: 2160), 45, "At most 48 bands.")
         XCTAssertEqual(state.rowsPerBand(width: 480, height: 270), 16)
+    }
+
+    func testBandsWithoutSmokeAreLonger() {
+        let state = MetalPathTracer.ProgressiveViewportState()
+        state.adaptBands(from: 200_000, slowest: 0.060)
+        XCTAssertEqual(state.bandPixels, 256 * 1024, "In the range nothing changes.")
+        state.adaptBands(from: 200_000, slowest: 0.240)
+        XCTAssertEqual(state.bandPixels, 50_000)
+        for _ in 0..<12 { state.adaptBands(from: state.bandPixels, slowest: 0.001) }
+        XCTAssertGreaterThanOrEqual(state.rowsPerBand(width: 3840, height: 2160), 2160, "A fast scene goes in one piece.")
+        state.tracesSmoke = true
+        XCTAssertEqual(state.rowsPerBand(width: 3840, height: 2160), 136, "Smoke that appears starts with short bands.")
     }
 }
