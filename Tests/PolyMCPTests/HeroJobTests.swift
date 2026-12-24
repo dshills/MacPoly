@@ -71,6 +71,62 @@ final class HeroJobTests: XCTestCase {
         XCTAssertTrue(before.clips.isEmpty, "Each call is one undo step.")
     }
 
+    func testFeetStayFlatWhileTheLegBendsAndTheFileNeedsNoApproval() async throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        func bone(_ name: String, _ parent: JointID?, _ place: SIMD3<Double>, _ length: Double) -> JointNode {
+            JointNode(name: name, parentJointID: parent, restLocalTransform: Transform(translation: place), boneLength: length)
+        }
+        let hips = bone("Hips", nil, [0, 1, 0], 0.2), thigh = bone("Thigh.L", hips.id, [0.1, 0, 0.02], 0.5), shin = bone("Shin.L", thigh.id, [0, -0.45, 0.04], 0.45)
+        let foot = bone("Foot.L", shin.id, [0, -0.45, -0.04], 0.15)
+        var rig = SkeletonResource(name: "Leg", joints: [hips, thigh, shin, foot])
+        try rig.repairBindMatrices()
+        rig.ikConstraints = [IKConstraint(name: "Foot IK", endEffectorJointID: foot.id, targetWorldPosition: [0.1, 0.1, 0.02])]
+        scene.skeletons[rig.id] = rig
+        let mesh = MeshHandle.cube(size: [0.2, 2, 0.2])
+        scene.meshes[mesh.meshID] = mesh
+        var body = MeshObjectData(meshID: mesh.meshID, materialSlots: [nil])
+        body.skinBinding = MeshSkinBinding(skeletonID: rig.id)
+        let object = SceneObject(name: "Hero", collectionID: scene.rootCollectionID, kind: .mesh(body))
+        scene.objects[object.id] = object
+        scene.objectOrder = [object.id]
+        scene.collections[scene.rootCollectionID]?.objectIDs = [object.id]
+        host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+
+        try await call("rig_animate", #"""
+        {"skeleton":"Leg","clip":"Step","keys":[
+          {"frame":0,"moves":[{"bone":"Hips","offset":[0,-0.02,-0.15]},{"bone":"Foot.L","flat":true}]},
+          {"frame":12,"moves":[{"bone":"Hips","offset":[0,-0.1,0.15]},{"bone":"Foot.L","flat":true}]},
+          {"frame":20,"moves":[{"bone":"Foot.L","offset":[0,0.2,0.2]},{"bone":"Foot.L","flat":true,"axis":[1,0,0],"degrees":-20}]}]}
+        """#)
+        let done = await host.readSnapshot(), clip = try XCTUnwrap(done.clips.values.first), after = try XCTUnwrap(done.skeletons[rig.id])
+        let still = rig.restWorldMatrices()
+        func foot(at frame: Int) throws -> (turn: Double, bend: Double) {
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: done, clipID: clip.id, frame: frame).pose
+            let worlds = SkinningEvaluator.evaluateSkeleton(after, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: done, pose: pose)).jointWorldMatrices
+            func angle(_ id: JointID) -> Double {
+                let a = simd_normalize(worlds[id]!.columns.1), b = simd_normalize(still[id]!.columns.1)
+                return acos(min(1, max(-1, simd_dot(a, b)))) * 180 / .pi
+            }
+            return (angle(foot.id), angle(shin.id))
+        }
+        var bend = 0.0
+        for frame in 0...12 {
+            let now = try foot(at: frame)
+            XCTAssertEqual(now.turn, 0, accuracy: 0.1, "frame \(frame)")
+            bend = max(bend, now.bend)
+        }
+        XCTAssertGreaterThan(bend, 5, "The leg above has to move, or this shows nothing.")
+        let tilted = try foot(at: 20)
+        XCTAssertEqual(tilted.turn, 20, accuracy: 0.1)
+
+        // Game engines play motion frame by frame, so writing it that way is no loss to approve.
+        for (engine, format) in [("unreal", "fbx"), ("godot", "glb")] {
+            let reply = try await call("game_asset_export", #"{"objects":["Hero"],"engine":"\#(engine)","outputPath":"\#(folder.path)/hero.\#(format)","clips":["Step"]}"#)
+            XCTAssertEqual(reply["notes"]?.arrayValue?.count, 1, "\(reply)")
+        }
+    }
+
     func testMistakesInKeysNameThePlaceAndChangeNothing() async throws {
         let bad: [(String, String)] = [
             (#"[{"frame":0,"moves":[{"bone":"Knee","axis":[1,0,0],"degrees":5}]}]"#, "Knee"),

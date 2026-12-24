@@ -168,17 +168,19 @@ extension MCPToolRegistry {
         var warnings = found.warnings, errors = found.errors
         if args["engine"] != nil || args["format"] != nil {
             let (engine, format) = try target(args), scene = try assetClips(args, in: scene)
-            var losses = [ExchangeLossItem]()
+            var losses = [ExchangeLossItem](), notes = [String]()
             // As single files, the way that engines like it.
             for id in ids {
                 let report = ExchangeRegistry.preflight(format, snapshot: scene, selection: SelectionState(selectedObjectIDs: [id]), gameAssets: engine)
                 warnings += report.warnings.map(Self.sentence)
                 errors += report.errors.map(Self.sentence)
-                losses += report.losses
+                losses += report.losses.filter { !$0.isSampledMotion }
+                if report.losses.contains(where: \.isSampledMotion) { notes.append(Self.sampledNote) }
                 if let object = scene.objects[id], object.parentID == nil, simd_length(object.transform.translation) > 1e-6 {
                     warnings.append("‘\(object.name)’ stands away from the origin and arrives off center. Export with outputDirectory and atOrigin to center it.")
                 }
             }
+            if !notes.isEmpty { reply["notes"] = .array(Self.unique(notes).map { .string($0) }) }
             reply["engine"] = .string(engine.rawValue)
             reply["format"] = .string(format.rawValue)
             reply["losses"] = .array(Self.unique(losses).map { .object(["code": .string($0.code.rawValue), "message": .string($0.message),
@@ -266,7 +268,7 @@ extension MCPToolRegistry {
         }
 
         // Look at everything first, so that a problem leaves no half set of files behind.
-        var losses = [ExchangeLossItem](), warnings = [String]()
+        var losses = [ExchangeLossItem](), warnings = [String](), isSampled = false
         for job in jobs {
             guard overwrite || !FileManager.default.fileExists(atPath: job.url.path) else {
                 throw MCPToolError(code: "FILE_EXISTS", message: "\(job.url.path) is already there. Nothing was exported.", suggestedAction: "Pass overwrite, or choose another place.")
@@ -275,7 +277,8 @@ extension MCPToolRegistry {
             if report.isBlocked {
                 throw MCPToolError(code: "EXPORT_BLOCKED", message: "\(job.url.lastPathComponent): " + report.errors.map(Self.sentence).joined(separator: " ") + " Nothing was exported.")
             }
-            losses += report.losses.filter { !approved.contains($0.code) }
+            losses += report.losses.filter { !approved.contains($0.code) && !$0.isSampledMotion }
+            if report.losses.contains(where: \.isSampledMotion) { isSampled = true }
             warnings += report.warnings.map(Self.sentence)
         }
         if !losses.isEmpty {
@@ -290,7 +293,7 @@ extension MCPToolRegistry {
             do {
                 try FileManager.default.createDirectory(at: job.url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 _ = try ExchangeRegistry.write(format, snapshot: job.scene, to: job.url, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame,
-                                               approved: approved, overwrite: overwrite, gameAssets: engine)
+                                               approved: isSampled ? approved.union([.animation]) : approved, overwrite: overwrite, gameAssets: engine)
             } catch {
                 throw MCPToolError(code: "EXPORT_FAILED", message: "\(job.url.lastPathComponent): \(error.localizedDescription) \(files.count) of \(jobs.count) files were written.")
             }
@@ -298,7 +301,8 @@ extension MCPToolRegistry {
             files.append(.object(["path": .string(job.url.path), "bytes": .int(size), "objects": .array(job.ids.compactMap { scene.objects[$0].map { .string($0.name) } })]))
         }
         let clips = frame == nil ? scene.clips.values.map(\.name).sorted() : []
-        return .json(.object(["files": .array(files), "clips": .array(clips.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
+        // Every other loss of motion was refused above, so this is the only one left.
+        return .json(.object(["files": .array(files), "notes": .array(isSampled ? [.string(Self.sampledNote)] : []), "clips": .array(clips.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
                               "warnings": .array(Self.unique(warnings).map { .string($0) })]))
     }
 
@@ -315,6 +319,8 @@ extension MCPToolRegistry {
         result.objects[id]?.transform.translation = .zero
         return result
     }
+
+    private static let sampledNote = "IK, constraints and drivers are written frame by frame as bone motion, which is what a game engine plays. The project keeps the controls."
 
     // MARK: Shared
 
