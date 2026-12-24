@@ -327,16 +327,14 @@ extension FBXImporter {
         }
         addSettings(motion, at: samples, to: &made)
         made.closeLoop()
-        var clip = made.clip
         if outside { note("Shape keys work from 0 to 100 percent. Values beyond that in ‘\(motion.name)’ were limited.") }
         if !lost.isEmpty { note("The changing size of \(Self.list(lost.map { nodes[$0].model.name })) in ‘\(motion.name)’ was left out, because it turns the bone inside out.") }
         if !slanted.isEmpty { note("Slanted scale cannot be kept on \(Self.list(slanted.map { nodes[$0].model.name })) in ‘\(motion.name)’.") }
-        guard !clip.tracks.isEmpty else {
+        guard !made.isEmpty else {
             note("The clip ‘\(motion.name)’ moves nothing that was imported, so it was left out.")
             return
         }
-        clip.name = clipNames.allocate(clip.name, fallback: "Animation")
-        snapshot.clips[clip.id] = clip
-        if snapshot.renderSettings.activeClipID == nil { snapshot.renderSettings.activeClipID = clip.id }
+        made.clip.name = clipNames.allocate(made.clip.name, fallback: "Animation")
+        made.add(to: &snapshot)
     }
 }

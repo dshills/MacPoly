@@ -375,7 +375,7 @@ public enum ScriptingAPI {
     /// For objects.set, by part. Positions are in meters and rotations in degrees, from the parent or in the world. A light range of 0 has no limit.
     static let placeSettings = Field.list("positionX:number positionY:number positionZ:number rotationX:number rotationY:number rotationZ:number scaleX:number scaleY:number scaleZ:number world:flag")
     static let lightSettings = Field.list("color:vector3 intensity:number range:number castsShadows:flag innerCone:number outerCone:number width:number height:number")
-    static let cameraSettings = Field.list("focalLength:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number blur:flag fStop:number")
+    static let cameraSettings = Field.list("focalLength:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number squeeze:number blur:flag fStop:number")
 
     /// For volume.add and volume.set. The last row is for fog, the three before it are for smoke and fire.
     static let volumeSettings = Field.list("""

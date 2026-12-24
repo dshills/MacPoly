@@ -656,7 +656,7 @@ export interface SelectionRegionTool {
 
 export interface ObjectsEditTool {
   /** For cameras. Lens and sensor in millimeters. */
-  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; };
+  readonly camera?: { readonly blur?: boolean; readonly fStop?: number; readonly focalLength?: number; readonly sensorHeight?: number; readonly sensorWidth?: number; readonly shiftRight?: number; readonly shiftUp?: number; readonly squeeze?: number; };
   /** For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights. */
   readonly light?: { readonly castsShadows?: boolean; readonly color?: readonly number[]; readonly height?: number; readonly innerCone?: number; readonly intensity?: number; readonly outerCone?: number; readonly range?: number; readonly width?: number; };
   /** Lock them against changes. */
@@ -1494,6 +1494,8 @@ export interface CameraEditTool {
   readonly shiftRight?: number;
   /** Lens shift upward. Keeps tall buildings upright. -10 to 10. */
   readonly shiftUp?: number;
+  /** Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
+  readonly squeeze?: number;
 }
 
 export interface MeshPaintColorsTool {
