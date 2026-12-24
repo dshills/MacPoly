@@ -196,10 +196,13 @@ struct LibraryNamespace: Sendable {
                     ? map(ObjectID(original.owner)).rawValue : map(MaterialID(original.owner)).rawValue
             }
             // Something that stays as it is keeps its bones and shapes too.
-            let element = owner == original.owner ? original.element : switch original.channel {
-            case .jointX,.jointY,.jointZ,.jointAngle: original.element.map { map(JointID($0)).rawValue }
-            case .shapeWeight: original.element.map { map(ShapeKeyID($0)).rawValue }
-            default: original.element
+            var element = original.element
+            if owner != original.owner {
+                switch original.channel {
+                case .jointX,.jointY,.jointZ,.jointAngle: element = element.map { map(JointID($0)).rawValue }
+                case .shapeWeight: element = element.map { map(ShapeKeyID($0)).rawValue }
+                default: break
+                }
             }
             return AnimatedPath(owner,original.channel,element:element,key:original.key)
         }
