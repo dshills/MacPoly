@@ -5,8 +5,8 @@ A short round with a real mouse through the tools of the **More** panel. It take
 ## Before each row
 
 1. Make a new project. Click **Cube** in the scene list and press Tab. This is the **plain cube**: 8 points, 6 faces.
-2. If the row says **divided cube**, press A, open **More** in the tool rail and choose **Divide in 2**. Now it has 26 points and 24 faces.
-3. Press 1 for points, 2 for edges or 3 for faces, then select what the row says. Shift-click adds to the selection. Press A to select everything.
+2. If the row says **divided cube**, press Command-A, open **More** in the tool rail and choose **Divide in 2**. Now it has 26 points and 24 faces.
+3. Press 1 for points, 2 for edges or 3 for faces, then select what the row says. Shift-click adds to the selection. Press Command-A to select everything.
 4. Start the tool from **More**. Drag starts anywhere in the canvas.
 
 To count points or faces, open **Find a Point, Edge or Face by Number** below the scene list. It shows the total.
@@ -70,6 +70,17 @@ New edges should run exactly where the two cubes cross. No face should be missin
 | Press Tab, move one point, press Tab again | **Shape** is gone from the inspector. Undo brings it back |
 | On the plain cube, select two edges on opposite sides and type Length `1` under **Selected Edges** | Both edges are 1 m long and stay centered |
 | Add a **Bevel** modifier, set More > Where to **Weighted Edges**, then type Bevel Weight `100` for one edge and `30` for another | The first gets a wide bevel, the second a narrow one, the others none |
+
+## Smooth surfaces
+
+| Do | Should happen |
+| --- | --- |
+| Open **Add** and click **Patch** under Smooth Surfaces | A smooth arch stands on the ground |
+| Choose **Edit Surface** in the inspector and drag a point in the picture | The lines of the surface follow the point |
+| Drag beside the points | The view turns and nothing else changes |
+| Click a point and choose **Add Row** | A new row of points is selected and the surface looks the same |
+| Choose Apply, then press Command-Z once | The whole edit is gone |
+| Choose **Convert > Convert in Place**, then press Tab | It is an ordinary mesh with points, edges and faces |
 
 ## As a first-time user
 

@@ -55,6 +55,11 @@ struct AddPanel: View {
         .shape("Ground", "square.fill", .plane(width: 12, depth: 12), keywords: "plane floor")
     ]
 
+    private static let surfaces: [Entry] = SurfaceSource.Start.allCases.map { start in
+        Entry(id: "surface.\(start.rawValue)", title: start.title, symbol: "skew", keywords: "nurbs smooth surface curve control points \(start.rawValue)",
+              picture: { try SurfaceSource(start).generateMesh() }) { _ = $0.addSurface(start) }
+    }
+
     private static let lights: [Entry] = [
         .object("Soft Light", "light.panel", name: "AreaLight", keywords: "area studio lamp",
                 transform: Transform(translation: SIMD3(3, 5, 3)),
@@ -112,10 +117,11 @@ struct AddPanel: View {
                             ExactShapeForm(editor: editor, close: close)
                         }
                     }
+                    group("Smooth Surfaces", matching(Self.surfaces), columns: 6, height: 56)
                     group("Lights and Camera", matching(Self.lights), columns: 4, height: 48)
                     group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                     group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                    if [Self.shapes, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                    if [Self.shapes, Self.surfaces, Self.lights, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
                         Text("Nothing matches “\(search)”. The Library has more models.")
                             .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                     }

@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import PolyCore
+import SwiftUI
 
 /// The mesh tools at work: a preview while dragging, and the panel over a small window.
 extension InterfacePicture {
@@ -14,7 +15,8 @@ extension InterfacePicture {
                 InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) },
                 InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
                 InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) },
-                InterfacePicture("new-shapes" + suffix, size: size, appearance: look) { newShapes($0) }
+                InterfacePicture("new-shapes" + suffix, size: size, appearance: look) { newShapes($0) },
+                InterfacePicture("surface-editor" + suffix, size: size, appearance: look) { surfaceEditor($0) }
             ]
         }
     }()
@@ -24,6 +26,19 @@ extension InterfacePicture {
         guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }) else { return }
         state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
         _ = state.commit(.addModifier(objectID: cube.id, modifier: ModifierSpec(kind: .bevel(width: 0.3, segments: 8, filter: .angle, angleDegrees: 30, shape: .init(profile: 0.6)))))
+    }
+
+    private static func surfaceEditor(_ controller: StudioWindowController) {
+        let state = controller.macPolyDocument.editorState
+        _ = state.commit(.deleteObjects(objectIDs: state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id), keepChildren: true))
+        for (index, start) in SurfaceSource.Start.allCases.enumerated() {
+            guard state.addSurface(start), let id = state.snapshot.objectOrder.last, let made = state.snapshot.objects[id] else { return }
+            _ = state.commit(.setTransform(objectID: id, transform: Transform(translation: made.transform.translation + [Double(index) * 2.8 - 4.2, 0, 0])))
+            state.updateSelection { $0.selectedObjectIDs = [id]; $0.activeObjectID = id }
+        }
+        guard let ball = state.snapshot.objects.values.first(where: { $0.name == SurfaceSource.Start.sphere.title }), let mesh = ball.kind.meshData?.meshID,
+              let source = state.snapshot.geometrySources[mesh] else { return }
+        controller.window?.beginSheet(NSWindow(contentViewController: NSHostingController(rootView: GeometrySourceEditor(editor: state, objectID: ball.id, source: source))))
     }
 
     /// Shapes as they look right after adding them, with the settings of the last one.

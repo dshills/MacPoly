@@ -24,7 +24,7 @@ MacPoly reads binary FBX, versions 7.3 to 7.7. Most programs from 2013 on write 
 
 Turn on **Leave out skeletons, shape keys and animation** for the plain shapes.
 
-Cameras and lights come in as empty objects. Curves, NURBS surfaces and constraints are left out. Where a take blends several animation layers, the first layer that moves each value is read. Lower detail levels and collision meshes are recognized by name and skipped.
+Cameras and lights come in as empty objects. Untrimmed NURBS surfaces stay editable, see [Smooth surfaces](SMOOTH_SURFACES.md). Curves, trimmed surfaces and constraints are left out. Where a take blends several animation layers, the first layer that moves each value is read. Lower detail levels and collision meshes are recognized by name and skipped.
 
 ## USD
 

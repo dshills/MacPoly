@@ -114,7 +114,7 @@ final class ModelingToolsUITests: XCTestCase {
 
     @MainActor
     private func divideEveryFace() {
-        app.typeKey("a", modifierFlags: [])
+        app.typeKey("a", modifierFlags: .command)
         waitForCanvas("6 faces selected")
         choose("divide2")
         waitForCanvas("24 faces selected")
@@ -215,7 +215,7 @@ final class ModelingToolsUITests: XCTestCase {
             waitForParts("3", 6, "\(title) must leave the six sides.")
             undo(title)
             waitForParts("3", 24, "One undo must bring the parts back.")
-            app.typeKey("a", modifierFlags: [])
+            app.typeKey("a", modifierFlags: .command)
             waitForCanvas("24 faces selected")
         }
     }
