@@ -177,7 +177,7 @@ extension MCPToolRegistry {
 
     /// The other side's version of a pose. Bones without a partner, such as the spine, mirror onto themselves.
     private func mirror(_ pose: PoseChange, of rest: SkeletonResource, goals restGoals: [UUID: SIMD3<Double>]) throws -> PoseChange {
-        let copied = rest.applying(pose).copiedPose(nil, current: pose.bones, goals: restGoals.merging(pose.goals) { $1 })
+        let copied = try rest.applying(pose).copiedPose(nil, current: pose.bones, goals: restGoals.merging(pose.goals) { $1 })
         var result = try rest.pasting(copied, mirrored: true)
         // Leave out what stays at rest, so that untouched bones get no keys.
         let home = Dictionary(uniqueKeysWithValues: rest.joints.map { ($0.id, $0.restLocalTransform) })
