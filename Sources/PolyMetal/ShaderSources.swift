@@ -159,7 +159,9 @@ inline float realNoise(float2 p) {
 
 // Up to three places in the picture whose mix stands for one place on the
 // wall, so that no knot, stain or stone comes back at a regular distance.
-inline int realPlaces(RealSize s, float2 p, thread float2* places, thread float* weights) {
+inline int realPlaces(RealSize s, float2 p, thread float2* places, thread float* weights,
+                      thread float& joint) {
+    joint = 1e9f;
     places[0] = p;
     weights[0] = 1.0f;
     if (s.way == 1u) {
@@ -182,9 +184,13 @@ inline int realPlaces(RealSize s, float2 p, thread float2* places, thread float*
     }
     if (s.way == 2u) {
         float lane = floor(p.x * float(s.count));
-        uint3 h = realHash(int2(int(lane), 71));
+        // Each lane is a row of boards, end to end. Every board comes from another place.
+        float along = p.y + float(realHash(int2(int(lane), 71)).y) / 4294967295.0f;
+        float board = floor(along);
+        uint3 h = realHash(int2(int(lane), int(board) + 4099));
+        joint = min(along - board, board + 1.0f - along) * s.meters;
         places[0] = float2((p.x * float(s.count) - lane + float(h.x % s.count)) / float(s.count),
-                           p.y + float(h.y) / 4294967295.0f);
+                           along + float(h.y) / 4294967295.0f);
     } else if (s.way == 3u) {
         // Every second course is shifted by half a brick, so a course only
         // trades places with one of the same kind.
@@ -257,7 +263,8 @@ inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
 
         float2 places[3];
         float weights[3];
-        int number = realPlaces(s, q / s.meters, places, weights);
+        float joint;
+        int number = realPlaces(s, q / s.meters, places, weights, joint);
         if (pick >= 0.0f && number > 1) {
             int chosen = pick < weights[0] ? 0 : pick < weights[0] + weights[1] ? 1 : 2;
             places[0] = places[chosen];
@@ -302,6 +309,11 @@ inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
             lean -= share * e * 0.22f * strength;
             out.color.rgb *= 1.0f + tone * 0.07f * strength;
             out.packed.g *= 1.0f + tone * 0.06f * close;
+        }
+        if (joint < 0.1f) {
+            float width = 0.0011f, gap = (1.0f - smoothstep(0.0f, max(width, seen), joint)) * min(1.0f, width / max(seen, 1e-9f));
+            out.color.rgb *= 1.0f - 0.7f * gap * share;
+            out.packed.r *= 1.0f - 0.6f * gap * share;
         }
         // Slow changes over half a meter and more keep a large wall alive.
         float slow = realNoise(q * 1.3f + 11.0f) * 0.6f + realNoise(q * 3.1f + 5.0f) * 0.4f;

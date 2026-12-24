@@ -92,7 +92,7 @@ final class RealSizeRenderTests: XCTestCase {
         for id in names {
             let kind = try XCTUnwrap(RealMaterial.all.first { $0.id == id }, id)
             var start = Date()
-            let made = try kind.make(pixels: folder == nil ? 256 : nil)
+            let made = try kind.make(pixels: folder == nil ? 256 : environment["MACPOLY_REAL_PIXELS"].flatMap(Int.init))
             let drawn = Date().timeIntervalSince(start)
             for view in views {
                 let shot = switch view {

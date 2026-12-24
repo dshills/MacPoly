@@ -21,6 +21,11 @@ targets:
     platform: macOS
     sources:
       - path: Sources/PolyGeometry/src
+        excludes: ["pg_synth*.cpp"]
+      # Drawing the materials is far too slow without optimization, also in Debug.
+      - path: Sources/PolyGeometry/src
+        includes: ["pg_synth*.cpp"]
+        compilerFlags: ["-O2"]
       - path: Sources/PolyGeometry/include
         buildPhase: none
     settings:
