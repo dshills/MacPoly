@@ -1279,7 +1279,7 @@ export class Commands extends Session {
     return (await this.command("object.get", fields)) as unknown as ObjectGetResult;
   }
 
-  /** Adds a basic shape. */
+  /** Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high. */
   async objectAdd(fields: ObjectAddFields): Promise<ObjectAddResult> {
     return (await this.command("object.add", fields)) as unknown as ObjectAddResult;
   }
@@ -1688,7 +1688,7 @@ export class Commands extends Session {
 
 /** The project's scene, on a copy that belongs to this script. */
 export class Scene extends Commands {
-  /** Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. */
+  /** Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m. */
   async add(name: string, shape: "cube" | "plane" | "sphere" | "cylinder" | "cone" | "torus" | "circle" | "geoSphere", place?: Place): Promise<SceneObject> {
     const made = new SceneObject(newID(), this);
     await this.objectAdd({ id: made.id, meshID: newID(), name, primitive: shape });

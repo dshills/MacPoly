@@ -400,9 +400,9 @@ extension MCPToolRegistry {
     }
 
     private func target(_ args: [String: JSONValue]) throws -> (engine: GameAssetConvention, format: ExchangeFormat) {
-        func known<T: RawRepresentable>(_ key: String, _ type: T.Type) throws -> T? where T.RawValue == String {
+        func known<T: RawRepresentable & CaseIterable>(_ key: String, _ type: T.Type) throws -> T? where T.RawValue == String {
             try args[key].map { value in
-                guard let found = value.stringValue.flatMap(T.init(rawValue:)) else { throw Self.invalid("'\(key)' has an unknown value.") }
+                guard let found = value.stringValue.flatMap(T.init(rawValue:)) else { throw Self.invalid("'\(key)' must be one of \(T.allCases.map(\.rawValue).joined(separator: ", ")).") }
                 return found
             }
         }

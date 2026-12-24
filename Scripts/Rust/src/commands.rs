@@ -2157,7 +2157,7 @@ impl Scene {
         self.command("object.get", &fields)
     }
 
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     pub fn object_add(&self, fields: ObjectAddFields) -> Result<ObjectAddResult> {
         self.command("object.add", &fields)
     }

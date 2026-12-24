@@ -39,7 +39,7 @@ class Commands:
         return self.command('object.get', **{"id": id})
 
     def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]) -> dict:
-        """Adds a basic shape."""
+        """Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."""
         return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
 
     def object_rename(self, *, id: str, name: str) -> dict:

@@ -357,7 +357,7 @@
           "type" : "id"
         }
       ],
-      "summary" : "Adds a basic shape."
+      "summary" : "Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high."
     },
     {
       "changes" : true,
@@ -6598,7 +6598,7 @@
               "kind" : "new",
               "type" : "object"
             },
-            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere."
+            "summary" : "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high, so a scale of 0.5 gives 1 m."
           },
           {
             "bindings" : [
@@ -8014,7 +8014,7 @@
   ],
   "types" : {
     "choice" : "One of the listed values.",
-    "color" : "Four numbers from 0 to 1: red, green, blue, opacity.",
+    "color" : "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
     "f32x2" : "Base64 of little-endian 32-bit floats, two for each corner.",
     "f32x4" : "Base64 of little-endian 32-bit floats, four for each corner.",
     "f64x3" : "Base64 of little-endian 64-bit floats, three for each point.",
@@ -8025,7 +8025,7 @@
     "integers" : "A list of whole numbers. Mesh parts count from 0 in the order of mesh.read.",
     "number" : "A finite number.",
     "points" : "One flat list of numbers: x, y, z, x, y, z and so on.",
-    "quaternion" : "Four numbers: x, y, z, w.",
+    "quaternion" : "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
     "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",

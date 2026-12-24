@@ -540,7 +540,7 @@ typedef struct {
     const char *id;
     const char *mesh_id;
 } mp_object_add_result;
-/* Adds a basic shape. */
+/* Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high. */
 mp_object_add_result mp_cmd_object_add(mp_scene *scene, mp_object_add_fields fields);
 
 typedef struct {

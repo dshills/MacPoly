@@ -63,6 +63,8 @@ export const newID = (): string => randomUUID();
 function encode(_: string, value: unknown): unknown {
   if (ArrayBuffer.isView(value)) return Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64");
   if (typeof value === "number" && !Number.isFinite(value)) throw new ScriptError("invalid_command", "Numbers must be finite.");
+  // Lets a tool take an object or a material where it wants a name or an ID.
+  if (value !== null && typeof value === "object" && "scene" in value && "id" in value) return value.id;
   return value;
 }
 

@@ -97,9 +97,7 @@ struct AutomationSettings {
     mutating func choice<T: CaseIterable & RawRepresentable>(_ key: String, _ fallback: T) throws -> T where T.RawValue == String {
         guard let text = try optionalText(key) else { return fallback }
         guard let value = T(rawValue: text) else {
-            // Long vocabularies are listed in the reference instead.
-            let names = T.allCases.count <= 12 ? "one of " + T.allCases.map(\.rawValue).joined(separator: ", ") : "a documented name"
-            throw invalid(key, names)
+            throw invalid(key, "one of " + T.allCases.map(\.rawValue).joined(separator: ", "))
         }
         return value
     }

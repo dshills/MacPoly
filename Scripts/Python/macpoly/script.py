@@ -92,7 +92,7 @@ class _Connection:
         self.count += 1
         message = {"jsonrpc": "2.0", "id": self.count, "method": method, "params": params}
         try:
-            text = json.dumps(message, allow_nan=False, separators=(",", ":"))
+            text = json.dumps(message, allow_nan=False, separators=(",", ":"), default=_plain)
         except ValueError as error:
             raise ScriptError("invalid_command", "Numbers must be finite.") from error
         self.socket.sendall(text.encode() + b"\n")
@@ -104,6 +104,20 @@ class _Connection:
             data = reply["error"].get("data", {})
             raise ScriptError(data.get("code", ""), reply["error"]["message"], data.get("command"))
         return reply["result"]
+
+
+def _plain(value: Any) -> str:
+    """Lets a tool take an object or a material where it wants a name or an ID."""
+    if isinstance(value, (Object, Material)):
+        return value.id
+    raise TypeError(f"{type(value).__name__} cannot be sent to MacPoly.")
+
+
+def _id(value: Any, kind: type) -> str:
+    if isinstance(value, kind):
+        return value.id
+    word, find = ("an object", "scene.find") if kind is Object else ("a material", "scene.find_material")
+    raise TypeError(f"This needs {word}, not {value!r}. To get one by name, use {find}(name).")
 
 
 class Material:
@@ -219,10 +233,10 @@ class Object:
 
     def set_material(self, material: Material, slot: int = 0) -> None:
         """Takes what add_material returned, or scene.find_material(name)."""
-        self.scene.material_assign(id=self.id, slot=slot, material_id=material.id)
+        self.scene.material_assign(id=self.id, slot=slot, material_id=_id(material, Material))
 
     def set_parent(self, parent: Object | None, keep_place: bool = True) -> None:
-        self.scene.object_parent(id=self.id, parent_id=parent.id if parent else None, preserve_world=keep_place)
+        self.scene.object_parent(id=self.id, parent_id=None if parent is None else _id(parent, Object), preserve_world=keep_place)
 
     def show(self, visible: bool = True) -> None:
         self.scene.object_visibility(ids=[self.id], visible=visible)
@@ -332,7 +346,7 @@ class Scene(Commands):
 
     @selection.setter
     def selection(self, objects: Sequence[Object]) -> None:
-        self.selection_set(ids=[item.id for item in objects])
+        self.selection_set(ids=[_id(item, Object) for item in objects])
 
 
 @contextmanager
