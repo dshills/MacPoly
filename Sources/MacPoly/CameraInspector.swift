@@ -25,13 +25,14 @@ struct CameraInspector: View {
                 HStack(spacing: 6) {
                     let looking = editor.editorCamera.activeSceneCameraID == id
                     Button { if looking { editor.toggleActiveSceneCameraView() } else { editor.lookThrough(id) } } label: {
-                        Text(looking ? "Leave Camera View" : "Look Through").frame(maxWidth: .infinity)
+                        Text(looking ? "Leave View" : "Look Through").frame(maxWidth: .infinity)
                     }
                     let final = editor.snapshot.renderSettings.activeCameraID == id
                     Button { _ = editor.commit(.setActiveCamera(id)) } label: {
-                        Text(final ? "Takes the Final Shot" : "Use for the Final Shot").frame(maxWidth: .infinity)
+                        Text(final ? "Final Shot" : "Use for Shot").frame(maxWidth: .infinity)
                     }
                     .disabled(final)
+                    .help(final ? "This camera takes the final picture" : "Render the final picture with this camera")
                 }
                 CameraLensControls(editor: editor, objectID: id, camera: camera, showsSensor: showsSensor)
                 Toggle("Move the camera with my view", isOn: bind(\.lockedToView))
@@ -111,7 +112,7 @@ struct CameraLensControls: View {
                 LensSlider(title: "Lens", value: length, range: 8...400, text: "\(Int(length.rounded())) mm") { setLength($0) }
                     .help("Longer lenses show less of the scene, closer")
             case .orthographic(let width):
-                LensSlider(title: "Width", value: width, range: 0.1...200, text: editor.snapshot.displayUnit.format(width)) { value in
+                LensSlider(title: "Width", value: width, range: 0.1...200, text: editor.snapshot.displayUnit.spoken(width)) { value in
                     change(editor, objectID, camera) { $0.projection = .orthographic(width: value) }
                 }
             }
@@ -172,9 +173,9 @@ struct CameraLensControls: View {
         }
         .help("Which side of the picture the sensor size is measured along")
         .accessibilityIdentifier("macpoly.camera.sensorFit")
-        LensField(title: "Right", unit: "", value: optics.shiftX, range: CameraOptics.shiftRange,
+        LensField(title: "Shift right", unit: "", value: optics.shiftX, range: CameraOptics.shiftRange,
                   identifier: "macpoly.camera.shiftX") { value in set { $0.shiftX = value } }
-        LensField(title: "Up", unit: "", value: optics.shiftY, range: CameraOptics.shiftRange,
+        LensField(title: "Shift up", unit: "", value: optics.shiftY, range: CameraOptics.shiftRange,
                   identifier: "macpoly.camera.shiftY") { value in set { $0.shiftY = value } }
     }
 
@@ -275,7 +276,7 @@ struct CameraFocusControls: View {
                     if editor.cameraView.focusing == objectID { editor.cameraView.stopChoosing(in: editor) }
                     else { editor.cameraView.chooseFocus(for: objectID, in: editor) }
                 } label: {
-                    Label(editor.cameraView.focusing == objectID ? "Click Something in the 3D View…" : "Click What Should Be Sharp", systemImage: "scope")
+                    Label(editor.cameraView.focusing == objectID ? "Now Click in the Picture" : "Click What Should Be Sharp", systemImage: "scope")
                         .frame(maxWidth: .infinity)
                 }
                 .accessibilityIdentifier("macpoly.camera.pickFocus")
@@ -442,7 +443,7 @@ private struct FocusMap: View {
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             HStack {
-                Text("Focus at \(editor.snapshot.displayUnit.format(now))")
+                Text("Focus at \(editor.snapshot.displayUnit.spoken(now))")
                 Spacer()
                 if let sharp { Text(Self.describe(sharp, unit: editor.snapshot.displayUnit)) }
             }
@@ -451,13 +452,13 @@ private struct FocusMap: View {
         .help("The scene from above. Drag to move the focus. What is in the colored band stays sharp.")
         .accessibilityElement()
         .accessibilityLabel("Focus distance")
-        .accessibilityValue(editor.snapshot.displayUnit.format(now))
+        .accessibilityValue(editor.snapshot.displayUnit.spoken(now))
         .accessibilityAdjustableAction { set(now * ($0 == .increment ? 1.1 : 1 / 1.1)) }
         .accessibilityIdentifier("macpoly.camera.focusMap")
     }
 
     private static func describe(_ range: ClosedRange<Double>, unit: LengthUnit) -> String {
-        range.upperBound.isFinite ? "Sharp for \(unit.format(range.upperBound - range.lowerBound))" : "Sharp from \(unit.format(range.lowerBound))"
+        range.upperBound.isFinite ? "Sharp for \(unit.spoken(range.upperBound - range.lowerBound))" : "Sharp from \(unit.spoken(range.lowerBound))"
     }
 }
 

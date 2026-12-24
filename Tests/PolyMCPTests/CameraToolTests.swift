@@ -8,7 +8,7 @@ final class CameraToolTests: XCTestCase {
         let scene = DocumentSnapshot.makeDefault()
         let camera = try XCTUnwrap(scene.objects.values.first { $0.kind.cameraData != nil })
         let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
-        return (host, MCPToolRegistry(host: host), camera)
+        return (host, MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()), camera)
     }
 
     func testAnAgentSetsLensFocusAndGuidesInOneStep() async throws {
@@ -33,7 +33,7 @@ final class CameraToolTests: XCTestCase {
 
     func testMistakesSayWhatToDo() async throws {
         let (host, tools, camera) = try stage()
-        for (more, words) in [(["zoom": JSONValue.double(2)], "no setting 'zoom'"), ([:], "at least one setting"),
+        for (more, words) in [(["zoom": JSONValue.double(2)], "has no setting"), ([:], "at least one setting"),
                               (["guides": .array([.string("spiral")])], "thirds"), (["focusPoint": .array([.double(1)])], "[x, y, z]"),
                               (["focusObject": .string(camera.name)], "another object")] as [([String: JSONValue], String)] {
             let result = await tools.callTool(name: "camera_edit",

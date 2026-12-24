@@ -45,7 +45,8 @@ final class CameraBlurRenderer {
         guard depth.usage.contains(.shaderRead), preparePipeline(format: color.pixelFormat), let pipeline,
               let copy = copyTarget(like: color), let blit = commandBuffer.makeBlitCommandEncoder() else { return }
         blit.label = "MacPoly.CameraBlur.Copy"
-        blit.copy(from: color, to: copy)
+        blit.copy(from: color, sourceSlice: 0, sourceLevel: 0, to: copy, destinationSlice: 0, destinationLevel: 0, sliceCount: 1, levelCount: 1)
+        if copy.mipmapLevelCount > 1 { blit.generateMipmaps(for: copy) }
         blit.endEncoding()
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = color
@@ -65,7 +66,7 @@ final class CameraBlurRenderer {
     private func copyTarget(like color: any MTLTexture) -> (any MTLTexture)? {
         if let source, source.width == color.width, source.height == color.height, source.pixelFormat == color.pixelFormat { return source }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: color.pixelFormat, width: color.width,
-                                                                  height: color.height, mipmapped: false)
+                                                                  height: color.height, mipmapped: true)
         descriptor.usage = .shaderRead
         descriptor.storageMode = .private
         source = cache.makeResidentTexture(descriptor)
@@ -118,7 +119,7 @@ final class CameraBlurRenderer {
 
     fragment float4 cameraBlurFragment(float4 position [[position]], constant Lens &lens [[buffer(0)]],
                                        texture2d<float> color [[texture(0)]], depth2d<float> depth [[texture(1)]]) {
-        constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+        constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
         constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
         float2 size = float2(color.get_width(), color.get_height());
         uint2 pixel = min(uint2(position.xy), uint2(size) - 1);
@@ -130,7 +131,9 @@ final class CameraBlurRenderer {
         // Light adds up in linear terms, so bright spots keep their weight.
         float3 sum = pow(own.rgb, float3(2.2));
         float total = 1;
-        const int count = 56;
+        const int count = 72;
+        // Each sample stands for the area between it and the next, so read it from a copy of about that size.
+        float gap = reach * 1.77 / sqrt(float(count));
         // Turn the pattern a little from pixel to pixel to hide it.
         float turn = fract(52.9829189 * fract(dot(position.xy, float2(0.06711056, 0.00583715)))) * 6.2831853;
         for (int i = 1; i <= count; i++) {
@@ -142,7 +145,9 @@ final class CameraBlurRenderer {
             // Something behind must not spread over what is sharp in front of it.
             if (sampleDepth > centerDepth) sampleBlur = min(sampleBlur, centerBlur * 2);
             float weight = smoothstep(radius - 1, radius + 1, sampleBlur);
-            sum += mix(sum / total, pow(color.sample(smooth, uv).rgb, float3(2.2)), weight);
+            // What is sharp stays out of the coarse copies, or it would glow around its edge.
+            float detail = log2(max(min(gap, sampleBlur * 0.5), 1.0));
+            sum += mix(sum / total, pow(color.sample(smooth, uv, level(detail)).rgb, float3(2.2)), weight);
             total += 1;
         }
         return float4(pow(sum / total, float3(1 / 2.2)), own.a);

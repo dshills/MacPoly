@@ -36,7 +36,7 @@ extension InterfacePicture {
         add("Neck", .cylinder(radius: 0.05, height: 0.2), [0, 1.44, -0.01], skin)
         add("Coat", ball(0.24), [0, 1.2, -0.02], scale: [1, 0.95, 0.6], coat)
         add("Ground", .plane(width: 40, depth: 40), [0, 0, -14], material("Street", [0.05, 0.05, 0.06], roughness: 0.35))
-        let lamps = [material("Warm Light", [1, 0.62, 0.25], glow: 9), material("Cool Light", [0.3, 0.65, 1], glow: 8), material("Red Light", [1, 0.2, 0.22], glow: 8)]
+        let lamps = [material("Warm Light", [1, 0.62, 0.25], glow: 2.4), material("Cool Light", [0.3, 0.65, 1], glow: 2.2), material("Red Light", [1, 0.2, 0.22], glow: 2.2)]
         for row in 0..<7 {
             for side in [-1.0, 1] {
                 add("Lamp \(row)\(side < 0 ? "L" : "R")", ball(0.09), [side * (0.75 + Double(row) * 0.42), 1.5 + Double((row * 5) % 4) * 0.24, -3 - Double(row) * 1.5],
@@ -95,6 +95,20 @@ extension InterfacePicture {
             data.viewfinder.guides = []
             try state.setUp(.updateCamera(objectID: id, camera: data))
         },
+        view("render-quality") { state, _ in
+            state.setWorkspace(.render)
+            state.renderEngine = .pathTracer
+        },
+        view("render-sharp") { state, id in
+            guard case .camera(var data)? = state.snapshot.objects[id]?.kind else { return }
+            data.optics.focus = nil
+            try state.setUp(.updateCamera(objectID: id, camera: data))
+            state.setWorkspace(.render)
+            state.renderEngine = .pathTracer
+        },
+        InterfacePicture("camera-render-example", example: "SciFiSpacecraft", settle: 6000, stage: .render) {
+            $0.macPolyDocument.editorState.renderEngine = .pathTracer
+        },
         view("choosing") { state, id in state.cameraView.chooseFocus(for: id, in: state) },
         panel("dark"), panel("light", light: true),
         InterfacePicture("camera-check", settle: 1500) { try await checkCamera($0) }
@@ -130,6 +144,8 @@ extension InterfacePicture {
         guard let near = tool.liveDistance(id, in: state) else { throw CheckFailure(description: "No distance") }
         try check(abs(near - 1.85) < 0.12, "the focus is as far as the face, not \(near)")
         try check(state.buildOverlayContext().showsCameraBlur, "the canvas shows the blur")
+
+        try await pause()
 
         // The focus follows the object.
         guard let forward = state.currentPacket?.activeCamera.forward, var spot = state.snapshot.objects[subject]?.transform else { throw CheckFailure(description: "No face") }
@@ -176,6 +192,7 @@ extension InterfacePicture {
         try check(place() == parked && state.editorCamera.activeSceneCameraID == nil, "otherwise orbiting leaves the camera")
 
         // A camera from the current view, guides and a background.
+        state.reevaluateScene()
         let eye = state.currentPacket?.activeCamera.position ?? .zero
         state.runCameraCommand("fromView")
         guard let fresh = state.editorCamera.activeSceneCameraID, fresh != id else { throw CheckFailure(description: "Check failed: a new camera is in view") }

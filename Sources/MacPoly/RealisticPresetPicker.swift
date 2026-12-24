@@ -34,7 +34,7 @@ struct RealisticPresetPicker: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("Quality").frame(width: 72, alignment: .leading).accessibilityHidden(true)
+            Text("Level").frame(width: 72, alignment: .leading).accessibilityHidden(true)
             Picker("Realistic quality", selection: Binding(get: { current }, set: { name in
                 guard let preset = all.first(where: { $0.name == name }) else { return }
                 editor.pathTracerSettings = preset.applied(to: editor.pathTracerSettings)

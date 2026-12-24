@@ -114,7 +114,7 @@ public struct CameraViewfinder: Sendable, Hashable, Codable {
 
 public extension CameraOptics {
     /// Free space around the picture in the camera view.
-    static let viewfinderMargin = 1.1
+    static let viewfinderMargin = 1.28
 
     /// Width and height of the picture as fractions of the camera view. It is always in the middle.
     static func viewfinderFrame(pictureAspect: Double, viewAspect: Double) -> SIMD2<Double> {
@@ -146,5 +146,13 @@ public extension DocumentSnapshot {
                 if let id = backdrop.imageID { result.insert(id) }
             }
         }
+    }
+}
+
+public extension LengthUnit {
+    /// A distance as you would say it, such as 1.86 m or 4.6 cm.
+    func spoken(_ meters: Double) -> String {
+        if self == .meters, abs(meters) < 1 { return LengthUnit.centimeters.format(meters, maxFractionDigits: abs(meters) < 0.1 ? 1 : 0) }
+        return format(meters, maxFractionDigits: 2)
     }
 }

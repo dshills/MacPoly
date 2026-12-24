@@ -132,9 +132,9 @@ public extension CameraOptics {
         return near / 1000 ... (rest > 0 ? s * f * f / rest / 1000 : .infinity)
     }
 
-    /// An f-stop that melts the far background into blur 3 percent of the picture wide, within what lenses offer.
+    /// An f-stop that melts the far background into blur 5 percent of the picture wide, within what lenses offer.
     func softFStop(focalLengthMM f: Double, distance: Double, aspectRatio: Double) -> Double {
-        let blur = horizontalSpanMM(aspectRatio: aspectRatio) * 0.03
+        let blur = horizontalSpanMM(aspectRatio: aspectRatio) * 0.05
         let stop = f * f / (max(distance * 1000 - f, f) * blur)
         return min(max((stop * 10).rounded() / 10, 1.2), 8)
     }

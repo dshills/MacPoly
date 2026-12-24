@@ -149,10 +149,22 @@ struct CameraViewfinderBar: View {
     let camera: CameraData
     @Environment(\.studioColors) private var colors
 
+    /// Small windows drop the numbers first, then the words.
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            bar(words: true, numbers: true)
+            bar(words: true, numbers: false)
+            bar(words: false, numbers: true)
+            bar(words: false, numbers: false)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Camera view")
+    }
+
+    private func bar(words: Bool, numbers: Bool) -> some View {
         let focusing = editor.cameraView.focusing == id
-        HStack(spacing: 2) {
-            button(focusing ? "Click What Should Be Sharp" : "Set Focus", "scope", on: focusing,
+        return HStack(spacing: 2) {
+            button(focusing ? "Click What Should Be Sharp" : "Set Focus", "scope", on: focusing, words: words || focusing,
                    help: "Click something in the picture. It stays sharp and the rest blurs.", id: "macpoly.viewfinder.setFocus") {
                 if focusing { editor.cameraView.stopChoosing(in: editor) } else { editor.cameraView.chooseFocus(for: id, in: editor) }
             }
@@ -165,23 +177,23 @@ struct CameraViewfinderBar: View {
                     }
                     Divider()
                     Button("Add Background…") { editor.cameraView.chooseBackdrop(for: id, in: editor) }
-                } label: { label("Guides", "grid", on: !camera.viewfinder.guides.isEmpty) }
+                } label: { label("Guides", "grid", on: !camera.viewfinder.guides.isEmpty, words: words) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                     .help("Lines that help to compose the picture")
                     .accessibilityIdentifier("macpoly.viewfinder.guides")
-                button("Move with View", camera.lockedToView ? "lock.fill" : "move.3d", on: camera.lockedToView,
+                button("Move with View", camera.lockedToView ? "lock.fill" : "move.3d", on: camera.lockedToView, words: words,
                        help: "Orbit, pan and zoom move the camera", id: "macpoly.viewfinder.moveWithView") {
                     editor.runCameraCommand("moveWithView")
                 }
-                Text(readout).font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-                    .padding(.leading, 6).padding(.trailing, 8)
-                    .accessibilityIdentifier("macpoly.viewfinder.readout")
+                if numbers {
+                    Text(readout).font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                        .padding(.leading, 6).padding(.trailing, 8)
+                        .accessibilityIdentifier("macpoly.viewfinder.readout")
+                }
             }
         }
         .padding(3)
         .studioGlassPanel(cornerRadius: 10, elevated: false)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Camera view")
     }
 
     private var readout: String {
@@ -190,7 +202,7 @@ struct CameraViewfinderBar: View {
         if let focus = camera.optics.focus, focus.isEnabled {
             let live = editor.currentPacket?.activeCamera.optics.focus
             parts.append(CameraFocusControls.stop(live?.fStop ?? focus.fStop))
-            parts.append(editor.snapshot.displayUnit.format(live?.distance ?? focus.distance))
+            parts.append(editor.snapshot.displayUnit.spoken(live?.distance ?? focus.distance))
         }
         return parts.joined(separator: "   ")
     }
@@ -201,20 +213,22 @@ struct CameraViewfinderBar: View {
         _ = editor.commit(.updateCamera(objectID: id, camera: next))
     }
 
-    private func button(_ title: String, _ symbol: String, on: Bool, help: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { label(title, symbol, on: on) }
+    private func button(_ title: String, _ symbol: String, on: Bool, words: Bool, help: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { label(title, symbol, on: on, words: words) }
             .buttonStyle(.plain).help(help)
             .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier(id)
     }
 
-    private func label(_ title: String, _ symbol: String, on: Bool) -> some View {
+    private func label(_ title: String, _ symbol: String, on: Bool, words: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: symbol).font(.system(size: 11.5, weight: .medium))
-            Text(title).font(.system(size: 11.5, weight: .medium)).lineLimit(1).fixedSize()
+            if words { Text(title).font(.system(size: 11.5, weight: .medium)).lineLimit(1).fixedSize() }
         }
         .foregroundStyle(on ? colors.onAccent : Color.primary.opacity(0.85))
         .padding(.horizontal, 8).frame(height: 24)
         .background(on ? colors.accent : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
     }
 }

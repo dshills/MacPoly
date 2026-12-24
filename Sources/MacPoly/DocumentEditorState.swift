@@ -739,7 +739,8 @@ public final class DocumentEditorState {
         let selectedSet = Set(selection.selectedObjectIDs)
         let pose = currentPacket?.evaluatedPose
 
-        for oid in snapshot.objectOrder {
+        let shot = cameraView.active(in: self)
+        for oid in snapshot.objectOrder where oid != shot {
             guard let obj = snapshot.objects[oid] else { continue }
             if case .mesh = obj.kind { continue }
             guard snapshot.effectiveViewportVisible(objectID: oid),
@@ -872,8 +873,11 @@ public final class DocumentEditorState {
             }
         }
 
+        // The camera view shows the picture, without lines across it.
+        var shownOptions = overlayOptions
+        if shot != nil { (shownOptions.showGrid, shownOptions.showAxes) = (false, false) }
         var context = ViewportOverlayContext(
-            options: overlayOptions,
+            options: shownOptions,
             selection: selection,
             gizmo: gizmo,
             brushCursor: selection.mode == .sculpt ? activeBrushCursor : nil,

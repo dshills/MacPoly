@@ -151,6 +151,9 @@ final class CameraViewTool {
 
     /// Starts or continues a focus pull with a key at this frame.
     func addFocusKey(_ id: ObjectID, in editor: DocumentEditorState) {
+        guard case .camera(let camera)? = editor.snapshot.objects[id]?.kind, camera.optics.focus != nil else {
+            return editor.reportTransientError("This camera has no focus yet. Choose Set Focus and click what should be sharp.")
+        }
         // The first key brings its own clip, as it does for objects.
         let fresh = editor.activeClip == nil ? AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48) : nil
         guard case .camera(var data)? = editor.snapshot.objects[id]?.kind, let focus = data.optics.focus,
@@ -288,12 +291,21 @@ final class CameraViewTool {
     }
 }
 
+/// Reads frames of one movie. The generator is set up once, and `MovieBackdrops` asks for one frame at a time.
+private struct MovieFrames: @unchecked Sendable {
+    let generator: AVAssetImageGenerator
+    func duration() async throws -> Double { try await generator.asset.load(.duration).seconds }
+    func image(at seconds: Double) async throws -> CGImage {
+        try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 6000)).image
+    }
+}
+
 /// The current frame of each background movie.
 @MainActor
 final class MovieBackdrops {
     private struct Entry {
         let url: URL
-        let generator: AVAssetImageGenerator
+        let frames: MovieFrames
         var duration: Double?
         var shown: (time: Double, image: PolyCore.ImageResource)?
         var loading: Task<Void, Never>?
@@ -338,20 +350,20 @@ final class MovieBackdrops {
             generator.maximumSize = CGSize(width: 1280, height: 1280)
             generator.requestedTimeToleranceBefore = .zero
             generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5 / max(framesPerSecond, 1), preferredTimescale: 6000)
-            entries[item.id] = Entry(url: url, generator: generator)
+            entries[item.id] = Entry(url: url, frames: MovieFrames(generator: generator))
         }
         missing.remove(item.id)
         guard let entry = entries[item.id] else { return nil }
         let wanted = item.movieTime(frame: Double(frame), framesPerSecond: framesPerSecond, duration: entry.duration ?? .greatestFiniteMagnitude)
         if entry.loading == nil, entry.shown.map({ abs($0.time - wanted) > 0.25 / max(framesPerSecond, 1) }) ?? true {
-            let generator = entry.generator, known = entry.duration, name = item.name
+            let frames = entry.frames, known = entry.duration, name = item.name
             entries[item.id]?.loading = Task { [weak self] in
                 let length: Double
                 if let known { length = known } else {
-                    length = (try? await generator.asset.load(.duration).seconds).map { max($0 - 1 / max(framesPerSecond, 1), 0) } ?? 0
+                    length = (try? await frames.duration()).map { max($0 - 1 / max(framesPerSecond, 1), 0) } ?? 0
                 }
                 let time = min(wanted, length)
-                let picture = try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 6000)).image
+                let picture = try? await frames.image(at: time)
                 let image = await Task.detached(priority: .userInitiated) { picture.flatMap { Self.encode($0, name: name) } }.value
                 guard !Task.isCancelled, let self, self.entries[item.id] != nil else { return }
                 self.entries[item.id]?.duration = length
