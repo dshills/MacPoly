@@ -691,7 +691,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 shadingMode: effectiveRasterMode,
                 xRay: xRay,
                 forRender: isShotPreview,
-                includeSelectionTint: !isShotPreview,
+                includeSelectionTint: !isShotPreview && overlayContext.options.showOutlines,
                 backdrop: isShotPreview ? nil : overlayContext.backdrop,
                 stage: stageFrame,
                 viewportTable: drawing

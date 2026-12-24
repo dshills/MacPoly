@@ -2,6 +2,7 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 import ImageIO
+import os
 import simd
 import UniformTypeIdentifiers
 import PolyCore
@@ -18,6 +19,8 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
+    let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
@@ -35,7 +38,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + physicsSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + referencePictureSchemas + riggingSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -64,11 +67,7 @@ internal struct MCPToolRegistry: Sendable {
                 "saveCopy": MCPSchemaBuilder.boolean("When true, saves an independent copy with a new document ID.")
             ])
         ),
-        MCPToolSchema(
-            name: "scene_inspect",
-            description: "Inspect the entire scene: counts, world bounds, objects, meshes, materials, cameras, lights, clips, environment, selection, and semanticHash.",
-            inputSchema: MCPSchemaBuilder.object(properties: [:])
-        ),
+        sceneInspectSchema,
         MCPToolSchema(
             name: "scene_validate",
             description: "Run full topology, modifier stack, material/image resource, and animation validation on the scene.",
@@ -4469,7 +4468,11 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_new": return try await handleSceneNew(arguments)
             case "scene_open": return try await handleSceneOpen(arguments)
             case "scene_save": return try await handleSceneSave(arguments)
-            case "scene_inspect": return await handleSceneInspect()
+            case "session_status", "session_say", "session_wait": return try await handleSession(name, arguments)
+            case "tools_find": return try MCPToolGuide.find(arguments)
+            case "build_steps": return try await runBuildSteps(arguments)
+            case "build_commands": return try Self.describeBuildCommands(arguments)
+            case "scene_inspect": return await handleSceneInspect(arguments)
             case "scene_validate": return await handleSceneValidate()
             case "scene_diff": return await handleSceneDiff(arguments)
             case "scene_undo": return try await handleSceneUndo()
@@ -4506,6 +4509,7 @@ internal struct MCPToolRegistry: Sendable {
             case "material_nodes_catalog", "material_nodes_get", "material_nodes_set", "material_nodes_edit", "material_nodes_apply_ready",
                  "material_nodes_update", "material_nodes_remove": return try await handleMaterialNodes(name, arguments)
             case "mesh_groom": return try await handleGroom(arguments)
+            case "asset_library": return try await handleAssetLibrary(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
@@ -4593,6 +4597,8 @@ internal struct MCPToolRegistry: Sendable {
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
             case "import_usdz": return try await importFile(arguments, formats: [.usdz, .usda, .usdc, .usd], replaces: true)
+            case "import_scene": return try await handleImportScene(arguments)
+            case "motion_cache": return try await handleMotionCache(arguments)
             case "import_fbx": return try await importFile(arguments, formats: [.fbx], replaces: false)
             case "deliver_asset_package": return try await handleDeliverAssetPackage(arguments)
 
@@ -4933,11 +4939,7 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_blender_parity_report": return await handleSceneBlenderParityReport()
 
             default:
-                return .error(
-                    code: "UNKNOWN_TOOL",
-                    message: "Unknown tool '\(name)'.",
-                    suggestedAction: "Call tools/list to inspect all available MacPoly MCP tools."
-                )
+                throw MCPToolGuide.unknownTool(name)
             }
         } catch let err as MCPToolError {
             return .error(
@@ -5322,9 +5324,6 @@ internal struct MCPToolRegistry: Sendable {
         ])
     }
 
-    private func handleSceneInspect() async -> MCPToolCallResult {
-        .json(await buildSceneInspectJSON())
-    }
 
     func buildSceneValidateJSON() async -> JSONValue {
         let snapshot = await host.readSnapshot()

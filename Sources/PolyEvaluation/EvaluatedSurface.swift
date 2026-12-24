@@ -16,6 +16,7 @@ public extension SceneEvaluator {
         // The authored surface, not where cloth lies in the active clip.
         var rest = snapshot
         rest.meshMotions = [:]
+        rest.meshCaches = [:]
         let packet = evaluate(snapshot: rest, frame: 0, quality: .full)
         guard let instance = packet.instances.first(where: { $0.objectID == objectID }), !instance.hasInvalidModifier,
               let mesh = packet.meshes[instance.contentKey]?.meshHandle, mesh.faceCount > 0 else {

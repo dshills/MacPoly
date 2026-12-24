@@ -5,7 +5,10 @@
   Blender --background --factory-startup --python-exit-code 1 \
       --python Scripts/Parity/fbx_blender.py -- measure FOLDER
 
-"write" builds a scene, exports it, and stores the world position of every vertex at
+  Blender --background --factory-startup --python-exit-code 1 \
+      --python Scripts/Parity/fbx_blender.py -- optics Fixtures/Parity/fbx
+
+"optics" writes cameras and lamps, and where they point at several frames. "write" builds a scene, exports it, and stores the world position of every vertex at
 several frames. "measure" imports each .fbx in FOLDER and writes the positions beside it.
 All positions are Y up and in metres, which is what MacPoly shows.
 """
@@ -188,6 +191,59 @@ def rig_scene(folder):
     return result
 
 
+def optics_scene(folder):
+    """Moving cameras and lamps, one of them inside another object."""
+    clear()
+    scene = bpy.context.scene
+    scene.render.fps = 24
+    scene.frame_start, scene.frame_end = 1, 21
+    dolly = mesh_object("Dolly", *box(1, 1, 1))
+    dolly.location, dolly.rotation_euler = (2, 1, 0.5), Euler((0.2, 0.3, 0.4))
+    items = {}
+
+    def add(name, data, parent=None):
+        item = bpy.data.objects.new(name, data)
+        scene.collection.objects.link(item)
+        item.parent = parent
+        items[name] = item
+        return item
+
+    lens = bpy.data.cameras.new("Zoom")
+    lens.lens, lens.sensor_width, lens.clip_start, lens.clip_end = 35, 24, 0.2, 250
+    zoom = add("Zoom", lens, dolly)
+    zoom.location, zoom.rotation_euler = (0, -3, 1), Euler((1.2, 0.1, 0.2))
+    plan = bpy.data.cameras.new("Plan")
+    plan.type, plan.ortho_scale = "ORTHO", 7
+    add("Plan", plan).location = (0, 0, 9)
+    for name, kind in (("Bulb", "POINT"), ("Sun", "SUN"), ("Beam", "SPOT"), ("Panel", "AREA")):
+        lamp = bpy.data.lights.new(name, kind)
+        lamp.color, lamp.energy = (1, 0.5, 0.25), 2 if kind == "SUN" else 150
+        if kind == "SPOT":
+            lamp.spot_size, lamp.spot_blend = math.radians(50), 0.2
+        item = add(name, lamp)
+        item.location, item.rotation_euler = (1, len(items), 3), Euler((0.4, 0.2 * len(items), 0.6))
+    for frame, x, focal in ((1, 0, 35), (11, 2, 70), (21, -1, 50)):
+        zoom.location.x, zoom.rotation_euler.z, lens.lens = x, 0.2 + x, focal
+        zoom.keyframe_insert("location", frame=frame)
+        zoom.keyframe_insert("rotation_euler", frame=frame)
+        lens.keyframe_insert("lens", frame=frame)
+        items["Beam"].rotation_euler.y = 0.5 * x
+        items["Beam"].keyframe_insert("rotation_euler", frame=frame)
+    result = {}
+    for frame in (1, 6, 11, 16, 21):
+        scene.frame_set(frame)
+        bpy.context.view_layer.update()
+        result[str(frame)] = {}
+        for name, item in items.items():
+            place = item.matrix_world
+            result[str(frame)][name] = {"position": y_up(place.translation), "forward": y_up(-place.col[2].to_3d()), "up": y_up(place.col[1].to_3d()),
+                                        "lens": lens.lens * 36 / lens.sensor_width if name == "Zoom" else 0}
+    scene.frame_set(1)
+    export(os.path.join(folder, "optics.fbx"), bake_anim_simplify_factor=0, bake_anim_use_all_actions=False, bake_anim_use_nla_strips=False)
+    with open(os.path.join(folder, "optics.json"), "w") as out:
+        json.dump(result, out, separators=(",", ":"))
+
+
 def measure(folder):
     for name in sorted(os.listdir(folder)):
         if not name.endswith(".fbx"):
@@ -205,6 +261,8 @@ def main():
     if command == "measure":
         return measure(folder)
     os.makedirs(folder, exist_ok=True)
+    if command == "optics":
+        return optics_scene(folder)
     expected = {"objects": objects_scene(folder), "rig": rig_scene(folder)}
     with open(os.path.join(folder, "expected.json"), "w") as out:
         json.dump(expected, out, separators=(",", ":"))

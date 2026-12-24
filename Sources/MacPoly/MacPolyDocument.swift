@@ -248,6 +248,16 @@ public final class MacPolyDocument: NSDocument {
         }
     }
 
+    /// Tells the Library about a finished save. Only here is the final place of the file known.
+    public override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+                              completionHandler: @escaping ((any Error)?) -> Void) {
+        super.save(to: url, ofType: typeName, for: saveOperation) { [weak self] error in
+            completionHandler(error)
+            guard error == nil, saveOperation != .autosaveElsewhereOperation, let self else { return }
+            AssetShelf.shared.projectWasSaved(url, hasAssets: !editorState.committedSnapshot.assets.isEmpty)
+        }
+    }
+
     /// Saves a standalone copy with a distinct `DocumentID` (`DOC-01` / `PLAT-01` / `EDIT-01`).
     @discardableResult
     public func runSaveCopyPanel() -> Bool {

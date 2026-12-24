@@ -152,7 +152,7 @@ public enum USDExporter {
                 shapes = tracks.samples
                 errors += tracks.diagnostics
                 let still = Set(tracks.frozen), names = MeshMotionExport.names(solved.filter { !still.contains($0) }, snapshot)
-                if !names.isEmpty { notes.append("Solved cloth and soft-body motion is written as point samples for \(names.joined(separator: ", ")).") }
+                if !names.isEmpty { notes.append("The motion of cloth, soft bodies and motion caches is written as point samples for \(names.joined(separator: ", ")).") }
                 if !still.isEmpty {
                     losses.append(.init(code: .animation, message: "USD keeps only the first frame of this solved motion. It is too large, drawn as placements, or its number of points changes. Shorten the clip or export one frame at a time.",
                                         affectedEntities: MeshMotionExport.names(tracks.frozen, snapshot)))
