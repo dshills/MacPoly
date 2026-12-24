@@ -1358,6 +1358,7 @@ static inline mp_tool_reply mp_tool_motion_trails(mp_scene *scene, mp_tool_motio
 
 typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
+    mp_flag blinks; /* Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
     const char *detail; /* lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
@@ -1377,6 +1378,7 @@ typedef struct {
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "blinks", settings.blinks);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);
     mp_set_text(&w, "detail", settings.detail);
@@ -2009,18 +2011,19 @@ static inline mp_tool_reply mp_tool_shape_key_edit(mp_scene *scene, mp_tool_shap
 }
 
 typedef struct {
-    const char *action; /* Required. add makes sliders for keys that have none. One of: add, move, rename, place, remove. */
+    const char *action; /* Required. add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink. */
     const char *object; /* Required. Mesh object name or UUID. */
     const char *clip; /* With move: write a keyframe into this clip. */
     mp_integer frame; /* Frame of the keyframe. Needs clip. */
     const char *name; /* New name for rename. */
+    mp_flag on; /* With blink: true to blink by itself, false to stop. */
     mp_vector position; /* New place in the object's space for place. */
     mp_texts shape_keys; /* Shape keys for add. Default all. A left and a right key share one pad. */
-    const char *slider; /* Slider name or UUID. Needed for every action but add. */
+    const char *slider; /* Slider name or UUID. Needed for every action but add and blink. */
     mp_number x; /* Knob from -1 (left) to 1 (right) for move. Default: as it is. */
     mp_number y; /* Knob from -1 (down) to 1 (up) for move. Default: as it is. */
 } mp_tool_face_slider_edit_settings;
-/* Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+/* Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions. */
 static inline mp_tool_reply mp_tool_face_slider_edit(mp_scene *scene, mp_tool_face_slider_edit_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -2028,6 +2031,7 @@ static inline mp_tool_reply mp_tool_face_slider_edit(mp_scene *scene, mp_tool_fa
     mp_set_text(&w, "clip", settings.clip);
     mp_set_integer(&w, "frame", settings.frame);
     mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "on", settings.on);
     mp_set_vector(&w, "position", settings.position);
     mp_set_texts(&w, "shapeKeys", settings.shape_keys);
     mp_set_text(&w, "slider", settings.slider);
@@ -2222,6 +2226,7 @@ typedef struct {
     mp_flag all_or_nothing; /* Write no file when one object is refused. Default false. */
     mp_texts allow_loss; /* Losses you accept, by the codes that game_asset_check reports. */
     mp_flag at_origin; /* Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
+    mp_flag blinking; /* Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true. */
     mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
     const char *format; /* File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf. */
     mp_integer frame; /* Freeze this frame instead of including the clips. */
@@ -2237,6 +2242,7 @@ static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_g
     mp_set_flag(&w, "allOrNothing", settings.all_or_nothing);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
     mp_set_flag(&w, "atOrigin", settings.at_origin);
+    mp_set_flag(&w, "blinking", settings.blinking);
     mp_set_texts(&w, "clips", settings.clips);
     mp_set_text(&w, "format", settings.format);
     mp_set_integer(&w, "frame", settings.frame);
@@ -3468,6 +3474,7 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
 typedef struct {
     const char *output_path; /* Required. Destination .glb file path. */
     mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+    mp_flag blinking; /* Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself. */
     mp_flag motion_pivots; /* Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
     mp_flag overwrite; /* Overwrite existing file (default true). */
     mp_integer pose_frame; /* Export the finished shape at this frame, without animation or skins. */
@@ -3477,6 +3484,7 @@ static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_g
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "blinking", settings.blinking);
     mp_set_flag(&w, "motionPivots", settings.motion_pivots);
     mp_set_flag(&w, "overwrite", settings.overwrite);
     mp_set_integer(&w, "poseFrame", settings.pose_frame);

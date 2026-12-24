@@ -1588,6 +1588,7 @@ pub struct CharacterAddFields<'a> {
     pub brows: Option<Color>,
     pub mouth: Option<Color>,
     pub expressions: Option<bool>,
+    pub blinks: Option<bool>,
     pub translation: Option<Vector>,
     pub turn_degrees: Option<f64>,
     pub moves: Option<&'a [&'a str]>,
@@ -1621,6 +1622,7 @@ impl Fields for CharacterAddFields<'_> {
         out.optional("brows", &self.brows);
         out.optional("mouth", &self.mouth);
         out.optional("expressions", &self.expressions);
+        out.optional("blinks", &self.blinks);
         out.optional("translation", &self.translation);
         out.optional("turnDegrees", &self.turn_degrees);
         out.optional("moves", &self.moves);
@@ -2857,7 +2859,7 @@ impl Scene {
         self.command("rig.driveShape", &fields).map(|_: Json| ())
     }
 
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
     }

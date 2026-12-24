@@ -3900,6 +3900,10 @@
       "name" : "character_add",
       "settings" : {
         "properties" : {
+          "blinks" : {
+            "description" : "Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.",
+            "type" : "boolean"
+          },
           "build" : {
             "description" : "Proportions to begin with. Default hero.",
             "enum" : [
@@ -5917,13 +5921,14 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "add makes sliders for keys that have none.",
+            "description" : "add makes sliders for keys that have none. blink turns automatic blinking on or off.",
             "enum" : [
               "add",
               "move",
               "rename",
               "place",
-              "remove"
+              "remove",
+              "blink"
             ],
             "type" : "string"
           },
@@ -5943,6 +5948,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "on" : {
+            "description" : "With blink: true to blink by itself, false to stop.",
+            "type" : "boolean"
+          },
           "position" : {
             "description" : "New place in the object's space for place.",
             "items" : {
@@ -5960,7 +5969,7 @@
             "type" : "array"
           },
           "slider" : {
-            "description" : "Slider name or UUID. Needed for every action but add.",
+            "description" : "Slider name or UUID. Needed for every action but add and blink.",
             "type" : "string"
           },
           "x" : {
@@ -5978,7 +5987,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions."
+      "summary" : "Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions."
     },
     {
       "changes" : true,
@@ -6542,6 +6551,10 @@
           },
           "atOrigin" : {
             "description" : "Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.",
+            "type" : "boolean"
+          },
+          "blinking" : {
+            "description" : "Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.",
             "type" : "boolean"
           },
           "clips" : {
@@ -10056,6 +10069,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "blinking" : {
+            "description" : "Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.",
+            "type" : "boolean"
           },
           "motionPivots" : {
             "description" : "Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.",

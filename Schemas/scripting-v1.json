@@ -3917,6 +3917,11 @@
           "type" : "flag"
         },
         {
+          "name" : "blinks",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
           "name" : "translation",
           "required" : false,
           "type" : "vector3"
@@ -3962,6 +3967,9 @@
             "maxItems" : 4,
             "minItems" : 4,
             "type" : "array"
+          },
+          "blinks" : {
+            "type" : "boolean"
           },
           "bottom" : {
             "items" : {
@@ -4169,7 +4177,7 @@
           "type" : "record"
         }
       ],
-      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false. Colors are linear."
+      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear."
     },
     {
       "changes" : true,
