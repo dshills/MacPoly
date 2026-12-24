@@ -137,25 +137,51 @@ final class MotionFileTests: XCTestCase {
         XCTAssertFalse(motion.notes.isEmpty)
     }
 
-    /// A whole person with a walk and a flip leaves through an FBX file and comes back on another body.
-    func testAPersonComesBackThroughFBX() throws {
-        let empty = DocumentSnapshot.makeEmpty(), hero = try empty.characterCommand(CharacterBody(.tall), name: "Guest", moves: .init(moves: [.walk, .frontFlip]))
-        let scene = try DocumentReducer.apply(command: hero.command, to: empty, selection: .init()).get().snapshot
+    /// A whole person with a walk and a flip leaves through a file and comes back on another body.
+    private func person() throws -> DocumentSnapshot {
+        let empty = DocumentSnapshot.makeEmpty(), guest = try empty.characterCommand(CharacterBody(.tall), name: "Guest", moves: .init(moves: [.walk, .frontFlip]))
+        return try DocumentReducer.apply(command: guest.command, to: empty, selection: .init()).get().snapshot
+    }
+
+    private func returns(_ data: Data, as name: String) throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let url = folder.appendingPathComponent("guest.fbx")
-        try FBXExporter(scene, options: .init()).scene.encoded().write(to: url)
+        let url = folder.appendingPathComponent(name)
+        try data.write(to: url)
         let file = try MotionFile.read(url)
-        XCTAssertFalse(file.clips.isEmpty)
+        XCTAssertFalse(file.clips.isEmpty, name)
         for clip in file.clips {
             let only = MotionFile(name: file.name, scene: file.scene, skeletonID: file.skeletonID, clips: [clip], notes: [])
             for build in [CharacterBody.Build.hero, .small] {
-                let got = try bring(only, to: build), place = "\(clip.name) on \(build)"
+                let got = try bring(only, to: build), place = "\(name), \(clip.name) on \(build)"
                 XCTAssertEqual(got.match.missing, [], place)
                 XCTAssertEqual(got.check.findings.map(\.message), [], place)
                 XCTAssertTrue(got.motion.plantsFeet, place)
             }
         }
+    }
+
+    func testAPersonComesBackThroughFBX() throws {
+        try returns(FBXExporter(person(), options: .init()).scene.encoded(), as: "guest.fbx")
+    }
+
+    func testAPersonComesBackThroughGLB() throws {
+        try returns(GLBExporter.exportGLB(snapshot: person(), options: .init(approvedLosses: Set(ExchangeLossCode.allCases))).0, as: "guest.glb")
+    }
+
+    /// Libraries of moves hand out files with bones and no body.
+    func testAMoveComesFromAFileWithoutABody() throws {
+        let whole = try GLBExporter.exportGLB(snapshot: person(), options: .init(approvedLosses: Set(ExchangeLossCode.allCases))).0
+        func number(_ at: Int) -> Int { (0..<4).reduce(0) { $0 | Int(whole[whole.startIndex + at + $1]) << (8 * $1) } }
+        let length = number(12), start = whole.startIndex + 20
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: whole[start..<start + length]) as? [String: Any])
+        for key in ["meshes", "skins", "materials"] { json[key] = nil }
+        json["nodes"] = try XCTUnwrap(json["nodes"] as? [[String: Any]]).map { $0.filter { !["mesh", "skin"].contains($0.key) } }
+        var text = try JSONSerialization.data(withJSONObject: json)
+        while text.count % 4 != 0 { text.append(0x20) }
+        func bytes(_ n: Int) -> Data { Data((0..<4).map { UInt8(n >> (8 * $0) & 255) }) }
+        let rest = whole[(start + length)...]
+        try returns(Data("glTF".utf8) + bytes(2) + bytes(20 + text.count + rest.count) + bytes(text.count) + Data("JSON".utf8) + text + rest, as: "moves.glb")
     }
 }
