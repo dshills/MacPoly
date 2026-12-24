@@ -15,14 +15,16 @@ struct ShapingModifierView: View {
             let numbers = operation.numbers
             ForEach(numbers.prefix(first), id: \.key) { ModifierNumberField(editor: editor, object: object.id, modifier: modifier, number: $0) }
             if numbers.count > first || hasMoreChoices {
-                DisclosureGroup("More", isExpanded: $showsMore) {
+                DisclosureGroup(isExpanded: $showsMore) {
                     VStack(alignment: .leading, spacing: 6) {
                         moreChoices
                         ForEach(numbers.dropFirst(first), id: \.key) { ModifierNumberField(editor: editor, object: object.id, modifier: modifier, number: $0) }
                     }
                     .padding(.top, 4)
+                } label: {
+                    // On the word alone: an identifier on the group would replace those of the controls inside.
+                    Button("More") { showsMore.toggle() }.buttonStyle(.plain).accessibilityIdentifier("macpoly.modifier.shaping.more")
                 }
-                .accessibilityIdentifier("macpoly.modifier.shaping.more")
             }
             if editor.isCoarse(for: modifier, on: object.id) {
                 StudioHint("This object has few points, so little of the shape shows.")
