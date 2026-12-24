@@ -33,12 +33,15 @@ public struct TransformFields: Sendable {
     public let world: Bool
     public var position, rotation, scale: Vector
 
-    public init(snapshot: DocumentSnapshot, object: SceneObject, world: Bool) throws {
+    /// `frame` is what the object's transform is relative to while a bone holds it, in place of its parent.
+    public init(snapshot: DocumentSnapshot, object: SceneObject, world: Bool, frame: simd_double4x4? = nil) throws {
         objectID = object.id
         unit = snapshot.displayUnit
         local = object.transform
         self.world = world
-        if world, let id = object.parentID {
+        if world, let frame {
+            parent = frame
+        } else if world, let id = object.parentID {
             parent = snapshot.worldMatrix(objectID: id)
         } else if world, let placement = snapshot.placementTransform(for: object.collectionID), placement != .identity {
             parent = placement.matrix
@@ -115,9 +118,9 @@ public struct TransformFields: Sendable {
 
     /// The same edits on the object as it stands now. It may have moved since the fields were filled, and cells that nobody
     /// touched must never put it back.
-    public func onto(_ scene: DocumentSnapshot) throws -> TransformFields? {
+    public func onto(_ scene: DocumentSnapshot, frame: simd_double4x4? = nil) throws -> TransformFields? {
         guard scene.displayUnit == unit, let object = scene.objects[objectID] else { return nil }
-        var now = try TransformFields(snapshot: scene, object: object, world: world)
+        var now = try TransformFields(snapshot: scene, object: object, world: world, frame: frame)
         func carry(_ mine: Vector, _ shown: Vector, _ target: inout Vector) {
             if mine.x != shown.x { target.x = mine.x }
             if mine.y != shown.y { target.y = mine.y }

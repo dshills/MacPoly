@@ -2740,6 +2740,36 @@ impl Fields for AssetLibraryTool<'_> {
     }
 }
 
+/// The settings of `Tools::object_attach_to_bone`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectAttachToBoneTool<'a> {
+    /// attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. One of: attach, detach, pick_up, let_go, list.
+    pub action: &'a str,
+    /// attach and pick_up: name or ID of the bone, such as Hand.R.
+    pub bone: Option<&'a str>,
+    /// Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one.
+    pub character: Option<&'a str>,
+    /// Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
+    pub clip: Option<&'a str>,
+    /// pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
+    pub frame: Option<i64>,
+    /// Name or ID of the object to attach. Required except for list.
+    pub object: Option<&'a str>,
+    /// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+    pub place: Option<&'a str>,
+}
+impl Fields for ObjectAttachToBoneTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("bone", &self.bone);
+        out.optional("character", &self.character);
+        out.optional("clip", &self.clip);
+        out.optional("frame", &self.frame);
+        out.optional("object", &self.object);
+        out.optional("place", &self.place);
+    }
+}
+
 /// The settings of `Tools::game_asset_set`.
 #[derive(Clone, Copy, Default)]
 pub struct GameAssetSetTool<'a> {
@@ -3319,6 +3349,33 @@ impl Fields for GroupEditTool<'_> {
     }
 }
 
+/// The settings of `Tools::mesh_budget`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshBudgetTool<'a> {
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Triangles to end with. The result has this many or up to a few fewer.
+    pub triangles: i64,
+    /// Answer with the counts and change nothing (default false).
+    pub only_tell: Option<bool>,
+    /// Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask.
+    pub protect: Option<&'a [&'a str]>,
+    /// From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are.
+    pub protection: Option<f64>,
+    /// Keep left and right alike when they are (default true).
+    pub symmetric: Option<bool>,
+}
+impl Fields for MeshBudgetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.field("triangles", &self.triangles);
+        out.optional("onlyTell", &self.only_tell);
+        out.optional("protect", &self.protect);
+        out.optional("protection", &self.protection);
+        out.optional("symmetric", &self.symmetric);
+    }
+}
+
 /// The settings of `Tools::collection_export_all`.
 #[derive(Clone, Copy)]
 pub struct CollectionExportAllTool<'a> {
@@ -3575,6 +3632,8 @@ impl Fields for ObjectTransformTool<'_> {
 pub struct ObjectDuplicateTool<'a> {
     /// Object name or UUID to duplicate.
     pub object: &'a str,
+    /// List what belongs to it, such as a held sword or a horse, so the copies stay together.
+    pub alongside: Option<&'a [&'a str]>,
     /// Share base mesh data with source object (default false).
     pub linked: Option<bool>,
     /// Optional name for the duplicated object.
@@ -3585,6 +3644,7 @@ pub struct ObjectDuplicateTool<'a> {
 impl Fields for ObjectDuplicateTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("object", &self.object);
+        out.optional("alongside", &self.alongside);
         out.optional("linked", &self.linked);
         out.optional("newName", &self.new_name);
         out.optional("offset", &self.offset);
@@ -11448,6 +11508,8 @@ pub struct ConstraintAddTool<'a> {
     pub radius: Option<f64>,
     /// Angular velocity in deg/s for orbitAround (default 45.0).
     pub speed_degrees_per_second: Option<f64>,
+    /// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+    pub target_bone: Option<&'a str>,
     /// Target name or UUID, required for a new Child Of.
     pub target_object: Option<&'a str>,
     /// Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y.
@@ -11476,6 +11538,7 @@ impl Fields for ConstraintAddTool<'_> {
         out.optional("phaseDegrees", &self.phase_degrees);
         out.optional("radius", &self.radius);
         out.optional("speedDegreesPerSecond", &self.speed_degrees_per_second);
+        out.optional("targetBone", &self.target_bone);
         out.optional("targetObject", &self.target_object);
         out.optional("trackAxis", &self.track_axis);
         out.optional("upAxis", &self.up_axis);
@@ -12183,6 +12246,11 @@ impl Tools<'_> {
         self.0.tool("asset_library", &settings)
     }
 
+    /// Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
+    pub fn object_attach_to_bone(&self, settings: ObjectAttachToBoneTool) -> Result<ToolReply> {
+        self.0.tool("object_attach_to_bone", &settings)
+    }
+
     /// Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
     pub fn game_asset_set(&self, settings: GameAssetSetTool) -> Result<ToolReply> {
         self.0.tool("game_asset_set", &settings)
@@ -12258,6 +12326,11 @@ impl Tools<'_> {
         self.0.tool("group_edit", &settings)
     }
 
+    /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
+    pub fn mesh_budget(&self, settings: MeshBudgetTool) -> Result<ToolReply> {
+        self.0.tool("mesh_budget", &settings)
+    }
+
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     pub fn collection_export_all(&self, settings: CollectionExportAllTool) -> Result<ToolReply> {
         self.0.tool("collection_export_all", &settings)
@@ -12303,7 +12376,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+    /// Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }

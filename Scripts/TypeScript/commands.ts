@@ -315,6 +315,25 @@ export interface MeshEditResult {
   resultCount: number;
 }
 
+/** The fields of mesh.reduce. */
+export interface MeshReduceFields {
+  id: string;
+  triangles: number;
+  protect?: readonly string[];
+  protection?: number;
+  symmetric?: boolean;
+}
+
+/** What mesh.reduce returns. */
+export interface MeshReduceResult {
+  vertexCount: number;
+  edgeCount: number;
+  faceCount: number;
+  triangles: number;
+  before: number;
+  notes: string[];
+}
+
 /** The fields of mesh.layers. */
 export interface MeshLayersFields {
   id: string;
@@ -438,6 +457,60 @@ export interface VolumeRemoveSourceFields {
 /** What rigs.list returns. */
 export interface RigsListResult {
   rigs: Json[];
+}
+
+/** The fields of object.attachToBone. */
+export interface ObjectAttachToBoneFields {
+  ids: readonly string[];
+  skeletonID: string;
+  boneID: string;
+  place?: "keep" | "bone";
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.attachToBone returns. */
+export interface ObjectAttachToBoneResult {
+  notes: string[];
+}
+
+/** The fields of object.pickUp. */
+export interface ObjectPickUpFields {
+  ids: readonly string[];
+  skeletonID: string;
+  boneID: string;
+  place?: "keep" | "bone";
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.pickUp returns. */
+export interface ObjectPickUpResult {
+  notes: string[];
+}
+
+/** The fields of object.letGo. */
+export interface ObjectLetGoFields {
+  ids: readonly string[];
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.letGo returns. */
+export interface ObjectLetGoResult {
+  notes: string[];
+}
+
+/** The fields of object.detachFromBone. */
+export interface ObjectDetachFromBoneFields {
+  ids: readonly string[];
+  clipID?: string;
+  frame?: number;
+}
+
+/** What object.detachFromBone returns. */
+export interface ObjectDetachFromBoneResult {
+  notes: string[];
 }
 
 /** The fields of rig.get. */
@@ -1531,6 +1604,11 @@ export class Commands extends Session {
     return (await this.command("mesh.edit", fields)) as unknown as MeshEditResult;
   }
 
+  /** Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights. */
+  async meshReduce(fields: MeshReduceFields): Promise<MeshReduceResult> {
+    return (await this.command("mesh.reduce", fields)) as unknown as MeshReduceResult;
+  }
+
   /** Lists the UV maps and color layers of a mesh. */
   async meshLayers(fields: MeshLayersFields): Promise<MeshLayersResult> {
     return (await this.command("mesh.layers", fields)) as unknown as MeshLayersResult;
@@ -1594,6 +1672,26 @@ export class Commands extends Session {
   /** Lists the armatures in the project. */
   async rigsList(): Promise<RigsListResult> {
     return (await this.command("rigs.list")) as unknown as RigsListResult;
+  }
+
+  /** Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone. */
+  async objectAttachToBone(fields: ObjectAttachToBoneFields): Promise<ObjectAttachToBoneResult> {
+    return (await this.command("object.attachToBone", fields)) as unknown as ObjectAttachToBoneResult;
+  }
+
+  /** Lets a bone take objects from a frame on. */
+  async objectPickUp(fields: ObjectPickUpFields): Promise<ObjectPickUpResult> {
+    return (await this.command("object.pickUp", fields)) as unknown as ObjectPickUpResult;
+  }
+
+  /** Lets go of objects from a frame on. They stay where they are at that frame. */
+  async objectLetGo(fields: ObjectLetGoFields): Promise<ObjectLetGoResult> {
+    return (await this.command("object.letGo", fields)) as unknown as ObjectLetGoResult;
+  }
+
+  /** Takes objects off their bone for the whole animation, and leaves them where they are at the frame. */
+  async objectDetachFromBone(fields: ObjectDetachFromBoneFields): Promise<ObjectDetachFromBoneResult> {
+    return (await this.command("object.detachFromBone", fields)) as unknown as ObjectDetachFromBoneResult;
   }
 
   /** Lists the bones, saved poses, IK chains and driven shapes of an armature. */
@@ -2177,6 +2275,11 @@ export class Mesh {
   /** Gives it other points and faces. */
   async replace(geometry: Geometry): Promise<void> {
     await this.object.scene.meshReplace({ id: this.object.id, ...pack(geometry) });
+  }
+
+  /** Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail. */
+  async reduce(triangles: number, protect?: readonly string[], protection?: number, symmetric?: boolean): Promise<void> {
+    await this.object.scene.meshReduce({ id: this.object.id, triangles, protect, protection, symmetric });
   }
 
   /** Rounds or cuts off edges. */

@@ -20,6 +20,15 @@ public struct AutomationServices: Sendable {
     /// Images the user supplied for this request. They join the document only
     /// when a command binds one to a material.
     public var images: [ImageID: ImageResource]
+    /// Moments from the clips that move a mesh, so that it can be made simpler and still bend well.
+    public var budgetPoses: (@Sendable (ObjectID, DocumentSnapshot) -> [Double])?
+
+    /// Puts objects on bones and takes them off. The notes say what a person should know.
+    public typealias Attachments = @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])
+    public var attachments: Attachments?
+
+    /// Adds what else has to happen in the same step, such as letting go of what a deleted bone held.
+    public var settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)?
 
     /// Looks at the clips of an armature the way a player would.
     public typealias MotionReport = @Sendable (SkeletonID, _ clip: ClipID?, _ speed: Double?, DocumentSnapshot) throws -> [[String: Any]]
@@ -30,7 +39,11 @@ public struct AutomationServices: Sendable {
     public var transferMotion: MoveTransfer?
 
     public init(bakeModifiers: ModifierBake? = nil, combineTextures: TextureCombine? = nil, bakeTextures: TextureBake? = nil,
-                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:]) {
+                matchIK: IKMatch? = nil, checkMotion: MotionReport? = nil, transferMotion: MoveTransfer? = nil, images: [ImageID: ImageResource] = [:],
+                settle: (@Sendable (DocumentCommand, DocumentSnapshot) -> DocumentCommand)? = nil,
+                attachments: Attachments? = nil) {
+        self.settle = settle
+        self.attachments = attachments
         self.bakeModifiers = bakeModifiers
         self.combineTextures = combineTextures
         self.bakeTextures = bakeTextures
@@ -52,6 +65,7 @@ enum AutomationAuthoring {
     static let fields: [String: Set<String>] = [
         "mesh.replace": ["id", "positions", "counts", "indices", "uvs", "colors", "materials"],
         "mesh.edit": ["id", "operation", "vertices", "edges", "faces", "target", "settings"],
+        "mesh.reduce": ["id", "triangles", "protect", "protection", "symmetric"],
         "materials.list": ["offset", "count"], "images.list": ["offset", "count"],
         "material.slots": ["id"],
         "material.add": ["materialID", "name", "settings"], "material.set": ["materialID", "name", "settings"],
@@ -154,6 +168,23 @@ enum AutomationAuthoring {
             result.command = .replaceMesh(meshID: data.meshID, newMesh: edited, label: label)
             result.output = counts(edited)
             result.output["resultCount"] = components?.ids.count ?? 0
+
+        case "mesh.reduce":
+            let (object, data, _) = try object()
+            guard let triangles = a.triangles else { throw AutomationError("\(a.op): 'triangles' is missing.") }
+            do {
+                let budget = TriangleBudget(triangles: triangles, protected: try scene.budgetParts(named: a.protect ?? [], on: object.id),
+                                            protection: a.protection ?? 0.8, symmetric: a.symmetric ?? true)
+                let made = try scene.triangleBudget(budget, for: object.id, poses: services.budgetPoses?(object.id, scene) ?? [])
+                for user in scene.objectsUsingMesh(data.meshID) { results.latest[user] = nil }
+                results.topologyChanged = true
+                result.command = made.command
+                result.output = counts(made.mesh)
+                result.output["triangles"] = made.after
+                result.output["before"] = made.before
+                result.output["notes"] = made.notes
+            } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)")
+            } catch let error as TriangleBudget.Refusal { throw AutomationError("\(a.op): \(error.message)") }
 
         case "materials.list":
             let all = scene.materials.values.sorted { $0.id < $1.id }

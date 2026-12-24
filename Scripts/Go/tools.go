@@ -2265,6 +2265,29 @@ func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }
 
+// ObjectAttachToBoneTool holds the settings of Tools.ObjectAttachToBone.
+type ObjectAttachToBoneTool struct {
+	// attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. One of: attach, detach, pick_up, let_go, list.
+	Action string `json:"action"`
+	// attach and pick_up: name or ID of the bone, such as Hand.R.
+	Bone *string `json:"bone,omitempty"`
+	// Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one.
+	Character *string `json:"character,omitempty"`
+	// Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
+	Clip *string `json:"clip,omitempty"`
+	// pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
+	Frame *int `json:"frame,omitempty"`
+	// Name or ID of the object to attach. Required except for list.
+	Object *string `json:"object,omitempty"`
+	// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+	Place *string `json:"place,omitempty"`
+}
+
+// ObjectAttachToBone: Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
+func (t Tools) ObjectAttachToBone(settings ObjectAttachToBoneTool) (*ToolReply, error) {
+	return t.scene.Tool("object_attach_to_bone", settings)
+}
+
 // GameAssetSetCollision is one part of GameAssetSetCollision.
 type GameAssetSetCollision struct {
 	// Box, sphere and capsule are fitted to the object unless you give sizes. convex wraps it. mesh is exact, for things that never move. One of: box, sphere, capsule, convex, mesh.
@@ -2738,6 +2761,27 @@ func (t Tools) GroupEdit(settings GroupEditTool) (*ToolReply, error) {
 	return t.scene.Tool("group_edit", settings)
 }
 
+// MeshBudgetTool holds the settings of Tools.MeshBudget.
+type MeshBudgetTool struct {
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Triangles to end with. The result has this many or up to a few fewer.
+	Triangles int `json:"triangles"`
+	// Answer with the counts and change nothing (default false).
+	OnlyTell *bool `json:"onlyTell,omitempty"`
+	// Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask.
+	Protect []string `json:"protect,omitempty"`
+	// From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are.
+	Protection *float64 `json:"protection,omitempty"`
+	// Keep left and right alike when they are (default true).
+	Symmetric *bool `json:"symmetric,omitempty"`
+}
+
+// MeshBudget: Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
+func (t Tools) MeshBudget(settings MeshBudgetTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_budget", settings)
+}
+
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.
 type CollectionExportAllRecipeJobs struct {
 	// Collection UUID or unique exact name.
@@ -2964,6 +3008,8 @@ func (t Tools) ObjectTransform(settings ObjectTransformTool) (*ToolReply, error)
 type ObjectDuplicateTool struct {
 	// Object name or UUID to duplicate.
 	Object string `json:"object"`
+	// List what belongs to it, such as a held sword or a horse, so the copies stay together.
+	Alongside []string `json:"alongside,omitempty"`
 	// Share base mesh data with source object (default false).
 	Linked *bool `json:"linked,omitempty"`
 	// Optional name for the duplicated object.
@@ -2972,7 +3018,7 @@ type ObjectDuplicateTool struct {
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }
@@ -9260,6 +9306,8 @@ type ConstraintAddTool struct {
 	Radius *float64 `json:"radius,omitempty"`
 	// Angular velocity in deg/s for orbitAround (default 45.0).
 	SpeedDegreesPerSecond *float64 `json:"speedDegreesPerSecond,omitempty"`
+	// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+	TargetBone *string `json:"targetBone,omitempty"`
 	// Target name or UUID, required for a new Child Of.
 	TargetObject *string `json:"targetObject,omitempty"`
 	// Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. One of: -Z, +Z, +X, -X, +Y, -Y.

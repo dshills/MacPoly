@@ -354,6 +354,26 @@ mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields
     return result;
 }
 
+mp_mesh_reduce_result mp_cmd_mesh_reduce(mp_scene *scene, mp_mesh_reduce_fields fields) {
+    mp_mesh_reduce_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_long(&w, "triangles", fields.triangles);
+    mp_put_texts(&w, "protect", fields.protect, false);
+    if (fields.protection.set) mp_put_double(&w, "protection", fields.protection.value);
+    if (fields.symmetric.set) mp_put_bool(&w, "symmetric", fields.symmetric.value);
+    const mp_json *reply = mp_command(scene, "mesh.reduce", mp_end(&w));
+    if (!reply) return result;
+    result.vertex_count = (long)mp_value(mp_get(reply, "vertexCount"));
+    result.edge_count = (long)mp_value(mp_get(reply, "edgeCount"));
+    result.face_count = (long)mp_value(mp_get(reply, "faceCount"));
+    result.triangles = (long)mp_value(mp_get(reply, "triangles"));
+    result.before = (long)mp_value(mp_get(reply, "before"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
 mp_mesh_layers_result mp_cmd_mesh_layers(mp_scene *scene, mp_mesh_layers_fields fields) {
     mp_mesh_layers_result result = {0};
     if (mp_failed(scene)) return result;
@@ -500,6 +520,64 @@ mp_rigs_list_result mp_cmd_rigs_list(mp_scene *scene) {
     const mp_json *reply = mp_command(scene, "rigs.list", mp_end(&w));
     if (!reply) return result;
     result.rigs = mp_get(reply, "rigs");
+    return result;
+}
+
+mp_object_attach_to_bone_result mp_cmd_object_attach_to_bone(mp_scene *scene, mp_object_attach_to_bone_fields fields) {
+    mp_object_attach_to_bone_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, true);
+    mp_put_text(&w, "place", fields.place, false);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.attachToBone", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_object_pick_up_result mp_cmd_object_pick_up(mp_scene *scene, mp_object_pick_up_fields fields) {
+    mp_object_pick_up_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "boneID", fields.bone_id, true);
+    mp_put_text(&w, "place", fields.place, false);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.pickUp", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_object_let_go_result mp_cmd_object_let_go(mp_scene *scene, mp_object_let_go_fields fields) {
+    mp_object_let_go_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.letGo", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_object_detach_from_bone_result mp_cmd_object_detach_from_bone(mp_scene *scene, mp_object_detach_from_bone_fields fields) {
+    mp_object_detach_from_bone_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "clipID", fields.clip_id, false);
+    if (fields.frame.set) mp_put_long(&w, "frame", fields.frame.value);
+    const mp_json *reply = mp_command(scene, "object.detachFromBone", mp_end(&w));
+    if (!reply) return result;
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
     return result;
 }
 

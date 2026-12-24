@@ -1950,6 +1950,45 @@
           "type": "array",
           "items": {
             "type": "object",
+            "allOf": [
+              {
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "attachToBone" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "skeletonID", "jointID", "offset"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" },
+                    "name": { "type": "string" },
+                    "enabled": { "type": "boolean" },
+                    "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "skeletonID": { "$ref": "#/$defs/uuid" },
+                    "jointID": { "$ref": "#/$defs/uuid" },
+                    "characterID": { "description": "The skinned object whose bone carries this one. Omitted for a bare skeleton.", "$ref": "#/$defs/uuid" },
+                    "offset": {
+                      "description": "Affine matrix between the bone, where the character shows it, and the object's own transform, in column-major order. While attached, the bone takes the place of the parent.",
+                      "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" }
+                    }
+                  }
+                }
+              },
+              {
+                "if": { "required": ["targetBone"] },
+                "then": {
+                  "properties": {
+                    "kind": { "enum": ["trackTo", "copyLocation", "copyRotation", "copyScale"] },
+                    "targetBone": {
+                      "description": "The bone that this follows in place of targetObjectID.",
+                      "type": "object",
+                      "required": ["skeletonID", "jointID"],
+                      "properties": {
+                        "skeletonID": { "$ref": "#/$defs/uuid" },
+                        "jointID": { "$ref": "#/$defs/uuid" },
+                        "characterID": { "description": "The skinned object that shows the bone. Omitted for a bare skeleton.", "$ref": "#/$defs/uuid" }
+                      }
+                    }
+                  }
+                }
+              }
+            ],
             "if": { "required": ["kind"], "properties": { "kind": { "const": "childOf" } } },
             "then": {
               "required": ["id", "name", "enabled", "influence", "targetObjectID", "inverse"],

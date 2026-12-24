@@ -1804,6 +1804,100 @@
       "summary" : "Runs one mesh operation, such as extrude or bevel, on part of a mesh."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "protect",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "protection",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "symmetric",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "protect" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "protection" : {
+            "type" : "number"
+          },
+          "symmetric" : {
+            "type" : "boolean"
+          },
+          "triangles" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "id",
+          "triangles"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.reduce",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "vertexCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "edgeCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "faceCount",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "triangles",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "before",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -2573,6 +2667,294 @@
         }
       ],
       "summary" : "Lists the armatures in the project."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "place",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "bone"
+          ]
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "ids",
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.attachToBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "place",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "keep",
+            "bone"
+          ]
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "keep",
+              "bone"
+            ],
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "ids",
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.pickUp",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Lets a bone take objects from a frame on."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.letGo",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Lets go of objects from a frame on. They stay where they are at that frame."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "clipID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "frame",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "clipID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "frame" : {
+            "type" : "integer"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "object.detachFromBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Takes objects off their bone for the whole animation, and leaves them where they are at the frame."
     },
     {
       "changes" : false,
@@ -7326,6 +7708,38 @@
             "command" : "mesh.replace",
             "name" : "replace",
             "summary" : "Gives it other points and faces."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "argument" : "triangles",
+                "field" : "triangles",
+                "from" : "argument",
+                "required" : true
+              },
+              {
+                "argument" : "protect",
+                "field" : "protect",
+                "from" : "argument"
+              },
+              {
+                "argument" : "protection",
+                "field" : "protection",
+                "from" : "argument"
+              },
+              {
+                "argument" : "symmetric",
+                "field" : "symmetric",
+                "from" : "argument"
+              }
+            ],
+            "command" : "mesh.reduce",
+            "name" : "reduce",
+            "summary" : "Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail."
           }
         ],
         "name" : "mesh",
@@ -7651,6 +8065,10 @@
       "mesh.setLayer",
       "motion.check",
       "motion.transfer",
+      "object.attachToBone",
+      "object.detachFromBone",
+      "object.letGo",
+      "object.pickUp",
       "objects.material",
       "objects.modifier",
       "objects.set",

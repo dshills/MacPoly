@@ -1604,6 +1604,23 @@ export interface AssetLibraryTool {
   readonly world?: boolean;
 }
 
+export interface ObjectAttachToBoneTool {
+  /** attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step. */
+  readonly action: "attach" | "detach" | "pick_up" | "let_go" | "list";
+  /** attach and pick_up: name or ID of the bone, such as Hand.R. */
+  readonly bone?: string;
+  /** Name or ID of the skinned character or its armature. Needed for attach and pick_up when more than one has such a bone. list: only this one. */
+  readonly character?: string;
+  /** Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips. */
+  readonly clip?: string;
+  /** pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0. */
+  readonly frame?: number;
+  /** Name or ID of the object to attach. Required except for list. */
+  readonly object?: string;
+  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. */
+  readonly place?: "keep" | "bone";
+}
+
 export interface GameAssetSetTool {
   /** Mesh objects to set up alike. */
   readonly objects: readonly string[];
@@ -1945,6 +1962,21 @@ export interface GroupEditTool {
   readonly weight?: number;
 }
 
+export interface MeshBudgetTool {
+  /** Mesh object name or UUID. */
+  readonly object: string;
+  /** Triangles to end with. The result has this many or up to a few fewer. */
+  readonly triangles: number;
+  /** Answer with the counts and change nothing (default false). */
+  readonly onlyTell?: boolean;
+  /** Parts that keep more detail, such as head and hands. A bone brings the bones below it. mask uses the sculpt mask. */
+  readonly protect?: readonly string[];
+  /** From 0 to 1 (default 0.8). 1 leaves the protected parts exactly as they are. */
+  readonly protection?: number;
+  /** Keep left and right alike when they are (default true). */
+  readonly symmetric?: boolean;
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -2091,6 +2123,8 @@ export interface ObjectTransformTool {
 export interface ObjectDuplicateTool {
   /** Object name or UUID to duplicate. */
   readonly object: string;
+  /** List what belongs to it, such as a held sword or a horse, so the copies stay together. */
+  readonly alongside?: readonly string[];
   /** Share base mesh data with source object (default false). */
   readonly linked?: boolean;
   /** Optional name for the duplicated object. */
@@ -6612,6 +6646,8 @@ export interface ConstraintAddTool {
   readonly radius?: number;
   /** Angular velocity in deg/s for orbitAround (default 45.0). */
   readonly speedDegreesPerSecond?: number;
+  /** Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
+  readonly targetBone?: string;
   /** Target name or UUID, required for a new Child Of. */
   readonly targetObject?: string;
   /** Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y. */
@@ -7182,6 +7218,11 @@ export class Tools {
     return this.session.tool("asset_library", settings);
   }
 
+  /** Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold. */
+  objectAttachToBone(settings: ObjectAttachToBoneTool): Promise<ToolReply> {
+    return this.session.tool("object_attach_to_bone", settings);
+  }
+
   /** Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level. */
   gameAssetSet(settings: GameAssetSetTool): Promise<ToolReply> {
     return this.session.tool("game_asset_set", settings);
@@ -7257,6 +7298,11 @@ export class Tools {
     return this.session.tool("group_edit", settings);
   }
 
+  /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
+  meshBudget(settings: MeshBudgetTool): Promise<ToolReply> {
+    return this.session.tool("mesh_budget", settings);
+  }
+
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
   collectionExportAll(settings: CollectionExportAllTool): Promise<ToolReply> {
     return this.session.tool("collection_export_all", settings);
@@ -7302,7 +7348,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
+  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }
