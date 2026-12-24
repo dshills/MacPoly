@@ -15,7 +15,7 @@ public final class MCPScriptTools: ScriptTools {
 
     /// Settings that name a file, and settings that name a folder.
     static let fileSettings: Set<String> = ["path", "paths", "outputPath", "inputPath", "stampPath"]
-    static let folderSettings: Set<String> = ["outputDirectory", "aovDir", "root"]
+    static let folderSettings: Set<String> = ["outputDirectory", "aovDir", "root", "library"]
     /// Settings that become part of a file name.
     static let nameSettings: Set<String> = ["baseName", "bundleName", "assetName", "usdzFilename"]
 

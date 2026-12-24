@@ -60,9 +60,9 @@ enum ConfinedTools {
         shape_key_set_weight studio_stage_scene uv_edit uv_project uv_smart_unwrap uv_unwrap_and_pack
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 
-    /// These always read or write a file.
+    /// These always read or write a file. `asset_library` looks in the artist's other projects, even when it names none.
     static let refused = Set("""
-        collection_export_all compositor_apply_graph deliver_asset_package export_glb export_obj export_stl export_usdz import_fbx import_scene import_stl import_usdz
+        asset_library collection_export_all compositor_apply_graph deliver_asset_package export_glb export_obj export_stl export_usdz import_fbx import_scene import_stl import_usdz
         render_aov_passes render_movie render_turntable_mp4 scene_compare_render_modes scene_export_all_formats scene_export_glb_and_usdz
         scene_export_lookboard_contact_sheet scene_export_showcase_bundle scene_export_studio_portfolio_html
         scene_export_turntable_frames_manifest uv_layout_image
