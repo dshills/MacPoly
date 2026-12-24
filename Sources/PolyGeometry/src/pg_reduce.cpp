@@ -70,6 +70,7 @@ struct Reducer {
         PGVec3d p;
         Quadric q;
         double area = 0;   // of the surface that came together here
+        double worth = 1;  // more on and around small details
         double bending = 0; // what joining bones has cost so far
         float keep = 0;
         uint32_t version = 0, mirror = kNone;
@@ -81,7 +82,8 @@ struct Reducer {
         bool locked() const { return keep >= 0.999f; }
     };
     struct Triangle {
-        uint32_t v[3], w[3], face, part;
+        uint32_t v[3], w[3], face, part, region;
+        PGVec3f facing; // at first
         bool alive = true, changed = false;
         int slot(uint32_t vertex) const { return v[0] == vertex ? 0 : v[1] == vertex ? 1 : v[2] == vertex ? 2 : -1; }
     };
@@ -89,6 +91,7 @@ struct Reducer {
         double cost;
         uint32_t u, v, versionU, versionV;
         PGVec3d p;
+        bool open; // could also end up at u or at v
         bool operator>(const Join& o) const { return cost != o.cost ? cost > o.cost : u != o.u ? u > o.u : v > o.v; }
     };
 
@@ -99,7 +102,8 @@ struct Reducer {
     std::vector<Triangle> tris;
     std::vector<Mix> corners; // what each distinct corner is made of
     std::unordered_map<EdgeKey, Mark, EdgeKeyHash> marks;
-    std::vector<uint32_t> partCount;
+    std::vector<uint32_t> partCount, regionCount; // triangles in each separate piece, and in each area of one material
+    std::unordered_map<EdgeKey, std::array<uint32_t, 2>, EdgeKeyHash> sides;
     PGVec3d middle{};
     double scale = 1, plane = 0;
     int axis = -1;
@@ -153,7 +157,18 @@ struct Reducer {
         }
         if (options.symmetric) findMirror();
         readTriangles();
+        findDetails();
+        for (auto& t : tris) {
+            const auto n = cross(sub(verts[t.v[1]].p, verts[t.v[0]].p), sub(verts[t.v[2]].p, verts[t.v[0]].p));
+            const double twice = length(n);
+            if (twice > 1e-18) t.facing = {float(n.x / twice), float(n.y / twice), float(n.z / twice)};
+            if (twice > 1e-18) for (uint32_t v : t.v) {
+                verts[v].q.plane(mul(n, 1 / twice), verts[t.v[0]].p, verts[v].worth * twice / 6);
+                verts[v].area += verts[v].worth * twice / 6;
+            }
+        }
         readLines();
+        sides.clear();
     }
 
     // Numbers that a point and its mirror image share, to cut both of two mirrored quads the same way.
@@ -201,12 +216,6 @@ struct Reducer {
                     verts[made.v[k]].triangles.push_back(uint32_t(tris.size()));
                 }
                 made.face = f;
-                const auto n = cross(sub(verts[made.v[1]].p, verts[made.v[0]].p), sub(verts[made.v[2]].p, verts[made.v[0]].p));
-                const double twice = length(n);
-                if (twice > 1e-18) for (uint32_t v : made.v) {
-                    verts[v].q.plane(mul(n, 1 / twice), verts[made.v[0]].p, twice / 6);
-                    verts[v].area += twice / 6;
-                }
                 tris.push_back(made);
             }
         }
@@ -223,15 +232,54 @@ struct Reducer {
             ++partCount[t.part];
         }
         report.parts = uint32_t(partCount.size());
-    }
-
-    void readLines() {
-        std::unordered_map<EdgeKey, std::array<uint32_t, 2>, EdgeKeyHash> sides;
         sides.reserve(tris.size() * 2);
         for (uint32_t i = 0; i < tris.size(); ++i) for (int k = 0; k < 3; ++k) {
             auto [it, fresh] = sides.try_emplace(EdgeKey(tris[i].v[k], tris[i].v[(k + 1) % 3]), std::array<uint32_t, 2>{i, kNone});
             if (!fresh) it->second[1] = i;
         }
+    }
+
+    // Eyes, lips and buttons are tiny, yet they are what people look at. They count for more,
+    // and so does the surface right around them, which would otherwise swallow them.
+    void findDetails() {
+        std::vector<uint32_t> root(tris.size());
+        std::iota(root.begin(), root.end(), 0);
+        auto find = [&](uint32_t t) { while (root[t] != t) t = root[t] = root[root[t]]; return t; };
+        for (const auto& [key, pair] : sides)
+            if (pair[1] != kNone && src.faces[tris[pair[0]].face].materialSlot == src.faces[tris[pair[1]].face].materialSlot) root[find(pair[0])] = find(pair[1]);
+        struct Region { PGVec3d center{0, 0, 0}; double area = 0, radius = 0; };
+        std::vector<Region> regions;
+        std::unordered_map<uint32_t, uint32_t> number;
+        double total = 0;
+        auto middleOf = [&](const Triangle& t) { return mul(add(add(verts[t.v[0]].p, verts[t.v[1]].p), verts[t.v[2]].p), 1.0 / 3); };
+        for (uint32_t i = 0; i < tris.size(); ++i) {
+            auto& t = tris[i];
+            t.region = number.try_emplace(find(i), uint32_t(number.size())).first->second;
+            if (t.region >= regions.size()) { regions.push_back({}); regionCount.push_back(0); }
+            ++regionCount[t.region];
+            const double area = length(cross(sub(verts[t.v[1]].p, verts[t.v[0]].p), sub(verts[t.v[2]].p, verts[t.v[0]].p))) / 2;
+            regions[t.region].center = add(regions[t.region].center, mul(middleOf(t), area));
+            regions[t.region].area += area;
+            total += area;
+        }
+        if (regions.size() < 2) return;
+        std::vector<uint32_t> small;
+        for (uint32_t r = 0; r < regions.size(); ++r) if (regions[r].area > 0 && regions[r].area < 0.01 * total) {
+            regions[r].center = mul(regions[r].center, 1 / regions[r].area);
+            small.push_back(r);
+        }
+        if (small.empty() || small.size() > 200) return; // a heap of screws is no detail
+        const double most = kDetailWorth * std::min(1.0, 24.0 / double(small.size()));
+        auto worth = [&](uint32_t r) { return most * std::min(8.0, std::sqrt(0.01 * total / regions[r].area)); };
+        for (const auto& t : tris) for (uint32_t v : t.v) regions[t.region].radius = std::max(regions[t.region].radius, dist(verts[v].p, regions[t.region].center));
+        for (auto& v : verts) for (uint32_t r : small) {
+            const double away = dist(v.p, regions[r].center) / regions[r].radius;
+            if (away < 2.5) v.worth = std::max(v.worth, 1 + worth(r) * std::min(1.0, (2.5 - away) / 1.3));
+        }
+    }
+    static constexpr double kDetailWorth = 4;
+
+    void readLines() {
         for (const auto& [key, pair] : sides) {
             const uint32_t a = uint32_t(key.a), b = uint32_t(key.b);
             const auto &first = tris[pair[0]];
@@ -267,7 +315,7 @@ struct Reducer {
                 if (t == kNone) continue;
                 const auto side = normalize(cross(along, normalOf(tris[t])));
                 if (lengthSq(side) < 0.5) continue;
-                for (uint32_t v : {a, b}) verts[v].q.plane(side, verts[a].p, strength * lengthSq(along));
+                for (uint32_t v : {a, b}) verts[v].q.plane(side, verts[a].p, strength * verts[v].worth * lengthSq(along));
             }
         }
         for (uint32_t v = 0; v < verts.size(); ++v) countLines(v);
@@ -340,7 +388,7 @@ struct Reducer {
 
     int linesAt(const Vertex& v) const { return stage == 0 ? v.lines[0] : stage == 1 ? v.lines[1] : 0; }
 
-    bool judge(uint32_t u, uint32_t v, Join& out) const {
+    bool judge(uint32_t u, uint32_t v, Join& out, int place = 0) const { // place: 1 at u, 2 at v
         const auto &a = verts[u], &b = verts[v];
         if (u == v || !a.alive || !b.alive || (a.locked() && b.locked())) return false;
         const auto* m = mark(u, v);
@@ -364,6 +412,7 @@ struct Reducer {
         PGVec3d p = center;
         if (holdA) p = a.p;
         else if (holdB) p = b.p;
+        else if (place) p = place == 1 ? a.p : b.p;
         else if (across) {
             p = onPlane(q.best(onPlane(center)));
         } else {
@@ -393,11 +442,73 @@ struct Reducer {
         double cost = q.at(p) + a.bending + b.bending + (0.15 * bend * bend + 2e-4) * apart * area;
         const double keep = std::max(a.keep, b.keep);
         if (keep > 0 && !a.locked() && !b.locked()) cost *= 1 + 60 * keep * keep / (1.02 - keep);
-        out = {cost, u, v, a.version, b.version, p};
+        out = {cost, u, v, a.version, b.version, p, !holdA && !holdB && !across && !place};
+        return true;
+    }
+
+    // MARK: Poses
+
+    using Weights = std::vector<std::pair<uint32_t, double>>;
+
+    PGVec3d posed(uint32_t pose, const Weights& bones, const PGVec3d& p, bool direction = false) const {
+        const auto at = direction ? p : add(mul(p, 1 / scale), middle);
+        PGVec3d out{0, 0, 0};
+        for (const auto& [bone, w] : bones) {
+            const double* m = options.poses + (size_t(pose) * options.boneCount + bone) * 16;
+            out.x += w * (m[0] * at.x + m[4] * at.y + m[8] * at.z + (direction ? 0 : m[12]));
+            out.y += w * (m[1] * at.x + m[5] * at.y + m[9] * at.z + (direction ? 0 : m[13]));
+            out.z += w * (m[2] * at.x + m[6] * at.y + m[10] * at.z + (direction ? 0 : m[14]));
+        }
+        return out;
+    }
+
+    // How far a triangle faces the way that its bones would turn it. Below 0 it is inside out.
+    double outward(uint32_t pose, const std::array<PGVec3d, 3>& rest, const std::array<const Weights*, 3>& bones) const {
+        const auto n = normalize(cross(sub(rest[1], rest[0]), sub(rest[2], rest[0])));
+        PGVec3d want{0, 0, 0};
+        std::array<PGVec3d, 3> at;
+        for (int k = 0; k < 3; ++k) {
+            at[k] = posed(pose, *bones[k], rest[k]);
+            want = add(want, posed(pose, *bones[k], n, true));
+        }
+        return dot(normalize(cross(sub(at[1], at[0]), sub(at[2], at[0]))), normalize(want));
+    }
+
+    bool bendsWell(uint32_t u, uint32_t v, const PGVec3d& p) const {
+        const auto &a = verts[u], &b = verts[v];
+        if (!options.poses || a.bones.empty() || b.bones.empty()) return true;
+        Weights bones = a.bones;
+        blend(bones, b.bones, shareOf(a.p, b.p, p), 8);
+        for (int end = 0; end < 2; ++end) {
+            const uint32_t from = end ? v : u, other = end ? u : v;
+            for (uint32_t i : verts[from].triangles) {
+                const auto& t = tris[i];
+                if (!t.alive || t.slot(other) >= 0) continue;
+                const int k = t.slot(from);
+                std::array<PGVec3d, 3> was = {verts[t.v[0]].p, verts[t.v[1]].p, verts[t.v[2]].p}, now = was;
+                std::array<const Weights*, 3> old = {&verts[t.v[0]].bones, &verts[t.v[1]].bones, &verts[t.v[2]].bones}, next = old;
+                now[k] = p;
+                next[k] = &bones;
+                if (next[0]->empty() || next[1]->empty() || next[2]->empty()) continue;
+                bool rigid = true;
+                for (int j = 0; j < 3; ++j) rigid = rigid && next[j]->size() == 1 && (*next[j])[0].first == (*next[0])[0].first;
+                if (rigid) continue;
+                for (uint32_t pose = 0; pose < options.poseCount; ++pose) {
+                    const double out = outward(pose, now, next);
+                    if (out < 0.2 && out < outward(pose, was, old)) return false;
+                }
+            }
+        }
         return true;
     }
 
     // MARK: Joining
+
+    static double shareOf(const PGVec3d& a, const PGVec3d& b, const PGVec3d& p) {
+        const auto way = sub(b, a);
+        const double run = lengthSq(way);
+        return dist(p, a) == 0 ? 0 : dist(p, b) == 0 ? 1 : run > 0 ? std::clamp(dot(sub(p, a), way) / run, 0.0, 1.0) : 0.5;
+    }
 
     std::vector<uint32_t> shared;
 
@@ -416,6 +527,11 @@ struct Reducer {
             if (w != u && w != v && stamp[w] == seen) { stamp[w] = tick; ++common; }
         if (common != shared.size()) return false;
         if (partCount[tris[shared[0]].part] <= (verts[u].border || verts[v].border ? 2u : 4u)) return false;
+        // An iris stays, if only as two triangles.
+        if (stage < 2) for (uint32_t t : shared) {
+            const uint32_t r = tris[t].region, lost = uint32_t(std::count_if(shared.begin(), shared.end(), [&](uint32_t o) { return tris[o].region == r; }));
+            if (regionCount[r] < lost + 2) return false;
+        }
         for (int end = 0; end < 2; ++end) {
             const uint32_t from = end ? v : u, other = end ? u : v;
             for (uint32_t i : verts[from].triangles) {
@@ -430,16 +546,17 @@ struct Reducer {
                 const double slim = now / longest, slimBefore = was / std::max({lengthSq(edge), lengthSq(sub(verts[from].p, a)), lengthSq(sub(verts[from].p, b)), 1e-300});
                 if (slim < 0.04 && slim < slimBefore) return false; // a needle
                 if (was > 1e-14 && dot(before, after) < (stage < 2 ? 0.25 : 0.05) * was * now) return false;
+                // Many small turns must not add up to a fold.
+                const double facing = after.x * t.facing.x + after.y * t.facing.y + after.z * t.facing.z;
+                if (stage < 2 && facing < 0.15 * now && facing < dot(before, {t.facing.x, t.facing.y, t.facing.z}) / std::max(was, 1e-300) * now) return false;
             }
         }
-        return true;
+        return stage == 2 || bendsWell(u, v, p);
     }
 
     void join(uint32_t u, uint32_t v, PGVec3d p) { // after `fits`
         auto &a = verts[u], &b = verts[v];
-        const auto way = sub(b.p, a.p);
-        const double run = lengthSq(way);
-        const double t = dist(p, a.p) == 0 ? 0 : dist(p, b.p) == 0 ? 1 : run > 0 ? std::clamp(dot(sub(p, a.p), way) / run, 0.0, 1.0) : 0.5;
+        const double t = shareOf(a.p, b.p, p);
         std::vector<std::array<uint32_t, 3>> merged; // corner at u, corner at v, the new one
         for (uint32_t i : shared) {
             const uint32_t x = tris[i].w[tris[i].slot(u)], y = tris[i].w[tris[i].slot(v)];
@@ -452,6 +569,7 @@ struct Reducer {
             tris[i].alive = false;
             --live;
             --partCount[tris[i].part];
+            --regionCount[tris[i].region];
         }
         // Lines along v become lines along u.
         std::vector<uint32_t> around;
@@ -559,7 +677,8 @@ struct Reducer {
                     const Join next = heap.top();
                     heap.pop();
                     if (!verts[next.u].alive || !verts[next.v].alive || verts[next.u].version != next.versionU || verts[next.v].version != next.versionV) continue;
-                    if (work(next, heap) && stage) report.crossedSeams = true;
+                    if (work(next, heap)) report.crossedSeams = report.crossedSeams || stage > 0;
+                    else if (next.open) for (int place : {1, 2}) if (judge(next.u, next.v, join, place)) heap.push(join);
                 }
                 if (live == before) break;
             }

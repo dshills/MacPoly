@@ -1286,6 +1286,7 @@
 		E80DD6CA2408C51EE5E1FAC3 /* PhysicsTestShapes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6BE005E978C0FF34015F63B /* PhysicsTestShapes.swift */; };
 		E864621FE042F28BE6DFB34C /* MaterialNodeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EF73B91C88BF2D84959378E /* MaterialNodeSession.swift */; };
 		E87A69D43BBFFF5F2E5BF63A /* ValidateInspectCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE562B5EAD7E44A958DEF4C8 /* ValidateInspectCommands.swift */; };
+		E92FAEB28558187A19182BF8 /* pg_reduce.cpp in Sources */ = {isa = PBXBuildFile; fileRef = EFF1A77E39FAAD6C13EFBCF0 /* pg_reduce.cpp */; };
 		E95EDED870CA0264E9A92564 /* ShapingModifierView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67E615E950FFA82C71020175 /* ShapingModifierView.swift */; };
 		E96F6694A4844873267BCC3D /* HeatWeights.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE03C1172F3F6D198FE47346 /* HeatWeights.swift */; };
 		E97D8161349006CA21B67B17 /* AssetExtract.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9D787FB93008FD4D6A769AA /* AssetExtract.swift */; };
@@ -2897,6 +2898,7 @@
 		A1B7640777C9D9D0659072CF /* MacPolyIntegrationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacPolyIntegrationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1E605C4A11A36D1A65F8FB0 /* PaintLayerRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintLayerRenderTests.swift; sourceTree = "<group>"; };
 		A1F73A64E94089ECEBFF9E12 /* OrbitalAerospaceGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrbitalAerospaceGenerators.swift; sourceTree = "<group>"; };
+		A22327C3DF18A9F0F8441971 /* pg_reduce.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = pg_reduce.h; sourceTree = "<group>"; };
 		A26CD1C119F3A5D492DE5FDC /* MCPSettingCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSettingCheck.swift; sourceTree = "<group>"; };
 		A27EABED4E5012E1E90366B6 /* BrushOperatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrushOperatorTests.swift; sourceTree = "<group>"; };
 		A2A1F4D35D71AC0994DE52AA /* DopeSheetPainter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DopeSheetPainter.swift; sourceTree = "<group>"; };
@@ -3282,6 +3284,7 @@
 		EF3967EB9AF77F3D7643C4BD /* TimelineWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineWorkspaceView.swift; sourceTree = "<group>"; };
 		EFC48700D1DB9E3F48B77A34 /* StoragePipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoragePipeline.swift; sourceTree = "<group>"; };
 		EFC4B44502BDB834BFC0587C /* FluidPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FluidPreviewTests.swift; sourceTree = "<group>"; };
+		EFF1A77E39FAAD6C13EFBCF0 /* pg_reduce.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_reduce.cpp; sourceTree = "<group>"; };
 		F088641C14CE6A90CFC76887 /* RecoveryDialogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryDialogView.swift; sourceTree = "<group>"; };
 		F0A26587B71FD89ED3DFF213 /* USDExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USDExchangeTests.swift; sourceTree = "<group>"; };
 		F0C902854BC2B311DF1838AC /* TriangleDeformationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TriangleDeformationTests.swift; sourceTree = "<group>"; };
@@ -4285,6 +4288,7 @@
 				1D0564E1BAD691FA3F4395FF /* pg_quad_field.hpp */,
 				B52DAA5E9B80937A04E62038 /* pg_quad_remesh.cpp */,
 				837F2311D7A850E2DA36046C /* pg_reach.cpp */,
+				EFF1A77E39FAAD6C13EFBCF0 /* pg_reduce.cpp */,
 				788F17C21A2FDA3BC38BA534 /* pg_remesh_decimate.cpp */,
 				2A6A46C95520D9470250BAEA /* pg_rework.hpp */,
 				F86FB494E8D7EE857C8173A6 /* pg_sculpt_options.cpp */,
@@ -4353,6 +4357,7 @@
 			children = (
 				E683C6B911CB8E479CCCE633 /* module.modulemap */,
 				413FA202E08B863F9CCC35E4 /* pg_reach.h */,
+				A22327C3DF18A9F0F8441971 /* pg_reduce.h */,
 				A8E39E95E5C30738F646BFEC /* poly_geometry.h */,
 			);
 			path = include;
@@ -6877,6 +6882,7 @@
 				1BB92D2A04B3DA1FEF490976 /* pg_quad_field.cpp in Sources */,
 				9EC72481C7A5218987BF4893 /* pg_quad_remesh.cpp in Sources */,
 				3756570400AF8183DD6882DD /* pg_reach.cpp in Sources */,
+				E92FAEB28558187A19182BF8 /* pg_reduce.cpp in Sources */,
 				0A5036270AE1B96A27B042F6 /* pg_remesh_decimate.cpp in Sources */,
 				913558C37E98D447D42CF6CE /* pg_sculpt.cpp in Sources */,
 				303B1BA3493707372DB48957 /* pg_sculpt_options.cpp in Sources */,

@@ -12,6 +12,8 @@ typedef struct PGReduceOptions {
     const float* keep;     // null, or one weight per vertex. 1 leaves the vertex exactly as it is, less keeps more detail
     const uint16_t* bones; // null, or four bones per vertex and their shares. Detail stays where the shares change
     const float* shares;
+    const double* poses;   // null, or for each pose one matrix per bone, by columns, from the mesh at rest to the pose
+    uint32_t poseCount, boneCount; // nothing may turn inside out in these poses
 } PGReduceOptions;
 
 typedef struct PGReduceReport {
