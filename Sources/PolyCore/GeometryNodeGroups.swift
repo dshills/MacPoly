@@ -64,7 +64,7 @@ extension UUID {
 extension NodeID {
     /// The identity that a node inside a group has in the graph around it. Applying it twice leads back, so nodes keep
     /// their identity when they become a group. Scattered points are seeded with it and stay where they were.
-    func inside(_ group: NodeID) -> NodeID { NodeID(rawValue: rawValue.combined(with: group.rawValue)) }
+    public func inside(_ group: NodeID) -> NodeID { NodeID(rawValue: rawValue.combined(with: group.rawValue)) }
 }
 
 // MARK: - Looking things up

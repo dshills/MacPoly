@@ -36,6 +36,7 @@ struct GeometryGraphInspector: View {
                     .accessibilityIdentifier("macpoly.inspector.geometryNodes.starter.\(starter.rawValue)")
                 }
             }
+            GeometryGroupMenu(editor: editor)
         }
     }
 
@@ -107,7 +108,7 @@ struct GeometryGraphInspector: View {
         case .collection: return .collection
         case .object:
             let curve = input.targets.contains { target in
-                target.place == .setting && graph.nodes.first { $0.id == target.nodeID }?.kind.parameter(target.key)?.reference == .curve
+                target.place == .setting && graph.nodes.first { $0.id == target.nodeID }.flatMap { graph.parameter(target.key, of: $0) }?.reference == .curve
             }
             return curve ? .curve : .object
         default: return nil
@@ -140,7 +141,7 @@ struct GeometryGraphInspector: View {
     }
 }
 
-private struct GeometryInputForm: View {
+struct GeometryInputForm: View {
     let input: GeometryGraphInput
     let save: (GeometryGraphInput) -> Void
     @State private var name = ""

@@ -41,16 +41,21 @@ public enum GeometryReadyGroup: String, CaseIterable, Sendable, Identifiable {
             NodeLink(id: UUID(uuid: (0x4D, 0x50, 0x47, 0x4C, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, self == .fence ? 1 : 2, UInt8(i + 1))),
                      fromNodeID: ends[link.fromNodeID] ?? link.fromNodeID, fromSocket: link.fromSocket,
                      toNodeID: ends[link.toNodeID] ?? link.toNodeID, toSocket: link.toSocket)
-        }, inputs: made.inputs)
+        }, inputs: made.inputs.map { input in
+            // A fence can be for a doll's house or a field. The sliders fit themselves to the value.
+            var input = input
+            if input.kind == .float, input.maximum != nil { input.maximum = 10_000 }
+            return input
+        })
     }
 
     /// Values that fit the object, where the group needs any.
     func values(fitting bounds: BoundingBox3d) -> [String: NodeValue] {
         guard self == .roof, bounds.max.x > bounds.min.x, bounds.max.z > bounds.min.z else { return [:] }
         let size = bounds.max - bounds.min, middle = (bounds.max + bounds.min) / 2, short = min(size.x, size.z)
-        func fit(_ x: Double) -> NodeValue { .float(min(1000, max(0.05, x))) }
-        return ["width": fit(size.x), "length": fit(size.z), "height": fit(short * 0.45), "overhang": .float(min(100, short * 0.08)),
-                "thickness": .float(min(10, max(0.001, short * 0.04))), "along": .bool(size.x > size.z),
+        func fit(_ x: Double) -> NodeValue { .float(min(10_000, max(0.05, x))) }
+        return ["width": fit(size.x), "length": fit(size.z), "height": fit(short * 0.45), "overhang": .float(min(10_000, short * 0.08)),
+                "thickness": .float(min(10_000, max(0.001, short * 0.04))), "along": .bool(size.x > size.z),
                 "place": .vec3(SIMD3(middle.x, bounds.max.y, middle.z))]
     }
 
@@ -92,14 +97,45 @@ public enum GeometryReadyGroup: String, CaseIterable, Sendable, Identifiable {
         build.link(under, "Geometry", both, "GeometryB")
         build.link(both, "Geometry", closed, "Geometry")
         build.link(closed, "Geometry", color, "Geometry")
-        build.finish(color, column: 6)
-        build.offer("height", "Height", .float(0.9), 0...1000, [.init(slopes, .field, key: "height")])
-        build.offer("overhang", "Overhang", .float(0.16), 0...100, [.init(slopes, .field, key: "overhang")])
-        build.offer("thickness", "Thickness", .float(0.08), 0.001...10, [.init(thick, key: "distance")])
-        build.offer("width", "Width", .float(2), 0.05...1000, [.init(slopes, .field, key: "width")])
-        build.offer("length", "Length", .float(2), 0.05...1000, [.init(slopes, .field, key: "length")])
-        build.offer("along", "Ridge along the Width", .bool(false), nil, [.init(slopes, .field, key: "along")])
-        build.offer("place", "Place", .vec3(SIMD3(0, 1, 0)), nil, [.init(slopes, .field, key: "place")])
+        // The walls under the ridge, in the material of the house. A cylinder with three sides, laid down: its first
+        // corner becomes the ridge, and the other two lie 0.866 to each side. Mirrored, because laying it down turns it inside out.
+        let block = build.add("Gable Block", .primitiveCylinder, 0, 2, ["radius": .float(1), "height": .float(2), "segments": .int(3)])
+        let gable = build.add("Gable Walls", .setPosition, 1, 2, [:], .init(sockets: [
+            .init(id: "width", name: "Width", value: .float(2)), .init(id: "length", name: "Length", value: .float(2)),
+            .init(id: "height", name: "Height", value: .float(0.9)), .init(id: "along", name: "Ridge along the Width", value: .bool(false)),
+            .init(id: "place", name: "Place", value: .vec3(SIMD3(0, 1, 0))),
+            .init(id: "half", name: "Half", value: .float(0.5)), .init(id: "zero", name: "Zero", value: .float(0)),
+            .init(id: "side", name: "Corner to Wall", value: .float(-2 / 3.0.squareRoot()))
+        ], nodes: [
+            .init("width", .input, key: "width"), .init("length", .input, key: "length"), .init("height", .input, key: "height"), .init("side", .input, key: "side"),
+            .init("along", .input, key: "along"), .init("place", .input, key: "place"), .init("half", .input, key: "half"), .init("zero", .input, key: "zero"),
+            .init("start", .position), .init("sx", .x, inputs: ["vector": "start"]), .init("sy", .y, inputs: ["vector": "start"]), .init("sz", .z, inputs: ["vector": "start"]),
+            .init("top", .greaterThan, inputs: ["a": "sz", "b": "zero"]),
+            .init("across", .select, inputs: ["condition": "along", "a": "length", "b": "width"]),
+            .init("ridge", .select, inputs: ["condition": "along", "a": "width", "b": "length"]),
+            .init("wall", .multiply, inputs: ["a": "across", "b": "half"]), .init("end", .multiply, inputs: ["a": "ridge", "b": "half"]),
+            .init("out", .multiply, inputs: ["a": "sx", "b": "side"]), .init("wide", .multiply, inputs: ["a": "out", "b": "wall"]), .init("u", .select, inputs: ["condition": "top", "a": "zero", "b": "wide"]),
+            .init("v", .multiply, inputs: ["a": "sy", "b": "end"]), .init("y", .select, inputs: ["condition": "top", "a": "height", "b": "zero"]),
+            .init("minusU", .subtract, inputs: ["a": "zero", "b": "u"]),
+            .init("x", .select, inputs: ["condition": "along", "a": "v", "b": "u"]), .init("z", .select, inputs: ["condition": "along", "a": "minusU", "b": "v"]),
+            .init("shape", .combine, inputs: ["x": "x", "y": "y", "z": "z"]), .init("position", .addVectors, inputs: ["a": "shape", "b": "place"])
+        ], outputs: ["position": "position"]))
+        let walled = build.add("Roof and Walls", .joinGeometry, 6, 1)
+        let choice = build.add("Closed Ends", .switchGeometry, 7, 0, ["switch": .bool(true)])
+        build.link(block, "Geometry", gable, "Geometry")
+        build.link(color, "Geometry", walled, "GeometryA")
+        build.link(gable, "Geometry", walled, "GeometryB")
+        build.link(color, "Geometry", choice, "GeometryA")
+        build.link(walled, "Geometry", choice, "GeometryB")
+        build.finish(choice, column: 8)
+        build.offer("height", "Height", .float(0.9), 0...10_000, [.init(slopes, .field, key: "height"), .init(gable, .field, key: "height")])
+        build.offer("overhang", "Overhang", .float(0.16), 0...10_000, [.init(slopes, .field, key: "overhang")])
+        build.offer("thickness", "Thickness", .float(0.08), 0.001...10_000, [.init(thick, key: "distance")])
+        build.offer("ends", "Closed Ends", .bool(true), nil, [.init(choice, key: "switch")])
+        build.offer("width", "Width", .float(2), 0.05...10_000, [.init(slopes, .field, key: "width"), .init(gable, .field, key: "width")])
+        build.offer("length", "Length", .float(2), 0.05...10_000, [.init(slopes, .field, key: "length"), .init(gable, .field, key: "length")])
+        build.offer("along", "Ridge along the Width", .bool(false), nil, [.init(slopes, .field, key: "along"), .init(gable, .field, key: "along")])
+        build.offer("place", "Place", .vec3(SIMD3(0, 1, 0)), nil, [.init(slopes, .field, key: "place"), .init(gable, .field, key: "place")])
         build.offer("material", "Material Slot", .int(0), 0...255, [.init(color, key: "materialSlot")])
         return GeometryNodeGraph(name: title, nodes: build.nodes, links: build.links, inputs: build.inputs)
     }
@@ -150,6 +186,8 @@ public extension DocumentSnapshot {
         let how = placement ?? (entry != nil ? .through : isCurve && data.geometryGraph == nil ? .replace : .add)
         guard how != .through || entry != nil else { throw PolyCoreError.invalidOperation("No geometry goes into “\(group.name)”. Add it to what is there, or replace it.") }
         let row = graph.nodes.count - 1
+        // Below the wire that goes past it.
+        if how == .add { graph.nodes[row].canvasPosition.y += 90 }
         if let ready = GeometryReadyGroup.allCases.first(where: { $0.groupID == id }), let mesh = meshes[data.meshID] {
             // An edited version may have other settings, so take only what still fits.
             let body = group.body(with: graph.groups)
@@ -158,6 +196,11 @@ public extension DocumentSnapshot {
             }
         }
         graph.nodes[row].parameters.merge(values) { $1 }
+        // Shown on the object, so that nobody has to open the graph to change them.
+        for input in group.inputs {
+            let known = graph.inputs.contains { $0.name == input.name }
+            try graph.expose(.init(node, key: input.id), name: known ? "\(group.name) \(input.name)" : input.name)
+        }
         graph.links.removeAll { $0.toNodeID == output && $0.toSocket == "Geometry" }
         if how == .through, let now, let entry {
             graph.links.append(NodeLink(fromNodeID: now.fromNodeID, fromSocket: now.fromSocket, toNodeID: node, toSocket: entry.id))

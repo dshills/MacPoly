@@ -144,8 +144,9 @@ extension MCPToolRegistry {
             _ = try await commit(.batch(commands: graphs.map { .setGeometryGraph(objectID: $0.id, graph: $0.graph) }, label: label), label: label,
                                  checking: graphs.map(\.id), since: snapshot)
             return .json(.object(["group": .string(group.id.uuidString), "name": .string(group.name), "objects": .array(nodes.map { object, node in
-                .object(["object": .string(object.name), "id": .string(object.id.uuidString), "node": .string(node.uuidString)])
-            })]))
+                .object(["object": .string(object.name), "id": .string(object.id.uuidString), "node": .string(node.uuidString),
+                         "inputs": .array(graphs.first { $0.id == object.id }?.graph?.inputs.filter { $0.targets.contains { $0.nodeID == node } }.map { .string($0.name) } ?? [])])
+            }), "next": .string("geo_nodes_set_inputs gives one object its own values.")]))
         default:
             let (object, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
             guard let graph = object.kind.meshData?.geometryGraph else { throw graphProblem("‘\(object.name)’ has no geometry nodes.") }

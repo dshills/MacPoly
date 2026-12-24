@@ -23,10 +23,11 @@ final class GeometryReadyGroupTests: XCTestCase {
 
     func testARoofIsClosedAndSitsOnItsHouse() throws {
         let box = MeshHandle.cube(size: .one), size = box.bounds.max - box.bounds.min
+        var volumes: [Double] = []
         let (snapshot, house) = try scene(box)
-        for along in [false, true] {
+        for (along, ends) in [(false, false), (true, false), (false, true), (true, true)] {
             let graph = try snapshot.addingGeometryGroup(GeometryReadyGroup.roof.groupID, to: house, placement: .replace,
-                                                         values: ["along": .bool(along), "length": .float(size.z * 2)])
+                                                         values: ["along": .bool(along), "ends": .bool(ends), "length": .float(size.z * 2)])
             let mesh = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: box).get().mesh
             withExtendedLifetime(mesh) {
                 let bounds = mesh.bounds, points = mesh.vertices.map { SIMD3<Double>($0.position.x, $0.position.y, $0.position.z) }
@@ -46,9 +47,14 @@ final class GeometryReadyGroupTests: XCTestCase {
                     }
                 }
                 XCTAssertTrue(uses.values.allSatisfy { $0 == 2 }, "along \(along)")
+                // The walls add half a box under the ridge.
+                volumes.append(volume)
                 XCTAssertGreaterThan(volume, 0, "along \(along)")
             }
         }
+        let wall = size.x * size.z * 2 * size.x * 0.45 / 2
+        XCTAssertEqual(volumes[2] - volumes[0], wall, accuracy: 0.001)
+        XCTAssertEqual(volumes[3] - volumes[1], wall, accuracy: 0.001)
         // By default the house stays, with the roof on top.
         let both = try GeometryNodeEvaluator.evaluate(graph: try snapshot.addingGeometryGroup(GeometryReadyGroup.roof.groupID, to: house), inputMesh: box).get().mesh
         XCTAssertEqual(both.bounds.min.y, box.bounds.min.y, accuracy: 1e-9)

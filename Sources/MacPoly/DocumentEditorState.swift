@@ -4001,7 +4001,7 @@ public final class DocumentEditorState {
             return false
         }
         guard !graphs.isEmpty else { return false }
-        let lost = snapshot.geometryKeysLost(to: graphs)
+        let lost = snapshot.geometryKeysLost(to: snapshot.followingGroupEdits(graphs))
         if let lost, !confirmRemovingKeys(lost.names) { return false }
         return commit(snapshot.settingGeometryGraphs(graphs, label: label, removingKeys: lost != nil))
     }

@@ -81,7 +81,8 @@ struct GeometryValueControl: View {
     /// A setting may allow a million, but a slider that long cannot be aimed.
     private func reach(_ x: Double) -> ClosedRange<Double> {
         if let range, range.upperBound - range.lowerBound <= 1000 { return range }
-        var top = value.intValue == nil ? 2.0 : 100.0
+        var top = 2.0
+        if case .int = value { top = 100 }
         while top <= abs(x) { top *= 10 }
         let low = max(range?.lowerBound ?? -.infinity, -top), high = min(range?.upperBound ?? .infinity, top)
         return low < high ? low...high : low...(low + 1)
@@ -150,6 +151,8 @@ struct GeometryNodeSettings: View {
     let node: GeometryNode
     let host: ObjectID
     let editor: DocumentEditorState
+    /// The settings of a group are in the graph around it.
+    var graph: GeometryNodeGraph?
     let change: @MainActor (String, NodeValue, Bool) -> Void
 
     /// Settings that do nothing with the current choices stay out of the way.
@@ -164,8 +167,8 @@ struct GeometryNodeSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            ForEach(node.kind.parameterList.filter { applies($0.key) }) { setting in
-                GeometryValueControl(title: setting.label, value: node.setting(setting.key), range: range(setting), choices: setting.choices,
+            ForEach((graph?.parameters(of: node) ?? node.kind.parameterList).filter { applies($0.key) }) { setting in
+                GeometryValueControl(title: setting.label, value: graph?.setting(setting.key, of: node) ?? node.setting(setting.key), range: range(setting), choices: setting.choices,
                                      reference: setting.reference.map { $0 == .object ? .object : $0 == .curve ? .curve : .collection },
                                      help: setting.help, identifier: "macpoly.nodeEditor.setting.\(setting.key)", labelWidth: 62,
                                      host: host, editor: editor) { value, moving in change(setting.key, value, moving) }
@@ -182,6 +185,8 @@ struct GeometryNodeSettings: View {
 
 /// Every node by purpose, with a search over names and descriptions.
 struct GeometryNodeMenu: View {
+    var snapshot: DocumentSnapshot?
+    var addGroup: (NodeGroupID, String) -> Void = { _, _ in }
     let add: (GeometryNodeKind) -> Void
     @State private var search = ""
     @FocusState private var searching: Bool
@@ -202,7 +207,7 @@ struct GeometryNodeMenu: View {
     }
 
     var body: some View {
-        let groups = Self.matches(search)
+        let groups = Self.matches(search), named = snapshot.map { GeometryGroupRows.items($0, matching: search) } ?? []
         VStack(alignment: .leading, spacing: 8) {
             StudioSearchField(prompt: "Find a node", text: $search)
                 .focused($searching)
@@ -210,15 +215,17 @@ struct GeometryNodeMenu: View {
                     let all = groups.flatMap(\.kinds)
                     let word = search.lowercased()
                     if !word.isEmpty, let kind = all.first(where: { $0.title.lowercased().hasPrefix(word) }) ?? all.first { add(kind) }
+                    else if !word.isEmpty, let group = named.first { addGroup(group.id, group.name) }
                 }
                 .accessibilityIdentifier("macpoly.nodeEditor.nodeSearch")
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
+                    if let snapshot { GeometryGroupRows(snapshot: snapshot, search: search, add: addGroup) }
                     ForEach(groups, id: \.category) { group in
                         StudioCaption(group.category.rawValue).padding(.top, 6)
-                        ForEach(group.kinds, id: \.self) { kind in GeometryNodeMenuRow(kind: kind) { add(kind) } }
+                        ForEach(group.kinds, id: \.self) { kind in GeometryMenuRow(title: kind.title, about: kind.summary, identifier: "macpoly.nodeEditor.add.\(kind.rawValue)") { add(kind) } }
                     }
-                    if groups.isEmpty { StudioHint("No node matches “\(search)”.").padding(.vertical, 12) }
+                    if groups.isEmpty && named.isEmpty { StudioHint("No node matches “\(search)”.").padding(.vertical, 12) }
                 }
             }
         }
@@ -227,16 +234,18 @@ struct GeometryNodeMenu: View {
     }
 }
 
-private struct GeometryNodeMenuRow: View {
-    let kind: GeometryNodeKind
+struct GeometryMenuRow: View {
+    let title: String
+    let about: String
+    let identifier: String
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(kind.title).font(.system(size: 12.5, weight: .medium))
-                Text(kind.summary).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(title).font(.system(size: 12.5, weight: .medium))
+                Text(about).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 8).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
@@ -244,8 +253,8 @@ private struct GeometryNodeMenuRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hovering = $0 }
-        .accessibilityLabel(kind.title).accessibilityHint(kind.summary)
-        .accessibilityIdentifier("macpoly.nodeEditor.add.\(kind.rawValue)")
+        .accessibilityLabel(title).accessibilityHint(about)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -262,7 +271,7 @@ struct GeometryOfferMenu: View {
     }
 
     private var items: [Item] {
-        node.kind.parameterList.map { Item(id: .init(node.id, key: $0.key), name: $0.label) }
+        graph.parameters(of: node).map { Item(id: .init(node.id, key: $0.key), name: $0.label) }
             + (node.fields?.sockets.map { Item(id: .init(node.id, .field, key: $0.id), name: $0.name) } ?? [])
             + (node.fields?.nodes.filter { $0.op.looksUpObject }.map { Item(id: .init(node.id, .lookup, key: $0.id), name: "Object for \($0.op.title)") } ?? [])
     }
@@ -270,7 +279,7 @@ struct GeometryOfferMenu: View {
     var body: some View {
         let items = items.filter { graph.accepted(by: $0.id) != nil }
         if !items.isEmpty {
-            Menu("Show on Object") {
+            Menu(graph.isGroupBody ? "Show on Group" : "Show on Object") {
                 ForEach(items) { item in
                     let known = graph.inputs.first { $0.targets.contains(item.id) }
                     Toggle(item.name, isOn: Binding(get: { known != nil }, set: { on in
@@ -283,7 +292,8 @@ struct GeometryOfferMenu: View {
                 }
             }
             .fixedSize().controlSize(.mini).environment(\.colorScheme, .dark)
-            .help("Choose which settings appear in the inspector, so the object can be adjusted without opening this graph.")
+            .help(graph.isGroupBody ? "Choose which settings the group shows on the outside, so each object can have its own values."
+                  : "Choose which settings appear in the inspector, so the object can be adjusted without opening this graph.")
             .accessibilityIdentifier("macpoly.nodeEditor.offerInputs")
         }
     }

@@ -38,8 +38,16 @@ final class GeometryGroupMCPTests: XCTestCase {
             XCTAssertEqual(graph.groups.map(\.name), ["Barn Roof"])
             XCTAssertEqual(graph.groups[0].inputs.first { $0.name == "Overhang" }?.maximum, 2)
             XCTAssertFalse(graph.groups[0].inputs.contains { $0.name == "Material Slot" })
-            XCTAssertEqual(node.parameters["overhang"], .float(0.3))
+            let overhang = try XCTUnwrap(graph.inputs.first { $0.name == "Overhang" })
+            XCTAssertEqual(overhang.targets, [.init(node.id, key: "overhang")])
+            XCTAssertEqual(graph.value(of: overhang), .float(0.3))
+            XCTAssertFalse(graph.inputs.contains { $0.name == "Material Slot" })
         }
+        let own = await tools.callTool(name: "geo_nodes_set_inputs", arguments: ["object": "Barn", "values": .object(["Height": .double(2)])])
+        XCTAssertFalse(own.isError, "\(own)")
+        let house = try await graph("House", host), barn = try await graph("Barn", host)
+        XCTAssertNotEqual(house.value(of: house.inputs.first { $0.name == "Height" }!), .float(2))
+        XCTAssertEqual(barn.value(of: barn.inputs.first { $0.name == "Height" }!), .float(2))
         // A second roof of a renamed group is that same group.
         let again = await tools.callTool(name: "geo_group_list", arguments: [:])
         XCTAssertFalse("\(again)".contains("Gable Roof"))
