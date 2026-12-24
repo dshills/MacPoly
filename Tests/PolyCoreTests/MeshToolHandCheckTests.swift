@@ -29,6 +29,9 @@ final class MeshToolHandCheckTests: XCTestCase {
         try check("Bevel Points, 4 segments", .bevelVertices, cube, .vertex, [corner], ["width": 0.5, "segments": 4], points: 32, faces: 30)
         try check("Rip a point", .rip, divided, .vertex, [middle], ["distance": 0.2], points: 27, faces: 24)
         try check("Rip a line", .rip, divided, .edge, line, ["distance": 0.2], points: 27, faces: 24)
+        XCTAssertThrowsError(try MeshTool.rip.run(on: divided, domain: .vertex, ids: [middle], values: MeshToolValues(["distance": 1.34]))) {
+            XCTAssertEqual($0.localizedDescription, "The surface would fold over itself. Bring Distance closer to 0.")
+        }
         try check("Rip and fill", .rip, divided, .vertex, [middle], ["distance": 0.2, "fill": 1], points: 27, faces: 26)
         try check("Offset Loops", .offsetEdgeLoops, divided, .edge, line, ["width": 0.2], points: 32, faces: 28)
         try check("Collapse", .collapse, cube, .face, [top], points: 5, faces: 5)
