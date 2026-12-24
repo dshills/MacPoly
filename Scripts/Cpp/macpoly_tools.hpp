@@ -205,6 +205,8 @@ public:
     mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     mp_tool_reply mesh_budget(mp_tool_mesh_budget_settings settings) const { auto reply = mp_tool_mesh_budget(raw, settings); check(raw); return reply; }
+    /// Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume.
+    mp_tool_reply volume_convert(mp_tool_volume_convert_settings settings) const { auto reply = mp_tool_volume_convert(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.

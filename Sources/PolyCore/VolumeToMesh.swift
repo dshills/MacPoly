@@ -91,7 +91,7 @@ extension DocumentSnapshot {
         let name = names.contains(title) ? (2...).lazy.map { "\(title) \($0)" }.first { !names.contains($0) }! : title
         let color = simd_clamp(volume.look.color, .zero, .one)
         let material = volume.kind == .fire
-            ? MaterialResource(id: materialID, name: name, baseColorFactor: [1, 0.32, 0.05, 1], roughnessFactor: 0.7, emissiveFactor: [1, 0.22, 0.02])
+            ? MaterialResource(id: materialID, name: name, baseColorFactor: [1, 0.32, 0.05, 1], roughnessFactor: 0.7, emissiveFactor: [0.35, 0.06, 0.004])
             : MaterialResource(id: materialID, name: name, baseColorFactor: SIMD4(color, 1), roughnessFactor: 1)
         let object = SceneObject(id: objectID, name: name, collectionID: source.collectionID, parentID: source.parentID, transform: source.transform,
                                  kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [materialID])))

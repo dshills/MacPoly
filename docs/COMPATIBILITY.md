@@ -152,6 +152,10 @@ A project with a [material that keeps its real size](REAL_MATERIALS.md) has the 
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
+### 2.11 Fog in the shape of a mesh needs reader 1.17.0
+
+A project with [fog in the shape of a mesh](VOLUMES.md#a-mesh-to-fog) has the required feature `shaped-fog.v1`, and earlier versions of MacPoly refuse to open it. Other fog is written as before.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)

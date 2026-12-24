@@ -58,7 +58,7 @@ struct VolumeSection: View {
             StudioCaption("Look")
             if volume.needsBake { StudioHint("Changes show at once and need no new bake.") }
         }
-        row(.init(name: "Density", range: 0...1_000), \.look.density, "density", slider: 0...(volume.kind == .fog ? 1 : 20))
+        row(.init(name: "Density", range: 0...1_000), \.look.density, "density", slider: 0...(volume.fog?.isShaped == true ? 60 : volume.kind == .fog ? 1 : 20))
             .help(volume.kind == .fog ? "How quickly things disappear in the fog. 0.1 hides what is about 30 metres away." : "How thick it looks. More hides what is behind it.")
         PhysicsLabeled(title: "Color") {
             ColorPicker("Color", selection: Binding(get: { Color(linear: volume.look.color) }, set: { color in
@@ -530,7 +530,16 @@ private struct FogControls: View {
                        identifier: "macpoly.volume.fog.height.value") { new in change { $0.height = new } }
                 .help("How far above the bottom of the box it has thinned to about a third")
         }
-        percent("Soft Edges", fog.edge, "edge", "How far it fades in from the sides of the box") { $0.edge = $1 }
+        if fog.isShaped {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                StudioHint("This fog has the shape of a mesh.")
+                Spacer(minLength: 4)
+                Button("Fill the Box") { change { $0.isShaped = false; $0.edge = 0.2 } }.controlSize(.small)
+                    .help("Lets go of the shape, so the fog fills its whole box again.").accessibilityIdentifier("macpoly.volume.fog.unshape")
+            }
+        } else {
+            percent("Soft Edges", fog.edge, "edge", "How far it fades in from the sides of the box") { $0.edge = $1 }
+        }
         percent("Patches", fog.noise, "noise", "0% is even. More tears it into drifting patches.") { $0.noise = $1 }
         if fog.noise > 0 {
             PhysicsRow(quantity: .length("Patch size", in: unit, range: 0.01...1_000), value: fog.noiseSize, title: "Patch Size",

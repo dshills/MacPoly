@@ -92,7 +92,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .vertexSlide: return "Vertex Slide"
         case .tool(let tool, _, _): return tool.title
         case .budget: return "Triangle Budget"
-        case .volumeMesh(let session): return "\(session.kind.title) to Mesh"
+        case .volumeMesh(let session): return session.title
         }
     }
 
@@ -164,6 +164,8 @@ public final class DocumentEditorState {
     public var faceMergeRequest: FaceMergeMode?
     var quadRemeshRequest: QuadRemeshRequest?
     @ObservationIgnored var previewJob: Task<Void, Never>?
+    /// The scene as it was when a mesh began to turn into fog.
+    @ObservationIgnored var fogSource: RenderPacket?
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
@@ -2811,6 +2813,7 @@ public final class DocumentEditorState {
         let result = history.commitPreview(policy: .warn)
         if result.isCommitted {
             modalSession = nil
+            fogSource = nil
             defer { rememberPreview() }
             let ok = handleHistoryCommitResult(result, retryCommand: nil)
             if ok, !moved.isEmpty { noteMove(of: moved) }
@@ -2847,6 +2850,7 @@ public final class DocumentEditorState {
         }
         guard modalSession != nil || history.hasActivePreview else { return }
         previewJob?.cancel()
+        fogSource = nil
         resetEditInput()
         modalSession = nil
         lastAction.preview = nil

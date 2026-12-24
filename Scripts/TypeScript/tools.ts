@@ -2063,6 +2063,23 @@ export interface MeshBudgetTool {
   readonly symmetric?: boolean;
 }
 
+export interface VolumeConvertTool {
+  /** One smoke or fire object, or one or more meshes that become a single fog. */
+  readonly objects: readonly string[];
+  /** Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog. */
+  readonly detail?: number;
+  /** Scene frame to use. Default 0, or the last baked frame of smoke and fire. */
+  readonly frame?: number;
+  /** Hide the original (default true). */
+  readonly hideSource?: boolean;
+  /** Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps. */
+  readonly keep?: number;
+  /** Smoke and fire: how often it is softened first, 0 to 12. Default 2. */
+  readonly smoothing?: number;
+  /** Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3. */
+  readonly softness?: number;
+}
+
 export interface CollectionExportAllTool {
   readonly recipe: { readonly jobs: readonly ({ readonly collection: string; readonly descendants: boolean; readonly format: "glb" | "gltf" | "fbx" | "obj" | "usda" | "usdz"; readonly stem: string; readonly frame?: number; readonly only?: readonly string[]; readonly sidecars?: boolean; })[]; readonly version: number; };
   /** Explicit approvals for this publish only. */
@@ -7397,6 +7414,11 @@ export class Tools {
   /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
   meshBudget(settings: MeshBudgetTool): Promise<ToolReply> {
     return this.session.tool("mesh_budget", settings);
+  }
+
+  /** Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume. */
+  volumeConvert(settings: VolumeConvertTool): Promise<ToolReply> {
+    return this.session.tool("volume_convert", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */

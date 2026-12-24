@@ -1667,7 +1667,21 @@ public struct InspectorView: View {
 
                     Divider()
 
-                    // 5. High-to-Low Map Baker
+                    // 5. Fog in the shape of the mesh
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Into Fog")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Button("Turn into Fog…") { editorState.executeCommand(id: "volume.fromMesh") }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                            .help("Turns the selected meshes into fog of the same shape. You see it at once.")
+                            .accessibilityIdentifier("macpoly.inspector.meshToFog")
+                    }
+
+                    Divider()
+
+                    // 6. High-to-Low Map Baker
                     VStack(alignment: .leading, spacing: 5) {
                         Text("High-to-Low Map Baker")
                             .font(.caption.weight(.semibold))

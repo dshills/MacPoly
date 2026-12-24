@@ -14,7 +14,7 @@ public struct MeshToFog: Sendable, Hashable {
     /// Hides the meshes, which would stand in their own fog.
     public var hidesSource: Bool
 
-    public init(softness: Double = 0.25, detail: Int = 96, hidesSource: Bool = true) {
+    public init(softness: Double = 0.3, detail: Int = 96, hidesSource: Bool = true) {
         self.softness = softness
         self.detail = detail
         self.hidesSource = hidesSource
@@ -60,7 +60,7 @@ extension DocumentSnapshot {
         let blur = settings.softness * settings.softness * 0.08 * longest
         var cell = longest / Double(settings.detail), counts = SIMD3<Double>.zero
         while true {
-            let margin = 2.5 * blur + 1.5 * cell
+            let margin = 2.5 * blur + 2.5 * cell
             // A thin sheet gets a box that is thick enough.
             let sides = simd_max(bounds.extents + 2 * margin, SIMD3(repeating: SceneVolume.sizeRange.lowerBound * 1.01))
             counts = simd_max((sides / cell).rounded(.up), SIMD3(repeating: 4))
@@ -72,7 +72,8 @@ extension DocumentSnapshot {
         let corner = bounds.center - size / 2, d = SIMD3<Int32>(Int32(counts.x), Int32(counts.y), Int32(counts.z))
         let local = points.map { (($0 - corner) / cell).pgVec3d }
         var values = [Float](repeating: 0, count: Int(d.x) * Int(d.y) * Int(d.z))
-        let passes = UInt32(min(512, (2 * (blur / cell) * (blur / cell)).rounded()))
+        // Two passes at least, so that the cells themselves never show.
+        let passes = UInt32(min(512, 2 + (2 * (blur / cell) * (blur / cell)).rounded()))
         let status = pg_volume_fill(local, local.count, indices, indices.count / 3, d.x, d.y, d.z, passes, &values)
         guard status == PG_OK else { throw PolyCoreError.invalidOperation("This shape could not become fog.") }
         let filled = values.reduce(0.0) { $0 + Double($1) }
@@ -86,7 +87,10 @@ extension DocumentSnapshot {
         // Thick enough to read as the shape, and thin enough to see that it is fog. Slow patches keep it alive.
         let thickness = cbrt(filled * cell * cell * cell)
         var volume = SceneVolume(kind: .fog, size: size, fog: FogShape(edge: 0, noise: 0.45, noiseSize: longest / 7, drift: [0, longest / 40, 0], isShaped: true))
-        volume.look.density = min(1_000, 7 / thickness)
+        volume.look.density = min(1_000, 6 / thickness)
+        // A shape is mostly seen with the light in front of it, so it throws light back. That makes it bright mist instead of a murky shade.
+        volume.look.anisotropy = -0.3
+        volume.look.color = [1, 1, 1]
 
         let base = ids.count == 1 ? objects[ids[0]]!.name + " Fog" : "Fog Shape", names = Set(objects.values.map(\.name))
         let name = names.contains(base) ? (2...).lazy.map { "\(base) \($0)" }.first { !names.contains($0) }! : base

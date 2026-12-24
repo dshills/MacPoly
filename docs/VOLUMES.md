@@ -59,3 +59,22 @@ All numbers are little-endian.
 The frames follow without gaps. A frame is a bit mask with one bit for each block of 8 × 8 × 8 cells, then 2,048 bytes for each block whose bit is set. Blocks and cells run along x, then y, then z. A cell has 4 bytes: density as a half float, heat and flame as bytes from 0 to 1. Cells beyond the edge of the grid are 0.
 
 Reading checks every size, offset, mask and density before anything is used. A damaged bake is refused with a reason.
+
+## Smoke or fire to a mesh
+
+**Make a Mesh** on the bake card, **Smoke or Fire to Mesh** in the command search, or the agent tool `volume_convert`. The frame on screen counts, also between two baked frames.
+
+- **Keep** is the share of the smoke that ends up inside the mesh. The level that belongs to it is worked out from the smoke itself, so 85% means the same for thin and for thick smoke.
+- **Smoothness** softens the smoke first, and **Detail** is the number of cells along the longest side.
+- Fire uses its flames. If none are left at that frame, it uses its smoke.
+- The mesh is always closed, also where the smoke touches its box. Parts smaller than a two-hundredth of the largest one are left out.
+
+`pg_volume_surface` finds the level and uses the surface builder of Voxel Remesh. The smoke stays in the project, hidden.
+
+## A mesh to fog
+
+**Turn into Fog** beside Triangle Budget, **Mesh to Fog** in the command search, or `volume_convert`. All selected meshes become one fog, as they look at this frame, with their pose and modifiers.
+
+`pg_volume_fill` counts along rays on three axes how often each goes in and out, and two of the three have to agree. So parts may overlap and have small gaps. Open sheets become a thin layer. **Softness** then blurs the outline.
+
+The shape is stored in the format below, as one frame, and `FogShape.isShaped` says that it counts. It multiplies the height, patches and drift of the fog, which can still change at any time. **Fill the Box** lets go of the shape. Files with such fog need reader 1.17.0 and carry the feature `shaped-fog.v1`.
