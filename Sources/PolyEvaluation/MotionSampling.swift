@@ -33,7 +33,9 @@ public extension SkeletonMotion {
             // In the space of the bones at rest, wherever the figure stands now and however large it is there.
             poses.append(Self.pose(SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: objects, curves: scene.rigCurves, inOwnSpace: true).jointWorldMatrices, of: rig))
         }
-        self.init(name: clip.name, skeleton: rig, rate: clip.preciseFPS, poses: poses, loops: false, size: BodyMeasure(of: rig, in: scene))
+        // Without a mesh, the motion itself tells more about its feet.
+        let hasBody = scene.objects.values.contains { $0.kind.meshData?.skinBinding?.skeletonID == skeletonID }
+        self.init(name: clip.name, skeleton: rig, rate: clip.preciseFPS, poses: poses, loops: false, size: hasBody ? BodyMeasure(of: rig, in: scene) : nil)
         loops = poses.count > 2 && (wanted ?? (isCycle || endsAsItBegins))
         // Asked to loop although the ends differ: the way back to the first pose takes one more frame.
         if loops, !isCycle, !endsAsItBegins, var close = poses.first, let last = poses.last {

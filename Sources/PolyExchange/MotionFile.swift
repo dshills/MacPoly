@@ -28,11 +28,21 @@ public struct MotionFile: Sendable {
         guard formats.contains(kind) else { throw ExchangeError.invalidInput("“\(url.lastPathComponent)” is no motion file. Use \(formats.map { "." + $0 }.joined(separator: ", ")).") }
         if kind == "bvh" { return try bvh(ExchangeFiles.read(url, limit: 32 << 20), name: title) }
         guard let format = ExchangeFormat(rawValue: kind) else { throw ExchangeError.invalidInput("“\(url.lastPathComponent)” cannot be read.") }
-        let result = try ExchangeRegistry.read(format, from: url, authorizedRoot: authorizedRoot), scene = result.snapshot
+        let result = try ExchangeRegistry.read(format, from: url, authorizedRoot: authorizedRoot)
+        var scene = result.snapshot, notes = result.report.warnings.map(\.message)
         let moving = scene.skeletons.values.map { ($0, MotionCheck.clips(of: $0, in: scene)) }.filter { !$0.1.isEmpty }
             .max { ($0.1.count, $0.0.joints.count, $1.0.id.uuidString) < ($1.1.count, $1.0.joints.count, $0.0.id.uuidString) }
-        guard let (rig, clips) = moving else { throw ExchangeError.invalidInput("“\(url.lastPathComponent)” holds no armature that moves.") }
-        return MotionFile(name: title, scene: scene, skeletonID: rig.id, clips: clips, notes: result.report.warnings.map(\.message))
+        guard let moving else { throw ExchangeError.invalidInput("“\(url.lastPathComponent)” holds no armature that moves.") }
+        let rig = moving.0
+        var clips = moving.1
+        for i in clips.indices where clips[i].endFrame - clips[i].startFrame > 8 {
+            let clip = clips[i], first = try SkeletonMotion(clip, of: rig.id, in: scene, frames: clip.startFrame...clip.startFrame + 4, loops: false).poses.map(\.turns)
+            guard first.count == 5, leapsAway(rig.joints.indices.map { j in first.map { $0[j] } }) else { continue }
+            clips[i].startFrame += 1
+            scene.clips[clip.id] = clips[i]
+            notes.append("The first frame of “\(clip.name)” only shows a reference pose, so the motion starts at the next one.")
+        }
+        return MotionFile(name: title, scene: scene, skeletonID: rig.id, clips: clips, notes: notes)
     }
 
     /// BVH says neither which way is up nor how large a unit is. The figure tells.
@@ -75,10 +85,20 @@ public struct MotionFile: Sendable {
         var high = low
         for p in all { low = simd_min(low, p); high = simd_max(high, p) }
         var way = high - low
-        if let top = parts[.head] ?? parts[.chest] ?? parts[.hips], let foot = parts[.leftFoot], let a = worlds[top], let b = worlds[foot] {
-            way = simd_abs(a.transformPoint(.zero) - b.transformPoint(.zero))
+        func place(_ part: BodyPart) -> SIMD3<Double>? { parts[part].flatMap { worlds[$0] }?.transformPoint(.zero) }
+        if let top = place(.head) ?? place(.chest) ?? place(.hips), let foot = place(.leftFoot) { way = simd_abs(top - foot) }
+        // The trunk can rest pointing anywhere, but legs hang down.
+        if let thigh = place(.leftThigh), let foot = place(.leftFoot), simd_distance(thigh, foot) > 1e-9 { way = simd_abs(thigh - foot) }
+        let isZ = way.z > way.y * 1.2
+        var height = isZ ? high.z - low.z : high.y - low.y
+        // Bone by bone from the head to the hips, and down one leg.
+        if let head = parts[.head], let hips = parts[.hips], let thigh = place(.leftThigh), let shin = place(.leftShin), let foot = place(.leftFoot) {
+            let above = Dictionary(rig.joints.map { ($0.id, $0.parentJointID) }, uniquingKeysWith: { a, _ in a })
+            var at = head, trunk = 0.0
+            while at != hips, let next = above[at] ?? nil, let a = worlds[at], let b = worlds[next] { trunk += simd_distance(a.transformPoint(.zero), b.transformPoint(.zero)); at = next }
+            if at == hips { height = max(height, trunk + simd_distance(thigh, shin) + simd_distance(shin, foot)) }
         }
-        return way.z > way.y * 1.2 ? (.z, high.z - low.z) : (.y, high.y - low.y)
+        return (isZ ? .z : .y, height)
     }
 
     /// Files whose joints all carry places write them either from the parent or as a difference from the skeleton.
@@ -97,8 +117,16 @@ public struct MotionFile: Sendable {
             guard case .jointRotation = track.target, track.keyframes.count > 4 else { return nil }
             return track.keyframes.prefix(5).compactMap { if case .quat(let q) = $0.value { q } else { nil } }
         }
-        func leap(_ i: Int) -> Double { turns.map { $0[i].angularDistanceRadians(to: $0[i + 1]) }.max() ?? 0 }
-        guard !turns.isEmpty else { return nil }
-        return leap(0) > 0.35 && leap(0) > 5 * max(leap(1), leap(2), leap(3)) ? file.clip.startFrame + 1 : nil
+        return leapsAway(turns) ? file.clip.startFrame + 1 : nil
+    }
+
+    /// The first five turns of each bone: whether the first pose has nothing to do with the others.
+    private static func leapsAway(_ turns: [[Quatd]]) -> Bool {
+        func leaps(_ bone: [Quatd]) -> Bool {
+            let steps = zip(bone, bone.dropFirst()).map { $0.angularDistanceRadians(to: $1) }
+            return steps[0] > 0.35 && steps[0] > 5 * (steps.dropFirst().max() ?? 0)
+        }
+        // Arms that hang down leave a T pose together.
+        return turns.count(where: leaps) >= 2
     }
 }

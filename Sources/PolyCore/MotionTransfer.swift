@@ -121,7 +121,9 @@ public enum MotionTransfer {
               motion.poses.allSatisfy({ $0.places.count == count && $0.turns.count == count && $0.places.allSatisfy(\.isFinite) }) else {
             throw PolyCoreError.invalidOperation("“\(motion.name)” holds no motion that can be read.")
         }
-        let a = Body(source, bones: match.targetParts.bones.compactMapValues { match.sources[$0] }, size: motion.size)
+        var a = Body(source, bones: match.targetParts.bones.compactMapValues { match.sources[$0] }, size: motion.size)
+        a.learnFrames(from: motion)
+        a.learnFeet(from: motion)
         let b = Body(target, bones: match.targetParts.bones, size: size)
         return try Work(motion, a, b, match, settings).run(cancelled)
     }
@@ -136,8 +138,13 @@ private struct Body {
     let axes: Quatd
     let isUpright: Bool
     typealias V = SIMD3<Double>
-    let floor: Double
+    private(set) var floor: Double
     let size: BodyMeasure?
+    /// The turns from a flat foot and flat toes to those at rest, for the left and the right side.
+    private(set) var levels: [Quatd], toeLevels: [Quatd]
+    /// Files whose bones all have axes of their own rest as no person does: the chest points out of the side of the hips, or the toes do.
+    /// These turn the body's own axes to those of a bone at rest. Bones that rest as expected are left out.
+    private(set) var frames = [Int: Quatd]()
     var forward: SIMD3<Double> { axes.rotate([0, 0, 1]) }
     var left: SIMD3<Double> { axes.rotate([1, 0, 0]) }
 
@@ -154,7 +161,12 @@ private struct Body {
         let found = bones.compactMapValues { table[$0] }
         part = found
         var up = SIMD3<Double>(0, 1, 0), upright = true, across = SIMD3<Double>(1, 0, 0)
-        if let hips = found[.hips], let top = found[.head] ?? found[.chest], let way = (spots[top] - spots[hips]).normalized(), way.y < 0.5 { up = way; upright = false }
+        if let hips = found[.hips], let top = found[.head] ?? found[.chest], let way = (spots[top] - spots[hips]).normalized(), way.y < 0.5 {
+            // An animal rests with its trunk level and all fours down. A person whose legs hang down is upright, wherever the bones of the trunk point at rest.
+            func drop(_ limb: [BodyPart]) -> Double? { limb.first.flatMap { found[$0] }.flatMap { a in limb.last.flatMap { found[$0] }.flatMap { (spots[$0] - spots[a]).normalized()?.y } } }
+            let legs = [BodyPart.leftLeg, BodyPart.rightLeg].compactMap(drop), arms = [BodyPart.leftArm, BodyPart.rightArm].compactMap(drop)
+            if size != nil || legs.count < 2 || arms.count < 2 || legs.contains(where: { $0 > -0.85 }) || arms.contains(where: { $0 < -0.5 }) { up = way; upright = false }
+        }
         if let l = found[.leftThigh] ?? found[.leftUpperArm], let r = found[.rightThigh] ?? found[.rightUpperArm] {
             let way = spots[l] - spots[r]
             across = (way - up * simd_dot(way, up)).normalized() ?? across
@@ -164,14 +176,82 @@ private struct Body {
         axes = Quatd.fromRotationMatrix(simd_double3x3(columns: (across, up, simd_cross(across, up)))).normalized() ?? .identity
         isUpright = upright
         self.size = size
+        let axes = axes
+        levels = [(BodyPart.leftFoot, BodyPart.leftToes), (.rightFoot, .rightToes)].map { foot, toe in
+            guard let a = found[foot], let b = found[toe] else { return .identity }
+            return Self.level(spots[b] - spots[a], axes) * (size == nil && upright ? Self.sideways(spots[b] - spots[a], axes) : .identity)
+        }
+        toeLevels = levels
         if let size { floor = size.floor } else if let l = found[.leftFoot], let r = found[.rightFoot] {
             let leg = [BodyPart.leftThigh, .rightThigh].compactMap { found[$0] }.map { simd_distance(spots[$0], spots[l]) }.min() ?? 0
-            let ankle = min(spots[l].y, spots[r].y), axes = axes
+            let ankle = min(spots[l].y, spots[r].y)
             let toes = [(l, BodyPart.leftToes), (r, .rightToes)].compactMap { foot, toe in
                 found[toe].map { spots[foot].y + Self.level(spots[$0] - spots[foot], axes).inverse.rotate(spots[$0] - spots[foot]).y }
             }.min() ?? ankle
             floor = min(ankle - leg * 0.08, toes - leg * 0.02)
         } else { floor = spots.map(\.y).min() ?? 0 }
+    }
+
+    /// The turn about the vertical from feet that point ahead to feet that rest pointing elsewhere.
+    private static func sideways(_ foot: V, _ axes: Quatd) -> Quatd {
+        let way = axes.inverse.rotate(foot), flat = simd_length(MotionTransfer.flat(way)), angle = atan2(way.x, way.z)
+        guard flat > simd_length(way) * 0.5, abs(angle) > 50 * .pi / 180 else { return .identity }
+        return Quatd(axis: axes.rotate([0, 1, 0]), angleDegrees: angle * 180 / .pi)
+    }
+
+    /// Finds the true axes of bones that rest as no person does, from where the joints sit and from the moments in which the person is upright.
+    mutating func learnFrames(from motion: SkeletonMotion) {
+        guard size == nil, isUpright else { return }
+        for leg in [BodyPart.leftLeg, BodyPart.rightLeg] {
+            guard let foot = part[leg[2]], let toe = part[leg[2] == .leftFoot ? .leftToes : .rightToes] else { continue }
+            let turn = Self.sideways(places[toe] - places[foot], axes)
+            if abs(turn.w) < 0.999 { for name in leg.prefix(2) { if let bone = part[name] { frames[bone] = turn } } }
+        }
+        // The trunk from the hips to the head, bone by bone.
+        guard let top = part[.head] ?? part[.neck], let bottom = part[.hips], let l = part[.leftUpperArm], let r = part[.rightUpperArm], let lt = part[.leftThigh], let rt = part[.rightThigh] else { return }
+        var path = [top], at = parents[top]
+        while let bone = at, bone != bottom { path.append(bone); at = parents[bone] }
+        guard at == bottom else { return }
+        path.append(bottom)
+        path.reverse()
+        // Up and left of the person in each pose. Upright poses say the most.
+        var seen = [(pose: SkeletonMotion.Pose, up: V, left: V, weight: Double)]()
+        for pose in motion.poses {
+            let p = pose.places
+            guard let up = ((p[l] + p[r]) - (p[lt] + p[rt])).normalized(), let left = (p[lt] - p[rt]).normalized() else { continue }
+            seen.append((pose, up, left, pow(max(0, up.y), 6) + 1e-4))
+        }
+        let restUp = axes.rotate([0, 1, 0]), near = 0.64
+        for (n, bone) in path.enumerated() {
+            var up = V.zero, side = V.zero
+            for one in seen {
+                let back = (one.pose.turns[bone] * turns[bone].inverse).inverse
+                up += back.rotate(one.up) * one.weight
+                side += back.rotate(one.left) * one.weight
+            }
+            guard var way = up.normalized(), let own = side.normalized() else { continue }
+            guard simd_dot(way, restUp) < near || simd_dot(own, left) < near else { continue }
+            // Where the next joint lies tells more exactly, if it lies above at all. The head points as the neck below it does.
+            let next = n == 0 ? V.zero : n + 1 < path.count ? places[path[n + 1]] - places[bone] : places[bone] - places[path[n - 1]]
+            if let next = next.normalized(), simd_dot(next, way) > near { way = next }
+            guard let across = (own - way * simd_dot(own, way)).normalized() else { continue }
+            let frame = Quatd.fromRotationMatrix(simd_double3x3(columns: (across, way, simd_cross(across, way)))).normalized() ?? axes
+            frames[bone] = frame * axes.inverse
+        }
+    }
+
+    /// The axis about which an elbow folds, as seen at rest, when the motion folds it clearly.
+    func hinge(_ upper: Int, _ lower: Int, _ end: Int, in motion: SkeletonMotion) -> V? {
+        var sum = V.zero, weight = 0.0
+        for pose in motion.poses {
+            guard let u = (pose.places[lower] - pose.places[upper]).normalized(), let w = (pose.places[end] - pose.places[lower]).normalized() else { continue }
+            let axis = simd_cross(u, w), bent = simd_length(axis)
+            guard bent > 0.2 else { continue }
+            sum += (pose.turns[upper] * turns[upper].inverse).inverse.rotate(axis)
+            weight += bent
+        }
+        guard weight > 0, simd_length(sum) > weight * 0.8 else { return nil }
+        return sum.normalized()
     }
 
     /// Thigh to ankle along the bones.
@@ -187,33 +267,82 @@ private struct Body {
     }
 
     /// The turn from a flat foot to the foot at rest. Some armatures rest with their toes hanging down, which says nothing about how they stand.
-    func level(_ side: Int) -> Quatd {
-        guard let foot = part[side == 0 ? .leftFoot : .rightFoot], let toe = part[side == 0 ? .leftToes : .rightToes] else { return .identity }
-        return Self.level(places[toe] - places[foot], axes)
-    }
     private static func level(_ foot: V, _ axes: Quatd) -> Quatd {
         guard let way = foot.normalized(), simd_dot(way, axes.rotate([0, 1, 0])) < -0.85 else { return .identity }
         // Flat, the ball of a foot lies in front of the ankle and a little lower.
         return MotionTransfer.arc(axes.rotate([0, -0.4, 1]), way)
     }
 
+    /// Capture tools rarely rest with flat feet. A person who stands still on a foot does, so the motion tells what flat is.
+    mutating func learnFeet(from motion: SkeletonMotion) {
+        // A mesh shows its soles at rest.
+        guard size == nil, isUpright, motion.poses.count > 2, motion.rate > 0, let l = part[.leftFoot], let r = part[.rightFoot], let long = leg(0), long > 1e-9 else { return }
+        let dt = 1 / motion.rate, feet = [l, r], tops = [BodyPart.leftThigh, .rightThigh].map { part[$0]! }, toes = [BodyPart.leftToes, .rightToes].map { part[$0] }, up = V(0, 1, 0)
+        func mean(_ list: [V]) -> V? { list.reduce(V.zero, +).normalized() }
+        func angle(_ a: V, _ b: V) -> Double { acos(max(-1, min(1, simd_dot(a, b)))) * 180 / .pi }
+        var isNew = false, isLearned = [false, false]
+        // In a run a foot stands for a blink, and hardly comes to rest.
+        for (side, pace) in [(0, 1.0), (1, 1.0), (0, 3), (1, 3)] {
+            guard pace == 1 || !isLearned[side] else { continue }
+            let foot = feet[side]
+            // Upright, on a foot that neither moves nor turns.
+            var still = (1..<motion.poses.count - 1).filter { f in
+                let a = motion.poses[f - 1], b = motion.poses[f], c = motion.poses[f + 1]
+                return simd_distance(a.places[foot], c.places[foot]) < 2 * dt * long * 0.35 * pace && a.turns[foot].angularDistanceRadians(to: c.turns[foot]) < 2 * dt * pace * (pace == 1 ? 1 : 2)
+                    && b.places[tops[side]].y - b.places[foot].y > long * (pace == 1 ? 0.8 : 0.7)
+            }
+            let heights = still.map { motion.poses[$0].places[foot].y }.sorted()
+            guard !heights.isEmpty else { continue }
+            still = still.filter { motion.poses[$0].places[foot].y < heights[heights.count / 5] + long * (pace == 1 ? 0.1 : 0.05) }
+            guard Double(still.count) * dt > 0.12 / pace else { continue }
+            isLearned[side] = true
+            func flat(_ bone: Int, _ level: Quatd) -> Quatd? {
+                let ups = still.map { (motion.poses[$0].turns[bone] * turns[bone].inverse).inverse.rotate(up) }
+                guard var middle = mean(ups) else { return nil }
+                var near = ups
+                for limit in [25.0, 15, 12] {
+                    near = ups.filter { angle($0, middle) < limit }
+                    guard let next = mean(near) else { return nil }
+                    middle = next
+                }
+                let now = level.rotate(up), off = angle(middle, now)
+                // Most of the time has to agree, and a foot that is nearly right stays as it is.
+                guard near.count * 2 > ups.count, off > 7, off < 55 else { return nil }
+                return MotionTransfer.arc(now, middle) * level
+            }
+            if let own = flat(foot, levels[side]) { levels[side] = own; toeLevels[side] = own; isNew = true }
+            if let toe = toes[side], let own = flat(toe, toeLevels[side]) { toeLevels[side] = own; isNew = true }
+        }
+        guard isNew else { return }
+        // The sole lies below the ankle and below the joint of the toes.
+        let joints = feet.indices.compactMap { side in toes[side].map { places[feet[side]].y + levels[side].inverse.rotate(places[$0] - places[feet[side]]).y } }
+        floor = min(min(places[l].y, places[r].y) - long * 0.08, (joints.min() ?? .infinity) - long * 0.02)
+    }
+
     func shoe(_ side: Int) -> Shoe? {
         guard let foot = part[side == 0 ? .leftFoot : .rightFoot], let leg = leg(side) else { return nil }
-        let level = level(side), down = V(0, floor - places[foot].y, 0), reach = size?.toe ?? leg * 0.2
+        let level = levels[side], down = V(0, floor - places[foot].y, 0), reach = size?.toe ?? leg * 0.2
         let joint = part[side == 0 ? .leftToes : .rightToes].map { level.inverse.rotate(places[$0] - places[foot]) }
         let ball = joint.map { simd_dot($0, forward) }.flatMap { $0 > leg * 0.02 ? $0 : nil } ?? reach * 0.6
-        return Shoe(level: level, joint: joint ?? forward * ball + down, heel: forward * -(size?.heel ?? leg * 0.07) + down, ball: forward * ball + down,
-                    tip: forward * max(size?.toe ?? ball * 1.5, ball * 1.05) + down)
+        return Shoe(level: level, toeLevel: toeLevels[side], joint: joint ?? forward * ball + down, heel: forward * -(size?.heel ?? leg * 0.07) + down, ball: forward * ball + down,
+                    tip: forward * max(size?.toe ?? ball * 1.5, ball * 1.05) + down, edge: self.left * (reach + (size?.heel ?? leg * 0.07)) * 0.19)
     }
 }
 
 /// A flat shoe, measured from the ankle. Its front turns around the joint of the toes.
 private struct Shoe {
-    let level: Quatd, joint, heel, ball, tip: SIMD3<Double>
+    let level, toeLevel: Quatd, joint, heel, ball, tip: SIMD3<Double>
+    /// From the middle of the sole to its edge.
+    let edge: SIMD3<Double>
     /// Heel, ball and tip, when the foot and the toes are turned from rest like this.
     func points(_ foot: Quatd, _ toes: Quatd?) -> [SIMD3<Double>] {
-        let own = foot * level, front = toes.map { $0 * level } ?? own, hinge = own.rotate(joint)
+        let own = foot * level, front = toes.map { $0 * toeLevel } ?? own, hinge = own.rotate(joint)
         return [own.rotate(heel), own.rotate(ball), hinge + front.rotate(ball - joint), hinge + front.rotate(tip - joint)]
+    }
+    /// How far the shoe reaches down. A foot that is rolled to one side stands on its edge.
+    func depth(_ foot: Quatd, _ toes: Quatd?) -> Double {
+        let points = points(foot, toes), own = abs((foot * level).rotate(edge).y), front = toes.map { abs(($0 * toeLevel).rotate(edge).y) } ?? own
+        return min(points[0].y - own * 0.8, points[1].y - own, points[2].y - front, points[3].y - front * 0.6)
     }
 }
 
@@ -300,7 +429,7 @@ private struct Work {
 
         // Directions. `toBody` carries directions of the target at rest to the source at rest, `heading` the source's world to the target's.
         let toBody = a.axes * b.axes.inverse
-        var heading = a.isUpright && b.isUpright ? b.axes * a.axes.inverse : .identity
+        var heading = a.isUpright && b.isUpright && a.frames[sourceHips] == nil ? b.axes * a.axes.inverse : .identity
         let aligned = align(toBody)
         func turned(_ pose: SkeletonMotion.Pose, _ bone: Int) -> Quatd? {
             driver[bone].map { s in heading * pose.turns[s] * a.turns[s].inverse * toBody * aligned[bone] }
@@ -324,7 +453,7 @@ private struct Work {
         func shoe(_ pose: SkeletonMotion.Pose, _ side: Int) -> [V] {
             shoes[side].points(pose.turns[feet[side]] * a.turns[feet[side]].inverse, toes[side].map { pose.turns[$0] * a.turns[$0].inverse })
         }
-        let ground = sourceFloor(sampled, feet, shoe, notes: &notes)
+        let (ground, thicker) = sourceFloor(sampled, feet, shoe, dt, loops)
 
         // The way over the ground.
         let restHips = a.places[sourceHips]
@@ -338,22 +467,22 @@ private struct Work {
             let ankleB = mean(b, .leftFoot, .rightFoot), ankleA = mean(a, .leftFoot, .rightFoot) - a.floor
             lift = ankleB + home.y - mean(b, .leftThigh, .rightThigh) - scale * (ankleA + restHips.y - mean(a, .leftThigh, .rightThigh))
         }
-        func place(_ p: V) -> V {
+        func place(_ p: V, _ ground: Double) -> V {
             var q = heading.rotate(MotionTransfer.flat(p - origin)) * scale
             q.y = (p.y - ground) * scale
             return q
         }
-        func moment(_ pose: SkeletonMotion.Pose) -> Moment {
-            var m = Moment(turns: b.rig.joints.indices.map { turned(pose, $0) }, hips: place(pose.places[sourceHips]))
+        func moment(_ pose: SkeletonMotion.Pose, _ ground: Double) -> Moment {
+            var m = Moment(turns: b.rig.joints.indices.map { turned(pose, $0) }, hips: place(pose.places[sourceHips], ground))
             for (bone, way) in shared { if let low = m.turns[way.low], let high = m.turns[way.high] { m.turns[bone] = Quatd.slerp(low, high, t: way.t) } }
             for side in feet.indices {
-                m.ankles.append(place(pose.places[feet[side]]))
-                m.thighs.append(place(pose.places[thighs[side]]))
-                m.soles.append(shoe(pose, side).map { heading.rotate($0) * scale + m.ankles[side] })
+                m.ankles.append(place(pose.places[feet[side]], ground))
+                m.thighs.append(place(pose.places[thighs[side]], ground))
+                m.soles.append(shoe(pose, side).map { heading.rotate($0) * scale + m.ankles[side] + [0, thicker[side] * scale, 0] })
             }
             return m
         }
-        var once = sampled.map(moment)
+        var once = zip(sampled, ground).map(moment)
         for (f, hold) in holds(sampled, dt, loops).enumerated() where hold.firm > 0 {
             once[f].hold = hold.firm
             once[f].grip = toBody.inverse.rotate(hold.grip)
@@ -384,11 +513,9 @@ private struct Work {
         var hipway = all.map { homeFlat + MotionTransfer.flat($0.hips) + [0, $0.hips.y + lift, 0] }
         var goals = [[V]](), stands = [[Bool]]()
         if hasLegs {
-            for side in 0..<2 {
-                let found = settings.plantsFeet ? standing(all.map { $0.soles[side] }, dt) : [Bool](repeating: false, count: total)
-                stands.append(found)
-                goals.append(steps(side, all, hipway, found, dt))
-            }
+            for side in 0..<2 { stands.append(settings.plantsFeet ? standing(all.map { $0.soles[side] }, dt) : [Bool](repeating: false, count: total)) }
+            if settings.plantsFeet, a.size == nil { land(&stands, all, dt) }
+            for side in 0..<2 { goals.append(steps(side, all, hipway, stands[side], dt)) }
             let down = sink(hipway, all, goals, stands, fps)
             for f in hipway.indices { hipway[f].y -= down[f] }
             if settings.plantsFeet, !stands.joined().contains(true) { notes.append("No foot stands in this motion, so none was held to the floor.") }
@@ -430,14 +557,31 @@ private struct Work {
             for (from, to) in zip(limb, limb.dropFirst()) { if let bone = b.part[from] { next[bone] = (from, to) } }
             if let bone = b.part[limb[0]] { starts.insert(bone) }
         }
-        let feet = [BodyPart.leftFoot, .rightFoot, .leftToes, .rightToes].compactMap { b.part[$0] }
+        let feet = [BodyPart.leftFoot, .rightFoot, .leftToes, .rightToes].map { b.part[$0] ?? -1 }
+        let shoulders = [BodyPart.leftShoulder, .rightShoulder].compactMap { b.part[$0] }, isOdd = !a.frames.isEmpty
         for bone in b.order {
-            let above = starts.contains(bone) ? Quatd.identity : b.parents[bone].map { result[$0] } ?? .identity
+            let own = driver[bone].flatMap { a.frames[$0] }.map { toBody.inverse * $0 * toBody }
+            // Limbs start anew, unless the trunk they hang on has axes of its own.
+            let isArm = b.part[.leftUpperArm] == bone || b.part[.rightUpperArm] == bone
+            let above = own ?? (starts.contains(bone) && !(isArm && isOdd) ? .identity : b.parents[bone].map { result[$0] } ?? .identity)
             result[bone] = above
-            if let at = feet.firstIndex(of: bone) { result[bone] = toBody.inverse * a.level(at % 2) * toBody * b.level(at % 2).inverse }
+            if let at = feet.firstIndex(of: bone) { result[bone] = toBody.inverse * (at < 2 ? a.levels : a.toeLevels)[at % 2] * toBody * (at < 2 ? b.levels : b.toeLevels)[at % 2].inverse }
+            if isOdd, let at = shoulders.firstIndex(of: bone), let source = driver[bone], let x = b.part[at == 0 ? .leftUpperArm : .rightUpperArm], let y = a.part[at == 0 ? .leftUpperArm : .rightUpperArm] {
+                let mine = above.rotate(b.places[x] - b.places[bone]), other = toBody.inverse.rotate(a.places[y] - a.places[source])
+                if let p = mine.normalized(), let q = other.normalized(), simd_dot(p, q) < 0.64 { result[bone] = MotionTransfer.arc(mine, other) * above }
+            }
             if let (from, to) = next[bone], driver[bone] != nil, let x = b.part[from], let y = b.part[to], let p = a.part[from], let q = a.part[to] {
-                let own = above.rotate(b.places[y] - b.places[x]), other = toBody.inverse.rotate(a.places[q] - a.places[p])
-                result[bone] = MotionTransfer.arc(own, other) * above
+                let mine = above.rotate(b.places[y] - b.places[x]), other = toBody.inverse.rotate(a.places[q] - a.places[p])
+                result[bone] = MotionTransfer.arc(mine, other) * above
+                // An elbow folds forward, whichever way the axes of the arm point.
+                if isArm, a.size == nil, let end = a.part[from == .leftUpperArm ? .leftHand : .rightHand], let hinge = a.hinge(p, q, end, in: motion), let along = other.normalized() {
+                    let folds = result[bone].rotate(simd_cross(b.places[y] - b.places[x], b.forward)), wanted = toBody.inverse.rotate(hinge)
+                    func off(_ v: V) -> V? { (v - along * simd_dot(v, along)).normalized() }
+                    if let have = off(folds), let want = off(wanted) {
+                        let angle = atan2(simd_dot(simd_cross(have, want), along), simd_dot(have, want)) * 180 / .pi
+                        if abs(angle) > 45 { result[bone] = Quatd(axis: along, angleDegrees: angle) * result[bone] }
+                    }
+                }
             }
         }
         return result
@@ -445,17 +589,67 @@ private struct Work {
 
     // MARK: The ground
 
-    /// Height of the floor in the source's world. Many capture files rest with the hips at zero and stand elsewhere.
-    private func sourceFloor(_ poses: [SkeletonMotion.Pose], _ feet: [Int], _ shoe: (SkeletonMotion.Pose, Int) -> [V], notes: inout [String]) -> Double {
-        guard hasLegs else { return a.floor }
+    /// Height of the floor in the source's world, in each pose. Many capture files rest with the hips at zero and stand elsewhere,
+    /// and the floor of some of them rises or falls by some centimeters on the way.
+    private func sourceFloor(_ poses: [SkeletonMotion.Pose], _ feet: [Int], _ shoe: (SkeletonMotion.Pose, Int) -> [V], _ dt: Double, _ loops: Bool) -> (floor: [Double], thicker: [Double]) {
+        var thicker = [0.0, 0]
+        func level(_ height: Double) -> ([Double], [Double]) { ([Double](repeating: height, count: poses.count), thicker) }
+        guard hasLegs else { return level(a.floor) }
         let long = leg / scale
-        let low = poses.map { pose in feet.indices.map { side in pose.places[feet[side]].y + (shoe(pose, side).map(\.y).min() ?? 0) }.min() ?? 0 }
-        let floor = low.sorted()[low.count / 20]
-        if abs(floor - a.floor) < long * 0.08 { return a.floor }
+        let soles = feet.indices.map { side in poses.map { pose in shoe(pose, side).map { $0 + pose.places[feet[side]] } } }
+        // Where a point of a shoe is low on its foot and still, something carries it.
+        func stands(_ shoes: [[V]], _ pace: Double) -> [(frame: Int, height: Double)] {
+            shoes.indices.dropLast().compactMap { f in
+                guard let low = shoes[f].indices.min(by: { shoes[f][$0].y < shoes[f][$1].y }), simd_distance(shoes[f][low], shoes[f + 1][low]) < long * pace * dt else { return nil }
+                return (f, shoes[f][low].y)
+            }
+        }
+        /// The height at which most of them are. Steps of a stair are others.
+        func usual(_ stands: [(frame: Int, height: Double)]) -> Double {
+            let heights = stands.map(\.height).sorted()
+            var best = (count: 0, middle: heights[0]), end = 0
+            for start in heights.indices {
+                while end < heights.count, heights[end] <= heights[start] + long * 0.06 { end += 1 }
+                if end - start > best.count { best = (end - start, heights[(start + end) / 2]) }
+            }
+            return best.middle
+        }
+        var found = soles.map { stands($0, 0.35) }
+        if a.size == nil {
+            // In a run a foot hardly comes to rest.
+            for side in found.indices where found[side].count < 3 { found[side] = stands(soles[side], 0.7) }
+            if found.allSatisfy({ $0.count >= 3 }) {
+                // Both soles meet the same floor, whatever the skeleton says about their thickness.
+                let own = found.map(usual), off = own[0] - own[1]
+                if abs(off) > long * 0.012, abs(off) < long * 0.14 {
+                    thicker = [-off / 2, off / 2]
+                    for side in found.indices { found[side] = found[side].map { ($0.frame, $0.height + thicker[side]) } }
+                }
+            }
+        }
+        let stands = found[0] + found[1]
+        if stands.count >= 3 {
+            let middle = usual(stands)
+            let near = stands.filter { abs($0.height - middle) < long * 0.08 }
+            if near.allSatisfy({ abs($0.height - a.floor) < long * 0.012 }) { return level(a.floor) }
+            guard a.size == nil, !loops else { return level(abs(middle - a.floor) < long * 0.012 ? a.floor : middle) }
+            let wide = 0.3 / dt
+            return (poses.indices.map { f in
+                var sum = 0.0, weight = 0.0
+                for stand in near {
+                    let off = Double(stand.frame - f) / wide, w = exp(-0.5 * off * off) + 1e-6 / (1 + off * off)
+                    sum += stand.height * w
+                    weight += w
+                }
+                return sum / weight
+            }, thicker)
+        }
+        let low = poses.indices.map { f in soles.indices.compactMap { side in soles[side][f].map(\.y).min().map { $0 + thicker[side] } }.min() ?? 0 }, floor = low.sorted()[low.count / 20]
+        // A figure without a mesh has no certain sole, so its lowest steps tell where the floor is.
+        if abs(floor - a.floor) < long * 0.08 { return level(a.size == nil ? floor : a.floor) }
         // Time near the lowest height means that something stands there.
         let near = Double(low.count { $0 < floor + long * 0.05 }) / Double(low.count)
-        if floor < a.floor || abs(a.places[sourceHips].y) < long * 0.3 || near > 0.3 { return floor }
-        return a.floor
+        return level(floor < a.floor || abs(a.places[sourceHips].y) < long * 0.3 || near > 0.3 ? floor : a.floor)
     }
 
     /// How fast the ground goes by below feet that stand, or zero when they stand still.
@@ -498,6 +692,32 @@ private struct Work {
         smooth(false, 0.05)
         smooth(true, 0.07)
         return result
+    }
+
+    /// Nobody floats. Where neither foot of a recorded person stands and the body does not fall either, a foot that is low and slow carries it.
+    private func land(_ stands: inout [[Bool]], _ all: [Moment], _ dt: Double) {
+        let count = all.count, slow = leg * 1.1 * dt
+        var start = 0
+        while start < count {
+            guard !stands[0][start], !stands[1][start] else { start += 1; continue }
+            var end = start
+            while end + 1 < count, !stands[0][end + 1], !stands[1][end + 1] { end += 1 }
+            defer { start = end + 1 }
+            let from = max(0, start - 1), to = min(count - 1, end + 1), time = Double(to - from) * dt
+            // How far the hips rise above a straight way, against a real jump of that length.
+            let low = all[from].hips.y, slope = (all[to].hips.y - low) / Double(max(1, to - from))
+            var rise = 0.0
+            for f in from...to { rise = max(rise, all[f].hips.y - low - slope * Double(f - from)) }
+            guard time > 0.12, rise < MotionTransfer.gravity * time * time / 8 * 0.6 else { continue }
+            for side in 0..<2 {
+                for f in start...end {
+                    let mine = all[f].soles[side], others = all[f].soles[1 - side].map(\.y).min() ?? .infinity
+                    guard let c = mine.indices.min(by: { mine[$0].y < mine[$1].y }), mine[c].y < leg * 0.13, mine[c].y < others + leg * 0.04 else { continue }
+                    let moves = [f - 1, f + 1].filter(all.indices.contains).map { simd_distance(all[$0].soles[side][c], mine[c]) }
+                    if (moves.min() ?? .infinity) < slow { stands[side][f] = true }
+                }
+            }
+        }
     }
 
     // MARK: Hands
@@ -568,7 +788,10 @@ private struct Work {
             let turn = m.turns[foot] ?? .identity
             return shoe.points(turn, toe.map { m.turns[$0] ?? turn })
         }
-        let under = shoes.map { $0.map(\.y).min()! }
+        let under = all.map { m -> Double in
+            let turn = m.turns[foot] ?? .identity
+            return shoe.depth(turn, toe.map { m.turns[$0] ?? turn })
+        }
         var result = natural, spans = [ClosedRange<Int>](), start: Int?
         for f in 0...stands.count {
             if f < stands.count, stands[f] { if start == nil { start = f } } else if let s = start { spans.append(s...(f - 1)); start = nil }
@@ -691,6 +914,8 @@ private struct Work {
         guard let size = b.size, size.arm > 1e-6 else { return hand }
         let out = b.left * (isLeft ? 1 : -1), from = chest.inverse.rotate(hand - shoulder), x = simd_dot(from, out)
         let low = MotionTransfer.ease((-from.y / size.arm - 0.35) / 0.3) * (1 - MotionTransfer.ease((abs(simd_dot(from, b.forward)) / size.arm - 0.4) / 0.2))
+            // A hand that swings across the body does not hang.
+            * (1 - MotionTransfer.ease((-x / size.arm - 0.08) / 0.3))
         let need = size.clearance * low + x * (1 - low)
         guard need > x + 1e-6 else { return hand }
         var moved = from + out * (need - x)
@@ -706,7 +931,9 @@ private struct Work {
         func off(_ p: V, _ dir: V) -> V { p - dir * simd_dot(p, dir) }
         let now = (end - root).normalized() ?? upper.rotate(upperway), bent = off(joint - root, now), depth = simd_length(bent) / max(l1, 1e-9)
         // A nearly straight limb has no plane of its own. It bends as such a joint does.
-        let sure = MotionTransfer.ease((depth - 0.02) / 0.10), own = (bent.normalized() ?? .zero) * sure + (off(ahead, now).normalized() ?? .zero) * (1 - sure)
+        let side = bent.normalized() ?? .zero, usual = off(ahead, now).normalized() ?? .zero
+        // Recorded knees often bend a little the wrong way. That is a straight knee, and it must not flip.
+        let sure = MotionTransfer.ease((depth - 0.02) / 0.10) * max(MotionTransfer.ease((simd_dot(side, usual) + 0.3) / 0.6), MotionTransfer.ease((depth - 0.2) / 0.2)), own = side * sure + usual * (1 - sure)
         let toGoal = goal - root, dir = toGoal.normalized() ?? now
         let out = off(own, dir).normalized() ?? off(ahead, dir).normalized() ?? [0, 0, 1]
         guard simd_distance(goal, end) > 1e-7, l1 > 1e-9, l2 > 1e-9 else { return (upper, lower, end, bent.normalized() ?? out, depth) }

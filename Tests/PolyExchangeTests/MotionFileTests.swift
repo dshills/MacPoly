@@ -16,6 +16,25 @@ final class MotionFileTests: XCTestCase {
         /// The way the person walks, in degrees around the vertical.
         var heading = 0.0
         var speed = 1.3, seconds = 3.0, rate = 60.0
+        /// Every bone rests with axes of its own, so at rest the chest points out of the side of the hips and the arms point up along it.
+        var ownAxes = false
+        /// How far the feet are tilted at rest, left and right, in degrees, and how fast the floor of the recording rises.
+        var tilt = (left: 0.0, right: 0.0), climb = 0.0
+
+        /// The turn from the axes of a bone in the file to those of the person who stands.
+        func axes(_ i: Int) -> Quatd {
+            func own(left: SIMD3<Double>, up: SIMD3<Double>) -> Quatd { Quatd.fromRotationMatrix(simd_double3x3(columns: (left, up, simd_cross(left, up)))).inverse }
+            if i == 15 || i == 16 { return Quatd(axis: [1, 0, 0], angleDegrees: tilt.left) }
+            if i == 19 || i == 20 { return Quatd(axis: [1, 0, 0], angleDegrees: tilt.right) }
+            guard ownAxes else { return .identity }
+            switch i {
+            case 0: return own(left: [0, 0, -1], up: [1, 0, 0])
+            case 1...5, 9: return own(left: [0, 0, 1], up: [1, 0, 0])
+            case 6...8: return own(left: [1, 0, 0], up: [0, 0, 1])
+            case 10...12: return own(left: [-1, 0, 0], up: [0, 0, 1])
+            default: return .identity
+            }
+        }
         static let parents = [-1, 0, 1, 2, 3, 2, 5, 6, 7, 2, 9, 10, 11, 0, 13, 14, 15, 0, 17, 18, 19]
 
         var offsets: [SIMD3<Double>] {
@@ -47,28 +66,32 @@ final class MotionFileTests: XCTestCase {
                 for k in 1...3 { turns[5 + side * 4 + k] = pitch(k == 1 ? swing : swing - 20) * drop }
             }
             let spin = Quatd(axis: [0, 1, 0], angleDegrees: heading)
-            return (spin.rotate(hips), turns.map { spin * $0 })
+            return (spin.rotate(hips + [0, climb * t, 0]), turns.map { spin * $0 })
         }
 
         var text: String {
             var out = "HIERARCHY\n"
-            let offs = offsets, basis = zUp ? Quatd(axis: [1, 0, 0], angleDegrees: 90) : .identity
+            let offs = offsets.enumerated().map { i, way in i == 0 ? way : axes(Self.parents[i]).inverse.rotate(way) }, basis = zUp ? Quatd(axis: [1, 0, 0], angleDegrees: 90) : .identity
             func write(_ v: SIMD3<Double>) -> String { let p = basis.rotate(v) * unit; return String(format: "%.6f %.6f %.6f", p.x, p.y, p.z) }
             func visit(_ i: Int) {
                 out += (i == 0 ? "ROOT " : "JOINT ") + names[i] + "\n{\nOFFSET " + write(offs[i]) + "\nCHANNELS " + (i == 0 ? "6 Xposition Yposition Zposition " : "3 ") + "Zrotation Yrotation Xrotation\n"
                 let next = Self.parents.indices.filter { Self.parents[$0] == i }
-                if next.isEmpty { out += "End Site\n{\nOFFSET " + write(toesHang && i > 13 ? [0, -0.06, 0] : i > 13 ? [0, 0, 0.06] : [0, 0.1, 0]) + "\n}\n" } else { next.forEach(visit) }
+                if next.isEmpty { out += "End Site\n{\nOFFSET " + write(axes(i).inverse.rotate(toesHang && i > 13 ? [0, -0.06, 0] : i > 13 ? [0, 0, 0.06] : [0, 0.1, 0])) + "\n}\n" } else { next.forEach(visit) }
                 out += "}\n"
             }
             visit(0)
             let count = Int(seconds * rate) + 1
             out += "MOTION\nFrames: \(count)\nFrame Time: \(1 / rate)\n"
             for f in 0..<count {
-                let p = pose(Double(f) / rate), rest = startsWithRest && f == 0
+                var p = pose(Double(f) / rate)
+                p.turns = p.turns.enumerated().map { $1 * axes($0) }
+                let rest = startsWithRest && f == 0
                 var row = [write(rest ? [0, 0.95, 0] : p.hips)]
                 func numbers(_ i: Int) {
                     let over = Self.parents[i] < 0 ? Quatd.identity : p.turns[Self.parents[i]], local = rest ? Quatd.identity : basis * (over.inverse * p.turns[i]) * basis.inverse, m = local.toMatrix3x3()
-                    let a = SIMD3(atan2(m[1].z, m[2].z), atan2(-m[0].z, hypot(m[0].x, m[0].y)), atan2(m[0].y, m[0].x)) * (180 / .pi)
+                    // At a right angle about Y the other two are one.
+                    let isUpright = hypot(m[0].x, m[0].y) < 1e-6
+                    let a = (isUpright ? SIMD3(atan2(-m[2].y, m[1].y), atan2(-m[0].z, 0), 0) : SIMD3(atan2(m[1].z, m[2].z), atan2(-m[0].z, hypot(m[0].x, m[0].y)), atan2(m[0].y, m[0].x))) * (180 / .pi)
                     row.append(String(format: "%.6f %.6f %.6f", a.z, a.y, a.x))
                     Self.parents.indices.filter { Self.parents[$0] == i }.forEach(numbers)
                 }
@@ -118,6 +141,55 @@ final class MotionFileTests: XCTestCase {
     func testCapturesWithOtherAxes() throws { try run(2...3) }
     func testCapturesWithHangingToes() throws { try run(4...4) }
     func testCapturesWithOddNamesAndUnits() throws { try run(5...6) }
+
+    /// Some studios write bones whose axes have nothing to do with how a person stands. Only the motion shows what is up and ahead.
+    func testCapturesWhoseBonesHaveAxesOfTheirOwn() throws {
+        for heading in [0.0, 200] {
+            let plain = try MotionFile.bvh(Data(Capture(heading: heading).text.utf8), name: "plain"), odd = try MotionFile.bvh(Data(Capture(heading: heading, ownAxes: true).text.utf8), name: "odd")
+            for build in [CharacterBody.Build.hero, .small, .tall] {
+                let a = try bring(plain, to: build), b = try bring(odd, to: build), place = "\(build) heading \(heading)"
+                XCTAssertEqual(b.check.findings.map(\.message), [], place)
+                XCTAssertTrue(b.motion.plantsFeet, place)
+                XCTAssertEqual(a.made.poses.count, b.made.poses.count, place)
+                let high = try XCTUnwrap(a.made.poses[0].places.map(\.y).max())
+                for (part, id) in a.match.targetParts.bones {
+                    let i = try XCTUnwrap(a.made.skeleton.joints.firstIndex { $0.id == id })
+                    var far = 0.0, turned = 0.0
+                    for (p, q) in zip(a.made.poses, b.made.poses) { far = max(far, simd_distance(p.places[i], q.places[i])); turned = max(turned, p.turns[i].angularDistanceRadians(to: q.turns[i]) * 180 / .pi) }
+                    XCTAssertLessThan(far, high * 0.06, "\(part) on \(place)")
+                    XCTAssertLessThan(turned, 30, "\(part) on \(place)")
+                }
+            }
+        }
+    }
+
+    /// Real skeletons rest with tilted feet, and the floor of a studio is not always level.
+    func testCapturesWithTiltedFeetAndARisingFloor() throws {
+        for (title, capture) in [("tilted", Capture(tilt: (25, 25))), ("each its own way", Capture(tilt: (30, 12))), ("rising floor", Capture(climb: 0.015)), ("all of it", Capture(ownAxes: true, tilt: (12, 28), climb: 0.015))] {
+            let file = try MotionFile.bvh(Data(capture.text.utf8), name: "take")
+            for build in [CharacterBody.Build.hero, .small, .tall] {
+                let got = try bring(file, to: build), place = "\(title) on \(build)"
+                XCTAssertEqual(got.check.findings.map(\.message), [], place)
+                XCTAssertTrue(got.motion.plantsFeet, place)
+                XCTAssertLessThan(got.check.slide ?? 9, 0.02, place)
+            }
+        }
+    }
+
+    func testReferenceFrameIsLeftOutOfOtherFilesToo() throws {
+        for startsWithRest in [true, false] {
+            let file = try MotionFile.bvh(Data(Capture(startsWithRest: startsWithRest).text.utf8), name: "a")
+            var scene = file.scene
+            scene.clips[file.clips[0].id]?.startFrame = 1
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), url = folder.appendingPathComponent("a.glb")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            try GLBExporter.exportGLB(snapshot: scene, options: .init(approvedLosses: Set(ExchangeLossCode.allCases))).0.write(to: url)
+            let again = try MotionFile.read(url)
+            XCTAssertEqual(again.notes.contains { $0.contains("reference pose") }, startsWithRest)
+            XCTAssertEqual(try again.motion().seconds, 3, accuracy: 0.05, "\(startsWithRest)")
+        }
+    }
 
     func testReferenceFrameIsLeftOut() throws {
         XCTAssertEqual(try MotionFile.bvh(Data(Capture(startsWithRest: true).text.utf8), name: "a").clips[0].startFrame, 2)
