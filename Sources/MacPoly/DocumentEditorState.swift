@@ -195,6 +195,8 @@ public final class DocumentEditorState {
         workspace == .render ? renderPreviewShading : shadingMode
     }
     public var pathTraceSampleCount: Int = 0
+    /// The view shows its normal picture because ray tracing failed again and again.
+    public var tracingStopped = false
     // Keep the export default independent of the automatic preview choice.
     private(set) var chosenRenderEngine: RenderEngineKind?
     public var renderEngine: RenderEngineKind {
@@ -367,6 +369,7 @@ public final class DocumentEditorState {
     @ObservationIgnored var mediaDirectory: (() -> URL?)?
     public var onDirtyStateChanged: ((Bool) -> Void)?
     public var onRequestViewportRedraw: (() -> Void)?
+    public var onRetryTracing: (() -> Void)?
 
     // Measurement two-point tool state
     public var measurePointA: SIMD3<Double>?

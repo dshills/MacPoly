@@ -348,6 +348,30 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
     }
     private var parts = AccessibilityParts<PartID>()
 
+    /// Where a row, a key or a point is drawn now. Nil when it is gone.
+    private func place(_ id: PartID) -> CGRect? {
+        let session = session
+        func find(_ ref: KeyRef) -> (curve: Int, key: Int)? {
+            guard let i = session.curves.firstIndex(where: { $0.id == ref.curve }), let k = session.curves[i].keys.firstIndex(where: { $0.id == ref.key }) else { return nil }
+            return (i, k)
+        }
+        switch id {
+        case .row(let row):
+            guard let r = session.rows.firstIndex(where: { $0.id == row }) else { return nil }
+            return CGRect(x: 0, y: session.rowTop(r), width: session.labelWidth, height: KeyEditSession.rowHeight)
+        case .key(let ref):
+            guard let (i, k) = find(ref), let r = session.rows.firstIndex(where: { !$0.isOwner && $0.curves.first == i }) else { return nil }
+            return CGRect(x: session.x(session.curves[i].keys[k].tick) - 8, y: session.rowTop(r), width: 16, height: KeyEditSession.rowHeight)
+        case .point(let ref, let axis, let handle):
+            guard let (i, k) = find(ref) else { return nil }
+            let plot = session.plot(i)
+            guard axis < plot.axisCount,
+                  let p = handle == 0 ? CGPoint(x: session.x(session.curves[i].keys[k].tick), y: session.y(plot.shown(k, axis))) : session.handlePlace(i, k, axis, incoming: handle == 1)
+            else { return nil }
+            return CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)
+        }
+    }
+
     override func accessibilityLabel() -> String? { editor.timeline.tab == .curves ? "Curves" : "Keys" }
     override func accessibilityValue() -> Any? {
         "Frame \(Int(playhead.rounded())), " + (session.selection.isEmpty ? "no keys selected" : "\(session.selection.count) keys selected")
@@ -359,10 +383,9 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
     override func accessibilityChildren() -> [Any]? {
         var left = 400
         parts.start()
-        func part(_ id: PartID, _ rect: CGRect, _ label: String, _ isSelected: Bool, _ press: @escaping () -> Void) {
-            let part = parts.part(id, of: self, role: .button, label: label)
+        func part(_ id: PartID, _ label: String, _ isSelected: Bool, _ press: @escaping () -> Void) {
+            let part = parts.part(id, of: self, role: .button, label: label) { [weak self] in self?.place(id) }
             part.setAccessibilitySelected(isSelected)
-            part.setAccessibilityFrame(NSAccessibility.screenRect(fromView: self, rect: rect.intersection(bounds)))
             part.press = { [weak self] in press(); self?.needsDisplay = true }
         }
         let session = session, (low, high) = session.ticks(session.labelWidth, bounds.width)
@@ -371,9 +394,9 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
             owner = session.rows[...first].last { $0.isOwner }?.title ?? ""
         }
         for r in session.visibleRows {
-            let row = session.rows[r], top = session.rowTop(r)
+            let row = session.rows[r]
             if row.isOwner { owner = row.title }
-            part(.row(row.id), CGRect(x: 0, y: top, width: session.labelWidth, height: KeyEditSession.rowHeight), row.isOwner ? row.title : "\(owner), \(row.title)", session.isChosen(row)) {
+            part(.row(row.id), row.isOwner ? row.title : "\(owner), \(row.title)", session.isChosen(row)) {
                 session.choose(Set(row.curves.map { session.curves[$0].id }))
             }
             guard !row.isOwner, let i = row.curves.first, let clip = session.clip, editor.timeline.tab == .keys else { continue }
@@ -382,7 +405,7 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
                 guard left > 0 else { break }
                 left -= 1
                 let key = curve.keys[k], ref = KeyRef(curve: curve.id, key: key.id)
-                part(.key(ref), CGRect(x: session.x(key.tick) - 8, y: top, width: 16, height: KeyEditSession.rowHeight),
+                part(.key(ref),
                      "\(owner), \(row.title), frame \(KeyEditSession.number(clip.frame(atTick: key.tick))), \(key.interpolation.rawValue)",
                      session.selection.contains(ref)) { session.select([ref]) }
             }
@@ -398,8 +421,7 @@ final class KeyCanvasNSView: NSView, NSMenuItemValidation {
                         left -= 1
                         let letter = plot.axisCount == 1 ? "" : " " + ["X", "Y", "Z"][axis]
                         func spot(_ p: CGPoint, _ handle: Int, _ label: String) {
-                            let rect = CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)
-                            if bounds.contains(p), p.x > session.labelWidth { part(.point(ref, axis: axis, handle: handle), rect, label, isSelected) { session.select([ref]) } }
+                            if bounds.contains(p), p.x > session.labelWidth { part(.point(ref, axis: axis, handle: handle), label, isSelected) { session.select([ref]) } }
                         }
                         spot(CGPoint(x: session.x(curve.keys[k].tick), y: session.y(plot.shown(k, axis))), 0, "\(name)\(letter), \(when)")
                         guard isSelected, session.showsHandles else { continue }

@@ -120,8 +120,8 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
         }
         parts.start()
         for flag in flags() {
-            let element = parts.part(flag.marker.id, of: self, role: .staticText, label: "Marker \(name(flag.marker)), frame \(clip.nearestFrame(atTick: flag.marker.tick))")
-            element.setAccessibilityFrameInParentSpace(CGRect(x: flag.rect.minX, y: bounds.height - flag.rect.maxY, width: flag.rect.width, height: flag.rect.height))
+            let id = flag.marker.id
+            _ = parts.part(id, of: self, role: .staticText, label: "Marker \(name(flag.marker)), frame \(clip.nearestFrame(atTick: flag.marker.tick))") { [weak self] in self?.rect(of: id) }
         }
         setAccessibilityChildren(parts.finish())
         needsDisplay = true
