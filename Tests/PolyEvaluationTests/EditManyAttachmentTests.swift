@@ -106,11 +106,15 @@ final class EditManyAttachmentTests: XCTestCase {
             var cells = try SharedTransformFields(scene: stage.s.doc, objects: ids, world: true, frames: frames)
             cells[.position, 0] = "1.5"
             try next.s.apply(.transformObjects(transforms: cells.transforms(in: stage.s.doc) { BoneAttachmentMotion.frames(of: $1, in: $0, movedFrom: stage.s.doc, at: stage.moment(frame)) }, label: "Move"))
+            // Only x was typed. The hand of this rig does not simply shift with its hero, so it takes y and z of the swords along.
+            var led = stage
+            if ids.contains(stage.s.hero) { led.s.doc.objects[stage.s.hero]!.transform = next.s.doc.objects[stage.s.hero]!.transform }
             for id in ids {
-                let place = try next.s.world(id, clip: stage.clip, frame: frame).columns.3
+                let place = try next.s.world(id, clip: stage.clip, frame: frame).columns.3, carried = try led.s.world(id, clip: stage.clip, frame: frame).columns.3
                 XCTAssertEqual(place.x, 1.5, accuracy: 1e-9, "\(ids.count) \(next.s.doc.objects[id]!.name)")
-                XCTAssertEqual(place.y, old[id]!.y, accuracy: 1e-9)
-                XCTAssertEqual(place.z, old[id]!.z, accuracy: 1e-9)
+                XCTAssertEqual(place.y, carried.y, accuracy: 1e-9)
+                XCTAssertEqual(place.z, carried.z, accuracy: 1e-9)
+                if !ids.contains(stage.s.hero) { XCTAssertLessThan(simd_distance(carried, old[id]!), 1e-9) }
             }
         }
         // Its own numbers move each one on its bone.
@@ -120,6 +124,30 @@ final class EditManyAttachmentTests: XCTestCase {
         for id in both {
             XCTAssertEqual(simd_length(try next.s.world(id, clip: stage.clip, frame: frame).columns.1), 2, accuracy: 1e-9)
             XCTAssertEqual(next.s.doc.objects[id]?.constraints, stage.s.doc.objects[id]?.constraints)
+        }
+    }
+
+    /// A character that takes its bones along shifts as one piece: x was typed, so y and z stay.
+    func testNumbersInTheWorldMoveACharacterWithItsSword() throws {
+        let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
+        let made = try empty.characterCommand(.init(), name: "Hero", objectID: id, at: [2, 0, -1], turn: 65, moves: .init(moves: [.walk]))
+        func apply(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: SelectionState()).get().snapshot }
+        var scene = try apply(made.command, empty)
+        let clip = made.moves[0].clipID, moment = BoneAttachmentMotion.Moment(clipID: clip, frame: 7), grip = try XCTUnwrap(scene.weaponGrip(skeletonID: made.skeletonID))
+        let hand = try XCTUnwrap(scene.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone }?.id)
+        let sword = SceneObject(name: "Sword", collectionID: scene.rootCollectionID, transform: Transform(translation: grip.position, rotation: .fromEulerXYZDegrees([20, 30, 40])), kind: .empty)
+        scene = try apply(.addObject(object: sword), scene)
+        scene = try apply(.changeAttachments(BoneAttachmentMotion.attach([sword.id], to: BoneAttachmentMotion.link(made.skeletonID, hand, in: scene), in: scene, at: moment)), scene)
+        func world(_ id: ObjectID, _ scene: DocumentSnapshot) throws -> simd_double4x4 { try XCTUnwrap(SceneEvaluator().evaluate(snapshot: scene, clipID: clip, frame: 7).worldMatrices[id]) }
+        for ids in [[sword.id], [id, sword.id], [sword.id, id]] {
+            var cells = try SharedTransformFields(scene: scene, objects: ids, world: true, frames: BoneAttachmentMotion.frames(of: ids, in: scene, at: moment))
+            cells[.position, 0] = "1.5"
+            let next = try apply(.transformObjects(transforms: cells.transforms(in: scene) { BoneAttachmentMotion.frames(of: $1, in: $0, movedFrom: scene, at: moment) }, label: "Move"), scene)
+            for id in ids {
+                var wanted = try world(id, scene)
+                wanted.columns.3.x = 1.5
+                assertSamePlace(try world(id, next), wanted, 1e-9, "\(ids.count)")
+            }
         }
     }
 

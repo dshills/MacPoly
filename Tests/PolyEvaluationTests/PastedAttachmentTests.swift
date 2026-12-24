@@ -375,7 +375,9 @@ final class PastedAttachmentTests: XCTestCase {
                 assertSamePlace(now, try hand(a, frame, keyed, clip: clip) * grip, 1e-9, "\(what), its own hand, frame \(frame)")
                 XCTAssertGreaterThan(simd_distance(now.columns.3, try world(mine, clip, frame, both).columns.3), 0.05, what)
             } }
+            // Clips play over a pose, and without their cues the hands hold the swords all the time.
             posed.clips = [:]; posed.propertyAnimation = nil; posed.renderSettings.activeClipID = nil
+            for id in [mine, theirs] { posed.objects[id]!.constraints[0].influence = 1 }
             for id in posed.skeletons.keys { posed.skeletons[id]?.carrier?.clipID = nil }
             var still = posed
             still.skeletons[a.rig]!.poseOverrides[bone.id] = nil

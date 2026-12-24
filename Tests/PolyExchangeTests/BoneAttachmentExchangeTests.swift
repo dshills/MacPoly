@@ -277,8 +277,11 @@ final class BoneAttachmentExchangeTests: XCTestCase {
             let film = try fbx(doc)
             XCTAssertEqual(film.scene.nodes.first { $0.name == "Sword" }?.parent.map { film.scene.nodes[$0].name }, hand.name, "\(move)")
             for (format, read) in [("GLB", game.doc), ("FBX", film.doc)] {
-                for frame in [0, length / 3, length / 2, length] {
-                    let x = try corners(doc, frame: frame, clip: name), y = try corners(read, frame: frame, clip: read.clips.count == 1 ? nil : name)
+                // A file has seconds, and reading it may choose another frame rate. A sixth of a second is a whole frame in both.
+                let title = read.clips.count == 1 ? nil : name, rate = try XCTUnwrap(read.clips.values.first { title == nil || $0.name == title }).fps
+                XCTAssertTrue(rate % 6 == 0 && doc.clips[clip]!.fps == 30 && length >= 15, "\(format) \(move) \(rate)")
+                for frame in stride(from: 0, through: length, by: 5) {
+                    let x = try corners(doc, frame: frame, clip: name), y = try corners(read, frame: frame * rate / 30, clip: title)
                     for p in x { XCTAssertLessThan(y.map { simd_distance($0, p) }.min() ?? .infinity, 1e-3, "\(format) \(detail) \(move) \(frame)") }
                 }
             }
