@@ -29,7 +29,7 @@ struct BevelModifierControls: View {
             number("Profile", shape.profile, in: 0...1, id: "profile", shown: { $0 }) { value in set { $0.profile = value } }
                 .help("0 is hollow, 0.25 straight, 0.5 round and 1 square.")
                 .disabled(segments < 2)
-            DisclosureGroup("More", isExpanded: $showsMore) {
+            DisclosureGroup(isExpanded: $showsMore) {
                 VStack(alignment: .leading, spacing: 6) {
                     Picker("Where", selection: Binding(get: { filter }, set: { set(filter: $0) })) {
                         Text("Everywhere").tag(BevelFilter.all)
@@ -54,8 +54,11 @@ struct BevelModifierControls: View {
                     .accessibilityIdentifier("macpoly.modifier.bevel.corner")
                 }
                 .padding(.top, 4)
+            } label: {
+                // On the group the identifier would replace those of the controls inside.
+                Text("More").contentShape(Rectangle()).onTapGesture { showsMore.toggle() }
+                    .accessibilityIdentifier("macpoly.modifier.bevel.more")
             }
-            .accessibilityIdentifier("macpoly.modifier.bevel.more")
         }
         .font(.caption)
     }
