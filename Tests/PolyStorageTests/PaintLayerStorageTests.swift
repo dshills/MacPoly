@@ -91,7 +91,8 @@ final class PaintLayerStorageTests: XCTestCase {
         let both = try smoking(scene)
         let paint = try PaintCompositor(images: [:]).change("Paint", materialID: id, name: "Clay", from: nil, to: stack, images: [:])
         let step = try run(smoking(plain), .batch(commands: [.setPaintLayers(paint), .setVolumeBake(objectID: plume.id, second)], label: "Both"))
-        XCTAssertEqual(step.snapshot.paintStacks[id], stack)
+        XCTAssertEqual(step.snapshot.paintStacks[id], paint.after)
+        XCTAssertEqual(step.snapshot.paintStacks[id]?.layers, stack.layers)
         XCTAssertEqual(step.snapshot.volumeBakes[plume.id], second)
         XCTAssertGreaterThanOrEqual(step.estimatedDeltaBytes, stack.storedBytes + second.byteCount)
         let paintOnly = try run(smoking(plain), .setPaintLayers(paint)).estimatedDeltaBytes
