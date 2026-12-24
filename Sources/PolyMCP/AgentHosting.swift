@@ -115,19 +115,21 @@ extension MCPToolRegistry {
     }
 
     private static func describe(_ status: AgentStatus) -> MCPToolCallResult {
-        let control = switch status.control {
+        let control = if status.project == nil { "The person closed your project." } else { switch status.control {
         case .watching: "You are building and the person is watching."
         case .together: "You and the person are both building."
         case .paused: "The person paused you."
         case .yours: "The person is editing by hand."
-        }
+        } }
         var reply: [String: JSONValue] = [
             "mayBuild": .bool(status.mayBuild), "watched": .bool(true),
             "project": status.project.map { .string($0) } ?? .null,
             "control": .string(control)
         ]
         if !status.personChanged.isEmpty { reply["personChanged"] = .array(status.personChanged.map { .string($0) }) }
-        if !status.mayBuild { reply["next"] = .string("Call session_wait again, or stop and tell the person you are ready to go on.") }
+        if status.project == nil {
+            reply["next"] = .string("Ask the person what they want next. scene_new starts a project and scene_open opens a saved one, also one that is open in MacPoly already.")
+        } else if !status.mayBuild { reply["next"] = .string("Call session_wait again, or stop and tell the person you are ready to go on.") }
         return .json(.object(reply))
     }
 }
