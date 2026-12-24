@@ -123,6 +123,20 @@ public:
     mp_tool_reply game_asset_export(mp_tool_game_asset_export_settings settings) const { auto reply = mp_tool_game_asset_export(raw, settings); check(raw); return reply; }
     /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
     mp_tool_reply game_asset_palette(mp_tool_game_asset_palette_settings settings = {}) const { auto reply = mp_tool_game_asset_palette(raw, settings); check(raw); return reply; }
+    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+    mp_tool_reply mesh_bevel(mp_tool_mesh_bevel_settings settings) const { auto reply = mp_tool_mesh_bevel(raw, settings); check(raw); return reply; }
+    /// Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces.
+    mp_tool_reply mesh_reshape(mp_tool_mesh_reshape_settings settings) const { auto reply = mp_tool_mesh_reshape(raw, settings); check(raw); return reply; }
+    /// Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges.
+    mp_tool_reply mesh_open(mp_tool_mesh_open_settings settings) const { auto reply = mp_tool_mesh_open(raw, settings); check(raw); return reply; }
+    /// Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision.
+    mp_tool_reply mesh_simplify(mp_tool_mesh_simplify_settings settings) const { auto reply = mp_tool_mesh_simplify(raw, settings); check(raw); return reply; }
+    /// Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
+    mp_tool_reply edge_set_values(mp_tool_edge_set_values_settings settings) const { auto reply = mp_tool_edge_set_values(raw, settings); check(raw); return reply; }
+    /// Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay.
+    mp_tool_reply object_set_shape(mp_tool_object_set_shape_settings settings) const { auto reply = mp_tool_object_set_shape(raw, settings); check(raw); return reply; }
+    /// Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
+    mp_tool_reply surface_edit(mp_tool_surface_edit_settings settings) const { auto reply = mp_tool_surface_edit(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
@@ -131,7 +145,7 @@ public:
     mp_tool_reply scene_validate() const { auto reply = mp_tool_scene_validate(raw); check(raw); return reply; }
     /// Compare the current scene's semanticHash and object summary against an optional baselineHash or baselineObjects list.
     mp_tool_reply scene_diff(mp_tool_scene_diff_settings settings = {}) const { auto reply = mp_tool_scene_diff(raw, settings); check(raw); return reply; }
-    /// Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.
+    /// Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
     mp_tool_reply object_add_primitive(mp_tool_object_add_primitive_settings settings) const { auto reply = mp_tool_object_add_primitive(raw, settings); check(raw); return reply; }
     /// Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
     mp_tool_reply object_add_camera(mp_tool_object_add_camera_settings settings = {}) const { auto reply = mp_tool_object_add_camera(raw, settings); check(raw); return reply; }
@@ -159,8 +173,6 @@ public:
     mp_tool_reply mesh_extrude(mp_tool_mesh_extrude_settings settings) const { auto reply = mp_tool_mesh_extrude(raw, settings); check(raw); return reply; }
     /// Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
     mp_tool_reply mesh_inset(mp_tool_mesh_inset_settings settings) const { auto reply = mp_tool_mesh_inset(raw, settings); check(raw); return reply; }
-    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
-    mp_tool_reply mesh_bevel(mp_tool_mesh_bevel_settings settings) const { auto reply = mp_tool_mesh_bevel(raw, settings); check(raw); return reply; }
     /// Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
     mp_tool_reply mesh_loop_cut(mp_tool_mesh_loop_cut_settings settings) const { auto reply = mp_tool_mesh_loop_cut(raw, settings); check(raw); return reply; }
     /// Apply a sculpt brush stroke across 3D points on a mesh (auto-triangulates if needed). Brushes can use a stamp and can protect face sets, connected parts, open borders, cavities or edges.

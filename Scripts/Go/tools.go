@@ -1489,6 +1489,247 @@ func (t Tools) GameAssetPalette(settings GameAssetPaletteTool) (*ToolReply, erro
 	return t.scene.Tool("game_asset_palette", settings)
 }
 
+// MeshBevelTool holds the settings of Tools.MeshBevel.
+type MeshBevelTool struct {
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Bevel width in meters.
+	Width float64 `json:"width"`
+	// Angle tolerance when using faceDirection (default 35).
+	AngleToleranceDegrees *float64 `json:"angleToleranceDegrees,omitempty"`
+	// How strips meet at a corner (default smooth). One of: smooth, flat, point.
+	Corner *string `json:"corner,omitempty"`
+	// Explicit edge IDs to bevel.
+	EdgeIDs []int `json:"edgeIDs,omitempty"`
+	// Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
+	FaceDirection *string `json:"faceDirection,omitempty"`
+	// Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).
+	Profile *float64 `json:"profile,omitempty"`
+	// Number of bevel profile segments, 1 to 32 (default 1).
+	Segments *int `json:"segments,omitempty"`
+}
+
+// MeshBevel: Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+func (t Tools) MeshBevel(settings MeshBevelTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_bevel", settings)
+}
+
+// MeshReshapeTool holds the settings of Tools.MeshReshape.
+type MeshReshapeTool struct {
+	// push_pull: Move the selection the same distance away from its center, or toward it. shear: Slant the selection along one axis. solidify_faces: Turn the selected faces into a panel with thickness. wireframe_faces: Turn the selected faces into bars along their edges. bevel_vertices: Cut the selected points off, or round them. One of: push_pull, shear, solidify_faces, wireframe_faces, bevel_vertices.
+	Action string `json:"action"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// shear: World axis along which the movement grows. Default y. One of: x, y, z.
+	Across *string `json:"across,omitempty"`
+	// shear: How far the selection leans. Degrees from -89 to 89, default 15.0.
+	Angle *float64 `json:"angle,omitempty"`
+	// shear: World axis along which the points move. Default x. One of: x, y, z.
+	Axis *string `json:"axis,omitempty"`
+	// bevel_vertices: Fill the corner with a rounded patch or with one face. Default smooth. One of: smooth, flat.
+	Corner *string `json:"corner,omitempty"`
+	// push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1.
+	Distance *float64 `json:"distance,omitempty"`
+	// Edges for push_pull, shear. Without IDs the current selection is used.
+	EdgeIDs []int `json:"edgeIDs,omitempty"`
+	// Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.
+	FaceIDs []int `json:"faceIDs,omitempty"`
+	// bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.
+	Profile *float64 `json:"profile,omitempty"`
+	// bevel_vertices: Faces across the curve. From 1 to 32, default 1.
+	Segments *int `json:"segments,omitempty"`
+	// solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05.
+	Thickness *float64 `json:"thickness,omitempty"`
+	// Vertices for push_pull, shear, bevel_vertices. Without IDs the current selection is used.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+	// wireframe_faces: Width of the bars along each edge. Meters, default 0.05. bevel_vertices: Distance along each edge from the point. Meters, default 0.08.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// MeshReshape: Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces.
+func (t Tools) MeshReshape(settings MeshReshapeTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_reshape", settings)
+}
+
+// MeshOpenTool holds the settings of Tools.MeshOpen.
+type MeshOpenTool struct {
+	// rip: Tear the surface open along the selected edges, or at the selected points. intersect: Cut the selected faces where they cross the rest of the mesh, or join the two. offset_edge_loops: Add an edge loop on both sides of the selected edges. One of: rip, intersect, offset_edge_loops.
+	Action string `json:"action"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// rip: Choose another pair of edges to open at the point. From 0 to 63, default 0.
+	Direction *int `json:"direction,omitempty"`
+	// rip: How far one side moves. A negative value moves the other side. Meters, default 0.05.
+	Distance *float64 `json:"distance,omitempty"`
+	// Edges for rip, offset_edge_loops. Without IDs the current selection is used.
+	EdgeIDs []int `json:"edgeIDs,omitempty"`
+	// Faces for intersect. Without IDs the current selection is used.
+	FaceIDs []int `json:"faceIDs,omitempty"`
+	// rip: Close the gap with new faces. Default false.
+	Fill *bool `json:"fill,omitempty"`
+	// intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap.
+	Keep *string `json:"keep,omitempty"`
+	// intersect: Also open the surface along the cut. Works with Cut. Default false.
+	Separate *bool `json:"separate,omitempty"`
+	// Vertices for rip. Without IDs the current selection is used.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+	// offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05.
+	Width *float64 `json:"width,omitempty"`
+	// intersect: Cut the selected faces with each other instead of with the rest. Works with Cut. Default false.
+	Within *bool `json:"within,omitempty"`
+}
+
+// MeshOpen: Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges.
+func (t Tools) MeshOpen(settings MeshOpenTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_open", settings)
+}
+
+// MeshSimplifyTool holds the settings of Tools.MeshSimplify.
+type MeshSimplifyTool struct {
+	// collapse: Shrink each connected group of selected edges or faces to one point. delete_loop: Remove edge loops and join the faces on both sides. dissolve_flat: Remove edges and points where the surface is nearly flat. triangles_to_quads: Pair adjoining triangles into quads. reduce_subdivision: Undo even subdivision to get a coarser mesh. One of: collapse, delete_loop, dissolve_flat, triangles_to_quads, reduce_subdivision.
+	Action string `json:"action"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// dissolve_flat: Largest bend that still counts as flat. Degrees from 0 to 180, default 5.0.
+	Angle *float64 `json:"angle,omitempty"`
+	// triangles_to_quads: Keep edges where the vertex colors do not meet. Default true.
+	CompareColors *bool `json:"compareColors,omitempty"`
+	// triangles_to_quads: Keep edges between materials. Default true.
+	CompareMaterials *bool `json:"compareMaterials,omitempty"`
+	// triangles_to_quads: Keep seam edges. Default true.
+	CompareSeams *bool `json:"compareSeams,omitempty"`
+	// triangles_to_quads: Keep sharp edges. Default true.
+	CompareSharp *bool `json:"compareSharp,omitempty"`
+	// triangles_to_quads: Keep edges where the UVs do not meet. Default true.
+	CompareUVs *bool `json:"compareUVs,omitempty"`
+	// Edges for collapse, delete_loop, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
+	EdgeIDs []int `json:"edgeIDs,omitempty"`
+	// triangles_to_quads: Largest bend between two triangles. Degrees from 0 to 180, default 40.0.
+	FaceAngle *float64 `json:"faceAngle,omitempty"`
+	// Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision.
+	FaceIDs []int `json:"faceIDs,omitempty"`
+	// dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true.
+	KeepBorders *bool `json:"keepBorders,omitempty"`
+	// reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.
+	Levels *int `json:"levels,omitempty"`
+	// triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.
+	ShapeAngle *float64 `json:"shapeAngle,omitempty"`
+	// Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+	// delete_loop: Follow each selected edge around its loop. Default true.
+	Whole *bool `json:"whole,omitempty"`
+}
+
+// MeshSimplify: Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision.
+func (t Tools) MeshSimplify(settings MeshSimplifyTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_simplify", settings)
+}
+
+// EdgeSetValuesTool holds the settings of Tools.EdgeSetValues.
+type EdgeSetValuesTool struct {
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// From 0 to 1. Share of the width of a Bevel modifier whose filter is weight.
+	BevelWeight *float64 `json:"bevelWeight,omitempty"`
+	// From 0 to 1. How sharp the edges stay under Subdivide.
+	Crease *float64 `json:"crease,omitempty"`
+	// Edges to change. Without IDs the current edge selection is used.
+	EdgeIDs []int `json:"edgeIDs,omitempty"`
+	// Length of every edge in meters. Connected edges stay centered.
+	Length *float64 `json:"length,omitempty"`
+}
+
+// EdgeSetValues: Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
+func (t Tools) EdgeSetValues(settings EdgeSetValuesTool) (*ToolReply, error) {
+	return t.scene.Tool("edge_set_values", settings)
+}
+
+// ObjectSetShapeTool holds the settings of Tools.ObjectSetShape.
+type ObjectSetShapeTool struct {
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Closed Ends (cylinder, cone).
+	CapEnds *bool `json:"capEnds,omitempty"`
+	// Depth in meters (cube, plane).
+	Depth *float64 `json:"depth,omitempty"`
+	// Detail, 1 to 64 (geoSphere).
+	Divisions *int `json:"divisions,omitempty"`
+	// Triangles from Center (circle).
+	Fan *bool `json:"fan,omitempty"`
+	// Height in meters (cube, cylinder, cone).
+	Height *float64 `json:"height,omitempty"`
+	// Turns it into another basic shape, which starts from its usual settings. One of: cube, plane, circle, uvSphere, geoSphere, cylinder, cone, torus.
+	Kind *string `json:"kind,omitempty"`
+	// Radius in meters (torus).
+	MajorRadius *float64 `json:"majorRadius,omitempty"`
+	// Thickness in meters (torus).
+	MinorRadius *float64 `json:"minorRadius,omitempty"`
+	// Sides, 3 to 256 (torus).
+	MinorSegments *int `json:"minorSegments,omitempty"`
+	// Radius in meters (circle, uvSphere, geoSphere, cylinder).
+	Radius *float64 `json:"radius,omitempty"`
+	// Bottom Radius in meters (cone).
+	RadiusBottom *float64 `json:"radiusBottom,omitempty"`
+	// Top Radius in meters (cone).
+	RadiusTop *float64 `json:"radiusTop,omitempty"`
+	// Rings, 2 to 256 (uvSphere).
+	Rings *int `json:"rings,omitempty"`
+	// Columns, 1 to 512 (plane).
+	SegX *int `json:"segX,omitempty"`
+	// Rows, 1 to 512 (plane).
+	SegZ *int `json:"segZ,omitempty"`
+	// Segments, 3 to 512 (circle, uvSphere, cylinder, cone, torus).
+	Segments *int `json:"segments,omitempty"`
+	// Width in meters (cube, plane).
+	Width *float64 `json:"width,omitempty"`
+}
+
+// ObjectSetShape: Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay.
+func (t Tools) ObjectSetShape(settings ObjectSetShapeTool) (*ToolReply, error) {
+	return t.scene.Tool("object_set_shape", settings)
+}
+
+// SurfaceEditTool holds the settings of Tools.SurfaceEdit.
+type SurfaceEditTool struct {
+	// add: a new surface from a shape or positions. read: its points. set_points: move points or set weights. add_row: more points, same shape. remove_row: fewer points. adjust: smoothness, detail or front side. convert: turn it into an ordinary mesh. One of: add, read, set_points, add_row, remove_row, adjust, convert.
+	Action string `json:"action"`
+	// add with positions: points in each row.
+	AcrossCount *int `json:"acrossCount,omitempty"`
+	// 1 to 8 across, below the number of points. 1 is straight, 3 is usual.
+	AcrossSmoothness *int `json:"acrossSmoothness,omitempty"`
+	// 1 to 8 along, below the number of rows. 1 is straight, 3 is usual.
+	AlongSmoothness *int `json:"alongSmoothness,omitempty"`
+	// Mesh faces between two rows of points, 1 to 64, default 8.
+	Detail *int `json:"detail,omitempty"`
+	// add_row and remove_row: which way the rows are counted. One of: across, along.
+	Direction *string `json:"direction,omitempty"`
+	// adjust: turn the front to the other side.
+	Flipped *bool `json:"flipped,omitempty"`
+	// add: material name or UUID.
+	Material *string `json:"material,omitempty"`
+	// add: object name.
+	Name *string `json:"name,omitempty"`
+	// Surface name or UUID. Needed for every action except add.
+	Object *string `json:"object,omitempty"`
+	// set_points: point numbers from 0, counted across first, as read returns them.
+	Points []int `json:"points,omitempty"`
+	// add: all points of an open surface, row by row, instead of a shape. set_points: one position for each of points.
+	Positions []Vector `json:"positions,omitempty"`
+	// add_row: the row before the new one, from 0. remove_row: the row to take out.
+	Row *int `json:"row,omitempty"`
+	// add: starting shape, default patch. One of: patch, cylinder, sphere, torus.
+	Shape *string `json:"shape,omitempty"`
+	// add: object position [x,y,z] in meters.
+	Translation *Vector `json:"translation,omitempty"`
+	// One weight per position or point. Above 1 pulls the surface closer.
+	Weights []float64 `json:"weights,omitempty"`
+}
+
+// SurfaceEdit: Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
+func (t Tools) SurfaceEdit(settings SurfaceEditTool) (*ToolReply, error) {
+	return t.scene.Tool("surface_edit", settings)
+}
+
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.
 type CollectionExportAllRecipeJobs struct {
 	// Collection UUID or unique exact name.
@@ -1564,12 +1805,16 @@ func (t Tools) SceneDiff(settings SceneDiffTool) (*ToolReply, error) {
 
 // ObjectAddPrimitiveTool holds the settings of Tools.ObjectAddPrimitive.
 type ObjectAddPrimitiveTool struct {
-	// Primitive geometry kind. One of: cube, plane, uvSphere, cylinder, cone, torus.
+	// Primitive geometry kind. One of: cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus.
 	Kind string `json:"kind"`
 	// Cap cylinder/cone ends (default true).
 	CapEnds *bool `json:"capEnds,omitempty"`
 	// Plane depth in meters.
 	Depth *float64 `json:"depth,omitempty"`
+	// Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4).
+	Divisions *int `json:"divisions,omitempty"`
+	// Circle: triangles around the center instead of one face (default false).
+	Fan *bool `json:"fan,omitempty"`
 	// Cylinder or cone height in meters.
 	Height *float64 `json:"height,omitempty"`
 	// Torus major radius in meters.
@@ -1608,7 +1853,7 @@ type ObjectAddPrimitiveTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// ObjectAddPrimitive: Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.
+// ObjectAddPrimitive: Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
 func (t Tools) ObjectAddPrimitive(settings ObjectAddPrimitiveTool) (*ToolReply, error) {
 	return t.scene.Tool("object_add_primitive", settings)
 }
@@ -1850,27 +2095,6 @@ func (t Tools) MeshInset(settings MeshInsetTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_inset", settings)
 }
 
-// MeshBevelTool holds the settings of Tools.MeshBevel.
-type MeshBevelTool struct {
-	// Mesh object name or UUID.
-	Object string `json:"object"`
-	// Bevel width in meters.
-	Width float64 `json:"width"`
-	// Angle tolerance when using faceDirection (default 35).
-	AngleToleranceDegrees *float64 `json:"angleToleranceDegrees,omitempty"`
-	// Explicit edge IDs to bevel.
-	EdgeIDs []int `json:"edgeIDs,omitempty"`
-	// Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
-	FaceDirection *string `json:"faceDirection,omitempty"`
-	// Number of bevel profile segments (default 1).
-	Segments *int `json:"segments,omitempty"`
-}
-
-// MeshBevel: Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
-func (t Tools) MeshBevel(settings MeshBevelTool) (*ToolReply, error) {
-	return t.scene.Tool("mesh_bevel", settings)
-}
-
 // MeshLoopCutTool holds the settings of Tools.MeshLoopCut.
 type MeshLoopCutTool struct {
 	// Mesh object name or UUID.
@@ -1976,6 +2200,8 @@ type ModifierAddTool struct {
 	BooleanOp *string `json:"booleanOp,omitempty"`
 	// Weld only connected vertices.
 	ConnectedOnly *bool `json:"connectedOnly,omitempty"`
+	// Bevel: how strips meet at a corner (default smooth). One of: smooth, flat, point.
+	Corner *string `json:"corner,omitempty"`
 	// Array: total copy count (default 3). curveArray with count spacing (default 8).
 	Count *int `json:"count,omitempty"`
 	// Solidify: generate connecting rim faces (default true).
@@ -1990,7 +2216,7 @@ type ModifierAddTool struct {
 	Enabled *bool `json:"enabled,omitempty"`
 	// SimpleDeform taper factor or Smooth factor [0..1].
 	Factor *float64 `json:"factor,omitempty"`
-	// Bevel: edge filter. One of: all, angle, sharp.
+	// Bevel: edge filter. One of: all, angle, sharp, weight.
 	Filter *string `json:"filter,omitempty"`
 	// curveArray: meters between fitted copies (default 0). Negative overlaps them.
 	Gap *float64 `json:"gap,omitempty"`
@@ -2028,8 +2254,12 @@ type ModifierAddTool struct {
 	Operation *string `json:"operation,omitempty"`
 	// Subdivide: hold corner vertices on open boundaries.
 	PinBoundaryCorners *bool `json:"pinBoundaryCorners,omitempty"`
+	// Bevel: cut the corners where edges meet instead of the edges (default false).
+	Points *bool `json:"points,omitempty"`
 	// Subdivide: keep open boundaries sharp (default true).
 	PreserveBoundaries *bool `json:"preserveBoundaries,omitempty"`
+	// Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
+	Profile *float64 `json:"profile,omitempty"`
 	// Decimate modifier target face ratio 0.02..1.0 (default 0.5).
 	Ratio *float64 `json:"ratio,omitempty"`
 	// Wireframe modifier: replace original faces with struts (default true).
