@@ -77,6 +77,7 @@ public enum ModalToolSession: Sendable, Equatable {
     case vertexSlide(factor: Double, neighbor: Int, count: Int)
     /// `field` counts through the values that dragging and typing change.
     case tool(MeshTool, values: MeshToolValues, field: Int)
+    case budget(TriangleBudgetSession)
 
     public var title: String {
         switch self {
@@ -89,6 +90,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .slide: return "Edge Slide"
         case .vertexSlide: return "Vertex Slide"
         case .tool(let tool, _, _): return tool.title
+        case .budget: return "Triangle Budget"
         }
     }
 
@@ -159,6 +161,7 @@ public final class DocumentEditorState {
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
     var quadRemeshRequest: QuadRemeshRequest?
+    @ObservationIgnored var budgetJob: Task<Void, Never>?
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
@@ -2683,6 +2686,7 @@ public final class DocumentEditorState {
     public func commitModalSession() -> Bool {
         if curve.isAdjusting { return curve.finishAdjusting(editor: self) }
         guard modalSession != nil else { return false }
+        if holdsTriangleBudget() { return false }
         if let editPreviewError {
             reportTransientError(editPreviewError)
             return false
@@ -2718,6 +2722,7 @@ public final class DocumentEditorState {
             return
         }
         guard modalSession != nil || history.hasActivePreview else { return }
+        budgetJob?.cancel()
         resetEditInput()
         modalSession = nil
         history.cancelPreview()
@@ -3530,28 +3535,6 @@ public final class DocumentEditorState {
         case .success(let resultMesh):
             if commit(.replaceMesh(meshID: mData.meshID, newMesh: resultMesh, label: "Voxel Remesh")) {
                 statusBannerMessage = "Voxel Remesh complete (\(resultMesh.vertexCount) verts, \(resultMesh.faceCount) faces)."
-            }
-        case .failure(let err):
-            reportTransientError(err.localizedDescription)
-        }
-    }
-
-    public func applyDecimateQEM(targetRatio: Double, preserveBoundaries: Bool = true) {
-        guard !hasActivePreview else {
-            reportTransientError("Apply or cancel the active preview first.")
-            return
-        }
-        guard let activeID = selection.activeObjectID,
-              let obj = snapshot.objects[activeID],
-              case .mesh(let mData) = obj.kind,
-              let mesh = snapshot.meshes[mData.meshID] else {
-            reportTransientError("Select a mesh object to decimate.")
-            return
-        }
-        switch mesh.decimateQEM(targetRatio: targetRatio, preserveBoundaries: preserveBoundaries) {
-        case .success(let resultMesh):
-            if commit(.replaceMesh(meshID: mData.meshID, newMesh: resultMesh, label: "QEM Decimate")) {
-                statusBannerMessage = "Decimate complete (\(resultMesh.faceCount) faces)."
             }
         case .failure(let err):
             reportTransientError(err.localizedDescription)
@@ -4380,6 +4363,7 @@ public final class DocumentEditorState {
                 await Task.yield()
                 self?.quadRemeshRequest = QuadRemeshRequest(id: id)
             }
+        case "model.triangleBudget": beginTriangleBudget()
         case "model.quadDraw": quadDraw.toggle(editor: self)
         case "model.fill": applyMeshOperation(.fill, label: "Fill Boundary Loop")
         case "model.gridFill": showGridFill()

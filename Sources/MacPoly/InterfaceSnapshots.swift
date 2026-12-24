@@ -552,7 +552,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, meshTools, modifiers, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, recordedMotion, screenFaults].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, meshTools, budgets, modifiers, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, recordedMotion, screenFaults].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),

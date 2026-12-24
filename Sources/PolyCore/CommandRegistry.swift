@@ -648,6 +648,7 @@ public final class CommandRegistry: @unchecked Sendable {
 
         for (id, title, tooltip) in [
             ("model.quadRemesh", "Quad Remesh", "Rebuild the active mesh with quads that follow its shape."),
+            ("model.triangleBudget", "Triangle Budget", "Choose how many triangles the active mesh may have, protect parts such as a face, and watch the result."),
             ("model.quadDraw", "Quad Draw", "Draw a quad cage by hand on the surface of the selected mesh. Run again to stop."),
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Modeling", tooltip: tooltip,

@@ -325,6 +325,8 @@ struct ViewportContainerView: View {
             return String(format: "Slide %.3f", factor)
         case .tool(let tool, let values, _):
             return editorState.meshToolSummary(tool, values)
+        case .budget(let budget):
+            return budget.summary
         case .loopCut(_, _, let cuts, let slide):
             return "Cuts: \(cuts) · Slide: \(String(format: "%.2f", slide))"
         }
