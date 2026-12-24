@@ -1,4 +1,5 @@
 #include "pg_reach.h"
+#include "pg_layer_sources.hpp"
 #include "pg_mesh_internal.hpp"
 #include <algorithm>
 #include <memory>
@@ -106,6 +107,7 @@ PGStatus pg_modifier_solidify_within(PGMeshRef mesh, double thickness, double of
         std::unordered_map<EdgeKey, std::pair<uint64_t, uint32_t>, EdgeKeyHash> kept;
         std::vector<FaceSpec> faces;
         faces.reserve(mesh->faces.size() * 2);
+        LayerSources sources(*mesh);
         auto side = [&](size_t f, bool back) {
             const auto& face = mesh->faces[f];
             FaceSpec spec;
@@ -116,6 +118,7 @@ PGStatus pg_modifier_solidify_within(PGMeshRef mesh, double thickness, double of
                 const uint32_t c = face.cornerStart + (back ? face.cornerCount - 1 - k : k);
                 spec.vertexIDs.push_back(back ? other[mesh->cornerVert[c]] : mesh->corners[c].vertexID);
                 spec.uvs.push_back(mesh->corners[c].uv);
+                sources.add(c);
                 spec.cornerFlags.push_back(mesh->corners[c].flags & ~uint32_t(PG_CORNER_HAS_SPLIT_NORMAL));
             }
             faces.push_back(std::move(spec));
@@ -136,14 +139,18 @@ PGStatus pg_modifier_solidify_within(PGMeshRef mesh, double thickness, double of
             rim.flags = owner.flags;
             rim.vertexIDs = {mesh->vertices[b].id, mesh->vertices[a].id};
             rim.uvs = {mesh->corners[c1].uv, mesh->corners[c0].uv};
+            sources.add(c1);
+            sources.add(c0);
             // Where the thickness runs out the rim ends in a point.
-            if (wideA) { rim.vertexIDs.push_back(other[a]); rim.uvs.push_back(mesh->corners[c0].uv); }
-            if (wideB) { rim.vertexIDs.push_back(other[b]); rim.uvs.push_back(mesh->corners[c1].uv); }
+            if (wideA) { rim.vertexIDs.push_back(other[a]); rim.uvs.push_back(mesh->corners[c0].uv); sources.add(c0); }
+            if (wideB) { rim.vertexIDs.push_back(other[b]); rim.uvs.push_back(mesh->corners[c1].uv); sources.add(c1); }
             rim.cornerFlags.assign(rim.vertexIDs.size(), PG_CORNER_NONE);
             faces.push_back(std::move(rim));
         }
         for (const auto& edge : mesh->edges) kept[EdgeKey(edge.v0, edge.v1)] = {edge.id, edge.flags};
-        return validateAndPublish(buildMeshFromSpecs(mesh->uuid, nextID, vertices, faces, &kept, false), outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, nextID, vertices, faces, &kept, false));
+        sources.carry(*candidate);
+        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

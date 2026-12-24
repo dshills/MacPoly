@@ -1,5 +1,6 @@
 #include "pg_mesh_internal.hpp"
 #include "pg_rework.hpp"
+#include "pg_layer_sources.hpp"
 #include <cmath>
 #include <numeric>
 #include <queue>
@@ -1977,30 +1978,38 @@ PGStatus pg_mesh_refine_faces(
 
         std::vector<FaceSpec> faces;
         faces.reserve(mesh->faces.size());
+        LayerSources sources(*mesh);
+        struct Loop { PGCornerRecord c; uint32_t source; };
+        auto between = [&](const Loop& a, const Loop& b, double t, uint64_t v) {
+            return Loop{interpolateCorner(a.c, b.c, t, v), sources.mix(a.source, b.source, t)};
+        };
         for (uint32_t i = 0; i < mesh->faces.size(); ++i) {
             const auto& f = mesh->faces[i];
             const uint32_t n = f.cornerCount;
-            std::vector<PGCornerRecord> ring;
+            std::vector<Loop> ring;
             for (uint32_t j = 0; j < n; ++j) {
                 const auto& a = mesh->corners[f.cornerStart + j];
-                ring.push_back(a);
+                ring.push_back({a, f.cornerStart + j});
                 const auto it = splits.find(a.edgeID);
                 if (it == splits.end()) continue;
-                const auto& b = mesh->corners[f.cornerStart + ((j + 1) % n)];
+                const uint32_t bi = f.cornerStart + ((j + 1) % n);
                 const auto& e = mesh->edges[mesh->edgeIndex.at(a.edgeID)];
                 for (uint32_t k = 1; k < steps; ++k) {
                     const auto v = it->second[(e.v0 == a.vertexID ? k : steps - k) - 1];
-                    ring.push_back(interpolateCorner(a, b, double(k) / steps, v));
+                    ring.push_back(between({a, f.cornerStart + j}, {mesh->corners[bi], bi}, double(k) / steps, v));
                 }
             }
             bool first = true;
-            auto emit = [&](std::span<const PGCornerRecord> corners) {
+            auto emit = [&](std::span<const Loop> corners) {
                 auto& piece = faces.emplace_back();
                 piece.id = first ? f.id : next++;
                 first = false;
                 piece.materialSlot = f.materialSlot;
                 piece.flags = f.flags;
-                for (const auto& c : corners) appendCorner(piece, c);
+                for (const auto& loop : corners) {
+                    appendCorner(piece, loop.c);
+                    sources.add(loop.source);
+                }
             };
             if (!selected[i]) {
                 emit(ring);
@@ -2012,7 +2021,7 @@ PGStatus pg_mesh_refine_faces(
             if (cuts && n == 4) {
                 // Reuse the oriented boundary; only the interior of this grid
                 // belongs exclusively to this face. UVs stay face-varying.
-                PGCornerRecord grid[6][6]{};
+                Loop grid[6][6]{};
                 for (uint32_t k = 0; k <= steps; ++k) {
                     grid[0][k] = ring[k];
                     grid[k][steps] = ring[steps + k];
@@ -2029,7 +2038,7 @@ PGStatus pg_mesh_refine_faces(
                                                     std::lerp(vertex(3).mask, vertex(2).mask, u), v);
                         const uint64_t id = next++;
                         vertices.push_back({id, p, static_cast<float>(mask)});
-                        grid[row][col] = interpolateCorner(grid[0][col], grid[steps][col], v, id);
+                        grid[row][col] = between(grid[0][col], grid[steps][col], v, id);
                     }
                 }
                 for (uint32_t row = 0; row < steps; ++row) {
@@ -2069,19 +2078,21 @@ PGStatus pg_mesh_refine_faces(
             }
             center.vertexID = next++;
             vertices.push_back({center.vertexID, point, static_cast<float>(mask / n)});
+            const Loop middle{center, sources.average(f.cornerStart, n)};
             if (steps == 2) {
                 for (size_t j = 0; j < ring.size(); j += 2)
-                    emit(std::array{ring[j], ring[j + 1], center, ring[(j + ring.size() - 1) % ring.size()]});
+                    emit(std::array{ring[j], ring[j + 1], middle, ring[(j + ring.size() - 1) % ring.size()]});
             } else {
                 for (size_t j = 0; j < ring.size(); ++j) {
                     auto b = ring[(j + 1) % ring.size()];
-                    b.id = 0;
-                    emit(std::array{ring[j], b, center});
+                    b.c.id = 0;
+                    emit(std::array{ring[j], b, middle});
                 }
             }
         }
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, next, vertices, faces, &edges, false);
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, next, vertices, faces, &edges, false));
+        sources.carry(*candidate);
+        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) { return handleStdException(e, outDiagnostics); }
     catch (...) { return handleUnknownException(outDiagnostics); }
 }
@@ -2157,9 +2168,12 @@ PGStatus pg_mesh_cut_face(
         remap.selectedResult.push_back(cut);
         std::vector<FaceSpec> faces;
         faces.reserve(mesh->faces.size() + 1);
+        LayerSources sources(*mesh);
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
             const auto& face = mesh->faces[fi];
             auto spec = faceToSpec(*mesh, fi);
+            std::vector<uint32_t> loops(face.cornerCount);
+            std::iota(loops.begin(), loops.end(), face.cornerStart);
             // Insert into every incident face. Differing UVs on the other side
             // of a seam are interpolated from that face's own directed corners.
             for (uint32_t k = face.cornerCount; knife && k > 0; --k) {
@@ -2173,11 +2187,13 @@ PGStatus pg_mesh_cut_face(
                 const auto point = interpolateCorner(a, b, t, endpoints[i]);
                 spec.vertexIDs.insert(spec.vertexIDs.begin() + k, endpoints[i]);
                 spec.cornerIDs.insert(spec.cornerIDs.begin() + k, next++);
+                loops.insert(loops.begin() + k, sources.mix(ci, mesh->cornerNext[ci], t));
                 spec.uvs.insert(spec.uvs.begin() + k, point.uv);
                 spec.cornerFlags.insert(spec.cornerFlags.begin() + k, point.flags);
                 spec.splitNormals.insert(spec.splitNormals.begin() + k, point.splitNormal);
             }
             if (fi != target) {
+                for (const auto loop : loops) sources.add(loop);
                 faces.push_back(std::move(spec));
                 continue;
             }
@@ -2202,6 +2218,7 @@ PGStatus pg_mesh_cut_face(
                     const auto id = spec.vertexIDs[i];
                     piece.vertexIDs.push_back(id);
                     piece.cornerIDs.push_back(child && (i == start || i == end) ? next++ : spec.cornerIDs[i]);
+                    sources.add(loops[i]);
                     piece.uvs.push_back(spec.uvs[i]);
                     piece.cornerFlags.push_back(spec.cornerFlags[i]);
                     piece.splitNormals.push_back(spec.splitNormals[i]);
@@ -2216,8 +2233,9 @@ PGStatus pg_mesh_cut_face(
                 std::swap(start, end);
             }
         }
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, next, vertices, faces, &edges, false);
-        const auto status = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, next, vertices, faces, &edges, false));
+        sources.carry(*candidate);
+        const auto status = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (status == PG_OK) remap.flush(outRemap);
         return status;
     } catch (const std::exception& e) { return handleStdException(e, outDiagnostics); }
@@ -4774,6 +4792,19 @@ PGStatus pg_mesh_fill_loop(
             if (adjF != kInvalidIdx) matSlot = mesh->faces[adjF].materialSlot;
         }
 
+        // The cap takes the colors of the faces around it, and its own UV layout.
+        LayerSources sources(*mesh);
+        for (uint32_t i = 0; i < mesh->corners.size(); ++i) sources.add(i);
+        std::unordered_map<uint64_t, uint32_t> around;
+        for (size_t i = 0; mesh->layers && i < edgeCount; ++i) {
+            for (const auto ci : mesh->edgeCorners[mesh->edgeIndex.at(edgeIDs[i])])
+                for (const auto loop : {ci, mesh->cornerNext[ci]}) around.emplace(mesh->corners[loop].vertexID, loop);
+        }
+        for (const auto id : loopVerts) {
+            const auto it = around.find(id);
+            sources.add(it == around.end() ? LayerSources::kNone : LayerSources::colorOnly(it->second));
+        }
+
         FaceSpec cap;
         cap.id = nextID++;
         cap.materialSlot = matSlot;
@@ -4790,8 +4821,9 @@ PGStatus pg_mesh_fill_loop(
         remap.selectedResult.push_back(cap.id);
         newFaces.push_back(std::move(cap));
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, mesh->vertices, newFaces, &preservedEdges, false);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, nextID, mesh->vertices, newFaces, &preservedEdges, false));
+        sources.carry(*candidate);
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {
@@ -5513,14 +5545,17 @@ PGStatus pg_mesh_dissolve_edges(
         uint64_t nextID = mesh->nextID;
 
         std::vector<FaceSpec> newFaces;
+        LayerSources sources(*mesh);
         for (const auto& [root, fList] : groups) {
             if (fList.size() == 1) {
+                const auto& only = mesh->faces[fList[0]];
+                for (uint32_t k = 0; k < only.cornerCount; ++k) sources.add(only.cornerStart + k);
                 newFaces.push_back(faceToSpec(*mesh, fList[0], false));
                 continue;
             }
             // Trace outer boundary of merged face group (corners whose twin is NOT in the same group)
             std::unordered_set<uint32_t> gSet(fList.begin(), fList.end());
-            struct DirHalf { uint64_t v0, v1; PGVec2f uv; };
+            struct DirHalf { uint64_t v0, v1; PGVec2f uv; uint32_t corner; };
             std::unordered_map<uint64_t, DirHalf> outMap;
             size_t boundCount = 0;
 
@@ -5538,7 +5573,7 @@ PGStatus pg_mesh_dissolve_edges(
                         db.flush(outDiagnostics);
                         return PG_ERR_UNSUPPORTED_OPERATION;
                     }
-                    outMap[v0] = {v0, v1, mesh->corners[ci].uv};
+                    outMap[v0] = {v0, v1, mesh->corners[ci].uv, ci};
                     boundCount++;
                 }
             }
@@ -5562,6 +5597,7 @@ PGStatus pg_mesh_dissolve_edges(
                 if (it == outMap.end()) break;
                 merged.vertexIDs.push_back(it->second.v0);
                 merged.uvs.push_back(it->second.uv);
+                sources.add(it->second.corner);
                 merged.cornerFlags.push_back(PG_CORNER_NONE);
                 cur = it->second.v1;
                 traced++;
@@ -5584,8 +5620,9 @@ PGStatus pg_mesh_dissolve_edges(
 
         for (uint32_t ei : toDissolve) remap.deletedEdges.push_back(mesh->edges[ei].id);
 
-        auto* candidate = buildMeshFromSpecs(mesh->uuid, nextID, mesh->vertices, newFaces, &preservedEdges, true);
-        PGStatus st = validateAndPublish(candidate, outMesh, outDiagnostics);
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(mesh->uuid, nextID, mesh->vertices, newFaces, &preservedEdges, true));
+        sources.carry(*candidate);
+        PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
     } catch (const std::exception& e) {
