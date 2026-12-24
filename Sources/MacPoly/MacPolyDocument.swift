@@ -177,6 +177,7 @@ public final class MacPolyDocument: NSDocument {
             if self.editorState.wasMigratedFromVersion != nil {
                 throw StorageError.readOnlyDocument(reason: "Use Save Migrated Copy to preserve the older package.")
             }
+            self.editorState.paint.finish()
             let committed = self.editorState.committedSnapshot
             let expGen: UInt64? = (isSaveCopy || isSaveAs || self.saveState.lastSavedGeneration == 0)
                 ? nil
@@ -231,6 +232,16 @@ public final class MacPolyDocument: NSDocument {
                 throw NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError)
             }
             throw storageErr
+        }
+    }
+
+    /// Tells the Library about a finished save. Only here is the final place of the file known.
+    public override func save(to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+                              completionHandler: @escaping ((any Error)?) -> Void) {
+        super.save(to: url, ofType: typeName, for: saveOperation) { [weak self] error in
+            completionHandler(error)
+            guard error == nil, saveOperation != .autosaveElsewhereOperation, let self else { return }
+            AssetShelf.shared.projectWasSaved(url, hasAssets: !editorState.committedSnapshot.assets.isEmpty)
         }
     }
 

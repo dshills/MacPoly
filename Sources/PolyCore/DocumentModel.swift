@@ -201,6 +201,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var libraryLinks: [LibraryLink]
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
+    /// What other projects can use from this one.
+    public var assets: [AssetMark]
     public var drawing: DrawingProject?
     public var shaderAOVs: [ShaderAOV]
     public var filmColor: FilmColorConfiguration?
@@ -209,6 +211,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var propertyAnimation: PropertyAnimation?
     public var tracking: TrackingProject?
     public var grooms: [ObjectID: GroomResource]
+    /// Paint layers of materials. The materials show their flattened result.
+    public var paintStacks: [MaterialID: PaintStack]
     /// Physics settings and joints. Nil until physics is first used.
     public var physics: ScenePhysics?
     /// Solved cloth and soft bodies. They play with the clip in `physics.result`.
@@ -243,6 +247,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         libraryLinks: [LibraryLink] = [],
         textBlocks: [TextBlock] = [],
         referencePictures: [ReferencePicture] = [],
+        assets: [AssetMark] = [],
         drawing: DrawingProject? = nil,
         shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
@@ -251,6 +256,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         propertyAnimation: PropertyAnimation? = nil,
         tracking: TrackingProject? = nil,
         grooms: [ObjectID: GroomResource] = [:],
+        paintStacks: [MaterialID: PaintStack] = [:],
         physics: ScenePhysics? = nil,
         meshMotions: [ObjectID: MeshMotion] = [:],
         objects: [ObjectID: SceneObject] = [:],
@@ -281,6 +287,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.libraryLinks = libraryLinks
         self.textBlocks = textBlocks
         self.referencePictures = referencePictures
+        self.assets = assets
         self.drawing = drawing
         self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
@@ -289,6 +296,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.propertyAnimation = propertyAnimation
         self.tracking = tracking
         self.grooms = grooms
+        self.paintStacks = paintStacks
         self.physics = physics
         self.meshMotions = meshMotions
         self.objects = objects
@@ -727,6 +735,18 @@ public struct DocumentSnapshot: Sendable, Equatable {
             }
             feedString(picture.depth.rawValue)
         }
+        for mark in assets {
+            feedTag("asset-marks.v1")
+            feedString(mark.id.uuidString)
+            feedString(mark.target.kind.rawValue)
+            feedString(mark.target.id.uuidString)
+            feedString(mark.catalog)
+            feedString(String(mark.tags.count))
+            for tag in mark.tags { feedString(tag) }
+            feedString(mark.author)
+            feedString(mark.summary)
+            feedOptionalID(mark.previewID)
+        }
         if let drawing {
             feedTag("drawing.v1")
             feedString(drawing.digest)
@@ -777,6 +797,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("groom.v1")
             feedString(host.uuidString)
             feedString(grooms[host]!.contentHash)
+        }
+        for id in paintStacks.keys.sorted() {
+            feedTag("paint-layers.v1")
+            feedString(id.uuidString)
+            paintStacks[id]!.digest(into: &hasher)
         }
 
         for link in libraryLinks.sorted(by:{ $0.id.uuidString < $1.id.uuidString }) {
@@ -1119,6 +1144,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 case .cameraFocalLength(let id): feedTag("cf"); feedString(id.uuidString)
                 case .jointTranslation(let skelID, let jointID): feedTag("jt"); feedString(skelID.uuidString); feedString(jointID.uuidString)
                 case .jointRotation(let skelID, let jointID): feedTag("jr"); feedString(skelID.uuidString); feedString(jointID.uuidString)
+                case .jointScale(let skelID, let jointID): feedTag("js"); feedString(skelID.uuidString); feedString(jointID.uuidString)
                 case .shapeKeyWeight(let objID, let skID): feedTag("sk"); feedString(objID.uuidString); feedString(skID.uuidString)
                 }
                 feedInt64(Int64(track.keyframes.count))

@@ -373,13 +373,10 @@ public enum GLBExporter {
             snapshot: snapshot, ids: constrained, frame: options.currentPoseFrame))
         let moving = constrained.compactMap { snapshot.objects[$0] }.filter(ConstrainedMotion.timeDriven)
         if options.currentPoseFrame == nil {
-            // The sampled action captures IK as local joint channels. Keep all other
+            // The sampled action captures IK and bone relations as local joint channels. Keep all other
             // time-dependent geometry checks, including the no-clip IK diagnostic.
-            var motionScope = snapshot
-            if !snapshot.clips.isEmpty {
-                for id in snapshot.skeletons.keys { motionScope.skeletons[id]?.ikConstraints = [] }
-            }
-            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(motionScope, ids: includedIDs))
+            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(
+                snapshot, ids: includedIDs, sampledJoints: !snapshot.clips.isEmpty, basePose: true))
             if !moving.isEmpty && !snapshot.clips.isEmpty && !options.useMotionPivots {
                 informationalNotes.append("Constrained motion is baked. Coarse import resampling can change the path. For the Windmill orbit use 240 fps in Godot and verify other assets separately.")
             }
@@ -532,6 +529,8 @@ public enum GLBExporter {
                         break
                     }
 
+                    // Geometry nodes can bring materials along with other objects.
+                    materialSlots = instance.materialSlots
                     if instance.hasInvalidModifier {
                         let failModName = instance.firstFailingModifierID
                             .flatMap { mid in meshData.modifiers.first(where: { $0.id == mid })?.name }
@@ -642,7 +641,7 @@ public enum GLBExporter {
                     }
 
                     // Validate materials & embedded images referenced by this object
-                    for slot in meshData.materialSlots {
+                    for slot in materialSlots {
                         guard let matID = slot else { continue }
                         guard let mat = snapshot.materials[matID] else {
                             errors.append(DiagnosticItem(
@@ -833,7 +832,7 @@ public enum GLBExporter {
         }
         let controlled = referencedSkeletonIDs.compactMap { snapshot.skeletons[$0] }.filter { skeleton in
             skeleton.ikConstraints.contains(where: { $0.weight > 0 }) || !skeleton.poseOverrides.isEmpty ||
-                skeleton.rigAuthoring?.constraints.isEmpty == false || skeleton.rigAuthoring?.correctives.isEmpty == false
+                skeleton.rigAuthoring?.constraints.isEmpty == false || skeleton.relations.contains(where: \.isActive) || skeleton.rigAuthoring?.correctives.isEmpty == false
         }
         let driven = snapshot.propertyAnimation?.isEmpty == false
         if options.currentPoseFrame == nil {
@@ -882,7 +881,7 @@ public enum GLBExporter {
                     let entityName = snapshot.objects[oid]?.name ?? oid.uuidString
                     opticsTrackEntities.append("\(clip.name):\(entityName)")
                 case .objectTranslation, .objectRotation, .objectScale,
-                     .jointTranslation, .jointRotation, .shapeKeyWeight:
+                     .jointTranslation, .jointRotation, .jointScale, .shapeKeyWeight:
                     break
                 }
             }
@@ -992,14 +991,14 @@ public enum GLBExporter {
                             ))
                         }
 
-                    case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID):
+                    case .jointTranslation(let skelID, let jointID), .jointRotation(let skelID, let jointID), .jointScale(let skelID, let jointID):
                         guard seenSkeletonIDs.contains(skelID),
                               let skel = snapshot.skeletons[skelID],
                               let joint = skel.joints.first(where: { $0.id == jointID }) else { continue }
 
                         // The rest node already stores the fixed offset. Passing
                         // through inactive translations would detach the head.
-                        if case .jointTranslation = track.target, skel.isConnected(jointID) { continue }
+                        if case .jointTranslation = track.target, skel.isConnected(jointID), !skel.headsMovedByRelations.contains(jointID) { continue }
                         if case .jointRotation = track.target {
                             for key in track.keyframes where key.interpolation == .cubicHermite {
                                 errors.append(DiagnosticItem(
@@ -1164,7 +1163,7 @@ public enum GLBExporter {
             case .objectTranslation(let oid), .objectRotation(let oid), .objectScale(let oid),
                  .shapeKeyWeight(let oid, _):
                 relevant = includedIDs.contains(oid)
-            case .jointTranslation(let skelID, _), .jointRotation(let skelID, _):
+            case .jointTranslation(let skelID, _), .jointRotation(let skelID, _), .jointScale(let skelID, _):
                 relevant = referencedSkeletonIDs.contains(skelID)
             case .lightIntensity, .cameraFocalLength:
                 relevant = false
@@ -1184,6 +1183,7 @@ public enum GLBExporter {
         case .objectScale(let oid): return (.object(oid), "scale")
         case .jointTranslation(let skelID, let jointID): return (.joint(skelID, jointID), "translation")
         case .jointRotation(let skelID, let jointID): return (.joint(skelID, jointID), "rotation")
+        case .jointScale(let skelID, let jointID): return (.joint(skelID, jointID), "scale")
         case .shapeKeyWeight(let oid, _): return (.object(oid), "weights")
         case .lightIntensity, .cameraFocalLength:
             throw ExchangeError.unsupportedFeature("Non-transform track cannot be exported to glTF.")
@@ -1228,7 +1228,7 @@ public enum GLBExporter {
             }
 
             switch track.target {
-            case .objectTranslation, .objectScale, .jointTranslation:
+            case .objectTranslation, .objectScale, .jointTranslation, .jointScale:
                 var vals: [SIMD3<Float>] = []
                 vals.reserveCapacity(keys.count)
                 for k in keys {
@@ -1361,7 +1361,7 @@ public enum GLBExporter {
         }
 
         switch track.target {
-        case .objectTranslation, .objectScale, .jointTranslation:
+        case .objectTranslation, .objectScale, .jointTranslation, .jointScale:
             let isTranslation = (path == "translation")
             let tolerance = isTranslation ? translationBakeTolerance : scaleBakeTolerance
 

@@ -223,7 +223,7 @@ final class SurfaceMaps: @unchecked Sendable {
 
     /// Ordered on the same Metal queue as previous and subsequent viewport
     /// draws, so an in-flight frame never races a CPU texture replacement.
-    func updatePaint(_ regions: [TilePaintStroke.PreviewRegion], cache: GPUResourceCache,
+    func updatePaint(_ regions: [PaintPreviewRegion], cache: GPUResourceCache,
                      commandBuffer: any MTLCommandBuffer) throws {
         guard !regions.isEmpty else { return }
         guard let blit = commandBuffer.makeBlitCommandEncoder() else {
@@ -263,7 +263,7 @@ final class SurfaceMaps: @unchecked Sendable {
     }
 }
 
-private extension TilePaintStroke.PreviewRegion {
+private extension PaintPreviewRegion {
     /// Metal arrays share the largest image dimensions across all materials.
     /// Nearest-neighbor preview only for smaller images in mixed-size arrays.
     func scaled(to texture: any MTLTexture) -> (x: Int, y: Int, width: Int, height: Int, bytes: [UInt8]) {

@@ -1,0 +1,208 @@
+import Foundation
+import simd
+
+/// How something from another project comes into this one.
+public enum AssetMethod: String, Codable, CaseIterable, Sendable {
+    /// A copy that shares meshes, materials and images with earlier copies.
+    case reuse
+    /// A copy with everything of its own.
+    case append
+    /// Stays connected, so changes in the library can be brought in later.
+    case link
+}
+
+public enum AssetPlacement {
+    /// Where the middle of a model's underside goes when it lands on a surface.
+    /// `upright` keeps the model standing straight on a slope.
+    public static func matrix(bounds: BoundingBox3d, point: SIMD3<Double>, normal: SIMD3<Double>, upright: Bool = false) -> simd_double4x4 {
+        let base = bounds.isValid ? SIMD3(bounds.center.x, bounds.min.y, bounds.center.z) : .zero
+        let turn = upright ? simd_quatd(ix: 0, iy: 0, iz: 0, r: 1) : rotation(to: normal)
+        var result = simd_double4x4(turn)
+        let place = point - turn.act(base)
+        result.columns.3 = SIMD4(place, 1)
+        return result
+    }
+
+    /// The shortest turn from straight up to a direction.
+    static func rotation(to normal: SIMD3<Double>) -> simd_quatd {
+        let up = SIMD3<Double>(0, 1, 0), length = simd_length(normal)
+        guard length.isFinite, length > 1e-9 else { return simd_quatd(ix: 0, iy: 0, iz: 0, r: 1) }
+        let n = normal / length
+        if n.y > 1 - 1e-9 { return simd_quatd(ix: 0, iy: 0, iz: 0, r: 1) }
+        if n.y < -1 + 1e-9 { return simd_quatd(angle: .pi, axis: SIMD3(1, 0, 0)) }
+        return simd_quatd(from: up, to: n)
+    }
+
+    /// Where a line of sight reaches the ground, unless it looks away from it or meets it too far out to be useful.
+    public static func ground(origin: SIMD3<Double>, direction: SIMD3<Double>, farthest: Double = 1000) -> SIMD3<Double>? {
+        guard abs(direction.y) > 1e-9 else { return nil }
+        let distance = -origin.y / direction.y, point = origin + direction * distance
+        guard distance > 0, distance.isFinite, distance <= max(farthest, abs(origin.y) * 4) else { return nil }
+        return SIMD3(point.x, 0, point.z)
+    }
+}
+
+/// One undo step that brings an asset in, together with what it made.
+public struct AssetImport: Sendable {
+    public let command: DocumentCommand
+    /// The object that carries the asset in this project.
+    public let objectID: ObjectID?
+    public let materialID: MaterialID?
+    /// What the artist should know, such as a copy made in place of a reuse.
+    public let notes: [String]
+
+    /// The material slot that a material lands on.
+    public struct Slot: Hashable, Sendable {
+        public let objectID: ObjectID
+        public let index: Int
+        public init(objectID: ObjectID, index: Int) {
+            self.objectID = objectID
+            self.index = index
+        }
+    }
+
+    /// `placement` moves the asset from where its extract holds it. `path` is where a link finds the library again.
+    public init(_ target: AssetTarget, from source: DocumentSnapshot, path: String, method: AssetMethod, into destination: DocumentSnapshot,
+                placement: simd_double4x4 = matrix_identity_double4x4, slot: Slot? = nil) throws {
+        if source.documentID == destination.documentID {
+            try self.init(target, in: destination, placement: placement, slot: slot)
+            return
+        }
+        if target.kind == .world {
+            try self.init(worldOf: AssetExtract(target, from: source), into: destination, notes: method == .link ? ["A world always comes in as a copy."] : [])
+            return
+        }
+        var before = destination, notes = [String]()
+        if method == .link, let index = destination.libraryLinks.firstIndex(where: { $0.sourceID == source.documentID && $0.asset == target }) {
+            let link = destination.libraryLinks[index], extract = try AssetExtract(target, from: source)
+            if target.kind == .material, destination.materials[link.localID(MaterialID(target.id))] != nil {
+                let id = link.localID(MaterialID(target.id))
+                try self.init(before: destination, after: destination, label: "Use “\(extract.name)”", object: nil, material: id,
+                              placement: placement, start: nil, slot: slot, notes: [])
+                return
+            }
+            if let root = extract.root, destination.objects[link.localID(root)] != nil {
+                try self.init(copying: link.localID(root), in: destination, name: extract.name, placement: placement,
+                              start: extract.snapshot.objects[root]?.transform.matrix)
+                return
+            }
+            // Its object was deleted here, so the old link has nothing left to update.
+            before.libraryLinks.remove(at: index)
+        }
+        var mode: LibraryImport = switch method {
+        case .reuse: .appendReuse
+        case .append: .append
+        case .link: .link
+        }
+        let plan: LibraryPlan
+        do {
+            plan = try LibraryService.prepare(mode, source: source, asset: target, path: path, destination: before)
+        } catch let error as LibraryError where error.isReuseConflict {
+            mode = .append
+            plan = try LibraryService.prepare(mode, source: source, asset: target, path: path, destination: before)
+            notes.append("Something it shares was changed here or in the library, so this copy has its own version.")
+        }
+        guard plan.conflicts.isEmpty else { throw LibraryError("Review the updates of this library before adding more from it.") }
+        let extract = try AssetExtract(target, from: source)
+        let root = extract.root.map(plan.namespace.map)
+        try self.init(before: destination, after: plan.transition.after, label: "Add “\(extract.name)”", object: root,
+                      material: target.kind == .material ? plan.namespace.map(MaterialID(target.id)) : nil, placement: placement,
+                      start: extract.root.flatMap { extract.snapshot.objects[$0]?.transform.matrix }, slot: slot, notes: notes + plan.notes,
+                      renames: method != .link)
+    }
+
+    /// An asset of the open project itself: another object that shares its mesh, or the same material.
+    private init(_ target: AssetTarget, in document: DocumentSnapshot, placement: simd_double4x4, slot: Slot?) throws {
+        guard let name = document.assetName(target) else { throw LibraryError("This asset is no longer in its project.") }
+        switch target.kind {
+        case .material:
+            try self.init(before: document, after: document, label: "Use “\(name)”", object: nil, material: MaterialID(target.id),
+                          placement: placement, start: nil, slot: slot, notes: [])
+        case .object:
+            let extract = try AssetExtract(target, from: document)
+            let start = extract.root.flatMap { extract.snapshot.objects[$0]?.transform.matrix }
+            if extract.root == ObjectID(target.id) {
+                try self.init(copying: ObjectID(target.id), in: document, name: name, placement: placement, start: start)
+            } else {
+                throw LibraryError("“\(name)” depends on other objects here. Duplicate them together instead.")
+            }
+        case .world:
+            throw LibraryError("This project already uses its own world.")
+        case .collection:
+            throw LibraryError("“\(name)” is a collection of this project. Drag it into another project.")
+        }
+    }
+
+    /// Replaces the sky, light and finish. The picture of the sky is shared when the project already has it.
+    private init(worldOf extract: AssetExtract, into destination: DocumentSnapshot, notes: [String]) throws {
+        var after = destination
+        after.environment = extract.snapshot.environment
+        if let id = extract.snapshot.environment.hdriImageID {
+            guard let sky = extract.snapshot.images[id] else { throw LibraryError("The sky picture of this world is missing.") }
+            if let same = destination.images.values.filter({ $0.sha256 == sky.sha256 }).min(by: { $0.id < $1.id }) {
+                after.environment.hdriImageID = same.id
+            } else {
+                var id = id
+                while after.images[id] != nil { id = ImageID() }
+                after.images[id] = ImageResource(id: id, name: sky.name, sha256: sky.sha256, format: sky.format, width: sky.width, height: sky.height,
+                                                 encodedBytes: sky.encodedBytes, isMissingOrCorrupt: sky.isMissingOrCorrupt)
+                after.environment.hdriImageID = id
+            }
+        }
+        try self.init(before: destination, after: after, label: "Use World", object: nil, material: nil,
+                      placement: matrix_identity_double4x4, start: nil, slot: nil, notes: notes)
+    }
+
+    /// Another object that shares its mesh and materials with one that is already here.
+    private init(copying id: ObjectID, in document: DocumentSnapshot, name: String, placement: simd_double4x4, start: simd_double4x4?) throws {
+        let family = document.objectOrder.filter { $0 == id || document.isAncestor(id, of: $0) }
+        let outcome = try DocumentReducer.apply(command: .duplicateObjects(objectIDs: family, linked: true), to: document, selection: .init()).get()
+        guard var root = outcome.createdObjectIDs.first(where: { created in
+            guard let parent = outcome.snapshot.objects[created]?.parentID else { return true }
+            return !outcome.createdObjectIDs.contains(parent)
+        }).flatMap({ outcome.snapshot.objects[$0] }) else { throw LibraryError("“\(name)” could not be copied.") }
+        var after = outcome.snapshot
+        root.parentID = nil
+        (root.locked, root.viewportVisible, root.renderVisible) = (false, true, true)
+        after.objects[root.id] = root
+        after.revision = document.revision
+        try self.init(before: document, after: after, label: "Add “\(name)”", object: root.id, material: nil,
+                      placement: placement, start: start, slot: nil, notes: [])
+    }
+
+    private init(before: DocumentSnapshot, after: DocumentSnapshot, label: String, object: ObjectID?, material: MaterialID?,
+                 placement: simd_double4x4, start: simd_double4x4?, slot: Slot?, notes: [String], renames: Bool = false) throws {
+        var after = after
+        if let object, var root = after.objects[object] {
+            var local = placement * (start ?? matrix_identity_double4x4)
+            if let scene = after.placementTransform(for: root.collectionID) { local = scene.matrix.inverse * local }
+            root.transform = try Transform.decompose(matrix: local)
+            if renames { root.name = after.unusedName(root.name, for: object) }
+            after.objects[object] = root
+        }
+        if let slot, let material {
+            after = try DocumentReducer.apply(command: .assignMaterial(objectID: slot.objectID, slotIndex: slot.index, materialID: material),
+                                              to: after, selection: .init()).get().snapshot
+            after.revision = before.revision
+        }
+        try after.validateLibraryClosure()
+        command = .applyLibrary(LibraryTransition(before: before, after: after, label: label))
+        objectID = object
+        materialID = material
+        self.notes = notes
+    }
+}
+
+extension DocumentSnapshot {
+    /// The collection that new objects go into: the first one of the open scene.
+    var homeForNewObjects: CollectionID { sceneLayout?.activeScene?.placements.keys.sorted().first ?? rootCollectionID }
+
+    /// "Chair" becomes "Chair.001" when another object is already called that.
+    fileprivate func unusedName(_ name: String, for id: ObjectID) -> String {
+        let used = Set(objects.values.filter { $0.id != id }.map(\.name))
+        guard used.contains(name) else { return name }
+        var number = 1
+        while used.contains(name + String(format: ".%03d", number)) { number += 1 }
+        return name + String(format: ".%03d", number)
+    }
+}

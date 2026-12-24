@@ -1672,7 +1672,90 @@ bool validTriangleDeformation(const PGMeshOpaque& mesh) {
     return true;
 }
 
+// True when a quad is strictly convex in the validator's own projection, by a
+// margin far above its tolerances. Its outline then cannot cross, and both
+// ways to cut it give triangles above the area limit.
+bool clearlyConvex(const std::vector<PGVec3d>& pts, const PGVec3d& normal, double tol) {
+    int u, v;
+    double flip;
+    buildProjectionBasis(normal, u, v, flip);
+    Vec2d p[4];
+    for (size_t i = 0; i < 4; ++i) p[i] = project2D(pts[i], u, v, flip);
+    const double shortest = std::max(1e-6, tol * 1e5);
+    double turn = 0;
+    for (size_t i = 0; i < 4; ++i) {
+        const Vec2d &a = p[i], &b = p[(i + 1) % 4], &c = p[(i + 2) % 4];
+        const double x1 = b.x - a.x, y1 = b.y - a.y, x2 = c.x - b.x, y2 = c.y - b.y;
+        const double l1 = std::sqrt(x1 * x1 + y1 * y1), l2 = std::sqrt(x2 * x2 + y2 * y2), area = x1 * y2 - x2 * y1;
+        if (!(l1 > shortest) || !(std::abs(area) > 1e-3 * l1 * l2) || area * turn < 0) return false;
+        turn = area;
+    }
+    return true;
+}
+
+// The predicates of pg_mesh_validate that depend on positions, for faces of any size.
+bool validDeformation(const PGMeshOpaque& mesh) {
+    if (mesh.cornerVert.size() != mesh.corners.size() || mesh.edgeCorners.size() != mesh.edges.size()) return false;
+    const double tol = mesh.tolerance, areaTol = tol * tol;
+    if (!std::isfinite(areaTol)) return false;
+    // Slices only read the mesh. The answer is whether every element passes, so their order does not matter.
+    std::atomic<bool> valid{true};
+    auto each = [&](size_t count, auto&& passes) {
+        auto range = [&](uint32_t first, uint32_t last) {
+            auto check = passes();
+            for (uint32_t i = first; i < last; ++i) {
+                if ((i & 255) == 0 && !valid.load(std::memory_order_relaxed)) return;
+                if (!check(i)) { valid.store(false, std::memory_order_relaxed); return; }
+            }
+        };
+        runGeometryRanges(uint32_t(count), 8192, range);
+        return valid.load();
+    };
+    if (!each(mesh.vertices.size(), [&] { return [&](uint32_t i) {
+        return isFinite(mesh.vertices[i].position) && isFinite(mesh.vertices[i].mask);
+    }; })) return false;
+    if (!each(mesh.edges.size(), [&] { return [&](uint32_t i) {
+        const auto& e = mesh.edges[i];
+        const auto a = mesh.vertIndex.find(e.v0), b = mesh.vertIndex.find(e.v1);
+        return a != mesh.vertIndex.end() && b != mesh.vertIndex.end() &&
+            !(dist(mesh.vertices[a->second].position, mesh.vertices[b->second].position) < tol);
+    }; })) return false;
+    return each(mesh.faces.size(), [&] { return [&, pts = std::vector<PGVec3d>(), cut = std::vector<std::array<uint32_t, 3>>()](uint32_t at) mutable {
+        const auto& f = mesh.faces[at];
+        pts.resize(f.cornerCount);
+        for (size_t i = 0; i < f.cornerCount; ++i) pts[i] = mesh.vertices[mesh.cornerVert[f.cornerStart + i]].position;
+        const auto normal = computeNewellNormal(pts);
+        if (!(lengthSq(normal) >= 0.5) || !(computePolygonArea(pts, normal) >= areaTol)) return false;
+        if (f.cornerCount == 4 && clearlyConvex(pts, normal, tol)) return true;
+        if (isPolygonSelfCrossing2D(pts, normal, tol)) return false;
+        triangulateFaceLocal(pts, normal, cut);
+        for (const auto& t : cut)
+            if (0.5 * length(cross(sub(pts[t[1]], pts[t[0]]), sub(pts[t[2]], pts[t[0]]))) < areaTol) return false;
+        return true;
+    }; });
+}
+
 } // namespace
+
+PGStatus pg_mesh_deform_positions(PGMeshRef mesh, const PGVec3d* positions, size_t count, PGMeshRef* outMesh) {
+    if (outMesh) *outMesh = nullptr;
+    if (!mesh || !outMesh || mesh->readOnlyPreview || count != mesh->vertices.size() || (count && !positions)) return PG_ERR_INVALID_ARGUMENT;
+    // Topology is proved once for the source and shared by every frame. A source
+    // that is not valid itself can still be moved into a valid shape.
+    if (!mesh->validated.load() && pg_mesh_validate(mesh, nullptr) != PG_OK)
+        return pg_mesh_replace_positions(mesh, positions, count, outMesh, nullptr);
+    try {
+        std::unique_ptr<PGMeshOpaque> candidate(pg_mesh_clone(mesh));
+        if (!candidate) return PG_ERR_OUT_OF_MEMORY;
+        for (size_t i = 0; i < count; ++i) candidate->vertices[i].position = positions[i];
+        candidate->refreshBounds();
+        if (!validDeformation(*candidate)) return PG_ERR_DEGENERATE_GEOMETRY;
+        candidate->validated.store(true);
+        *outMesh = candidate.release();
+        return PG_OK;
+    } catch (const std::exception& e) { return handleStdException(e, nullptr); }
+    catch (...) { return handleUnknownException(nullptr); }
+}
 
 bool pg_mesh_supports_triangle_deform(PGMeshRef mesh) {
     if (!mesh || mesh->readOnlyPreview || mesh->faces.empty() ||

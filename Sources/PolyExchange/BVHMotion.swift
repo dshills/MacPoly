@@ -341,7 +341,7 @@ private struct BVHWriter {
             throw invalid("Use one root and 1–256 joints.")
         }
         try rig.validateRig()
-        guard rig.ikConstraints.isEmpty, rig.rigAuthoring?.constraints.isEmpty != false,
+        guard rig.ikConstraints.isEmpty, !rig.relations.contains(where: \.isActive), rig.rigAuthoring?.constraints.isEmpty != false,
               snapshot.propertyAnimation?.drivers.isEmpty != false,
               snapshot.propertyAnimation?.curves.contains(where: { $0.clipID == clip.id }) != true,
               clip.action?.layers.isEmpty != false, clip.action?.markers.isEmpty != false,
@@ -377,6 +377,8 @@ private struct BVHWriter {
             case .jointTranslation(let owner,let joint) where owner == rig.id:
                 jointID = joint
                 positions.insert(joint)
+            case .jointScale(let owner, _) where owner == rig.id:
+                throw invalid("BVH stores no bone scale. Remove the scale keys from this clip before export.")
             default: throw invalid("The selected clip contains tracks outside the selected armature.")
             }
             guard joints.contains(jointID), targets.insert(track.target).inserted, !track.keyframes.isEmpty else {

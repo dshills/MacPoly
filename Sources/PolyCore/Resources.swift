@@ -90,6 +90,14 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
     case elasticGrab
     case scrape
     case clothFold
+    case layer
+    case blob
+    case fill
+    case nudge
+    case slideRelax
+    case multiplaneScrape
+    case pose
+    case faceSet
 
     public var displayName: String {
         switch self {
@@ -107,6 +115,14 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .elasticGrab: return "Elastic Grab"
         case .scrape: return "Scrape"
         case .clothFold: return "Cloth Fold"
+        case .layer: return "Layer"
+        case .blob: return "Blob"
+        case .fill: return "Fill"
+        case .nudge: return "Nudge"
+        case .slideRelax: return "Slide Relax"
+        case .multiplaneScrape: return "Multi-plane Scrape"
+        case .pose: return "Pose"
+        case .faceSet: return "Face Set"
         }
     }
 
@@ -126,6 +142,14 @@ public enum SculptBrushKind: String, CaseIterable, Codable, Sendable, Hashable {
         case .elasticGrab: return PG_BRUSH_ELASTIC_GRAB
         case .scrape: return PG_BRUSH_SCRAPE
         case .clothFold: return PG_BRUSH_CLOTH_FOLD
+        case .layer: return PG_BRUSH_LAYER
+        case .blob: return PG_BRUSH_BLOB
+        case .fill: return PG_BRUSH_FILL
+        case .nudge: return PG_BRUSH_NUDGE
+        case .slideRelax: return PG_BRUSH_SLIDE_RELAX
+        case .multiplaneScrape: return PG_BRUSH_MULTIPLANE_SCRAPE
+        case .pose: return PG_BRUSH_POSE
+        case .faceSet: return PG_BRUSH_FACE_SET
         }
     }
 }

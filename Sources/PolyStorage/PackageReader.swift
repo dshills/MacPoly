@@ -138,6 +138,7 @@ public struct PackageReader: Sendable {
         // decode. Textures add their decoded cost after independent header checks.
         var verifiedJSONMembers: [String: [String: CanonicalJSONValue]] = [:]
         var meshes: [MeshID: MeshHandle] = [:]
+        var paintStacks: [MaterialID: PaintStack] = [:]
         var verifiedImageData: [String: (data: Data, header: ImageHeaderInfo)] = [:]
         var damagedImageReasons: [String: String] = [:]
         var motions: [ObjectID: MotionMember.Loaded] = [:]
@@ -171,6 +172,9 @@ public struct PackageReader: Sendable {
                 switch result {
                 case .mesh(let id, let mesh):
                     meshes[id] = mesh
+                case .paint(let id, let stack):
+                    try reserve(entry.bytes, member: entry.path)
+                    paintStacks[id] = stack
                 case .motion(let id, let motion):
                     motions[id] = motion
                 case .json(let values):
@@ -393,7 +397,7 @@ public struct PackageReader: Sendable {
 
         let snapshot = try decodedScene.snapshot(
             documentID: manifest.documentID, generation: manifest.generation, revision: 0,
-            meshes: meshes, motions: decodedScene.motions(from: motions), materials: materials, images: images, clips: clips, skeletons: skeletons,
+            meshes: meshes, motions: decodedScene.motions(from: motions), materials: materials, paintStacks: paintStacks, images: images, clips: clips, skeletons: skeletons,
             renderSettings: renderSettings, unknownOptionalJSON: unknownOptionalJSON,
             readOnly: !allUnknownsLossless, repairIssues: repairIssues)
         try PackageFeature.validate(manifest: manifest, snapshot: snapshot, limits: limits)
@@ -416,6 +420,7 @@ public struct PackageReader: Sendable {
 
     private enum VerifiedMember: Sendable {
         case mesh(MeshID, MeshHandle)
+        case paint(MaterialID, PaintStack)
         case motion(ObjectID, MotionMember.Loaded)
         case json([String: CanonicalJSONValue])
         case image(Data, ImageHeaderInfo)
@@ -481,6 +486,7 @@ public struct PackageReader: Sendable {
                 return .damagedImage("Corrupt image header in '\(path)': \(detail)")
             }
         }
+        if let id = PaintMember.materialID(path) { return .paint(id, try PaintMember.decode(data, path: path)) }
         if path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh") {
             guard let mid = parseUUIDFromMemberPath(path, prefix: "meshes/", suffix: ".mpmesh").flatMap(MeshID.init(uuidString:)) else {
                 throw StorageError.invalidPath(path: path, reason: "Invalid mesh UUID filename.")
@@ -604,6 +610,7 @@ extension PackageCodec.DecodedScenePayload {
     /// feature here. The caller selects the identity of the recovered copy.
     func snapshot(documentID: DocumentID, generation: UInt64, revision: UInt64,
                   meshes: [MeshID: MeshHandle], motions: [ObjectID: MeshMotion], materials: [MaterialID: MaterialResource],
+                  paintStacks: [MaterialID: PaintStack],
                   images: [ImageID: ImageResource], clips: [ClipID: AnimationClip],
                   skeletons: [SkeletonID: SkeletonResource], renderSettings: RenderSettings,
                   unknownOptionalJSON: [String: Data], readOnly: Bool,
@@ -633,12 +640,14 @@ extension PackageCodec.DecodedScenePayload {
             libraryLinks: self.libraryLinks,
             textBlocks: self.textBlocks,
             referencePictures: self.referencePictures,
+            assets: self.assets,
             drawing: self.drawing,
             shaderAOVs: self.shaderAOVs, filmColor: self.filmColor, calibratedLighting: self.calibratedLighting,
             compositeGraph: self.compositeGraph,
             propertyAnimation: self.propertyAnimation,
             tracking: self.tracking,
             grooms: self.grooms,
+            paintStacks: paintStacks,
             physics: self.physics,
             meshMotions: motions,
             objects: self.objects,
@@ -664,6 +673,7 @@ extension PackageCodec.DecodedScenePayload {
             try snapshot.validateLibraryLinks()
             try snapshot.propertyAnimation?.validate(in: snapshot)
             try snapshot.validatePhysics()
+            try snapshot.checkAssets()
         } catch {
             throw StorageError.schemaValidationFailed(member: "scene.json", detail: error.localizedDescription)
         }

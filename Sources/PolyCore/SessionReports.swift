@@ -270,6 +270,7 @@ private extension DocumentCommand {
         case .setSceneLayout: return "Update Scenes and View Layers"
         case .setTextBlocks: return "Edit Text Blocks"
         case .setReferencePictures: return "Edit Reference Pictures"
+        case .setAssets: return "Edit Assets"
         case .setDrawing: return "Edit Drawing"
         case .setFilmColor: return "Set Film Color"
         case .setShaderAOVs: return "Edit Shader Passes"
@@ -290,6 +291,7 @@ private extension DocumentCommand {
         case .addImage: return "Add Image"
         case .relinkImage: return "Relink Image"
         case .paintTiles: return "Paint Texture"
+        case .setPaintLayers(let change): return change.label
         case .applyMaterialTexture: return "Update Material Texture"
         case .removeUnusedResources: return "Remove Unused Resources"
         case .setImageLinks: return "Edit Image Links"

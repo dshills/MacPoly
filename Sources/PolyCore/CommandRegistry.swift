@@ -369,6 +369,29 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         reg.register(CommandDescriptor(
+            id: "asset.add",
+            title: "Add to Library",
+            category: "Library",
+            tooltip: "Keep the selected object with its picture, so you can use it in all your projects.",
+            scope: .global,
+            menuPath: "Edit > Add to Library"
+        )) { ctx in
+            if ctx.isReadOnly { return .disabled(reason: "Save an editable copy first.") }
+            if ctx.hasActivePreview { return .disabled(reason: "Apply or cancel the active preview first.") }
+            return ctx.selection.activeObjectID == nil && ctx.selection.selectedObjectIDs.isEmpty
+                ? .disabled(reason: "Select the object you want to keep.") : .enabled
+        }
+
+        reg.register(CommandDescriptor(
+            id: "asset.browse",
+            title: "Browse My Assets",
+            category: "Library",
+            tooltip: "Open the Library with your own models, materials and worlds from all your projects.",
+            scope: .global,
+            menuPath: "Edit > Browse My Assets"
+        )) { $0.workspace == .render ? .disabled(reason: "Leave the Render stage first.") : .enabled }
+
+        reg.register(CommandDescriptor(
             id: "edit.moveToCollection",
             title: "Move to Collection",
             category: "Edit",
@@ -435,6 +458,17 @@ public final class CommandRegistry: @unchecked Sendable {
                 return .disabled(reason: "Select a mesh object before entering Edit mode.")
             }
             return .enabled
+        }
+
+        reg.register(CommandDescriptor(
+            id: "edit.selectAll",
+            title: "Select Everything in Edit Mode",
+            category: "Edit Mode",
+            tooltip: "Select every point, edge or face of the edited shapes.",
+            scope: .editMode,
+            defaultShortcut: KeyShortcut(key: "a")
+        )) { ctx in
+            ctx.mode == .edit ? .enabled : .disabled(reason: "Enter Edit mode first.")
         }
 
         // Component domains (1, 2, 3)
@@ -615,6 +649,23 @@ public final class CommandRegistry: @unchecked Sendable {
                 scope: .viewport, menuPath: "Mesh > \(title)")) { ctx in
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
                 guard ctx.selection.activeObjectID != nil else { return .disabled(reason: "Select a mesh object.") }
+                return .enabled
+            }
+        }
+
+        for (id, title, tooltip) in [
+            ("rig.pose", "Pose Bones", "Click and turn bones in the canvas. Run again to stop."),
+            ("rig.paintWeights", "Paint Weights", "Paint how strongly the selected mesh follows each bone. Run again to stop."),
+            ("rig.human", "Add Human Rig", "Place a ready skeleton inside the selected body."),
+            ("rig.copyPose", "Copy Pose", "Copy the pose of the selected bones, or of all bones."),
+            ("rig.pastePose", "Paste Pose", "Paste the copied pose."),
+            ("rig.pasteMirroredPose", "Paste Mirrored Pose", "Paste the copied pose with left and right swapped."),
+            ("rig.resetPose", "Reset Pose", "Put the selected bones, or all bones, back to rest."),
+            ("animate.motionTrails", "Motion Trails", "Show or hide the path of the selection.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport)) { ctx in
+                if id == "animate.motionTrails" { return .enabled }
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
                 return .enabled
             }
         }

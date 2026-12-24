@@ -38,6 +38,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 
 - **3D Transform Gizmos & Quick Radial Pie Menu (`Q`):** Drag color-coded X/Y/Z axis arrows, rotation rings, and scale handles directly in the viewport, or press `Q` for instant mode/shading/tool switching.
 - **Real-Time Cinema Post-FX & Softbox Area Lights:** Toggle depth-based SSAO, separable linear HDR Bloom, FXAA 3.11 edge anti-aliasing, subtle radial Vignette, Exposure EV, and physical rectangular softbox Area Lights (**Add → Soft Light**).
+- **My Assets:** Right-click an object in the Scene panel and choose **Add to Library**. It then shows up under **Library > Assets** in all your projects, ready to drag onto any surface. See [the asset library](ASSET_LIBRARY.md).
 - **Asset & Look-Dev Library:** Click **Library** in the toolbar. One-click insertion of curated props, PBR 2.0 materials (Clearcoat, Transmission/IOR, Sheen), procedural shader presets, and HDRI studio domes.
 - **Advanced Modeling, Sculpt Pro & Auto-Repair:** Exact CSG Booleans (Union/Difference/Intersection), Plane Bisect, Curve Sweeps, Lathe, 3D Extruded Beveled Text, SDF Voxel Remesh, [Quad Remesh and Quad Draw](RETOPOLOGY.md), QEM Decimation, **One-Click Mesh Auto-Repair** (weld, clean degenerates/duplicates, cap holes, orient outward normals), **9 Sculpt Pro brushes** (Draw, Smooth, Grab, Inflate, Mask, Crease, Pinch, Clay Strips, Flatten), BVH High-to-Low Map Baking, and 3D Texture Painting.
 - **Character Rigging, Weight Heatmap & Morphs:** Skeletons, 2-Bone Analytic & FABRIK IK constraints, Linear Blend & Dual-Quaternion Skinning, **3D Weight Painting + Vertex Weight Heatmap Overlay**, Shape Keys, 3D bone octahedron overlays, and full glTF 2.0 `skins` + morph target import/export.
@@ -116,6 +117,26 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 ### Add wear and dirt
 
 **Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md).
+
+### Build shapes from nodes
+
+Geometry nodes can follow curves, read other objects and show their settings in the Inspector. Select an object, open **Procedural Shape** and pick a ready graph. See [Geometry nodes](GEOMETRY_NODES.md).
+
+### Edit UVs on the map
+
+Select, drag, relax, stitch, straighten and pack UVs directly on the map in **UV & Materials**. See [Editing UVs](UV_EDITING.md).
+
+### Paint in layers
+
+Open **UV & Materials → Paint** and drag on the object to paint color, roughness, metal and height in layers. **Remove All** brings the original back. See [Texture painting](TEXTURE_PAINTING.md).
+
+### Sculpt with stamps and face sets
+
+Sculpting has stamps, face sets, automatic protection, mask outlines and trimming. With **Mirror left and right** and **Only the side facing me** both on, a stroke shapes both halves alike, even when you look from the side. See [Sculpt tools](SCULPT_TOOLS.md).
+
+### Rig and pose a character
+
+Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
 
 ### Build materials from nodes
 

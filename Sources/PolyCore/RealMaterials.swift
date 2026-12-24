@@ -43,6 +43,12 @@ public struct RealMaterial: Sendable, Identifiable {
 
     /// Draws the pictures and returns a finished material that uses them.
     public func make(pixels wanted: Int? = nil, quality: Double = 0.88) throws -> (material: MaterialResource, images: [ImageResource]) {
+        let made = try draw(pixels: wanted, quality: quality, picture: nil)
+        return (made.material, made.images)
+    }
+
+    /// Also draws a picture of the material on a ball, for the library.
+    func draw(pixels wanted: Int?, quality: Double, picture: Int?) throws -> (material: MaterialResource, images: [ImageResource], picture: ImageResource?) {
         let index = try (0..<pg_synth_count()).first { index in
             var info = PGSynthInfo()
             guard pg_synth_info(index, &info) == PG_OK, let name = info.name else { return false }
@@ -55,11 +61,12 @@ public struct RealMaterial: Sendable, Identifiable {
         guard pg_synth_make(index, UInt32(n), &color, &packed, &normal) == PG_OK else {
             throw PolyCoreError.invalidOperation("Could not draw ‘\(name)’.")
         }
-        func image(_ part: String, _ pixels: [UInt8]) throws -> ImageResource {
+        func image(_ part: String, _ pixels: [UInt8], _ n: Int) throws -> ImageResource {
             ImageResource(id: ImageID(Self.identity("image:\(id):\(part)")), name: "\(name) \(part)", format: .jpeg,
                           width: n, height: n, encodedBytes: try Self.jpeg(pixels, size: n, quality: quality))
         }
-        let images = try [image("Color", color), image("Surface", packed), image("Relief", normal)]
+        // Shine changes slowly beside color and relief. Half the width looks the same and saves a fifth of the library.
+        let images = try [image("Color", color, n), image("Surface", Self.halved(packed, size: n), n / 2), image("Relief", normal, n)]
         func binding(_ i: Int) -> TextureBinding { TextureBinding(imageID: images[i].id) }
         var material = MaterialResource(id: materialID, name: name, baseColorFactor: .one, metallicFactor: 1, roughnessFactor: 1,
                                         baseColorTexture: binding(0), metallicRoughnessTexture: binding(1), normalTexture: binding(2))
@@ -73,7 +80,46 @@ public struct RealMaterial: Sendable, Identifiable {
                                      count: max(Int(info.count), 1), along: max(Int(info.along), 1), followsLength: spread == .boards)
         tune(&material)
         try material.validateSurface()
-        return (material, images)
+        return (material, images, try picture.map { try ball(material, color, packed, normal, pixels: n, size: $0) })
+    }
+
+    private func ball(_ material: MaterialResource, _ color: [UInt8], _ packed: [UInt8], _ normal: [UInt8], pixels: Int, size: Int) throws -> ImageResource {
+        var out = [UInt8](repeating: 0, count: size * size * 4)
+        let plain = material.baseColorTexture == nil ? [UInt8](repeating: 255, count: color.count) : color
+        let status = plain.withUnsafeBufferPointer { color in packed.withUnsafeBufferPointer { packed in normal.withUnsafeBufferPointer { normal in
+            var surface = PGSynthBall()
+            surface.color = color.baseAddress
+            surface.packed = packed.baseAddress
+            surface.normal = normal.baseAddress
+            surface.size = UInt32(pixels)
+            surface.meters = Float(material.realSize?.meters ?? 1)
+            surface.tint = (Float(material.baseColorFactor.x), Float(material.baseColorFactor.y), Float(material.baseColorFactor.z))
+            surface.metal = Float(material.metallicFactor)
+            surface.sheen = (Float(material.sheenColor.x), Float(material.sheenColor.y), Float(material.sheenColor.z))
+            surface.coat = Float(material.clearcoatFactor)
+            surface.clear = Float(material.transmissionFactor)
+            return pg_synth_ball(&surface, UInt32(size), &out)
+        } } }
+        guard status == PG_OK else { throw PolyCoreError.invalidOperation("Could not draw a picture of ‘\(name)’.") }
+        return ImageResource(id: ImageID(Self.identity("picture:\(id)")), name: "\(name) Picture", format: .jpeg, width: size, height: size,
+                             encodedBytes: try Self.jpeg(out, size: size, quality: 0.9))
+    }
+
+    private static func halved(_ pixels: [UInt8], size: Int) -> [UInt8] {
+        let half = size / 2, row = size * 4
+        return [UInt8](unsafeUninitializedCapacity: half * half * 4) { out, count in
+            pixels.withUnsafeBufferPointer { pixels in
+                for y in 0..<half {
+                    for x in 0..<half {
+                        for c in 0..<4 {
+                            let i = y * 2 * row + x * 8 + c
+                            out[(y * half + x) * 4 + c] = UInt8((Int(pixels[i]) + Int(pixels[i + 4]) + Int(pixels[i + row]) + Int(pixels[i + row + 4]) + 2) / 4)
+                        }
+                    }
+                }
+            }
+            count = half * half * 4
+        }
     }
 
     private static func jpeg(_ pixels: [UInt8], size: Int, quality: Double) throws -> Data {

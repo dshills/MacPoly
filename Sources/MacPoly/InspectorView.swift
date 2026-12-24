@@ -124,7 +124,8 @@ struct InspectorTransformFields {
     func commit(to editor: DocumentEditorState) throws -> Bool {
         guard editor.activeObject?.id == objectID, editor.snapshot.revision == revision,
               editor.snapshot.displayUnit == unit, let transform = try editedTransform() else { return false }
-        return editor.commit(.setTransform(objectID: objectID, transform: transform))
+        guard editor.autoKeyEnabled else { return editor.commit(.setTransform(objectID: objectID, transform: transform)) }
+        return editor.commit(try editor.moveCommand([objectID: transform], label: "Transform Object"))
     }
 }
 
@@ -332,6 +333,8 @@ public struct InspectorView: View {
         .onChange(of: editorState.snapshot.revision) { _, _ in syncTransformFields() }
         .onChange(of: editorState.snapshot.displayUnit) { _, _ in syncTransformFields() }
         .onChange(of: useWorldTransformFields) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.autoKeyEnabled) { _, _ in syncTransformFields() }
+        .onChange(of: editorState.isPlaying ? nil : editorState.currentFrame) { _, _ in syncTransformFields() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.root")
     }
@@ -791,7 +794,9 @@ public struct InspectorView: View {
             return
         }
         do {
-            transformFields = try InspectorTransformFields(snapshot: editorState.snapshot, object: object,
+            // Keyed objects show where the playhead puts them, because an edit continues from there.
+            let scene = editorState.hasActivePreview ? editorState.snapshot : editorState.sceneToMove
+            transformFields = try InspectorTransformFields(snapshot: scene, object: scene.objects[object.id] ?? object,
                                                            world: useWorldTransformFields)
             transformIssue = nil
         } catch TransformError.unrepresentableShear {
@@ -817,14 +822,7 @@ public struct InspectorView: View {
             return
         }
 
-        // ANIM-02: if object has transform animation tracks and Auto Key is OFF, notify user to insert key or revert
-        if editorState.snapshot.hasTransformAnimationTracks(for: obj.id) {
-            if editorState.autoKeyEnabled {
-                editorState.insertKeyframeForActiveSelection()
-            } else {
-                editorState.pendingTemporaryPoseWarning = "Modified keyed object '\(obj.name)' with Auto Key OFF. Press K to keyframe."
-            }
-        }
+        editorState.noteMove(of: [obj.id])
     }
 
     // MARK: - Shared Mesh Info (SCN-02)
@@ -887,6 +885,7 @@ public struct InspectorView: View {
                 } else {
                     EmptyView()
                 }
+                GeometryGraphInspector(editor: editorState, object: obj, graph: graph)
 
                 HStack(spacing: 6) {
                     Button {
@@ -1926,6 +1925,10 @@ public struct InspectorView: View {
                         .controlSize(.small)
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("macpoly.inspector.smartUVUnwrap")
+                        if let question = editorState.openPaintMoveQuestion {
+                            Text(question.text).font(.caption).fixedSize(horizontal: false, vertical: true)
+                            HStack { PaintMoveButtons(editor: editorState) }.controlSize(.small)
+                        }
                     }
 
                     Divider()
@@ -2106,6 +2109,9 @@ public struct InspectorView: View {
                             }
                         }
                     }
+
+                    RigToolsCard(editor: editorState, skeletonID: effectiveSelectedID,
+                                 dualQuaternion: activeMeshData?.skinBinding?.useDualQuaternion ?? bindUseDualQuaternion)
 
                     // 2. Active Mesh Skinning Controls
                     if let obj = activeObject, let mData = activeMeshData {

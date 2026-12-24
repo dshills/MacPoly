@@ -406,7 +406,8 @@ public enum PackageCodec {
         let inventoryLossless = invArr.allSatisfy { $0.objectValue?.count == 3 } && entries.allSatisfy { entry in
             let path = entry.path
             return path == "scene.json" || path == "render.json" || path.hasPrefix("images/") ||
-                (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) || MotionMember.isMember(path) ||
+                (path.hasPrefix("meshes/") && path.hasSuffix(".mpmesh")) || PaintMember.materialID(path) != nil ||
+                MotionMember.isMember(path) ||
                 (path.hasSuffix(".json") && ["materials/", "clips/", "skeletons/"].contains { path.hasPrefix($0) })
         }
         let lossless = captureUnknownKeys(
@@ -1081,6 +1082,9 @@ public enum PackageCodec {
             case .jointRotation(_, let jointID):
                 propertyName = "jointRotation"
                 extraTargetFields["targetJointID"] = .string(jointID.uuidString)
+            case .jointScale(_, let jointID):
+                propertyName = "jointScale"
+                extraTargetFields["targetJointID"] = .string(jointID.uuidString)
             case .shapeKeyWeight(_, let shapeKeyID):
                 propertyName = "shapeKeyWeight"
                 extraTargetFields["targetShapeKeyID"] = .string(shapeKeyID.uuidString)
@@ -1257,6 +1261,11 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing valid 'targetJointID'.")
                 }
                 target = .jointRotation(SkeletonID(rawValue: targetObjID.rawValue), jointID)
+            case "jointScale":
+                guard let jointID = cObj["targetJointID"]?.stringValue.flatMap(JointID.init(uuidString:)) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(trackID.uuidString) missing valid 'targetJointID'.")
+                }
+                target = .jointScale(SkeletonID(rawValue: targetObjID.rawValue), jointID)
             case "shapeKeyWeight":
                 guard let skidStr = cObj["targetShapeKeyID"]?.stringValue,
                       let shapeKeyID = ShapeKeyID(uuidString: skidStr) else {
@@ -1315,7 +1324,7 @@ public enum PackageCodec {
                 var outTangent: [Double]?
 
                 switch target {
-                case .objectTranslation, .objectScale, .jointTranslation:
+                case .objectTranslation, .objectScale, .jointTranslation, .jointScale:
                     let v = try rawValue.asVec3(member: member, path: "$.channels[\(cIdx)].keys[\(kIdx)].value")
                     value = .vec3(v)
                     if let tIn = kObj["inTangent"], !tIn.isNull {
@@ -1402,7 +1411,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions",
+        "textBlocks", "referencePictures", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1717,6 +1726,10 @@ public enum PackageCodec {
             try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
             sceneObj["referencePictures"] = encodeReferencePictures(snapshot.referencePictures)
         }
+        if !snapshot.assets.isEmpty {
+            try snapshot.validateAssets()
+            sceneObj["assets"] = encodeAssets(snapshot)
+        }
         if let physics = snapshot.physics { sceneObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
         if !snapshot.meshMotions.isEmpty { sceneObj["meshMotions"] = encodeMotionIndex(snapshot.meshMotions) }
         if let drawing = snapshot.drawing {
@@ -1777,6 +1790,7 @@ public enum PackageCodec {
         let sceneLayout: SceneLayout?
         let textBlocks: [TextBlock]
         let referencePictures: [ReferencePicture]
+        let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
@@ -2554,6 +2568,7 @@ public enum PackageCodec {
             sceneLayout: layout,
             textBlocks: textBlocks,
             referencePictures: try dict["referencePictures"].map { try decodeReferencePictures($0, member: member) } ?? [],
+            assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,
             drawing: drawing,
             filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
@@ -3474,6 +3489,14 @@ public enum PackageCodec {
             "links": .array(graph.links.map { encodeNodeLink($0) })
         ]
         if graph.formatVersion != 1 { encoded["formatVersion"] = .int64(Int64(graph.formatVersion)) }
+        if !graph.inputs.isEmpty {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            encoded["inputs"] = .array(try graph.inputs.map {
+                .object(try CanonicalJSONParser.parseObject(data: try encoder.encode($0), memberName: "scene.json", limits: limits))
+            })
+        }
+        if !graph.inputValues.isEmpty { encoded["inputValues"] = .object(graph.inputValues.mapValues(encodeNodeValue)) }
         return .object(encoded)
     }
 
@@ -3533,7 +3556,31 @@ public enum PackageCodec {
         for item in linksArr {
             links.append(try decodeNodeLink(item, member: member))
         }
-        let graph = GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links, formatVersion: version)
+        var inputs: [GeometryGraphInput] = []
+        if let raw = obj["inputs"] {
+            guard let items = raw.arrayValue, items.count <= GeometryNodeGraph.inputLimit else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid inputs on '\(name)'.")
+            }
+            for item in items {
+                do {
+                    inputs.append(try JSONDecoder().decode(GeometryGraphInput.self,
+                                                           from: try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)))
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid input on '\(name)'.")
+                }
+            }
+        }
+        var inputValues: [String: NodeValue] = [:]
+        if let raw = obj["inputValues"] {
+            guard let items = raw.objectValue, items.count <= GeometryNodeGraph.inputLimit else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid input values on '\(name)'.")
+            }
+            for (key, value) in items {
+                inputValues[key] = try decodeNodeValue(value, member: member, path: "geometryGraph.inputValues.\(key)")
+            }
+        }
+        let graph = GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links, formatVersion: version,
+                                      inputs: inputs, inputValues: inputValues)
         let encoded = try encodeGeometryNodeGraph(graph, limits: limits)
         // Protect nested additions by newer readers, including socket defaults
         // and group definitions that Codable would otherwise drop on resave.

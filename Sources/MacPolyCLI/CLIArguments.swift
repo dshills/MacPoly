@@ -1117,6 +1117,7 @@ internal enum CLIArgumentParser {
             """
         case "deliver": return DeliveryOptions.help
         case "render-tiles": return TileOptions.help
+        case "make-materials": return MaterialsCommand.help
         case "render":
             return """
             Usage: macpoly render <package.macpoly> [--clip <name|uuid>]

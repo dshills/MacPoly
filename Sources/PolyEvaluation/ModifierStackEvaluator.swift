@@ -32,6 +32,9 @@ public struct EvaluatedStackResult: Sendable {
     public let baseCage: MeshHandle
     public internal(set) var instanceSets: [GeometryInstanceSet] = []
     public internal(set) var realizedSources: [RealizedGeometry.Source] = []
+    /// Set when a graph brought in faces that use other objects' materials.
+    /// Starts with the object's own slots.
+    public internal(set) var materialSlots: [MaterialID?]?
     var residentBytes: Int {
         instanceSets.reduce(mesh.estimatedMemoryBytes) { $0 + $1.placementBytes + $1.prototype.estimatedMemoryBytes }
     }

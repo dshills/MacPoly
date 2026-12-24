@@ -119,7 +119,7 @@ PGStatus pg_mesh_merge_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t fac
             if (options.compareMaterials && f.materialSlot != g.materialSlot) continue;
             const auto& edge = mesh->edges[ei];
             if (options.compareSeams && (edge.flags & PG_EDGE_SEAM)) continue;
-            if (options.compareSharp && ((edge.flags & ~uint32_t(PG_EDGE_SEAM)) || f.flags != g.flags)) continue;
+            if (options.compareSharp && ((edge.flags & ~uint32_t(PG_EDGE_SEAM)) || ((f.flags ^ g.flags) & PG_FACE_SMOOTH))) continue;
             if (!sameCorner(*mesh, a, mesh->cornerNext[b], options) ||
                 !sameCorner(*mesh, b, mesh->cornerNext[a], options)) continue;
             const double cosine = std::clamp(dot(normals[i], normals[j]), -1.0, 1.0);
@@ -352,7 +352,7 @@ PGStatus pg_mesh_dissolve_vertices(PGMeshRef mesh, const uint64_t* vertexIDs, si
                     "Dissolve would cross a UV, color or split normal boundary. Deselect its endpoints.");
             if ((selected[v] && mesh->vertexEdges[v].size() > 2) ||
                 (selected[w] && mesh->vertexEdges[w].size() > 2)) {
-                if (mesh->faces[i].materialSlot != mesh->faces[j].materialSlot || mesh->faces[i].flags != mesh->faces[j].flags)
+                if (mesh->faces[i].materialSlot != mesh->faces[j].materialSlot || ((mesh->faces[i].flags ^ mesh->faces[j].flags) & PG_FACE_SMOOTH))
                     return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
                         "Dissolve would merge different materials or shading. Deselect the shared vertices.");
                 groups.join(i, j);
