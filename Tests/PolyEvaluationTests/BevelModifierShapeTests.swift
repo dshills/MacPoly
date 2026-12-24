@@ -61,6 +61,9 @@ final class BevelModifierShapeTests: XCTestCase {
             let whole = try cube.applyBevel(width: 0.3, segments: 4, filter: .all, angleDegrees: 30, shape: shape).get().mesh
             let limited = try cube.applyBevel(width: 0.3, segments: 4, filter: .all, angleDegrees: 30, shape: shape, within: all).get().mesh
             XCTAssertEqual(limited.contentHashData, whole.contentHashData, "\(shape)")
+            let some = cube.vertices.map { Float($0.position.y > 0 ? 1 : 0.4) }
+            let faded = try cube.applyBevel(width: 0.3, segments: 4, filter: .all, angleDegrees: 30, shape: shape, within: some).get().mesh
+            XCTAssertTrue(faded.validate().isValid, "\(shape)")
         }
     }
 

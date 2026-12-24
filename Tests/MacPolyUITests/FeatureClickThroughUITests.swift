@@ -80,6 +80,36 @@ final class FeatureClickThroughUITests: XCTestCase {
     }
 
     @MainActor
+    func testRipplesAreFoundBySearchAndMoreOpensAndCloses() throws {
+        let app = launch()
+        defer { app.terminate() }
+        element("macpoly.sceneTree.object.Cube", in: app).click()
+        let add = element("macpoly.inspector.addModifier", in: app)
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.click()
+        let search = app.textFields.matching(NSPredicate(format: "placeholderValue BEGINSWITH 'Search, for example round'")).firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.click()
+        search.typeText("ripples")
+        let ripples = element("macpoly.inspector.addModifier.ripples", in: app)
+        XCTAssertTrue(ripples.waitForExistence(timeout: 5))
+        sleep(1)
+        ripples.click()
+        let more = element("macpoly.modifier.shaping.more", in: app)
+        reveal(more, scrolling: add, in: app)
+        more.click()
+        for key in ["shift", "angle", "fade"] {
+            XCTAssertTrue(element("macpoly.modifier.number.\(key)", in: app).waitForExistence(timeout: 4), key)
+        }
+        let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        shot.name = "ripples-more"
+        shot.lifetime = .keepAlways
+        self.add(shot)
+        more.click()
+        XCTAssertTrue(element("macpoly.modifier.number.shift", in: app).waitForNonExistence(timeout: 4), "More must close again.")
+    }
+
+    @MainActor
     func testCurveModifierAndArrayFollowACurve() throws {
         let app = launch()
         defer { app.terminate() }

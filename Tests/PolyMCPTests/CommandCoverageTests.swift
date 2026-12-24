@@ -235,7 +235,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
     /// It rose from 37 to 44 with the animation strips: five edits that were missing and two new ones got tools.
     /// Their seven shared commands come next and bring it back to 37. Raise it only for an edit that has a tool, and say why here.
-    private let mayNeedATool = 44
+    /// Vertex groups add one, 45: `group_edit` makes them and sets their weights.
+    private let mayNeedATool = 45
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

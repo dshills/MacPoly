@@ -56,7 +56,7 @@ PGStatus pg_modifier_bevel_within(PGMeshRef mesh, PGDomain domain, PGBevelOption
         shape.profile = points ? std::min(options.profile, kSquarestPointProfile) : options.profile;
         shape.corner = options.corner;
         shape.vertices = points;
-        shape.carry = true;
+        shape.carry = !earlierCorners; // with it come the corners without dents
         if (!points) {
             shape.weighted = std::any_of(shares.begin(), shares.end(), [](const auto& s) { return s.second < 1; });
             if (shape.weighted) shape.shares = &shares;
