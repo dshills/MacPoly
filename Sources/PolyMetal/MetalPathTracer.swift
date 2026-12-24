@@ -1337,10 +1337,19 @@ public final class MetalPathTracer: @unchecked Sendable {
                     packed.sheenParams = SIMD4(SIMD3<Float>(portal.unitDirection),0)
                     packed.subsurfaceColorAndFactor = SIMD4(SIMD3<Float>(portal.tint),0)
                 }
-                packed.maps = maps.layouts[key] ?? SurfaceMapUniforms()
+                packed.maps = maps.layouts[key] ?? maps.plainLayout(hash: key.hash)
                 flatMaterials.append(packed)
                 materialIndexByID[key] = newIdx
                 return newIdx
+            }
+            if let hash = packet.meshes[instance.contentKey]?.renderCacheKey, maps.pointColors[hash] != nil {
+                let key = SurfaceKey(hash: hash, material: SurfaceBinding.defaultMaterial.id)
+                if let existing = materialIndexByID[key] { return existing }
+                var packed = Self.packMaterial(MaterialResource(name: "Default"))
+                packed.maps = maps.plainLayout(hash: hash)
+                flatMaterials.append(packed)
+                materialIndexByID[key] = UInt32(flatMaterials.count - 1)
+                return UInt32(flatMaterials.count - 1)
             }
             if let defIdx = defaultMaterialIndex {
                 return defIdx
