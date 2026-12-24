@@ -808,6 +808,7 @@
 		8204C5F31DC3BC8FF784914B /* PhysicsRunClip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 505C81C79607407A4E6FE886 /* PhysicsRunClip.swift */; };
 		821FF2454F5514E651C17FDF /* PhysicsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4276AC2C778BAEA2916EB7FD /* PhysicsService.swift */; };
 		8220817EC87FEAEBA9E50903 /* TrackingBake.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5CE59E7D99AD28F412B6F93 /* TrackingBake.swift */; };
+		822725C9FD86E374CB2C7205 /* TilePNG.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49B683CAB399449A7BB3A066 /* TilePNG.swift */; };
 		8232422F89CDA6C4CB83DB3F /* SceneArrangementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 304EE6329AA3EE7DB4A51B99 /* SceneArrangementTests.swift */; };
 		8239DD9366463856A37AEACC /* StudioAddPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7635A96BCE67A022C21550BA /* StudioAddPanel.swift */; };
 		827D81C2BDE4C0E460A7900F /* CurvePathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD77D11EC2AA98B0E3373638 /* CurvePathTests.swift */; };
@@ -997,7 +998,6 @@
 		A26BB0C8E42115BB44B0A6F1 /* ShapingExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5FB87A9C1CC689FA2D691CE /* ShapingExportTests.swift */; };
 		A2961E23760BA2A84E8D0DEA /* CanonicalJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4B7E25ED57BBA864E7F7654 /* CanonicalJSON.swift */; };
 		A29D4E4A76B3CC85E8A877D6 /* EditableText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2451A8E6E3FD5159A02F67BC /* EditableText.swift */; };
-		A2DFEBEDFDE1A814F151DE12 /* TilePNG.swift in Sources */ = {isa = PBXBuildFile; fileRef = B580173788B5D87C82A9CD50 /* TilePNG.swift */; };
 		A2E52796B2F29E7266C20F8E /* libPolyStorage.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 584EB3F1894CE16575658E62 /* libPolyStorage.a */; };
 		A2F624E69AF079F4A32DCF00 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B49CD7152A9D3F743BECB033 /* Security.framework */; };
 		A30353ADBED4900C540F80DF /* ObjectDeletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74C0AF26A803BA07F7165BA4 /* ObjectDeletion.swift */; };
@@ -2628,6 +2628,7 @@
 		48943285B8B88C87546551B3 /* MaterialSurfaceBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialSurfaceBar.swift; sourceTree = "<group>"; };
 		48AA6ADAAE6C63D7023ED8FB /* LastActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LastActionTests.swift; sourceTree = "<group>"; };
 		4933DEA071622BA36AE41600 /* ShaderAOVMetalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaderAOVMetalTests.swift; sourceTree = "<group>"; };
+		49B683CAB399449A7BB3A066 /* TilePNG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TilePNG.swift; sourceTree = "<group>"; };
 		49EC7EC6E7CC645177972D1D /* SequenceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SequenceSheet.swift; sourceTree = "<group>"; };
 		4A0877E1B0E1B64F31B2A6E7 /* MaritimeVesselGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaritimeVesselGenerators.swift; sourceTree = "<group>"; };
 		4A38BF4DA20C54483553C32B /* VolumeSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeSection.swift; sourceTree = "<group>"; };
@@ -3274,7 +3275,6 @@
 		B4E8BCC2173AC1C17B15818A /* SharedEdit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedEdit.swift; sourceTree = "<group>"; };
 		B513EF400381AC6E03892D35 /* PhysicsModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsModelTests.swift; sourceTree = "<group>"; };
 		B52DAA5E9B80937A04E62038 /* pg_quad_remesh.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_quad_remesh.cpp; sourceTree = "<group>"; };
-		B580173788B5D87C82A9CD50 /* TilePNG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TilePNG.swift; sourceTree = "<group>"; };
 		B5979B2483AA5B7B6A8D80D0 /* MovingPoleStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovingPoleStorageTests.swift; sourceTree = "<group>"; };
 		B5A0F116123E0E9B65D73395 /* EditorCameraController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCameraController.swift; sourceTree = "<group>"; };
 		B612E2B13EEE92C92F7547CC /* MediterraneanColosseumGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediterraneanColosseumGenerators.swift; sourceTree = "<group>"; };
@@ -5390,6 +5390,7 @@
 				F5AAAD7BCE5F2F1F94ED313E /* StageShaderSource.swift */,
 				1959285C56A0544FD708D4B8 /* SurfaceMaps.swift */,
 				126803A9659AF6AC75EA7F8A /* TemporalTransport.swift */,
+				49B683CAB399449A7BB3A066 /* TilePNG.swift */,
 				11D3B4EE75049CC485BCB111 /* TraceRecovery.swift */,
 				4EFAE096399F83591AB7B8D1 /* TracerPipelines.swift */,
 				53C089219A5EFBC9F3B759AE /* TrackingFilm.swift */,
@@ -5486,7 +5487,6 @@
 				9188B8626B990BD96B2E2B07 /* SequenceCommand.swift */,
 				1E7C4968233A893A2B19FBC6 /* SplatCommand.swift */,
 				AB5D25F60B3D0E4A0D5667BF /* TileCommand.swift */,
-				B580173788B5D87C82A9CD50 /* TilePNG.swift */,
 				AE562B5EAD7E44A958DEF4C8 /* ValidateInspectCommands.swift */,
 			);
 			path = MacPolyCLI;
@@ -6517,7 +6517,6 @@
 				C3FBCEE63151028A5D172186 /* SequenceCommand.swift in Sources */,
 				06A1F8CF21641AEE5E15EF46 /* SplatCommand.swift in Sources */,
 				C261B7773255287EFF452E11 /* TileCommand.swift in Sources */,
-				A2DFEBEDFDE1A814F151DE12 /* TilePNG.swift in Sources */,
 				E87A69D43BBFFF5F2E5BF63A /* ValidateInspectCommands.swift in Sources */,
 				49B4CDE18E82AE331F953651 /* main.swift in Sources */,
 			);
@@ -7540,6 +7539,7 @@
 				AD59AEAB118EAE27D1656C13 /* StageShaderSource.swift in Sources */,
 				E440409AFF62355D72D139A0 /* SurfaceMaps.swift in Sources */,
 				0738E5D1BCFFD70A05E6E4D6 /* TemporalTransport.swift in Sources */,
+				822725C9FD86E374CB2C7205 /* TilePNG.swift in Sources */,
 				AEEE3EC3F3A4699D576BEAF0 /* TraceRecovery.swift in Sources */,
 				DBF56B81C7D247C056148D03 /* TracerPipelines.swift in Sources */,
 				010714660E008C1F2A10F6AC /* TrackingFilm.swift in Sources */,

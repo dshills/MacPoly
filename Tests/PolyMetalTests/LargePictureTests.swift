@@ -65,6 +65,7 @@ final class LargePictureTests: XCTestCase {
     /// Tiles that show an edge anywhere, in light or in lens effects, would differ from the picture made in one piece.
     func testTilesMatchOnePiece() throws {
         let tracer = try tracer()
+        var plain: Picture?
         for look in [Look(name: "plain"), Look(name: "lens", lens: true), Look(name: "transparent", transparent: true),
                      Look(name: "smoke", smoke: true), Look(name: "blur", blur: true)] {
             let whole = try render(tracer, look, .init(width: width, height: height, rows: height, tileWidth: width, transparentBackground: look.transparent))
@@ -73,6 +74,8 @@ final class LargePictureTests: XCTestCase {
             let colors = zip(whole.rgba8, tiles.rgba8).filter { $0 != $1 }.count
             XCTAssertEqual(light, 0, "\(look.name): light differs in \(light) pixels")
             XCTAssertEqual(colors, 0, "\(look.name): \(colors) color values differ")
+            XCTAssertNotEqual(whole, plain, "\(look.name): the look changed nothing")
+            plain = plain ?? whole
             XCTAssertGreaterThan(Set(whole.rgba8).count, 20, "\(look.name): the picture is nearly empty")
         }
     }

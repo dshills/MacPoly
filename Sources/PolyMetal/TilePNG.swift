@@ -1,11 +1,10 @@
 import Foundation
 import PolyCore
-import PolyMetal
 import zlib
 
 /// sRGB, straight-alpha PNG with a single deflate stream. Retain one horizontal
 /// band rather than allocating a second full-frame bitmap for ImageIO.
-final class TilePNG {
+public final class TilePNG {
     private let handle: FileHandle
     private let width, height: Int
     private var stream = z_stream()
@@ -13,7 +12,7 @@ final class TilePNG {
     private var x = 0, y = 0, rows = 0
     private var band = [UInt8]()
 
-    init(url: URL, width: Int, height: Int) throws {
+    public init(url: URL, width: Int, height: Int) throws {
         self.width = width
         self.height = height
         let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
@@ -47,14 +46,19 @@ final class TilePNG {
         try handle.write(contentsOf: bytes)
     }
 
-    func append(_ tile: PathTraceTile, rgba: [UInt8]) throws {
-        guard x == tile.x, y == tile.y, x + tile.width <= width, y + tile.height <= height,
-              (x == 0 || rows == tile.height), rgba.count == tile.width * tile.height * 4 else {
+    public func append(_ tile: PathTraceTile, rgba: [UInt8]) throws {
+        try append(x: tile.x, y: tile.y, width: tile.width, height: tile.height, rgba: rgba)
+    }
+
+    /// Adds the next tile, from left to right and top to bottom. Tiles side by side have the same height.
+    public func append(x left: Int, y top: Int, width tileWidth: Int, height tileHeight: Int, rgba: [UInt8]) throws {
+        guard x == left, y == top, x + tileWidth <= width, y + tileHeight <= height,
+              (x == 0 || rows == tileHeight), rgba.count == tileWidth * tileHeight * 4 else {
             throw PolyCoreError.invalidOperation("PNG tiles must fill complete horizontal bands.")
         }
         let stride = 1 + width * 4
         if x == 0 {
-            rows = tile.height
+            rows = tileHeight
             band = [UInt8](repeating: 0, count: rows * stride)
         }
         band.withUnsafeMutableBytes { destination in
@@ -62,11 +66,11 @@ final class TilePNG {
                 for i in 0..<rows {
                     let offset = i * stride + 1 + x * 4
                     destination.baseAddress!.advanced(by: offset).copyMemory(
-                        from: source.baseAddress!.advanced(by: i * tile.width * 4), byteCount: tile.width * 4)
+                        from: source.baseAddress!.advanced(by: i * tileWidth * 4), byteCount: tileWidth * 4)
                 }
             }
         }
-        x += tile.width
+        x += tileWidth
         if x == width {
             x = 0
             y += rows
@@ -94,7 +98,7 @@ final class TilePNG {
         }
     }
 
-    func finish() throws {
+    public func finish() throws {
         guard x == 0, y == height else { throw PolyCoreError.invalidOperation("Incomplete PNG.") }
         try chunk("IEND", Data())
         try handle.synchronize()
