@@ -630,6 +630,7 @@ final class MacPolyUITests: XCTestCase {
         }
         let title = app.buttons["macpoly.inspector.gameAsset"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "A mesh must show the Game Asset section.")
+        reveal(title, scrolling: element("macpoly.inspector.addModifier"), in: app)
         title.click()
         let addLevel = element("macpoly.inspector.gameAsset.addLevel")
         XCTAssertTrue(addLevel.waitForExistence(timeout: 5))
