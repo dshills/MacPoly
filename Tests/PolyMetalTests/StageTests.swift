@@ -125,7 +125,7 @@ final class StageTests: XCTestCase {
     @MainActor
     func testRefinementStartsCleanWhateverTheMemoryHeld() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("No Metal device") }
-        let refiner = StageRefiner(cache: GPUResourceCache(device: device)), side = 64
+        let refiner = try StageRefiner(cache: GPUResourceCache(device: device)), side = 64
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: side, height: side, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .private
