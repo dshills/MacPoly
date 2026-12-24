@@ -243,23 +243,25 @@ public enum AdditionalExchange {
     }
 
     private static func fbx(_ snapshot: DocumentSnapshot, _ selection: SelectionState?, _ frame: Int?, _ expand: Bool,
-                            _ convention: GameAssetConvention?) -> FBXExporter {
+                            _ convention: GameAssetConvention?, _ joins: Bool) -> FBXExporter {
         FBXExporter(snapshot, options: .init(selection: selection.map { Set($0.selectedObjectIDs) }, expandSelection: expand, frame: frame,
-                                             convention: convention ?? .unreal))
+                                             convention: convention ?? .unreal, joinsColors: joins))
     }
 
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot, selection: SelectionState?,
-                                 frame: Int?, expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil) -> ExchangeConversionReport {
-        if format == .fbx { return fbx(snapshot, selection, frame, expandObjectSelection, gameAssets).report }
+                                 frame: Int?, expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil,
+                                 joinsColors: Bool = false) -> ExchangeConversionReport {
+        if format == .fbx { return fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors).report }
         if format == .abc { return alembic(snapshot, selection, frame, expandObjectSelection).report }
         return plan(format, snapshot, selection, frame).report
     }
 
     public static func write(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL, selection: SelectionState?,
                              frame: Int?, approved: Set<ExchangeLossCode>, overwrite: Bool = false,
-                             expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil) throws -> ExchangeConversionReport {
+                             expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil,
+                             joinsColors: Bool = false) throws -> ExchangeConversionReport {
         if format == .fbx {
-            let export = fbx(snapshot, selection, frame, expandObjectSelection, gameAssets)
+            let export = fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors)
             if export.report.isBlocked { throw ExchangeError.blocked(export.report) }
             let missing = export.report.requiredLossCodes.subtracting(approved)
             if !missing.isEmpty { throw ExchangeError.unapprovedLosses(missing, export.report) }

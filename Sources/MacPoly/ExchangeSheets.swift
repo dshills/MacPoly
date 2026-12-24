@@ -22,6 +22,7 @@ public struct ExchangeSheetContainerView: View {
     @State private var exportSelectedOnly: Bool = false
     @State private var includeHiddenRenderEnabled: Bool = true
     @State private var useMotionPivots = false
+    @State private var joinsColors = false
     @State private var currentPoseFrame: Int = 0
     @State private var approvedLosses: Set<ExchangeLossCode> = []
     @State private var checking: Task<Void, Never>?
@@ -124,6 +125,8 @@ public struct ExchangeSheetContainerView: View {
             if case .exportGLB = kind {
                 Toggle("Include objects that are hidden here but shown in renders", isOn: $includeHiddenRenderEnabled)
                     .onChange(of: includeHiddenRenderEnabled) { _, _ in runPreflight() }
+                JoinColorsOption(isOn: $joinsColors, report: checking == nil ? preflightReport.materialJoin : nil)
+                    .onChange(of: joinsColors) { _, _ in runPreflight() }
                 if !currentPose, !editorState.committedSnapshot.clips.isEmpty {
                     Picker("Animation for", selection: $useMotionPivots) {
                         Text("Most apps").tag(false)
@@ -295,7 +298,7 @@ public struct ExchangeSheetContainerView: View {
     }
 
     private func glbOptions(currentPose: Bool) -> GLBExportOptions {
-        GLBExportOptions(
+        var options = GLBExportOptions(
             selectedObjectIDs: exportIDs,
             currentPoseFrame: currentPose ? currentPoseFrame : nil,
             clipID: currentPose ? editorState.activeClip?.id : nil,
@@ -304,6 +307,8 @@ public struct ExchangeSheetContainerView: View {
             evaluator: nil,
             useMotionPivots: useMotionPivots
         )
+        options.joinsColors = joinsColors
+        return options
     }
 
     private func usdOptions(currentPose: Bool) -> USDExportOptions {

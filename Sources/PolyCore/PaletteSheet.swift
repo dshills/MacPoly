@@ -38,6 +38,32 @@ public struct PaletteSheet: Sendable, Equatable {
         SIMD2((Float(index % side) + 0.5) / Float(side), (Float(index / side) + 0.5) / Float(side))
     }
 
+    /// The fewest swatches in a row that hold `count`. Fewer and larger ones stay pure in smaller copies of the picture.
+    public static func side(for count: Int) -> Int {
+        var side = 1
+        while side * side < count, side < Self.side { side *= 2 }
+        return side
+    }
+
+    public static func uv(_ index: Int, side: Int) -> SIMD2<Float> {
+        SIMD2((Float(index % side) + 0.5) / Float(side), (Float(index / side) + 0.5) / Float(side))
+    }
+
+    /// The same pictures with `side` larger swatches in a row, for a file that nobody adds colors to. Free places repeat the others, so nothing dark can bleed in.
+    public func images(side: Int) -> (colors: Data, surface: Data)? {
+        guard !swatches.isEmpty, side * side >= swatches.count, Self.pixels.isMultiple(of: side) else { return nil }
+        let cell = Self.pixels / side
+        func picture(_ color: (Swatch) -> [UInt8]) -> Data? {
+            let values = swatches.map(color)
+            var bytes = [UInt8]()
+            bytes.reserveCapacity(Self.pixels * Self.pixels * 4)
+            for y in 0..<Self.pixels { for x in 0..<Self.pixels { bytes += values[(y / cell * side + x / cell) % values.count] } }
+            return Self.png(bytes, width: Self.pixels, height: Self.pixels)
+        }
+        guard let colors = picture({ [$0.red, $0.green, $0.blue, 255] }), let surface = picture({ [255, $0.roughness, $0.metallic, 255] }) else { return nil }
+        return (colors, surface)
+    }
+
     /// Unused places are transparent, so the picture itself tells how many swatches there are.
     public func images() -> (colors: Data, surface: Data)? {
         func picture(_ color: (Swatch) -> [UInt8]) -> Data? {

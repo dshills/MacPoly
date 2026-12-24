@@ -2529,7 +2529,7 @@ type GameAssetCheckTool struct {
 	Objects []string `json:"objects,omitempty"`
 }
 
-// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing.
+// GameAssetCheck: Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
 func (t Tools) GameAssetCheck(settings GameAssetCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_check", settings)
 }
@@ -2552,6 +2552,8 @@ type GameAssetExportTool struct {
 	Format *string `json:"format,omitempty"`
 	// Freeze this frame instead of including the clips.
 	Frame *int `json:"frame,omitempty"`
+	// Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false.
+	JoinColors *bool `json:"joinColors,omitempty"`
 	// Folder for one file per object. Made when it is not there.
 	OutputDirectory *string `json:"outputDirectory,omitempty"`
 	// One file for all objects, ending in the format's own extension.

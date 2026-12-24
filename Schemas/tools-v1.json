@@ -6506,7 +6506,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing."
+      "summary" : "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing."
     },
     {
       "changes" : false,
@@ -6566,6 +6566,10 @@
           "frame" : {
             "description" : "Freeze this frame instead of including the clips.",
             "type" : "integer"
+          },
+          "joinColors" : {
+            "description" : "Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false.",
+            "type" : "boolean"
           },
           "objects" : {
             "description" : "Objects to export, each with everything below it. An empty that holds the parts makes one asset.",
