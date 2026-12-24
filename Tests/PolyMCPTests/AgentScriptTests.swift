@@ -81,6 +81,16 @@ final class AgentScriptTests: XCTestCase {
         XCTAssertEqual(report.state, .done, "\(report)")
     }
 
+    func testAScriptGetsNothingBeyondTheYes() async throws {
+        let more = AgentScript(text: "import macpoly\nwith macpoly.script(\"T\", needs=[\"document.edit\", \"material.edit\"]) as scene:\n    scene.add('Ball', 'sphere')\n", language: .python, label: "T")
+        let run = AgentScriptRun(more, approved: [.edit])
+        try start(run)
+        let report = try await end(run)
+        XCTAssertEqual(report.state, .failed, "\(report)")
+        XCTAssertTrue(report.output.contains("not allowed to use") && report.output.contains("material.edit"), report.output)
+        XCTAssertNil(applied)
+    }
+
     func testAProjectThatMovedOnIsLeftAlone() async throws {
         let run = AgentScriptRun(Self.python("scene.add('Ball', 'sphere')"))
         guard ScriptRunner.languages().contains(where: { $0.language == .python && $0.isReady }) else { throw XCTSkip("There is no Python on this Mac.") }

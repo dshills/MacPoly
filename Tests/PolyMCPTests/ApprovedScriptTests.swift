@@ -69,6 +69,48 @@ final class ApprovedScriptTests: XCTestCase {
         XCTAssertNil(ApprovedScripts(defaults: defaults).approval(for: script(text)))
     }
 
+    private func opening(_ list: String, _ body: String = "scene.add(\"A\")") -> AgentScript {
+        script("import macpoly\nwith macpoly.script(\"T\"\(list)) as scene:\n    \(body)\n")
+    }
+
+    func testAYesCoversTheListThatWasShown() throws {
+        let scripts = ApprovedScripts(defaults: defaults), asked = opening(", needs=[\"document.edit\"]")
+        scripts.allow(asked, from: "Claude")
+        XCTAssertEqual(scripts.approval(for: asked)?.permissions, [.edit])
+        XCTAssertEqual(AgentScriptRun(asked).granted, [.edit])
+        XCTAssertEqual(AgentScriptRun(asked, approved: [.edit, .read, .file]).granted, [.edit, .read], "Files are never part of it.")
+
+        let key = try XCTUnwrap(defaults.persistentDomain(forName: suite)?.keys.first), data = try XCTUnwrap(defaults.data(forKey: key))
+        func stored(_ list: Any?) throws {
+            var all = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+            all[0]["permissions"] = list
+            defaults.set(try JSONSerialization.data(withJSONObject: all), forKey: key)
+        }
+        // The same text, but this version of MacPoly finds more or less in it than the one before.
+        try stored(["document.edit", "mesh.edit"])
+        XCTAssertNotNil(ApprovedScripts(defaults: defaults).approval(for: asked), "A shorter list was part of the yes.")
+        for less: [String]? in [["document.read"], [], nil] {
+            try stored(less)
+            let again = ApprovedScripts(defaults: defaults)
+            XCTAssertEqual(again.all.count, 1)
+            XCTAssertNil(again.approval(for: asked))
+            XCTAssertEqual(again.earlier(than: asked)?.changes, [], "The question can say that the text is the same.")
+            again.allow(asked, from: "Claude")
+            XCTAssertNotNil(again.approval(for: asked), "One yes is enough.")
+        }
+    }
+
+    func testAScriptWithoutAClearListIsNotShown() throws {
+        XCTAssertNil(opening(", needs=[\"document.edit\"]").unclearNeeds)
+        XCTAssertNil(opening("").unclearNeeds, "Without a list it gets what its calls need.")
+        XCTAssertNil(opening(", needs=[\"document.edit\", \"tools.run\"]").unclearNeeds)
+        for unclear in [opening(", needs=choose()"), opening("", "scene.command(name)"), script("print(1)")] {
+            XCTAssertTrue(try XCTUnwrap(unclear.unclearNeeds).contains("plain list"), unclear.text)
+        }
+        let short = try XCTUnwrap(opening(", needs=[\"document.edit\"]", "scene.add_material(\"Oak\")").unclearNeeds)
+        XCTAssertTrue(short.contains("material.edit (line 3, add_material)"), short)
+    }
+
     func testTheListStaysSmall() {
         let scripts = ApprovedScripts(defaults: defaults), long = String(repeating: "x", count: 60 << 10)
         for number in 0..<30 { scripts.allow(script("\(number)\(long)"), from: "Claude", now: Date(timeIntervalSince1970: Double(number))) }

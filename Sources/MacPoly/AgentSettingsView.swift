@@ -47,6 +47,11 @@ struct AgentSettingsView: View {
                 Section {
                     ForEach(approvals.all) { script in
                         DisclosureGroup {
+                            if let permissions = script.permissions, !permissions.isEmpty {
+                                Text("It may \(permissions.map(ScriptNeeds.words).formatted(.list(type: .and))).").font(.system(size: 12))
+                            } else {
+                                Text(script.permissions == nil ? "MacPoly asks once more, to show you what it wants to do." : "It may not look at or change anything in a project.").font(.system(size: 12))
+                            }
                             ScrollView {
                                 Text(script.text).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -45,8 +45,9 @@ struct AgentScriptQuestion: View {
                     .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("macpoly.agent.script.lookAlikes")
             }
+            wants
             HStack(alignment: .center, spacing: 12) {
-                Text("\(run.script.language.title), \(lines == 1 ? "1 line" : "\(lines) lines"). It can change this project, but can\u{2019}t use your files or the internet. You can watch, stop it, and undo it in one step.")
+                Text("\(run.script.language.title), \(lines == 1 ? "1 line" : "\(lines) lines"). It gets nothing else, and can\u{2019}t use your files or the internet. You can watch, stop it, and undo it in one step.")
                     .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
@@ -78,6 +79,41 @@ struct AgentScriptQuestion: View {
         }
     }
 
+    /// The list a yes covers, with the line that needs each part.
+    private var wants: some View {
+        let needs = run.script.needs.list, before = earlier.flatMap(\.approval.permissions)
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(needs.isEmpty ? "It doesn\u{2019}t ask to look at or change anything in this project." : "It asks to").font(.system(size: 12, weight: .semibold))
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 24, verticalSpacing: 4) {
+                ForEach(Array(stride(from: 0, to: needs.count, by: 2)), id: \.self) { start in
+                    GridRow {
+                        ForEach(needs[start..<min(start + 2, needs.count)], id: \.permission) { need in
+                            let isNew = before.map { !$0.contains(need.permission) } ?? false
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(need.words)
+                                Text("line \(need.line)").foregroundStyle(.secondary)
+                                if isNew { Text("New").fontWeight(.semibold).foregroundStyle(.orange) }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(need.words), line \(need.line)\(isNew ? ", new" : "")")
+                        }
+                    }
+                }
+            }
+            .font(.system(size: 12))
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("macpoly.agent.script.wants")
+    }
+
+    /// Why a script that did not change needs another yes.
+    private func again(_ approval: ApprovedScript, _ day: String) -> String {
+        guard let known = approval.permissions else { return "You allowed this script on \(day). MacPoly now shows what a script asks for, so it asks you once more." }
+        return Set(known).isSuperset(of: run.script.needs.permissions)
+            ? "You allowed this script on \(day). It stopped early, or what scripts may do has changed since, so MacPoly asks again."
+            : "You allowed this script on \(day). MacPoly now finds more that it asks for, so it asks again."
+    }
+
     /// The line with its difference picked out.
     private func words(_ change: ApprovedScripts.LineChange) -> AttributedString {
         guard !change.text.isEmpty else { return AttributedString("(empty line)") }
@@ -91,7 +127,7 @@ struct AgentScriptQuestion: View {
     private func changed(_ approval: ApprovedScript, _ changes: [ApprovedScripts.LineChange], endings: Bool) -> some View {
         let day = approval.allowed.formatted(date: .abbreviated, time: .omitted), isSame = changes.isEmpty && !endings
         return VStack(alignment: .leading, spacing: 6) {
-            Label(isSame ? "You allowed this script on \(day). It stopped early, or what scripts may do has changed since, so MacPoly asks again."
+            Label(isSame ? again(approval, day)
                   : changes.isEmpty ? "Only the line endings changed since you allowed it on \(day)"
                   : "Changed since you allowed it on \(day)" + (endings ? ". The line endings changed, too." : ""),
                   systemImage: isSame ? "arrow.counterclockwise" : "exclamationmark.triangle.fill")

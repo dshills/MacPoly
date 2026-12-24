@@ -8,6 +8,8 @@ public struct AgentScript: Sendable, Equatable {
     public let text: String
     public let language: ScriptLanguage
     public let label: String
+    /// What the text asks for. The person sees this list, and a yes covers nothing else.
+    public let needs: ScriptNeeds
 
     public static let areOff = MCPToolError(
         code: "SCRIPTS_ARE_OFF", message: "The person has not turned on scripts for agents. Nothing was run.",
@@ -17,6 +19,20 @@ public struct AgentScript: Sendable, Equatable {
         self.text = text
         self.language = language
         self.label = label
+        needs = ScriptNeeds(text: text, language: language)
+    }
+
+    /// Why the person cannot be asked about this script yet. Nil when the list they would see is all of it.
+    var unclearNeeds: String? {
+        guard needs.isCertain else {
+            return "MacPoly cannot tell from the text what this script will ask for, so the person could not see it either. Open the project once, and write the permissions there as a plain list, as the examples in script_guide do."
+        }
+        let missing = needs.missing
+        guard missing.isEmpty else {
+            return "The script would stop partway, because its list leaves out what its calls need: "
+                + missing.map { "\($0.permission.rawValue) (line \($0.line)\($0.call.map { ", " + $0 } ?? ""))" }.joined(separator: ", ") + ". Add this to its list of permissions."
+        }
+        return nil
     }
 
     /// A person's yes to a script never covers these. The sandbox has none of them to offer.
@@ -137,6 +153,8 @@ public final class AgentScriptRun: Identifiable {
     public let script: AgentScript
     /// The person allowed exactly this script before, so nobody is asked.
     public let isApproved: Bool
+    /// All that a yes gives the script: the list the person saw.
+    public let granted: Set<ExtensionPermission>
     public private(set) var stage = Stage.asking
     /// The copy as the script last left it. Nil before its first change and after the end.
     @ObservationIgnored public private(set) var draft: DocumentSnapshot?
@@ -145,9 +163,11 @@ public final class AgentScriptRun: Identifiable {
     @ObservationIgnored public var ended: (AgentScriptReport) -> Void = { _ in }
     private let signals = Signals()
 
-    public init(_ script: AgentScript, isApproved: Bool = false) {
+    /// `approved` is the list of an earlier yes that still holds. Without one, the person is asked about the script's own list.
+    public init(_ script: AgentScript, approved: [ExtensionPermission]? = nil) {
         self.script = script
-        self.isApproved = isApproved
+        isApproved = approved != nil
+        granted = Set(approved ?? script.needs.permissions).subtracting(AgentScript.refusedPermissions)
     }
 
     /// Flags and news that cross between the script's thread and the app.
@@ -192,15 +212,15 @@ public final class AgentScriptRun: Identifiable {
                       apply: @escaping @MainActor (ScriptOutcome) throws -> (summary: String, personChanged: [String])) {
         guard stage == .asking else { return }
         stage = .running
-        let signals = signals, script = script
+        let signals = signals, script = script, granted = granted
         let ending = OSAllocatedUnfairLock<Result<ConfinedRun, any Error>?>(uncheckedState: nil)
         let thread = Thread {
             let result = Result {
                 try ScriptRunner.runConfined(
                     text: script.text, language: script.language, label: script.label, snapshot: snapshot, selection: selection, services: services,
                     tools: MCPScriptTools(folder: nil, isConfined: true), limits: limits, libraries: libraries, environment: environment,
-                    // The person agreed to this script and its text.
-                    approve: { if case .permissions(let wanted) = $0 { Set(wanted).isDisjoint(with: AgentScript.refusedPermissions) } else { false } },
+                    // The person agreed to this list. Whatever else the script asks for while it runs, it does not get.
+                    approve: { if case .permissions(let wanted) = $0 { granted.isSuperset(of: wanted) } else { false } },
                     progress: { copy, _ in signals.state.withLockUnchecked { $0.draft = copy } },
                     isHeld: { signals.isHeld }, cancelled: { signals.isStopped })
             }
@@ -323,7 +343,9 @@ extension MCPToolRegistry {
             if let status = await scripts.languages().first(where: { $0.language == language }), !status.isReady {
                 throw refuse("This Mac cannot run \(language.title) yet. \(status.note ?? "")")
             }
-            try await live.runScript(AgentScript(text: text, language: language, label: title.isEmpty ? "Run a script" : String(title.prefix(80))))
+            let script = AgentScript(text: text, language: language, label: title.isEmpty ? "Run a script" : String(title.prefix(80)))
+            if let unclear = script.unclearNeeds { throw refuse(unclear) }
+            try await live.runScript(script)
             return Self.describe(await live.scriptReport(within: 45) ?? AgentScriptReport(.asking, ""))
         }
     }
@@ -354,6 +376,7 @@ extension MCPToolRegistry {
             }),
             "rules": .array([
                 "Ask for tools.run plus the permissions your commands need, as the examples do.",
+                "Write these permissions as a plain list where you open the project. MacPoly shows the list to the person, and the script gets nothing else. A list that is put together while the script runs is refused.",
                 "Every tool that tools_find returns is a typed function with the same settings, except tools that open, save or step through projects or touch files.",
                 "Distances are in meters, Y points up and Z points toward the viewer.",
                 "The person can allow a script for good. It then runs without a question until its text changes, so send the same text again when you need the same work.",

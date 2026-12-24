@@ -468,6 +468,11 @@ def scripts_ask_first(agent, folder):
     later.join()
     assert broken["state"] == "failed" and broken["line"] == 6 and names(agent) == [], broken
 
+    # A script that MacPoly cannot read a list from never reaches the person, and nobody has to answer.
+    for unclear, says in [(quick.replace('["document.edit", "material.edit"]', "list(open('needs'))"), "plain list"), (quick.replace(', "material.edit"', ""), "material.edit (line")]:
+        refusal = agent.call("script_run", refused=True, script=unclear, language="py", label="Unclear")
+        assert refusal["code"] == "INVALID_SCRIPT" and says in refusal["message"], refusal
+
     # The question goes away with its project, and the agent is not stuck.
     later = answer_later("close")
     assert send(quick)["state"] == "stopped"
@@ -561,6 +566,8 @@ for name, way in [("network", lambda: socket.create_connection(("1.1.1.1", 443),
         print(name, "open")
     except OSError:
         print(name, "closed")
+with macpoly.script("Look around", needs=["document.read"]) as scene:
+    print(len(scene.objects()), "objects")
 """
     send(nosy, "allowScript", label="Look around")
     output = send(nosy, label="Look around")["output"]

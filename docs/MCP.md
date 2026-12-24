@@ -173,13 +173,13 @@ Agents use three tools for this: `session_status` says whether they may build an
 
 An agent can also write a script for work with loops and math. This is off until you turn on **Let agents run scripts** in **Settings → Agents**.
 
-1. MacPoly shows you the whole script. Nothing happens until you choose **Run Once** or **Always Allow This Script**. An allowed script runs without a question until anything about it changes. MacPoly then asks again and shows what changed.
+1. MacPoly shows you the whole script and what it asks to do, such as looking at objects or changing materials, each with its line. The script gets that and nothing else. Nothing happens until you choose **Run Once** or **Always Allow This Script**. An allowed script runs without a question until anything about it changes, or until MacPoly finds that it asks for more than you allowed. MacPoly then asks again and shows what changed.
 2. The script works on a copy, and the view shows it growing. **Pause** holds it, and **Stop** or **Take Over** ends it. A script that you ended asks again next time, even when you allowed it.
 3. When it finishes, its work becomes one undo step with the agent's name. After an error or a stop, the project stays as it was.
 
 An allowed script has the same limits as any other. **Settings → Agents** lists the scripts you allowed, and you can remove them there. The list stays on this Mac and is never part of a project, and agents cannot read or change it.
 
-A script runs in a macOS sandbox. It has no access to your files, the internet or other programs, and it has two minutes. Agents use `script_guide` to learn how to write one, `script_run` to send it, and `script_wait` for the result.
+A script runs in a macOS sandbox. It has no access to your files, the internet or other programs, and it has two minutes. If MacPoly cannot tell from the text what a script will ask for, it refuses the script without asking you and tells the agent how to write the list. Agents use `script_guide` to learn how to write one, `script_run` to send it, and `script_wait` for the result.
 
 ---
 

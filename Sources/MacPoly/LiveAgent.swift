@@ -127,7 +127,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         scriptProject = project
         // A tool that is open in Build Together has to end first, so the question waits for that.
         if let known = approvals.approval(for: asked), !project.editorState.hasActivePreview {
-            script = AgentScriptRun(AgentScript(text: asked.text, language: asked.language, label: known.label), isApproved: true)
+            script = AgentScriptRun(AgentScript(text: asked.text, language: asked.language, label: known.label), approved: known.permissions)
             approvals.didRun(known.id)
             return answerScript(.once)
         }
