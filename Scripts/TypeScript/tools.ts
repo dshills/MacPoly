@@ -557,6 +557,54 @@ export interface MeshCutTool {
   readonly through?: boolean;
 }
 
+export interface VisibilityChangeTool {
+  /** What to do. 'isolate' shows only the given objects, 'endIsolation' shows everything again. */
+  readonly action: "hide" | "hideOthers" | "reveal" | "isolate" | "endIsolation";
+  /** Act on mesh parts of this kind. Needs exactly one mesh object. */
+  readonly domain?: "vertex" | "edge" | "face";
+  /** Parts to hide, or to keep with 'hideOthers'. Hiding a vertex or edge hides every face that uses it. */
+  readonly ids?: readonly number[];
+  /** Objects to act on. Default: the current selection. Not used by 'reveal' for objects, which reveals all, or by 'endIsolation'. */
+  readonly objects?: readonly string[];
+}
+
+export interface ClipboardUseTool {
+  /** What to do. */
+  readonly action: "copy" | "cut" | "paste";
+  /** Copy and cut: the objects. Default: the current selection. */
+  readonly objects?: readonly string[];
+  /** Paste: how far to move the copy, as x, y and z. Default: none. */
+  readonly offset?: readonly number[];
+}
+
+export interface SelectionTransformTool {
+  /** What to do. */
+  readonly action: "move" | "turn" | "resize";
+  /** Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size. */
+  readonly amount: readonly number[];
+  /** Puts the anchor at this x, y and z first. Default: where it is. */
+  readonly anchor?: readonly number[];
+  /** The point that turn and resize work around. Default: middle. */
+  readonly around?: "middle" | "box" | "each" | "last" | "anchor";
+  /** Which directions X, Y and Z follow. Default: world. */
+  readonly directions?: "world" | "object" | "parent" | "surface" | "anchor";
+  /** Whole objects to change. Default: the selection. */
+  readonly objects?: readonly string[];
+}
+
+export interface SelectionRegionTool {
+  /** At least three points. */
+  readonly outline: readonly (readonly number[])[];
+  /** What happens to the selection. Default: replace. */
+  readonly combine?: "replace" | "add" | "subtract";
+  /** Also select what other surfaces cover. Default: false. */
+  readonly covered?: boolean;
+  /** Which parts. Default: face. */
+  readonly domain?: "vertex" | "edge" | "face";
+  /** Mesh object whose parts to select, by name or UUID. Leave out to select whole objects. */
+  readonly object?: string;
+}
+
 export interface UVEditTool {
   /** inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. */
   readonly action: "inspect" | "transform" | "set" | "split" | "rip" | "stitch" | "weld" | "relax" | "relaxBrush" | "pin" | "unpin" | "movePins" | "straighten" | "align" | "distribute" | "turnToEdge" | "turnUpright" | "pack" | "stack" | "copy";
@@ -6520,6 +6568,26 @@ export class Tools {
   /** Knife: cut a mesh along explicit points on vertices, edges or inside faces, across every face between them. Points on one face are joined there. Others are joined as seen from 'eye' or along 'direction', by default looking straight at the surface between them. A cut that ends inside a face is joined to its nearest reachable corner, and a loop inside a face gets two joining edges. One undo step. Nothing changes on failure. */
   meshCut(settings: MeshCutTool): Promise<ToolReply> {
     return this.session.tool("mesh_cut", settings);
+  }
+
+  /** Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step. */
+  visibilityChange(settings: VisibilityChangeTool): Promise<ToolReply> {
+    return this.session.tool("visibility_change", settings);
+  }
+
+  /** Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone. */
+  clipboardUse(settings: ClipboardUseTool): Promise<ToolReply> {
+    return this.session.tool("clipboard_use", settings);
+  }
+
+  /** Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step. */
+  selectionTransform(settings: SelectionTransformTool): Promise<ToolReply> {
+    return this.session.tool("selection_transform", settings);
+  }
+
+  /** Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default. */
+  selectionRegion(settings: SelectionRegionTool): Promise<ToolReply> {
+    return this.session.tool("selection_region", settings);
   }
 
   /** Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch. */
