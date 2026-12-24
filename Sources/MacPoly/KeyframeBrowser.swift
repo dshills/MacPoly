@@ -28,7 +28,7 @@ struct KeyframeBrowser: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Keyframes · \(clip.name)").font(.title2.bold())
+            Text("Exact Values · \(clip.name)").font(.title2.bold())
             if let track {
                 if editing {
                     Text(name(track.target)).font(.headline)
@@ -186,8 +186,8 @@ struct KeyframeBrowser: View {
     }
 
     private func finish(apply: Bool) {
-        guard let track, editor.activeClip == clip else {
-            error = "The active clip changed. Cancel and reopen Keyframes."
+        guard let track, let shown = TimelineSource.keys(editor), shown.clip == clip else {
+            error = "The animation changed. Cancel and open Exact Values again."
             return
         }
         do {
@@ -202,9 +202,9 @@ struct KeyframeBrowser: View {
             }
             editor.selectedKeyIDs = ids
             editor.selectedTrackID = track.id
-            if let updated = editor.activeClip, let channel = updated.tracks.first(where: { $0.id == track.id }),
+            if let now = TimelineSource.keys(editor), let channel = now.clip.tracks.first(where: { $0.id == track.id }),
                let key = channel.keyframes.first(where: { ids.contains($0.id) }) {
-                editor.currentFrame = updated.nearestFrame(atTick: key.tick)
+                now.seek(now.clip.nearestFrame(atTick: key.tick))
             }
             dismiss()
         } catch { self.error = error.localizedDescription }

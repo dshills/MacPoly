@@ -197,7 +197,7 @@ final class ConfinedScriptTests: XCTestCase {
     func testEverySettingThatNamesAFileIsKnown() {
         let known = MCPScriptTools.fileSettings.union(MCPScriptTools.folderSettings).union(MCPScriptTools.nameSettings)
         // The outline of a lathe, and the shape of a wire or spline.
-        let others: Set<String> = ["profile", "profileSegments", "profileSides"]
+        let others: Set<String> = ["profile", "profileSegments", "profileSides", "profileObject", "profilePoints", "profileOpen", "profileScale"]
         func check(_ value: JSONValue, _ tool: String, depth: Int) {
             if case .array(let parts) = value { return parts.forEach { check($0, tool, depth: depth) } }
             guard let parts = value.objectValue else { return }

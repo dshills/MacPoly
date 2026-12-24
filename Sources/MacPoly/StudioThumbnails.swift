@@ -231,7 +231,7 @@ struct StudioTile: View {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .strokeBorder(chosen ? colors.accent : Color.primary.opacity(hovering ? 0.22 : 0.07), lineWidth: chosen ? 2.5 : 1)
                     }
-                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium))
+                Text(title).font(.system(size: 11, weight: chosen ? .semibold : .medium)).minimumScaleFactor(0.8)
                     .lineLimit(lines, reservesSpace: lines > 1).multilineTextAlignment(.center)
                     .foregroundStyle(chosen || hovering ? .primary : .secondary)
             }

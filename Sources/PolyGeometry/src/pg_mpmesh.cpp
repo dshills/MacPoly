@@ -461,7 +461,7 @@ PGStatus pg_mesh_decode_mpmesh(
                 candidate->edges.resize(static_cast<size_t>(s.count));
                 for (size_t i = 0; i < s.count; ++i) {
                     const uint8_t* p = base + i * kStrideEdge;
-                    if ((readU32(p + 24) >> 2) > 0x3f800000u) {
+                    if (!validEdgeWeights(readU32(p + 24))) {
                         db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_EDGE, i, "Invalid edge crease weight");
                         db.flush(outDiagnostics);
                         return PG_ERR_MALFORMED_BINARY;
