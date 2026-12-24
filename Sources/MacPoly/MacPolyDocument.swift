@@ -54,6 +54,7 @@ public final class MacPolyDocument: NSDocument {
         self.editorState = DocumentEditorState(initialSnapshot: initial)
         self.saveState = DocumentSaveState(currentRevision: initial.revision, lastSavedRevision: initial.revision, lastSavedGeneration: 0)
         super.init()
+        editorState.startBeautiful()
         configureEditorStateCallbacks()
     }
 
@@ -64,6 +65,10 @@ public final class MacPolyDocument: NSDocument {
             let snap = DocumentSnapshot.makeDefault(name: "Untitled")
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
             editorState.frameNewScene()
+        case .starter(let look):
+            let snap = (try? StarterScene.make(look: look)) ?? DocumentSnapshot.makeDefault(name: "Untitled")
+            replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
+            editorState.frameNewScene(margin: 0.12)
         case .emptyScene:
             let snap = DocumentSnapshot.makeEmpty(name: "Untitled")
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
@@ -92,6 +97,11 @@ public final class MacPolyDocument: NSDocument {
     public enum TemplateKind: Sendable {
         case defaultScene
         case emptyScene
+        /// A few finished shapes on the stage.
+        case starter(StageLook)
+
+        /// What New Project makes: the starter shapes once a look is chosen, and the cube until then.
+        @MainActor static var newProject: Self { BeautifulView.shared.look.map(Self.starter) ?? .defaultScene }
     }
 
     public override class var autosavesInPlace: Bool { false }
@@ -132,6 +142,9 @@ public final class MacPolyDocument: NSDocument {
             let view = self.windowControllers.isEmpty ? nil : self.editorState.editorCamera
             defer {
                 if let view {
+                    self.editorState.editorCamera = view
+                    self.editorState.reevaluateScene()
+                } else if let view = LastViews.camera(of: loadResult.snapshot.documentID) {
                     self.editorState.editorCamera = view
                     self.editorState.reevaluateScene()
                 } else { self.editorState.adoptOpeningView() }
@@ -375,6 +388,7 @@ public final class MacPolyDocument: NSDocument {
     }
 
     public override func close() {
+        LastViews.remember(self)
         editorState.closeEvaluation()
         recoveryTimer?.invalidate()
         recoveryTimer = nil
@@ -525,6 +539,7 @@ public final class MacPolyDocument: NSDocument {
         editorState.closeEvaluation()
         let freshState = DocumentEditorState(initialSnapshot: snapshot)
         freshState.wasMigratedFromVersion = wasMigratedFrom
+        freshState.startBeautiful()
         self.editorState = freshState
         self.saveState = DocumentSaveState(
             currentRevision: snapshot.revision,

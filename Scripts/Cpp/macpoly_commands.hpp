@@ -33,8 +33,18 @@ public:
     void object_parent(mp_object_parent_fields fields) const { mp_cmd_object_parent(raw, fields); check(raw); }
     /// Shows or hides objects in the view.
     void object_visibility(mp_object_visibility_fields fields) const { mp_cmd_object_visibility(raw, fields); check(raw); }
+    /// Locks objects so that they cannot be changed, or unlocks them.
+    void object_lock(mp_object_lock_fields fields) const { mp_cmd_object_lock(raw, fields); check(raw); }
+    /// Moves objects into a collection.
+    void object_collection(mp_object_collection_fields fields) const { mp_cmd_object_collection(raw, fields); check(raw); }
     /// Deletes objects and keeps their children.
     void object_remove(mp_object_remove_fields fields) const { mp_cmd_object_remove(raw, fields); check(raw); }
+    /// Lists the collections in the project, one page at a time.
+    mp_collections_list_result collections_list(mp_collections_list_fields fields) const { auto result = mp_cmd_collections_list(raw, fields); check(raw); return result; }
+    /// Adds a collection, inside another one if you name it.
+    mp_collection_add_result collection_add(mp_collection_add_fields fields) const { auto result = mp_cmd_collection_add(raw, fields); check(raw); return result; }
+    /// Renames, moves, shows, hides or locks a collection.
+    void collection_set(mp_collection_set_fields fields) const { mp_cmd_collection_set(raw, fields); check(raw); }
     /// Lists the selected objects. The last one is active.
     mp_selection_get_result selection_get() const { auto result = mp_cmd_selection_get(raw); check(raw); return result; }
     /// Selects objects. The last one becomes active.
@@ -63,6 +73,12 @@ public:
     mp_material_add_result material_add(mp_material_add_fields fields) const { auto result = mp_cmd_material_add(raw, fields); check(raw); return result; }
     /// Renames a material or changes its settings.
     void material_set(mp_material_set_fields fields) const { mp_cmd_material_set(raw, fields); check(raw); }
+    /// Makes a copy of a material.
+    mp_material_copy_result material_copy(mp_material_copy_fields fields) const { auto result = mp_cmd_material_copy(raw, fields); check(raw); return result; }
+    /// Deletes a material that no object uses.
+    void material_remove(mp_material_remove_fields fields) const { mp_cmd_material_remove(raw, fields); check(raw); }
+    /// Deletes every material that no object uses.
+    mp_materials_remove_unused_result materials_remove_unused() const { auto result = mp_cmd_materials_remove_unused(raw); check(raw); return result; }
     /// Puts a material on an object.
     void material_assign(mp_material_assign_fields fields) const { mp_cmd_material_assign(raw, fields); check(raw); }
     /// Empties a material slot of an object.

@@ -227,6 +227,34 @@ impl Fields for ObjectVisibilityFields<'_> {
     }
 }
 
+/// The fields of object.lock.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectLockFields<'a> {
+    pub ids: &'a [&'a str],
+    pub locked: bool,
+}
+
+impl Fields for ObjectLockFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("locked", &self.locked);
+    }
+}
+
+/// The fields of object.collection.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectCollectionFields<'a> {
+    pub ids: &'a [&'a str],
+    pub collection_id: &'a str,
+}
+
+impl Fields for ObjectCollectionFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.field("collectionID", &self.collection_id);
+    }
+}
+
 /// The fields of object.remove.
 #[derive(Clone, Copy, Default)]
 pub struct ObjectRemoveFields<'a> {
@@ -236,6 +264,88 @@ pub struct ObjectRemoveFields<'a> {
 impl Fields for ObjectRemoveFields<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("ids", &self.ids);
+    }
+}
+
+/// The fields of collections.list.
+#[derive(Clone, Copy, Default)]
+pub struct CollectionsListFields {
+    pub offset: Option<i64>,
+    pub count: Option<i64>,
+}
+
+impl Fields for CollectionsListFields {
+    fn write(&self, out: &mut Writer) {
+        out.optional("offset", &self.offset);
+        out.optional("count", &self.count);
+    }
+}
+
+/// What collections.list returns.
+#[derive(Clone, Debug)]
+pub struct CollectionsListResult {
+    pub total: i64,
+    pub collections: Vec<Json>,
+}
+
+impl FromJson for CollectionsListResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CollectionsListResult {
+            total: needed(json, "total")?,
+            collections: needed(json, "collections")?,
+        })
+    }
+}
+
+/// The fields of collection.add.
+#[derive(Clone, Copy, Default)]
+pub struct CollectionAddFields<'a> {
+    pub collection_id: &'a str,
+    pub name: &'a str,
+    pub parent_collection_id: Option<&'a str>,
+}
+
+impl Fields for CollectionAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("collectionID", &self.collection_id);
+        out.field("name", &self.name);
+        out.optional("parentCollectionID", &self.parent_collection_id);
+    }
+}
+
+/// What collection.add returns.
+#[derive(Clone, Debug)]
+pub struct CollectionAddResult {
+    pub collection_id: String,
+}
+
+impl FromJson for CollectionAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CollectionAddResult {
+            collection_id: needed(json, "collectionID")?,
+        })
+    }
+}
+
+/// The fields of collection.set.
+#[derive(Clone, Copy, Default)]
+pub struct CollectionSetFields<'a> {
+    pub collection_id: &'a str,
+    pub name: Option<&'a str>,
+    pub parent_collection_id: Option<&'a str>,
+    pub visible: Option<bool>,
+    pub render_visible: Option<bool>,
+    pub locked: Option<bool>,
+}
+
+impl Fields for CollectionSetFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("collectionID", &self.collection_id);
+        out.optional("name", &self.name);
+        out.optional("parentCollectionID", &self.parent_collection_id);
+        out.optional("visible", &self.visible);
+        out.optional("renderVisible", &self.render_visible);
+        out.optional("locked", &self.locked);
     }
 }
 
@@ -658,6 +768,62 @@ impl Fields for MaterialSetFields<'_> {
     }
 }
 
+/// The fields of material.copy.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialCopyFields<'a> {
+    pub material_id: &'a str,
+    pub new_material_id: &'a str,
+    pub name: Option<&'a str>,
+}
+
+impl Fields for MaterialCopyFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("materialID", &self.material_id);
+        out.field("newMaterialID", &self.new_material_id);
+        out.optional("name", &self.name);
+    }
+}
+
+/// What material.copy returns.
+#[derive(Clone, Debug)]
+pub struct MaterialCopyResult {
+    pub material_id: String,
+}
+
+impl FromJson for MaterialCopyResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MaterialCopyResult {
+            material_id: needed(json, "materialID")?,
+        })
+    }
+}
+
+/// The fields of material.remove.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialRemoveFields<'a> {
+    pub material_id: &'a str,
+}
+
+impl Fields for MaterialRemoveFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("materialID", &self.material_id);
+    }
+}
+
+/// What materials.removeUnused returns.
+#[derive(Clone, Debug)]
+pub struct MaterialsRemoveUnusedResult {
+    pub material_i_ds: Vec<String>,
+}
+
+impl FromJson for MaterialsRemoveUnusedResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(MaterialsRemoveUnusedResult {
+            material_i_ds: needed(json, "materialIDs")?,
+        })
+    }
+}
+
 /// The fields of material.assign.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialAssignFields<'a> {
@@ -964,9 +1130,34 @@ impl Scene {
         self.command("object.visibility", &fields).map(|_: Json| ())
     }
 
+    /// Locks objects so that they cannot be changed, or unlocks them.
+    pub fn object_lock(&self, fields: ObjectLockFields) -> Result<()> {
+        self.command("object.lock", &fields).map(|_: Json| ())
+    }
+
+    /// Moves objects into a collection.
+    pub fn object_collection(&self, fields: ObjectCollectionFields) -> Result<()> {
+        self.command("object.collection", &fields).map(|_: Json| ())
+    }
+
     /// Deletes objects and keeps their children.
     pub fn object_remove(&self, fields: ObjectRemoveFields) -> Result<()> {
         self.command("object.remove", &fields).map(|_: Json| ())
+    }
+
+    /// Lists the collections in the project, one page at a time.
+    pub fn collections_list(&self, fields: CollectionsListFields) -> Result<CollectionsListResult> {
+        self.command("collections.list", &fields)
+    }
+
+    /// Adds a collection, inside another one if you name it.
+    pub fn collection_add(&self, fields: CollectionAddFields) -> Result<CollectionAddResult> {
+        self.command("collection.add", &fields)
+    }
+
+    /// Renames, moves, shows, hides or locks a collection.
+    pub fn collection_set(&self, fields: CollectionSetFields) -> Result<()> {
+        self.command("collection.set", &fields).map(|_: Json| ())
     }
 
     /// Lists the selected objects. The last one is active.
@@ -1037,6 +1228,21 @@ impl Scene {
     /// Renames a material or changes its settings.
     pub fn material_set(&self, fields: MaterialSetFields) -> Result<()> {
         self.command("material.set", &fields).map(|_: Json| ())
+    }
+
+    /// Makes a copy of a material.
+    pub fn material_copy(&self, fields: MaterialCopyFields) -> Result<MaterialCopyResult> {
+        self.command("material.copy", &fields)
+    }
+
+    /// Deletes a material that no object uses.
+    pub fn material_remove(&self, fields: MaterialRemoveFields) -> Result<()> {
+        self.command("material.remove", &fields).map(|_: Json| ())
+    }
+
+    /// Deletes every material that no object uses.
+    pub fn materials_remove_unused(&self) -> Result<MaterialsRemoveUnusedResult> {
+        self.command("materials.removeUnused", &NoFields)
     }
 
     /// Puts a material on an object.

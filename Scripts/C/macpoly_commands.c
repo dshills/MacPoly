@@ -101,11 +101,65 @@ void mp_cmd_object_visibility(mp_scene *scene, mp_object_visibility_fields field
     mp_command(scene, "object.visibility", mp_end(&w));
 }
 
+void mp_cmd_object_lock(mp_scene *scene, mp_object_lock_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_bool(&w, "locked", fields.locked);
+    mp_command(scene, "object.lock", mp_end(&w));
+}
+
+void mp_cmd_object_collection(mp_scene *scene, mp_object_collection_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "collectionID", fields.collection_id, true);
+    mp_command(scene, "object.collection", mp_end(&w));
+}
+
 void mp_cmd_object_remove(mp_scene *scene, mp_object_remove_fields fields) {
     if (mp_failed(scene)) return;
     mp_writer w = mp_begin(scene);
     mp_put_texts(&w, "ids", fields.ids, true);
     mp_command(scene, "object.remove", mp_end(&w));
+}
+
+mp_collections_list_result mp_cmd_collections_list(mp_scene *scene, mp_collections_list_fields fields) {
+    mp_collections_list_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    if (fields.offset.set) mp_put_long(&w, "offset", fields.offset.value);
+    if (fields.count.set) mp_put_long(&w, "count", fields.count.value);
+    const mp_json *reply = mp_command(scene, "collections.list", mp_end(&w));
+    if (!reply) return result;
+    result.total = (long)mp_value(mp_get(reply, "total"));
+    result.collections = mp_get(reply, "collections");
+    return result;
+}
+
+mp_collection_add_result mp_cmd_collection_add(mp_scene *scene, mp_collection_add_fields fields) {
+    mp_collection_add_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "collectionID", fields.collection_id, true);
+    mp_put_text(&w, "name", fields.name, true);
+    mp_put_text(&w, "parentCollectionID", fields.parent_collection_id, false);
+    const mp_json *reply = mp_command(scene, "collection.add", mp_end(&w));
+    if (!reply) return result;
+    result.collection_id = mp_text(mp_get(reply, "collectionID"));
+    return result;
+}
+
+void mp_cmd_collection_set(mp_scene *scene, mp_collection_set_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "collectionID", fields.collection_id, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_text(&w, "parentCollectionID", fields.parent_collection_id, false);
+    if (fields.visible.set) mp_put_bool(&w, "visible", fields.visible.value);
+    if (fields.render_visible.set) mp_put_bool(&w, "renderVisible", fields.render_visible.value);
+    if (fields.locked.set) mp_put_bool(&w, "locked", fields.locked.value);
+    mp_command(scene, "collection.set", mp_end(&w));
 }
 
 mp_selection_get_result mp_cmd_selection_get(mp_scene *scene) {
@@ -298,6 +352,36 @@ void mp_cmd_material_set(mp_scene *scene, mp_material_set_fields fields) {
     mp_put_text(&w, "name", fields.name, false);
     mp_put_json(&w, "settings", fields.settings);
     mp_command(scene, "material.set", mp_end(&w));
+}
+
+mp_material_copy_result mp_cmd_material_copy(mp_scene *scene, mp_material_copy_fields fields) {
+    mp_material_copy_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "materialID", fields.material_id, true);
+    mp_put_text(&w, "newMaterialID", fields.new_material_id, true);
+    mp_put_text(&w, "name", fields.name, false);
+    const mp_json *reply = mp_command(scene, "material.copy", mp_end(&w));
+    if (!reply) return result;
+    result.material_id = mp_text(mp_get(reply, "materialID"));
+    return result;
+}
+
+void mp_cmd_material_remove(mp_scene *scene, mp_material_remove_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "materialID", fields.material_id, true);
+    mp_command(scene, "material.remove", mp_end(&w));
+}
+
+mp_materials_remove_unused_result mp_cmd_materials_remove_unused(mp_scene *scene) {
+    mp_materials_remove_unused_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    const mp_json *reply = mp_command(scene, "materials.removeUnused", mp_end(&w));
+    if (!reply) return result;
+    result.material_i_ds = mp_take_texts(scene, mp_get(reply, "materialIDs"));
+    return result;
 }
 
 void mp_cmd_material_assign(mp_scene *scene, mp_material_assign_fields fields) {
