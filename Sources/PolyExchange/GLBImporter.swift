@@ -402,13 +402,11 @@ public enum GLBImporter {
                         } else {
                             effectiveWeight = baseSK.weight
                         }
-                        if !(-1e-6...1 + 1e-6).contains(effectiveWeight) { limitedShapes.insert(uniqueName) }
-                        nodeShapeKeys.append(ShapeKey(
-                            id: ShapeKeyID(),
-                            name: baseSK.name,
-                            weight: effectiveWeight,
-                            vertexDeltas: baseSK.vertexDeltas
-                        ))
+                        if !ShapeKey.limits.contains(effectiveWeight) { limitedShapes.insert(uniqueName) }
+                        var key = ShapeKey(name: baseSK.name, vertexDeltas: baseSK.vertexDeltas)
+                        key.widen(toInclude: effectiveWeight)
+                        key.weight = key.limited(effectiveWeight)
+                        nodeShapeKeys.append(key)
                     }
                     objectShapeKeyIDs[oid] = nodeShapeKeys.map(\.id)
                 }
@@ -504,7 +502,7 @@ public enum GLBImporter {
             note("GLB_SKELETON", "\(FBXImporter.list(detached)) now stands on its own in the scene, because its skeleton already carries the movement.")
         }
 
-        if !limitedShapes.isEmpty { note("GLB_SHAPE_KEY_LIMITED", "Shape keys work from 0 to 100 percent. \(FBXImporter.list(limitedShapes)) went further and was limited.") }
+        if !limitedShapes.isEmpty { note("GLB_SHAPE_KEY_LIMITED", "Shape keys work from -1000 to 1000 percent. \(FBXImporter.list(limitedShapes)) went further and was limited.") }
 
         // 16. Parse animations (STEP, LINEAR, CUBICSPLINE vector -> cubicHermite; reject CUBICSPLINE rotation)
         let (clipsByID, firstClipID) = try parseAnimations(
@@ -553,6 +551,7 @@ public enum GLBImporter {
             isReadOnly: isPartialPreview,
             repairIssues: isPartialPreview ? warnings : []
         )
+        snapshot.widenShapeKeysToMotion()
 
         var worldBounds = BoundingBox3d.empty
         for oid in objectOrder {
@@ -2105,12 +2104,10 @@ public enum GLBImporter {
                             }
                         }
                     }
-                    shapeKeys.append(ShapeKey(
-                        id: ShapeKeyID(),
-                        name: skName,
-                        weight: defaultWeight,
-                        vertexDeltas: deltasMap
-                    ))
+                    var key = ShapeKey(name: skName, vertexDeltas: deltasMap)
+                    key.widen(toInclude: defaultWeight)
+                    key.weight = key.limited(defaultWeight)
+                    shapeKeys.append(key)
                 }
             }
 
@@ -2555,7 +2552,7 @@ public enum GLBImporter {
                     let targetCount = shapeKeyIDs.count
                     let scalars = try reader.readScalars(accessorIndex: outputAccIdx)
                     // Only the middle number of a curved key is a value. The others are slopes.
-                    if scalars.indices.contains(where: { (interpolation != .cubicHermite || ($0 / targetCount) % 3 == 1) && !(-1e-4...1 + 1e-4).contains(scalars[$0]) }) { limited.insert(clipName) }
+                    if scalars.indices.contains(where: { (interpolation != .cubicHermite || ($0 / targetCount) % 3 == 1) && !ShapeKey.limits.contains(scalars[$0]) }) { limited.insert(clipName) }
                     if interpolation == .cubicHermite {
                         let expectedCount = clampedTimes.count * 3 * targetCount
                         guard scalars.count == expectedCount else {
@@ -2790,7 +2787,7 @@ public enum GLBImporter {
         }
         if !limited.isEmpty {
             warnings.append(DiagnosticItem(code: "GLB_SHAPE_KEY_LIMITED", severity: .warning,
-                                           message: "Shape keys work from 0 to 100 percent. Values beyond that in \(FBXImporter.list(limited)) were limited."))
+                                           message: "Shape keys work from -1000 to 1000 percent. Values beyond that in \(FBXImporter.list(limited)) were limited."))
         }
         return (clipsByID, firstClipID)
     }

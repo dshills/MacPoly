@@ -38,6 +38,42 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertTrue(before.objects.isEmpty && before.skeletons.isEmpty && before.clips.isEmpty && before.materials.count == DocumentSnapshot.makeEmpty().materials.count, "one step back removes all of it")
     }
 
+    func testAnAgentGivesACharacterAGun() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
+        let before = await host.readSnapshot(), made = try await call("character_gun", #"{"skeleton":"Hero","gun":"pistol"}"#)
+        XCTAssertEqual(made["gun"]?.stringValue, "Hero Pistol")
+        XCTAssertEqual(made["pieces"]?["slide"]?.stringValue, "Hero Pistol Slide")
+        XCTAssertEqual(made["clips"]?.arrayValue?.compactMap { $0["move"]?.stringValue }, ["pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"])
+        XCTAssertNotNil(made["clips"]?.arrayValue?.first { $0["move"]?.stringValue == "pistolFire" }?["hitFrame"]?.intValue)
+        // The hero keeps its face, and still blinks by itself.
+        let armed = await host.readSnapshot(), face = armed.objects.values.first { $0.name == "Hero" }?.kind.meshData, old = before.objects.values.first { $0.name == "Hero" }?.kind.meshData
+        XCTAssertNotNil(face?.blinking)
+        XCTAssertEqual(face?.blinking, old?.blinking)
+        XCTAssertEqual(face?.shapeKeys.map(\.id), old?.shapeKeys.map(\.id))
+        XCTAssertEqual(face?.faceControls.count, old?.faceControls.count)
+        for wrong in [#"{"skeleton":"Hero","gun":"cannon"}"#, #"{"skeleton":"Hero"}"#, #"{"skeleton":"Hero","gun":"pistol","moves":["walk"],"replace":true}"#, #"{"skeleton":"Hero","gun":"pistol"}"#] {
+            try await call("character_gun", wrong, fails: true)
+        }
+        _ = try await host.undo()
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), before.semanticHash())
+    }
+
+    func testAnAgentDeletesACharacterWithItsBonesAndMoves() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["walk","attack"]}"#)
+        let whole = await host.readSnapshot()
+        for settings in [#"{"object":"Hero"}"#, #"{"object":"Hero","keepChildren":true}"#] {
+            let reply = try await call("object_delete", settings)
+            XCTAssertEqual(reply["deletedSkeletons"]?.arrayValue?.compactMap(\.stringValue), ["Hero Rig"])
+            XCTAssertEqual(reply["deletedClips"]?.arrayValue?.count, 2)
+            let left = await host.readSnapshot()
+            XCTAssertTrue(left.objects.isEmpty && left.skeletons.isEmpty && left.clips.isEmpty)
+            _ = try await host.undo()
+            let back = await host.readSnapshot()
+            XCTAssertEqual(back.semanticHash(), whole.semanticHash())
+        }
+    }
+
     /// An agent places a figure, then moves, turns and resizes it. It keeps its shape and its moves, and a game gets it at the origin.
     func testAFigureKeepsItsMovesWhereverAnAgentPutsIt() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk","attack"],"translation":[1,0,2],"turnDegrees":90}"#)
@@ -108,7 +144,7 @@ final class CharacterToolTests: XCTestCase {
         try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
         try await call("character_moves", #"{"skeleton":"Hero Rig","moves":["walk","run"],"style":"heavy"}"#)
         let count = await host.readSnapshot().revision
-        for (tool, settings) in [("character_add", #"{"name":"Hero"}"#), ("character_add", #"{"name":"B","build":"giant"}"#), ("character_add", #"{"name":"B","height":"tall"}"#), ("character_add", #"{"name":"B","height":90}"#),
+        for (tool, settings) in [("character_add", #"{"name":"B","build":"giant"}"#), ("character_add", #"{"name":"B","height":"tall"}"#), ("character_add", #"{"name":"B","height":90}"#),
                                  ("character_add", ##"{"name":"B","colors":{"top":"green"}}"##), ("character_add", ##"{"name":"B","colors":{"hat":"#ffffff"}}"##), ("character_moves", #"{"skeleton":"Hero","moves":["dance"]}"#),
                                  ("character_moves", #"{"skeleton":"Hero","moves":[]}"#), ("character_moves", #"{"skeleton":"Hero","moves":["walk"]}"#), ("character_moves", #"{"skeleton":"Nobody"}"#), ("motion_check", #"{"clips":["Fly"]}"#)] {
             try await call(tool, settings, fails: true)
@@ -116,5 +152,17 @@ final class CharacterToolTests: XCTestCase {
         let after = await host.readSnapshot().revision
         XCTAssertEqual(after, count)
         try await call("character_moves", #"{"skeleton":"Hero","moves":["walk"],"replace":true}"#)
+
+        // A second hero gets a name and moves of its own, and the first stays as it is.
+        let first = await host.readSnapshot()
+        let made = try await call("character_add", #"{"name":"Hero","moves":["idle","walk"]}"#)
+        XCTAssertEqual(made["object"]?.stringValue, "Hero.001")
+        let both = await host.readSnapshot()
+        XCTAssertEqual(Set(both.clips.values.map(\.name)).subtracting(first.clips.values.map(\.name)), ["Hero.001 Idle", "Hero.001 Walk"])
+        XCTAssertEqual(both.clips.count, first.clips.count + 2)
+        XCTAssertEqual(both.skeletons.count, 2)
+        for (id, clip) in first.clips { XCTAssertEqual(both.clips[id], clip) }
+        for (id, rig) in first.skeletons { XCTAssertEqual(both.skeletons[id], rig) }
+        for (id, object) in first.objects { XCTAssertEqual(both.objects[id], object) }
     }
 }

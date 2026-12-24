@@ -661,6 +661,12 @@ final class TextureSetTests: XCTestCase {
         scene.doc.objects[d]?.locked = true
         fails(scene, [a, b, c, d], "‘D’ (locked)")
         _ = mixed
+        // Its pictures lie on the object by size and not by the map, so drawing them by the map would look wrong.
+        var oak = MaterialResource(name: "Oak")
+        oak.realSize = RealSize(meters: 1.2)
+        let e = scene.add("E", try fresh(mesh), [oak])
+        fails(scene, [a, b, e], "keeps its real size")
+        fails(scene, [e], "Turn off Keep the true size")
         XCTAssertNoThrow(try TextureSetMaker.combine([a, b], settings: settings(256), in: scene.doc))
         scene.doc.objects[a]?.locked = true
         fails(scene, [a, b], "ocked")

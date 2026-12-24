@@ -68,6 +68,8 @@ public struct ScriptSession {
     /// Folders that tools may use in this run.
     private var folders = [URL]()
     private var usedTools = false
+    /// What the script's text says it needs. A script without a list of its own asks for this.
+    private let needs: ScriptNeeds?
     private var state = State.waiting
     private var granted = Set<ExtensionPermission>()
     private var scene: DocumentSnapshot
@@ -80,8 +82,9 @@ public struct ScriptSession {
     private var label: String
 
     public init(snapshot: DocumentSnapshot, selection: SelectionState, label: String, token: String,
-                services: AutomationServices = .init(), tools: (any ScriptTools)? = nil) {
+                services: AutomationServices = .init(), tools: (any ScriptTools)? = nil, needs: ScriptNeeds? = nil) {
         self.tools = tools
+        self.needs = needs
         original = snapshot
         originalSelection = selection
         scene = snapshot
@@ -188,7 +191,7 @@ public struct ScriptSession {
         guard params["protocol"] as? Int == ScriptingAPI.protocolVersion else {
             throw ScriptError(.unsupportedProtocol, "This version of MacPoly speaks protocol \(ScriptingAPI.protocolVersion).")
         }
-        let names = params["permissions"] ?? [String]()
+        let names = params["permissions"] ?? (needs?.permissions ?? []).map(\.rawValue)
         guard let names = names as? [String], names.count == Set(names).count else {
             throw ScriptError(.invalidRequest, "'permissions' must be a list of different names.")
         }
@@ -199,7 +202,9 @@ public struct ScriptSession {
             return permission
         }
         guard wanted.isEmpty || approve(.permissions(wanted)) else {
-            throw ScriptError(.notPermitted, "This script was not allowed to use: \(names.joined(separator: ", ")).")
+            let more = needs.map { needs in wanted.filter { !needs.permissions.contains($0) } } ?? []
+            throw ScriptError(.notPermitted, "This script was not allowed to use: \(names.joined(separator: ", "))."
+                + (more.isEmpty ? "" : " Its text does not show that it asks for \(more.map(\.rawValue).joined(separator: ", ")). Write what it needs as a plain list."))
         }
         granted = Set(wanted)
         state = .open
@@ -209,6 +214,13 @@ public struct ScriptSession {
                 "project": ["id": original.documentID.uuidString, "revision": original.revision] as [String: Any]]
     }
 
+    /// Names everything else the script will miss, so that one correction is enough.
+    private func alsoMissing(_ error: ScriptError) -> ScriptError {
+        let others = (needs?.used ?? []).filter { !granted.contains($0.permission) && !error.message.contains($0.permission.rawValue + ".") }
+        guard error.code == .notPermitted, !others.isEmpty else { return error }
+        return ScriptError(.notPermitted, error.message + " It also needs " + others.map { "\($0.permission.rawValue) (line \($0.line))" }.joined(separator: ", ") + ".", command: error.command)
+    }
+
     private mutating func run(_ value: Any?, cancelled: () -> Bool) throws -> [String: Any] {
         guard let commands = value as? [[String: Any]], (1...AutomationRegistry.maxCommands).contains(commands.count) else {
             throw ScriptError(.invalidRequest, "'commands' must hold 1 to \(AutomationRegistry.maxCommands) commands.")
@@ -216,7 +228,7 @@ public struct ScriptSession {
         guard commandCount + commands.count <= Self.maxCommands else {
             throw ScriptError(.limitExceeded, "A script can run at most \(Self.maxCommands) commands.")
         }
-        try ScriptingAPI.requireAllowed(commands.map { $0["op"] as? String ?? "" }, granted: granted)
+        do { try ScriptingAPI.requireAllowed(commands.map { $0["op"] as? String ?? "" }, granted: granted) } catch let error as ScriptError { throw alsoMissing(error) }
         // The next state is kept only if the whole batch is accepted.
         var next = progress
         let batch = try JSONSerialization.data(withJSONObject: ["version": AutomationRegistry.version, "commands": commands] as [String: Any])
@@ -255,7 +267,7 @@ public struct ScriptSession {
             throw ScriptError(.invalidRequest, "session.tool needs the name of a tool in 'tool' and an object in 'settings'.")
         }
         guard granted.contains(.tools) else {
-            throw ScriptError(.notPermitted, "\(name.prefix(64)) needs the permission \(ExtensionPermission.tools.rawValue).")
+            throw alsoMissing(ScriptError(.notPermitted, "\(name.prefix(64)) needs the permission \(ExtensionPermission.tools.rawValue). Add it to the permissions the script asks for."))
         }
         guard let tools else { throw ScriptError(.unknownCommand, "MacPoly's tools are not available here.") }
         guard commandCount < Self.maxCommands else {

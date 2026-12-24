@@ -358,4 +358,41 @@ final class ModelingToolsUITests: XCTestCase {
         undo("Use “Gable Roof”")
         XCTAssertTrue(heading.waitForNonExistence(timeout: 5), "One undo must take the roof away.")
     }
+
+    /// Command search adds the ready building as an object of its own, with its sliders in view, and leaves the selected cube alone.
+    @MainActor
+    func testCommandSearchAddsABuildingWithSliders() throws {
+        app = isolatedMacPolyApp()
+        app.launch()
+        XCTAssertTrue(element("macpoly.sceneTree.object.Cube").waitForExistence(timeout: 12))
+        app.typeKey("p", modifierFlags: [.command, .shift])
+        let search = element("macpoly.commandPalette.searchField")
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("building\r")
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5), "Return must run the command.")
+        let building = element("macpoly.sceneTree.object.Building")
+        XCTAssertTrue(building.waitForExistence(timeout: 10), "The building must be an object of its own.")
+        XCTAssertTrue(element("macpoly.sceneTree.object.Cube").exists, "The cube must stay as it was.")
+        let floors = element("macpoly.inspector.geometryNodes.input.floors")
+        XCTAssertTrue(floors.waitForExistence(timeout: 8), "The sliders must be there at once.")
+        XCTAssertTrue(floors.isHittable, "The sliders must be in view without scrolling.")
+        undo("Add Building")
+        XCTAssertTrue(building.waitForNonExistence(timeout: 5), "One undo must take the building away.")
+    }
+
+    /// Inset on a whole cube starts with Each Face on, because its faces have no common border, and the switch can be clicked.
+    @MainActor
+    func testInsetGivesEveryFaceItsOwnBorder() throws {
+        startEditing()
+        app.typeKey("a", modifierFlags: .command)
+        waitForCanvas("6 faces selected")
+        app.typeKey("i", modifierFlags: [])
+        let each = element("macpoly.modal.inset.eachFace")
+        XCTAssertTrue(each.waitForExistence(timeout: 5), "Inset must offer Each Face.")
+        XCTAssertEqual("\(each.value ?? "")", "1", "A whole cube can only be inset face by face.")
+        apply()
+        waitForParts("3", 30, "Every face must have a border of four.")
+        undo("Inset Faces")
+        waitForParts("3", 6, "One undo must take all borders away.")
+    }
 }

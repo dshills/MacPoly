@@ -30,7 +30,9 @@ final class SurfaceBinding: @unchecked Sendable {
 
     private static func uniforms(_ material: MaterialResource, layout: SurfaceMapUniforms, roles: [MapRole]) -> MaterialUniforms {
         var flags: UInt32 = 0
-        for role in roles where role.binding(material) != nil { flags |= role.textureFlag }
+        // Wear over a real size uses these two pictures for itself.
+        let covered = material.realSize?.covered == true
+        for role in roles where role.binding(material) != nil && !(covered && (role == .emission || role == .occlusion)) { flags |= role.textureFlag }
         if case .mask = material.alphaMode {
             flags |= MaterialUniforms.flagAlphaModeMask
         }

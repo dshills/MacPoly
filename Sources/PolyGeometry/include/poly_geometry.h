@@ -576,6 +576,10 @@ const PGDisplaySubmesh* pg_display_mesh_submeshes(PGDisplayMeshRef dm);
 size_t pg_display_mesh_wire_index_count(PGDisplayMeshRef dm);
 const uint32_t* pg_display_mesh_wire_indices(PGDisplayMeshRef dm);
 
+// `split` is a triangulated copy of `original` that stands in for it in one frame. The diagonals it adds
+// are left out of the display lines, also after pg_mesh_deform_positions. An edited copy draws every edge.
+void pg_mesh_hide_added_edges(PGMeshRef split, PGMeshRef original);
+
 // Commit triangulation into editable mesh (required for sculpting / explicit triangulate)
 PGStatus pg_mesh_commit_triangulate(
     PGMeshRef mesh,
@@ -707,6 +711,13 @@ PGStatus pg_mesh_inset_faces(
     PGMeshRef* outMesh,
     PGRemapTable* outRemap,
     PGDiagnosticList* outDiagnostics
+);
+
+// Inset every selected face on its own in one pass. Faces that touch get a
+// border each, need not lie in one plane, and may be slightly bent.
+PGStatus pg_mesh_inset_individual(
+    PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double thickness, double depth,
+    PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
 );
 
 PGStatus pg_mesh_loop_cut(
@@ -1544,6 +1555,14 @@ typedef struct PGWearSettings {
     double dirtBreakup;
     uint32_t seed;
     uint32_t dirtSamples; // 4...256 rays per texel.
+    // Age and weather, 0...1 each. Zero skips the mask.
+    double dust;         // Settles where it can fall from above.
+    double drips;        // Runs down from ledges and round tops.
+    double prints;       // Finger marks.
+    double wetness;      // Puddles first, then everything that rain reaches.
+    PGVec3d up;          // Direction of the sky, in object space.
+    double size;         // Longest side of the object.
+    double fingertip;    // Width of a finger mark.
 } PGWearSettings;
 
 typedef struct PGWearTexel {
@@ -1553,6 +1572,10 @@ typedef struct PGWearTexel {
     float weight[3];
     float edge;         // 0...1
     float dirt;         // 0...1
+    float dust;
+    float drips;
+    float prints;
+    float wetness;
 } PGWearTexel;
 
 typedef struct PGWearLayout {
@@ -1755,6 +1778,36 @@ bool pg_decode_meshopt(uint8_t* output, size_t capacity, const uint8_t* input, s
 // Writes the same characters as printf("%.{precision}g") in the C locale, without
 // a terminator. Returns the length, or zero when the text does not fit.
 size_t pg_format_general(double value, int precision, char* output, size_t capacity);
+
+// Surfaces drawn from arithmetic alone, seamless over their own square. Equal input gives equal output.
+typedef struct PGSynthInfo {
+    const char* name;    // Stable name such as "oak-natural". Static storage.
+    double size;         // Meters across the square on the real surface.
+    uint32_t placement;  // How it goes on without a visible repeat: 0 tile, 1 blend, 2 lanes, 3 courses.
+    uint32_t count;      // Boards across, or courses up.
+    uint32_t along;      // Pieces in one course.
+} PGSynthInfo;
+
+uint32_t pg_synth_count(void);
+PGStatus pg_synth_info(uint32_t index, PGSynthInfo* out);
+// Three square RGBA8 images: sRGB color; openness, roughness and metal; and a normal map with green down.
+PGStatus pg_synth_make(uint32_t index, uint32_t size, uint8_t* color, uint8_t* packed, uint8_t* normal);
+
+typedef struct PGSynthBall {
+    const uint8_t* color;    // The three pictures of pg_synth_make.
+    const uint8_t* packed;
+    const uint8_t* normal;
+    uint32_t size;
+    float meters;
+    float tint[3];           // Multiplies the color picture.
+    float metal;             // Multiplies the metal picture.
+    float sheen[3];
+    float coat;
+    float clear;             // 1 for glass and water.
+} PGSynthBall;
+
+// Draws the pictures on a ball, for a library picture. RGBA8, size x size.
+PGStatus pg_synth_ball(const PGSynthBall* surface, uint32_t size, uint8_t* out);
 
 // ============================================================================
 // Edit tools that return everything in one result

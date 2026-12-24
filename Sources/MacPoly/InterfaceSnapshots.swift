@@ -104,6 +104,7 @@ enum InterfaceSnapshots {
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(700))
         (cutout, isReady, usesStandInScreen) = (nil, nil, false)
+        GraphicsResetNotice.staged = nil
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
         try await Task.sleep(for: .milliseconds(picture.settle))
@@ -148,15 +149,26 @@ enum InterfaceSnapshots {
                 let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
                 for file in files where file.pathExtension == "do" {
                     let words = ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: " ").map(String.init)
-                    let agent = LiveAgents.shared.all.last, editor = agent?.document?.editorState
+                    let last = LiveAgents.shared.all.last, editor = last?.document?.editorState
+                    // The person only reaches the agent in the caption.
+                    let agent = editor?.agent ?? last
                     switch words.first {
                     case "pause": agent?.pause()
                     case "takeOver": agent?.takeOver()
                     case "handBack": agent?.handBack()
                     case "together": agent?.buildTogether()
+                    case "allowScripts": UserPreferences.shared.agentScripts = words[1] == "on"
+                    case "runScript": agent?.answerScript(.once)
+                    case "allowScript": agent?.answerScript(.always)
+                    case "forgetScripts": LiveAgents.approvals.removeAll()
+                    case "declineScript": agent?.answerScript(.no)
+                    case "stopScript": agent?.stopScript()
                     case "look":
                         BeautifulView.shared.look = StageLook(rawValue: words[1])
                         editor?.reevaluateScene()
+                    case "tool":
+                        // The person is in the middle of a drag, or lets go without a change.
+                        if words[1] == "on" { _ = editor?.beginVolumePreview(label: "Drag") } else { editor?.cancelVolumePreview() }
                     case "undo": editor?.performUndo()
                     case "sky":
                         // Looks far above everything, as a view left over from another project can.
@@ -206,7 +218,9 @@ enum InterfaceSnapshots {
                         let projects = NSDocumentController.shared.documents.compactMap { $0 as? MacPolyDocument }.map { project in
                             ["name": project.displayName ?? "", "revision": project.editorState.committedSnapshot.revision,
                              "objects": project.editorState.committedSnapshot.objects.values.map(\.name).sorted(),
-                             "hasAgent": project.editorState.agent != nil, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
+                             "hasAgent": project.editorState.agent != nil,
+                             "agent": project.editorState.agent?.session.name ?? "", "asks": project.editorState.agent?.asksAboutScript == true,
+                             "runsScript": project.editorState.agent?.runsScript == true, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
                         }
                         try? JSONSerialization.data(withJSONObject: projects).write(to: file.deletingPathExtension().appendingPathExtension("json"))
                     case "askToClose":
@@ -309,7 +323,7 @@ enum InterfaceSnapshots {
                         }
                     case "settings":
                         let page = AgentSettingsView(preferences: .shared, bridge: .shared, home: folder)
-                        let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 620, height: 560)))
+                        let window = NSWindow(contentViewController: NSHostingController(rootView: page.frame(width: 620, height: 760)))
                         window.setFrameOrigin(origin)
                         window.orderFrontRegardless()
                         try? await Task.sleep(for: .milliseconds(800))
@@ -866,7 +880,8 @@ struct InterfacePicture {
 
     private static func run(_ desk: ScriptDesk) async throws {
         desk.start()
-        while desk.isRunning {
+        // It asks before the script starts.
+        while desk.isRunning || desk.question != nil {
             if desk.question != nil { desk.answer(true) }
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -901,7 +916,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, meshTools, budgets, modifiers, scripts, [sculptDetail], references, assets, geometry, geometryGroups, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
+    static let all: [InterfacePicture] = [resetNotices, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, projectPalettes, hairPictures, deletions].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),

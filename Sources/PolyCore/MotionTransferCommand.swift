@@ -50,15 +50,7 @@ public extension DocumentSnapshot {
         let old = clips.values.filter { $0.name.lowercased() == title.lowercased() }
         if let first = old.first {
             guard replaces else { throw PolyCoreError.invalidOperation("The project already has a clip named “\(first.name)”. Ask to replace it, or give another name.") }
-            let goals = Set(rig.ikConstraints.flatMap(\.objectIDs))
-            let isOwn = first.action?.layers.isEmpty ?? true && first.tracks.allSatisfy { track in
-                switch track.target {
-                case .jointRotation(let owner, _), .jointTranslation(let owner, _), .jointScale(let owner, _): owner == rig.id
-                case .objectTranslation(let goal): goals.contains(goal)
-                default: false
-                }
-            }
-            guard old.count == 1, isOwn else { throw PolyCoreError.invalidOperation("“\(first.name)” also moves other things, so it was not replaced. Give another name.") }
+            guard old.count == 1, onlyMoves(rig, in: first) else { throw PolyCoreError.invalidOperation("“\(first.name)” also moves other things, so it was not replaced. Give another name.") }
             id = first.id
             try add(.deleteClip(clipID: id))
         }

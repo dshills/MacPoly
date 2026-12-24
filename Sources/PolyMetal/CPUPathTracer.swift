@@ -481,7 +481,7 @@ private struct CPUIntegrator: Sendable {
         var smokeRandom = volumes == nil ? 0 : rng.state ^ 0x5b0c3a71
         func travel(until distance: Float) {
             guard let volumes, waiting == nil else { return }
-            let hit = volumes.travel(origin: o, direction: d, limit: distance, random: &smokeRandom)
+            let hit = volumes.travel(smooth: bounce == 0, origin: o, direction: d, limit: distance, random: &smokeRandom)
             let glow = throughput * hit.glow
             if bounce == 0 { result.emission += glow } else { result.recordIndirect(limited(glow), from: firstLobe) }
             if hit.index >= 0 { waiting = (hit, o + d*hit.distance, d, throughput) }

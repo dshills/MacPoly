@@ -122,6 +122,8 @@ struct LibraryNamespace: Sendable {
     let keepsBones: Bool
     /// Identities that stay as they are, for a paste that shares them with the document.
     var kept: Set<UUID> = []
+    /// New identities that were chosen before, as for the objects of a duplicate.
+    var chosen: [UUID: UUID] = [:]
     init(_ id: UUID, reuseSource: DocumentID? = nil, keepsBones: Bool = false) {
         self.id = id
         self.reuseSource = reuseSource
@@ -133,6 +135,7 @@ struct LibraryNamespace: Sendable {
     /// their remapped owner. Text is untouched.
     func map<T: EntityID>(_ source: T) -> T {
         if kept.contains(source.rawValue) { return source }
+        if let new = chosen[source.rawValue] { return T(new) }
         let tag: String
         switch T.self {
         case is SceneID.Type: tag = "scene"

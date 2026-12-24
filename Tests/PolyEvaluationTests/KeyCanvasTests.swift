@@ -126,6 +126,12 @@ final class KeyCanvasTests: XCTestCase {
 
     // MARK: Selecting
 
+    func testOnlyAnotherFrameNumberMovesTheTimeline() {
+        XCTAssertNil(TimelineAxis.typedFrame(12, shown: 12), "The field writes this back while the animation plays.")
+        XCTAssertEqual(TimelineAxis.typedFrame(13, shown: 12), 13)
+        XCTAssertEqual(TimelineAxis.typedFrame(.max, shown: 12), 1_000_000_000)
+    }
+
     func testClickShiftClickAndBoxSelectAcrossRows() throws {
         let setup = try Setup(), s = Stage(setup), move = TrackTarget.objectTranslation(setup.box), turn = TrackTarget.objectRotation(setup.box)
         s.click(try s.place(move, 10))

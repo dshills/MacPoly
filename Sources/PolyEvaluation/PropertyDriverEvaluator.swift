@@ -7,7 +7,12 @@ public enum PropertyDriverEvaluator {
     /// after strip blending and before object constraints and joint IK.
     public static func applying(_ result: AnimationEvaluationResult,
                                 snapshot: DocumentSnapshot) -> AnimationEvaluationResult {
-        guard let animation = snapshot.propertyAnimation, !animation.isEmpty, !result.hasErrors else { return result }
+        guard !result.hasErrors else { return result }
+        guard let animation = snapshot.propertyAnimation, !animation.isEmpty else {
+            var pose = result.pose
+            pose.applyFaceControls(of: snapshot)
+            return .init(pose: pose, diagnostics: result.diagnostics)
+        }
         var pose = result.pose
         var diagnostics = result.diagnostics
         do {
@@ -46,7 +51,7 @@ public enum PropertyDriverEvaluator {
 
             if let clip = pose.clipID.flatMap({ snapshot.clips[$0] }) {
                 let curves = Dictionary(grouping: animation.curves, by: \.clipID)
-                for sample in clip.actionSamples(at: pose.evaluatedTick) {
+                for (sample, part) in Companion.samples(of: clip, at: pose.evaluatedTick, in: snapshot) {
                     for curve in curves[sample.clipID] ?? [] {
                         var target = curve.target
                         if let slot = sample.slot {
@@ -54,6 +59,7 @@ public enum PropertyDriverEvaluator {
                             target = .init(slot.target.rawValue, target.channel, element: target.element, key: target.key)
                             _ = try target.defaultValue(in: snapshot, custom: animation.custom)
                         }
+                        if let part, !part.contains(target) { continue }
                         let base = try read(target)
                         guard sample.tick.magnitude <= 1 << 61 else {
                             throw DriverError(target.description, "Sample time is outside the supported tick range.")
@@ -87,7 +93,9 @@ public enum PropertyDriverEvaluator {
                 case .lightIntensity: pose.lightIntensities[oid] = value
                 case .cameraFocalLength: pose.cameraFocalLengths[oid] = value
                 case .shapeWeight:
-                    if let id = path.element { pose.shapeKeyWeights[ShapeKeyID(rawValue: id)] = value }
+                    if let id = path.element.map(ShapeKeyID.init(rawValue:)) {
+                        pose.shapeKeyWeights[id] = snapshot.objects[oid]?.kind.meshData?.shapeKeys.key(id)?.limited(value) ?? value
+                    }
                 case .jointX, .jointY, .jointZ:
                     guard let id = path.element,
                           let rig = snapshot.skeletons[SkeletonID(rawValue: path.owner)],
@@ -98,6 +106,7 @@ public enum PropertyDriverEvaluator {
                 }
             }
             pose.propertyValues = values
+            pose.applyFaceControls(of: snapshot)
             return .init(pose: pose, diagnostics: diagnostics)
         } catch {
             diagnostics.append(.init(code: "ANIM_PROPERTY_DRIVER", severity: .error,

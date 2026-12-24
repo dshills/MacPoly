@@ -1,8 +1,8 @@
 # Q21 and Q22 · Named shader passes
 
-In the Render workspace, select the path tracer and open **Shader AOVs & Multilayer EXR…**. Give the pass a name such as `Paint`, choose **Base color** or **Roughness**, then choose **All surfaces** or a specific material. **Add Pass** stores the binding in the scene. To use an authored output, choose **Shader node**, select a material with a typed shader graph, pick a top-level node and match its color or value type. Each add, update or removal is undoable.
+In the Render workspace, select the path tracer and open **Separate Layers for Compositing…**. Give the pass a name such as `Paint`, choose **Color** or **Roughness**, then choose **All surfaces** or a specific material. **Add Layer** stores the binding in the scene. To use an authored output, choose **A material node**, select a material with a typed shader graph, pick a top-level node and match its color or value type. Each add, update or removal is undoable.
 
-**Render Multilayer EXR…** uses the CPU, current frame, saved passes, scene dimensions and path tracing settings. Canceling discards the temporary output. The older single-frame TIFF and PNG bundle still exports its fixed images. For tiled CPU or Metal rendering, save the scene and request passes explicitly.
+**Save Layers as EXR…** uses the CPU, current frame, saved passes, scene dimensions and path tracing settings. Canceling discards the temporary output. The older single-frame TIFF and PNG bundle still exports its fixed images. For tiled CPU or Metal rendering, save the scene and request passes explicitly.
 
 ```sh
 macpoly render-tiles Panel.macpoly --output panel.exr --engine cpu --passes --spp 32

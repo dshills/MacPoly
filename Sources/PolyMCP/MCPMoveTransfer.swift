@@ -9,7 +9,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [MCPToolSchema(
             name: "move_transfer",
-            description: "Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. "
+            description: "Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. "
                 + "Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. "
                 + "The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. "
                 + "If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.",
@@ -17,14 +17,14 @@ extension MCPToolRegistry {
                 "to": S.string("Name or UUID of the armature that gets the move, or of the mesh that follows it."),
                 "clip": S.string("Name or UUID of the move. Needed when the source has more than one."),
                 "from": S.string("Name or UUID of the armature that has the move, or of its mesh. Can be left out when only one armature is moved by 'clip'."),
-                "path": S.string("Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project."),
+                "path": S.string("Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result."),
                 "matches": S.array(items: S.object(properties: ["bone": S.string("Bone of the armature that gets the move."), "follows": S.string("Bone of the source that drives it. Leave out so that the bone stays still.")], required: ["bone"]),
                                    description: "Corrections. All other bones are matched by name and by the shape of the skeleton."),
                 "tempo": S.string("natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural.", enumValues: MotionTransferSettings.Tempo.allCases.map(\.rawValue)),
                 "travel": S.string("keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep.", enumValues: MotionTransferSettings.Travel.allCases.map(\.rawValue)),
                 "facesForward": S.boolean("Turn the move so that it begins the way the character faces. Default true."),
                 "plantFeet": S.boolean("Hold standing feet to the floor. Default true."),
-                "startFrame": S.integer("First frame of the source to use. Default its first."), "endFrame": S.integer("Last frame of the source to use. Default its last."),
+                "startFrame": S.integer("First frame of the source to use, or first picture of a video, from 0. Default its first."), "endFrame": S.integer("Last frame of the source to use. Default its last."),
                 "loops": S.boolean("Whether the move starts again. By default the clip or its poses tell."),
                 "fps": S.integer("Frames per second of the new clip. Default as in the source, up to 60."),
                 "name": S.string("Name of the new clip. Default the character and the move, such as 'Friend Walk'."),
@@ -53,7 +53,7 @@ extension MCPToolRegistry {
         if let text = args["tempo"]?.stringValue { settings.tempo = try Self.pick(MotionTransferSettings.Tempo.self, text, "tempo") }
         if let text = args["travel"]?.stringValue { settings.travel = try Self.pick(MotionTransferSettings.Travel.self, text, "travel") }
 
-        let (motion, notes) = try source(args, target, snapshot)
+        let (motion, notes) = try await source(args, target, snapshot)
         var corrections = [JointID: JointID?]()
         for entry in args["matches"]?.arrayValue ?? [] {
             let bone = try Self.bone(entry["bone"]?.stringValue ?? "", of: target)
@@ -87,7 +87,7 @@ extension MCPToolRegistry {
         return .json(.object(reply))
     }
 
-    private func source(_ args: [String: JSONValue], _ target: SkeletonResource, _ snapshot: DocumentSnapshot) throws -> (SkeletonMotion, [String]) {
+    private func source(_ args: [String: JSONValue], _ target: SkeletonResource, _ snapshot: DocumentSnapshot) async throws -> (SkeletonMotion, [String]) {
         let wanted = args["clip"]?.stringValue, loops = args["loops"]?.boolValue
         func isWanted(_ clip: AnimationClip) -> Bool { wanted.map { $0.lowercased() == clip.name.lowercased() || $0.lowercased() == clip.id.uuidString.lowercased() } ?? true }
         func only(_ clips: [AnimationClip], _ place: String) throws -> AnimationClip {
@@ -107,6 +107,7 @@ extension MCPToolRegistry {
             guard args["from"] == nil else { throw MCPToolError(code: "INVALID_SETTING", message: "Give either 'from' or 'path'. Nothing was changed.") }
             let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
             guard FileManager.default.fileExists(atPath: url.path) else { throw MCPToolError(code: "FILE_NOT_FOUND", message: "No file at '\(url.path)'.") }
+            if VideoFile.formats.contains(url.pathExtension.lowercased()) { return try await video(url, args) }
             let file = try MotionFile.read(url), clip = try only(file.clips, "'\(url.lastPathComponent)'")
             return (try file.motion(clip.id, frames: try range(clip), loops: loops, cancelled: { Task.isCancelled }), file.notes)
         }
@@ -123,6 +124,26 @@ extension MCPToolRegistry {
         guard rig.id != target.id else { throw MCPToolError(code: "INVALID_SETTING", message: "'from' and 'to' are the same armature. Nothing was changed.") }
         let clip = try only(MotionCheck.clips(of: rig, in: snapshot), "'\(rig.name)'")
         return (try SkeletonMotion(clip, of: rig.id, in: snapshot, frames: try range(clip), loops: loops, cancelled: { Task.isCancelled }), [])
+    }
+
+    private func video(_ url: URL, _ args: [String: JSONValue]) async throws -> (SkeletonMotion, [String]) {
+        guard args["clip"] == nil else { throw MCPToolError(code: "INVALID_SETTING", message: "A video holds one move, so leave out 'clip'. Choose a part with startFrame and endFrame. Nothing was changed.") }
+        var part: ClosedRange<Double>?
+        let from = args["startFrame"]?.intValue.map { Int(clamping: $0) }, to = args["endFrame"]?.intValue.map { Int(clamping: $0) }
+        if from != nil || to != nil {
+            guard (from ?? 0) >= 0, (from ?? 0) < (to ?? .max) else { throw MCPToolError(code: "INVALID_SETTING", message: "startFrame has to come before endFrame. Nothing was changed.") }
+            part = try await VideoFile.part(of: url, from: from, to: to)
+        }
+        do {
+            let take = try await VideoFile.read(url, between: part, cancelled: { Task.isCancelled }), used = take.best
+            var motion = try take.motion(cancelled: { Task.isCancelled }), notes = [String(format: "The person was found in %.0f %% of %d pictures. Seconds %.2f to %.2f of the video were used.", take.share * 100, take.pictures, used.lowerBound, used.upperBound)]
+            if let loops = args["loops"]?.boolValue { motion.loops = loops }
+            notes.append("Moves from video are a trial. Depth is estimated, and feet, hands and face are not seen.")
+            return (motion, notes)
+        } catch let error where !(error is CancellationError) {
+            let words = VideoFile.words(for: error)
+            throw MCPToolError(code: "FILE_REFUSED", message: ([words.title] + [words.detail].compactMap { $0 }).joined(separator: " ") + " Nothing was changed.")
+        }
     }
 
     /// An armature by its own name, or by the name of a mesh that follows it.

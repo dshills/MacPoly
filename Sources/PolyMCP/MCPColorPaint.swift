@@ -7,12 +7,13 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [
             MCPToolSchema(name: "mesh_paint_colors",
-                description: "Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The colors multiply the material and export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.",
+                description: "Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.",
                 inputSchema: S.object(properties: [
                     "action": S.string("fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors.",
                                        enumValues: ["fill", "stroke", "inspect"]),
                     "objects": S.array(items: S.string("Mesh object name or UUID."), description: "The meshes to color, in one undo step."),
                     "color": S.vec3("sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths."),
+                    "paletteColor": S.string("Name of a color of the project palette, in place of color. The paint then follows the palette and its looks."),
                     "faceIDs": S.array(items: .object(["type": .string("integer")]), description: "Color only these faces. Works with one object."),
                     "points": S.array(items: S.vec3("World position on the surface."), description: "For stroke: 1 to 4096 points in meters, in order."),
                     "radius": S.number("For stroke: brush radius in meters."),
@@ -33,8 +34,8 @@ extension MCPToolRegistry {
         let action = try requireString("action", in: args), stroke = ["points", "radius", "strength", "hardness", "mode", "wholeFaces", "mirror"]
         let known: [String]
         switch action {
-        case "fill": known = ["color", "faceIDs"]
-        case "stroke": known = ["color", "faceIDs"] + stroke
+        case "fill": known = ["color", "paletteColor", "faceIDs"]
+        case "stroke": known = ["color", "paletteColor", "faceIDs"] + stroke
         case "inspect": known = []
         default: throw fail("Choose fill, stroke or inspect as the action.")
         }
@@ -70,25 +71,36 @@ extension MCPToolRegistry {
             guard let value = raw.vec3Value, value.isFinite, value.min() >= 0, value.max() <= 1 else { throw fail("Give 'color' as [red, green, blue], each 0 to 1.") }
             color = SIMD3(Double(ColorService.sRGBToLinear(Float(value.x))), Double(ColorService.sRGBToLinear(Float(value.y))), Double(ColorService.sRGBToLinear(Float(value.z))))
         }
+        let note = ColorPainting.note(ids, in: scene)
+        var paletteSlot: Int?
+        if let raw = args["paletteColor"] {
+            guard color == nil else { throw fail("Give either color or paletteColor.") }
+            guard let name = raw.stringValue, let swatch = scene.palette?.swatch(named: name) else {
+                throw fail("The palette has no such color." + (scene.palette.map { " It has \($0.colors.map(\.name).joined(separator: ", "))." } ?? " Make one with project_palette first."))
+            }
+            (color, paletteSlot) = (scene.paletteColor(named: name), swatch.slot)
+        }
         do {
             let command: DocumentCommand
             if action == "fill" {
                 guard let color else { throw fail("Give a color to fill with.") }
-                command = try ColorPainting.fill(ids, color: color, faces: faces, in: scene)
+                command = try ColorPainting.fill(ids, color: color, faces: faces, paletteSlot: paletteSlot, in: scene)
             } else {
                 guard let mode = ColorBrush.Mode(rawValue: args["mode"]?.stringValue ?? (args["mode"] == nil ? "paint" : "")) else { throw fail("Choose paint, erase or smooth as mode.") }
                 guard color != nil || mode != .paint else { throw fail("Give a color to paint with.") }
                 guard let raw = args["points"]?.arrayValue, !raw.isEmpty, raw.allSatisfy({ $0.vec3Value != nil }) else { throw fail("Give 'points' as a list of [x, y, z] positions on the surface.") }
                 guard let radius = try number("radius") else { throw fail("Give the brush radius in meters.") }
                 var brush = ColorBrush(radius: radius, strength: try number("strength") ?? 1, hardness: try number("hardness") ?? 0.5, mode: mode,
-                                       wholeFaces: try flag("wholeFaces"), mirrored: try flag("mirror"))
+                                       wholeFaces: try flag("wholeFaces"), mirrored: try flag("mirror"), paletteSlot: paletteSlot)
                 if let color { brush.color = color }
                 command = try ColorPainting.stroke(ids, through: raw.compactMap(\.vec3Value), brush: brush, faces: faces, in: scene,
                                                    isCancelled: { Task.isCancelled }).command
             }
             _ = try await host.applyCommand(command, label: action == "fill" ? "Fill Colors" : "Paint Colors")
         } catch let error as PolyCoreError { throw fail(error.localizedDescription) }
-        return .json(try Self.colorReport(ids, in: await host.readSnapshot()))
+        var report = try Self.colorReport(ids, in: await host.readSnapshot()).objectValue ?? [:]
+        if let note { report["note"] = .string(note) }
+        return .json(.object(report))
     }
 
     private static func colorReport(_ ids: [ObjectID], in scene: DocumentSnapshot) throws -> JSONValue {

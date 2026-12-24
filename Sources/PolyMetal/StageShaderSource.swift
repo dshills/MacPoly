@@ -22,6 +22,8 @@ struct StageUniforms {
     var cameraWorld: SIMD4<Float>
     /// w = size of one shadow map pixel.
     var gridColor: SIMD4<Float>
+    /// x = 1 when the panorama is the sky.
+    var dome: SIMD4<Float>
 }
 
 /// Compiled on first use, so that a window without the stage never waits for it.
@@ -44,6 +46,7 @@ enum StageShaderSource {
         float4 center;      // xyz = middle of the scene, w = its radius
         float4 cameraWorld; // xz = camera position modulo 10 m for the grid, y = turn of the shadow's pattern, w = depth range of the shadow map in meters
         float4 gridColor;   // w = size of one shadow map pixel
+        float4 dome;        // x = 1 when the panorama is the sky
     };
 
     struct StageVaryings { float4 position [[position]]; float2 ndc; };
@@ -53,7 +56,14 @@ enum StageShaderSource {
         return { float4(corner, 1.0f, 1.0f), corner };
     }
 
-    static float3 stageSky(constant StageUniforms& s, float3 dir) {
+    static float3 stageSky(constant StageUniforms& s, float3 dir, texture2d<float> panorama) {
+        if (s.dome.x > 0.5f) {
+            // The lower half of the panorama is ground.
+            constexpr sampler around(address::repeat, filter::linear);
+            float3 d = normalize(float3(dir.x, max(dir.y, 0.012f), dir.z));
+            float2 uv = float2(atan2(d.z, d.x) * (0.5f / M_PI_F) + 0.5f, acos(clamp(d.y, 0.0f, 1.0f)) / M_PI_F);
+            return panorama.sample(around, uv, level(0.0f)).rgb;
+        }
         float low = pow(1.0f - max(dir.y, 0.0f), 5.0f);
         float lengths = length(dir.xz) * length(s.toKey.xz);
         float facing = lengths > 1e-5f ? max(dot(dir.xz, s.toKey.xz) / lengths, 0.0f) : 0.0f;
@@ -101,11 +111,11 @@ enum StageShaderSource {
     }
 
     fragment float4 stage_fragment(StageVaryings in [[stage_in]], constant StageUniforms& s [[buffer(0)]],
-                                   depth2d<float> shadowMap [[texture(0)]],
+                                   depth2d<float> shadowMap [[texture(0)]], texture2d<float> panorama [[texture(1)]],
                                    sampler compare [[sampler(0)]], sampler plain [[sampler(1)]]) {
         float4 a = s.invViewProj * float4(in.ndc, 0.0f, 1.0f), b = s.invViewProj * float4(in.ndc, 1.0f, 1.0f);
         float3 start = a.xyz / a.w, dir = normalize(b.xyz / b.w - start);
-        float3 color = stageSky(s, dir);
+        float3 color = stageSky(s, dir, panorama);
         float drop = s.ground.w - start.y;
         // Work out the derivatives before branching.
         float along = drop / min(dir.y, -1e-4f);
@@ -113,12 +123,12 @@ enum StageShaderSource {
         float2 place = point.xz + s.cameraWorld.xz, width = fwidth(place);
         if (dir.y < -1e-4f && drop < 0.0f) {
             float reach = length(point.xz - s.center.xz) / max(s.center.w, 0.5f);
-            float3 level = stageSky(s, normalize(float3(dir.x, 0.0f, dir.z)));
+            float3 level = stageSky(s, normalize(float3(dir.x, 0.0f, dir.z)), panorama);
             float3 floorColor = s.ground.rgb * mix(1.0f, 1.6f * exp(-0.22f * reach * reach), s.zenith.w);
             float shadow = stageShadow(s, point, in.position.xy, shadowMap, compare, plain);
             floorColor *= mix(s.shadowTint.rgb, float3(1.0f), shadow);
             float glance = pow(1.0f - saturate(-dir.y), 5.0f);
-            floorColor = mix(floorColor, stageSky(s, float3(dir.x, -dir.y, dir.z)), s.horizon.w * glance);
+            floorColor = mix(floorColor, stageSky(s, float3(dir.x, -dir.y, dir.z), panorama), s.horizon.w * glance);
             float lines = max(stageLine(place, width, 1.0f) * 0.5f, stageLine(place, width, 5.0f));
             floorColor = mix(floorColor, s.gridColor.rgb, lines * s.shadowTint.w * exp(-0.10f * reach * reach));
             // The ground runs into the background, so there is no edge to see.

@@ -85,6 +85,9 @@ public enum ExchangeRegistry {
         if snapshot.tracking != nil { extras.append("Tracking markers and solves") }
         if snapshot.sequenceTimeline != nil { extras.append("Sequence timeline and sound") }
         if snapshot.compositeGraph != nil { extras.append("Compositor") }
+        if snapshot.objects.values.contains(where: { $0.kind.meshData?.faceControls.isEmpty == false }) {
+            extras.append("Face sliders (their motion is delivered as shape key weights)")
+        }
         if !snapshot.grooms.isEmpty { extras.append("Groom guides") }
         if !snapshot.paintStacks.isEmpty { extras.append("Paint layers (their flattened maps are delivered)") }
         if !snapshot.sculpts.isEmpty { extras.append("Sculpt levels and stroke history") }

@@ -8,7 +8,7 @@ extension DocumentEditorState {
     public func beginMeshTool(_ tool: MeshTool, values: MeshToolValues? = nil) {
         guard !hasActivePreview else { reportTransientError("Apply or cancel the active preview first."); return }
         if let reason = tool.refusal(selection) { reportTransientError(reason); return }
-        guard personMayEdit(), case .success = history.beginPreview(label: tool.title) else { return }
+        guard personMayEdit(), tool.keepsFaces || mayChangeFaces(), case .success = history.beginPreview(label: tool.title) else { return }
         var values = values ?? snapshot.startingValues(tool, for: selection)
         if tool == .rip, let pointer = hoverPoint {
             prepareRipSides()

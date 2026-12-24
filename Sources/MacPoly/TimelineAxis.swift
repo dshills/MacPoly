@@ -17,6 +17,12 @@ struct TimelineAxis: Equatable {
 
     func x(_ tick: Int64, _ clip: AnimationClip) -> CGFloat { x(frame: clip.frame(atTick: tick)) }
 
+    /// Where a frame number from a field leads, or nil when that frame is already shown.
+    static func typedFrame(_ frame: Int, shown: Int) -> Int? {
+        let frame = max(-1_000_000_000, min(frame, 1_000_000_000))
+        return frame == shown ? nil : frame
+    }
+
     /// The time under a point, on a whole frame when `snap` is set.
     func tick(_ x: CGFloat, _ clip: AnimationClip, snap: Bool) -> Int64 {
         let at = frame(x)

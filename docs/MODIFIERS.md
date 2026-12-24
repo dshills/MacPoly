@@ -54,6 +54,6 @@ Projects that use any of this need reader 1.17 with `vertex-groups.v1`. Other pr
 
 ## Not there yet
 
-- Follow uses the posed mesh of its object, not what that object's own modifiers add. A jacket on a shirt on a body should follow the body.
+- A followed object with a node graph, or with a modifier that cuts it differently in every pose, is followed as it is before its modifiers.
 - An object that a simulation moves can be followed, but Follow cannot be applied while the solved motion is there.
 - Turning a mesh into a volume and back waits for the volumes work.

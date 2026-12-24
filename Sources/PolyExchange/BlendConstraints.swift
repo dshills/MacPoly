@@ -50,6 +50,8 @@ enum BlendConstraintRules {
     static func encode(_ c: ObjectConstraint, optical: Bool, targetOptical: (ObjectID) -> Bool,
                        address: (ObjectID) -> Int?) -> BlendConstraint? {
         typealias V = BlendSchema.Value
+        // MacPoly's bones and Blender's have different axes, so the motion is written instead.
+        guard c.targetBone == nil else { return nil }
         func make(_ kind: BlendConstraint.Kind, _ dna: String, _ values: [String:V]) -> BlendConstraint {
             .init(name:c.name,kind:kind,enabled:c.enabled,influence:c.influence,dna:dna,values:values)
         }
@@ -83,7 +85,7 @@ enum BlendConstraintRules {
             // Rotation limits are per axis, not per side.
             let axes = (0..<3).reduce(0) { $0 | (box.flag >> ($1*2) & 3 == 0 ? 0 : 1 << $1) }
             return make(.limitRotation,"bRotLimitConstraint",box.values.merging(["flag":.i(axes|8),"euler_order":.i(2)]) { $1 })
-        case .orbitAround, .followCurve, .followPath: return nil
+        case .orbitAround, .followCurve, .followPath, .attachToBone: return nil
         }
     }
 

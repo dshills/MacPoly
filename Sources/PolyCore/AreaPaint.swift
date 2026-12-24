@@ -6,6 +6,8 @@ import simd
 public struct AreaPaint: Sendable {
     public static let joint = 0
     static let skeletonID = SkeletonID()
+    /// The same every time, because a gradient names its bone before the tool looks at the group again.
+    private static let bones = [JointID(), JointID()]
     public let binding: MeshSkinBinding
     public let skeleton: SkeletonResource
     public var bone: JointID { skeleton.joints[Self.joint].id }
@@ -14,7 +16,7 @@ public struct AreaPaint: Sendable {
     public init(_ weights: VertexWeights, on mesh: MeshHandle, world: simd_double4x4) {
         let center = world.transformPoint(.zero).x
         let place = Transform(translation: [center, 0, 0])
-        let joints = [JointNode(name: "Area", restLocalTransform: place), JointNode(name: "Rest", restLocalTransform: place)]
+        let joints = [JointNode(id: Self.bones[0], name: "Area", restLocalTransform: place), JointNode(id: Self.bones[1], name: "Rest", restLocalTransform: place)]
         skeleton = SkeletonResource(id: Self.skeletonID, name: "Area", joints: joints)
         let field = weights.dense(on: mesh)
         binding = MeshSkinBinding(skeletonID: skeleton.id, vertexWeights: Dictionary(uniqueKeysWithValues: zip(mesh.vertices, field).map { vertex, weight in

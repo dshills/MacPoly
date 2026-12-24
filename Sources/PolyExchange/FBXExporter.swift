@@ -22,8 +22,13 @@ struct FBXExporter {
     private let options: Options
     private var packet: RenderPacket
     private var names = UniqueNameAllocator()
+    /// Files have names of their own.
+    private var imageNames = UniqueNameAllocator()
+    private var bones = BoneNames(.makeEmpty(), rigs: [])
     private var nodeIndex = [ObjectID: Int]()
     private var jointIndex = [JointID: Int]()
+    /// Objects below a bone.
+    private var held = [ObjectID: (bone: AttachmentExport.Holder, transform: Transform)]()
     private var materialIndex = [MaterialID: Int]()
     private var plainMaterial: Int?
     private var imageIndex = [ImageID: Int]()
@@ -44,7 +49,7 @@ struct FBXExporter {
     init(_ source: DocumentSnapshot, options: Options) {
         self.options = options
         let original = source
-        var source = source.withoutVisualNodes(averaging: true).bakingRiggedSculpts(), stuck: String?
+        var source = source.withoutVisualNodes(averaging: true).deliveringShapeKeys().bakingRiggedSculpts(), stuck: String?
         if options.frame == nil { source = source.withoutCompanions() }
         do { source = try source.settlingRigs() } catch { stuck = error.localizedDescription }
         snapshot = source
@@ -120,9 +125,25 @@ struct FBXExporter {
             }
         }
 
+        if options.frame == nil {
+            let attachments = AttachmentExport(snapshot, ids: Set(order), drawn: Set(order))
+            held = attachments.held
+            notes += attachments.notes
+        }
+        if options.frame == nil {
+            bones = BoneNames(snapshot, rigs: order.compactMap { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID })
+            names = UniqueNameAllocator(reserving: bones.taken)
+        }
         try addNodes(included, drawing: Set(order), roles: assets)
+        for (id, place) in held {
+            guard let node = nodeIndex[id] else { continue }
+            guard let joint = jointIndex[place.bone.jointID] else {
+                throw ExchangeError.invalidInput("The bone of ‘\(snapshot.objects[id]?.name ?? "an object")’ is missing in the file.")
+            }
+            scene.nodes[node].parent = joint
+        }
         if options.frame == nil { try sampleClips(included) }
-        summarize(source, order: order, notes: notes)
+        summarize(source, order: order, notes: notes + bones.notes)
     }
 
     private mutating func evaluate() throws {
@@ -150,6 +171,7 @@ struct FBXExporter {
     }
 
     private func localTransform(_ id: ObjectID, _ object: SceneObject) throws -> Transform {
+        if let place = held[id]?.transform { return place }
         if ConstrainedMotion.requiresEvaluatedLocal(id, in: snapshot), let world = packet.worldMatrices[id] {
             return try Transform.reparent(worldMatrix: world, newParentWorld: object.parentID.flatMap { packet.worldMatrices[$0] } ?? matrix_identity_double4x4)
         }
@@ -182,7 +204,9 @@ struct FBXExporter {
             if !levels.isEmpty, desired.lowercased().hasSuffix("_lod0"), desired.count > 5 { desired.removeLast(5) }
             let transform = turned(try localTransform(id, object), id, object)
             try transform.validate()
-            var node = FBXScene.Node(name: names.allocate(desired, fallback: "Node"), parent: object.parentID.flatMap { nodeIndex[$0] },
+            let name = names.allocate(desired, fallback: "Node")
+            bones.gave(desired, name)
+            var node = FBXScene.Node(name: name, parent: object.parentID.flatMap { nodeIndex[$0] },
                                      kind: .null, transform: transform)
             let index = scene.nodes.count
             nodeIndex[id] = index
@@ -393,20 +417,20 @@ struct FBXExporter {
         guard !skeletonIDs.contains(skeleton.id) else { return }
         skeletonIDs.append(skeleton.id)
         try skeleton.validateRig()
-        // Engines expect one root bone.
+        // Engines expect one root bone. A second skeleton with the same names needs its own place, or both have the same paths.
         var root: Int?
-        if skeleton.joints.filter({ $0.parentJointID == nil }).count > 1 {
+        if bones.repeated.contains(skeleton.id) || skeleton.joints.filter({ $0.parentJointID == nil }).count > 1 {
             root = scene.nodes.count
             scene.nodes.append(.init(name: names.allocate(skeleton.name, fallback: "Armature"), parent: nil, kind: .null, transform: .identity))
         }
-        var waiting = skeleton.joints
+        var waiting = skeleton.joints, own = UniqueNameAllocator()
         while !waiting.isEmpty {
             let ready = waiting.filter { joint in joint.parentJointID.map { jointIndex[$0] != nil } ?? true }
             guard !ready.isEmpty else { throw ExchangeError.invalidInput("‘\(skeleton.name)’ has a cyclic or missing joint parent.") }
             for joint in ready {
                 try joint.restLocalTransform.validate()
                 jointIndex[joint.id] = scene.nodes.count
-                scene.nodes.append(.init(name: names.allocate(joint.name, fallback: "Joint"), parent: joint.parentJointID.flatMap { jointIndex[$0] } ?? root,
+                scene.nodes.append(.init(name: own.allocate(joint.name, fallback: "Joint"), parent: joint.parentJointID.flatMap { jointIndex[$0] } ?? root,
                                          kind: .joint(length: joint.boneLength), transform: joint.restLocalTransform,
                                          rig: joint.parentJointID == nil ? skeleton.name : nil))
             }
@@ -475,7 +499,7 @@ struct FBXExporter {
         if let known = imageIndex[id] { return known }
         let stem = (image.name as NSString).lastPathComponent.replacingOccurrences(of: ".\(image.format.fileExtension)", with: "")
         imageIndex[id] = scene.images.count
-        scene.images.append(.init(filename: names.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",
+        scene.images.append(.init(filename: imageNames.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",
                                   data: image.encodedBytes))
         return scene.images.count - 1
     }
@@ -508,7 +532,7 @@ struct FBXExporter {
                 guard !result.hasErrors else { throw ExchangeError.invalidInput(result.diagnostics.map(\.message).joined(separator: " ")) }
                 let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: result.pose)
                 let pose = try SkinningEvaluator.bakingRig(snapshot: snapshot, pose: result.pose, objectWorldMatrices: worlds, inWorld: true)
-                for id in objects {
+                for id in objects where held[id] == nil {
                     guard let object = snapshot.objects[id], let world = worlds[id], let node = nodeIndex[id] else { continue }
                     let local = ConstrainedMotion.requiresEvaluatedLocal(id, in: snapshot)
                         ? try Transform.reparent(worldMatrix: world, newParentWorld: object.parentID.flatMap { worlds[$0] } ?? matrix_identity_double4x4)

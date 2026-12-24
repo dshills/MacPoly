@@ -219,6 +219,27 @@ final class LightBakeTests: XCTestCase {
         XCTAssertTrue(baked.contains { $0.y < 0.02 }, "The shadow is there too.")
     }
 
+    /// Real size pictures and baked light can be on one material, and each keeps its own numbers.
+    func testRealSizeAndBakedLightStayApart() throws {
+        var scene = try Scene()
+        scene.addSun(2)
+        let floor = scene.add("Floor", MeshHandle.cube(size: .one), gray)
+        var doc = try bake(scene, [floor]).1
+        let id = try XCTUnwrap(doc.objects[floor]?.kind.meshData?.materialSlots.first.flatMap { $0 }), light = try XCTUnwrap(doc.materials[id]?.bakedLight)
+        func layout() throws -> SurfaceMapUniforms {
+            let maps = try SurfaceMaps(packet: SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full), cache: OffscreenRenderer().cache)
+            return try XCTUnwrap(maps.layouts.first { $0.key.material == id }?.value)
+        }
+        let plain = try layout()
+        XCTAssertEqual(plain.closure.w, 0)
+        XCTAssertEqual(Float(bitPattern: plain.light.y), Float(light.strength))
+        doc.materials[id]?.baseColorTexture = TextureBinding(imageID: light.texture.imageID)
+        doc.materials[id]?.realSize = RealSize(meters: 1)
+        let sized = try layout()
+        XCTAssertGreaterThan(sized.closure.w, 0)
+        XCTAssertEqual(sized.light, plain.light)
+    }
+
     func testRefusals() throws {
         var scene = try Scene()
         let box = scene.add("Box", MeshHandle.cube(size: .one), nil)
