@@ -855,6 +855,19 @@ func (t Tools) ClipboardUse(settings ClipboardUseTool) (*ToolReply, error) {
 	return t.scene.Tool("clipboard_use", settings)
 }
 
+// ObjectsJoinTool holds the settings of Tools.ObjectsJoin.
+type ObjectsJoinTool struct {
+	// Two or more mesh objects. The others go into the first one.
+	Objects []string `json:"objects"`
+	// Name for the joined object. Default: the name of the first one.
+	NewName *string `json:"newName,omitempty"`
+}
+
+// ObjectsJoin: Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step.
+func (t Tools) ObjectsJoin(settings ObjectsJoinTool) (*ToolReply, error) {
+	return t.scene.Tool("objects_join", settings)
+}
+
 // SelectionTransformTool holds the settings of Tools.SelectionTransform.
 type SelectionTransformTool struct {
 	// What to do. One of: move, turn, resize.
@@ -2286,6 +2299,8 @@ type GameAssetExportTool struct {
 	Engine string `json:"engine"`
 	// Objects to export, each with everything below it. An empty that holds the parts makes one asset.
 	Objects []string `json:"objects"`
+	// Write no file when one object is refused. Default false.
+	AllOrNothing *bool `json:"allOrNothing,omitempty"`
 	// Losses you accept, by the codes that game_asset_check reports.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
@@ -2304,7 +2319,7 @@ type GameAssetExportTool struct {
 	Overwrite *bool `json:"overwrite,omitempty"`
 }
 
-// GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object.
+// GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 func (t Tools) GameAssetExport(settings GameAssetExportTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_export", settings)
 }
@@ -2919,11 +2934,11 @@ type ObjectDuplicateTool struct {
 	Linked *bool `json:"linked,omitempty"`
 	// Optional name for the duplicated object.
 	NewName *string `json:"newName,omitempty"`
-	// Translation offset [dx,dy,dz] applied to the duplicate.
+	// How far to move the copy [dx,dy,dz] in meters (default: not at all).
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
+// ObjectDuplicate: Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }

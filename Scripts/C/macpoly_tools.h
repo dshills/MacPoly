@@ -811,6 +811,18 @@ static inline mp_tool_reply mp_tool_clipboard_use(mp_scene *scene, mp_tool_clipb
 }
 
 typedef struct {
+    mp_texts objects; /* Required. Two or more mesh objects. The others go into the first one. */
+    const char *new_name; /* Name for the joined object. Default: the name of the first one. */
+} mp_tool_objects_join_settings;
+/* Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step. */
+static inline mp_tool_reply mp_tool_objects_join(mp_scene *scene, mp_tool_objects_join_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_text(&w, "newName", settings.new_name);
+    return mp_tool(scene, "objects_join", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. What to do. One of: move, turn, resize. */
     mp_doubles amount; /* Required. Along the three directions. Move: meters. Turn: degrees for one direction, zero for the others. Resize: factors, 1 keeps the size. */
     mp_doubles anchor; /* Puts the anchor at this x, y and z first. Default: where it is. */
@@ -1981,6 +1993,7 @@ static inline mp_tool_reply mp_tool_game_asset_check(mp_scene *scene, mp_tool_ga
 typedef struct {
     const char *engine; /* Required. The engine that will read the file. gltf keeps to the open glTF extensions. One of: gltf, unreal, unity, godot. */
     mp_texts objects; /* Required. Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
+    mp_flag all_or_nothing; /* Write no file when one object is refused. Default false. */
     mp_texts allow_loss; /* Losses you accept, by the codes that game_asset_check reports. */
     mp_flag at_origin; /* Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
     mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
@@ -1990,11 +2003,12 @@ typedef struct {
     const char *output_path; /* One file for all objects, ending in the format's own extension. */
     mp_flag overwrite; /* Replace files that are already there. Default false. */
 } mp_tool_game_asset_export_settings;
-/* Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object. */
+/* Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
 static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_game_asset_export_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "engine", settings.engine);
     mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "allOrNothing", settings.all_or_nothing);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
     mp_set_flag(&w, "atOrigin", settings.at_origin);
     mp_set_texts(&w, "clips", settings.clips);
@@ -2555,9 +2569,9 @@ typedef struct {
     const char *object; /* Required. Object name or UUID to duplicate. */
     mp_flag linked; /* Share base mesh data with source object (default false). */
     const char *new_name; /* Optional name for the duplicated object. */
-    mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
+    mp_vector offset; /* How far to move the copy [dx,dy,dz] in meters (default: not at all). */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
+/* Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

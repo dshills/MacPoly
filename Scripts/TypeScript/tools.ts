@@ -620,6 +620,13 @@ export interface ClipboardUseTool {
   readonly offset?: readonly number[];
 }
 
+export interface ObjectsJoinTool {
+  /** Two or more mesh objects. The others go into the first one. */
+  readonly objects: readonly string[];
+  /** Name for the joined object. Default: the name of the first one. */
+  readonly newName?: string;
+}
+
 export interface SelectionTransformTool {
   /** What to do. */
   readonly action: "move" | "turn" | "resize";
@@ -1596,6 +1603,8 @@ export interface GameAssetExportTool {
   readonly engine: "gltf" | "unreal" | "unity" | "godot";
   /** Objects to export, each with everything below it. An empty that holds the parts makes one asset. */
   readonly objects: readonly string[];
+  /** Write no file when one object is refused. Default false. */
+  readonly allOrNothing?: boolean;
   /** Losses you accept, by the codes that game_asset_check reports. */
   readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
   /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
@@ -2060,7 +2069,7 @@ export interface ObjectDuplicateTool {
   readonly linked?: boolean;
   /** Optional name for the duplicated object. */
   readonly newName?: string;
-  /** Translation offset [dx,dy,dz] applied to the duplicate. */
+  /** How far to move the copy [dx,dy,dz] in meters (default: not at all). */
   readonly offset?: Vector;
 }
 
@@ -6957,6 +6966,11 @@ export class Tools {
     return this.session.tool("clipboard_use", settings);
   }
 
+  /** Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step. */
+  objectsJoin(settings: ObjectsJoinTool): Promise<ToolReply> {
+    return this.session.tool("objects_join", settings);
+  }
+
   /** Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step. */
   selectionTransform(settings: SelectionTransformTool): Promise<ToolReply> {
     return this.session.tool("selection_transform", settings);
@@ -7152,7 +7166,7 @@ export class Tools {
     return this.session.tool("game_asset_check", settings);
   }
 
-  /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object. */
+  /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
   gameAssetExport(settings: GameAssetExportTool): Promise<ToolReply> {
     return this.session.tool("game_asset_export", settings);
   }
@@ -7262,7 +7276,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
+  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }

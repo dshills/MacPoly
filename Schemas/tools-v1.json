@@ -2081,6 +2081,31 @@
     },
     {
       "changes" : true,
+      "name" : "objects_join",
+      "settings" : {
+        "properties" : {
+          "newName" : {
+            "description" : "Name for the joined object. Default: the name of the first one.",
+            "type" : "string"
+          },
+          "objects" : {
+            "description" : "Two or more mesh objects. The others go into the first one.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "objects"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Join several mesh objects into one mesh, as Join Selected Meshes does. Every part keeps its place and materials. The first object keeps its name, pivot and modifiers, and the others are gone. Touching parts are not fused; mesh_boolean does that. One undo step."
+    },
+    {
+      "changes" : true,
       "name" : "selection_transform",
       "settings" : {
         "properties" : {
@@ -5905,6 +5930,10 @@
       "name" : "game_asset_export",
       "settings" : {
         "properties" : {
+          "allOrNothing" : {
+            "description" : "Write no file when one object is refused. Default false.",
+            "type" : "boolean"
+          },
           "allowLoss" : {
             "description" : "Losses you accept, by the codes that game_asset_check reports.",
             "items" : {
@@ -5982,7 +6011,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. Lights and cameras stay out unless they are below a named object."
+      "summary" : "Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object."
     },
     {
       "changes" : true,
@@ -7435,7 +7464,7 @@
             "type" : "string"
           },
           "offset" : {
-            "description" : "Translation offset [dx,dy,dz] applied to the duplicate.",
+            "description" : "How far to move the copy [dx,dy,dz] in meters (default: not at all).",
             "items" : {
               "type" : "number"
             },
@@ -7449,7 +7478,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own."
+      "summary" : "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own."
     },
     {
       "changes" : true,
