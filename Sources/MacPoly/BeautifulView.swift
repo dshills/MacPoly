@@ -47,7 +47,7 @@ extension DocumentEditorState {
 
     /// Bones show while animating, or when the shape they move is selected.
     var worksOnSkeleton: Bool {
-        workspace == .animate || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
+        workspace == .animate || boneAttach.owns(self) || selection.selectedObjectIDs.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }
     }
 
     var showsWorkingView: Bool { view.isWorking }

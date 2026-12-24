@@ -119,6 +119,23 @@ final class BoneAttachmentEvaluationTests: XCTestCase {
         }
     }
 
+    /// Handles move a held object in this frame, so a step along the red arrow is one along the red arrow, however the arm is turned.
+    func testTheFrameOfAHeldObjectTurnsWithItsBone() throws {
+        var s = HeroScene()
+        let cart = SceneObject(name: "Cart", collectionID: s.doc.rootCollectionID, transform: Transform(rotation: .fromEulerXYZDegrees([0, 50, 0])), kind: .empty), sword = s.sword
+        s.doc.objects[cart.id] = cart
+        s.doc.objectOrder.append(cart.id)
+        s.doc.objects[sword]?.parentID = cart.id
+        try s.attach()
+        s.pose(s.arm, [30, 50, 70])
+        let frame = try XCTUnwrap(BoneAttachmentMotion.frames(of: [sword, s.hero], in: s.doc, at: s.still)[sword]), before = try s.world(sword)
+        assertSamePlace(frame * (try XCTUnwrap(s.doc.objects[sword])).transform.matrix, before)
+        s.doc.objects[sword]?.transform.translation += frame.inverse.transformDirection([0.4, 0, 0])
+        assertSamePlace(try s.world(sword), Transform(translation: [0.4, 0, 0]).matrix * before)
+        s.doc.objects[sword]?.constraints[0].influence = 0.5
+        XCTAssertTrue(BoneAttachmentMotion.frames(of: [sword], in: s.doc, at: s.still).isEmpty, "Half held has no single frame.")
+    }
+
     /// Half held is halfway, in the scene and not in the space of the parent.
     func testPartialInfluenceBlendsBetweenParentAndBoneInWorldSpace() throws {
         var s = HeroScene()

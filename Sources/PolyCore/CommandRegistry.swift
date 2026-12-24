@@ -675,6 +675,19 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        for (id, title, tooltip) in [
+            ("object.attachToBone", "Attach to Bone", "Put the selected object in a hand, on a head or on a belt. Then click the bone."),
+            ("object.pickUpHere", "Pick Up Here", "From this frame on, a bone holds the selected object. Then click the bone."),
+            ("object.letGoHere", "Let Go Here", "From this frame on, the selected object stays where its bone lets it go."),
+            ("object.detachFromBone", "Detach from Bone", "Take the selected object off its bone for good. It stays where it is.")
+        ] {
+            reg.register(CommandDescriptor(id: id, title: title, category: "Animation", tooltip: tooltip, scope: .viewport, menuPath: "Mesh > \(title)")) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                guard !ctx.selection.selectedObjectIDs.isEmpty else { return .disabled(reason: "Select an object first.") }
+                return .enabled
+            }
+        }
+
         for mode in FaceMergeMode.allCases {
             reg.register(CommandDescriptor(id: mode.rawValue, title: mode.title, category: "Modeling",
                 tooltip: mode == .dissolveFaces ? "Remove selected interior edges." : "Pair adjoining triangles into convex quads.",

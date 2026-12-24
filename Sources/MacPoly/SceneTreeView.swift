@@ -598,6 +598,16 @@ public struct SceneTreeView: View {
                     .help("Linked mesh shared by \(instanceCount) instances")
             }
 
+            if let bone = heldBone(object) {
+                Label(bone, systemImage: "link")
+                    .labelStyle(.titleAndIcon)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .layoutPriority(-1)
+                    .help("Attached to the bone “\(bone)”")
+            }
+
             Spacer(minLength: 2)
 
             // Serene hover-reveal visibility / render / lock flags (always visible if overridden!)
@@ -690,9 +700,13 @@ public struct SceneTreeView: View {
             .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(object.name), \(kindLabel(for: object.kind))")
+        .accessibilityLabel("\(object.name), \(kindLabel(for: object.kind))" + (heldBone(object).map { ", attached to \($0)" } ?? ""))
         .accessibilityValue(isSelected ? "Selected" : "Not selected")
         .accessibilityIdentifier("macpoly.sceneTree.object.\(object.name)")
+    }
+
+    private func heldBone(_ object: SceneObject) -> String? {
+        object.constraints.last { $0.enabled && $0.kind.attachment != nil }?.kind.attachment.map { editorState.snapshot.boneName($0.bone) }
     }
 
     private func objectFlagButtons(

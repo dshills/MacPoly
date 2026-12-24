@@ -363,6 +363,11 @@ public struct InspectorView: View {
 
         return StudioSection("Follow and Limit", systemImage: "link", count: obj.constraints.count) {
             Menu {
+                Button("Attach to Bone…") {
+                    if editorState.selection.selectedObjectIDs != [obj.id] { editorState.updateSelection { $0.selectSingleObject(obj.id) } }
+                    editorState.boneAttach.start(.attach, editor: editorState)
+                }
+                .help("Put it in a hand, on a head or on a belt. Then click the bone.")
                 Menu("Child Of") {
                     ForEach(otherObjects, id: \.id) { target in
                         Button(target.name) {
@@ -420,7 +425,7 @@ public struct InspectorView: View {
             .accessibilityIdentifier("macpoly.inspector.addConstraintButton")
         } content: {
             if obj.constraints.isEmpty {
-                StudioHint("Make this object follow, aim at or orbit another one, or keep it within limits.")
+                StudioHint("Make this object follow, aim at or orbit another one, hold it with a bone, or keep it within limits.")
             }
             ForEach(obj.constraints) { c in
                 VStack(alignment: .leading, spacing: 5) {
@@ -440,7 +445,12 @@ public struct InspectorView: View {
                             .font(.caption.weight(.semibold))
                         Spacer()
                         Button {
-                            _ = editorState.commit(.removeConstraint(objectID: obj.id, constraintID: c.id))
+                            // Off its bone, an object stays where it is instead of jumping back.
+                            if c.kind.attachment != nil {
+                                editorState.boneAttach.detach([obj.id], only: [c.id], editor: editorState)
+                            } else {
+                                _ = editorState.commit(.removeConstraint(objectID: obj.id, constraintID: c.id))
+                            }
                         } label: {
                             Image(systemName: "trash")
                                 .font(.caption2)
@@ -455,8 +465,7 @@ public struct InspectorView: View {
                         ChildOfControls(editor: editorState, owner: obj.id, constraint: c,
                                         target: target, inverse: inverse, choices: otherObjects)
                     case .attachToBone(let attachment):
-                        LabeledContent("Bone", value: editorState.snapshot.boneName(attachment.bone))
-                            .font(.caption)
+                        BoneAttachmentControls(editor: editorState, owner: obj, constraint: c, attachment: attachment)
                     case .trackTo(let tid, let ta, let ua):
                         Picker("Target", selection: Binding<ObjectID?>(
                             get: { tid },

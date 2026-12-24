@@ -133,6 +133,21 @@ public enum BoneAttachmentMotion {
         return simd_double4x4(columns: (SIMD4(right * (isMirrored ? -size[0] : size[0]), 0), SIMD4(up * size[1], 0), SIMD4(front * size[2], 0), SIMD4(head, 1)))
     }
 
+    /// What the own transforms of held objects are relative to at this moment. Handles that move an object on a bone need it
+    /// in place of the parent. An object that is only partly held, or that something else moves too, has no such frame.
+    public static func frames(of ids: [ObjectID], in scene: DocumentSnapshot, at moment: Moment) -> [ObjectID: simd_double4x4] {
+        let held = ids.compactMap { scene.objects[$0] }.filter(\.isAttachedToBone)
+        guard !held.isEmpty, let shown = try? Shown(scene, moment) else { return [:] }
+        var result = [ObjectID: simd_double4x4]()
+        for object in held {
+            let active = object.constraints.filter { $0.enabled && influence(of: $0, on: object.id, shown.pose) > 0 }
+            guard active.count == 1, let attachment = active[0].kind.attachment, influence(of: active[0], on: object.id, shown.pose) == 1,
+                  let bone = try? shown.bone(attachment.bone) else { continue }
+            result[object.id] = bone * attachment.offset.matrix
+        }
+        return result
+    }
+
     // MARK: - Attach
 
     /// Attaches objects to a bone. An object that another bone holds changes over.

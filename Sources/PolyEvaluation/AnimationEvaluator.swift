@@ -1150,14 +1150,14 @@ struct TransformPlan: Sendable {
         let curve: CurveSource?
         let placement: Transform?
         let time: Int64?
-        /// Where the bones it is attached to stand, in stack order.
-        var bones: [simd_double4x4] = []
     }
 
     let documentID: DocumentID
     var inputs: [ObjectID: Input] = [:]
     var matrices: [ObjectID: simd_double4x4] = [:]
     var signs: [ObjectID: SIMD3<Double>] = [:]
+    /// Where the bones that hold an object stand, in stack order. Objects without a bone cost nothing here.
+    var bones: [ObjectID: [simd_double4x4]] = [:]
     /// Skeletons that carry objects had to be solved on the way. Nobody needs to solve them again.
     var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
     var recomputed = 0
@@ -1185,6 +1185,7 @@ enum ConstraintEvaluator {
         var visiting: [ObjectID: Int] = [:]
         var visitingRigs: [SkeletonID: Int] = [:]
         var rigCurves: [ObjectID: CurveSource]?
+        var held: Set<ObjectID> = []
         var pending: [Step] = []
         let seconds = TimeClock.ticksToSeconds(pose.evaluatedTick)
 
@@ -1263,6 +1264,7 @@ enum ConstraintEvaluator {
                     }
                     pending.append(.solve(id, dependencies: dependencies, temporal: temporal))
                     // A moved bone is found by comparing where it stands, so neither of these counts as changed input.
+                    if !links.isEmpty { held.insert(id) }
                     for link in links.reversed() {
                         if let character = link.characterID { pending.append(.visit(character)) }
                         pending.append(.visitRig(link.skeletonID))
@@ -1295,10 +1297,11 @@ enum ConstraintEvaluator {
                     let obj = effective(snapshot.objects[id]!)
                     let local = pose.objectTransforms[id] ?? obj.transform
                     let placement = obj.parentID == nil ? snapshot.placementTransform(for: obj.collectionID) : nil
-                    let bones = try BoneFrame.active(of: obj, in: plan)
+                    let bones = held.isEmpty || !held.contains(id) ? [] : try BoneFrame.active(of: obj, in: plan)
+                    if !bones.isEmpty { plan.bones[id] = bones }
                     if previous != nil {
                         let input = TransformPlan.Input(local: local, parent: obj.parentID,
-                            constraints: obj.constraints, curve: snapshot.curveSource(for: id), placement: placement, time: temporal ? pose.evaluatedTick : nil, bones: bones)
+                            constraints: obj.constraints, curve: snapshot.curveSource(for: id), placement: placement, time: temporal ? pose.evaluatedTick : nil)
                         plan.inputs[id] = input
                         if let curve = input.curve {
                             plan.estimatedBytes += curve.points.count * MemoryLayout<CurvePoint>.stride
@@ -1308,14 +1311,14 @@ enum ConstraintEvaluator {
                             if case .childOf(_, let inverse) = constraint.kind {
                                 plan.estimatedBytes += inverse.values.count * MemoryLayout<Double>.stride
                             }
-                            if let attachment = constraint.kind.attachment {
+                            if !bones.isEmpty, let attachment = constraint.kind.attachment {
                                 plan.estimatedBytes += (attachment.offset.values.count + 16) * MemoryLayout<Double>.stride
                             }
                             if case .followPath(let points, _, _, _, _) = constraint.kind {
                                 plan.estimatedBytes += points.count * MemoryLayout<SIMD3<Double>>.stride
                             }
                         }
-                        if let reusable, reusable.inputs[id] == input,
+                        if let reusable, reusable.inputs[id] == input, bones.isEmpty && reusable.bones.isEmpty || reusable.bones[id] ?? [] == bones,
                            !dependencies.contains(where: changed.contains),
                            let matrix = reusable.matrices[id], let signs = reusable.signs[id] {
                             plan.matrices[id] = matrix

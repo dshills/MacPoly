@@ -22,6 +22,16 @@ final class StudioInterfaceTests: XCTestCase {
         }
     }
 
+    /// Somebody who never worked with bones is told the next step in every state.
+    func testGuideLeadsAnObjectOntoABone() {
+        XCTAssertTrue(guide { $0.subject = .mesh; $0.canAttach = true }.contains("Attach to Bone"))
+        XCTAssertTrue(guide { $0.workspace = .animate; $0.subject = .mesh; $0.canAttach = true }.contains("Attach to Bone"))
+        XCTAssertFalse(guide { $0.subject = .mesh }.contains("Attach to Bone"), "Without a character there is nothing to attach to.")
+        XCTAssertEqual(guide { $0.subject = .mesh; $0.boneFor = "“Sword”" }, ["Click the bone that should hold “Sword”", "Cancel"])
+        XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = true }.last, "Let Go Here")
+        XCTAssertEqual(guide { $0.workspace = .animate; $0.subject = .mesh; $0.isHeld = false }.last, "Pick Up Here")
+    }
+
     func testGuideFollowsTheArtist() {
         XCTAssertTrue(guide { $0.sceneIsEmpty = true }[0].contains("Choose Add"))
         XCTAssertTrue(guide { $0.subject = .mesh; $0.tool = "Rotate" }[0].contains("rings"))

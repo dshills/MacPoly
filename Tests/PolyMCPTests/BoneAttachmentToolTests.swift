@@ -63,7 +63,10 @@ final class BoneAttachmentToolTests: XCTestCase {
         let free = await host.readSnapshot()
         XCTAssertFalse(free.usesBoneAttachments)
 
-        _ = try await call(registry, ["action": .string("attach"), "object": .string("Sword"), "bone": .string(bone), "place": .string("bone")])
+        let cart = SceneObject(name: "Cart", collectionID: free.rootCollectionID, kind: .empty), sword = try XCTUnwrap(free.objects.values.first { $0.name == "Sword" })
+        _ = try await host.applyCommand(.batch(commands: [.addObject(object: cart, mesh: nil), .reparentObject(objectID: sword.id, newParentID: cart.id, preserveWorld: true)], label: "Cart"), label: nil)
+        let held = try await call(registry, ["action": .string("attach"), "object": .string("Sword"), "bone": .string(bone), "place": .string("bone")])
+        XCTAssertTrue(held["parentRests"]?.stringValue?.contains("“Cart” does not move it") == true, "\(held)")
         let gone = await registry.callTool(name: "object_delete", arguments: ["object": .string("Hero")])
         XCTAssertFalse(gone.isError, "\(gone.content)")
         let after = await host.readSnapshot()

@@ -356,6 +356,12 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "Apply Scale", action: #selector(StudioWindowController.objectApplyScale(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Apply Rotation", action: #selector(StudioWindowController.objectApplyRotation(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Make Mesh Unique", action: #selector(StudioWindowController.objectMakeUnique(_:)), keyEquivalent: "")
+        menu.addItem(.separator())
+        for (title, id) in [("Attach to Bone…", "object.attachToBone"), ("Pick Up Here…", "object.pickUpHere"),
+                            ("Let Go Here", "object.letGoHere"), ("Detach from Bone", "object.detachFromBone")] {
+            let entry = menu.addItem(withTitle: title, action: #selector(StudioWindowController.assetCommand(_:)), keyEquivalent: "")
+            entry.representedObject = id
+        }
 
         item.submenu = menu
         return item

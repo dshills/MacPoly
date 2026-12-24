@@ -274,6 +274,7 @@ public final class DocumentEditorState {
     let uv = UVTool()
     let sculptTool = SculptTool()
     let rig = RigTool()
+    let boneAttach = BoneAttachTool()
     let curve = CurveTool()
     let curves = CurveDesk()
     let lattice = LatticeTool()
@@ -916,9 +917,10 @@ public final class DocumentEditorState {
         )
         context.sculptTint = sculptTool.tint(in: self)
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
-            ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self)
+            ?? boneAttach.overlay(editor: self) ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self)
         context.hidesEditCage = curve.owns(self)
         rig.trails.add(to: &context.sketch, editor: self)
+        boneAttach.addLinks(to: &context.sketch, editor: self)
         context.weights = rig.weights.surface(in: self)
         context.references = references.overlays(in: self)
         return context
@@ -1749,7 +1751,8 @@ public final class DocumentEditorState {
             for (oid, baseT) in gizmoBaseTransforms {
                 var nextT = baseT
                 let parentID = baseSnap.objects[oid]?.parentID
-                let parentWorld = parentID.map { baseSnap.worldMatrix(objectID: $0) }
+                let bone = boneAttach.frame(of: oid, self)
+                let parentWorld = bone ?? parentID.map { baseSnap.worldMatrix(objectID: $0) }
                 let invParentWorld = parentWorld?.inverse
 
                 switch session.tool {
@@ -1761,7 +1764,7 @@ public final class DocumentEditorState {
                 case .rotate:
                     let qWorld = Quatd(axis: delta.rotationAxis, angleRadians: delta.rotationAngleRadians)
                     if let pWorld = parentWorld {
-                        let baseWorld = baseSnap.worldMatrix(objectID: oid)
+                        let baseWorld = bone.map { $0 * baseT.matrix } ?? baseSnap.worldMatrix(objectID: oid)
                         let toOrigin = Transform(translation: -session.pivotWorld).matrix
                         let fromOrigin = Transform(translation: session.pivotWorld).matrix
                         let rotMat = Transform(rotation: qWorld).matrix
@@ -1797,7 +1800,7 @@ public final class DocumentEditorState {
                         baseT.scale.z * sf.z
                     )
                     if pivotMode != .individualOrigins {
-                        let baseWorldPos = baseSnap.worldMatrix(objectID: oid).transformPoint(.zero)
+                        let baseWorldPos = (bone.map { $0 * baseT.matrix } ?? baseSnap.worldMatrix(objectID: oid)).transformPoint(.zero)
                         let offsetWorld = baseWorldPos - session.pivotWorld
                         let frameT = session.axisFrame.transpose
                         let offsetInFrame = frameT * offsetWorld
@@ -2388,10 +2391,11 @@ public final class DocumentEditorState {
             let baseSnap = moveStart ?? history.committedSnapshot
             for (oid, baseT) in baseTransforms {
                 var t = baseT
+                let bone = boneAttach.frame(of: oid, self)
                 switch kind {
                 case .extrudeEdges: return
                 case .move:
-                    let inverse = baseSnap.objects[oid]?.parentID.map { baseSnap.worldMatrix(objectID: $0).inverse }
+                    let inverse = bone?.inverse ?? baseSnap.objects[oid]?.parentID.map { baseSnap.worldMatrix(objectID: $0).inverse }
                     let shift = text.isEmpty ? deltaVector : vectorForModalValue(deltaValue, kind: kind, axis: axis)
                     t.translation = baseT.translation + (inverse?.transformDirection(shift) ?? shift)
                     t.rotation = alignedRotation(base: baseT, parentInverse: inverse)
@@ -2403,6 +2407,12 @@ public final class DocumentEditorState {
                     case .none: rotAxis = editorCamera.forwardVector
                     }
                     let qDelta = Quatd(axis: rotAxis, angleDegrees: deltaValue)
+                    if let bone {
+                        let world = bone * baseT.matrix, pivot = pivotMode == .individualOrigins ? world.transformPoint(.zero) : pivotWorld
+                        let turned = Transform(translation: pivot).matrix * Transform(rotation: qDelta).matrix * Transform(translation: -pivot).matrix * world
+                        if let place = try? Transform.reparent(worldMatrix: turned, newParentWorld: bone) { t = place }
+                        break
+                    }
                     t.rotation = (qDelta * baseT.rotation).normalized() ?? baseT.rotation
                     if pivotMode != .individualOrigins {
                         let offset = baseT.translation - pivotWorld
@@ -2922,6 +2932,7 @@ public final class DocumentEditorState {
         // Delete acts on the cage part under the pointer, never on a whole object.
         if quadDraw.owns(self) { quadDraw.deleteHovered(editor: self); return }
         if knife.owns(self) { knife.removeLast(editor: self); return }
+        if boneAttach.owns(self) { boneAttach.cancel(editor: self); return }
         if rig.owns(self) { reportTransientError("Finish working on the rig before deleting objects."); return }
         if curve.draw.isActive { _ = curve.draw.removeLast(editor: self); return }
         if curve.owns(self) { curve.deletePoints(editor: self); return }
@@ -4380,6 +4391,7 @@ public final class DocumentEditorState {
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
+        case let id where BoneAttachTool.commands.contains(id): boneAttach.run(id, editor: self)
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)

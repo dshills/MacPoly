@@ -412,5 +412,98 @@ extension InterfacePicture {
             ]
         }
     }
+
+    // MARK: - Objects on bones
+
+    /// A posed character beside a sword that lies near its hand.
+    private static func armed(_ controller: StudioWindowController) async throws -> (state: DocumentEditorState, sword: ObjectID) {
+        let (state, _) = try await rigged(controller)
+        let hand = try bone("Hand.L", state)
+        state.rig.stop(editor: state)
+        let blade = MeshHandle.cube(size: [0.05, 0.7, 0.02])
+        let sword = SceneObject(name: "Sword", collectionID: state.snapshot.rootCollectionID,
+                                transform: Transform(translation: hand.tailWorld + [0.05, 0.25, 0.05], rotation: .fromEulerXYZDegrees([0, 0, -20])),
+                                kind: .mesh(MeshObjectData(meshID: blade.meshID, materialSlots: [state.snapshot.materials.keys.sorted().first])))
+        try expect(state.commit(.batch(commands: [.addObject(object: sword, mesh: blade), .selectObjects(ids: [sword.id])], label: "Add Sword")), "a sword")
+        return (state, sword.id)
+    }
+
+    private static func hold(_ controller: StudioWindowController) async throws -> (state: DocumentEditorState, sword: ObjectID) {
+        let made = try await armed(controller), state = made.state
+        state.executeCommand(id: "object.attachToBone")
+        guard let hand = state.boneAttach.choices(state).flatMap(\.bones).first(where: { $0.name == "Hand.L" }) else { throw CheckFailure(description: "No hand") }
+        state.boneAttach.choose(hand, editor: state)
+        try expect(state.snapshot.objects[made.sword]?.isAttachedToBone == true, "the hand holds the sword")
+        return made
+    }
+
+    private static func boneAttachCheck(_ controller: StudioWindowController) async throws {
+        let (state, sword) = try await armed(controller)
+        state.undoManager = nil
+        let canvas = try await view(controller)
+        func place() -> SIMD3<Double>? { state.currentPacket?.worldMatrices[sword]?.transformPoint(.zero) }
+        let start = place()
+        state.executeCommand(id: "object.attachToBone")
+        try expect(state.boneAttach.owns(state), "the command asks for a bone")
+        try escape(canvas)
+        try expect(!state.boneAttach.owns(state) && state.snapshot.objects[sword]?.isAttachedToBone == false, "Escape changes nothing")
+        state.executeCommand(id: "object.attachToBone")
+        try await gesture([NSPoint(x: 30, y: canvas.bounds.height - 60)], canvas)
+        try expect(state.boneAttach.owns(state) && state.selection.selectedObjectIDs == [sword], "a click beside every bone keeps asking")
+        guard let hand = state.currentPacket?.skeletons.first?.bones.first(where: { $0.name == "Hand.L" }) else { throw CheckFailure(description: "No hand") }
+        try await gesture([screen((hand.headWorld + hand.tailWorld) / 2, canvas, state)], canvas)
+        try expect(state.snapshot.objects[sword]?.constraints.last?.kind.attachment?.bone.jointID == hand.jointID, "a click on the hand attaches")
+        try expect(!state.boneAttach.owns(state), "and the tool is done")
+        if let a = start, let b = place() { try expect(simd_distance(a, b) < 1e-6, "the sword does not jump") } else { throw CheckFailure(description: "No sword") }
+        try expect(state.boneAttach.holder(of: sword, state)?.jointID == hand.jointID, "the link is known")
+        // With the arm turned, the handles still move the sword along the arrows, and turn it about its own place.
+        guard var rig = state.snapshot.skeletons.values.first, let upper = rig.joints.first(where: { $0.name == "Upper Arm.L" }) ?? rig.joints.first(where: { $0.name.contains("Arm") && $0.name.hasSuffix(".L") })
+        else { throw CheckFailure(description: "No arm") }
+        var turned = upper.restLocalTransform
+        turned.rotation = turned.rotation * Quatd(axis: [0, 0, 1], angleDegrees: 70)
+        rig.poseOverrides[upper.id] = turned
+        // Without its goal, or the hand would stay where the goal is.
+        for index in rig.ikConstraints.indices { rig.ikConstraints[index].weight = 0 }
+        let still = place()
+        try expect(state.commit(.updateSkeleton(skeleton: rig)), "the arm turns")
+        state.executeCommand(id: "viewport.frameSelection")
+        state.setActiveGizmoTool(.translate)
+        _ = try await view(controller)
+        guard let before = place() else { throw CheckFailure(description: "No sword") }
+        if let still { try expect(simd_distance(before, still) > 0.1, "the sword goes with the arm") }
+        let arrow = try grip(.xAxis, canvas, state)
+        try await gesture([arrow, NSPoint(x: arrow.x + 20, y: arrow.y), NSPoint(x: arrow.x + 50, y: arrow.y)], canvas)
+        guard let after = place() else { throw CheckFailure(description: "No sword") }
+        try expect(abs(after.x - before.x) > 0.01 && abs(after.y - before.y) < 1e-6 && abs(after.z - before.z) < 1e-6, "the arrow moves it along its own direction: \(after - before)")
+        try expect(state.boneAttach.holder(of: sword, state)?.jointID == hand.jointID, "and the hand still holds it")
+        try await undo(state)
+        try await undo(state)
+        state.executeCommand(id: "object.detachFromBone")
+        try expect(state.snapshot.objects[sword]?.isAttachedToBone == false, "detach frees it")
+        try await undo(state)
+        try expect(state.snapshot.objects[sword]?.isAttachedToBone == true, "one undo puts it back")
+        try await undo(state)
+        try expect(state.snapshot.objects[sword]?.isAttachedToBone == false, "another undoes attaching")
+        print("BONE ATTACH CHECK passed")
+    }
+
+    static var boneAttachments: [InterfacePicture] {
+        [InterfacePicture("bone-attach-check", size: NSSize(width: 1280, height: 800), prepare: boneAttachCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
+            [NSSize(width: 1024, height: 700), NSSize(width: 1680, height: 1050)].flatMap { size -> [InterfacePicture] in
+                let look: StudioAppearance = light ? .light : .dark, end = (size.width < 1100 ? "-small" : "") + (light ? "-light" : "")
+                return [
+                    InterfacePicture("bone-attach-pick" + end, size: size, appearance: look) { controller in
+                        let (state, _) = try await armed(controller)
+                        state.executeCommand(id: "object.attachToBone")
+                        state.boneAttach.hover(state.currentPacket?.skeletons.first?.bones.first { $0.name == "Hand.L" }?.jointID, state)
+                    },
+                    InterfacePicture("bone-attach-held" + end, size: size, appearance: look) { controller in
+                        StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Follow and Limit")
+                        _ = try await hold(controller)
+                    }
+                ]
+            }
+        }
+    }
 }
 #endif
