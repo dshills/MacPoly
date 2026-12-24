@@ -138,6 +138,7 @@ extension InterfacePicture {
 
     /// Drags a saved pose onto the character and geometry nodes onto another object.
     private static func checkPose(_ controller: StudioWindowController) async throws {
+        await forgetLibraries()
         let state = try await poseShelf(controller)
         func own(_ kind: AssetTarget.Kind) throws -> LibraryItem {
             guard let entry = AssetCatalog.assets(in: state.snapshot, url: nil).first(where: { $0.target.kind == kind }) else { throw CheckFailure(description: "No \(kind)") }

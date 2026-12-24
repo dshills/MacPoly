@@ -9,13 +9,13 @@ public struct SceneImportSettings: Sendable, Equatable, Codable {
     /// The unit of Alembic files, which do not name it.
     public var alembicUnit = LengthUnit.meters
     public var obj = OBJAxisProfile()
-    /// glTF keeps time in seconds, so the frames are a choice.
-    public var framesPerSecond = 24
+    /// glTF keeps time in seconds. Nil finds the rate that the keys were made for.
+    public var framesPerSecond: Int?
     public var allowsPartialPreview = false
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case addsToScene, staticOnly, alembicUnit, obj, framesPerSecond, allowsPartialPreview }
+    private enum CodingKeys: String, CodingKey { case addsToScene, staticOnly, alembicUnit, obj, framesPerSecond = "gltfFramesPerSecond", allowsPartialPreview }
 
     /// Settings from another version keep what still makes sense.
     public init(from decoder: any Decoder) throws {
@@ -25,7 +25,7 @@ public struct SceneImportSettings: Sendable, Equatable, Codable {
         staticOnly = read(.staticOnly, usual.staticOnly)
         alembicUnit = read(.alembicUnit, usual.alembicUnit)
         obj = read(.obj, usual.obj)
-        framesPerSecond = min(TimeClock.maxFPS, max(TimeClock.minFPS, read(.framesPerSecond, usual.framesPerSecond)))
+        framesPerSecond = read(.framesPerSecond, Int?.none).map { min(TimeClock.maxFPS, max(TimeClock.minFPS, $0)) }
         allowsPartialPreview = read(.allowsPartialPreview, usual.allowsPartialPreview)
     }
 

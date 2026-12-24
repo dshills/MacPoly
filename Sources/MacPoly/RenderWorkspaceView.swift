@@ -130,6 +130,9 @@ struct RenderWorkspaceView: View {
                     .accessibilityLabel("Shot Camera")
                     .accessibilityIdentifier("macpoly.render.cameraPicker")
                 }
+                if let note = CameraCutNote.text(in: editorState.snapshot, clipID: settings.activeClipID) {
+                    StudioHint(note).accessibilityIdentifier("macpoly.render.cameraCuts")
+                }
             } else {
                 Button("Add a Camera Here", systemImage: "video.badge.plus") {
                     editorState.createCameraFromView()

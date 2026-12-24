@@ -304,7 +304,11 @@ struct PhysicsSetup {
             var seen = Set<ClipID>()
             for clip in clips.compactMap({ seen.insert($0).inserted ? snapshot.clips[$0] : nil }) {
                 feed("tracks of " + clip.id.uuidString)
-                if let action = clip.action { try feed(action) }
+                if var action = clip.action {
+                    // Markers name times and cameras and move nothing. A clip that holds nothing else counts as one without settings.
+                    action.markers = []
+                    if action != ActionSettings() { try feed(action) }
+                }
                 for track in clip.tracks {
                     try feed(track.target)
                     feed(track.id.uuidString + track.extrapolation.rawValue)

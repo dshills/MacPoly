@@ -576,6 +576,383 @@
     },
     {
       "changes" : true,
+      "name" : "curve_draw",
+      "settings" : {
+        "properties" : {
+          "closed" : {
+            "description" : "Close the curve. Default false.",
+            "type" : "boolean"
+          },
+          "continueEnd" : {
+            "description" : "End to continue. Default end.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "continueObject" : {
+            "description" : "Curve object to continue instead of making a new one.",
+            "type" : "string"
+          },
+          "cornerDegrees" : {
+            "description" : "Freehand: sharper turns stay corners. Default 45.",
+            "type" : "number"
+          },
+          "handles" : {
+            "description" : "Points mode. Default smooth.",
+            "enum" : [
+              "smooth",
+              "straight"
+            ],
+            "type" : "string"
+          },
+          "material" : {
+            "description" : "Material name or UUID for the new object.",
+            "type" : "string"
+          },
+          "mode" : {
+            "description" : "Default points.",
+            "enum" : [
+              "points",
+              "freehand"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Name of the new object.",
+            "type" : "string"
+          },
+          "points" : {
+            "description" : "World positions in drawing order, at least 2 (1 when continuing).",
+            "items" : {
+              "description" : "World position [x,y,z].",
+              "items" : {
+                "type" : "number"
+              },
+              "maxItems" : 3,
+              "minItems" : 3,
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "pressures" : {
+            "description" : "Thickness factor for each position, for example pen pressure. Above 0.",
+            "items" : {
+              "description" : "Thickness factor",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "profileObject" : {
+            "description" : "Curve object whose shape is swept. The tube follows later edits of it.",
+            "type" : "string"
+          },
+          "profileOpen" : {
+            "description" : "Leave profilePoints open, for a ribbon. Default false.",
+            "type" : "boolean"
+          },
+          "profilePoints" : {
+            "description" : "Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.",
+            "items" : {
+              "description" : "[x,y]",
+              "items" : {
+                "description" : "Coordinate",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "profileScale" : {
+            "description" : "Size of the profile. For profileObject the default keeps its real size, otherwise 1.",
+            "type" : "number"
+          },
+          "radius" : {
+            "description" : "Tube radius in meters. Default 0.05. Not used when continuing.",
+            "type" : "number"
+          },
+          "resolution" : {
+            "description" : "Samples per segment, 1 to 128. Default 12.",
+            "type" : "integer"
+          },
+          "shape" : {
+            "description" : "Ready-made profile. round is the plain tube.",
+            "enum" : [
+              "round",
+              "square",
+              "rounded",
+              "triangle",
+              "hexagon",
+              "halfRound",
+              "ribbon",
+              "channel",
+              "beam",
+              "star"
+            ],
+            "type" : "string"
+          },
+          "sides" : {
+            "description" : "Sides of a round tube, 3 to 128. Default 12.",
+            "type" : "integer"
+          },
+          "tolerance" : {
+            "description" : "Freehand: largest distance from the stroke in meters. Default 0.01.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "points"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Draw an editable curve object through world positions, or continue an end of an existing curve. mode points places a point at every position. mode freehand fits few smooth points to a dense stroke and keeps its corners. All or nothing, one undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "curve_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "inspect",
+              "move",
+              "rotate",
+              "scale",
+              "set",
+              "extrude",
+              "insert",
+              "delete",
+              "split",
+              "join",
+              "close",
+              "open",
+              "reverse",
+              "handles",
+              "radius",
+              "tilt",
+              "profile",
+              "taper",
+              "type",
+              "follow"
+            ],
+            "type" : "string"
+          },
+          "at" : {
+            "description" : "insert: place along the segment between 0 and 1. Default 0.5.",
+            "type" : "number"
+          },
+          "axis" : {
+            "description" : "rotate: world axis.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "basis" : {
+            "description" : "type: kind of curve.",
+            "enum" : [
+              "poly",
+              "bezier",
+              "nurbs"
+            ],
+            "type" : "string"
+          },
+          "degrees" : {
+            "description" : "rotate and tilt: angle.",
+            "type" : "number"
+          },
+          "end" : {
+            "description" : "join: end of this curve. Default end.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "factor" : {
+            "description" : "scale and radius: factor.",
+            "type" : "number"
+          },
+          "handle" : {
+            "description" : "handles: type.",
+            "enum" : [
+              "free",
+              "aligned",
+              "smooth",
+              "straight"
+            ],
+            "type" : "string"
+          },
+          "incoming" : {
+            "description" : "set: world position of the handle before the point.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "object" : {
+            "description" : "Curve object name or UUID. For follow, the text object.",
+            "type" : "string"
+          },
+          "offset" : {
+            "description" : "move and extrude: world offset in meters.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "otherEnd" : {
+            "description" : "join: end of the other curve. Default start.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "otherObject" : {
+            "description" : "join: the other curve object, which is removed. follow: the curve to run along; leave out to unlink and keep the shape.",
+            "type" : "string"
+          },
+          "outgoing" : {
+            "description" : "set: world position of the handle after the point.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "part" : {
+            "description" : "What moves with move, rotate, scale and handles. Default point, which takes its handles along.",
+            "enum" : [
+              "point",
+              "incoming",
+              "outgoing"
+            ],
+            "type" : "string"
+          },
+          "pivot" : {
+            "description" : "rotate and scale: world position. Default the middle of the chosen points.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "points" : {
+            "description" : "Points to act on. Default all, except for extrude, delete, set and split.",
+            "items" : {
+              "description" : "Point number",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "position" : {
+            "description" : "set: world position of the point.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "profileObject" : {
+            "description" : "Curve object whose shape is swept. The tube follows later edits of it.",
+            "type" : "string"
+          },
+          "profileOpen" : {
+            "description" : "Leave profilePoints open, for a ribbon. Default false.",
+            "type" : "boolean"
+          },
+          "profilePoints" : {
+            "description" : "Own profile as [x,y] corners. 1 is the tube radius, x points right and y up along the curve.",
+            "items" : {
+              "description" : "[x,y]",
+              "items" : {
+                "description" : "Coordinate",
+                "type" : "number"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "profileScale" : {
+            "description" : "Size of the profile. For profileObject the default keeps its real size, otherwise 1.",
+            "type" : "number"
+          },
+          "scale" : {
+            "description" : "scale: factors for the world axes, instead of factor.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "segment" : {
+            "description" : "insert: the segment that starts at this point.",
+            "type" : "integer"
+          },
+          "shape" : {
+            "description" : "Ready-made profile. round is the plain tube.",
+            "enum" : [
+              "round",
+              "square",
+              "rounded",
+              "triangle",
+              "hexagon",
+              "halfRound",
+              "ribbon",
+              "channel",
+              "beam",
+              "star"
+            ],
+            "type" : "string"
+          },
+          "softRadius" : {
+            "description" : "move, rotate and scale: neighbours within this distance in meters follow with a smooth falloff.",
+            "type" : "number"
+          },
+          "taperEnd" : {
+            "description" : "taper: thickness factor at the end.",
+            "type" : "number"
+          },
+          "taperStart" : {
+            "description" : "taper: thickness factor at the start.",
+            "type" : "number"
+          },
+          "thickness" : {
+            "description" : "set: thickness factor of the point, above 0.",
+            "type" : "number"
+          },
+          "tiltDegrees" : {
+            "description" : "set: tilt of the point.",
+            "type" : "number"
+          },
+          "tubeRadius" : {
+            "description" : "taper: radius of the whole tube in meters.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "object",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit the points of an editable curve object. Start with inspect: it lists points with world positions. Point numbers start at 0 and change after insert, delete, extrude, split, join and reverse; every result lists the current selection. follow makes text run along a curve and keeps it linked. Each call is one undo step, and a refusal changes nothing."
+    },
+    {
+      "changes" : true,
       "name" : "object_wear",
       "settings" : {
         "properties" : {
@@ -2687,6 +3064,544 @@
         "type" : "object"
       },
       "summary" : "Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{\"frame\":0,\"moves\":[{\"bone\":\"Thigh.L\",\"axis\":[1,0,0],\"degrees\":-25},{\"bone\":\"Thigh.R\",\"axis\":[1,0,0],\"degrees\":25}]},{\"frame\":12,\"mirrorOf\":0}] with loopFrame 24."
+    },
+    {
+      "changes" : false,
+      "name" : "animation_curves",
+      "settings" : {
+        "properties" : {
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "keys" : {
+            "description" : "List every key. Default true. At most 5000 keys are listed.",
+            "type" : "boolean"
+          },
+          "object" : {
+            "description" : "Only curves of this object, skeleton or material (name or UUID).",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_edit",
+      "settings" : {
+        "properties" : {
+          "aligned" : {
+            "description" : "handle: turn the other handle too. Default true.",
+            "type" : "boolean"
+          },
+          "axes" : {
+            "description" : "move: axes the value applies to, 0 to 2. Default all.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "axis" : {
+            "description" : "handle: 0 for X or a single value, 1 for Y, 2 for Z.",
+            "type" : "integer"
+          },
+          "bone" : {
+            "description" : "insert with channel: bone name or UUID. object then names the skeleton.",
+            "type" : "string"
+          },
+          "channel" : {
+            "description" : "insert without curves: position, rotation or scale of the object or of bone, or a single value of the object, skeleton or material.",
+            "enum" : [
+              "position",
+              "rotation",
+              "scale",
+              "constraintInfluence",
+              "locationX",
+              "locationY",
+              "locationZ",
+              "scaleX",
+              "scaleY",
+              "scaleZ",
+              "lightIntensity",
+              "lightRed",
+              "lightGreen",
+              "lightBlue",
+              "cameraFocalLength",
+              "baseRed",
+              "baseGreen",
+              "baseBlue",
+              "opacity",
+              "roughness",
+              "metallic",
+              "emissionRed",
+              "emissionGreen",
+              "emissionBlue",
+              "jointX",
+              "jointY",
+              "jointZ",
+              "shapeWeight",
+              "bevelWidth",
+              "thickness",
+              "deformFactor",
+              "geometryInput",
+              "shaderInput",
+              "custom"
+            ],
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "curves" : {
+            "description" : "Curve UUIDs, or labels such as Position.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "direction" : {
+            "description" : "ease: where it acts. Default easeInOut.",
+            "enum" : [
+              "easeIn",
+              "easeOut",
+              "easeInOut"
+            ],
+            "type" : "string"
+          },
+          "ease" : {
+            "description" : "ease: shape. none makes the speed even. back and elastic overshoot.",
+            "enum" : [
+              "none",
+              "sine",
+              "cubic",
+              "back",
+              "bounce",
+              "elastic"
+            ],
+            "type" : "string"
+          },
+          "element" : {
+            "description" : "insert with channel: UUID of the constraint, shape key, modifier or node graph that holds the value.",
+            "type" : "string"
+          },
+          "extrapolation" : {
+            "description" : "What the curve does outside its keys. Rotation takes constant, cycle and pingPong.",
+            "enum" : [
+              "constant",
+              "cycle",
+              "pingPong",
+              "continueSlope",
+              "cycleOffset"
+            ],
+            "type" : "string"
+          },
+          "factor" : {
+            "description" : "scaleTime: above 0. 2 is half the speed.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "insert: frame of the key.",
+            "type" : "number"
+          },
+          "frames" : {
+            "description" : "move, duplicate: frames to shift by, may be a fraction.",
+            "type" : "number"
+          },
+          "fromFrame" : {
+            "description" : "First frame of the chosen keys.",
+            "type" : "number"
+          },
+          "interpolation" : {
+            "description" : "insert (default linear), interpolation",
+            "enum" : [
+              "step",
+              "linear",
+              "cubicHermite"
+            ],
+            "type" : "string"
+          },
+          "key" : {
+            "description" : "insert with channel geometryInput, shaderInput or custom: name of the input or property.",
+            "type" : "string"
+          },
+          "keys" : {
+            "description" : "Key UUIDs from animation_curves.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "modifiers" : {
+            "description" : "The curve's modifiers, applied top to bottom. {type: affine, scale, offset}, {type: limit, minimum, maximum}, {type: wave, amplitude, hertz}, {type: noise, amplitude, hertz, seed} or {type: stepped, frames}. Rotation takes stepped only.",
+            "items" : {
+              "properties" : {
+                "amplitude" : {
+                  "description" : "wave, noise: height.",
+                  "type" : "number"
+                },
+                "frames" : {
+                  "description" : "stepped: frames to hold.",
+                  "type" : "number"
+                },
+                "hertz" : {
+                  "description" : "wave, noise: how often a second.",
+                  "type" : "number"
+                },
+                "maximum" : {
+                  "description" : "limit: highest value.",
+                  "type" : "number"
+                },
+                "minimum" : {
+                  "description" : "limit: lowest value.",
+                  "type" : "number"
+                },
+                "offset" : {
+                  "description" : "affine: added amount. Default 0.",
+                  "type" : "number"
+                },
+                "scale" : {
+                  "description" : "affine: factor. Default 1.",
+                  "type" : "number"
+                },
+                "seed" : {
+                  "description" : "noise: another whole number gives another pattern. Default 0.",
+                  "type" : "integer"
+                },
+                "type" : {
+                  "description" : "Kind",
+                  "enum" : [
+                    "affine",
+                    "limit",
+                    "wave",
+                    "noise",
+                    "stepped"
+                  ],
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "newValue" : {
+            "anyOf" : [
+              {
+                "type" : "number"
+              },
+              {
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            ],
+            "description" : "insert: a number, or [x, y, z]. Rotation takes three angles in degrees."
+          },
+          "object" : {
+            "description" : "Choose keys of this object, skeleton or material (name or UUID).",
+            "type" : "string"
+          },
+          "operation" : {
+            "description" : "Operation",
+            "enum" : [
+              "move",
+              "scaleTime",
+              "handle",
+              "interpolation",
+              "ease",
+              "delete",
+              "copy",
+              "duplicate",
+              "cut",
+              "modifiers",
+              "extrapolation",
+              "insert",
+              "editableCopy"
+            ],
+            "type" : "string"
+          },
+          "pivotFrame" : {
+            "description" : "scaleTime: frame that stays in place.",
+            "type" : "number"
+          },
+          "side" : {
+            "description" : "handle: side of the key",
+            "enum" : [
+              "incoming",
+              "outgoing"
+            ],
+            "type" : "string"
+          },
+          "slope" : {
+            "description" : "handle: units a second.",
+            "type" : "number"
+          },
+          "toClip" : {
+            "description" : "copy, cut: another clip name or UUID.",
+            "type" : "string"
+          },
+          "toFrame" : {
+            "description" : "Last frame of the chosen keys.",
+            "type" : "number"
+          },
+          "toObject" : {
+            "description" : "copy, cut: another object name or UUID. Bones and shapes match by name.",
+            "type" : "string"
+          },
+          "toTimeFrame" : {
+            "description" : "copy, cut: frame of the first pasted key.",
+            "type" : "number"
+          },
+          "value" : {
+            "description" : "move: amount added to the value. Degrees for rotation.",
+            "type" : "number"
+          },
+          "weight" : {
+            "description" : "handle: share of the segment it spans, 0 to 1. Default a third.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. insert sets the exact value at a frame, either on one curve named in curves, or on object with channel, which starts the curve when there is none. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_markers",
+      "settings" : {
+        "properties" : {
+          "camera" : {
+            "description" : "Camera name or UUID to bind. An empty string removes the camera.",
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Frame of the marker, or for inspect the frame whose shot camera to report.",
+            "type" : "number"
+          },
+          "marker" : {
+            "description" : "update, remove: marker UUID or name.",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "Marker name.",
+            "type" : "string"
+          },
+          "operation" : {
+            "description" : "Operation",
+            "enum" : [
+              "inspect",
+              "add",
+              "update",
+              "remove"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "summary" : "List, add, change or remove timeline markers. A marker may bind a camera: from its frame on, the shot uses that camera. Every answer lists all markers, and the shot camera when frame is given."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_strips",
+      "settings" : {
+        "properties" : {
+          "backwards" : {
+            "description" : "set: play the source backwards.",
+            "type" : "boolean"
+          },
+          "blend" : {
+            "description" : "set: how it meets the layers below.",
+            "enum" : [
+              "replace",
+              "add",
+              "subtract",
+              "multiply"
+            ],
+            "type" : "string"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "edge" : {
+            "description" : "trim, fade: which end of the strip.",
+            "enum" : [
+              "start",
+              "end"
+            ],
+            "type" : "string"
+          },
+          "end" : {
+            "description" : "set: last frame. The motion is stretched to fit.",
+            "type" : "number"
+          },
+          "fadeIn" : {
+            "description" : "set: frames.",
+            "type" : "number"
+          },
+          "fadeOut" : {
+            "description" : "set: frames.",
+            "type" : "number"
+          },
+          "frame" : {
+            "description" : "add: first frame. trim: new frame of the edge. split: where to cut.",
+            "type" : "number"
+          },
+          "frames" : {
+            "description" : "move, duplicate: frames to shift by. duplicate defaults to right after the originals. fade: length.",
+            "type" : "number"
+          },
+          "fromObject" : {
+            "description" : "set: object in the source whose motion is moved to toObject. An empty string plays everything again.",
+            "type" : "string"
+          },
+          "layer" : {
+            "description" : "add, muteLayer, soloLayer, renameLayer: layer name or UUID.",
+            "type" : "string"
+          },
+          "layers" : {
+            "description" : "move: layers up, or down when negative. One past the top makes a new layer.",
+            "type" : "integer"
+          },
+          "muted" : {
+            "description" : "set: leave the strip out.",
+            "type" : "boolean"
+          },
+          "name" : {
+            "description" : "renameLayer: new name.",
+            "type" : "string"
+          },
+          "on" : {
+            "description" : "mute, muteLayer, soloLayer: default true.",
+            "type" : "boolean"
+          },
+          "operation" : {
+            "description" : "Operation",
+            "enum" : [
+              "inspect",
+              "add",
+              "set",
+              "move",
+              "trim",
+              "fade",
+              "split",
+              "duplicate",
+              "delete",
+              "mute",
+              "muteLayer",
+              "soloLayer",
+              "renameLayer",
+              "editKeys"
+            ],
+            "type" : "string"
+          },
+          "repeats" : {
+            "description" : "set: 1 to 4096. Without speed the strip keeps its length, so more repeats play faster.",
+            "type" : "integer"
+          },
+          "rises" : {
+            "description" : "set: strength grows from nothing to full over the whole strip.",
+            "type" : "boolean"
+          },
+          "source" : {
+            "description" : "add: name or UUID of the clip to play. A clip may play itself on top of its own keys.",
+            "type" : "string"
+          },
+          "sourceEnd" : {
+            "description" : "set: last frame of the source to play.",
+            "type" : "number"
+          },
+          "sourceStart" : {
+            "description" : "set: first frame of the source to play.",
+            "type" : "number"
+          },
+          "speed" : {
+            "description" : "set: 1 plays the source at its own speed, 2 twice as fast. Changes the end. Not together with end.",
+            "type" : "number"
+          },
+          "start" : {
+            "description" : "set: first frame. The strip keeps its length.",
+            "type" : "number"
+          },
+          "strength" : {
+            "description" : "set: 0 to 1.",
+            "type" : "number"
+          },
+          "strips" : {
+            "description" : "Strip UUIDs from inspect. set, trim, fade and editKeys take one.",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "toObject" : {
+            "description" : "set: object that takes the motion of fromObject.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "operation"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Edit the strips and layers of a clip, each call as one undo step. A strip plays a clip inside this one. Layers are listed from the bottom up, and higher ones cover or blend with lower ones. inspect lists everything. add plays source on a layer, or on a new top layer. set changes exact values. For a crossfade let two strips on one layer overlap with move, then give the later one a fade at its start. editKeys isolates one strip so that its source clip can be edited, and without strips ends that."
+    },
+    {
+      "changes" : true,
+      "name" : "animation_clip",
+      "settings" : {
+        "properties" : {
+          "activate" : {
+            "description" : "Make this the clip that plays and that other tools use by default.",
+            "type" : "boolean"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID, defaults to active.",
+            "type" : "string"
+          },
+          "endFrame" : {
+            "description" : "Last frame.",
+            "type" : "integer"
+          },
+          "frameRate" : {
+            "description" : "Frames a second. Keys keep their times in seconds.",
+            "type" : "integer"
+          },
+          "frameRateDenominator" : {
+            "description" : "For rates such as 30000/1001. Default 1.",
+            "type" : "integer"
+          },
+          "name" : {
+            "description" : "New name.",
+            "type" : "string"
+          },
+          "startFrame" : {
+            "description" : "First frame.",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Show, rename or retime a clip and make it the one that plays, as one undo step. Without settings it only reports. Every answer lists all clips."
     },
     {
       "changes" : true,
@@ -5464,6 +6379,52 @@
                 "description" : "Track groups, handles and modifiers.",
                 "items" : {
                   "properties" : {
+                    "eases" : {
+                      "description" : "Eased segments.",
+                      "items" : {
+                        "properties" : {
+                          "curve" : {
+                            "properties" : {
+                              "direction" : {
+                                "description" : "Where it acts",
+                                "enum" : [
+                                  "easeIn",
+                                  "easeOut",
+                                  "easeInOut"
+                                ],
+                                "type" : "string"
+                              },
+                              "shape" : {
+                                "description" : "Shape",
+                                "enum" : [
+                                  "sine",
+                                  "cubic",
+                                  "back",
+                                  "bounce",
+                                  "elastic"
+                                ],
+                                "type" : "string"
+                              }
+                            },
+                            "required" : [
+                              "shape",
+                              "direction"
+                            ],
+                            "type" : "object"
+                          },
+                          "keyID" : {
+                            "description" : "UUID of the key where the segment starts",
+                            "type" : "string"
+                          }
+                        },
+                        "required" : [
+                          "keyID",
+                          "curve"
+                        ],
+                        "type" : "object"
+                      },
+                      "type" : "array"
+                    },
                     "group" : {
                       "description" : "Group name",
                       "type" : "string"
@@ -5495,7 +6456,7 @@
                       "type" : "array"
                     },
                     "modifiers" : {
-                      "description" : "Each item has one of affine, limit or wave.",
+                      "description" : "Each item has one of affine, limit, wave, noise or stepped.",
                       "items" : {
                         "properties" : {
                           "affine" : {
@@ -5520,6 +6481,32 @@
                               "minimum" : {
                                 "description" : "Lowest value",
                                 "type" : "number"
+                              }
+                            },
+                            "type" : "object"
+                          },
+                          "noise" : {
+                            "properties" : {
+                              "amplitude" : {
+                                "description" : "Height",
+                                "type" : "number"
+                              },
+                              "hertz" : {
+                                "description" : "Changes per second",
+                                "type" : "number"
+                              },
+                              "seed" : {
+                                "description" : "Pattern",
+                                "type" : "integer"
+                              }
+                            },
+                            "type" : "object"
+                          },
+                          "stepped" : {
+                            "properties" : {
+                              "ticks" : {
+                                "description" : "Time to hold each value",
+                                "type" : "integer"
                               }
                             },
                             "type" : "object"
@@ -5727,6 +6714,10 @@
                 "description" : "Timeline markers.",
                 "items" : {
                   "properties" : {
+                    "camera" : {
+                      "description" : "UUID of the camera the shot uses from here on",
+                      "type" : "string"
+                    },
                     "id" : {
                       "description" : "UUID",
                       "type" : "string"
@@ -5767,7 +6758,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source."
+      "summary" : "Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers."
     },
     {
       "changes" : true,

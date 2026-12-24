@@ -113,11 +113,17 @@ struct ViewportContainerView: View {
                             RigHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
                                 .frame(width: 0, alignment: .topLeading)
                         }
+                        if CurveHUD.isShown(editorState) {
+                            CurveHUD(editor: editorState, room: geo.size.width - (geo.size.width >= 800 ? 156 : 106))
+                                .frame(width: 0, alignment: .topLeading)
+                        }
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 6) { statusBadges }.fixedSize()
                             VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
                         }
                     }
+                } else {
+                    fixableErrors.padding(12)
                 }
 
                 // Quick Radial Pie Menu Overlay (Q)
@@ -147,7 +153,8 @@ struct ViewportContainerView: View {
                    help: "Renders and exports use full detail. Click to show full detail here too.") { editorState.viewportDetailMode = .lockedFull }
                 .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
         }
-        if editorState.shadingMode == .pathTraced {
+        fixableErrors
+        if editorState.shadingMode == .pathTraced && !editorState.tracingStopped {
             notice("Ray tracing, pass \(min(editorState.pathTraceSampleCount, 64)) of 64", "rays", help: "The picture gets cleaner with each pass")
                 .accessibilityIdentifier("macpoly.viewport.pathTracedBadge")
         }
@@ -172,13 +179,29 @@ struct ViewportContainerView: View {
         }
     }
 
-    /// Something that changes what the canvas shows. The cross turns it off.
+    /// Errors the person can do something about. They also show while an agent builds and everything else is hidden.
     @ViewBuilder
-    private func notice(_ text: String, _ symbol: String, help: String, dismiss: (() -> Void)? = nil) -> some View {
+    private var fixableErrors: some View {
+        if editorState.shadingMode == .pathTraced && editorState.tracingStopped {
+            notice(Self.tracingStopped, "exclamationmark.triangle", help: Self.tracingStoppedHelp, action: "arrow.clockwise") {
+                editorState.onRetryTracing?()
+            }
+            .accessibilityIdentifier("macpoly.viewport.tracingStoppedBadge")
+        }
+    }
+
+    /// Short, so that a small window shows all of it.
+    static let tracingStopped = "Ray tracing failed. Click to try again."
+    static let tracingStoppedHelp = "It failed several times, so this is the normal view. Trying again starts from the first pass."
+
+    /// Something that changes what the canvas shows. The cross turns it off, another symbol names what a click does.
+    @ViewBuilder
+    private func notice(_ text: String, _ symbol: String, help: String, action: String = "xmark",
+                        dismiss: (() -> Void)? = nil) -> some View {
         let label = HStack(spacing: 6) {
             Image(systemName: symbol).foregroundStyle(colors.accent)
             Text(text).monospacedDigit()
-            if dismiss != nil { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
+            if dismiss != nil { Image(systemName: action).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
         }
         .font(.system(size: 11.5, weight: .medium))
         .padding(.horizontal, 10).frame(height: 26)
