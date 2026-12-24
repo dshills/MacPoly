@@ -1202,6 +1202,7 @@
 		B1864CA75FF58E2EE5DCF150 /* MCPGeometryGroups.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BE883BB9219D8924DA278AF /* MCPGeometryGroups.swift */; };
 		B1880E974610ED9B6D4B24DF /* RealSizeToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 350506C4D790A1BB01D2DE25 /* RealSizeToolTests.swift */; };
 		B18E1F4A6351134C044983E0 /* pg_math.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = 8AC232E43F256196E6A08D8F /* pg_math.hpp */; };
+		B194139D37338A5844039FD3 /* VideoTakeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE3EAB36016FEEC817A8F5A7 /* VideoTakeView.swift */; };
 		B22C60414B042C37CB9BF5F3 /* PolyMCPTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97210C9E22BF7C30369BF9BC /* PolyMCPTypes.swift */; };
 		B2342BEDBE939778D4598480 /* GeometrySourceInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F02388EF5F6609F3EDCD3E6 /* GeometrySourceInspector.swift */; };
 		B24DE9D8173405A98E324CEB /* BlendText.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59F8B9F16DE022E5F2D7765 /* BlendText.swift */; };
@@ -1211,6 +1212,7 @@
 		B365792ABFA9EBFE883F7D70 /* DeliveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64BC2F39FFA68229CF04FD8C /* DeliveryTests.swift */; };
 		B38CA8B697EF193F2F3E6D0F /* SVGCurveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0017B1519D92618D845F114 /* SVGCurveTests.swift */; };
 		B3932CF0DE93980F4CAC053B /* GroomBinding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C7F6A734DA6E2C00A677DE0 /* GroomBinding.swift */; };
+		B39C19E3EE8C7BC94557B304 /* JumpingHero.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = F79CFD1C8512D3933DA554B7 /* JumpingHero.mp4 */; };
 		B3A1F3FFA5966B16EE15076E /* SceneBenchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = F984F381F071DFF3C2F4E6CE /* SceneBenchmark.swift */; };
 		B3A762582372C90E7A06E2DA /* VolumePanelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B652E85A8C1B5FCED340F97E /* VolumePanelTests.swift */; };
 		B3EC347B6C31406956CA9DE8 /* MainMenuBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E90F32A9CBE7E92479E76F5 /* MainMenuBuilder.swift */; };
@@ -3594,6 +3596,7 @@
 		BE03C1172F3F6D198FE47346 /* HeatWeights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeatWeights.swift; sourceTree = "<group>"; };
 		BE18D7FD0893204E5BEFD268 /* MultiresTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MultiresTests.swift; sourceTree = "<group>"; };
 		BE38D6BDA2EC3011300B4B17 /* TrackingStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingStorageTests.swift; sourceTree = "<group>"; };
+		BE3EAB36016FEEC817A8F5A7 /* VideoTakeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTakeView.swift; sourceTree = "<group>"; };
 		BE426D317202BD49B0360BFA /* FluidCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FluidCommand.swift; sourceTree = "<group>"; };
 		BE46ACF330DA3F73741F8973 /* MCPTriangleBudget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPTriangleBudget.swift; sourceTree = "<group>"; };
 		BE9F18B1FFC5E473935F680F /* SkeletonFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkeletonFrames.swift; sourceTree = "<group>"; };
@@ -3941,6 +3944,7 @@
 		F6FEA576B9EF6AFBF2BD9556 /* GLBLayerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GLBLayerTests.swift; sourceTree = "<group>"; };
 		F71BE6479D1777E733C75BF2 /* Isolation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Isolation.swift; sourceTree = "<group>"; };
 		F764D2EF05E64E11E69357B3 /* VolumeBake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeBake.swift; sourceTree = "<group>"; };
+		F79CFD1C8512D3933DA554B7 /* JumpingHero.mp4 */ = {isa = PBXFileReference; path = JumpingHero.mp4; sourceTree = "<group>"; };
 		F7A8CF382A94EFD33753C71B /* HDRILoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HDRILoader.swift; sourceTree = "<group>"; };
 		F7F89FAF5F1409FCDBCE07FE /* PhysicsRun.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsRun.swift; sourceTree = "<group>"; };
 		F7F909436D848DDAF01B965E /* MaterialNodeBaselineImages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialNodeBaselineImages.swift; sourceTree = "<group>"; };
@@ -4566,6 +4570,7 @@
 				0AA2F73FFCB8125C55B45C81 /* UVSnapshots.swift */,
 				0F7767EA4AD07C858C096C04 /* UVTool.swift */,
 				5DD08358566CFB467F5E1342 /* VertexPathSheet.swift */,
+				BE3EAB36016FEEC817A8F5A7 /* VideoTakeView.swift */,
 				09F8DFA16B9C8C93A19C9EAD /* ViewportContainerView.swift */,
 				E2D8920F667963AFAEAAD09B /* ViewportNSView.swift */,
 				41FD23A2042F1D55109426E2 /* VolumeActions.swift */,
@@ -4761,6 +4766,7 @@
 				D19B3711F058BB2C660DEC73 /* USDShapeTests.swift */,
 				499D5E6076A5A30EB3890460 /* VideoFileTests.swift */,
 				5B79ABB2D38E58079C588A5A /* VolumeExchangeTests.swift */,
+				C7CD8B53A68392ED88056BFF /* Fixtures */,
 			);
 			path = PolyExchangeTests;
 			sourceTree = "<group>";
@@ -5979,6 +5985,14 @@
 			path = PolyJobsTests;
 			sourceTree = "<group>";
 		};
+		C7CD8B53A68392ED88056BFF /* Fixtures */ = {
+			isa = PBXGroup;
+			children = (
+				F79CFD1C8512D3933DA554B7 /* JumpingHero.mp4 */,
+			);
+			path = Fixtures;
+			sourceTree = "<group>";
+		};
 		C85374EC8EB60438A71F1258 /* PolyMCPTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -6486,6 +6500,7 @@
 			buildConfigurationList = 53995710E9BE752B1465D0C5 /* Build configuration list for PBXNativeTarget "PolyExchangeTests" */;
 			buildPhases = (
 				350468B754CCCBA5EFC3BC0D /* Sources */,
+				BBF815076DE89BA2DF9061CB /* Resources */,
 				E91EABF79961EFC936B40C0E /* Frameworks */,
 			);
 			buildRules = (
@@ -6770,6 +6785,14 @@
 				6A84A3B9066709A65949DEE7 /* Shaders in Resources */,
 				2E669033CAF893B849F0B7D2 /* godot_import.gd in Resources */,
 				CB9A8DF61315DB1BEE71634B /* godot_import.py in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BBF815076DE89BA2DF9061CB /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B39C19E3EE8C7BC94557B304 /* JumpingHero.mp4 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -8432,6 +8455,7 @@
 				B0784946D901C4BA01641A60 /* UVTool.swift in Sources */,
 				D9F59338D54472A6903340B4 /* UserPreferences.swift in Sources */,
 				240EB78F87AB92E0C0F4B9E0 /* VertexPathSheet.swift in Sources */,
+				B194139D37338A5844039FD3 /* VideoTakeView.swift in Sources */,
 				949F33B6CBB24DA574FAFB02 /* ViewportContainerView.swift in Sources */,
 				F3EB4BA6E3AF8FA31ED40C16 /* ViewportNSView.swift in Sources */,
 				E755CC02909CB0C3AD580B8D /* VolumeActions.swift in Sources */,

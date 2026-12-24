@@ -45,6 +45,28 @@ public enum VideoMotion {
         (.leftHip, .leftKnee), (.leftKnee, .leftAnkle), (.rightHip, .rightKnee), (.rightKnee, .rightAnkle)]
     /// Lines through the trunk that tell how the body is turned.
     static let lines: [(from: BodyPoint, to: BodyPoint)] = [(.rightHip, .leftHip), (.rightShoulder, .leftShoulder), (.hips, .neck), (.neck, .head)]
+    /// The figure keeps its bones when the same video is worked out again, so that corrections to them hold.
+    private static let figure = SkeletonID(), bones = Dictionary(uniqueKeysWithValues: BodyPart.allCases.map { ($0, JointID()) })
+    /// The two points of the picture between which a bone lies.
+    public static func points(of part: BodyPart) -> (from: BodyPoint, to: BodyPoint)? {
+        switch part {
+        case .hips: (.rightHip, .leftHip)
+        case .spine, .chest: (.hips, .neck)
+        case .neck, .head: (.neck, .head)
+        case .leftUpperArm: (.leftShoulder, .leftElbow)
+        case .leftForearm, .leftHand: (.leftElbow, .leftWrist)
+        case .rightUpperArm: (.rightShoulder, .rightElbow)
+        case .rightForearm, .rightHand: (.rightElbow, .rightWrist)
+        case .leftThigh: (.leftHip, .leftKnee)
+        case .leftShin, .leftFoot, .leftToes: (.leftKnee, .leftAnkle)
+        case .rightThigh: (.rightHip, .rightKnee)
+        case .rightShin, .rightFoot, .rightToes: (.rightKnee, .rightAnkle)
+        case .leftShoulder: (.neck, .leftShoulder)
+        case .rightShoulder: (.neck, .rightShoulder)
+        }
+    }
+    /// The longest time without a sight of the person that is bridged, in seconds.
+    public static let longestHole = 0.5
     /// Pictures a second that the move gets.
     public static let mostRate = 60.0
 
@@ -57,7 +79,7 @@ public enum VideoMotion {
         // Even steps in time. Short holes are bridged by what was seen before and after.
         let gaps = zip(seen, seen.dropFirst()).map { $1.time - $0.time }.filter { $0 > 1e-6 }
         let rate = min(mostRate, max(5, (1 / max(1e-3, MotionTransfer.median(gaps))).rounded()))
-        guard let widest = gaps.max(), widest <= 0.5 else {
+        guard let widest = gaps.max(), widest <= longestHole else {
             throw PolyCoreError.invalidOperation("The person is out of sight for more than half a second. Use a part of the video where they can be seen all the time.")
         }
         let count = Int(((last - first) * rate).rounded()) + 1
@@ -262,7 +284,7 @@ public enum VideoMotion {
         func add(_ part: BodyPart, _ parent: BodyPart?, _ place: V) {
             let up = parent.flatMap { index[$0] }
             index[part] = joints.count
-            joints.append(JointNode(id: JointID(), name: part.title, parentJointID: up.map { joints[$0].id }, restLocalTransform: Transform(translation: place - (up.map { rest[$0] } ?? .zero))))
+            joints.append(JointNode(id: bones[part]!, name: part.title, parentJointID: up.map { joints[$0].id }, restLocalTransform: Transform(translation: place - (up.map { rest[$0] } ?? .zero))))
             rest.append(place)
         }
         let height = ankle + lengths[4] + lengths[5]
@@ -380,7 +402,7 @@ public enum VideoMotion {
         let weights: [(BodyPart, Double)] = [(.hips, 0.2), (.chest, 0.31), (.head, 0.08), (.leftForearm, 0.05), (.rightForearm, 0.05), (.leftShin, 0.155), (.rightShin, 0.155)]
         let (flying, air) = thrown(poses, leaps(frames, scale, height), rate, weights.map { (index[$0.0]!, $0.1) })
         let still = held(flying, [index[.leftFoot]!, index[.rightFoot]!], air, height)
-        return SkeletonMotion(name: name, skeleton: SkeletonResource(name: name, joints: joints), rate: rate, poses: rested(still, [(index[.leftFoot]!, index[.leftToes]!), (index[.rightFoot]!, index[.rightToes]!)], rest, air, rate, height), loops: false)
+        return SkeletonMotion(name: name, skeleton: SkeletonResource(id: figure, name: name, joints: joints), rate: rate, poses: rested(still, [(index[.leftFoot]!, index[.leftToes]!), (index[.rightFoot]!, index[.rightToes]!)], rest, air, rate, height), loops: false)
     }
 
     /// Where both hands hold one thing.

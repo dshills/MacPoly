@@ -1959,13 +1959,13 @@ pub struct MoveTransferTool<'a> {
     pub matches: Option<&'a Json>,
     /// Name of the new clip. Default the character and the move, such as 'Friend Walk'.
     pub name: Option<&'a str>,
-    /// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+    /// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result.
     pub path: Option<&'a str>,
     /// Hold standing feet to the floor. Default true.
     pub plant_feet: Option<bool>,
     /// Make a clip anew that already has this name. Default false.
     pub replace: Option<bool>,
-    /// First frame of the source to use. Default its first.
+    /// First frame of the source to use, or first picture of a video, from 0. Default its first.
     pub start_frame: Option<i64>,
     /// natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded.
     pub tempo: Option<&'a str>,
@@ -12299,7 +12299,7 @@ impl Tools<'_> {
         self.0.tool("motion_check", &settings)
     }
 
-    /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+    /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
     pub fn move_transfer(&self, settings: MoveTransferTool) -> Result<ToolReply> {
         self.0.tool("move_transfer", &settings)
     }

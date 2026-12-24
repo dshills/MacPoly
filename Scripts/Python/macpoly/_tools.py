@@ -831,7 +831,7 @@ class Tools:
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
-        """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+        """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
 
         to: Name or UUID of the armature that gets the move, or of the mesh that follows it.
         clip: Name or UUID of the move. Needed when the source has more than one.
@@ -843,10 +843,10 @@ class Tools:
         loops: Whether the move starts again. By default the clip or its poses tell.
         matches: Corrections. All other bones are matched by name and by the shape of the skeleton.
         name: Name of the new clip. Default the character and the move, such as 'Friend Walk'.
-        path: Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+        path: Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result.
         plant_feet: Hold standing feet to the floor. Default true.
         replace: Make a clip anew that already has this name. Default false.
-        start_frame: First frame of the source to use. Default its first.
+        start_frame: First frame of the source to use, or first picture of a video, from 0. Default its first.
         tempo: natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural.
         travel: keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep.
         """
