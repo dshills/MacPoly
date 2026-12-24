@@ -292,6 +292,31 @@ final class ObjectLinkTests: XCTestCase {
         XCTAssertFalse(try names(crate, both.snapshot.skeletons[rig.id]!) || names(rug, both.snapshot.skeletons[rig.id]!))
     }
 
+    /// A bone rule keeps the object it needs, unless the whole figure goes. Then its own rules hold nobody back.
+    func testBoneRulesGoWithTheirWholeFigureOnly() throws {
+        for isCarried in [false, true] {
+            var rig = SkeletonResource.makeTwoBoneRig()
+            rig.name = "Arm"
+            let look = BoneRelation(name: "Look", jointID: rig.joints[1].id, kind: .dampedTrack(target: .object(crate), axis: .posY))
+            let limit = BoneRelation(name: "Limit", jointID: rig.joints[0].id, kind: .limitRotation(minDegrees: [-10, -10, -10], maxDegrees: [10, 10, 10]))
+            try rig.setRelations([look, limit])
+            if isCarried { rig.carrier = RigCarrier(objectID: rug) }
+            scene.skeletons = [rig.id: rig]
+            try change(rug) { $0.skinBinding = MeshSkinBinding(skeletonID: rig.id) }
+
+            XCTAssertThrowsError(try delete([crate]), "The arm still needs it") { XCTAssertTrue($0.localizedDescription.contains("Look"), $0.localizedDescription) }
+            let history = TransactionHistory(initialSnapshot: scene), hash = history.committedSnapshot.semanticHash()
+            XCTAssertTrue(history.commit(command: .deleteObjects(objectIDs: [crate, rug], keepChildren: false)).isCommitted)
+            let left = history.committedSnapshot
+            XCTAssertEqual(left.skeletons[rig.id]?.relations, [limit], "Only the rule about the crate goes")
+            XCTAssertFalse(try names(crate, Array(left.skeletons.values)))
+            XCTAssertEqual(scene.linksLost(deleting: [crate, rug]), [], "Nobody is left to hear about it")
+            _ = try history.undo().get()
+            XCTAssertEqual(history.committedSnapshot.semanticHash(), hash)
+            XCTAssertEqual(history.committedSnapshot.skeletons, scene.skeletons)
+        }
+    }
+
     /// A project from before may hold links to objects that are long gone. Another deletion leaves them alone.
     func testOldLeftoversStayUntilSomeoneChangesThem() throws {
         let old = ObjectConstraint(kind: .trackTo(targetObjectID: ObjectID(), trackAxis: .negZ, upAxis: .y))
