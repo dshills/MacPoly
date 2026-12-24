@@ -261,8 +261,62 @@ extension InterfacePicture {
         try check(clip().action == start, "adding and changing a marker are two undo steps")
     }
 
+    /// While an agent has the project, dragging a strip, a marker or a key changes nothing and says why.
+    /// The same drags work after Take Over, so they do reach their targets.
+    private static func agentHasControl(_ controller: StudioWindowController) async throws {
+        let (state, shot) = try mixed(controller)
+        state.undoManager = nil
+        try await pause(500)
+        let agent = LiveAgent(id: getpid())
+        defer { state.agent = nil }
+        state.agent = agent
+        func tryBothWays(_ what: String, _ drag: () throws -> Void) async throws {
+            agent.pause()
+            try check(!agent.personMayEdit, "the agent has the project")
+            let before = state.committedSnapshot.clips, steps = state.history.undoCount
+            state.statusBannerMessage = nil
+            try drag()
+            try check(state.committedSnapshot.clips == before && state.snapshot.clips == before && state.history.undoCount == steps && !state.hasActivePreview,
+                      "dragging \(what) changes nothing while an agent builds")
+            try check(state.statusBannerMessage?.contains("Take Over") == true, "dragging \(what) says how to step in, not \(state.statusBannerMessage ?? "nothing")")
+            agent.takeOver()
+            try drag()
+            try check(state.committedSnapshot.clips != before && state.history.undoCount == steps + 1, "dragging \(what) works after Take Over")
+            try await pause()
+            state.performUndo()
+            try await pause()
+            try check(state.committedSnapshot.clips == before, "dragging \(what) is one undo step")
+        }
+        guard let view = find(StripCanvasNSView.self, in: controller.window?.contentView), let lane = find(MarkerLaneNSView.self, in: controller.window?.contentView),
+              let action = state.activeClip?.action, let strip = view.rect(of: action.layers[1].strips[0].id), let flag = lane.rect(of: action.markers[0].id) else {
+            throw CheckFailure(description: "No strips or markers on screen")
+        }
+        func across(_ from: CGPoint) -> [CGPoint] { [from, CGPoint(x: from.x + 15, y: from.y), CGPoint(x: from.x + 40, y: from.y)] }
+        try await tryBothWays("a strip") { try click(view, across(CGPoint(x: strip.midX, y: strip.midY))) }
+        try await tryBothWays("a marker") { try click(lane, across(CGPoint(x: flag.minX + 5, y: flag.midY))) }
+        play(shot.walk.id, state)
+        state.timeline.tab = .keys
+        try await pause(500)
+        guard let canvas = find(KeyCanvasNSView.self, in: controller.window?.contentView), let curve = state.keys.curves.first, let key = curve.keys.last else {
+            throw CheckFailure(description: "No keys on screen")
+        }
+        let at = CGPoint(x: state.keys.x(key.tick), y: state.keys.rowTop(1) + 12)
+        try await tryBothWays("a key") { try click(canvas, across(at)) }
+        agent.pause()
+        state.statusBannerMessage = nil
+        deleteAll(canvas)
+        try check(state.statusBannerMessage?.contains("Take Over") == true, "Delete says how to step in")
+    }
+
+    /// Selects every key and presses Delete.
+    private static func deleteAll(_ canvas: KeyCanvasNSView) {
+        canvas.selectAllAction(nil)
+        key(canvas, 51)
+    }
+
     static var strips: [InterfacePicture] {
-        [InterfacePicture("strips-check", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: drive)] + [false, true].flatMap { light -> [InterfacePicture] in
+        [InterfacePicture("strips-check", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: drive),
+         InterfacePicture("strips-agent", size: NSSize(width: 1440, height: 900), stage: .animate, prepare: agentHasControl)] + [false, true].flatMap { light -> [InterfacePicture] in
             let tail = light ? "-light" : "", look: StudioAppearance = light ? .light : .dark
             @MainActor func picture(_ name: String, _ prepare: @escaping @MainActor (StudioWindowController) async throws -> Void) -> InterfacePicture {
                 InterfacePicture(name + tail, size: NSSize(width: 1440, height: 900), appearance: look, stage: .animate, prepare: prepare)
