@@ -214,6 +214,7 @@ public extension MaterialResource {
             throw PolyCoreError.invalidOperation("Invalid anisotropy, volume density or hair roughness.")
         }
         try realSize?.validate()
+        try colorLink?.validate()
         for binding in allTextureBindings {
             if let tiles = binding.udimTiles {
                 guard tiles.count <= 1000, tiles.keys.allSatisfy({ (1001...2000).contains($0) }),

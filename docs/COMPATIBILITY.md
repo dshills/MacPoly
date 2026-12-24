@@ -176,6 +176,8 @@ A project with smoke, fire or fog has the required feature `scene-volumes.v1`, a
 
 ### 2.15 A project palette needs reader 1.17.0
 
+A project in which a material is a shade of another one, such as the brows of a character, has the required feature `color-links.v1`.
+
 A project with a palette has the required feature `project-palette.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
 - Painted shapes that follow the palette carry one more color layer, which tells which palette colors went into each point. It counts toward the 8 color layers of a mesh, and MacPoly does not list it. Files for other programs leave it out and hold the colors of the look that shows.

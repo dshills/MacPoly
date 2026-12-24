@@ -121,4 +121,101 @@ final class HairPaletteTests: XCTestCase {
             try check(made.objectID, on: hero, is: autumn, scene, "\(finish) collected")
         }
     }
+
+    // MARK: Brows
+
+    private let blond = SIMD3<Double>(0.55, 0.32, 0.10), green = SIMD3<Double>(0.02, 0.4, 0.05)
+
+    private func brows(_ hero: ObjectID, _ scene: DocumentSnapshot) throws -> MaterialResource {
+        try XCTUnwrap(slots(hero, scene).compactMap { $0.flatMap { scene.materials[$0] } }.first { $0.name.hasSuffix("Brows") })
+    }
+
+    private func check(brows hero: ObjectID, are wanted: SIMD3<Double>, follow: Bool, _ scene: DocumentSnapshot, _ note: String) throws {
+        let found = try brows(hero, scene)
+        XCTAssertLessThan(simd_distance(try XCTUnwrap(color(found.id, scene)), wanted), 1e-9, "brows \(note)")
+        XCTAssertEqual(found.colorLink != nil, follow, "link \(note)")
+    }
+
+    private func paint(brows hero: ObjectID, _ color: SIMD3<Double>, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        var own = try brows(hero, scene)
+        own.baseColorFactor = SIMD4(color, 1)
+        return try run(.updateMaterial(material: own), scene)
+    }
+
+    func testBrowsFollowTheHairUntilTheyGetTheirOwnColor() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            for finish in HairStyle.Finish.allCases {
+                let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID(), note = "\(finish) on \(detail)"
+                let plain = try run(empty.characterCommand(CharacterBody(.hero, detail: detail), name: "Hero", objectID: hero, moves: .init(moves: [])).command, empty)
+                try check(brows: hero, are: try XCTUnwrap(plain.hairColor(of: hero)) * ColorLink.brows, follow: true, plain, "at first, \(note)")
+                let made = try plain.hairCommand(HairStyle(.bob, finish: finish, color: blond), on: hero), dressed = try run(made.command, plain)
+                try check(brows: hero, are: blond * ColorLink.brows, follow: true, dressed, "blond, \(note)")
+
+                // By hand after the hair: another hair color leaves them alone.
+                var style = try XCTUnwrap(dressed.objects[made.objectID]?.hair)
+                style.color = summer
+                let own = try paint(brows: hero, green, dressed), later = try run(own.hairCommand(style, on: hero, replacing: made.objectID).command, own)
+                try check(brows: hero, are: green, follow: false, later, "green, \(note)")
+                try check(made.objectID, on: hero, is: summer, later, note)
+
+                // By hand before the hair.
+                let first = try paint(brows: hero, green, plain), then = try run(first.hairCommand(HairStyle(.bob, finish: finish, color: blond), on: hero).command, first)
+                try check(brows: hero, are: green, follow: false, then, "green before the hair, \(note)")
+            }
+        }
+    }
+
+    func testAFigureJoinsAPaletteWithOnlySkinAndHair() throws {
+        for finish in HairStyle.Finish.allCases {
+            var palette = ProjectPalette(lookName: "Summer")
+            _ = try palette.add("Skin", .init(color: [0.6, 0.4, 0.3]))
+            let slot = try palette.add("Hair", .init(color: summer)), late = try palette.addLook("Autumn"), empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
+            palette.set(slot: slot, .init(color: autumn), look: late)
+            var scene = try run(empty.paletteCommand(palette, label: ""), empty)
+            scene = try run(scene.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, moves: .init(moves: [])).command, scene)
+            XCTAssertNil(scene.palette?.swatch(named: "Brows"), "brows need no color of their own")
+            try check(brows: hero, are: summer * ColorLink.brows, follow: true, scene, "\(finish) new")
+            let made = try scene.hairCommand(HairStyle(.short, finish: finish, color: summer), on: hero)
+            scene = try run(made.command, scene)
+
+            let history = TransactionHistory(initialSnapshot: scene)
+            guard case .committed = history.commit(command: try look("Autumn", scene)) else { return XCTFail("The look was refused") }
+            try check(brows: hero, are: autumn * ColorLink.brows, follow: true, history.currentSnapshot, "\(finish) in autumn")
+            try check(made.objectID, on: hero, is: autumn, history.currentSnapshot, "\(finish) in autumn")
+            _ = history.undo()
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.semanticHash(), "one undo on \(finish)")
+
+            // A color by hand before the switch stays, and one after it stays on the way back.
+            let own = try paint(brows: hero, green, scene)
+            try check(brows: hero, are: green, follow: false, try run(look("Autumn", own), own), "\(finish) green before")
+            let cold = try run(look("Autumn", scene), scene), after = try paint(brows: hero, green, cold)
+            try check(brows: hero, are: green, follow: false, try run(look("Summer", after), after), "\(finish) green after")
+        }
+    }
+
+    func testAPaletteWithBrowsAndBrowsGivenAtTheStart() throws {
+        var palette = ProjectPalette()
+        _ = try palette.add("Hair", .init(color: summer))
+        let slot = try palette.add("Brows", .init(color: green)), empty = DocumentSnapshot.makeEmpty(), hero = ObjectID(), second = ObjectID()
+        var scene = try run(empty.paletteCommand(palette, label: ""), empty)
+        scene = try run(scene.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, moves: .init(moves: [])).command, scene)
+        try check(brows: hero, are: green, follow: false, scene, "from the palette")
+        XCTAssertEqual(scene.palette?.slot(of: try brows(hero, scene).id), slot)
+
+        // The same color as the shade of the hair, but chosen: it is a color of its own.
+        let chosen = blond * ColorLink.brows
+        var plain = try run(empty.characterCommand(CharacterBody(.hero, colors: [.hair: blond, .brows: chosen]), name: "Hero", objectID: second, moves: .init(moves: [])).command, empty)
+        plain = try run(plain.hairCommand(HairStyle(.bob, color: summer), on: second).command, plain)
+        try check(brows: second, are: chosen, follow: false, plain, "given at the start")
+    }
+
+    func testCopiesKeepTheirLinkAndALostSourceLeavesTheColor() throws {
+        let (plain, hero, _) = try hero(), from = try XCTUnwrap(plain.paintedHair(of: hero)), kept = try brows(hero, plain)
+        let ns = LibraryNamespace(UUID()), copy = try ns.remap(kept)
+        XCTAssertEqual(copy.colorLink, ColorLink(ns.map(from.id), shade: ColorLink.brows))
+        var alone = DocumentSnapshot.makeEmpty()
+        alone = try run(.createMaterial(material: kept), alone)
+        XCTAssertNil(alone.materials[kept.id]?.colorLink)
+        XCTAssertEqual(alone.materials[kept.id]?.baseColorFactor, kept.baseColorFactor)
+    }
 }

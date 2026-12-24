@@ -47,10 +47,11 @@ public extension DocumentSnapshot {
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = [], ownColors = Set<MaterialID>()
         for part in made.slots {
             let color = body.colors[part] ?? .one
-            let material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
+            var material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
+            if part == .brows, body.browsFollowHair, let hair = made.slots.firstIndex(of: .hair), slots.indices.contains(hair), let source = slots[hair] { material.colorLink = ColorLink(source, shade: ColorLink.brows) }
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
-            if color != CharacterBody.ordinaryColor(part, body.detail) { ownColors.insert(material.id) }
+            if color != CharacterBody.ordinaryColor(part, body.detail), material.colorLink == nil { ownColors.insert(material.id) }
         }
         let face = expressions ? body.face(made) : ([], [])
         let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, 
@@ -67,7 +68,8 @@ public extension DocumentSnapshot {
             // The figure takes the skin, hair and clothes of the palette, unless it was given colors of its own.
             var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: self, selection: .init()).get().snapshot
             scene.revision = revision
-            for case let id? in slots { if let material = scene.materials[id] { shared.join(material, owner: name, adopts: !ownColors.contains(id)) } }
+            // Brows go with the hair, unless the palette has a color named Brows.
+            for case let id? in slots { if let material = scene.materials[id], material.colorLink == nil || shared.swatch(named: "Brows") != nil { shared.join(material, owner: name, adopts: !ownColors.contains(id)) } }
             // One change from here to the finished figure. Binding gives new IDs each time, so these steps cannot run twice.
             let done = try scene.applying(shared)
             return (.batch(commands: [.applyLibrary(LibraryTransition(before: self, after: done, label: "Add \(name)")), .selectObjects(ids: [objectID])], label: "Add \(name)"), rig.id, clips)

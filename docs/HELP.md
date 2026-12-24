@@ -169,7 +169,7 @@ A palette holds a few named colors that materials, painted shapes and characters
 - Click a color to paint with it, or on **Materials** to put it on the selected shapes. Double-click a color to change it everywhere.
 - **New Look** starts as a copy of the look that shows. Change its colors, then click the looks to compare them. Each change is one undo step, and going back to a look brings the same colors back.
 - Soft edges between two palette colors change along with both. Colors painted from outside the palette stay as they are.
-- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette. Hairstyles follow the color Hair, and choosing another hair color lets go of it.
+- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette. Hairstyles follow the color Hair, and choosing another hair color lets go of it. Brows follow the hair, unless the palette has a color named Brows.
 - A material that follows the palette says so under **Color and Finish**. **Let Go** makes it independent again.
 
 ### Sculpt with stamps and face sets

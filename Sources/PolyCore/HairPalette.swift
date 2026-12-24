@@ -2,32 +2,8 @@ import Foundation
 import simd
 
 /// Hair that follows the palette of a project. Its material is linked like any other, also when it has a picture of strands.
-/// The settings of the hair know the color too, and the dark roots under fine strands stay a darker shade of it in every look.
+/// Brows and the dark roots under fine strands are shades of it, see `ColorLink`.
 extension DocumentSnapshot {
-    /// The roots of fine strands lie in the shade of the hair above them.
-    static func rootTint(_ hair: SIMD3<Double>) -> SIMD4<Double> { SIMD4(hair * 0.4, 1) }
-
-    /// The dark material under fine strands, as long as it still is a shade of this hair.
-    private func hairRoots(of object: SceneObject) -> MaterialID? {
-        guard let style = object.hair, let slots = object.kind.meshData?.materialSlots, slots.indices.contains(2), let id = slots[2], let material = materials[id],
-              simd_abs(material.baseColorFactor - Self.rootTint(style.color)).max() < 1e-6 else { return nil }
-        return id
-    }
-
-    /// Hands the colors that linked hair has now to its settings and its roots.
-    mutating func matchHairToPalette(_ palette: ProjectPalette) {
-        for (id, object) in objects {
-            guard var style = object.hair, let first = object.kind.meshData?.materialSlots.first, let hair = first, let paint = palette.slot(of: hair).flatMap({ palette.paint(slot: $0) }),
-                  style.color != paint.color else { continue }
-            if let roots = hairRoots(of: object), palette.slot(of: roots) == nil { materials[roots]?.baseColorFactor = Self.rootTint(paint.color) }
-            style.color = paint.color
-            objects[id]?.hair = style
-        }
-    }
-
-    /// Materials of hair that do not go into a palette by themselves, because they are a shade of another one.
-    var hairRootMaterials: Set<MaterialID> { Set(objects.values.compactMap(hairRoots(of:))) }
-
     /// Cards have a picture of strands, so they are not collected as a plain color. They follow the color of the head they sit on.
     func linkHair(to palette: inout ProjectPalette) {
         for object in objectOrder.compactMap({ objects[$0] }) {

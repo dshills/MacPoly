@@ -570,7 +570,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "colorLink"
     ]
 
     public static func encodeMaterial(
@@ -672,6 +672,7 @@ public enum PackageCodec {
         if material.anisotropy != 0 { obj["anisotropy"] = .double(material.anisotropy) }
         if material.volumeDensity != 0 { obj["volumeDensity"] = .double(material.volumeDensity) }
         if material.hairRoughness != 0 { obj["hairRoughness"] = .double(material.hairRoughness) }
+        if let link = material.colorLink { obj["colorLink"] = .object(["material": .string(link.material.uuidString), "shade": .double(link.shade)]) }
         if let size = material.realSize {
             var fields: [String: CanonicalJSONValue] = [
                 "meters": .double(size.meters), "spread": .string(size.spread.rawValue),
@@ -1038,6 +1039,12 @@ public enum PackageCodec {
             anisotropy: try factor("anisotropy"), volumeDensity: try factor("volumeDensity"),
             hairRoughness: try factor("hairRoughness"), shaderGraph: shaderGraph
         )
+        if let raw = dict["colorLink"], !raw.isNull {
+            guard let fields = raw.objectValue, fields.count == 2, let source = fields["material"]?.stringValue.flatMap(UUID.init(uuidString:)), let shade = fields["shade"]?.doubleValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'colorLink'.")
+            }
+            material.colorLink = ColorLink(MaterialID(source), shade: shade)
+        }
         if let raw = dict["realSize"], !raw.isNull {
             guard let fields = raw.objectValue, let meters = fields["meters"]?.doubleValue,
                   let spread = fields["spread"]?.stringValue.flatMap(RealSize.Spread.init(rawValue:)),

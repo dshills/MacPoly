@@ -102,15 +102,17 @@ public extension DocumentSnapshot {
             slots = [hair, band.id] + slots.dropFirst(2)
         }
         if made.hasRoots {
-            let dark = Self.rootTint(style.color)
+            let dark = SIMD4(style.color * ColorLink.roots, 1), link = hair.map { ColorLink($0, shade: ColorLink.roots) }
             if var roots = own(2) {
-                if roots.baseColorFactor != dark {
-                    roots.baseColorFactor = dark
+                // Roots that were given a color of their own keep it.
+                if roots.colorLink != nil, roots.colorLink != link {
+                    (roots.baseColorFactor, roots.colorLink) = (dark, link)
                     commands.append(.updateMaterial(material: roots))
                 }
             } else {
                 // The live view lays a gray haze over rough surfaces, so roots are smooth and mirror almost nothing.
-                let roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.4, ior: 1.05)
+                var roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.4, ior: 1.05)
+                roots.colorLink = link
                 commands.append(.createMaterial(material: roots))
                 slots = [hair, slots.count > 1 ? slots[1] : nil, roots.id]
             }

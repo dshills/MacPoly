@@ -40,7 +40,6 @@ public extension DocumentSnapshot {
             material.metallicFactor = paint.metallic
             next.materials[link.material] = material
         }
-        next.matchHairToPalette(palette)
         for sheet in palette.sheets {
             guard let material = materials[sheet.material], var picture = PaletteSheet(reading: material, in: self) else { continue }
             let before = picture
@@ -102,11 +101,11 @@ public extension DocumentSnapshot {
 
     internal func collectedPalette() throws -> (after: DocumentSnapshot, left: [String]) {
         var next = palette ?? ProjectPalette(), left = [String](), tied = [MeshID: MeshHandle]()
-        let ids = objectOrder, roots = hairRootMaterials
+        let ids = objectOrder
         for id in ids {
             guard let object = objects[id], let data = object.kind.meshData else { continue }
             for case let slot? in data.materialSlots {
-                guard let material = materials[slot], !roots.contains(slot), next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
+                guard let material = materials[slot], material.colorLink == nil, next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
                 // White under paint only lets the paint show.
                 let c = material.baseColorFactor
                 if c.x == 1, c.y == 1, c.z == 1, meshes[data.meshID]?.renderColorLayerID != nil { continue }

@@ -15,7 +15,7 @@ extension MCPToolRegistry {
                 "part": S.number("Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left."),
                 "curl": S.number("0 straight to 1 curly."), "mess": S.number("0 tidy to 1 wild."),
                 "density": S.number("0.3 to 4, where 1 is usual. More locks need more triangles."), "seed": S.integer("Another number lays the locks a little differently."),
-                "color": S.string("Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.")
+                "color": S.string("Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character.")
             ], required: ["character"]))]
     }()
 

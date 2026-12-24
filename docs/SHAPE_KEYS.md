@@ -46,7 +46,7 @@ New characters have a face that already moves. Select one, and four sliders appe
 
 The shapes have the names that ARKit uses, so game engines and face trackers can find them: `eyeBlinkLeft`, `eyeBlinkRight`, `jawOpen`, `mouthSmileLeft`, `mouthSmileRight`, `browInnerUp`, `browOuterUpLeft`, `browOuterUpRight`, `browDownLeft` and `browDownRight`. Left and right are those of the character. You can edit them like any shape of your own.
 
-Brows, lips and the inside of the mouth have materials of their own. Characters that you made before stay as they are.
+Brows, lips and the inside of the mouth have materials of their own. Brows follow the color of the hair, a little darker, until you choose a color for them. Characters that you made before stay as they are.
 
 ## Files
 
