@@ -414,6 +414,224 @@ func (s *Scene) MeshEdit(fields MeshEditFields) (MeshEditResult, error) {
 	return result, err
 }
 
+// MeshLayersFields are the fields of mesh.layers.
+type MeshLayersFields struct {
+	ID string `json:"id"`
+}
+
+// MeshLayersResult is what mesh.layers returns.
+type MeshLayersResult struct {
+	UV    []map[string]any `json:"uv"`
+	Color []map[string]any `json:"color"`
+}
+
+// MeshLayers: Lists the UV maps and color layers of a mesh.
+func (s *Scene) MeshLayers(fields MeshLayersFields) (MeshLayersResult, error) {
+	var result MeshLayersResult
+	err := s.Command("mesh.layers", fields, &result)
+	return result, err
+}
+
+// MeshAddLayerFields are the fields of mesh.addLayer.
+type MeshAddLayerFields struct {
+	ID    string `json:"id"`
+	Layer string `json:"layer"` // uv, color
+	Name  string `json:"name"`
+}
+
+// MeshAddLayerResult is what mesh.addLayer returns.
+type MeshAddLayerResult struct {
+	LayerID int `json:"layerID"`
+}
+
+// MeshAddLayer: Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.
+func (s *Scene) MeshAddLayer(fields MeshAddLayerFields) (MeshAddLayerResult, error) {
+	var result MeshAddLayerResult
+	err := s.Command("mesh.addLayer", fields, &result)
+	return result, err
+}
+
+// MeshSetLayerFields are the fields of mesh.setLayer.
+type MeshSetLayerFields struct {
+	ID      string  `json:"id"`
+	Layer   string  `json:"layer"` // uv, color
+	LayerID int     `json:"layerID"`
+	Name    *string `json:"name,omitempty"`
+	Index   *int    `json:"index,omitempty"`
+	Active  *bool   `json:"active,omitempty"`
+	Render  *bool   `json:"render,omitempty"`
+}
+
+// MeshSetLayer: Renames or moves a UV map or color layer, or makes it the one to edit or to render.
+func (s *Scene) MeshSetLayer(fields MeshSetLayerFields) error {
+	return s.Command("mesh.setLayer", fields, nil)
+}
+
+// MeshRemoveLayerFields are the fields of mesh.removeLayer.
+type MeshRemoveLayerFields struct {
+	ID      string `json:"id"`
+	Layer   string `json:"layer"` // uv, color
+	LayerID int    `json:"layerID"`
+}
+
+// MeshRemoveLayer: Removes a UV map or color layer.
+func (s *Scene) MeshRemoveLayer(fields MeshRemoveLayerFields) error {
+	return s.Command("mesh.removeLayer", fields, nil)
+}
+
+// PhysicsRefineFields are the fields of physics.refine.
+type PhysicsRefineFields struct {
+	ID string `json:"id"`
+}
+
+// PhysicsRefineResult is what physics.refine returns.
+type PhysicsRefineResult struct {
+	Faces int `json:"faces"`
+}
+
+// PhysicsRefine: Splits the faces of cloth or a soft body that has too few to bend.
+func (s *Scene) PhysicsRefine(fields PhysicsRefineFields) (PhysicsRefineResult, error) {
+	var result PhysicsRefineResult
+	err := s.Command("physics.refine", fields, &result)
+	return result, err
+}
+
+// RigsListResult is what rigs.list returns.
+type RigsListResult struct {
+	Rigs []map[string]any `json:"rigs"`
+}
+
+// RigsList: Lists the armatures in the project.
+func (s *Scene) RigsList() (RigsListResult, error) {
+	var result RigsListResult
+	err := s.Command("rigs.list", struct{}{}, &result)
+	return result, err
+}
+
+// RigGetFields are the fields of rig.get.
+type RigGetFields struct {
+	SkeletonID string `json:"skeletonID"`
+}
+
+// RigGetResult is what rig.get returns.
+type RigGetResult struct {
+	Name   string           `json:"name"`
+	Bones  []map[string]any `json:"bones"`
+	Poses  []map[string]any `json:"poses"`
+	Ik     []map[string]any `json:"ik"`
+	Shapes []map[string]any `json:"shapes"`
+}
+
+// RigGet: Lists the bones, saved poses, IK chains and driven shapes of an armature.
+func (s *Scene) RigGet(fields RigGetFields) (RigGetResult, error) {
+	var result RigGetResult
+	err := s.Command("rig.get", fields, &result)
+	return result, err
+}
+
+// RigRemoveFields are the fields of rig.remove.
+type RigRemoveFields struct {
+	SkeletonID string `json:"skeletonID"`
+}
+
+// RigRemove: Deletes an armature. Meshes bound to it keep their shape.
+func (s *Scene) RigRemove(fields RigRemoveFields) error {
+	return s.Command("rig.remove", fields, nil)
+}
+
+// RigLockBoneFields are the fields of rig.lockBone.
+type RigLockBoneFields struct {
+	SkeletonID string `json:"skeletonID"`
+	BoneID     string `json:"boneID"`
+	Locked     bool   `json:"locked"`
+}
+
+// RigLockBone: Protects the weights of a bone from changes, or frees them.
+func (s *Scene) RigLockBone(fields RigLockBoneFields) error {
+	return s.Command("rig.lockBone", fields, nil)
+}
+
+// RigParentBoneFields are the fields of rig.parentBone.
+type RigParentBoneFields struct {
+	SkeletonID   string  `json:"skeletonID"`
+	BoneID       string  `json:"boneID"`
+	ParentBoneID *string `json:"parentBoneID,omitempty"`
+}
+
+// RigParentBone: Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
+func (s *Scene) RigParentBone(fields RigParentBoneFields) error {
+	return s.Command("rig.parentBone", fields, nil)
+}
+
+// RigMirrorBoneFields are the fields of rig.mirrorBone.
+type RigMirrorBoneFields struct {
+	SkeletonID string `json:"skeletonID"`
+	BoneID     string `json:"boneID"`
+}
+
+// RigMirrorBoneResult is what rig.mirrorBone returns.
+type RigMirrorBoneResult struct {
+	Bones []map[string]any `json:"bones"`
+}
+
+// RigMirrorBone: Copies a bone and those below it to the other side.
+func (s *Scene) RigMirrorBone(fields RigMirrorBoneFields) (RigMirrorBoneResult, error) {
+	var result RigMirrorBoneResult
+	err := s.Command("rig.mirrorBone", fields, &result)
+	return result, err
+}
+
+// RigRemovePoseFields are the fields of rig.removePose.
+type RigRemovePoseFields struct {
+	SkeletonID string `json:"skeletonID"`
+	PoseID     string `json:"poseID"`
+}
+
+// RigRemovePose: Deletes a saved pose.
+func (s *Scene) RigRemovePose(fields RigRemovePoseFields) error {
+	return s.Command("rig.removePose", fields, nil)
+}
+
+// RigMatchIkFields are the fields of rig.matchIK.
+type RigMatchIkFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	IkID       string   `json:"ikID"`
+	Value      *float64 `json:"value,omitempty"`
+}
+
+// RigMatchIk: Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.
+func (s *Scene) RigMatchIk(fields RigMatchIkFields) error {
+	return s.Command("rig.matchIK", fields, nil)
+}
+
+// RigRemoveIkFields are the fields of rig.removeIK.
+type RigRemoveIkFields struct {
+	SkeletonID string `json:"skeletonID"`
+	IkID       string `json:"ikID"`
+}
+
+// RigRemoveIk: Removes an IK chain.
+func (s *Scene) RigRemoveIk(fields RigRemoveIkFields) error {
+	return s.Command("rig.removeIK", fields, nil)
+}
+
+// RigDriveShapeFields are the fields of rig.driveShape.
+type RigDriveShapeFields struct {
+	SkeletonID     string      `json:"skeletonID"`
+	ID             string      `json:"id"`
+	ShapeKeyID     string      `json:"shapeKeyID"`
+	BoneID         *string     `json:"boneID,omitempty"`
+	Rotation       *Quaternion `json:"rotation,omitempty"`
+	FalloffDegrees *float64    `json:"falloffDegrees,omitempty"`
+	Value          *float64    `json:"value,omitempty"`
+	Enabled        *bool       `json:"enabled,omitempty"`
+}
+
+// RigDriveShape: Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
+func (s *Scene) RigDriveShape(fields RigDriveShapeFields) error {
+	return s.Command("rig.driveShape", fields, nil)
+}
+
 // MaterialsListFields are the fields of materials.list.
 type MaterialsListFields struct {
 	Offset *int `json:"offset,omitempty"`

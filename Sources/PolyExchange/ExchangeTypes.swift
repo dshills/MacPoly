@@ -28,6 +28,11 @@ public struct ExchangeLossItem: Sendable, Hashable, Codable {
         self.message = message
         self.affectedEntities = affectedEntities
     }
+
+    static let sampledForGLTF = "Actions, IK, constraints and pose correctives are sampled at the clip frame rate. glTF omits editable controls, custom properties and drivers outside TRS and morph channels."
+    static let sampledForFBX = "IK, constraints, correctives and drivers are sampled. Their editable controls are omitted."
+    /// The motion of IK, constraints and drivers written frame by frame, which is how a game engine plays it.
+    public var isSampledMotion: Bool { code == .animation && [Self.sampledForGLTF, Self.sampledForFBX].contains(message) }
 }
 
 // MARK: - Conversion Report
