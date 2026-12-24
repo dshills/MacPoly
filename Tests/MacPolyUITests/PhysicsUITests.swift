@@ -46,7 +46,12 @@ final class PhysicsUITests: XCTestCase {
         mass.typeText("5\r")
         XCTAssertFalse(element("macpoly.physics.problem", in: app).exists)
         XCTAssertEqual(mass.value as? String, "5")
-        element("macpoly.physics.remove", in: app).click()
+        // In a small window the button is behind the bar at the bottom, where it still counts as hittable.
+        let remove = element("macpoly.physics.remove", in: app)
+        let bottom = app.windows.firstMatch.frame.maxY - 60
+        for _ in 0..<8 where remove.frame.maxY > bottom { mass.scroll(byDeltaX: 0, deltaY: -60) }
+        XCTAssertLessThanOrEqual(remove.frame.maxY, bottom, "Remove Physics must come into view.")
+        remove.click()
         XCTAssertTrue(mass.waitForNonExistence(timeout: 5))
     }
 
