@@ -406,6 +406,10 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
     /// Failed solves contain no bones or matrices.
     public let failure: DiagnosticItem?
     internal let jointInverseBindMatrices: [JointID: simd_double4x4]
+    /// From the armature's own space to the world, where they differ. The bind matrices above already lead there from the world.
+    internal let place: simd_double4x4?
+    /// Goals and bone constraints that were left out because their object was deleted.
+    internal let missing: [DiagnosticItem]
 
     public init(
         id: SkeletonID,
@@ -418,6 +422,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         self.bones = bones
         self.jointWorldMatrices = jointWorldMatrices
         self.jointInverseBindMatrices = [:]
+        self.place = nil
+        self.missing = []
         self.failure = nil
     }
 
@@ -427,14 +433,18 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         bones: [EvaluatedBoneSegment],
         jointWorldMatrices: [JointID: simd_double4x4],
         jointInverseBindMatrices: [JointID: simd_double4x4],
-        failure: DiagnosticItem? = nil
+        place: simd_double4x4? = nil,
+        failure: DiagnosticItem? = nil,
+        missing: [DiagnosticItem] = []
     ) {
         self.id = id
         self.name = name
         self.bones = bones
         self.jointWorldMatrices = jointWorldMatrices
         self.jointInverseBindMatrices = jointInverseBindMatrices
+        self.place = place
         self.failure = failure
+        self.missing = missing
     }
 
     public static func == (lhs: EvaluatedSkeleton, rhs: EvaluatedSkeleton) -> Bool {
@@ -442,7 +452,8 @@ public struct EvaluatedSkeleton: Sendable, Hashable {
         lhs.name == rhs.name &&
         lhs.bones == rhs.bones &&
         lhs.failure == rhs.failure &&
-        lhs.jointWorldMatrices == rhs.jointWorldMatrices
+        lhs.jointWorldMatrices == rhs.jointWorldMatrices &&
+        lhs.place == rhs.place
     }
 
     public func hash(into hasher: inout Hasher) {

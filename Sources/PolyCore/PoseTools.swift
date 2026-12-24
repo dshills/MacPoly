@@ -5,9 +5,9 @@ import simd
 /// Nothing here touches rest transforms or bind matrices.
 public struct PoseChange: Sendable, Equatable {
     public var bones: [JointID: Transform]
-    /// World positions by IK constraint.
+    /// Positions by IK constraint, in the armature's own space.
     public var goals: [UUID: SIMD3<Double>]
-    /// World positions of the points that elbows and knees aim at, by IK constraint.
+    /// Positions of the points that elbows and knees aim at, by IK constraint.
     public var poles: [UUID: SIMD3<Double>]
     public init(bones: [JointID: Transform] = [:], goals: [UUID: SIMD3<Double>] = [:], poles: [UUID: SIMD3<Double>] = [:]) {
         self.bones = bones
@@ -84,7 +84,7 @@ public extension SkeletonResource {
         }, goals: places.isEmpty ? nil : places)
     }
 
-    /// World positions for the goals of this armature that a pose of it holds.
+    /// Positions for the goals of this armature that a pose of it holds.
     internal func goalPlaces(of pose: RigPose) -> [UUID: SIMD3<Double>] {
         guard let goals = pose.goals, !goals.isEmpty else { return [:] }
         let active = activeGoals, rest = restWorldMatrices()
@@ -178,12 +178,16 @@ public extension SkeletonResource {
 }
 
 public extension DocumentSnapshot {
-    /// Where the IK goals of an armature are now. `objects` holds the evaluated world matrices of what is on screen.
+    /// Where the IK goals of an armature are now, in its own space. `objects` holds the evaluated world matrices of what is on screen.
     func goalPositions(of skeletonID: SkeletonID, objects: [ObjectID: simd_double4x4] = [:]) -> [UUID: SIMD3<Double>] {
         var result = [UUID: SIMD3<Double>]()
+        let toRig = skeletons[skeletonID].flatMap { rigPlace(of: $0, objects: objects) }?.inverse
         for goal in skeletons[skeletonID]?.ikConstraints ?? [] {
             if let id = goal.targetObjectID {
-                if self.objects[id] != nil { result[goal.id] = (objects[id] ?? worldMatrix(objectID: id)).transformPoint(.zero) }
+                if self.objects[id] != nil { 
+                    let point = (objects[id] ?? worldMatrix(objectID: id)).transformPoint(.zero)
+                    result[goal.id] = toRig?.transformPoint(point) ?? point
+                }
             } else { result[goal.id] = goal.targetWorldPosition }
         }
         return result
@@ -229,6 +233,7 @@ public extension DocumentSnapshot {
             next.poseOverrides[id] = stored == (try? bone.restLocalTransform.normalized()) || stored == bone.restLocalTransform ? nil : stored
         }
         let before = goalPositions(of: skeletonID, objects: placed)
+        let place = rigPlace(of: rig, objects: placed), carrier = rig.carrier.flatMap { objects[$0.objectID] == nil ? nil : $0 }
         for (id, point) in change.goals.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             guard let index = next.ikConstraints.firstIndex(where: { $0.id == id }), point.isFinite else {
                 throw PolyCoreError.invalidOperation("The IK goal is missing.")
@@ -242,20 +247,21 @@ public extension DocumentSnapshot {
                 let base = "\(goal.name) Goal"
                 var name = base, number = 2
                 while taken.contains(name) { name = "\(base) \(number)"; number += 1 }
-                let object = SceneObject(name: name, collectionID: rootCollectionID, transform: Transform(translation: goal.targetWorldPosition), renderVisible: false, kind: .empty)
+                let object = SceneObject(name: name, collectionID: carrier.flatMap { objects[$0.objectID]?.collectionID } ?? rootCollectionID, parentID: carrier?.objectID,
+                                         transform: Transform(translation: carrier.map { $0.inverse.matrix.transformPoint(goal.targetWorldPosition) } ?? goal.targetWorldPosition), renderVisible: false, kind: .empty)
                 commands.append(.addObject(object: object))
                 next.ikConstraints[index].targetObjectID = object.id
-                key(.objectTranslation(object.id), .vec3(point))
+                key(.objectTranslation(object.id), .vec3(carrier.map { $0.inverse.matrix.transformPoint(point) } ?? point))
                 continue
             }
             if let id = goal.targetObjectID {
                 guard let object = objects[id] else { throw PolyCoreError.invalidOperation("The IK goal object is missing.") }
                 try refuseKeyed(.objectTranslation(id), object.name)
                 let parent = object.parentID.map { placed[$0] ?? worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
-                var place = object.transform
-                place.translation = parent.inverse.transformPoint(point)
-                if keys == nil { commands.append(.setTransform(objectID: id, transform: place)) }
-                key(.objectTranslation(id), .vec3(place.translation))
+                var transform = object.transform
+                transform.translation = parent.inverse.transformPoint(place?.transformPoint(point) ?? point)
+                if keys == nil { commands.append(.setTransform(objectID: id, transform: transform)) }
+                key(.objectTranslation(id), .vec3(transform.translation))
             } else {
                 next.ikConstraints[index].targetWorldPosition = point
             }

@@ -1,4 +1,114 @@
 {
+  "bakeSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "padding",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "distance",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "occlusionSamples",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "pack",
+      "required" : false,
+      "type" : "flag"
+    }
+  ],
+  "cameraSettings" : [
+    {
+      "name" : "focalLength",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sensorWidth",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "sensorHeight",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "shiftRight",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "shiftUp",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "squeeze",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "blur",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "fStop",
+      "required" : false,
+      "type" : "number"
+    }
+  ],
+  "combineSettings" : [
+    {
+      "name" : "size",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "padding",
+      "required" : false,
+      "type" : "integer"
+    },
+    {
+      "name" : "detail",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "even",
+        "asBefore"
+      ]
+    },
+    {
+      "name" : "rotation",
+      "required" : false,
+      "type" : "choice",
+      "values" : [
+        "none",
+        "quarter",
+        "any"
+      ]
+    },
+    {
+      "name" : "sharePlaces",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "keepMaps",
+      "required" : false,
+      "type" : "flag"
+    }
+  ],
   "commands" : [
     {
       "changes" : false,
@@ -532,6 +642,322 @@
 
       ],
       "summary" : "Moves objects into a collection."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "visible",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "renderVisible",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "locked",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "part",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "place",
+            "light",
+            "camera"
+          ]
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "locked" : {
+            "type" : "boolean"
+          },
+          "part" : {
+            "enum" : [
+              "place",
+              "light",
+              "camera"
+            ],
+            "type" : "string"
+          },
+          "renderVisible" : {
+            "type" : "boolean"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "visible" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "objects.set",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "slot",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "materialID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "materialID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          },
+          "slot" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "objects.material",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "kind",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "index",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "enabled",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "index" : {
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids",
+          "kind"
+        ],
+        "type" : "object"
+      },
+      "name" : "objects.modifier",
+      "permission" : "modifier.edit",
+      "result" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "skipped",
+          "required" : true,
+          "type" : "ids"
+        }
+      ],
+      "summary" : "Changes one kind of modifier on many objects. Index counts from 0 among those of that kind."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "collectionIDs",
+          "required" : false,
+          "type" : "ids"
+        },
+        {
+          "name" : "place",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "before",
+            "after",
+            "inside"
+          ]
+        },
+        {
+          "name" : "toObjectID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "toCollectionID",
+          "required" : false,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "collectionIDs" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "place" : {
+            "enum" : [
+              "before",
+              "after",
+              "inside"
+            ],
+            "type" : "string"
+          },
+          "toCollectionID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "toObjectID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "place"
+        ],
+        "type" : "object"
+      },
+      "name" : "scene.arrange",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene."
     },
     {
       "changes" : true,
@@ -1623,6 +2049,190 @@
           "name" : "id",
           "required" : true,
           "type" : "id"
+        },
+        {
+          "name" : "positions",
+          "required" : true,
+          "type" : "f64x3"
+        },
+        {
+          "name" : "radius",
+          "required" : true,
+          "type" : "number"
+        },
+        {
+          "name" : "color",
+          "required" : false,
+          "type" : "vector3"
+        },
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "hardness",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "mode",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "paint",
+            "erase",
+            "smooth"
+          ]
+        },
+        {
+          "name" : "wholeFaces",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "mirror",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "faces",
+          "required" : false,
+          "type" : "integers"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "faces" : {
+            "items" : {
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "hardness" : {
+            "type" : "number"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "mirror" : {
+            "type" : "boolean"
+          },
+          "mode" : {
+            "enum" : [
+              "paint",
+              "erase",
+              "smooth"
+            ],
+            "type" : "string"
+          },
+          "positions" : {
+            "contentEncoding" : "base64",
+            "type" : "string"
+          },
+          "radius" : {
+            "type" : "number"
+          },
+          "strength" : {
+            "type" : "number"
+          },
+          "wholeFaces" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "id",
+          "positions",
+          "radius"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.paintColors",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "corners",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "color",
+          "required" : true,
+          "type" : "vector3"
+        },
+        {
+          "name" : "faces",
+          "required" : false,
+          "type" : "integers"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "color" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "faces" : {
+            "items" : {
+              "minimum" : 0,
+              "type" : "integer"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id",
+          "color"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.fillColors",
+      "permission" : "mesh.edit",
+      "result" : [
+
+      ],
+      "summary" : "Fills a mesh, or some of its faces, with one linear color."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
         }
       ],
       "input" : {
@@ -2456,6 +3066,17 @@
           "type" : "number"
         },
         {
+          "name" : "detail",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "lowPoly",
+            "medium",
+            "high",
+            "highest"
+          ]
+        },
+        {
           "name" : "skin",
           "required" : false,
           "type" : "color"
@@ -2482,6 +3103,26 @@
         },
         {
           "name" : "eyes",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "lips",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "belt",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "eyeWhites",
+          "required" : false,
+          "type" : "color"
+        },
+        {
+          "name" : "pupils",
           "required" : false,
           "type" : "color"
         },
@@ -2524,6 +3165,14 @@
       "input" : {
         "additionalProperties" : false,
         "properties" : {
+          "belt" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "bottom" : {
             "items" : {
               "type" : "number"
@@ -2542,7 +3191,24 @@
             ],
             "type" : "string"
           },
+          "detail" : {
+            "enum" : [
+              "lowPoly",
+              "medium",
+              "high",
+              "highest"
+            ],
+            "type" : "string"
+          },
           "eyes" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "eyeWhites" : {
             "items" : {
               "type" : "number"
             },
@@ -2574,6 +3240,14 @@
           "legs" : {
             "type" : "number"
           },
+          "lips" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
           "moves" : {
             "items" : {
               "type" : "string"
@@ -2582,6 +3256,14 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "pupils" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
           },
           "shoes" : {
             "items" : {
@@ -2668,7 +3350,7 @@
           "type" : "record"
         }
       ],
-      "summary" : "Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."
+      "summary" : "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear."
     },
     {
       "changes" : true,
@@ -2767,7 +3449,7 @@
           "type" : "record"
         }
       ],
-      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
+      "summary" : "Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."
     },
     {
       "changes" : false,
@@ -3333,6 +4015,7 @@
             "bevelWidth",
             "thickness",
             "deformFactor",
+            "modifierNumber",
             "geometryInput",
             "shaderInput",
             "custom"
@@ -3483,6 +4166,7 @@
               "bevelWidth",
               "thickness",
               "deformFactor",
+              "modifierNumber",
               "geometryInput",
               "shaderInput",
               "custom"
@@ -4307,6 +4991,141 @@
       "summary" : "Removes a texture from a material."
     },
     {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "ids",
+          "required" : true,
+          "type" : "ids"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "format" : "uuid",
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "ids"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.combine",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "materialID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "images",
+          "required" : true,
+          "type" : "record"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "pairs",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "maps",
+          "required" : false,
+          "type" : "texts"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "settings",
+          "required" : false,
+          "type" : "settings"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "maps" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "pairs" : {
+            "items" : {
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "settings" : {
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "pairs"
+        ],
+        "type" : "object"
+      },
+      "name" : "textures.bake",
+      "permission" : "material.edit",
+      "result" : [
+        {
+          "name" : "materialID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "images",
+          "required" : true,
+          "type" : "record"
+        },
+        {
+          "name" : "notes",
+          "required" : true,
+          "type" : "texts"
+        }
+      ],
+      "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
+    },
+    {
       "changes" : false,
       "fields" : [
         {
@@ -4865,6 +5684,48 @@
     "limit_exceeded",
     "project_changed",
     "cancelled"
+  ],
+  "lightSettings" : [
+    {
+      "name" : "color",
+      "required" : false,
+      "type" : "vector3"
+    },
+    {
+      "name" : "intensity",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "range",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "castsShadows",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "innerCone",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "outerCone",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "width",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "height",
+      "required" : false,
+      "type" : "number"
+    }
   ],
   "limits" : {
     "batchCommands" : 512,
@@ -6547,11 +7408,16 @@
       "marker.edit",
       "material.slots",
       "mesh.addLayer",
+      "mesh.fillColors",
       "mesh.layers",
+      "mesh.paintColors",
       "mesh.positions",
       "mesh.removeLayer",
       "mesh.setLayer",
       "motion.check",
+      "objects.material",
+      "objects.modifier",
+      "objects.set",
       "physics.refine",
       "property.get",
       "property.set",
@@ -6565,6 +7431,9 @@
       "rig.removeIK",
       "rig.removePose",
       "rigs.list",
+      "scene.arrange",
+      "textures.bake",
+      "textures.combine",
       "volume.add",
       "volume.emitter",
       "volume.obstacle",
@@ -6668,6 +7537,27 @@
       "summary" : "Rounds edges or corners."
     },
     {
+      "name" : "body",
+      "settings" : [
+        {
+          "name" : "radius",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "detail",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "smoothing",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Builds a round body around the edges."
+    },
+    {
       "name" : "boolean",
       "settings" : [
         {
@@ -6687,6 +7577,62 @@
         }
       ],
       "summary" : "Adds, cuts out or keeps the overlap with another object."
+    },
+    {
+      "name" : "build",
+      "settings" : [
+        {
+          "name" : "progress",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "seconds",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "start",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "order",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "rise",
+            "scatter",
+            "asMade"
+          ]
+        },
+        {
+          "name" : "axis",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "reversed",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "wholeParts",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "seed",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Lets the faces appear one after another."
     },
     {
       "name" : "curve",
@@ -6823,6 +7769,54 @@
       "summary" : "Roughens the surface with noise."
     },
     {
+      "name" : "follow",
+      "settings" : [
+        {
+          "name" : "targetObject",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "manner",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "surface",
+            "cage",
+            "object"
+          ]
+        },
+        {
+          "name" : "smoothing",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "reach",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fit",
+          "required" : false,
+          "type" : "text"
+        }
+      ],
+      "summary" : "Moves with another object, such as clothing with a body."
+    },
+    {
+      "name" : "hide",
+      "settings" : [
+
+      ],
+      "summary" : "Leaves out part of the mesh."
+    },
+    {
       "name" : "mirror",
       "settings" : [
         {
@@ -6852,6 +7846,79 @@
         }
       ],
       "summary" : "Mirrors the object."
+    },
+    {
+      "name" : "project",
+      "settings" : [
+        {
+          "name" : "source",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "width",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "aspect",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "roll",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "uvLayer",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Places pictures on the object as a projector would."
+    },
+    {
+      "name" : "relief",
+      "settings" : [
+        {
+          "name" : "image",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "height",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "level",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "repeats",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "direction",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "outward",
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "uvLayer",
+          "required" : false,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Raises the surface by the brightness of a picture."
     },
     {
       "name" : "remesh",
@@ -7021,6 +8088,78 @@
       "summary" : "Gives thin surfaces a thickness."
     },
     {
+      "name" : "span",
+      "settings" : [
+        {
+          "name" : "from",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "to",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "axis",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "leaving",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "-Z",
+            "+Z",
+            "+X",
+            "-X",
+            "+Y",
+            "-Y"
+          ]
+        },
+        {
+          "name" : "arriving",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "-Z",
+            "+Z",
+            "+X",
+            "-X",
+            "+Y",
+            "-Y"
+          ]
+        },
+        {
+          "name" : "stretch",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "bend",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "sag",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "roll",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Bends the object between two others, like a cable."
+    },
+    {
       "name" : "subdivide",
       "settings" : [
         {
@@ -7072,6 +8211,73 @@
         }
       ],
       "summary" : "Copies surface data from another object."
+    },
+    {
+      "name" : "triangulate",
+      "settings" : [
+
+      ],
+      "summary" : "Splits faces into triangles."
+    },
+    {
+      "name" : "waves",
+      "settings" : [
+        {
+          "name" : "shape",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "rows",
+            "rings"
+          ]
+        },
+        {
+          "name" : "up",
+          "required" : false,
+          "type" : "choice",
+          "values" : [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        {
+          "name" : "center",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "height",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "length",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "speed",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "shift",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "angle",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "fade",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "summary" : "Makes waves or ripples that move with time."
     },
     {
       "name" : "weightedNormal",
@@ -7148,6 +8354,58 @@
     "modifier.edit",
     "tools.run"
   ],
+  "placeSettings" : [
+    {
+      "name" : "positionX",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "positionY",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "positionZ",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "rotationX",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "rotationY",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "rotationZ",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "scaleX",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "scaleY",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "scaleZ",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "world",
+      "required" : false,
+      "type" : "flag"
+    }
+  ],
   "protocol" : 1,
   "textureSettings" : [
     {
@@ -7186,7 +8444,7 @@
     "quaternion" : "Four numbers: x, y, z, w.",
     "record" : "An object with named values.",
     "records" : "A list of objects with named values.",
-    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, volumeSettings and emitterSettings.",
+    "settings" : "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
     "text" : "Text.",
     "texts" : "A list of texts.",
     "u32" : "Base64 of little-endian 32-bit unsigned integers.",

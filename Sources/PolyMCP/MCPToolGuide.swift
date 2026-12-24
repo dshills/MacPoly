@@ -91,10 +91,12 @@ enum MCPToolGuide {
     /// What people call these tools when neither the name nor the description says it that way.
     private static let nicknames: [String: Set<String>] = [
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
-        "character_add": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
         "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset", "retarget"],
         "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
+        "texture_set": ["atlas", "combine", "merge", "shared", "share", "pack", "one", "material", "draw", "calls"],
+        "detail_bake": ["high", "low", "poly", "highpoly", "lowpoly", "roughness", "metal", "emission", "glow", "transfer", "texture", "normal"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
@@ -188,6 +190,8 @@ enum MCPToolGuide {
         case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
         case "motion_check": return "Watching how the characters move"
         case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
+        case "texture_set": return "Sharing one set of textures"
+        case "detail_bake": return "Drawing fine detail onto light models"
         case "game_asset_palette": return "Sharing one color palette"
         case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"
         case "material_create": return "Mixing \(name ?? "a material")"
@@ -208,6 +212,14 @@ enum MCPToolGuide {
         case "scene_new": return "Starting a new project"
         case "scene_open": return "Opening a project"
         case "scene_save": return "Saving"
+        case "visibility_change": return "Hiding and showing parts"
+        case "clipboard_use": return "Copying and pasting"
+        case "objects_edit": return "Changing several objects"
+        case "scene_arrange": return "Tidying the scene list"
+        case "action_adjust": return "Correcting the last step"
+        case "history_go": return "Looking through the steps"
+        case "selection_transform": return "Placing the selection"
+        case "selection_region": return "Selecting an area"
         case "scene_undo": return "Taking back a step"
         case "scene_redo": return "Repeating a step"
         case "scene_inspect", "scene_validate", "scene_history", "scene_diff": return "Looking over the scene"

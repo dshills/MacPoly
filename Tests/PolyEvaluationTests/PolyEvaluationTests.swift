@@ -362,7 +362,8 @@ final class PolyEvaluationTests: XCTestCase {
         scene.objects[cube]?.constraints = [follow]
         scene.objects[target.id] = nil
         let missing = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full)
-        XCTAssertTrue(missing.hasBlockingErrors)
+        XCTAssertFalse(missing.hasBlockingErrors, "A deleted target is reported. It never takes the scene away.")
+        XCTAssertFalse(missing.instances.isEmpty)
         XCTAssertTrue(missing.diagnostics.contains { $0.code == "EVAL_MISSING_DEPENDENCY" })
     }
 
@@ -444,8 +445,8 @@ final class PolyEvaluationTests: XCTestCase {
 
         scene.objects[target.id] = nil
         let missing = evaluator.evaluate(snapshot: scene)
-        XCTAssertTrue(missing.hasBlockingErrors)
-        XCTAssertTrue(missing.skeletons.isEmpty)
+        XCTAssertFalse(missing.hasBlockingErrors)
+        XCTAssertEqual(missing.skeletons.first?.bones.count, arm.joints.count, "The arm stays in its pose")
         XCTAssertTrue(missing.diagnostics.contains { $0.code == "EVAL_MISSING_DEPENDENCY" })
 
         arm.ikConstraints[0].weight = 0

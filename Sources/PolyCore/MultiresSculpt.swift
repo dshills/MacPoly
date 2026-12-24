@@ -179,7 +179,7 @@ public struct MultiresSculpt: Sendable, Equatable {
         return hidden.isEmpty ? mesh : try mesh.hidingSculptedFaces(hidden, after: previous)
     }
 
-    private static func subdivide(_ mesh: MeshHandle) throws -> MeshHandle {
+    static func subdivide(_ mesh: MeshHandle) throws -> MeshHandle {
         try Task.checkCancellation()
         return try mesh.subdividingLevel()
     }
@@ -565,8 +565,8 @@ public extension DocumentSnapshot {
             }
             for owner in objectsUsingMesh(id) {
                 guard let data = objects[owner]?.kind.meshData, data.geometryGraph == nil,
-                      data.skinBinding == nil, data.shapeKeys.isEmpty, data.modifiers.isEmpty else {
-                    throw PolyCoreError.invalidOperation("Use a separate mesh copy before combining sculpt levels with a modifier, rig or procedural graph.")
+                      data.shapeKeys.isEmpty, data.modifiers.isEmpty else {
+                    throw PolyCoreError.invalidOperation("Use a separate mesh copy before combining sculpt levels with a modifier, shape keys or a procedural graph.")
                 }
             }
         }

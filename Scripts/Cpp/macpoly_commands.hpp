@@ -38,6 +38,14 @@ public:
     void object_lock(mp_object_lock_fields fields) const { mp_cmd_object_lock(raw, fields); check(raw); }
     /// Moves objects into a collection.
     void object_collection(mp_object_collection_fields fields) const { mp_cmd_object_collection(raw, fields); check(raw); }
+    /// Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.
+    mp_objects_set_result objects_set(mp_objects_set_fields fields) const { auto result = mp_cmd_objects_set(raw, fields); check(raw); return result; }
+    /// Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.
+    mp_objects_material_result objects_material(mp_objects_material_fields fields) const { auto result = mp_cmd_objects_material(raw, fields); check(raw); return result; }
+    /// Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.
+    mp_objects_modifier_result objects_modifier(mp_objects_modifier_fields fields) const { auto result = mp_cmd_objects_modifier(raw, fields); check(raw); return result; }
+    /// Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.
+    void scene_arrange(mp_scene_arrange_fields fields) const { mp_cmd_scene_arrange(raw, fields); check(raw); }
     /// Deletes objects and keeps their children.
     void object_remove(mp_object_remove_fields fields) const { mp_cmd_object_remove(raw, fields); check(raw); }
     /// Lists the collections in the project, one page at a time.
@@ -72,6 +80,10 @@ public:
     void mesh_set_layer(mp_mesh_set_layer_fields fields) const { mp_cmd_mesh_set_layer(raw, fields); check(raw); }
     /// Removes a UV map or color layer.
     void mesh_remove_layer(mp_mesh_remove_layer_fields fields) const { mp_cmd_mesh_remove_layer(raw, fields); check(raw); }
+    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+    mp_mesh_paint_colors_result mesh_paint_colors(mp_mesh_paint_colors_fields fields) const { auto result = mp_cmd_mesh_paint_colors(raw, fields); check(raw); return result; }
+    /// Fills a mesh, or some of its faces, with one linear color.
+    void mesh_fill_colors(mp_mesh_fill_colors_fields fields) const { mp_cmd_mesh_fill_colors(raw, fields); check(raw); }
     /// Splits the faces of cloth or a soft body that has too few to bend.
     mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
     /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
@@ -104,9 +116,9 @@ public:
     void rig_remove_ik(mp_rig_remove_ik_fields fields) const { mp_cmd_rig_remove_ik(raw, fields); check(raw); }
     /// Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
     void rig_drive_shape(mp_rig_drive_shape_fields fields) const { mp_cmd_rig_drive_shape(raw, fields); check(raw); }
-    /// Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
     mp_character_add_result character_add(mp_character_add_fields fields) const { auto result = mp_cmd_character_add(raw, fields); check(raw); return result; }
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
     mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     mp_motion_check_result motion_check(mp_motion_check_fields fields) const { auto result = mp_cmd_motion_check(raw, fields); check(raw); return result; }
@@ -148,6 +160,10 @@ public:
     void material_texture(mp_material_texture_fields fields) const { mp_cmd_material_texture(raw, fields); check(raw); }
     /// Removes a texture from a material.
     void material_clear_texture(mp_material_clear_texture_fields fields) const { mp_cmd_material_clear_texture(raw, fields); check(raw); }
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before.
+    mp_textures_combine_result textures_combine(mp_textures_combine_fields fields) const { auto result = mp_cmd_textures_combine(raw, fields); check(raw); return result; }
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    mp_textures_bake_result textures_bake(mp_textures_bake_fields fields) const { auto result = mp_cmd_textures_bake(raw, fields); check(raw); return result; }
     /// Lists the modifiers of an object, first to last.
     mp_modifiers_list_result modifiers_list(mp_modifiers_list_fields fields) const { auto result = mp_cmd_modifiers_list(raw, fields); check(raw); return result; }
     /// Adds a modifier to an object.
@@ -277,8 +293,12 @@ public:
     Modifier add_array(mp_array_modifier settings = {}) const { Modifier made{mp_add_array(raw, settings)}; check(raw.scene); return made; }
     /// Rounds edges or corners.
     Modifier add_bevel(mp_bevel_modifier settings = {}) const { Modifier made{mp_add_bevel(raw, settings)}; check(raw.scene); return made; }
+    /// Builds a round body around the edges.
+    Modifier add_body(mp_body_modifier settings = {}) const { Modifier made{mp_add_body(raw, settings)}; check(raw.scene); return made; }
     /// Adds, cuts out or keeps the overlap with another object.
     Modifier add_boolean(mp_boolean_modifier settings) const { Modifier made{mp_add_boolean(raw, settings)}; check(raw.scene); return made; }
+    /// Lets the faces appear one after another.
+    Modifier add_build(mp_build_modifier settings = {}) const { Modifier made{mp_add_build(raw, settings)}; check(raw.scene); return made; }
     /// Bends the object along a curve.
     Modifier add_curve(mp_curve_modifier settings) const { Modifier made{mp_add_curve(raw, settings)}; check(raw.scene); return made; }
     /// Repeats the object along a curve.
@@ -287,8 +307,16 @@ public:
     Modifier add_decimate(mp_decimate_modifier settings = {}) const { Modifier made{mp_add_decimate(raw, settings)}; check(raw.scene); return made; }
     /// Roughens the surface with noise.
     Modifier add_displace(mp_displace_modifier settings = {}) const { Modifier made{mp_add_displace(raw, settings)}; check(raw.scene); return made; }
+    /// Moves with another object, such as clothing with a body.
+    Modifier add_follow(mp_follow_modifier settings = {}) const { Modifier made{mp_add_follow(raw, settings)}; check(raw.scene); return made; }
+    /// Leaves out part of the mesh.
+    Modifier add_hide() const { Modifier made{mp_add_hide(raw)}; check(raw.scene); return made; }
     /// Mirrors the object.
     Modifier add_mirror(mp_mirror_modifier settings = {}) const { Modifier made{mp_add_mirror(raw, settings)}; check(raw.scene); return made; }
+    /// Places pictures on the object as a projector would.
+    Modifier add_project(mp_project_modifier settings = {}) const { Modifier made{mp_add_project(raw, settings)}; check(raw.scene); return made; }
+    /// Raises the surface by the brightness of a picture.
+    Modifier add_relief(mp_relief_modifier settings = {}) const { Modifier made{mp_add_relief(raw, settings)}; check(raw.scene); return made; }
     /// Rebuilds the surface with even faces.
     Modifier add_remesh(mp_remesh_modifier settings = {}) const { Modifier made{mp_add_remesh(raw, settings)}; check(raw.scene); return made; }
     /// Sweeps the object around an axis.
@@ -301,10 +329,16 @@ public:
     Modifier add_smooth(mp_smooth_modifier settings = {}) const { Modifier made{mp_add_smooth(raw, settings)}; check(raw.scene); return made; }
     /// Gives thin surfaces a thickness.
     Modifier add_solidify(mp_solidify_modifier settings = {}) const { Modifier made{mp_add_solidify(raw, settings)}; check(raw.scene); return made; }
+    /// Bends the object between two others, like a cable.
+    Modifier add_span(mp_span_modifier settings = {}) const { Modifier made{mp_add_span(raw, settings)}; check(raw.scene); return made; }
     /// Makes the surface smooth and round.
     Modifier add_subdivide(mp_subdivide_modifier settings = {}) const { Modifier made{mp_add_subdivide(raw, settings)}; check(raw.scene); return made; }
     /// Copies surface data from another object.
     Modifier add_transfer(mp_transfer_modifier settings) const { Modifier made{mp_add_transfer(raw, settings)}; check(raw.scene); return made; }
+    /// Splits faces into triangles.
+    Modifier add_triangulate() const { Modifier made{mp_add_triangulate(raw)}; check(raw.scene); return made; }
+    /// Makes waves or ripples that move with time.
+    Modifier add_waves(mp_waves_modifier settings = {}) const { Modifier made{mp_add_waves(raw, settings)}; check(raw.scene); return made; }
     /// Improves shading on large flat faces.
     Modifier add_weighted_normal(mp_weighted_normal_modifier settings = {}) const { Modifier made{mp_add_weighted_normal(raw, settings)}; check(raw.scene); return made; }
     /// Merges points that are close together.

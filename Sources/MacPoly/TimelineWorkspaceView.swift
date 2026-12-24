@@ -91,11 +91,7 @@ public struct TimelineWorkspaceView: View {
         return HStack(spacing: 8) {
             Picker("Clip", selection: Binding<ClipID?>(
                 get: { active?.id },
-                set: { cid in
-                    var rs = editorState.snapshot.renderSettings
-                    rs.activeClipID = cid
-                    _ = editorState.commit(.updateRenderSettings(rs))
-                }
+                set: { editorState.showClip($0) }
             )) {
                 if clips.isEmpty { Text("No Animation").tag(ClipID?.none) }
                 ForEach(clips, id: \.id) { clip in Text(clip.name).tag(ClipID?.some(clip.id)) }
@@ -123,11 +119,9 @@ public struct TimelineWorkspaceView: View {
                         Button("Cancel") { showingCreateClipPopover = false }.keyboardShortcut(.cancelAction)
                         Button("Create") {
                             let clip = AnimationClip(name: newClipName.isEmpty ? "Animation" : newClipName, fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
-                            if editorState.commit(.createClip(clip: clip)) {
-                                var rs = editorState.snapshot.renderSettings
-                                rs.activeClipID = clip.id
-                                _ = editorState.commit(.updateRenderSettings(rs))
-                            }
+                            var render = editorState.snapshot.renderSettings
+                            render.activeClipID = clip.id
+                            _ = editorState.commit(.batch(commands: [.createClip(clip: clip), .updateRenderSettings(render)], label: "New Animation"))
                             showingCreateClipPopover = false
                         }
                         .buttonStyle(.studioPrimary)

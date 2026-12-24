@@ -1413,7 +1413,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1533,6 +1533,7 @@ public enum PackageCodec {
                 if !m.shapeKeys.isEmpty {
                     oObj["shapeKeys"] = .array(m.shapeKeys.map { encodeShapeKey($0) })
                 }
+                if !m.vertexGroups.isEmpty { oObj["vertexGroups"] = .array(m.vertexGroups.map(encodeVertexGroup)) }
                 if let geometryGraph = m.geometryGraph {
                     oObj["geometryGraph"] = try encodeGeometryNodeGraph(geometryGraph, limits: limits)
                 }
@@ -2059,7 +2060,8 @@ public enum PackageCodec {
                     modifiers: modifiers,
                     skinBinding: skinBinding,
                     shapeKeys: shapeKeys,
-                    geometryGraph: geometryGraph
+                    geometryGraph: geometryGraph,
+                    vertexGroups: try decodeVertexGroups(oObj["vertexGroups"], member: member)
                 ))
             case "camera":
                 guard let camObj = oObj["camera"]?.objectValue else {
@@ -2608,6 +2610,7 @@ public enum PackageCodec {
             "name": .string(mod.name.isEmpty ? mod.kind.defaultName : mod.name),
             "enabled": .bool(mod.enabled)
         ]
+        encodeReach(of: mod, into: &obj)
         switch mod.kind {
         case .mirror(let axis, let weldCenter, let weldTolerance, let bisect):
             obj["type"] = .string("mirror")
@@ -2888,7 +2891,8 @@ public enum PackageCodec {
             throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported modifier type '\(typeStr)'.")
         }
 
-        return ModifierSpec(id: id, name: name, enabled: enabled, kind: kind)
+        let (reach, hiddenIn) = try decodeReach(obj, member: member)
+        return ModifierSpec(id: id, name: name, enabled: enabled, kind: kind, reach: reach, hiddenIn: hiddenIn)
     }
 
     // MARK: - Hierarchy & Limit Validation (DOC-02)
@@ -2972,7 +2976,7 @@ public enum PackageCodec {
     // MARK: - Skeleton, Skin Binding & Shape Key Codecs (V1.5 / Track A)
 
     private static let skeletonKnownKeys: Set<String> = [
-        "id", "name", "joints", "poseOverrides", "ikConstraints", "rigAuthoring"
+        "id", "name", "joints", "poseOverrides", "ikConstraints", "rigAuthoring", "carrier"
     ]
 
     public static func encodeSkeleton(
@@ -3040,6 +3044,13 @@ public enum PackageCodec {
             try skeleton.validateRig()
             obj["rigAuthoring"] = try CanonicalJSONParser.parse(
                 data: JSONEncoder().encode(rig), memberName: member, limits: limits)
+        }
+
+        // Written only where it is used, so that other rigs keep their bytes.
+        if let carrier = skeleton.carrier {
+            var item: [String: CanonicalJSONValue] = ["objectID": .string(carrier.objectID.uuidString), "inverse": .array(carrier.inverse.values.map { .double($0 == 0 ? 0 : $0) })]
+            if let clip = carrier.clipID { item["clipID"] = .string(clip.uuidString) }
+            obj["carrier"] = .object(item)
         }
 
         if !skeleton.poseOverrides.isEmpty {
@@ -3229,6 +3240,15 @@ public enum PackageCodec {
             } catch {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid rig authoring data: \(error)")
             }
+        }
+        if let value = dict["carrier"] {
+            guard let item = value.objectValue, Set(item.keys).subtracting(["clipID"]) == ["objectID", "inverse"], let id = item["objectID"]?.stringValue.flatMap({ ObjectID(uuidString: $0) }),
+                  let numbers = item["inverse"]?.arrayValue?.compactMap(\.doubleValue), let inverse = try? ChildOfInverse(values: numbers) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "The carrier needs an object and an affine inverse.")
+            }
+            let clip = item["clipID"]?.stringValue.flatMap { ClipID(uuidString: $0) }
+            guard item["clipID"] == nil || clip != nil else { throw StorageError.schemaValidationFailed(member: member, detail: "The clip of a figure needs an id.") }
+            skeleton.carrier = RigCarrier(objectID: id, inverse: inverse, clipID: clip)
         }
         return (skeleton, lossless)
     }
@@ -3496,6 +3516,7 @@ public enum PackageCodec {
                 "parameters": .object(paramsObj)
             ]
             if node.muted { properties["muted"] = .bool(true) }
+            if let group = node.group { properties["group"] = .string(group.uuidString) }
             if let fields = node.fields {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -3520,6 +3541,13 @@ public enum PackageCodec {
             })
         }
         if !graph.inputValues.isEmpty { encoded["inputValues"] = .object(graph.inputValues.mapValues(encodeNodeValue)) }
+        if !graph.groups.isEmpty {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            encoded["groups"] = .array(try graph.groups.map {
+                .object(try CanonicalJSONParser.parseObject(data: try encoder.encode($0), memberName: "scene.json", limits: limits))
+            })
+        }
         return .object(encoded)
     }
 
@@ -3571,8 +3599,15 @@ public enum PackageCodec {
             guard nObj["muted"] == nil || nObj["muted"]?.boolValue != nil else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid mute state on '\(nName)'.")
             }
+            var group: NodeGroupID?
+            if let raw = nObj["group"] {
+                guard let known = raw.stringValue.flatMap(NodeGroupID.init(uuidString:)) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid group on '\(nName)'.")
+                }
+                group = known
+            }
             nodes.append(GeometryNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos,
-                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false))
+                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false, group: group))
         }
         var links: [NodeLink] = []
         links.reserveCapacity(linksArr.count)
@@ -3602,8 +3637,22 @@ public enum PackageCodec {
                 inputValues[key] = try decodeNodeValue(value, member: member, path: "geometryGraph.inputValues.\(key)")
             }
         }
+        var groups: [GeometryNodeGroup] = []
+        if let raw = obj["groups"] {
+            guard let items = raw.arrayValue, items.count <= GeometryNodeGraph.groupLimit else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid groups on '\(name)'.")
+            }
+            for item in items {
+                do {
+                    groups.append(try JSONDecoder().decode(GeometryNodeGroup.self,
+                                                           from: try CanonicalJSONEncoder.encode(item, memberName: member, limits: limits)))
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid group on '\(name)'.")
+                }
+            }
+        }
         let graph = GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links, formatVersion: version,
-                                      inputs: inputs, inputValues: inputValues)
+                                      inputs: inputs, inputValues: inputValues, groups: groups)
         let encoded = try encodeGeometryNodeGraph(graph, limits: limits)
         // Protect nested additions by newer readers, including socket defaults
         // and group definitions that Codable would otherwise drop on resave.

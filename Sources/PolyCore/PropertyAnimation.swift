@@ -7,7 +7,7 @@ public enum AnimatedChannel: String, Codable, CaseIterable, Sendable {
     case cameraSensorWidth, cameraSensorHeight, cameraShiftX, cameraShiftY, cameraFocusDistance, cameraFStop
     case baseRed, baseGreen, baseBlue, opacity, roughness, metallic, emissionRed, emissionGreen, emissionBlue
     case jointX, jointY, jointZ, jointAngle, shapeWeight
-    case bevelWidth, thickness, deformFactor, geometryInput, shaderInput, custom
+    case bevelWidth, thickness, deformFactor, modifierNumber, geometryInput, shaderInput, custom
 
     public var isObjectProperty: Bool {
         switch self {
@@ -51,10 +51,10 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
         let material = doc.materials[MaterialID(rawValue: owner)]
         let axis = channel.component
         let needsElement: Bool = switch channel {
-        case .jointX, .jointY, .jointZ, .jointAngle, .shapeWeight, .bevelWidth, .thickness, .deformFactor, .geometryInput, .constraintInfluence: true
+        case .jointX, .jointY, .jointZ, .jointAngle, .shapeWeight, .bevelWidth, .thickness, .deformFactor, .modifierNumber, .geometryInput, .constraintInfluence: true
         default: false
         }
-        let needsKey = channel == .geometryInput || channel == .shaderInput || channel == .custom
+        let needsKey = channel == .geometryInput || channel == .shaderInput || channel == .custom || channel == .modifierNumber
         guard (element != nil) == needsElement, (key != nil) == needsKey,
               key.map({ !$0.isEmpty && $0.utf8.count <= 128 }) ?? true else {
             throw DriverError(description, "Invalid path components.")
@@ -101,9 +101,13 @@ public struct AnimatedPath: Hashable, Codable, Sendable, CustomStringConvertible
                 default: break
                 }
             }
+        case .modifierNumber:
+            if let key, let value = host?.kind.meshData?.modifiers.first(where: { $0.id.rawValue == element })?[number: key] { return value }
         case .geometryInput:
             if let node = host?.kind.meshData?.geometryGraph?.nodes.first(where: { $0.id.rawValue == element }),
                let key, case .float(let value) = node.parameters[key] { return value }
+            if let graph = host?.kind.meshData?.geometryGraph, let key, let node = graph.nodes.first(where: { $0.id.rawValue == element }),
+               case .float(let value) = graph.setting(key, of: node), node.kind == .group { return value }
             if let graph = host?.kind.meshData?.geometryGraph, graph.id.rawValue == element, let key,
                let value = graph.animatedValue(key) { return value }
         case .shaderInput:
@@ -266,6 +270,13 @@ public struct PropertyAnimation: Codable, Hashable, Sendable {
 }
 
 extension PropertyAnimation {
+    /// Keys, drivers and settings of deleted objects go with them. What others read from them stays, so validation still refuses that.
+    func removingOwners(_ ids: Set<ObjectID>) -> PropertyAnimation? {
+        func isGone(_ path: AnimatedPath) -> Bool { ids.contains(ObjectID(rawValue: path.owner)) }
+        let result = PropertyAnimation(curves: curves.filter { !isGone($0.target) }, drivers: drivers.filter { !isGone($0.target) }, custom: custom.filter { !isGone($0.path) })
+        return result.isEmpty ? nil : result
+    }
+
     /// Handles and eases go with their keys. Settings that never had a key stay, so validation still refuses them.
     func droppingSettings(ofKeysRemovedFrom old: PropertyAnimation?) -> PropertyAnimation {
         var result = self

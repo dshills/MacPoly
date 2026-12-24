@@ -83,6 +83,10 @@ struct ViewportContainerView: View {
                         guard let viewportView else { return }
                         viewportView.window?.makeFirstResponder(viewportView)
                     }
+                    .onChange(of: editorState.lastAction.focusRequests) { _, _ in
+                        guard let viewportView else { return }
+                        viewportView.window?.makeFirstResponder(viewportView)
+                    }
                 } else {
                     metalUnavailableFallbackView
                 }
@@ -101,10 +105,10 @@ struct ViewportContainerView: View {
                 }
 
                 if editorState.agent?.isQuiet != true {
+                    if editorState.select.owns(editorState) { SelectCanvasOverlay(tool: editorState.select, editor: editorState) }
                     if let pointer = editorState.toolPointer, let session = editorState.modalSession {
                         ToolPointerReadout(text: editorState.pointerReadout(session) ?? modalDetailSummary(session), pointer: pointer, area: geo.size)
                     }
-
                     if editorState.paint.isOn { PaintCanvasOverlay(paint: editorState.paint, editor: editorState) }
 
                     StudioCanvasControls(editor: editorState, chrome: chrome) {
@@ -112,14 +116,17 @@ struct ViewportContainerView: View {
                             gizmoReadoutHUD(readout: gizmoReadout, session: drag)
                         }
                         if let session = editorState.modalSession {
-                            // Beside the view controls and above the tool rail, without pushing either.
+                            // Below the top row and beside the view controls, without pushing either.
                             ViewThatFits(in: .horizontal) {
                                 modalHUDView(session, details: true)
                                 modalHUDView(session, details: false)
                             }
-                            .frame(width: geo.size.width - (geo.size.width >= 800 ? 170 : 120), alignment: .leading)
+                            .padding(.leading, besideTools(geo.size))
+                            .frame(width: max(200, geo.size.width - (geo.size.width >= 800 ? 170 : 120)), alignment: .topLeading)
                             .frame(width: 0, alignment: .topLeading)
                         }
+                        if editorState.selection.mode != .sculpt { LastActionCard(editor: editorState, few: geo.size.height < 900 ? 2 : 4).padding(.leading, besideTools(geo.size)).frame(width: 0, alignment: .topLeading) }
+                        if editorState.select.owns(editorState), !editorState.knife.owns(editorState), !editorState.quadDraw.owns(editorState), !editorState.paint.isOn { SelectHUD(editor: editorState) }
                         if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
                         VolumeHUD(editor: editorState)
                         if let id = editorState.cameraView.active(in: editorState), case .camera(let camera)? = editorState.snapshot.objects[id]?.kind {
@@ -160,6 +167,12 @@ struct ViewportContainerView: View {
         .onChange(of: editorState.preferences.appearance) { editorState.onRequestViewportRedraw?() }
     }
 
+    /// The tool column starts right below the top row in a low window, so a card then stands beside it.
+    private func besideTools(_ size: CGSize) -> CGFloat {
+        guard !editorState.viewportOnly, editorState.selection.mode != .sculpt, size.height < 900 || editorState.lastAction.showsAll else { return 0 }
+        return size.width >= 800 && size.height >= 560 ? 70 : 52
+    }
+
     @ViewBuilder
     private var statusBadges: some View {
         // The camera's own bar says so where it shows.
@@ -167,6 +180,14 @@ struct ViewportContainerView: View {
            editorState.cameraView.active(in: editorState) == nil {
             notice("Looking through \(name)", "video.fill", help: "Click to look around freely") { editorState.toggleActiveSceneCameraView() }
                 .accessibilityIdentifier("macpoly.viewport.activeCameraBadge")
+        }
+        if editorState.snapshot.isolatedObjectIDs != nil {
+            notice("Isolated", "scope", help: "Click to show the whole scene again") { editorState.changeVisibility(.isolate) }
+                .accessibilityIdentifier("macpoly.viewport.isolatedBadge")
+        }
+        if let hidden = editorState.hiddenCountText {
+            notice(hidden, "eye.slash", help: "Click to show again what is hidden") { editorState.changeVisibility(.reveal) }
+                .accessibilityIdentifier("macpoly.viewport.hiddenPartsBadge")
         }
         if editorState.usedReducedSubdivision {
             notice(editorState.isNavigatingAtReducedDetail ? "Simplified while moving" : "Simplified in this view", "square.3.layers.3d.down.right",
@@ -319,12 +340,12 @@ struct ViewportContainerView: View {
             return "Axis: \(axisStr) · Value: \(valStr)"
         case .extrude(_, _, let dist, _):
             let count = editorState.selection.componentCount(in: .face)
-            return "\(count) face(s) · Distance: \(unit.format(dist))"
+            return "\(StudioGuide.count(count, "face")) · Distance \(unit.format(dist))"
         case .inset(_, let faces, let thick, let depth):
-            return "\(faces.count) face(s) · Thickness: \(unit.format(thick)) · Depth: \(unit.format(depth))"
+            return "\(StudioGuide.count(faces.count, "face")) · Thickness \(unit.format(thick)) · Depth \(unit.format(depth))"
         case .bevel(_, let edges, let width, let segs):
             let value = editorState.bevelInput.isEmpty ? unit.format(width) : editorState.bevelInput
-            return "\(edges.count) edge(s) · Width \(value) · [ \(segs) segments ]"
+            return "\(StudioGuide.count(edges.count, "edge")) · Width \(value) · \(StudioGuide.count(Int(segs), "segment"))"
         case .knife(let first, let active):
             return String(format: "First %.3f · Active %.3f", first, active)
         case .vertexSlide(let factor, let neighbor, let count):

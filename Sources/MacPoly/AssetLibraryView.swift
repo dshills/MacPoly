@@ -396,6 +396,7 @@ struct AssetLibraryView: View {
             "ArticulatedRobot": ("Articulated IK Robot", "15-joint DQ-skinned figure posed with 2-Bone Analytic IK"),
             "SculptedVaseStudio": ("Sculpted Vase Studio", "Lathe vessel + Marble shader nodes + 3D Bronze typography"),
             "PhysicsDominoDrop": ("Physics & Silk Drape", "Baked rigid-body drop + smooth Emerald Silk XPBD cloth"),
+            "LowPolyIsland": ("Sunny Low-Poly Island", "Colored by painting on faces, with no textures or UV maps. Ready for a game"),
             "Windmill": ("Animated Windmill", "Complete 48-frame animated rotor, textured sails & scene"),
             "StarterProp": ("Starter Crate Prop", "Beveled & mirrored starter prop with LSCM UVs")
         ]
@@ -421,7 +422,7 @@ struct AssetLibraryView: View {
         }
         let preferredOrder = [
             "BoraBoraCoralAtollBungalows", "PandoraFloatingCrystalCitadel", "NeuschwansteinWinterFairytale", "KyotoSakuraTeahouseKoiBridge", "PetraRoseCityTreasuryCanyon", "MachuPicchuAndeanCondorTemple", "ParisianAstralPortalEiffel", "VenetianCarnivalGondolaPiazza", "CyberRainStormSkyline", "DutchWindmillTulipCanals", "GoldenGateTwilightBay", "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "KintsugiCelestialSanctuary", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "VolcanicMayanSanctuary", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "CelestialHarpObservatory", "CosmicBiplaneOdyssey", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "LeicaOpticalAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "RenaissanceCathedral", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "IridescentArtGallery", "MidCenturyLounge", "VenetianCanalBridge", "CosmicObservatory", "JewelersAtelier", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", "MechanicalShowcase", "ModernPavilion",
-            "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
+            "LowPolyIsland", "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
         ]
         return results.sorted { a, b in

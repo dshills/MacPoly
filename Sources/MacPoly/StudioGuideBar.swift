@@ -19,12 +19,17 @@ struct StudioGuideBar: View {
         now.componentCount = editor.selection.totalComponentCount
         now.sceneIsEmpty = editor.snapshot.objects.isEmpty
         now.toolPreview = editor.modalSession?.title
+        if case .tool(let tool, _, _) = editor.modalSession {
+            now.toolTakesValue = editor.meshToolField != nil
+            now.toolHasChoices = !tool.parameters.isEmpty
+        }
         now.sculptOutline = editor.sculptTool.owns(editor) ? editor.sculptTool.gesture?.result : nil
         now.knifePoints = editor.knife.owns(editor) ? editor.knife.pointCount : nil
         if editor.rig.owns(editor) {
             now.rig = switch editor.rig.stage {
             case .pose: .pose(bones: editor.rig.bones.count)
             case .weights: .weights(gradient: editor.rig.weights.brush == .gradient)
+            case .area: .area(gradient: editor.rig.weights.brush == .gradient)
             case .human: .human
             case nil: nil
             }
@@ -138,6 +143,7 @@ struct StudioGuideBar: View {
             .help("Other apps can work in this scene through MCP. Click for settings.")
             .accessibilityIdentifier("macpoly.status.mcpPill")
         }
+        history
         problems
         if editor.workspace != .animate && editor.workspace != .render {
             StudioDirectorPillButton(chrome.width >= 1120 ? "Timeline" : "", systemImage: "timeline.selection", isOn: editor.showTimeline) {
@@ -155,6 +161,18 @@ struct StudioGuideBar: View {
             guard object.viewportVisible, let data = object.kind.meshData else { return total }
             return total + (editor.snapshot.meshes[data.meshID]?.faceCount ?? 0)
         }
+    }
+
+    private var history: some View {
+        Button { chrome.toggle(.history) } label: {
+            Image(systemName: "clock.arrow.circlepath").font(.system(size: 12)).foregroundStyle(.secondary).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).fixedSize()
+        .help("Go back to any earlier step (⌥⌘Z)")
+        .accessibilityLabel("History")
+        .accessibilityIdentifier("macpoly.status.history")
+        .studioPanel(.history, editor: editor, chrome: chrome, edge: .top)
+        .onChange(of: editor.lastAction.historyRequests) { chrome.panel = .history }
     }
 
     private var problems: some View {

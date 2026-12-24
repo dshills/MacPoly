@@ -40,36 +40,14 @@ public struct MeshEditTransform: Sendable {
             throw PolyCoreError.invalidOperation("Choose a finite transform and a positive falloff radius.")
         }
         let result: simd_double4x4
-        switch motion {
-        case .move(let delta):
-            let requested: SIMD3<Double>
-            if let value = numericOverride {
-                switch constraint {
-                case .none: requested = basis.columns.0 * value
-                case .axis(let axis): requested = basis * axis.unitVector * value
-                case .plane(let normal): requested = basis * (SIMD3(repeating: 1) - normal.unitVector) * value
-                }
-            } else { requested = delta }
-            let constrained = SnapEngine.projectOntoConstraint(target: requested, origin: .zero,
-                                                               constraint: constraint, basis: basis)
-            result = Transform(translation: constrained).matrix
+        switch try resolved().motion {
+        case .move(let delta): result = Transform(translation: delta).matrix
         case .rotate(let degrees, let axis):
-            let direction: SIMD3<Double>
-            switch constraint {
-            case .none: direction = axis
-            case .axis(let a), .plane(let a): direction = basis * a.unitVector
-            }
-            guard let unit = direction.normalized(), (numericOverride ?? degrees).isFinite else {
+            guard let unit = axis.normalized(), degrees.isFinite else {
                 throw PolyCoreError.invalidOperation("Rotation needs a valid axis and angle.")
             }
-            result = Transform(rotation: Quatd(axis: unit, angleDegrees: numericOverride ?? degrees)).matrix
-        case .scale(let factors):
-            var scale = numericOverride.map { SIMD3<Double>(repeating: $0) } ?? factors
-            switch constraint {
-            case .none: break
-            case .axis(let a): scale = 1 + (scale - 1) * a.unitVector
-            case .plane(let n): scale = 1 + (scale - 1) * (SIMD3(repeating: 1) - n.unitVector)
-            }
+            result = Transform(rotation: Quatd(axis: unit, angleDegrees: degrees)).matrix
+        case .scale(let scale):
             guard scale.isFinite, min(abs(scale.x), abs(scale.y), abs(scale.z)) > 1e-12 else {
                 throw PolyCoreError.invalidOperation("Scale must be finite and nonzero.")
             }
@@ -231,7 +209,7 @@ public enum MeshEditOperation: Sendable {
         var seen = Set<MeshID>()
         for id in selection.selectedObjectIDs {
             let components = selection.components(for: id)
-            let ids = components[input].sorted()
+            var ids = components[input].sorted()
             guard includeAll || !ids.isEmpty else { continue }
             if case .cutPath(let target, _) = self, target != id { continue }
             guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID],
@@ -247,6 +225,17 @@ public enum MeshEditOperation: Sendable {
             guard ids.allSatisfy({ mesh.containsComponent($0, in: input) }) else {
                 throw PolyCoreError.invalidOperation("The component selection no longer matches the edit cage.")
             }
+            // Hidden parts take no part in an edit of the whole mesh.
+            let shown = snapshot.sculpts[data.meshID] == nil ? mesh.visibleComponents() : nil
+            if let shown {
+                guard shown[input].isSuperset(of: ids) else { throw PolyCoreError.invalidOperation("Reveal the hidden parts before editing them.") }
+                switch self {
+                case .triangulate, .recalculateNormals: throw PolyCoreError.invalidOperation("Reveal the hidden faces first. This changes the whole mesh.")
+                case .cutPath: break
+                default: if includeAll { ids = shown[input].sorted() }
+                }
+            }
+            let wholeMesh = includeAll && shown == nil
             let output: MeshEditResult
             var sources: [MeshVertexSource]?
             var toolDomain: ComponentDomain?
@@ -286,7 +275,7 @@ public enum MeshEditOperation: Sendable {
                 let made = try mesh.apply(tool, values, domain: input, ids: ids, world: worldMatrices[id] ?? snapshot.worldMatrix(objectID: id),
                                           pivot: try snapshot.selectionCenter(selection, worldMatrices: worldMatrices))
                 guard let domain = made.domain else {
-                    outputs.append((data.meshID, made.result.mesh))
+                    outputs.append((data.meshID, try mesh.protectingHiddenParts(in: made.result.mesh, onlyMoves: true)))
                     continue
                 }
                 output = made.result
@@ -341,7 +330,7 @@ public enum MeshEditOperation: Sendable {
                 output = try mesh.mergeVertices(vertexIDs: ids, toActive: toActive,
                                                 activeVertexID: components.active ?? 0).get()
             case .weld(let distance):
-                output = try mesh.weldByDistance(vertexIDs: includeAll ? nil : ids, distance: distance).get()
+                output = try mesh.weldByDistance(vertexIDs: wholeMesh ? nil : ids, distance: distance).get()
                 if output.remap.mergedCount == 0 { continue }
             case .poke(let offset):
                 let refined = try mesh.pokeFaces(faceIDs: ids, offset: offset).get()
@@ -353,7 +342,7 @@ public enum MeshEditOperation: Sendable {
                 let spun = try mesh.spinFaces(faceIDs: ids, axis: axis, angleDegrees: degrees, steps: steps).get()
                 output = mesh.refinedResult(spun, selectedFaces: ids)
             case .smooth, .sphere, .shrinkFatten:
-                let vertices = includeAll ? nil : try mesh.componentVertices(input, ids: ids)
+                let vertices = wholeMesh ? nil : try mesh.componentVertices(input, ids: ids)
                 let edited: MeshHandle
                 switch self {
                 case .smooth(let factor, let iterations):
@@ -364,7 +353,7 @@ public enum MeshEditOperation: Sendable {
                     edited = try mesh.shrinkFatten(vertexIDs: vertices, distance: distance).get()
                 default: throw PolyCoreError.invalidOperation("Unsupported vertex operation.")
                 }
-                outputs.append((data.meshID, edited))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited, onlyMoves: true)))
                 continue
             case .mergeFaces(let settings):
                 output = try mesh.mergeFaces(faceIDs: ids, settings: settings).get()
@@ -374,20 +363,21 @@ public enum MeshEditOperation: Sendable {
                 continue
             case .edgeFlags(let set, let clear):
                 let edited = try mesh.setEdgeFlags(edgeIDs: ids, setFlags: set, clearFlags: clear).get()
-                outputs.append((data.meshID, edited.mesh))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited.mesh)))
                 continue
             case .edgeCrease(let weight):
                 let edited = try mesh.settingCreases(edgeIDs: ids, weights: Array(repeating: weight, count: ids.count))
-                outputs.append((data.meshID, edited))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
                 continue
             case .edgeValues(let values):
-                outputs.append((data.meshID, try mesh.setting(values, edgeIDs: ids, world: worldMatrices[id] ?? snapshot.worldMatrix(objectID: id))))
+                let edited = try mesh.setting(values, edgeIDs: ids, world: worldMatrices[id] ?? snapshot.worldMatrix(objectID: id))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
                 continue
             case .flipNormals, .recalculateNormals:
                 let edited: MeshHandle
-                if case .flipNormals = self { edited = try mesh.flipNormals(faceIDs: includeAll ? nil : ids).get().mesh }
+                if case .flipNormals = self { edited = try mesh.flipNormals(faceIDs: wholeMesh ? nil : ids).get().mesh }
                 else { edited = try mesh.recalculateNormals(outward: true).get().mesh }
-                outputs.append((data.meshID, edited))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
                 continue
             case .triangulate:
                 output = try mesh.commitTriangulate().get()
@@ -404,7 +394,9 @@ public enum MeshEditOperation: Sendable {
                     carried += snapshot.carryingVertexData(data.meshID, from: mesh, to: output.mesh, sources: sources)
                 } else { try snapshot.requireUnboundVertices(data.meshID) }
             }
-            outputs.append((data.meshID, output.mesh))
+            var onlyMoves = false
+            if case .transform = self { onlyMoves = true }
+            outputs.append((data.meshID, try mesh.protectingHiddenParts(in: output.mesh, onlyMoves: onlyMoves)))
             remaps[id] = output.remap
             for note in output.notes where !notes.contains(note) { notes.append(note) }
             if case .transform = self { continue }
@@ -644,7 +636,7 @@ public extension MeshEditOperation {
         }
         for object in snapshot.objects.values where !deleting.contains(object.id) {
             let targets = object.constraints.compactMap { $0.kind.dependency }
-            let modifiers = object.kind.meshData?.modifiers.compactMap { $0.kind.targetObjectID } ?? []
+            let modifiers = object.kind.meshData?.modifiers.flatMap(\.targetObjectIDs) ?? []
             guard deleting.isDisjoint(with: targets), deleting.isDisjoint(with: modifiers) else {
                 throw PolyCoreError.invalidOperation("Reassign the constraint or modifier targeting a joined object first.")
             }

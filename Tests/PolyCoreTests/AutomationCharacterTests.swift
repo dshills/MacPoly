@@ -19,7 +19,10 @@ final class AutomationCharacterTests: XCTestCase {
         XCTAssertNil(made.results[1]["grip"])
         let armed = try run([["op": "character.moves", "skeletonID": rig, "moves": ["frontFlip", "twoHandChop"]]], on: made.scene)
         XCTAssertEqual((armed.results[0]["grip"] as? [String: Any])?["bone"] as? String, "Hand.R")
-        for wrong: [String: Any] in [["op": "character.moves", "skeletonID": rig, "moves": ["walk"]], ["op": "character.moves", "skeletonID": rig, "moves": ["fly"]], ["op": "motion.check", "skeletonID": rig],
+        let detailed = try run([["op": "character.add", "id": UUID().uuidString, "skeletonID": UUID().uuidString, "name": "Fine", "detail": "medium", "belt": [0.5, 0.1, 0.1, 1], "moves": ["idle"]]], on: .makeEmpty())
+        XCTAssertTrue(detailed.scene.materials.values.contains { $0.name == "Fine Belt" && abs($0.baseColorFactor.x - 0.5) < 1e-6 })
+        XCTAssertGreaterThan(try XCTUnwrap(detailed.scene.meshes.values.map(\.vertexCount).max()), 7_000)
+        for wrong: [String: Any] in [["op": "character.add", "id": UUID().uuidString, "skeletonID": UUID().uuidString, "name": "Two", "detail": "huge"], ["op": "character.moves", "skeletonID": rig, "moves": ["walk"]], ["op": "character.moves", "skeletonID": rig, "moves": ["fly"]], ["op": "motion.check", "skeletonID": rig],
                                      ["op": "character.add", "id": id, "skeletonID": UUID().uuidString, "name": "Two"], ["op": "character.add", "id": UUID().uuidString, "skeletonID": UUID().uuidString, "name": "Two", "head": 0.9]] {
             XCTAssertThrowsError(try run([wrong], on: made.scene), "\(wrong)")
         }

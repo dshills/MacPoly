@@ -397,6 +397,25 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [saved], timeout: 10), .completed, "The second save must write the change.")
     }
 
+    /// An example lives inside the app. Its first save asks for a place, and the app stays as it was.
+    @MainActor
+    func testSavingAnExampleAsksForAPlace() throws {
+        let folder = temporaryLocation()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let project = folder.appendingPathComponent("My Windmill.macpoly/manifest.json")
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        app.menuBars.menuBarItems["Help"].click()
+        app.menuItems["Open Windmill Example"].firstMatch.click()
+        XCTAssertTrue(app.windows.matching(NSPredicate(format: "title CONTAINS 'Windmill'")).firstMatch.waitForExistence(timeout: 30))
+        app.typeKey("s", modifierFlags: [.command])
+        saveFile(as: "My Windmill", in: folder, app: app)
+        XCTAssertTrue(waitForFile(project), "The example is saved where the person chose.")
+        app.typeKey("s", modifierFlags: [.command])
+        XCTAssertFalse(app.textFields["saveAsNameTextField"].firstMatch.waitForExistence(timeout: 3), "From then on it has a place of its own.")
+    }
+
     @MainActor
     func testBuildSaveReopenAndExportProp() throws {
         let folder = temporaryLocation()
@@ -416,7 +435,7 @@ final class MacPolyUITests: XCTestCase {
             .matching(identifier: "macpoly.inspector.addModifier").firstMatch
         XCTAssertTrue(modifiers.waitForExistence(timeout: 5))
         modifiers.click()
-        app.menuItems["Simple Deform (Twist)"].firstMatch.click()
+        app.descendants(matching: .any).matching(identifier: "macpoly.inspector.addModifier.twist").firstMatch.click()
         func modifier() -> XCUIElement {
             app.buttons.matching(NSPredicate(
                 format: "identifier BEGINSWITH 'macpoly.inspector.modifier.applyThrough.'")).firstMatch
@@ -630,6 +649,7 @@ final class MacPolyUITests: XCTestCase {
         }
         let title = app.buttons["macpoly.inspector.gameAsset"]
         XCTAssertTrue(title.waitForExistence(timeout: 5), "A mesh must show the Game Asset section.")
+        reveal(title, scrolling: element("macpoly.inspector.addModifier"), in: app)
         title.click()
         let addLevel = element("macpoly.inspector.gameAsset.addLevel")
         XCTAssertTrue(addLevel.waitForExistence(timeout: 5))
@@ -854,8 +874,7 @@ final class MacPolyUITests: XCTestCase {
     /// Choosing the file and pressing one button is all it takes until a character moves.
     @MainActor
     func testAnAnimatedCharacterImportsAndPlays() throws {
-        let sample = ProcessInfo.processInfo.environment["MACPOLY_IMPORT_SAMPLE"].map { URL(fileURLWithPath: $0) }
-            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Fixtures/Parity/usd/motion.usda").standardizedFileURL
+        let sample = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "motion", withExtension: "usda"))
         let app = launchIsolatedApp()
         defer { app.terminate() }
         _ = waitForMainWindow(in: app)
@@ -873,8 +892,19 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertTrue(add.isEnabled)
         add.click()
         XCTAssertTrue(add.waitForNonExistence(timeout: 20))
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.World").firstMatch.waitForExistence(timeout: 10))
+        let own = ProcessInfo.processInfo.environment["MACPOLY_IMPORT_SAMPLE"] != nil
+        if !own { XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "macpoly.sceneTree.object.World").firstMatch.waitForExistence(timeout: 10)) }
         XCTAssertTrue(app.buttons["Pause animation"].firstMatch.waitForExistence(timeout: 10), "The character must be moving.")
+        guard own else { return }
+        // Timed pictures of a file of one's own, to see how it moves.
+        let window = app.windows.firstMatch, start = Date()
+        while Date().timeIntervalSince(start) < 9 {
+            let before = Date().timeIntervalSince(start), picture = window.screenshot(), after = Date().timeIntervalSince(start)
+            let item = XCTAttachment(screenshot: picture)
+            item.name = String(format: "watch-%.3f-%.3f", before, after)
+            item.lifetime = .keepAlways
+            self.add(item)
+        }
     }
 
     @MainActor

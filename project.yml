@@ -21,6 +21,11 @@ targets:
     platform: macOS
     sources:
       - path: Sources/PolyGeometry/src
+        excludes:
+          - pg_surface_pattern.cpp
+      # Drawing patterns into large images is fifty times slower without optimization, also in tests.
+      - path: Sources/PolyGeometry/src/pg_surface_pattern.cpp
+        compilerFlags: "-O2"
       - path: Sources/PolyGeometry/include
         buildPhase: none
     settings:
@@ -254,6 +259,10 @@ targets:
             # The Objective-C name, without the module. With a wrong name AppKit finds no writable type and turns Save off.
             NSDocumentClass: MacPolyDocument
         UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.macpoly.scene-rows
+            UTTypeDescription: Rows of the MacPoly scene list
+            UTTypeConformsTo:
+              - public.data
           - UTTypeIdentifier: com.macpoly.scene
             UTTypeDescription: MacPoly Scene Package
             UTTypeConformsTo:
@@ -410,11 +419,13 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/FollowTarget.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
       - path: Sources/MacPoly/VolumeEditing.swift
       - path: Sources/MacPoly/VolumeController.swift
       - path: Sources/MacPoly/VolumeCanvas.swift
+      - path: Sources/MacPoly/CanvasClick.swift
       - path: Sources/MacPoly/TimelineAxis.swift
       - path: Sources/MacPoly/TimelineViewState.swift
       - path: Sources/MacPoly/KeyEditSession.swift
@@ -554,6 +565,9 @@ targets:
     platform: macOS
     sources:
       - path: Tests/MacPolyUITests
+      # Read from the test's own bundle, because macOS asks before an app reads a removable drive.
+      - path: Fixtures/Parity/usd/motion.usda
+        buildPhase: resources
     dependencies:
       - target: MacPoly
 

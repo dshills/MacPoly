@@ -45,6 +45,8 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     public var shapeKeys: [ShapeKey]
     /// Optional procedural geometry node graph (V1.6 / Track C).
     public var geometryGraph: GeometryNodeGraph?
+    /// Named areas that modifiers and other tools can work on.
+    public var vertexGroups: [VertexGroup]
 
     public init(
         meshID: MeshID,
@@ -52,8 +54,10 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         modifiers: [ModifierSpec] = [],
         skinBinding: MeshSkinBinding? = nil,
         shapeKeys: [ShapeKey] = [],
-        geometryGraph: GeometryNodeGraph? = nil
+        geometryGraph: GeometryNodeGraph? = nil,
+        vertexGroups: [VertexGroup] = []
     ) {
+        self.vertexGroups = vertexGroups
         self.meshID = meshID
         self.materialSlots = materialSlots
         self.modifiers = modifiers
@@ -75,7 +79,7 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, geometryGraph
+        case meshID, materialSlots, modifiers, skinBinding, shapeKeys, geometryGraph, vertexGroups
     }
 
     public init(from decoder: any Decoder) throws {
@@ -86,6 +90,19 @@ public struct MeshObjectData: Sendable, Hashable, Codable {
         skinBinding = try c.decodeIfPresent(MeshSkinBinding.self, forKey: .skinBinding)
         shapeKeys = try c.decodeIfPresent([ShapeKey].self, forKey: .shapeKeys) ?? []
         geometryGraph = try c.decodeIfPresent(GeometryNodeGraph.self, forKey: .geometryGraph)
+        vertexGroups = try c.decodeIfPresent([VertexGroup].self, forKey: .vertexGroups) ?? []
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(meshID, forKey: .meshID)
+        try c.encode(materialSlots, forKey: .materialSlots)
+        try c.encode(modifiers, forKey: .modifiers)
+        try c.encodeIfPresent(skinBinding, forKey: .skinBinding)
+        try c.encode(shapeKeys, forKey: .shapeKeys)
+        try c.encodeIfPresent(geometryGraph, forKey: .geometryGraph)
+        // Left out when empty, so older data and its hashes stay as they were.
+        if !vertexGroups.isEmpty { try c.encode(vertexGroups, forKey: .vertexGroups) }
     }
 }
 
@@ -288,6 +305,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var unknownOptionalJSON: [String: Data]
     public var isReadOnly: Bool
     public var repairIssues: [DiagnosticItem]
+    /// Objects shown alone. Part of the session: it is undone like an edit and never written to a file.
+    public var isolatedObjectIDs: Set<ObjectID>?
 
     public init(
         documentID: DocumentID = DocumentID(),
@@ -501,8 +520,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     // MARK: - Hierarchy & Visibility Helpers (SCN-02)
 
     public func effectiveViewportVisible(objectID: ObjectID) -> Bool {
-        guard let obj = objects[objectID], obj.viewportVisible else { return false }
-        return collectionChainViewportVisible(obj.collectionID)
+        isolatedObjectIDs?.contains(objectID) != false && viewportVisibleIgnoringIsolation(objectID: objectID)
     }
 
     public func effectiveRenderVisible(objectID: ObjectID) -> Bool {
@@ -680,6 +698,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if let hdriID = environment.hdriImageID {
             set.insert(hdriID)
         }
+        for object in objects.values { for modifier in object.kind.meshData?.modifiers ?? [] { set.formUnion(modifier.imageIDs) } }
         return set
     }
 
@@ -1033,6 +1052,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     }
                     hasher.update(data: packed)
                 }
+                for group in m.vertexGroups {
+                    feedTag("vertexGroup")
+                    feedString(group.id.uuidString)
+                    feedString(group.name)
+                    feedString(group.weights.digest)
+                }
                 for shape in m.shapeKeys {
                     feedTag("morph")
                     feedString(shape.id.uuidString)
@@ -1051,6 +1076,17 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     feedString(mod.id.uuidString)
                     feedString(mod.name)
                     feedBool(mod.enabled)
+                    if let reach = mod.reach {
+                        feedTag("reach")
+                        switch reach.source {
+                        case .group(let id): feedTag("group"); feedString(id.uuidString)
+                        case .bone(let id): feedTag("bone"); feedString(id.uuidString)
+                        case .mask: feedTag("mask")
+                        case .height, .near, .picture: feedString(reach.source.signature)
+                        }
+                        feedBool(reach.inverted)
+                    }
+                    if let places = mod.hiddenIn, !places.isEmpty { feedTag("hiddenIn"); feedInt64(Int64(places.rawValue)) }
                     switch mod.kind {
                     case .mirror(let axis, let weld, let tol, let bisect):
                         feedTag("mirror"); feedString(axis.rawValue); feedBool(weld); feedDouble(tol); feedBool(bisect)
@@ -1103,6 +1139,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     feedTag("camera-optics.v1")
                     feedDouble(optics.sensorWidthMM); feedDouble(optics.sensorHeightMM); feedString(optics.fit.rawValue)
                     feedDouble(optics.shiftX); feedDouble(optics.shiftY)
+                    if optics.squeeze != 1 { feedTag("squeeze"); feedDouble(optics.squeeze) }
                     feedBool(optics.focus != nil)
                     if let focus = optics.focus {
                         feedBool(focus.isEnabled); feedDouble(focus.distance); feedOptionalID(focus.objectID)
