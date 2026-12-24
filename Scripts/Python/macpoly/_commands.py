@@ -407,9 +407,9 @@ class MeshOperations:
         """Turns faces inside out."""
         return self.edit('flipNormals', {}, faces, None, None, target)
 
-    def inset(self, thickness: float, *, depth: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
-        """Makes smaller faces inside faces."""
-        return self.edit('inset', {"thickness": thickness, "depth": depth}, faces, None, None, target)
+    def inset(self, thickness: float, *, depth: float | None = None, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+        """Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."""
+        return self.edit('inset', {"thickness": thickness, "depth": depth, "individual": individual}, faces, None, None, target)
 
     def loop_cut(self, *, count: int | None = None, slide: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
         """Adds rings of edges across a strip of faces."""

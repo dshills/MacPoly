@@ -7228,7 +7228,7 @@
             "type" : "number"
           },
           "intensity" : {
-            "description" : "Intensity (lux for directional, candela for point/spot).",
+            "description" : "Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.",
             "type" : "number"
           },
           "kind" : {

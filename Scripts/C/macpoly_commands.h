@@ -80,8 +80,9 @@ void mp_flip_normals(mp_object object, mp_parts parts);
 typedef struct {
     double thickness;
     mp_number depth; /* optional */
+    mp_flag individual; /* optional */
 } mp_inset_settings;
-/* Makes smaller faces inside faces. */
+/* Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual. */
 void mp_inset(mp_object object, mp_parts parts, mp_inset_settings settings);
 
 typedef struct {

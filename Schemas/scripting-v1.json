@@ -6012,9 +6012,14 @@
           "name" : "depth",
           "required" : false,
           "type" : "number"
+        },
+        {
+          "name" : "individual",
+          "required" : false,
+          "type" : "flag"
         }
       ],
-      "summary" : "Makes smaller faces inside faces."
+      "summary" : "Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."
     },
     {
       "name" : "loopCut",

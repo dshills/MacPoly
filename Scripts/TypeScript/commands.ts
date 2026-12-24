@@ -956,6 +956,7 @@ export interface ExtrudeSettings {
 export interface InsetSettings {
   thickness: number;
   depth?: number;
+  individual?: boolean;
 }
 
 /** For mesh.loopCut. */
@@ -2191,7 +2192,7 @@ export class Mesh {
     await this.object.scene.meshEdit({ id: this.object.id, operation: "flipNormals", ...parts });
   }
 
-  /** Makes smaller faces inside faces. */
+  /** Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual. */
   async inset(parts: Parts, settings: InsetSettings): Promise<void> {
     await this.object.scene.meshEdit({ id: this.object.id, operation: "inset", ...parts, settings });
   }

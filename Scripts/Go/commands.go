@@ -1867,11 +1867,12 @@ func (m Mesh) FlipNormals(parts Parts) error {
 
 // InsetSettings are for Mesh.Inset.
 type InsetSettings struct {
-	Thickness float64  `json:"thickness"`
-	Depth     *float64 `json:"depth,omitempty"`
+	Thickness  float64  `json:"thickness"`
+	Depth      *float64 `json:"depth,omitempty"`
+	Individual *bool    `json:"individual,omitempty"`
 }
 
-// Inset: Makes smaller faces inside faces.
+// Inset: Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
 func (m Mesh) Inset(parts Parts, settings InsetSettings) error {
 	return m.edit(parts, "inset", settings)
 }
