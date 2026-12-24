@@ -350,6 +350,7 @@ struct RigWorkspace: View {
                     update { armature in
                         guard let i = armature.ikConstraints.firstIndex(where: { $0.id == ik.id }) else { return }
                         armature.ikConstraints[i].poleTargetPosition = pole
+                        armature.ikConstraints[i].poleObjectID = nil
                     }
                 }
                 Button("Match to FK") {

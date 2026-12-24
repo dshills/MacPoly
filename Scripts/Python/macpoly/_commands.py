@@ -7,7 +7,7 @@ Quaternion = Tuple[float, float, float, float]
 Color = Tuple[float, float, float, float]
 
 PROTOCOL = 1
-PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit')
+PERMISSIONS = ('document.read', 'document.edit', 'mesh.read', 'mesh.edit', 'material.read', 'material.edit', 'modifier.read', 'modifier.edit', 'tools.run')
 BATCH = 512
 
 # The buffer fields of each command, which travel as base64.
@@ -57,9 +57,29 @@ class Commands:
         """Shows or hides objects in the view."""
         return self.command('object.visibility', **{"ids": ids, "visible": visible})
 
+    def object_lock(self, *, ids: Sequence[str], locked: bool) -> dict:
+        """Locks objects so that they cannot be changed, or unlocks them."""
+        return self.command('object.lock', **{"ids": ids, "locked": locked})
+
+    def object_collection(self, *, ids: Sequence[str], collection_id: str) -> dict:
+        """Moves objects into a collection."""
+        return self.command('object.collection', **{"ids": ids, "collectionID": collection_id})
+
     def object_remove(self, *, ids: Sequence[str]) -> dict:
         """Deletes objects and keeps their children."""
         return self.command('object.remove', **{"ids": ids})
+
+    def collections_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
+        """Lists the collections in the project, one page at a time."""
+        return self.command('collections.list', **{"offset": offset, "count": count})
+
+    def collection_add(self, *, collection_id: str, name: str, parent_collection_id: str | None = None) -> dict:
+        """Adds a collection, inside another one if you name it."""
+        return self.command('collection.add', **{"collectionID": collection_id, "name": name, "parentCollectionID": parent_collection_id})
+
+    def collection_set(self, *, collection_id: str, name: str | None = None, parent_collection_id: str | None = None, visible: bool | None = None, render_visible: bool | None = None, locked: bool | None = None) -> dict:
+        """Renames, moves, shows, hides or locks a collection."""
+        return self.command('collection.set', **{"collectionID": collection_id, "name": name, "parentCollectionID": parent_collection_id, "visible": visible, "renderVisible": render_visible, "locked": locked})
 
     def selection_get(self) -> dict:
         """Lists the selected objects. The last one is active."""
@@ -97,6 +117,78 @@ class Commands:
         """Runs one mesh operation, such as extrude or bevel, on part of a mesh."""
         return self.command('mesh.edit', **{"id": id, "operation": operation, "vertices": vertices, "edges": edges, "faces": faces, "target": target, "settings": settings})
 
+    def mesh_layers(self, *, id: str) -> dict:
+        """Lists the UV maps and color layers of a mesh."""
+        return self.command('mesh.layers', **{"id": id})
+
+    def mesh_add_layer(self, *, id: str, layer: Literal["uv", "color"], name: str) -> dict:
+        """Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one."""
+        return self.command('mesh.addLayer', **{"id": id, "layer": layer, "name": name})
+
+    def mesh_set_layer(self, *, id: str, layer: Literal["uv", "color"], layer_id: int, name: str | None = None, index: int | None = None, active: bool | None = None, render: bool | None = None) -> dict:
+        """Renames or moves a UV map or color layer, or makes it the one to edit or to render."""
+        return self.command('mesh.setLayer', **{"id": id, "layer": layer, "layerID": layer_id, "name": name, "index": index, "active": active, "render": render})
+
+    def mesh_remove_layer(self, *, id: str, layer: Literal["uv", "color"], layer_id: int) -> dict:
+        """Removes a UV map or color layer."""
+        return self.command('mesh.removeLayer', **{"id": id, "layer": layer, "layerID": layer_id})
+
+    def physics_refine(self, *, id: str) -> dict:
+        """Splits the faces of cloth or a soft body that has too few to bend."""
+        return self.command('physics.refine', **{"id": id})
+
+    def rigs_list(self) -> dict:
+        """Lists the armatures in the project."""
+        return self.command('rigs.list', **{})
+
+    def rig_get(self, *, skeleton_id: str) -> dict:
+        """Lists the bones, saved poses, IK chains and driven shapes of an armature."""
+        return self.command('rig.get', **{"skeletonID": skeleton_id})
+
+    def rig_remove(self, *, skeleton_id: str) -> dict:
+        """Deletes an armature. Meshes bound to it keep their shape."""
+        return self.command('rig.remove', **{"skeletonID": skeleton_id})
+
+    def rig_lock_bone(self, *, skeleton_id: str, bone_id: str, locked: bool) -> dict:
+        """Protects the weights of a bone from changes, or frees them."""
+        return self.command('rig.lockBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "locked": locked})
+
+    def rig_parent_bone(self, *, skeleton_id: str, bone_id: str, parent_bone_id: str | None = None) -> dict:
+        """Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone."""
+        return self.command('rig.parentBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "parentBoneID": parent_bone_id})
+
+    def rig_mirror_bone(self, *, skeleton_id: str, bone_id: str) -> dict:
+        """Copies a bone and those below it to the other side."""
+        return self.command('rig.mirrorBone', **{"skeletonID": skeleton_id, "boneID": bone_id})
+
+    def rig_remove_pose(self, *, skeleton_id: str, pose_id: str) -> dict:
+        """Deletes a saved pose."""
+        return self.command('rig.removePose', **{"skeletonID": skeleton_id, "poseID": pose_id})
+
+    def rig_match_ik(self, *, skeleton_id: str, ik_id: str, value: float | None = None) -> dict:
+        """Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump."""
+        return self.command('rig.matchIK', **{"skeletonID": skeleton_id, "ikID": ik_id, "value": value})
+
+    def rig_remove_ik(self, *, skeleton_id: str, ik_id: str) -> dict:
+        """Removes an IK chain."""
+        return self.command('rig.removeIK', **{"skeletonID": skeleton_id, "ikID": ik_id})
+
+    def rig_drive_shape(self, *, skeleton_id: str, id: str, shape_key_id: str, bone_id: str | None = None, rotation: Quaternion | None = None, falloff_degrees: float | None = None, value: float | None = None, enabled: bool | None = None) -> dict:
+        """Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."""
+        return self.command('rig.driveShape', **{"skeletonID": skeleton_id, "id": id, "shapeKeyID": shape_key_id, "boneID": bone_id, "rotation": rotation, "falloffDegrees": falloff_degrees, "value": value, "enabled": enabled})
+
+    def character_add(self, *, id: str, skeleton_id: str, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, height: float | None = None, head: float | None = None, legs: float | None = None, width: float | None = None, skin: Color | None = None, hair: Color | None = None, top: Color | None = None, bottom: Color | None = None, shoes: Color | None = None, eyes: Color | None = None, translation: Vector | None = None, turn_degrees: float | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None) -> dict:
+        """Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear."""
+        return self.command('character.add', **{"id": id, "skeletonID": skeleton_id, "name": name, "build": build, "height": height, "head": head, "legs": legs, "width": width, "skin": skin, "hair": hair, "top": top, "bottom": bottom, "shoes": shoes, "eyes": eyes, "translation": translation, "turnDegrees": turn_degrees, "moves": moves, "style": style, "speed": speed, "fps": fps})
+
+    def character_moves(self, *, skeleton_id: str, name: str | None = None, moves: Sequence[str] | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, speed: float | None = None, fps: int | None = None, replace: bool | None = None) -> dict:
+        """Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand."""
+        return self.command('character.moves', **{"skeletonID": skeleton_id, "name": name, "moves": moves, "style": style, "speed": speed, "fps": fps, "replace": replace})
+
+    def motion_check(self, *, skeleton_id: str, clip_id: str | None = None, speed: float | None = None) -> dict:
+        """Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."""
+        return self.command('motion.check', **{"skeletonID": skeleton_id, "clipID": clip_id, "speed": speed})
+
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
         """Lists the materials in the project, one page at a time."""
         return self.command('materials.list', **{"offset": offset, "count": count})
@@ -116,6 +208,18 @@ class Commands:
     def material_set(self, *, material_id: str, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Renames a material or changes its settings."""
         return self.command('material.set', **{"materialID": material_id, "name": name, "settings": settings})
+
+    def material_copy(self, *, material_id: str, new_material_id: str, name: str | None = None) -> dict:
+        """Makes a copy of a material."""
+        return self.command('material.copy', **{"materialID": material_id, "newMaterialID": new_material_id, "name": name})
+
+    def material_remove(self, *, material_id: str) -> dict:
+        """Deletes a material that no object uses."""
+        return self.command('material.remove', **{"materialID": material_id})
+
+    def materials_remove_unused(self) -> dict:
+        """Deletes every material that no object uses."""
+        return self.command('materials.removeUnused', **{})
 
     def material_assign(self, *, id: str, material_id: str, slot: int | None = None) -> dict:
         """Puts a material on an object."""

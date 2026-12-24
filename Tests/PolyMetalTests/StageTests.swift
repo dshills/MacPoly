@@ -1,0 +1,283 @@
+import MetalKit
+import PolyCore
+import PolyEvaluation
+import XCTest
+@testable import PolyMetal
+
+final class StageTests: XCTestCase {
+    private func packet(_ change: (inout DocumentSnapshot) -> Void = { _ in }) -> RenderPacket {
+        var scene = DocumentSnapshot.makeDefault()
+        change(&scene)
+        return SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1)
+    }
+
+    func testEveryLookGivesFiniteLight() {
+        for look in StageLook.allCases {
+            for dark in [false, true] {
+                let light = StageLight.values(look, dark: dark)
+                XCTAssertEqual(simd_length(light.toKey), 1, accuracy: 1e-4)
+                XCTAssertGreaterThan(light.toKey.y, 0, "The key light stands above the ground")
+                XCTAssertTrue(light.panorama(width: 64, height: 32).allSatisfy { $0.isFinite && $0 >= 0 })
+            }
+        }
+    }
+
+    func testEditLinesStandOutFromTheMaterial() throws {
+        func cage(_ color: SIMD3<Double>) throws -> CageColors {
+            let scene = packet { scene in
+                for id in scene.materials.keys { scene.materials[id]?.name = "Paint"; scene.materials[id]?.baseColorFactor = SIMD4(color, 1) }
+            }
+            return StageFinish.palette(.gallery).cage(on: try XCTUnwrap(scene.instances.first), in: scene)
+        }
+        XCTAssertEqual(try cage(SIMD3(0.02, 0.05, 0.16)), .onDark)
+        XCTAssertEqual(try cage(SIMD3(0.82, 0.82, 0.80)), .onLight)
+    }
+
+    func testSwitchComesBackToTheSameView() {
+        typealias View = ViewSwitch.View
+        var turn = ViewSwitch()
+        XCTAssertEqual(turn.turn(View(shading: .solid), staged: true), View(shading: .materialPreview))
+        var lit = ViewSwitch()
+        XCTAssertEqual(lit.turn(View(shading: .solid), staged: false), View(shading: .sceneLit), "Its own light wins")
+
+        let lines = View(shading: .wireframe), traced = View(shading: .pathTraced), xRay = View(shading: .materialPreview, xRay: true)
+        XCTAssertEqual(turn.turn(traced, staged: true), View(shading: .solid))
+        XCTAssertEqual(turn.turn(lines, staged: true), traced)
+        XCTAssertEqual(turn.turn(traced, staged: true), lines)
+        XCTAssertEqual(turn.turn(xRay, staged: true), traced, "X-ray is a working view and goes away")
+        XCTAssertEqual(turn.turn(traced, staged: true), xRay)
+    }
+
+    func testStageLeavesTheArtistsLightAlone() {
+        XCTAssertTrue(ViewStage.suits(packet()))
+        XCTAssertFalse(ViewStage.suits(packet { $0.environment.preset = .sunset }))
+        XCTAssertFalse(ViewStage.suits(packet { $0.environment.hdriVisibleInBackground = true }))
+        XCTAssertFalse(ViewStage.suits(packet { scene in
+            for (id, object) in scene.objects {
+                if case .light(var light) = object.kind { light.kind = .point; scene.objects[id]?.kind = .light(light) }
+            }
+        }), "A lamp the artist placed is their own light")
+    }
+
+    func testFinishStandsInOnlyForMaterialsNobodyPicked() {
+        XCTAssertTrue(StageFinish.isUnpicked(nil))
+        XCTAssertTrue(StageFinish.isUnpicked(MaterialResource(name: "Default Material")))
+        XCTAssertFalse(StageFinish.isUnpicked(MaterialResource(name: "Gray")))
+        XCTAssertFalse(StageFinish.isUnpicked(MaterialResource(name: "Default Material", roughnessFactor: 0.2)))
+        let palette = StageFinish.palette(.gallery), ids = (0..<40).map { _ in ObjectID() }
+        XCTAssertGreaterThan(Set(ids.map { palette.material(for: $0, among: 40).id }).count, 1)
+        XCTAssertEqual(palette.material(for: ids[0], among: 1).id, palette.material(for: ids[0], among: 40).id)
+        XCTAssertEqual(Set(ids.map { palette.material(for: $0, among: 5000).id }).count, 1)
+    }
+
+    func testStarterMaterialsAreNew() {
+        XCTAssertTrue(Set(StageLook.gallery.starterMaterials().map(\.id)).isDisjoint(with: StageLook.gallery.starterMaterials().map(\.id)))
+    }
+
+    @MainActor
+    private func pixels(of target: any MTLTexture, _ renderer: MetalViewportRenderer) throws -> [UInt8] {
+        let device = target.device
+        let queue = try XCTUnwrap(renderer.commandQueue), row = (target.width * 4 + 255) / 256 * 256
+        let buffer = try XCTUnwrap(device.makeBuffer(length: row * target.height, options: .storageModeShared))
+        let commands = try XCTUnwrap(queue.makeCommandBuffer()), copy = try XCTUnwrap(commands.makeBlitCommandEncoder())
+        copy.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+                  sourceSize: MTLSize(width: target.width, height: target.height, depth: 1), to: buffer, destinationOffset: 0,
+                  destinationBytesPerRow: row, destinationBytesPerImage: row * target.height)
+        copy.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        let bytes = buffer.contents().assumingMemoryBound(to: UInt8.self)
+        return (0..<target.height).flatMap { y in (0..<target.width * 4).map { bytes[y * row + $0] } }
+    }
+
+    /// Draws a canvas of the default scene and returns its pixels.
+    @MainActor
+    private func draw(_ stage: ViewStage?, selected: Bool = false) throws -> [UInt8] {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
+        renderer.attach(to: view)
+        fix(view)
+        renderer.shadingMode = .materialPreview
+        renderer.stage = stage
+        let scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let selection = selected ? SelectionState(selectedObjectIDs: [cube.id], activeObjectID: cube.id) : SelectionState()
+        renderer.overlayContext = ViewportOverlayContext(options: .none, selection: selection, show3DCursor: false)
+        renderer.currentPacket = SceneEvaluator().evaluate(snapshot: scene, selection: selection, aspectRatio: 4 / 3)
+        let target = try XCTUnwrap(view.currentDrawable?.texture)
+        view.draw()
+        XCTAssertEqual(renderer.diagnostics().renderedFrameCount, 1)
+        XCTAssertEqual(renderer.diagnostics().cacheStats.uploadFailures, 0)
+        return try pixels(of: target, renderer)
+    }
+
+    @MainActor
+    func testRefinementLooksAllOverThePixelAndEndsInItsMiddle() {
+        let shifts = (0..<StageRefiner.frames).map(StageRefiner.shift)
+        XCTAssertEqual(shifts.first, .zero)
+        XCTAssertEqual(shifts.last, .zero)
+        XCTAssertTrue(shifts.allSatisfy { abs($0.x) <= 0.5 && abs($0.y) <= 0.5 })
+        XCTAssertLessThan(simd_length(shifts.reduce(.zero, +)) / Float(shifts.count), 0.05, "The picture does not drift")
+    }
+
+    /// On an M1, leftover memory showed as magenta squares that stayed for the whole refinement.
+    @MainActor
+    func testRefinementStartsCleanWhateverTheMemoryHeld() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("No Metal device") }
+        let refiner = try StageRefiner(cache: GPUResourceCache(device: device)), side = 64
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: side, height: side, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        let frame = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+        func fill(_ texture: any MTLTexture, _ value: Double, _ commands: any MTLCommandBuffer) throws {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = texture
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: value, green: value, blue: value, alpha: 1)
+            pass.colorAttachments[0].storeAction = .store
+            try XCTUnwrap(commands.makeRenderCommandEncoder(descriptor: pass)).endEncoding()
+        }
+        func begin() {
+            refiner.begin(.init(packet: UUID(), stage: ViewStage(look: .goldenHour, isDark: false), generation: 0, width: side, height: side))
+        }
+        let commands = try XCTUnwrap(queue.makeCommandBuffer())
+        try fill(frame, 0.5, commands)
+        begin()
+        let sum = refiner.add(frame, commandBuffer: commands)
+        XCTAssertFalse(sum === frame, "Averaging works on this Mac")
+        try fill(sum, .nan, commands)
+        begin()
+        for _ in 0..<3 { XCTAssertTrue(refiner.add(frame, commandBuffer: commands) === sum) }
+        let row = side * 8, buffer = try XCTUnwrap(device.makeBuffer(length: row * side, options: .storageModeShared))
+        let copy = try XCTUnwrap(commands.makeBlitCommandEncoder())
+        copy.copy(from: sum, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: side, height: side, depth: 1),
+                  to: buffer, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * side)
+        copy.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        let values = UnsafeBufferPointer(start: buffer.contents().bindMemory(to: Float16.self, capacity: side * side * 4), count: side * side * 4)
+        XCTAssertTrue(values.enumerated().allSatisfy { $0.offset % 4 == 3 || abs($0.element - 0.5) < 0.01 })
+    }
+
+    /// Draws one scene again and again, as a view that stands still does.
+    @MainActor
+    func testStillViewSettlesAndThenStaysTheSame() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
+        renderer.attach(to: view)
+        fix(view)
+        renderer.shadingMode = .materialPreview
+        renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+        renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+        renderer.currentPacket = packet()
+        func settle(_ frames: Int) throws -> [UInt8] {
+            var last: (any MTLTexture)?
+            for _ in 0..<frames {
+                last = view.currentDrawable?.texture
+                view.draw()
+                try wait(for: renderer)
+            }
+            return try pixels(of: XCTUnwrap(last), renderer)
+        }
+        let first = try settle(1), settled = try settle(StageRefiner.frames + 2), later = try settle(3)
+        XCTAssertNotEqual(first, settled, "Refining changes edges")
+        XCTAssertEqual(settled, later, "A settled picture stays as it is")
+        let mean = zip(first, settled).map { abs(Double($0) - Double($1)) }.reduce(0, +) / Double(first.count)
+        XCTAssertLessThan(mean, 4, "Refining does not change the look")
+        renderer.currentPacket = packet { $0.environment.exposureStops = 1 }
+        XCTAssertNotEqual(try settle(1), settled, "A change shows at once")
+    }
+
+    /// One pixel per point on every screen. Attaching turns automatic sizes on, and a Retina screen then asks for twice
+    /// the size while the first drawable still has the old one, so the canvas skips that frame.
+    @MainActor
+    private func fix(_ view: MTKView) {
+        view.autoResizeDrawable = false
+        view.drawableSize = view.bounds.size
+    }
+
+    @MainActor
+    private func wait(for renderer: MetalViewportRenderer) throws {
+        let commands = try XCTUnwrap(renderer.commandQueue?.makeCommandBuffer())
+        commands.commit()
+        commands.waitUntilCompleted()
+    }
+
+    /// Prints how long the graphics chip works on a frame with and without the stage while the camera moves. Runs only when asked for.
+    @MainActor
+    func testFrameTimes() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_STAGE_TIMES"] == "1" else { throw XCTSkip("Set MACPOLY_STAGE_TIMES=1") }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        for (name, count) in [("1 shape", 1), ("400 shapes", 400)] {
+            var scene = DocumentSnapshot.makeDefault()
+            let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+            let mesh = MeshID()
+            scene.meshes[mesh] = .torus(id: mesh, majorRadius: 0.62, minorRadius: 0.19, majorSegments: 96, minorSegments: 32)
+            scene.objects[cube.id]?.kind = .mesh(MeshObjectData(meshID: mesh, materialSlots: [nil]))
+            for index in 1..<max(count, 2) where count > 1 {
+                var copy = try XCTUnwrap(scene.objects[cube.id])
+                copy = SceneObject(name: "T\(index)", collectionID: copy.collectionID, transform: copy.transform, kind: copy.kind)
+                copy.transform.translation = SIMD3(Double(index % 20) * 1.8, 0.19, Double(index / 20) * 1.8)
+                scene.objects[copy.id] = copy
+                scene.objectOrder.append(copy.id)
+                scene.collections[scene.rootCollectionID]?.objectIDs.append(copy.id)
+            }
+            let still = SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 16.0 / 9)
+            for (label, stage) in [("plain", nil), ("golden hour", ViewStage(look: .goldenHour, isDark: false))] {
+                let renderer = MetalViewportRenderer(device: device)
+                let view = MTKView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), device: device)
+                renderer.attach(to: view)
+                fix(view)
+                renderer.shadingMode = .materialPreview
+                renderer.stage = stage
+                renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+                renderer.currentPacket = still
+                var times: [Double] = []
+                for _ in 0..<40 {
+                    renderer.backingPropertiesChanged() // Starts the refinement over, as a moving camera does.
+                    view.draw()
+                    try wait(for: renderer)
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005)) // Lets the renderer note its time.
+                    times.append(renderer.lastGPUDurationMs)
+                }
+                let sorted = times.dropFirst(5).sorted()
+                print("STAGE \(name), \(label): \(Int(view.drawableSize.width))x\(Int(view.drawableSize.height)), median \(String(format: "%.2f", sorted[sorted.count / 2])) ms, best \(String(format: "%.2f", sorted[0])) ms, frames \(renderer.diagnostics().renderedFrameCount)")
+            }
+        }
+    }
+
+    @MainActor
+    func testStagesAndTheRimCanBeSeen() throws {
+        let plain = try draw(nil)
+        XCTAssertEqual(plain, try draw(nil), "A canvas draws the same twice")
+        var seen = [plain]
+        for look in StageLook.allCases {
+            for dark in [false, true] {
+                let frame = try draw(ViewStage(look: look, isDark: dark))
+                XCTAssertFalse(seen.contains(frame), "\(look) \(dark) looks like nothing else")
+                seen.append(frame)
+            }
+        }
+        let stage = ViewStage(look: .showroom, isDark: true)
+        let changed = zip(try draw(stage), try draw(stage, selected: true)).filter { $0 != $1 }.count
+        XCTAssertGreaterThan(changed, 200, "The rim shows")
+    }
+
+    @MainActor
+    func testStageIsOnlyForTheWorkingCanvas() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device), packet = packet()
+        XCTAssertFalse(renderer.showsStage(for: packet), "Off until someone chooses a look")
+        renderer.stage = ViewStage(look: .gallery, isDark: true)
+        XCTAssertFalse(renderer.showsStage(for: packet), "Solid stays plain")
+        renderer.shadingMode = .materialPreview
+        XCTAssertTrue(renderer.showsStage(for: packet))
+        renderer.xRayEnabled = true
+        XCTAssertFalse(renderer.showsStage(for: packet))
+        renderer.xRayEnabled = false
+        renderer.isShotPreview = true
+        XCTAssertFalse(renderer.showsStage(for: packet))
+    }
+}

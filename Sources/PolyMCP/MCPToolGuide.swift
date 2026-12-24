@@ -1,0 +1,218 @@
+import Foundation
+import PolyCore
+
+/// Helps an agent choose among several hundred tools: a short everyday list, a search for the rest,
+/// and whether a tool only looks or also changes something.
+enum MCPToolGuide {
+    // MARK: Everyday tools
+
+    static let everyday: [String] = [
+        "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands",
+        "scene_new", "scene_open", "scene_save", "scene_inspect", "scene_undo",
+        "render_frame", "render_multiview_contact_sheet",
+        "object_add_primitive", "object_add_rounded_box", "object_add_light", "object_add_camera", "object_add_empty",
+        "object_transform", "object_duplicate", "object_rename", "object_reparent", "object_delete",
+        "mesh_extrude", "mesh_boolean", "modifier_add",
+        "material_create", "material_assign",
+        "environment_set", "camera_frame_subject", "scene_auto_place_on_ground",
+        "export_glb", "export_usdz"
+    ]
+
+    static var everydaySchemas: [MCPToolSchema] { everyday.compactMap { byName[$0] } }
+    static let byName = Dictionary(MCPToolRegistry.allSchemas.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+
+    static let schemas: [MCPToolSchema] = [
+        MCPToolSchema(
+            name: "tools_find",
+            description: "Find more tools by what you want to do, such as \"spiral staircase\" or \"round the edges\". Returns everything needed to call them.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "query": MCPSchemaBuilder.string("What you want to make or do, in a few words."),
+                "limit": MCPSchemaBuilder.integer("How many tools to describe in full (1-10, default 4).")
+            ], required: ["query"])
+        ),
+        MCPToolSchema(
+            name: "tools_run",
+            description: "Run any MacPoly tool by name, including those that tools_find returns.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "tool": MCPSchemaBuilder.string("Tool name from tools_find."),
+                "settings": .object(["type": .string("object"), "description": .string("The tool's settings, as its inputSchema describes them.")])
+            ], required: ["tool"])
+        )
+    ]
+
+    // MARK: Looking or changing
+
+    private static let looks: Set<String> = [
+        "session_status", "session_wait", "session_say", "tools_find", "build_commands",
+        "scene_inspect", "scene_validate", "scene_diff", "scene_history", "scene_save", "scene_summary_stats", "scene_health_audit",
+        "scene_audit_materials", "scene_analyze_lighting_contrast", "scene_inspect_material_usage", "scene_print_prep_check",
+        "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
+        "mesh_inspect", "pose_evaluate", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
+        "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
+        "game_asset_check", "game_asset_export", "motion_check"
+    ]
+    private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export"]
+
+    /// True when a tool leaves the project as it is. It may still write a file. Unknown tools count as changing.
+    static func onlyLooks(_ tool: String) -> Bool {
+        looks.contains(tool) || ["render_", "export_", "scene_export_"].contains { tool.hasPrefix($0) }
+    }
+
+    static func annotations(for tool: String) -> JSONValue {
+        let still = onlyLooks(tool)
+        let writes = writesFiles.contains(tool) || ["export_", "scene_export_"].contains { tool.hasPrefix($0) }
+        return .object([
+            "title": .string(words(tool)),
+            "readOnlyHint": .bool(still && !writes),
+            "destructiveHint": .bool(["_delete", "_remove", "_clear", "_purge_unused_materials"].contains { tool.hasSuffix($0) }),
+            "openWorldHint": .bool(false)
+        ])
+    }
+
+    // MARK: Search
+
+    private static let alike: [Set<String>] = [
+        ["stairs", "staircase", "steps"], ["round", "bevel", "chamfer", "fillet", "rounded"], ["cut", "slice", "bisect", "knife"],
+        ["hole", "subtract", "difference", "boolean", "combine", "union"], ["light", "lamp", "lighting"], ["tree", "forest", "pine"],
+        ["copy", "duplicate", "clone"], ["color", "colour", "material"], ["picture", "image", "render"], ["sky", "environment", "sunset", "hdri"],
+        ["fog", "mist", "haze", "atmosphere"], ["move", "transform", "position", "rotate", "scale"], ["animate", "animation", "keyframe", "clip"],
+        ["house", "cabin", "chalet", "cottage", "villa"], ["ground", "terrain", "landscape", "floor"], ["smooth", "subdivide", "subdivision"],
+        ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
+        ["game", "unreal", "unity", "godot", "engine"], ["lod", "lods", "detail"], ["collision", "collider", "colliders", "hitbox"]
+    ]
+
+    /// What people call these tools when neither the name nor the description says it that way.
+    private static let nicknames: [String: Set<String>] = [
+        "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
+        "character_add": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset", "retarget"],
+        "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
+        "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
+        "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
+        "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
+        "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
+        "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
+        "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
+        "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
+        "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
+        "build_steps": ["mesh", "custom", "vertices", "faces", "parts", "batch"]
+    ]
+
+    static func search(_ query: String) -> [MCPToolSchema] {
+        let small: Set<String> = ["a", "an", "the", "to", "of", "with", "and", "for", "in", "on", "my", "make", "add", "create", "some"]
+        let terms = split(query).filter { !small.contains($0) }
+        guard !terms.isEmpty else { return [] }
+        let ranked: [(MCPToolSchema, Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
+            let name = split(schema.name), text = Set(split(schema.description)), nicknames = nicknames[schema.name] ?? []
+            var score = 0
+            for term in terms {
+                // One letter less finds "games" and "clips" by the name of one.
+                let single = term.count > 3 && term.hasSuffix("s") ? String(term.dropLast()) : term
+                if name.contains(term) || name.contains(single) { score += 12 }
+                else if nicknames.contains(term) || nicknames.contains(single) { score += 11 }
+                else if name.contains(where: { $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { score += 8 }
+                else if text.contains(term) { score += 4 }
+                else if let family = alike.first(where: { $0.contains(term) }) {
+                    if name.contains(where: family.contains) { score += 6 } else if !text.isDisjoint(with: family) { score += 2 }
+                }
+            }
+            return score == 0 ? nil : (schema, score * 10 + (everyday.contains(schema.name) ? 5 : 0))
+        }
+        return ranked.sorted { ($1.1, $0.0.name) < ($0.1, $1.0.name) }.map(\.0)
+    }
+
+    static func find(_ settings: [String: JSONValue]) throws -> MCPToolCallResult {
+        let query = settings["query"]?.stringValue ?? ""
+        let found = search(query)
+        guard !found.isEmpty else {
+            throw MCPToolError(code: "NO_TOOL_FOUND", message: "No tool matches '\(query)'.",
+                               suggestedAction: "Try one plain word for the thing or the action, such as 'stairs' or 'smooth'. Simple shapes come from object_add_primitive.")
+        }
+        let full = min(10, max(1, settings["limit"]?.intValue ?? 4))
+        var reply: [String: JSONValue] = [
+            "tools": .array(found.prefix(full).map(\.jsonValue)),
+            "howToCall": .string("Call tools_run with {\"tool\": name, \"settings\": {...}}. If your client lets you call the tool by its own name, that works too.")
+        ]
+        let rest = found.dropFirst(full).prefix(12)
+        if !rest.isEmpty { reply["alsoFound"] = .array(rest.map { .string($0.name) }) }
+        return .json(.object(reply))
+    }
+
+    /// The tool and settings that a tools_run call stands for. Other calls come back as they are.
+    static func unwrap(_ tool: String, _ settings: [String: JSONValue]) throws -> (tool: String, settings: [String: JSONValue]) {
+        guard tool == "tools_run" else { return (tool, settings) }
+        try MCPToolRegistry.checkSettings(of: tool, in: settings)
+        guard let inner = settings["tool"]?.stringValue, !inner.isEmpty, inner != "tools_run" else {
+            throw MCPToolError(code: "MISSING_PARAM", message: "tools_run needs the name of another tool in 'tool'.",
+                               suggestedAction: "Find one with tools_find.")
+        }
+        if let given = settings["settings"], !given.isNull, given.objectValue == nil {
+            throw MCPToolError(code: "INVALID_SETTINGS", message: "'settings' has to be an object, such as {\"kind\": \"cube\"}.")
+        }
+        return (inner, settings["settings"]?.objectValue ?? [:])
+    }
+
+    static func unknownTool(_ name: String) -> MCPToolError {
+        let near = search(name.replacingOccurrences(of: "_", with: " ")).prefix(5).map(\.name)
+        return MCPToolError(code: "UNKNOWN_TOOL", message: "MacPoly has no tool named '\(name)'.",
+                            suggestedAction: (near.isEmpty ? "" : "Close ones: \(near.joined(separator: ", ")). ") + "Search with tools_find.")
+    }
+
+    // MARK: Words for the person watching
+
+    /// What a call is about to do, such as "Adding Roof". What it did is told from the project itself afterwards.
+    static func doing(_ tool: String, _ settings: [String: JSONValue]) -> String {
+        let name = settings["name"]?.stringValue
+        let object = settings["object"]?.stringValue.flatMap { UUID(uuidString: $0) == nil ? $0 : nil }
+        let kind = settings["kind"]?.stringValue
+        func with(_ verb: String, _ fallback: String) -> String { "\(verb) \(object ?? name ?? fallback)" }
+        switch tool {
+        case "object_add_primitive": return "Adding \(name ?? kind.map { "a \($0)" } ?? "a shape")"
+        case "object_add_light", "add_area_light": return "Adding \(name ?? "a light")"
+        case "object_add_camera", "camera_frame_subject": return "Setting up the camera"
+        case "object_transform": return with("Placing", "an object")
+        case "object_duplicate": return with("Copying", "an object")
+        case "object_delete": return with("Removing", "an object")
+        case "object_rename", "object_reparent": return "Tidying the scene"
+        case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
+        case "build_commands": return "Looking up commands"
+        case "game_asset_set", "game_asset_check": return "Preparing game assets"
+        case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
+        case "motion_check": return "Watching how the characters move"
+        case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
+        case "game_asset_palette": return "Sharing one color palette"
+        case "image_add": return "Adding \(settings["name"]?.stringValue ?? "a picture")"
+        case "material_create": return "Mixing \(name ?? "a material")"
+        case "material_assign": return with("Coloring", "an object")
+        case "modifier_add": return with("Shaping", "an object")
+        case "environment_set", "configure_atmosphere": return "Setting the light and sky"
+        case "scene_new": return "Starting a new project"
+        case "scene_open": return "Opening a project"
+        case "scene_save": return "Saving"
+        case "scene_undo": return "Taking back a step"
+        case "scene_redo": return "Repeating a step"
+        case "scene_inspect", "scene_validate", "scene_history", "scene_diff": return "Looking over the scene"
+        default: break
+        }
+        if tool.hasPrefix("object_add_") { return "Adding \(name ?? words(String(tool.dropFirst("object_add_".count))).lowercased())" }
+        if tool.hasPrefix("render_") { return "Taking a picture" }
+        if tool.contains("export_") { return "Exporting" }
+        if tool.hasPrefix("import_") { return "Bringing in a file" }
+        if tool.hasPrefix("mesh_") { return with("Shaping", "a mesh") }
+        if tool.hasPrefix("rig_") { return with("Rigging", "a character") }
+        if tool.contains("light") { return "Setting up the lights" }
+        if tool.contains("animation") || tool.contains("clip") || tool.contains("keyframe") { return "Animating" }
+        if tool.contains("material") || tool.contains("shader") { return "Working on materials" }
+        return onlyLooks(tool) ? "Looking over the scene" : "Working on \(words(tool).lowercased())"
+    }
+
+    static func words(_ tool: String) -> String {
+        let text = tool.split(separator: "_").joined(separator: " ")
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    private static func split(_ text: String) -> [String] {
+        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+    }
+}
