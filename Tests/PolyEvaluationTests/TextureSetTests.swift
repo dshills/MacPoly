@@ -194,6 +194,75 @@ final class TextureSetTests: XCTestCase {
         }
     }
 
+    /// A long strip is as wide as the image. The rest of a square would stay empty.
+    func testAnImageIsOnlyAsHighAsItsPiecesNeed() throws {
+        var scene = Scene(), ids = [ObjectID]()
+        let paint = MaterialResource(name: "Paint", baseColorFactor: [0.8, 0.2, 0.1, 1]), steel = MaterialResource(name: "Steel", baseColorFactor: [0.4, 0.5, 0.6, 1], metallicFactor: 1)
+        for i in 0..<4 {
+            let w = i == 0 ? 8.0 : 0.3, h = 0.2
+            let plate = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0]], faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3],
+                                                    cornerUVs: [[0, 0], [Float(w), 0], [Float(w), Float(h)], [0, Float(h)]]).get().mesh
+            ids.append(scene.add("Plate \(i)", plate, [i % 2 == 0 ? paint : steel]))
+        }
+        let square = try TextureSetMaker.combine(ids, settings: settings(1024) { $0.trims = false }, in: scene.doc)
+        let flat = try TextureSetMaker.combine(ids, settings: settings(1024), in: scene.doc), after = try apply(flat.command, scene.doc)
+        XCTAssertEqual([square.width, square.height], [1024, 1024])
+        XCTAssertEqual([flat.width, flat.height], [1024, 64])
+        XCTAssertLessThan(square.coverage, 0.05)
+        XCTAssertGreaterThan(flat.coverage, square.coverage * 14)
+        XCTAssertEqual(flat.pointsPerMeter, square.pointsPerMeter, accuracy: square.pointsPerMeter * 0.03)
+        for id in flat.images.values {
+            let image = try XCTUnwrap(after.images[id]), decoded = try XCTUnwrap(ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: true))
+            XCTAssertEqual([image.width, image.height, decoded.width, decoded.height], [1024, 64, 1024, 64])
+        }
+        for id in ids {
+            XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id)), 0.01)
+            let mesh = try XCTUnwrap(after.objects[id]?.kind.meshData.flatMap { after.meshes[$0.meshID] })
+            let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: mesh.renderUVLayerID))
+            XCTAssertTrue(uv.allSatisfy { (0...1).contains($0.x) && (0...1).contains($0.y) }, "\(uv)")
+        }
+    }
+
+    /// The box around a ring is nearly empty. Its parts lie close together.
+    func testRingsAreCutOpenOnlyWhenThatHelps() throws {
+        func ring(_ inner: Float) throws -> MeshHandle {
+            let n = 48, turn = { (i: Int, r: Float) in SIMD2(cos(Float(i) / Float(n) * 2 * .pi), sin(Float(i) / Float(n) * 2 * .pi)) * r }
+            let points = (0..<n).map { turn($0, 1) } + (0..<n).map { turn($0, inner) }
+            let indices = (0..<n).flatMap { i in [i, (i + 1) % n, n + (i + 1) % n, n + i].map(UInt32.init) }
+            return try MeshHandle.buildFromRaw(positions: points.map { SIMD3(Double($0.x), Double($0.y), 0) }, faceCornerCounts: Array(repeating: 4, count: n),
+                                               faceVertexIndices: indices, cornerUVs: indices.map { points[Int($0)] }).get().mesh
+        }
+        var scene = Scene()
+        let image = try image("Stripes", srgb: true, { x, y in SIMD4(UInt8(x * 3), UInt8(y * 3), 90, 255) }), paint = MaterialResource(name: "Paint", baseColorTexture: TextureBinding(imageID: image.id))
+        let mesh = try ring(0.94), ids = [scene.add("One", mesh, [paint], images: [image]), scene.add("Two", try fresh(mesh), [paint]), scene.add("Three", try ring(0.9), [paint])]
+        let whole = try TextureSetMaker.combine(ids, settings: settings(1024) { $0.splits = false }, in: scene.doc)
+        let cut = try TextureSetMaker.combine(ids, settings: settings(1024), in: scene.doc), after = try apply(cut.command, scene.doc)
+        XCTAssertGreaterThan(cut.coverage, whole.coverage * 2.5, "\(whole.coverage)")
+        XCTAssertGreaterThanOrEqual(cut.pointsPerMeter, whole.pointsPerMeter * 0.97)
+        XCTAssertTrue(cut.notes.contains { $0.contains("extra seams") }, "\(cut.notes)")
+        XCTAssertFalse(whole.notes.contains { $0.contains("extra seams") })
+        for id in ids {
+            XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id)), 0.03)
+            let before = try XCTUnwrap(scene.doc.objects[id]?.kind.meshData.flatMap { scene.doc.meshes[$0.meshID] })
+            let now = try XCTUnwrap(after.objects[id]?.kind.meshData.flatMap { after.meshes[$0.meshID] })
+            XCTAssertEqual([now.vertexCount, now.faceCount], [before.vertexCount, before.faceCount], "Only the map has new seams.")
+        }
+        // Two equal rings still share their place.
+        let maps = try ids.prefix(2).map { id in try XCTUnwrap(after.objects[id]?.kind.meshData.flatMap { after.meshes[$0.meshID] }.flatMap { $0.uvCoordinates(layerID: $0.renderUVLayerID) }) }
+        XCTAssertEqual(maps[0], maps[1])
+        // A picture frame of four long faces opens at its corners.
+        let outer: [SIMD2<Float>] = [[0, 0], [1, 0], [1, 1], [0, 1]], inner: [SIMD2<Float>] = [[0.02, 0.02], [0.98, 0.02], [0.98, 0.98], [0.02, 0.98]]
+        let corners: [SIMD2<Float>] = outer + inner, sides: [UInt32] = [0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7]
+        let places: [SIMD3<Double>] = corners.map { SIMD3(Double($0.x), Double($0.y), 0) }, map: [SIMD2<Float>] = sides.map { corners[Int($0)] }
+        let border = try MeshHandle.buildFromRaw(positions: places, faceCornerCounts: [4, 4, 4, 4], faceVertexIndices: sides, cornerUVs: map).get().mesh
+        let frame = scene.add("Frame", border, [paint])
+        let open = try TextureSetMaker.combine([frame], settings: settings(1024), in: scene.doc)
+        XCTAssertTrue(open.notes.contains { $0.contains("extra seams") }, "\(open.notes)")
+        XCTAssertGreaterThan(open.coverage, 0.4)
+        let plate = try TextureSetMaker.combine([scene.add("Box", try cube(), [paint])], settings: settings(256), in: scene.doc)
+        XCTAssertFalse(plate.notes.contains { $0.contains("extra seams") }, "Nothing to gain.")
+    }
+
     func testPiecesOfDifferentObjectsKeepApart() throws {
         let (scene, ids) = try props()
         let result = try TextureSetMaker.combine(ids, settings: settings(512), in: scene.doc), after = try apply(result.command, scene.doc)
@@ -345,7 +414,7 @@ final class TextureSetTests: XCTestCase {
         let vase = scene.add("Vase", shared, [lacquer]), twin = scene.add("Twin", shared, [paint]), bowl = scene.add("Bowl", try fresh(shared), [bronze])
         let bottle = scene.add("Bottle", try fresh(shared), [glass]), stand = scene.add("Stand", try fresh(shared), [paint])
         scene.doc.objects[stand]?.locked = true
-        let ids = [vase, crate, box, twin, bowl, bottle, stand], misfits = TextureSetMaker.misfits(ids, in: scene.doc)
+        let ids = [vase, crate, box, twin, bowl, bottle, stand], misfits = TextureSetMaker.misfits(ids, splits: false, in: scene.doc)
         XCTAssertEqual(misfits.map(\.id), [vase, bowl, bottle, stand, twin], "Objects with one mesh leave together.")
         let reasons = Dictionary(uniqueKeysWithValues: misfits.map { ($0.id, $0.reason) })
         XCTAssertEqual(reasons[vase], "another clear coat")
@@ -353,15 +422,59 @@ final class TextureSetTests: XCTestCase {
         XCTAssertEqual(reasons[bowl], "another clear coat")
         XCTAssertEqual(reasons[bottle], "another transmission and transparency")
         XCTAssertEqual(reasons[stand], "locked")
-        XCTAssertThrowsError(try TextureSetMaker.combine(ids, settings: settings(256), in: scene.doc)) { error in
-            for misfit in misfits { XCTAssertTrue("\(error)".contains("‘\(misfit.name)’"), "\(error)") }
+        // Baking makes one set, so there everything has to fit.
+        var bake = DetailBakeSettings(maps: [.color], size: 256, padding: 4)
+        bake.packs = true
+        let high = scene.add("High", try fresh(shared), [paint])
+        XCTAssertThrowsError(try TextureSetMaker.bake(ids.dropLast().map { DetailPair(low: $0, high: [high]) }, settings: bake, in: scene.doc)) { error in
+            for misfit in misfits where misfit.id != stand { XCTAssertTrue("\(error)".contains("‘\(misfit.name)’"), "\(error)") }
         }
         // What the button leaves has to go through.
         let rest = ids.filter { reasons[$0] == nil }
-        XCTAssertTrue(TextureSetMaker.misfits(rest, in: scene.doc).isEmpty)
+        XCTAssertTrue(TextureSetMaker.misfits(rest, splits: false, in: scene.doc).isEmpty)
         XCTAssertNoThrow(try TextureSetMaker.combine(rest, settings: settings(256), in: scene.doc))
         // The larger group stays, whichever comes first.
-        XCTAssertEqual(TextureSetMaker.misfits([bowl, crate, box], in: scene.doc).map(\.id), [bowl])
+        XCTAssertEqual(TextureSetMaker.misfits([bowl, crate, box], splits: false, in: scene.doc).map(\.id), [bowl])
+    }
+
+    /// One material has one clear coat. Objects with another one get a set of their own, in the same undo step.
+    func testEachClearCoatGetsASetOfItsOwn() throws {
+        var scene = Scene()
+        let paint = MaterialResource(name: "Paint", baseColorFactor: [0.7, 0.2, 0.1, 1]), oak = MaterialResource(name: "Oak", baseColorFactor: [0.5, 0.4, 0.2, 1])
+        let lacquer = MaterialResource(name: "Lacquer", baseColorFactor: [0.1, 0.1, 0.6, 1], clearcoatFactor: 1)
+        var glass = MaterialResource(name: "Glass", baseColorFactor: [0.8, 0.9, 1, 0.3])
+        glass.alphaMode = .blend
+        let shared = try cube()
+        let large = scene.add("Large", try fresh(shared), [paint], at: Transform(scale: [4, 4, 4])), box = scene.add("Box", shared, [oak])
+        let vase = scene.add("Vase", shared, [lacquer]), tray = scene.add("Tray", try fresh(shared), [lacquer]), bottle = scene.add("Bottle", try fresh(shared), [glass])
+        let ids = [large, box, vase, tray, bottle], plan = TextureSetMaker.plan(ids, in: scene.doc)
+        XCTAssertEqual(plan.misfits, [])
+        XCTAssertEqual(plan.sets, 3)
+        XCTAssertEqual(plan.differences, "clear coat and transparency")
+
+        let result = try TextureSetMaker.combine(ids, settings: settings(512), in: scene.doc), after = try apply(result.command, scene.doc)
+        XCTAssertEqual(result.sets.map(\.objectIDs), [[large, box], [vase, tray], [bottle]])
+        XCTAssertEqual(result.sets.map(\.name), ["Props", "Props 2", "Props 3"])
+        XCTAssertEqual(result.materialsBefore, 4)
+        XCTAssertEqual(after.materials[result.sets[1].materialID]?.clearcoatFactor, 1)
+        XCTAssertEqual(after.materials[result.sets[2].materialID]?.alphaMode, .blend)
+        for set in result.sets { for id in set.objectIDs {
+            XCTAssertEqual(after.objects[id]?.kind.meshData?.materialSlots, [set.materialID])
+            XCTAssertLessThan(difference(try look(scene.doc, id), try look(after, id)), 0.02, scene.doc.objects[id]?.name ?? "")
+        } }
+        XCTAssertNotEqual(after.objects[box]?.kind.meshData?.meshID, after.objects[vase]?.kind.meshData?.meshID, "Each look has its own place.")
+        // Small sets are as sharp as the large one with smaller images.
+        XCTAssertEqual(result.sets[0].width, 512)
+        XCTAssertLessThanOrEqual(result.sets[2].width, 256)
+        for set in result.sets { XCTAssertGreaterThan(set.pointsPerMeter, result.sets[0].pointsPerMeter * 0.85) }
+
+        // The same step again updates the three materials.
+        let again = try TextureSetMaker.combine(ids, settings: settings(512), in: after), twice = try apply(again.command, after)
+        XCTAssertEqual(again.sets.map(\.materialID), result.sets.map(\.materialID))
+        XCTAssertEqual(twice.materials.count, after.materials.count)
+        var once = settings(512)
+        once.keepsMaps = false
+        XCTAssertNoThrow(try apply(TextureSetMaker.combine(ids, settings: once, in: scene.doc).command, scene.doc))
     }
 
     // MARK: - Surface patterns
@@ -509,8 +622,11 @@ final class TextureSetTests: XCTestCase {
         let c = scene.add("C", try fresh(mesh), [coat]), d = scene.add("D", try fresh(mesh), [glass])
         fails(scene, [], "Choose 1")
         fails(scene, [a], "same mesh")
-        fails(scene, [a, b, c], "clear coat")
-        fails(scene, [a, b, d], "transparency")
+        let mixed = scene.add("Mixed", try MeshHandle.cube().uvSmartUnwrap().get().mesh, [coat, glass])
+        scene.doc.objects[c]?.locked = true
+        scene.doc.objects[d]?.locked = true
+        fails(scene, [a, b, c, d], "‘D’ (locked)")
+        _ = mixed
         XCTAssertNoThrow(try TextureSetMaker.combine([a, b], settings: settings(256), in: scene.doc))
         scene.doc.objects[a]?.locked = true
         fails(scene, [a, b], "ocked")

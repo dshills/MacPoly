@@ -69,7 +69,7 @@ final class TextureSetSession {
                 }
                 let count = made.objectIDs.count, objects = count == 1 ? "1 object" : "\(count) objects"
                 editor.statusBannerMessage = switch work {
-                case .combine: "\(objects.capitalizedFirst) now share one material."
+                case .combine: made.sets.count == 1 ? "\(objects.capitalizedFirst) now share one material." : "\(objects.capitalizedFirst) now share \(made.sets.count) materials."
                 case .bake: "Detail drawn onto \(objects)."
                 }
             } catch is CancellationError {
@@ -92,7 +92,9 @@ struct TextureSetSection: View {
     @State private var set = TextureSetSettings()
     @State private var bake = DetailBakeSettings()
     @State private var packs: Bool?
-    @State private var misfits = [TextureSetMisfit]()
+    @State private var plan = TextureSetPlan()
+    /// The selection that `plan` is about.
+    @State private var planned = [ObjectID]()
 
     enum Mode: String, CaseIterable { case combine, detail }
     private static let sizes = [512, 1024, 2048, 4096]
@@ -109,14 +111,14 @@ struct TextureSetSection: View {
         return [DetailPair(low: low, high: ids.filter { $0 != low })]
     }
 
-    /// What the search for misfits depends on.
+    /// What the plan depends on.
     private struct Search: Equatable { let ids: [ObjectID], revision: UInt64 }
 
-    private func findMisfits(_ ids: [ObjectID]) async {
+    private func makePlan(_ ids: [ObjectID]) async {
         let snapshot = editor.snapshot
         // Large meshes take a moment, so the panel does not wait for them.
-        let found = await Task.detached(priority: .userInitiated) { TextureSetMaker.misfits(ids, in: snapshot) }.value
-        if !Task.isCancelled { misfits = found }
+        let found = await Task.detached(priority: .userInitiated) { TextureSetMaker.plan(ids, in: snapshot) }.value
+        if !Task.isCancelled { (plan, planned) = (found, ids) }
     }
 
     private func leaveOut(_ misfits: [TextureSetMisfit]) {
@@ -151,9 +153,9 @@ struct TextureSetSection: View {
                 }
             }
             .disabled(session.isRunning)
-            .task(id: Search(ids: mode == .combine ? chosen : [], revision: editor.snapshot.revision)) { await findMisfits(mode == .combine ? chosen : []) }
+            .task(id: Search(ids: mode == .combine ? chosen : [], revision: editor.snapshot.revision)) { await makePlan(mode == .combine ? chosen : []) }
             running
-            if !session.isRunning, let result = session.result, editor.snapshot.materials[result.materialID] != nil { made(result) }
+            if !session.isRunning, let result = session.result, result.sets.contains(where: { editor.snapshot.materials[$0.materialID] != nil }) { made(result) }
         }
     }
 
@@ -162,12 +164,16 @@ struct TextureSetSection: View {
     @ViewBuilder
     private var combine: some View {
         let ids = chosen, looks = materials(ids)
-        // The last search may be about objects that are not selected any more.
-        let misfits = misfits.filter { ids.contains($0.id) }
+        // The last plan may be about objects that are not selected any more.
+        let misfits = plan.misfits.filter { ids.contains($0.id) }, sets = planned == ids ? plan.sets : 1
         if ids.isEmpty {
             StudioHint("Select the objects that should share one material. They keep their look, and a game draws them faster.")
         } else {
-            flow(looks, objects: ids.count)
+            flow(looks, objects: ids.count, sets: sets)
+            if sets > 1 {
+                StudioHint("One material cannot hold a different \(plan.differences), so this makes \(sets) sets in one step.")
+                    .accessibilityIdentifier("macpoly.materials.textureSet.sets")
+            }
             sizes(set.size) { set.size = $0 }
             StudioSegments(items: [
                 .init(value: TextureSetSettings.Detail.even, title: "Even Detail", systemImage: nil, help: "Every surface is equally sharp"),
@@ -177,6 +183,7 @@ struct TextureSetSection: View {
             Toggle("Equal parts share a place", isOn: $set.sharesPlaces)
                 .help("Copies with the same material use the same part of the image, which leaves more room for everything. Turn it off for baked light.")
                 .accessibilityIdentifier("macpoly.materials.textureSet.share")
+            fill($set.trims, $set.splits)
             let missing = TextureSetSettings.missingCopies(ids, in: editor.snapshot)
             if !misfits.isEmpty { misfitList(misfits, of: ids.count) } else if !missing.isEmpty {
                 advice(missing.count == 1 ? "‘\(name(missing[0]))’ uses the same mesh as a selected object, so both have to join."
@@ -187,7 +194,7 @@ struct TextureSetSection: View {
                 }
             }
             if !session.isRunning {
-                Button(ids.count == 1 ? "Make One Material" : "Combine \(ids.count) Objects") {
+                Button(sets > 1 ? "Combine into \(sets) Sets" : ids.count == 1 ? "Make One Material" : "Combine \(ids.count) Objects") {
                     var settings = set
                     settings.name = freeName("Texture Set", ids)
                     session.run(.combine(ids, settings), in: editor)
@@ -201,7 +208,7 @@ struct TextureSetSection: View {
     }
 
     /// The materials that go in, and the one that comes out.
-    private func flow(_ looks: [MaterialResource], objects: Int) -> some View {
+    private func flow(_ looks: [MaterialResource], objects: Int, sets: Int) -> some View {
         HStack(spacing: 10) {
             HStack(spacing: -14) {
                 ForEach(looks.prefix(looks.count > 4 ? 3 : 4)) { ball($0, size: 36) }
@@ -218,6 +225,12 @@ struct TextureSetSection: View {
                 Image(systemName: "square.grid.2x2.fill").font(.system(size: 17)).foregroundStyle(colors.accent)
             }
             .frame(width: 40, height: 40)
+            .overlay(alignment: .topTrailing) {
+                if sets > 1 {
+                    Text("\(sets)").font(.system(size: 10, weight: .bold).monospacedDigit()).foregroundStyle(.white)
+                        .padding(.horizontal, 5).frame(minWidth: 17, minHeight: 17).background(colors.accent, in: Capsule()).offset(x: 6, y: -6)
+                }
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(looks.count == 1 ? "1 material" : "\(looks.count) materials").font(.system(size: 12, weight: .semibold))
                 Text(objects == 1 ? "on 1 object" : "on \(objects) objects").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -226,7 +239,7 @@ struct TextureSetSection: View {
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(looks.count) materials on \(objects) objects become one")
+        .accessibilityLabel("\(looks.count) materials on \(objects) objects become \(sets > 1 ? "\(sets) sets" : "one")")
     }
 
     private func ball(_ material: MaterialResource, size: CGFloat) -> some View {
@@ -283,6 +296,7 @@ struct TextureSetSection: View {
             Toggle("New shared UV map", isOn: Binding(get: { packs ?? (pairs.count > 1) }, set: { packs = $0 }))
                 .help("Gives every light model its own place in the image. Turn it off when their UV maps already fit together.")
                 .accessibilityIdentifier("macpoly.materials.textureSet.pack")
+            if packs ?? (pairs.count > 1) { fill($bake.trims, $bake.splits) }
             if !session.isRunning {
                 Button(pairs.count == 1 ? "Draw Detail" : "Draw Detail onto \(pairs.count) Objects") {
                     var settings = bake
@@ -341,8 +355,7 @@ struct TextureSetSection: View {
     /// Every object that does not fit, and why, with a button that takes them out of the selection.
     private func misfitList(_ misfits: [TextureSetMisfit], of count: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(misfits.count == count ? "None of these can join a set:" : misfits.count == 1 ? "1 object does not fit with the others:"
-                                                                          : "\(misfits.count) objects do not fit with the others:")
+            Text(misfits.count == count ? "None of these can join a set:" : misfits.count == 1 ? "1 object cannot join a set:" : "\(misfits.count) objects cannot join a set:")
                 .font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(misfits.prefix(6), id: \.id) { misfit in
@@ -382,19 +395,29 @@ struct TextureSetSection: View {
         .background(colors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
+    @ViewBuilder
+    private func fill(_ trims: Binding<Bool>, _ splits: Binding<Bool>) -> some View {
+        Toggle("Cut rings and curves open", isOn: splits)
+            .help("Gives rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty. The mesh stays as it is.")
+            .accessibilityIdentifier("macpoly.materials.textureSet.cut")
+        Toggle("Cut off the empty part", isOn: trims)
+            .help("Makes the images flatter, such as 2048 × 256, when their lower part would stay empty. Everything stays as sharp. Turn it off for square images.")
+            .accessibilityIdentifier("macpoly.materials.textureSet.trim")
+    }
+
     private func sizes(_ size: Int, change: @escaping (Int) -> Void) -> some View {
         Picker("Image size", selection: Binding(get: { size }, set: change)) {
             ForEach(Self.sizes, id: \.self) { Text("\(String($0)) px").tag($0) }
         }
         .controlSize(.small)
-        .help("All shared images are squares of this size")
+        .help("Width of all shared images. They are never higher than this.")
         .accessibilityIdentifier("macpoly.materials.textureSet.size")
     }
 
     /// Objects that already share a material of this name update it. Others get a name that is still free.
     private func freeName(_ base: String, _ ids: [ObjectID]) -> String {
         let present = materials(ids)
-        if present.count == 1, let only = present.first, only.name.hasPrefix(base), Set(editor.snapshot.objectsUsingMaterial(only.id)).isSubset(of: ids) { return only.name }
+        if let first = present.first, present.allSatisfy({ $0.name.hasPrefix(base) && Set(editor.snapshot.objectsUsingMaterial($0.id)).isSubset(of: ids) }) { return first.name }
         let taken = Set(editor.snapshot.materials.values.map(\.name))
         return ([base] + (2...999).map { "\(base) \($0)" }).first { !taken.contains($0) } ?? base
     }
@@ -415,29 +438,37 @@ struct TextureSetSection: View {
 
     private func made(_ result: TextureSetResult) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { showMaterial(result.materialID) } label: {
-                HStack(spacing: 10) {
-                    if let id = result.images["color"], let image = editor.snapshot.images[id] {
-                        TextureSheetPicture(image: image).frame(width: 64, height: 64)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(editor.snapshot.materials[result.materialID]?.name ?? "").font(.system(size: 12.5, weight: .semibold))
-                        Text("\(result.images.count) images, \(Int((result.coverage * 100).rounded()))% filled").font(.system(size: 11)).foregroundStyle(.secondary)
-                        Text("\(result.pointsPerMeter.formatted(.number.precision(.significantDigits(1...3)))) px per meter").font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
+            ForEach(result.sets, id: \.materialID) { set in
+                if let material = editor.snapshot.materials[set.materialID] { row(set, name: material.name) }
             }
-            .buttonStyle(.plain)
-            .help("Shows the new material")
-            .accessibilityIdentifier("macpoly.materials.textureSet.result")
             ForEach(result.notes, id: \.self) { StudioHint($0) }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    private func row(_ set: TextureSetResult.Made, name: String) -> some View {
+        Button { showMaterial(set.materialID) } label: {
+            HStack(spacing: 10) {
+                if let id = set.images["color"], let image = editor.snapshot.images[id] {
+                    TextureSheetPicture(image: image).frame(width: 64, height: 64)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.system(size: 12.5, weight: .semibold))
+                    Text("\(set.images.count) images, \(String(set.width)) × \(String(set.height))").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text("\(Int((set.coverage * 100).rounded()))% filled, \(set.pointsPerMeter.formatted(.number.precision(.significantDigits(1...3)))) px per meter")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Shows the new material")
+        .accessibilityIdentifier("macpoly.materials.textureSet.result")
     }
 }
 
@@ -449,7 +480,7 @@ private struct TextureSheetPicture: View {
     var body: some View {
         ZStack {
             Color.primary.opacity(0.06)
-            if let picture { Image(nsImage: picture).resizable().interpolation(.high) }
+            if let picture { Image(nsImage: picture).resizable().interpolation(.high).aspectRatio(contentMode: .fit) }
         }
         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .accessibilityHidden(true)
@@ -459,7 +490,7 @@ private struct TextureSheetPicture: View {
                 let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 128] as CFDictionary
                 return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }
             }.value
-            picture = small.map { NSImage(cgImage: $0, size: NSSize(width: 64, height: 64)) }
+            picture = small.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
         }
     }
 }
