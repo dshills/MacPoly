@@ -59,7 +59,7 @@ final class ObjectReferenceCoverageTests: XCTestCase {
             let id: UUID
             var a, b: ObjectID?, kind: Kind
         }
-        extension Thing { struct Extra { var pairs: [ObjectID: Double] } }
+        extension Thing { struct Extra { var count = 0; var pairs: [ObjectID: Double] } }
         """.write(to: folder.appendingPathComponent("Thing.swift"), atomically: true, encoding: .utf8)
         XCTAssertEqual(try ObjectReferenceScan(sources: folder).references(from: "Root"), ["Thing.a", "Thing.b", "Thing.Kind.pull", "Thing.Extra.pairs"])
     }
@@ -82,16 +82,23 @@ private struct ObjectReferenceScan {
         let field = /^\s*(?:(?:public|internal|private|fileprivate|package|private\(set\)|public private\(set\)|public internal\(set\))\s+)*(?:var|let)\s+(.*)$/
         let option = /^\s*(?:indirect\s+)?case\s+(.*)$/
         var open: [(depth: Int, name: String)] = [], depth = 0
-        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        var waiting = Array(text.split(separator: "\n", omittingEmptySubsequences: false).reversed())
+        while let raw = waiting.popLast() {
             guard raw.contains("{") || raw.contains("}") || raw.contains("let ") || raw.contains("var ") || raw.contains("case ") else { continue }
-            let line = raw.replacing(/"(?:\\.|[^"\\])*"/, with: "\"\"").replacing(/\/\/.*/, with: "")
+            var line = String(raw).replacing(/"(?:\\.|[^"\\])*"/, with: "\"\"").replacing(/\/\/.*/, with: "")
+            // Several declarations can share a line. Each gets a turn of its own.
+            if let end = line.firstIndex(of: ";") {
+                waiting.append(line[line.index(after: end)...])
+                line = String(line[..<end])
+            }
             var body = line[...]
             if let found = line.firstMatch(of: type) {
                 open.append((depth, ((open.last.map { [$0.name] } ?? []) + [String(found.2)]).joined(separator: ".")))
                 if members[open.last!.name] == nil { members[open.last!.name] = [] }
                 if line[found.range].contains(/\b(Identifiable|EntityID)\b/) { identifiable.insert(open.last!.name) }
-                body = line[found.range.upperBound...]
-                if let end = body.lastIndex(of: "}") { body = body[..<end] }
+                waiting.append(line[found.range.upperBound...])
+                line = String(line[..<found.range.upperBound])
+                body = ""
             } else if let last = open.last, depth != last.depth + 1 { body = "" }
             if let owner = open.last?.name {
                 if let found = body.wholeMatch(of: field) {
@@ -99,13 +106,13 @@ private struct ObjectReferenceScan {
                     let isComputed = found.1.contains("{") && !found.1.contains(/\{\s*(didSet|willSet)/) && !found.1.contains("=")
                     if !isComputed {
                         // “let a, b: X, c: Y” holds the names before each type.
-                        var waiting = [String]()
+                        var names = [String]()
                         for part in Self.split(found.1.prefix { $0 != "{" }) {
                             let halves = part.split(separator: ":", maxSplits: 1)
-                            waiting.append(String(halves[0].prefix { $0 != "=" }).trimmingCharacters(in: .whitespaces))
+                            names.append(String(halves[0].prefix { $0 != "=" }).trimmingCharacters(in: .whitespaces))
                             guard halves.count == 2 else { continue }
-                            for name in waiting { members[owner]?.append(.init(name: name, type: String(halves[1].prefix { $0 != "=" }))) }
-                            waiting = []
+                            for name in names { members[owner]?.append(.init(name: name, type: String(halves[1].prefix { $0 != "=" }))) }
+                            names = []
                         }
                     }
                 } else if let found = body.wholeMatch(of: option) {
