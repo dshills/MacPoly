@@ -37,6 +37,9 @@ public struct OutfitProbe: Sendable {
         let worn = scene.garments(on: wearer)
         guard !worn.isEmpty else { return nil }
         var tall = (low: Double.infinity, high: -Double.infinity)
+        // A chin that rests on a collar is no hole.
+        let head = (try? HumanBones(rig)).flatMap { bones in rig.joints.firstIndex { $0.id == bones.head } }
+        var skin = [[Int]]()
         for object in [wearer] + worn {
             guard let data = scene.objects[object]?.kind.meshData, let mesh = scene.meshes[data.meshID], let binding = data.skinBinding else { continue }
             let world = scene.matrix(of: object, asSeenBy: rig), hidden = data.coveredPoints
@@ -52,6 +55,7 @@ public struct OutfitProbe: Sendable {
             let corners = mesh.corners
             for face in mesh.faces {
                 let ids = (0..<Int(face.cornerCount)).map { corners[Int(face.cornerStart) + $0].vertexID }
+                if layers.isEmpty { skin.append(ids.compactMap { place[$0] }) }
                 guard 2 * ids.count(where: hidden.contains) < ids.count || hidden.isEmpty else { continue }
                 layer.faces.append(ids.compactMap { place[$0] })
             }
@@ -60,17 +64,23 @@ public struct OutfitProbe: Sendable {
         height = max(tall.high - tall.low, 1e-9)
         guard layers.count > 1 else { return nil }
         let points = layers.map(\.rest)
+        let body = ClothSearch([(points[0], skin)], cell: height * 0.025)
         for over in 1..<layers.count {
-            let cloth = search(over, points)
+            let cloth = search(over, points), isHat = scene.objects[layers[over].id]?.garment?.kind == .hat
             for (l, layer) in layers[..<over].enumerated() {
+                /// Whether a place is covered at rest. The side of a cuff or collar that looks at the skin is never seen.
+                func isUnder(_ p: SIMD3<Double>, _ way: SIMD3<Double>, _ i: Int) -> Bool {
+                    if l == 0 { if !isHat, layer.bones[i][0] == head { return false } } else if body.reach(from: p, along: way, within: height * 0.012) > 0 { return false }
+                    return cloth.reach(from: p, along: way, within: height * 0.05) > 0
+                }
                 let normals = FittingBody.normals(points[l], layer.faces)
                 var seen = Set<Int>()
                 for (f, face) in layer.faces.enumerated() {
                     for i in face where seen.insert(i).inserted {
-                        if cloth.reach(from: points[l][i], along: normals[i], within: height * 0.05) > 0 { spots.append(Spot(layer: l, face: f, point: i, over: over, normal: normals[i])) }
+                        if isUnder(points[l][i], normals[i], i) { spots.append(Spot(layer: l, face: f, point: i, over: over, normal: normals[i])) }
                     }
                     let (middle, way) = Self.middle(face, points[l])
-                    if cloth.reach(from: middle, along: way, within: height * 0.05) > 0 { spots.append(Spot(layer: l, face: f, point: nil, over: over, normal: way)) }
+                    if isUnder(middle, way, face[0]) { spots.append(Spot(layer: l, face: f, point: nil, over: over, normal: way)) }
                 }
             }
         }

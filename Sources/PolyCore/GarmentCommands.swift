@@ -41,7 +41,7 @@ public extension DocumentSnapshot {
         for (order, piece) in pieces.enumerated() {
             let before = old[piece.kind].flatMap { objects[$0] }, id = before?.id ?? ObjectID(), title = "\(figure.name) \(piece.kind.title)"
             var fit = worn[order]
-            fit.end(under: Array(pieces[(order + 1)...]), on: form, depth: form.height * (piece.kind == .shirt ? 0.008 : 0.010))
+            fit.end(under: Array(pieces[(order + 1)...]), on: form, depth: form.height * (piece.kind == .shirt ? 0.005 : 0.010))
             // Skin that ends under the cloth keeps the materials of the body.
             let skin = under.skin[order], colors = Set(skin?.slots ?? []).sorted()
             if let skin {
@@ -85,8 +85,9 @@ public extension DocumentSnapshot {
         let line = hasHat ? form.skull.map(HatLine.init) : nil
         for (i, id) in locks.enumerated() {
             guard let data = objects[id]?.kind.meshData else { continue }
-            let inside = line.map { line in strands[i].filter { line.height($0.place) > form.height * 0.012 }.map(\.id) } ?? []
-            commands += hiding(Set(inside), on: id, data)
+            var inside = Set(line.map { line in strands[i].filter { line.height($0.place) > form.height * 0.012 }.map(\.id) } ?? [])
+            if let line, let hat = worn.last, let mesh = meshes[data.meshID] { inside.formUnion(line.looseEnds(strands[i], of: mesh, hidden: inside, below: hat)) }
+            commands += hiding(inside, on: id, data)
         }
         return (.batch(commands: commands, label: label ?? (pieces.isEmpty ? "Take Off Clothes" : "Dress \(figure.name)")), result)
     }

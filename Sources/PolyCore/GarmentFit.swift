@@ -276,6 +276,7 @@ extension Garment {
         }
         let onEdge = Set(after.keys), center = points.reduce(V.zero) { $0 + $1 } / Double(points.count)
         // At an edge, outward is square to the limb, also where the skin turns away, such as under a chin.
+        var lift = [Int: V]()
         let ways = loops.map { loop in
             let middle = loop.reduce(V.zero) { $0 + points[$1] } / Double(loop.count)
             var way = V.zero
@@ -283,6 +284,8 @@ extension Garment {
             way = way.normalized() ?? body.up
             if simd_dot(way, middle - center) < 0 { way = -way }
             for i in loop {
+                // Where the neck runs into the shoulders, a jacket has to clear the shirt upward as well.
+                if kind == .jacket, simd_dot(way, body.up) > 0.5 { lift[i] = way * max(0, simd_dot(normals[i], way)) }
                 func flat(_ v: V) -> V { (v - way * simd_dot(v, way)).normalized() ?? .zero }
                 normals[i] = (flat(normals[i]) * 0.5 + flat(points[i] - middle)).normalized() ?? normals[i]
             }
@@ -309,6 +312,7 @@ extension Garment {
         if kind == .jacket { for (loop, way) in zip(loops, ways) where simd_dot(way, body.up) > 0.5 { for i in loop { below[i] += u * 0.002 } } }
         for i in onEdge { near[i] = near[i].filter { onEdge.contains($0) && (after[i] == $0 || after[$0] == i) } }
         for i in points.indices { points[i] += normals[i] * (room + below[i]) }
+        for (i, way) in lift { points[i] += way * (room + below[i]) }
         if isTop { hang(&points, body) }
         // A boot stands on the ground that the foot stood on.
         let floor = kind == .boots ? body.points.map { simd_dot($0, body.up) }.min()! : -.infinity

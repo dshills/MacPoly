@@ -19,6 +19,32 @@ struct HatLine {
 
     /// How high above the line a place of the mesh lies, in units of the mesh.
     func height(_ p: V) -> Double { simd_dot(inside.transformPoint(p) - origin, up) * size }
+
+    /// Locks that go up into the hat outside its brim. Their lower ends would float in the air, so they are left out whole.
+    func looseEnds(_ hair: [(id: UInt64, place: V)], of mesh: MeshHandle, hidden: Set<UInt64>, below hat: FittedGarment) -> Set<UInt64> {
+        func flat(_ p: V) -> (angle: Double, out: Double) {
+            let q = inside.transformPoint(p) - origin, z = simd_dot(q, forward)
+            return (atan2(q.x, z), (q.x * q.x + z * z).squareRoot())
+        }
+        var brim = [Double](repeating: 0, count: 24)
+        func bin(_ angle: Double) -> Int { Int(((angle / (2 * .pi) + 1) * 24).rounded()) % 24 }
+        for p in hat.points { let f = flat(p); brim[bin(f.angle)] = max(brim[bin(f.angle)], f.out) }
+        let places = Dictionary(uniqueKeysWithValues: hair.map { ($0.id, $0.place) }), corners = mesh.corners
+        var leader = Dictionary(uniqueKeysWithValues: hair.map { ($0.id, $0.id) })
+        func top(_ i: UInt64) -> UInt64 { var i = i; while let next = leader[i], next != i { leader[i] = leader[next]; i = next }; return i }
+        for face in mesh.faces {
+            let first = top(corners[Int(face.cornerStart)].vertexID)
+            for k in 1..<Int(face.cornerCount) { leader[top(corners[Int(face.cornerStart) + k].vertexID)] = first }
+        }
+        var gone = Set<UInt64>()
+        for lock in Dictionary(grouping: hair.map(\.id), by: top).values where lock.contains(where: hidden.contains) {
+            let rest = lock.filter { !hidden.contains($0) }
+            guard let highest = rest.max(by: { height(places[$0]!) < height(places[$1]!) }) else { continue }
+            let f = flat(places[highest]!)
+            if f.out > brim[bin(f.angle)] * 0.95 { gone.formUnion(rest) }
+        }
+        return gone
+    }
 }
 
 extension Garment {
