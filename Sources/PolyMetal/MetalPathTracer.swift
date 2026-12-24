@@ -21,12 +21,27 @@ struct TraceBatchFailure: LocalizedError {
                cause.code == MTLCommandBufferError.internal.rawValue
     }
 
+    /// Failed GPU work of this process, the latest last. A retry or a cancelled render hides the error from the caller, so it is kept here
+    /// and in the system log. A GPU that hangs must never go unnoticed.
+    static let reported = OSAllocatedUnfairLock(initialState: [String]())
+
+    static func report(_ failure: TraceBatchFailure) {
+        let text = "GPU work failed: \(failure.message)"
+        Logger(subsystem: "com.macpoly", category: "Render").error("\(text, privacy: .public)")
+        reported.withLock {
+            $0.append(text)
+            if $0.count > 100 { $0.removeFirst() }
+        }
+    }
+
     // Preserve the Metal domain and code through the acceleration build.
     // A discarded command previously lost both in a generic error string.
     static func checkBuild(completed: Bool, error: (any Error)?, stage: String) throws {
         guard !completed else { return }
         let detail = error?.localizedDescription ?? "Command did not complete"
-        throw TraceBatchFailure(cause: error as NSError?, message: "\(stage) build failed: \(detail)")
+        let failure = TraceBatchFailure(cause: error as NSError?, message: "\(stage) build failed: \(detail)")
+        report(failure)
+        throw failure
     }
 
     // The full frame is unpublished. Failed commands have drained before
@@ -62,6 +77,39 @@ struct TraceBatchFailure: LocalizedError {
             return try trace(min(budget, 64 * 64))
         }
     }
+}
+
+/// Committed work of one trace. At most two batches are in flight, or one when they must run one after the other.
+struct TraceFlight<Batch> {
+    let serial: Bool
+    let commit: (Batch) -> Void
+    /// Waits for the batch. Reports and throws when it failed.
+    let check: (Batch) throws -> Void
+    private var last: Batch?
+
+    init(serial: Bool, commit: @escaping (Batch) -> Void, check: @escaping (Batch) throws -> Void) {
+        self.serial = serial
+        self.commit = commit
+        self.check = check
+    }
+
+    mutating func submit(_ batch: Batch, cancelled: () -> Bool) throws {
+        if serial { try drain() }
+        guard !cancelled() else { throw CancellationError() }
+        let previous = last
+        commit(batch)
+        last = batch
+        if let previous { try check(previous) }
+    }
+
+    mutating func drain() throws {
+        guard let batch = last else { return }
+        last = nil
+        try check(batch)
+    }
+
+    /// For the way out after an error or a cancel. The caller already has its error, so a failure of the outstanding batch is only reported.
+    mutating func close() { try? drain() }
 }
 
 // MARK: - Public Path Tracing Output & AOV Types
@@ -498,6 +546,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
             let output = try TraceBatchFailure.replay(budget: budget, cancelled: isCancelled, retry: {
                 retries += 1
+                Logger(subsystem: "com.macpoly", category: "Render").warning("Replaying a discarded path-traced tile once")
             }) { limit in
                 try autoreleasepool {
                     try traceRegion(packet: packet, width: width, height: height,
@@ -691,35 +740,23 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Limit work even when one sample exceeds the command budget. The
         // shader uses full-frame coordinates for RNG, lens, motion and AOVs.
         let rows = pixelCount <= pixelBudget ? height : max(1, pixelBudget / width)
-        var inFlightCmdBuf: (any MTLCommandBuffer)?
-        defer { inFlightCmdBuf?.waitUntilCompleted() }
         // The CPU may encode one new batch while the GPU runs the previous
         // one. For dense geometry and AOVs, never commit the new work until
         // the last command completed successfully. Both writes to the shared
         // pass textures and visibility replay require this ordering.
         let serial = pixelBudget <= 64 * 64 || (tile != nil && settings.enableAOVExport)
-        func checkCompletion(_ buffer: any MTLCommandBuffer) throws {
+        var flight = TraceFlight<any MTLCommandBuffer>(serial: serial, commit: { $0.commit() }) { buffer in
             buffer.waitUntilCompleted()
             guard buffer.status == .completed else {
                 let detail = buffer.error?.localizedDescription ?? "Unknown Metal path tracer execution error"
-                throw TraceBatchFailure(cause: buffer.error as NSError?,
-                                        message: "\(buffer.label ?? "Trace") at \(width)×\(height): \(detail)")
+                let failure = TraceBatchFailure(cause: buffer.error as NSError?,
+                                                message: "\(buffer.label ?? "Trace") at \(width)×\(height): \(detail)")
+                TraceBatchFailure.report(failure)
+                throw failure
             }
         }
-        func drain() throws {
-            if let last = inFlightCmdBuf {
-                inFlightCmdBuf = nil
-                try checkCompletion(last)
-            }
-        }
-        func submit(_ buffer: any MTLCommandBuffer) throws {
-            if serial { try drain() }
-            guard !isCancelled() else { throw CancellationError() }
-            let previous = inFlightCmdBuf
-            buffer.commit()
-            inFlightCmdBuf = buffer
-            if let previous { try checkCompletion(previous) }
-        }
+        // The scene must outlive the work that reads it.
+        defer { withExtendedLifetime(prepared) { flight.close() } }
         for sampleIdx in stride(from: 0, to: spp, by: batchSize) {
             let batchEnd = min(sampleIdx + batchSize, spp)
             for row in stride(from: 0, to: height, by: rows) {
@@ -737,7 +774,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                         aovDepth: aovDepth, rowRange: row..<end, passes: passes, audit: audit
                     )
                 }
-                try submit(cmdBuf)
+                try flight.submit(cmdBuf, cancelled: isCancelled)
             }
             if let audit, batchEnd == spp || batchEnd.isMultiple(of: 32) {
                 let first = (batchEnd - 1) & ~31
@@ -765,14 +802,14 @@ public final class MetalPathTracer: @unchecked Sendable {
                                 verifySamples: min(step, batchEnd - sample))
                             expected += 1
                         }
-                        try submit(buffer)
+                        try flight.submit(buffer, cancelled: isCancelled)
                     }
                 }
-                try drain()
+                try flight.drain()
                 try audit.finish(expected: expected)
             }
         }
-        try drain()
+        try flight.drain()
         guard !isCancelled() else { throw CancellationError() }
 
         // Optional 5-pass Edge-Avoiding À-Trous Wavelet Denoiser + Final sRGB Resolve
@@ -834,7 +871,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         postCmdBuf.waitUntilCompleted()
         if postCmdBuf.status != .completed {
             let detail = postCmdBuf.error?.localizedDescription ?? "Path tracer post-process failed"
-            throw TraceBatchFailure(cause: postCmdBuf.error as NSError?, message: detail)
+            let failure = TraceBatchFailure(cause: postCmdBuf.error as NSError?, message: detail)
+            TraceBatchFailure.report(failure)
+            throw failure
         }
 
         guard !isCancelled() else { throw CancellationError() }

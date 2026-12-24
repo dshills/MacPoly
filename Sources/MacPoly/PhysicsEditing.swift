@@ -125,6 +125,43 @@ struct PhysicsSelection {
         return smoothed.isEmpty ? settings : .batch(commands: [settings] + smoothed, label: "Edit Physics")
     }
 
+    /// Below this many faces, cloth and soft bodies can hardly bend.
+    static let fewFaces = 64
+
+    /// The cloth and soft shapes that have too few faces to bend, once for each mesh.
+    private func coarse(in snapshot: DocumentSnapshot) -> [(id: MeshID, mesh: MeshHandle)] {
+        var seen = Set<MeshID>()
+        return objects.compactMap { object in
+            guard object.physics?.isDeformable == true, let id = object.kind.meshData?.meshID, let mesh = snapshot.meshes[id],
+                  (1..<Self.fewFaces).contains(mesh.faceCount), snapshot.geometrySources[id] == nil, snapshot.sculpts[id] == nil,
+                  seen.insert(id).inserted else { return nil }
+            return (id, mesh)
+        }
+    }
+
+    /// Said next to the button that adds faces. Nil when every shape can bend.
+    func coarseNote(in snapshot: DocumentSnapshot) -> String? {
+        let found = coarse(in: snapshot)
+        guard let first = found.first else { return nil }
+        if found.count > 1 { return "\(found.count) shapes have too few faces to bend well." }
+        return "It has only \(first.mesh.faceCount) \(first.mesh.faceCount == 1 ? "face, so it cannot bend." : "faces, so it can hardly bend.")"
+    }
+
+    /// Splits the faces of those shapes until they can fold. The outline and the pinned points stay as they are.
+    func refining(in snapshot: DocumentSnapshot) throws -> DocumentCommand? {
+        let commands = try coarse(in: snapshot).map { id, mesh in
+            var fine = mesh
+            while fine.faceCount < 4 * Self.fewFaces {
+                let next = try fine.subdivideFaces(faceIDs: nil, cuts: 1).get()
+                guard next.faceCount > fine.faceCount else { break }
+                fine = next
+            }
+            if Self.isFlatSheet(fine) { fine = try fine.setFaceAttributes(faceIDs: fine.faces.map(\.id), smooth: true).get().mesh }
+            return DocumentCommand.replaceMesh(meshID: id, newMesh: fine, label: "Make It Finer")
+        }
+        return commands.isEmpty ? nil : .batch(commands: commands, label: "Make It Finer")
+    }
+
     /// All faces are shaded flat and lie in one plane, so that smooth shading changes nothing until it folds.
     private static func isFlatSheet(_ mesh: MeshHandle) -> Bool {
         withExtendedLifetime(mesh) {
