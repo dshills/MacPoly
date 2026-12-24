@@ -397,6 +397,25 @@ final class MacPolyUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [saved], timeout: 10), .completed, "The second save must write the change.")
     }
 
+    /// An example lives inside the app. Its first save asks for a place, and the app stays as it was.
+    @MainActor
+    func testSavingAnExampleAsksForAPlace() throws {
+        let folder = temporaryLocation()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let project = folder.appendingPathComponent("My Windmill.macpoly/manifest.json")
+        let app = launchIsolatedApp()
+        defer { app.terminate() }
+        _ = waitForMainWindow(in: app)
+        app.menuBars.menuBarItems["File"].click()
+        app.menuItems["Open Windmill Example"].firstMatch.click()
+        XCTAssertTrue(app.windows.matching(NSPredicate(format: "title CONTAINS 'Windmill'")).firstMatch.waitForExistence(timeout: 30))
+        app.typeKey("s", modifierFlags: [.command])
+        saveFile(as: "My Windmill", in: folder, app: app)
+        XCTAssertTrue(waitForFile(project), "The example is saved where the person chose.")
+        app.typeKey("s", modifierFlags: [.command])
+        XCTAssertFalse(app.textFields["saveAsNameTextField"].firstMatch.waitForExistence(timeout: 3), "From then on it has a place of its own.")
+    }
+
     @MainActor
     func testBuildSaveReopenAndExportProp() throws {
         let folder = temporaryLocation()
