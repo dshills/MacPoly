@@ -732,10 +732,11 @@ public final class SceneEvaluator: Sendable {
                 renderMesh = built
             }
 
-            // 4c. Optional base edit cage in viewport mode when modifiers are active or failing
-            let hasEnabledModifiers = meshData.modifiers.contains(where: \.enabled)
+            // 4c. Optional base edit cage in viewport mode when modifiers are active or failing. Detail levels and nodes
+            // number their faces anew as well, so tools that pick on their result would change other parts of the shape.
+            let hasOtherFaces = meshData.modifiers.contains(where: \.enabled) || meshData.geometryGraph != nil || snapshot.sculpts[meshData.meshID] != nil
             var editCageKey: String? = nil
-            if quality != .full && hasEnabledModifiers && (((isActive || isSelected) && selection.mode == .edit) || !stackResult.isValid) {
+            if quality != .full && hasOtherFaces && (((isActive || isSelected) && selection.mode == .edit) || !stackResult.isValid) {
                 let rawBaseMeshHash = baseMesh.contentHashHex
                 let cageKey = ModifierStackEvaluator.contentKey(
                     baseMeshHash: rawBaseMeshHash,

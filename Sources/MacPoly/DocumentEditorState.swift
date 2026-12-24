@@ -232,6 +232,10 @@ public final class DocumentEditorState {
 
     // Gizmo drag preview capture
     private var gizmoBaseTransforms: [ObjectID: Transform] = [:]
+    /// Where the objects of the current move started.
+    @ObservationIgnored private var moveStart: DocumentSnapshot?
+    /// Recording adds this clip to a scene without one. It stays the same while a drag is previewed.
+    @ObservationIgnored let firstClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
     private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
@@ -296,6 +300,10 @@ public final class DocumentEditorState {
     public var currentFrame: Int = 0 {
         didSet {
             if currentFrame != oldValue {
+                if !unkeyedMoves.places.isEmpty {
+                    unkeyedMoves.places = [:]
+                    pendingTemporaryPoseWarning = nil
+                }
                 refreshScene(deferred: isPlaying && !history.hasActivePreview)
             }
         }
@@ -306,7 +314,14 @@ public final class DocumentEditorState {
     public var selectedTrackID: TrackID?
     public var selectedKeyIDs: Set<KeyID> = []
     public var copiedKeyframes: [(target: TrackTarget, relativeTick: Int64, keyframe: Keyframe)] = []
-    public var pendingTemporaryPoseWarning: String?
+    public var pendingTemporaryPoseWarning: String? {
+        didSet {
+            // Without the question, the objects go back to their keys.
+            guard pendingTemporaryPoseWarning == nil, !unkeyedMoves.places.isEmpty else { return }
+            unkeyedMoves.places = [:]
+            reevaluateScene()
+        }
+    }
     public var isTextFieldFocused: Bool = false
 
     private var playbackTask: Task<Void, Never>?
@@ -649,6 +664,9 @@ public final class DocumentEditorState {
            let mesh = evalSnapshot.meshes[id], let visible = sculptTool.hidingFaces(mesh, inStroke: isSculpting) {
             evalSnapshot.meshes[id] = visible
         }
+
+        // A keyed object follows the pointer, and stays there until the move is keyed or the playhead goes on.
+        if !shot { evalSnapshot = evalSnapshot.showingMoves(of: movesWithoutKeys) }
 
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
@@ -1258,6 +1276,8 @@ public final class DocumentEditorState {
             }
         case .animate:
             showTimeline = true
+            // Animating moves whole objects. The brush has no panel here, and it would hide the arrows.
+            if selection.mode == .sculpt { setInteractionMode(.object) }
         case .render:
             break
         case .model, .uvMaterials:
@@ -1607,8 +1627,9 @@ public final class DocumentEditorState {
                 }
             }
             var captured: [ObjectID: Transform] = [:]
+            let start = sceneToMove
             for oid in selection.selectedObjectIDs {
-                if let obj = history.committedSnapshot.objects[oid] {
+                if let obj = start.objects[oid] {
                     captured[oid] = obj.transform
                 }
             }
@@ -1616,6 +1637,7 @@ public final class DocumentEditorState {
             guard case .success = history.beginPreview(label: label) else { return false }
 
             gizmoBaseTransforms = captured
+            moveStart = start
             activeGizmoDrag = session
             activeGizmoReadout = nil
             hoveredGizmoHandle = session.handle
@@ -1672,7 +1694,7 @@ public final class DocumentEditorState {
         let label = gizmoActionLabel(for: session.tool)
 
         if selection.mode == .object {
-            let baseSnap = history.committedSnapshot
+            let baseSnap = moveStart ?? history.committedSnapshot
             var updated: [ObjectID: Transform] = [:]
 
             for (oid, baseT) in gizmoBaseTransforms {
@@ -1790,14 +1812,7 @@ public final class DocumentEditorState {
         }
 
         if committed && !transformedObjectIDs.isEmpty {
-            let hasKeyed = transformedObjectIDs.contains { snapshot.hasTransformAnimationTracks(for: $0) }
-            if hasKeyed {
-                if autoKeyEnabled {
-                    insertKeyframeForActiveSelection()
-                } else {
-                    pendingTemporaryPoseWarning = "Transformed keyed object(s) with Auto Key OFF. Press K to keyframe."
-                }
-            }
+            noteMove(of: transformedObjectIDs)
         }
         return committed
     }
@@ -1819,6 +1834,7 @@ public final class DocumentEditorState {
         activeGizmoReadout = nil
         activeSnapMarker = nil
         gizmoBaseTransforms = [:]
+        moveStart = nil
     }
 
     private func gizmoActionLabel(for tool: GizmoToolKind) -> String {
@@ -1968,6 +1984,7 @@ public final class DocumentEditorState {
     // MARK: - Modal Live Preview Tools (G/R/S, Extrude, Inset, Bevel, Loop Cut)
 
     private func resetEditInput() {
+        moveStart = nil
         bevelInput = ""
         editPreviewError = nil
         snapScene = nil
@@ -1977,11 +1994,11 @@ public final class DocumentEditorState {
 
     private func previewObjectTransforms(_ transforms: [ObjectID: Transform], label: String) {
         guard !transforms.isEmpty else { return }
-        switch history.updatePreview(command: .transformObjects(transforms: transforms, label: label)) {
-        case .success:
+        do {
+            _ = try history.updatePreview(command: moveCommand(transforms, label: label)).get()
             editPreviewError = nil
             statusBannerMessage = nil
-        case .failure(let error):
+        } catch {
             editPreviewError = error.localizedDescription
             statusBannerMessage = editPreviewError
         }
@@ -2103,13 +2120,15 @@ public final class DocumentEditorState {
                 }
             }
             var baseTransforms: [ObjectID: Transform] = [:]
+            let start = sceneToMove
             for oid in selection.selectedObjectIDs {
-                if let obj = snapshot.objects[oid] {
+                if let obj = start.objects[oid] {
                     baseTransforms[oid] = obj.transform
                 }
             }
             let pivot = computeCurrentPivotWorld() ?? .zero
             guard case .success = history.beginPreview(label: kind.rawValue) else { return }
+            moveStart = start
             activeTool = toolForTransformKind(kind)
             modalSession = .transform(
                 kind: kind,
@@ -2285,7 +2304,7 @@ public final class DocumentEditorState {
 
         if selection.mode == .object {
             var updated: [ObjectID: Transform] = [:]
-            let baseSnap = history.committedSnapshot
+            let baseSnap = moveStart ?? history.committedSnapshot
             for (oid, baseT) in baseTransforms {
                 var t = baseT
                 switch kind {
@@ -2550,14 +2569,19 @@ public final class DocumentEditorState {
             reportTransientError(editPreviewError)
             return false
         }
+        var moved = [ObjectID]()
+        if case .transform(_, _, _, _, _, let base, _, _, _, _) = modalSession { moved = Array(base.keys) }
         resetEditInput()
         let result = history.commitPreview(policy: .warn)
         if result.isCommitted {
             modalSession = nil
-            return handleHistoryCommitResult(result, retryCommand: nil)
+            let ok = handleHistoryCommitResult(result, retryCommand: nil)
+            if ok, !moved.isEmpty { noteMove(of: moved) }
+            return ok
         } else if case .requiresConfirmation = result {
             let ok = handleHistoryCommitResult(result, retryCommand: nil)
             if ok { modalSession = nil }
+            if ok, !moved.isEmpty { noteMove(of: moved) }
             return ok
         } else {
             // No change or invalid preview — restore cleanly
@@ -3093,7 +3117,7 @@ public final class DocumentEditorState {
         paintMoveQuestion = nil
         guard agrees else { return }
         movablePaint.formUnion(question.maps)
-        question.change?()
+        if let change = question.change { change() } else { statusBannerMessage = "The paint moves along now. Drag again." }
     }
 
     private func mayMoveActivePaint(_ change: @escaping @MainActor () -> Void) -> Bool {
@@ -3141,7 +3165,10 @@ public final class DocumentEditorState {
         guard mayMoveActivePaint({ [weak self] in self?.unwrapUVLSCM() }) else { return }
         let faces: [UInt64]? = selection.selectedFaceIDs.isEmpty ? nil : Array(selection.selectedFaceIDs).sorted()
         runDirectMeshOp(label: "UV Unwrap (LSCM)") { mesh in
-            mesh.uvUnwrapLSCM(faceIDs: faces)
+            let result = mesh.uvUnwrapLSCM(faceIDs: faces)
+            // The panel has its own words for this.
+            guard case .failure(.geometryFailure(status: .closedChart, _, _)) = result else { return result }
+            return .failure(.invalidOperation("Mark a cut first, or choose Quick Ways."))
         }
         refreshUVAnalysis()
     }
@@ -4044,34 +4071,76 @@ public final class DocumentEditorState {
             reportTransientError("Select an object to insert a keyframe.")
             return
         }
-        let clip: AnimationClip
-        if let existing = activeClip {
-            clip = existing
-        } else {
-            let newClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
-            guard commit(.createClip(clip: newClip)) else { return }
-            clip = newClip
+        let pose = currentPacket?.evaluatedPose
+        var transforms: [ObjectID: Transform] = [:]
+        for id in selection.selectedObjectIDs {
+            // A move that has no keys yet is what the artist wants to keep, not the pose that the old keys give.
+            if let object = snapshot.objects[id] { transforms[id] = isUnkeyedMove(id) ? object.transform : pose?.objectTransforms[id] ?? object.transform }
         }
-
-        let tick = clip.tick(atFrame: currentFrame)
-        let tweak = clip.action?.tweakStripID == nil ? nil : clip.actionSamples(at: tick).first
-        if clip.action?.tweakStripID != nil && tweak == nil {
-            reportTransientError("Move the playhead inside the strip before editing its source.")
+        do {
+            let keys = try snapshot.keyCommands(transforms, frame: currentFrame, newClip: firstClip)
+            guard !keys.isEmpty, commit(.batch(commands: keys, label: "Insert Keyframe")) else { return }
+        } catch {
+            reportTransientError(error.localizedDescription)
             return
         }
-        let keyClip = tweak?.clipID ?? clip.id
-        let keyTick = tweak?.tick ?? tick
-        for oid in selection.selectedObjectIDs {
-            if let slot = tweak?.slot, slot.target != oid { continue }
-            let targetID = tweak?.slot?.source ?? oid
-            guard let obj = snapshot.objects[oid] else { continue }
-            let pose = currentPacket?.evaluatedPose
-            let t = pose?.objectTransforms[oid] ?? obj.transform
-            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectTranslation(targetID), keyframe: Keyframe(tick: keyTick, value: .vec3(t.translation), interpolation: .linear), replaceExisting: true))
-            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectRotation(targetID), keyframe: Keyframe(tick: keyTick, value: .quat(t.rotation), interpolation: .linear), replaceExisting: true))
-            _ = commit(.insertKeyframe(clipID: keyClip, target: .objectScale(targetID), keyframe: Keyframe(tick: keyTick, value: .vec3(t.scale), interpolation: .linear), replaceExisting: true))
-        }
         pendingTemporaryPoseWarning = nil
+    }
+
+    // MARK: - Recording
+
+    /// Moves of keyed objects that no key remembers yet, and the frame they were made at.
+    @ObservationIgnored private var unkeyedMoves: (frame: Int, places: [ObjectID: Transform]) = (0, [:])
+
+    /// Whether the object was moved at this frame and still waits for a key. The question about it goes with the warning, an undo and the playhead.
+    private func isUnkeyedMove(_ id: ObjectID) -> Bool {
+        guard pendingTemporaryPoseWarning != nil, unkeyedMoves.frame == currentFrame, let place = unkeyedMoves.places[id] else { return false }
+        return history.committedSnapshot.objects[id]?.transform == place
+    }
+
+    /// Call after a move is stored. A keyed object goes back to its old keys unless the move is keyed too, so this offers that.
+    func noteMove(of ids: [ObjectID]) {
+        let scene = history.committedSnapshot, keyed = autoKeyEnabled ? [] : ids.filter { scene.hasTransformAnimationTracks(for: $0) }
+        guard !keyed.isEmpty else {
+            if autoKeyEnabled { pendingTemporaryPoseWarning = nil } // the move has its keys
+            return
+        }
+        var places = unkeyedMoves.places.filter { isUnkeyedMove($0.key) }
+        for id in keyed { places[id] = scene.objects[id]?.transform }
+        unkeyedMoves = (currentFrame, places)
+        let name = keyed.count == 1 ? scene.objects[keyed[0]]?.name ?? "This object" : "\(keyed.count) objects"
+        pendingTemporaryPoseWarning = "\(name) moved, but Record is off. Add a key to keep the move."
+        reevaluateScene()
+    }
+
+    /// Keyed objects that are being moved, or were moved at this frame, without a key.
+    private var movesWithoutKeys: Set<ObjectID> {
+        var ids = Set(unkeyedMoves.places.keys.filter(isUnkeyedMove))
+        guard !autoKeyEnabled else { return ids }
+        var held = activeGizmoDrag == nil ? [] : Array(gizmoBaseTransforms.keys)
+        if case .transform(_, _, _, _, _, let base, _, _, _, _) = modalSession { held += base.keys }
+        let before = history.committedSnapshot, now = history.effectiveSnapshot
+        // Until the pointer moves, the stored place is not where the object stands.
+        ids.formUnion(held.filter { before.objects[$0]?.transform != now.objects[$0]?.transform && before.hasTransformAnimationTracks(for: $0) })
+        return ids
+    }
+
+    /// The scene that a move starts from. Keyed objects are where the playhead puts them, because that is what the canvas
+    /// shows and what the new keys have to continue. While recording, that goes for every object.
+    var sceneToMove: DocumentSnapshot {
+        var scene = history.committedSnapshot
+        guard let clip = scene.playingClip else { return scene }
+        let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, frame: currentFrame).pose
+        for (id, transform) in pose.objectTransforms where scene.objects[id]?.transform != transform {
+            if !isUnkeyedMove(id), autoKeyEnabled || scene.hasTransformAnimationTracks(for: id) { scene.objects[id]?.transform = transform }
+        }
+        return scene
+    }
+
+    /// Moves objects, and keys them at the playhead while recording. Both are one step.
+    func moveCommand(_ transforms: [ObjectID: Transform], label: String) throws -> DocumentCommand {
+        guard autoKeyEnabled else { return .transformObjects(transforms: transforms, label: label) }
+        return try history.committedSnapshot.recordedMove(transforms, label: label, frame: currentFrame, newClip: firstClip)
     }
 
     // MARK: - Command Dispatch (Command Palette & Shortcuts, UI-02)
@@ -4144,6 +4213,7 @@ public final class DocumentEditorState {
         case "viewport.frameSelection": frameSelection()
         case "viewport.frameScene": frameVisibleScene()
         case "mode.toggleEdit": toggleEditMode()
+        case "edit.selectAll": if selection.mode == .edit { selectAll() }
         case "edit.domain.vertex": setComponentDomain(.vertex)
         case "edit.domain.edge": setComponentDomain(.edge)
         case "edit.domain.face": setComponentDomain(.face)

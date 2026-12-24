@@ -85,6 +85,8 @@ extension MCPToolRegistry {
     ] + MeshToolFamily.allCases.map(\.schema) + [edgeValuesSchema, shapeSchema, surfaceSchema]
 
     func callMeshTool(_ name: String, _ arguments: [String: JSONValue]) async throws -> MCPToolCallResult? {
+        // Some clients send null for a setting they leave out.
+        let arguments = arguments.filter { !$0.value.isNull }
         if name == "mesh_bevel" { return try await handleMeshBevel(arguments) }
         if name == Self.edgeValuesSchema.name { return try await handleEdgeValues(arguments) }
         if name == Self.shapeSchema.name { return try await handleShape(arguments) }
