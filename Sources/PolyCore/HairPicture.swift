@@ -13,7 +13,7 @@ public enum HairPicture {
 
     /// One solid part on the left for scalps and braids, then four kinds of cards from full to loose.
     static func pixels() -> [UInt8] {
-        var light = [Float](repeating: 0.62, count: width * height), cover = [Float](repeating: 0, count: width * height)
+        var light = [Float](repeating: 0.74, count: width * height), cover = [Float](repeating: 0, count: width * height)
         var random: UInt64 = 0x9E37_79B9_7F4A_7C15
         func next() -> Float {
             random ^= random << 13; random ^= random >> 7; random ^= random << 17
@@ -39,7 +39,7 @@ public enum HairPicture {
         for y in 0..<height { for x in 0..<solid { cover[y * width + x] = 1 } }
         for _ in 0..<90 {
             let x = next() * Float(solid - 6) + 3
-            strand(from: x, to: x, sway: 1, thick: 1.6, end: 1.1, shade: 0.55 + 0.35 * next(), alone: true)
+            strand(from: x, to: x, sway: 1, thick: 1.6, end: 1.1, shade: 0.68 + 0.20 * next(), alone: true)
         }
         for y in 0..<height { for x in solid..<(solid + 1) { cover[y * width + x] = 0 } }
         let part = (width - solid) / 4
@@ -49,7 +49,7 @@ public enum HairPicture {
                 // Strands gather in the middle, and those at the edges end sooner.
                 let at = (Float(k) * 0.618).truncatingRemainder(dividingBy: 1), edge = abs(at - 0.5) * 2, x = left + wide * at
                 strand(from: x, to: left + wide * (0.5 + (at - 0.5) * (0.92 - 0.1 * Float(kind))), sway: 4 + 3 * Float(kind), thick: 1.5 + 2.2 * next(), begin: 0.09 * next() * next(),
-                       end: (1 - 0.28 * edge * edge - 0.22 * next()), shade: 0.5 + 0.48 * next(), alone: false)
+                       end: (1 - 0.28 * edge * edge - 0.22 * next()), shade: 0.70 + 0.24 * next(), alone: false)
             }
         }
         var result = [UInt8](repeating: 255, count: width * height * 4)

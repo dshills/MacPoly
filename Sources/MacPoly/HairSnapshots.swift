@@ -24,7 +24,7 @@ extension InterfacePicture {
             var scene = DocumentSnapshot.makeEmpty(name: "Hair Salon")
             for (i, cut) in HairStyle.Cut.allCases.enumerated() {
                 let tone = HairSample.colors[(i * 2 + 2) % HairSample.colors.count].color
-                try? figure(build, HairStyle(cut, finish: finish, color: tone), at: [Double(i % 5) * 0.95 + (i > 4 ? 0.47 : 0), 0, i > 4 ? 1.3 : 0], turn: turn, name: cut.title, in: &scene)
+                try? figure(build, HairStyle(cut, finish: finish, color: tone), at: [Double(i % 5) * 0.95 + (i > 4 ? 0.47 : 0), i > 4 ? 0 : 0.72, i > 4 ? 0 : -1.1], turn: turn, name: cut.title, in: &scene)
             }
             return scene
         }
@@ -61,9 +61,9 @@ extension InterfacePicture {
         let small = NSSize(width: 1024, height: 700), long = NSSize(width: 1280, height: 1500)
         return HairStyle.Finish.allCases.flatMap { finish in
             [("", -20.0), ("-back", 160)].map { view in
-                picture("hair-\(finish.rawValue)\(view.0)", gallery(finish, turn: view.1)) { look($0, selecting: nil, at: [1.9, 0.95, 0.6], distance: 4.6, yaw: 0) }
+                picture("hair-\(finish.rawValue)\(view.0)", gallery(finish, turn: view.1)) { look($0, selecting: nil, at: [1.9, 1.62, -0.3], distance: 3.9, yaw: 0) }
             }
-        } + [picture("hair-real", gallery(.cards, .realistic, turn: -20)) { look($0, selecting: nil, at: [1.9, 1.2, 0.6], distance: 5, yaw: 0) }]
+        } + [picture("hair-real", gallery(.cards, .realistic, turn: -20)) { look($0, selecting: nil, at: [1.9, 1.8, -0.3], distance: 4.2, yaw: 0) }]
             + [false, true].flatMap { light in
                 [picture("hair-panel", one(HairStyle(.long, color: HairSample.colors[5].color)), size: long, light: light) { look($0, selecting: "Hero", at: [0, 1.15, 0], distance: 1.9, yaw: 0.5) },
                  picture("hair-panel-small", one(HairStyle(.ponytail, finish: .cards, color: HairSample.colors[4].color)), size: small, light: light) { look($0, selecting: "Hero Hair", at: [0, 1.15, 0], distance: 1.9, yaw: 2.2) }]

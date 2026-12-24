@@ -24,7 +24,7 @@ struct HairSection: View {
                 VStack(alignment: .leading, spacing: 10) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                         ForEach(HairStyle.Cut.allCases) { cut in
-                            StudioTile(title: cut.title, key: "hair.\(cut.rawValue)", symbol: "comb", height: 72, chosen: style?.cut == cut, help: "Give the character \(cut.title.lowercased()) hair") {
+                            StudioTile(title: cut.title, key: "hair.\(cut.rawValue)", symbol: "comb", height: 54, chosen: style?.cut == cut, help: "Give the character \(cut.title.lowercased()) hair") {
                                 .scene { try HairSample.scene(cut) }
                             } action: { choose(cut) }
                             .accessibilityIdentifier("macpoly.hair.\(cut.rawValue)")
