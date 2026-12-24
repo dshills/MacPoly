@@ -18,7 +18,7 @@ struct StudioGuide: Equatable {
         }
     }
 
-    enum Subject: Equatable { case nothing, mesh, curve, camera, light, picture, lockedPicture, joint, spring, other }
+    enum Subject: Equatable { case nothing, mesh, curve, camera, light, picture, lockedPicture, joint, spring, fog, smoke, other }
 
     enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), human }
 
@@ -41,6 +41,8 @@ struct StudioGuide: Equatable {
         /// Set while the canvas draws a curve or shows its points.
         var curve: Curve?
         var viewingCamera: String?
+        /// Orbiting and panning move that camera.
+        var movesCamera = false
         /// Set while a brush paints color onto the object.
         var isPainting = false
         var isUnwrapping = false
@@ -49,6 +51,8 @@ struct StudioGuide: Equatable {
         var physicsRun: String?
         /// The selected object takes part in physics.
         var hasPhysics = false
+        /// What pressing Bake would do for the selected smoke or fire. Nil when there is no need to.
+        var volumeRun: String?
         /// The edited mesh is cloth or soft, so its points can be pinned.
         var canPin = false
         var shortcut: (String) -> String? = { _ in nil }
@@ -75,7 +79,8 @@ struct StudioGuide: Equatable {
         } else if now.workspace == .render {
             steps = [Step("Choose the shot, size and quality, then render")]
         } else if let camera = now.viewingCamera {
-            steps = [Step("You are looking through \(camera). Turn off Shot Camera, or drag the view, to look around freely")]
+            steps = [Step(now.movesCamera ? "Drag the view to move \(camera). Turn off Shot View to look around without moving it"
+                                          : "You are looking through \(camera). Turn off Shot View, or drag the view, to look around freely")]
         } else if now.workspace == .animate, let run = now.physicsRun, now.hasPhysics || now.subject == .nothing {
             steps = [Step(run == "Update" ? "The physics motion is out of date" : "Physics is set up. Work out the motion to see it"),
                      command(run, "physics.simulate")]
@@ -119,6 +124,11 @@ struct StudioGuide: Equatable {
             case .spring:
                 steps = [Step(now.tool == "Move" ? "Drag the arrows to move this end, or click the other end" : "Choose Move on the left to place its two ends"),
                          Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
+            case .fog: steps = [Step("Drag the dots to resize the fog, or set how thick it is on the right"), command("Frame", "viewport.frameSelection")]
+            case .smoke:
+                steps = [Step(now.volumeRun == nil ? "Press Play, or drag the dots to resize the box" : now.volumeRun == "Update" ? "The bake is out of date"
+                              : "Drag the dots to resize the box, then bake it to see it move"),
+                         now.volumeRun.map { command($0, "volume.bake") } ?? command("Play", "animate.playPause"), command("Frame", "viewport.frameSelection")]
             case .other: steps = [Step("Move it here, or change its settings on the right"), command("Frame", "viewport.frameSelection")]
             }
         }

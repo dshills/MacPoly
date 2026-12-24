@@ -87,6 +87,8 @@ struct ViewportContainerView: View {
                     metalUnavailableFallbackView
                 }
 
+                if editorState.agent?.isQuiet != true { CameraViewfinderOverlay(editor: editorState) }
+
                 // Box-selection marquee overlay
                 if let rect = selectionBox {
                     Rectangle()
@@ -119,6 +121,10 @@ struct ViewportContainerView: View {
                             .frame(width: 0, alignment: .topLeading)
                         }
                         if editorState.knife.owns(editorState) { KnifeHUD(editor: editorState) }
+                        VolumeHUD(editor: editorState)
+                        if let id = editorState.cameraView.active(in: editorState), case .camera(let camera)? = editorState.snapshot.objects[id]?.kind {
+                            CameraViewfinderBar(editor: editorState, id: id, camera: camera)
+                        }
                         if editorState.sculptTool.owns(editorState) { SculptOutlineHUD(editor: editorState) }
                         if editorState.rig.owns(editorState) || editorState.rig.job != nil {
                             // Below the bars of the top row and beside the view controls, without pushing either.
@@ -156,7 +162,9 @@ struct ViewportContainerView: View {
 
     @ViewBuilder
     private var statusBadges: some View {
-        if let id = editorState.editorCamera.activeSceneCameraID, let name = editorState.snapshot.objects[id]?.name {
+        // The camera's own bar says so where it shows.
+        if let id = editorState.editorCamera.activeSceneCameraID, let name = editorState.snapshot.objects[id]?.name,
+           editorState.cameraView.active(in: editorState) == nil {
             notice("Looking through \(name)", "video.fill", help: "Click to look around freely") { editorState.toggleActiveSceneCameraView() }
                 .accessibilityIdentifier("macpoly.viewport.activeCameraBadge")
         }

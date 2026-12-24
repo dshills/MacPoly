@@ -232,6 +232,10 @@ public indirect enum DocumentCommand: Sendable {
     case setScenePhysics(world: PhysicsWorld, joints: [PhysicsJoint])
     /// Store a finished run and play its clip, or remove the last one with nil.
     case setPhysicsResult(PhysicsBake?)
+    /// Turn an empty object into smoke, fire or fog, or change it. Nil makes it an ordinary empty again and drops its bake.
+    case setVolume(objectID: ObjectID, SceneVolume?)
+    /// Store baked smoke or fire, or clear it with nil.
+    case setVolumeBake(objectID: ObjectID, VolumeBake?)
     /// Give meshes recorded points for every frame. Nil takes them away.
     case setMeshCaches([ObjectID: MeshCache?])
     case applyTrackEasing(clipID: ClipID, trackID: TrackID, preset: FCurveEasingPreset)
@@ -347,6 +351,8 @@ public indirect enum DocumentCommand: Sendable {
         case .setScenePhysics: return "Edit Physics Scene"
         case .setMeshCaches(let caches): return caches.values.contains { $0 != nil } ? "Set Motion Cache" : "Remove Motion Cache"
         case .setPhysicsResult(let bake): return bake == nil ? "Remove Physics Result" : "Simulate Physics"
+        case .setVolume(_, let volume): return volume == nil ? "Remove Volume" : "Edit Volume"
+        case .setVolumeBake(_, let bake): return bake == nil ? "Clear Smoke Bake" : "Bake Smoke"
         case .applyTrackEasing: return "Apply F-Curve Easing"
         case .setTrackExtrapolation: return "Set Track Extrapolation"
         case .createSkeleton(let skel): return "Create Armature \(skel.name)"
@@ -579,6 +585,12 @@ public enum DocumentReducer {
                         newKind = .mesh(data)
                     }
 
+                    if case .camera(var camera) = newKind, let target = camera.optics.focus?.objectID,
+                       let copy = oldToNewObject[target] {
+                        camera.optics.focus?.objectID = copy
+                        newKind = .camera(camera)
+                    }
+
                     let mappedParent: ObjectID?
                     if let p = src.parentID, let mapped = oldToNewObject[p] {
                         mappedParent = mapped
@@ -620,9 +632,12 @@ public enum DocumentReducer {
                             var copy = physics
                             copy.fabric.pinTarget = physics.fabric.pinTarget.map { oldToNewObject[$0] ?? $0 }
                             return copy
-                        }
+                        },
+                        volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 }
                     )
                     next.objects[newOID] = dupObj
+                    // A copy that no longer fits the project starts without its bake.
+                    if let bake = next.volumeBakes[src.id], next.volumeBytes + bake.byteCount <= VolumeBake.maximumBytes { next.volumeBakes[newOID] = bake }
                     next.objectOrder.append(newOID)
                     next.collections[dupObj.collectionID]?.objectIDs.append(newOID)
                     createdObjectIDs.append(newOID)
@@ -843,6 +858,14 @@ public enum DocumentReducer {
                     next.objectOrder.removeAll { toDelete.contains($0) }
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
+                    }
+                    // Cameras that focused on a deleted object keep their focus distance
+                    for (id, object) in next.objects {
+                        guard case .camera(var camera) = object.kind, let target = camera.optics.focus?.objectID,
+                              toDelete.contains(target) else { continue }
+                        camera.optics.focus?.objectID = nil
+                        next.objects[id]?.kind = .camera(camera)
+                        dependents.append(id)
                     }
                     next.clearMarkerCameras(toDelete)
                     // Remove animation tracks targeting deleted objects
@@ -1416,7 +1439,7 @@ public enum DocumentReducer {
                         next.materials.removeValue(forKey: matID)
                     }
                     for id in next.paintStacks.keys where next.materials[id] == nil { next.paintStacks[id] = nil }
-                    let usedImages = next.referencedImages().union(next.referencePictureImageIDs).union(next.assetPreviewIDs).union(next.paintImageIDs)
+                    let usedImages = next.usedImageIDs
                     for imgID in Array(next.images.keys) where !usedImages.contains(imgID) {
                         next.images.removeValue(forKey: imgID)
                     }
@@ -1601,6 +1624,14 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Object \(obj.name) is not a camera.")
                     }
                     try validateCamera(camera)
+                    if let target = camera.optics.focus?.objectID {
+                        guard target != objectID, next.objects[target] != nil else {
+                            throw PolyCoreError.invalidOperation("Choose another object in the scene to focus on.")
+                        }
+                    }
+                    for case let id? in camera.viewfinder.backdrops.map(\.imageID) where next.images[id] == nil {
+                        throw PolyCoreError.imageNotFound(id)
+                    }
                     obj.kind = .camera(camera)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -2130,6 +2161,22 @@ public enum DocumentReducer {
                 try next.setPhysicsResult(bake)
                 affectedObjectIDs = Set(snapshot.meshMotions.keys).union(next.meshMotions.keys).sorted()
 
+            case .setVolume(let objectID, let volume):
+                guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                // An object that was deleted may stay listed. A new reference to nothing is a mistake.
+                let known = Set(next.objects[objectID]?.volume?.sourceIDs ?? [])
+                if let missing = volume?.sourceIDs.first(where: { next.objects[$0] == nil && !known.contains($0) }) { throw PolyCoreError.objectNotFound(missing) }
+                next.objects[objectID]?.volume = volume
+                next.pruneVolumes(before: snapshot)
+                try next.validateVolumes()
+                affectedObjectIDs = [objectID]
+            case .setVolumeBake(let objectID, let bake):
+                guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
+                try ensureUnlocked(objectID, in: next)
+                next.volumeBakes[objectID] = bake
+                try next.validateVolumes()
+                affectedObjectIDs = [objectID]
             case .setMeshCaches(let caches):
                 for id in caches.keys { try ensureUnlocked(id, in: next) }
                 try next.setMeshCaches(caches)
@@ -2261,6 +2308,10 @@ public enum DocumentReducer {
             if next.usesPhysics {
                 next.prunePhysics()
                 try next.validatePhysics()
+            }
+            if next.usesVolumes {
+                next.pruneVolumes(before: snapshot)
+                try next.validateVolumes()
             }
             if !next.meshCaches.isEmpty { next.meshCaches = next.meshCaches.filter { next.objects[$0.key]?.kind.meshData != nil } }
             if next.reconcileSurfaceWear() { try next.validateSurfaceWear() }
@@ -2460,6 +2511,8 @@ public enum DocumentReducer {
                 throw PolyCoreError.invalidOperation("Orthographic camera width must be positive.")
             }
         }
+        try camera.optics.validate()
+        try camera.viewfinder.validate()
     }
 
     private static func validateLight(_ light: LightData) throws {
@@ -2673,6 +2726,10 @@ public enum DocumentReducer {
         }
         for id in Set(before.meshMotions.keys).union(after.meshMotions.keys) where before.meshMotions[id] != after.meshMotions[id] {
             bytes += (before.meshMotions[id]?.byteCount ?? 0) + (after.meshMotions[id]?.byteCount ?? 0)
+        }
+        for id in Set(before.volumeBakes.keys).union(after.volumeBakes.keys) where before.volumeBakes[id] != after.volumeBakes[id] {
+            // Undo keeps one of the two. The document itself holds the other.
+            bytes += max(before.volumeBakes[id]?.byteCount ?? 0, after.volumeBakes[id]?.byteCount ?? 0)
         }
         for id in Set(before.meshCaches.keys).union(after.meshCaches.keys) where before.meshCaches[id]?.motion != after.meshCaches[id]?.motion {
             bytes += (before.meshCaches[id]?.motion.byteCount ?? 0) + (after.meshCaches[id]?.motion.byteCount ?? 0)

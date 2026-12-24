@@ -86,6 +86,10 @@ public extension AnimatedChannel {
              .lightRed, .lightGreen, .lightBlue: min(max(value, 0), 1)
         case .lightIntensity, .emissionRed, .emissionGreen, .emissionBlue: max(value, 0)
         case .cameraFocalLength: max(value, 0.1.nextUp)
+        case .cameraSensorWidth, .cameraSensorHeight: value.held(in: CameraOptics.sensorRange)
+        case .cameraShiftX, .cameraShiftY: value.held(in: CameraOptics.shiftRange)
+        case .cameraFocusDistance: value.held(in: CameraFocus.distanceRange)
+        case .cameraFStop: value.held(in: CameraFocus.fStopRange)
         case .bevelWidth: max(value, 1e-6)
         case .thickness: value.magnitude < 1e-6 ? 1e-6 : value
         default: value
@@ -106,6 +110,12 @@ public extension AnimatedChannel {
         case .lightGreen: "Light Green"
         case .lightBlue: "Light Blue"
         case .cameraFocalLength: "Focal Length"
+        case .cameraSensorWidth: "Sensor Width"
+        case .cameraSensorHeight: "Sensor Height"
+        case .cameraShiftX: "Shift Right"
+        case .cameraShiftY: "Shift Up"
+        case .cameraFocusDistance: "Focus Distance"
+        case .cameraFStop: "F-Stop"
         case .baseRed: "Base Color Red"
         case .baseGreen: "Base Color Green"
         case .baseBlue: "Base Color Blue"
@@ -194,6 +204,8 @@ public struct KeyClipboard: Codable, Hashable, Sendable {
     }
 
     public var channels: [Channel]
+    /// With a seed, every paste gives the new keys and curves the same IDs. A script edits a copy first and the project at the end, and both have to match.
+    public var seed: UUID?
     public init(channels: [Channel]) { self.channels = channels }
     /// One key ready to paste. It replaces a key at the same time and starts the curve when there is none.
     public init(_ value: KeyframeValue, interpolation: InterpolationMode, on target: CurveTarget, name: String) {
@@ -204,4 +216,8 @@ public struct KeyClipboard: Codable, Hashable, Sendable {
     public var isEmpty: Bool { channels.allSatisfy(\.keys.isEmpty) }
     /// Paste onto another object needs exactly one owner.
     public var owners: Set<UUID> { Set(channels.map(\.target.owner)) }
+}
+
+private extension Double {
+    func held(in range: ClosedRange<Double>) -> Double { min(max(self, range.lowerBound), range.upperBound) }
 }

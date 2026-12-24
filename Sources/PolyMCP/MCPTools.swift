@@ -19,12 +19,16 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
+    private(set) var volumeJobs: VolumeBakeJobs
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
     let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
         self.host = host
         self.renderEngine = renderEngine
+        volumes = .live
+        volumeJobs = VolumeBakeJobs(host: host, service: .live)
     }
 
     // MARK: - Tool Schemas (`tools/list`)
@@ -95,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + groomingSchemas + curveSchemas + wearSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + sceneFileSchemas + assetSchemas + gameAssetSchemas + assetPaletteSchemas + meshToolSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -652,11 +656,12 @@ internal struct MCPToolRegistry: Sendable {
                 "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
                 "shadingMode": MCPSchemaBuilder.string("Shading mode (default sceneLit).", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"]),
                 "engine": MCPSchemaBuilder.string("Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).", enumValues: ["raster", "pathtracer"]),
-                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096, default 32)."),
+                "quality": MCPSchemaBuilder.string("Path tracer quality for this picture. spp, bounces and denoise still win.", enumValues: ["draft", "good", "final"]),
+                "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32."),
                 "bounces": MCPSchemaBuilder.integer("Path tracer maximum bounces (1-16, default 6)."),
                 "denoise": MCPSchemaBuilder.boolean("Enable À-Trous wavelet denoiser for path tracer (default true)."),
-                "apertureFStop": MCPSchemaBuilder.number("Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole, default 0)."),
-                "focusDistance": MCPSchemaBuilder.number("Thin-lens focus distance in meters (default 6.0)."),
+                "apertureFStop": MCPSchemaBuilder.number("Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's."),
+                "focusDistance": MCPSchemaBuilder.number("Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's."),
                 "aovDir": MCPSchemaBuilder.string("Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent alpha background (default false)."),
                 "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
@@ -4657,6 +4662,7 @@ internal struct MCPToolRegistry: Sendable {
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
             case "object_physics": return try await handleObjectPhysics(arguments)
+            case "camera_edit": return try await handleCameraEdit(arguments)
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
@@ -4664,6 +4670,8 @@ internal struct MCPToolRegistry: Sendable {
             case "game_asset_export": return try await handleGameAssetExport(arguments)
             case "physics_joint": return try await handlePhysicsJoint(arguments)
             case "physics_scene": return try await handlePhysicsScene(arguments)
+            case "scene_volume": return try await handleSceneVolume(arguments)
+            case "volume_bake": return try await handleVolumeBake(arguments)
             case "physics_simulate": return try await handlePhysicsSimulate(arguments)
             case "physics_simulate_rigid_bodies": return try await handlePhysicsSimulateRigidBodies(arguments)
             case "physics_simulate_cloth": return try await handlePhysicsSimulateCloth(arguments)
@@ -6829,29 +6837,36 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         if resolvedEngine == .pathTracer {
-            let spp = args["spp"]?.intValue ?? 32
+            var saved = snapshot.renderSettings.pathTracing()
+            if let raw = args["quality"] {
+                guard let preset = RealisticPreset.builtIn.first(where: { $0.name.lowercased() == raw.stringValue }) else {
+                    throw MCPToolError(code: "INVALID_QUALITY", message: "Unknown quality.", suggestedAction: "Use draft, good or final.")
+                }
+                saved = preset.applied(to: saved)
+            }
+            let spp = args["spp"]?.intValue ?? saved.samplesPerPixel
             guard (1...4096).contains(spp) else {
                 throw MCPToolError(
                     code: "INVALID_SPP",
                     message: "Path tracer spp \(spp) must be between 1 and 4096."
                 )
             }
-            let bounces = args["bounces"]?.intValue ?? 6
+            let bounces = args["bounces"]?.intValue ?? saved.maxBounces
             guard (1...16).contains(bounces) else {
                 throw MCPToolError(
                     code: "INVALID_BOUNCES",
                     message: "Path tracer bounces \(bounces) must be between 1 and 16."
                 )
             }
-            let denoise = args["denoise"]?.boolValue ?? true
-            let apertureFStop = args["apertureFStop"]?.doubleValue ?? 0.0
+            let denoise = args["denoise"]?.boolValue ?? saved.enableDenoiser
+            let apertureFStop = args["apertureFStop"]?.doubleValue ?? saved.apertureFStop
             guard apertureFStop.isFinite && apertureFStop >= 0.0 else {
                 throw MCPToolError(
                     code: "INVALID_APERTURE_FSTOP",
                     message: "apertureFStop must be finite and >= 0 (0 = sharp pinhole)."
                 )
             }
-            let focusDistance = args["focusDistance"]?.doubleValue ?? 6.0
+            let focusDistance = args["focusDistance"]?.doubleValue ?? saved.focusDistance
             guard focusDistance.isFinite && focusDistance > 0.0 else {
                 throw MCPToolError(
                     code: "INVALID_FOCUS_DISTANCE",
@@ -6861,14 +6876,10 @@ internal struct MCPToolRegistry: Sendable {
             let trimmedAOVDir = args["aovDir"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
             let aovDirPath = (trimmedAOVDir?.isEmpty == false) ? trimmedAOVDir : nil
 
-            let ptSettings = PathTracerSettings(
-                samplesPerPixel: spp,
-                maxBounces: bounces,
-                enableDenoiser: denoise,
-                apertureFStop: apertureFStop,
-                focusDistance: max(0.05, focusDistance),
-                enableAOVExport: aovDirPath != nil
-            )
+            var ptSettings = snapshot.renderSettings.pathTracing(samples: spp, bounces: bounces, denoise: denoise,
+                fStop: args["apertureFStop"] == nil ? nil : apertureFStop,
+                focusDistance: args["focusDistance"] == nil ? nil : max(0.05, focusDistance))
+            ptSettings.enableAOVExport = aovDirPath != nil
 
             let output = try renderEngine.renderPathTracedFrame(
                 snapshot: snapshot,
@@ -10313,7 +10324,7 @@ internal struct MCPToolRegistry: Sendable {
         try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: commandPose(snapshot))
     }
 
-    private func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
+    func commandBounds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: BoundingBox3d] {
         let pose = try commandPose(snapshot)
         let packet = renderEngine.evaluator.evaluate(snapshot: snapshot, clipID: pose.clipID, tick: pose.evaluatedTick, quality: .full)
         guard !packet.hasBlockingErrors else {

@@ -37,7 +37,7 @@ class Commands:
         """Reads one object's name, position, rotation, scale and parent."""
         return self.command('object.get', **{"id": id})
 
-    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus"]) -> dict:
+    def object_add(self, *, id: str, mesh_id: str, name: str, primitive: Literal["cube", "plane", "sphere", "cylinder", "cone", "torus", "circle", "geoSphere"]) -> dict:
         """Adds a basic shape."""
         return self.command('object.add', **{"id": id, "meshID": mesh_id, "name": name, "primitive": primitive})
 
@@ -137,6 +137,26 @@ class Commands:
         """Splits the faces of cloth or a soft body that has too few to bend."""
         return self.command('physics.refine', **{"id": id})
 
+    def volume_add(self, *, id: str, name: str, kind: Literal["smoke", "fire", "fog"], translation: Vector | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake."""
+        return self.command('volume.add', **{"id": id, "name": name, "kind": kind, "translation": translation, "settings": settings})
+
+    def volume_set(self, *, id: str, kind: Literal["smoke", "fire", "fog"] | None = None, keep: Sequence[str] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place."""
+        return self.command('volume.set', **{"id": id, "kind": kind, "keep": keep, "settings": settings})
+
+    def volume_emitter(self, *, id: str, source_id: str, enabled: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Lets a mesh give off smoke or fire, or changes how it does."""
+        return self.command('volume.emitter', **{"id": id, "sourceID": source_id, "enabled": enabled, "settings": settings})
+
+    def volume_obstacle(self, *, id: str, source_id: str, enabled: bool | None = None) -> dict:
+        """Lets smoke or fire flow around a mesh."""
+        return self.command('volume.obstacle', **{"id": id, "sourceID": source_id, "enabled": enabled})
+
+    def volume_remove_source(self, *, id: str, source_id: str) -> dict:
+        """Takes a mesh out of the emitters and obstacles of smoke or fire."""
+        return self.command('volume.removeSource', **{"id": id, "sourceID": source_id})
+
     def rigs_list(self) -> dict:
         """Lists the armatures in the project."""
         return self.command('rigs.list', **{})
@@ -188,6 +208,34 @@ class Commands:
     def motion_check(self, *, skeleton_id: str, clip_id: str | None = None, speed: float | None = None) -> dict:
         """Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints."""
         return self.command('motion.check', **{"skeletonID": skeleton_id, "clipID": clip_id, "speed": speed})
+
+    def key_move(self, *, frames: float | None = None, value: float | None = None, axes: Sequence[int] | None = None, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip."""
+        return self.command('key.move', **{"frames": frames, "value": value, "axes": axes, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def key_scale(self, *, pivot_frame: float, factor: float, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed."""
+        return self.command('key.scale', **{"pivotFrame": pivot_frame, "factor": factor, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def key_handle(self, *, side: Literal["incoming", "outgoing"], slope: float, axis: int | None = None, weight: float | None = None, aligned: bool | None = None, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans."""
+        return self.command('key.handle', **{"side": side, "slope": slope, "axis": axis, "weight": weight, "aligned": aligned, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def key_remove(self, *, clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None) -> dict:
+        """Deletes keys. Choose them by owner, curve, ID or frames."""
+        return self.command('key.remove', **{"clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame})
+
+    def curve_edit(self, *, operation: Literal["insert", "interpolation", "ease", "copy", "cut", "duplicate", "extrapolation", "addModifier", "clearModifiers"], clip_id: str | None = None, owner_id: str | None = None, curves: Sequence[str] | None = None, keys: Sequence[str] | None = None, from_frame: float | None = None, to_frame: float | None = None, frame: float | None = None, value: float | None = None, vector: Vector | None = None, channel: Literal["position", "rotation", "scale", "constraintInfluence", "locationX", "locationY", "locationZ", "scaleX", "scaleY", "scaleZ", "lightIntensity", "lightRed", "lightGreen", "lightBlue", "cameraFocalLength", "cameraSensorWidth", "cameraSensorHeight", "cameraShiftX", "cameraShiftY", "cameraFocusDistance", "cameraFStop", "baseRed", "baseGreen", "baseBlue", "opacity", "roughness", "metallic", "emissionRed", "emissionGreen", "emissionBlue", "jointX", "jointY", "jointZ", "jointAngle", "shapeWeight", "bevelWidth", "thickness", "deformFactor", "geometryInput", "shaderInput", "custom"] | None = None, bone_id: str | None = None, element_id: str | None = None, key: str | None = None, interpolation: Literal["step", "linear", "cubicHermite"] | None = None, ease: Literal["none", "sine", "cubic", "back", "bounce", "elastic"] | None = None, direction: Literal["easeIn", "easeOut", "easeInOut"] | None = None, frames: float | None = None, to_time_frame: float | None = None, to_clip_id: str | None = None, to_object_id: str | None = None, extrapolation: Literal["constant", "cycle", "pingPong", "continueSlope", "cycleOffset"] | None = None, kind: Literal["affine", "limit", "wave", "noise", "stepped"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity."""
+        return self.command('curve.edit', **{"operation": operation, "clipID": clip_id, "ownerID": owner_id, "curves": curves, "keys": keys, "fromFrame": from_frame, "toFrame": to_frame, "frame": frame, "value": value, "vector": vector, "channel": channel, "boneID": bone_id, "elementID": element_id, "key": key, "interpolation": interpolation, "ease": ease, "direction": direction, "frames": frames, "toTimeFrame": to_time_frame, "toClipID": to_clip_id, "toObjectID": to_object_id, "extrapolation": extrapolation, "kind": kind, "settings": settings})
+
+    def marker_edit(self, *, operation: Literal["add", "update", "remove"], marker_id: str, clip_id: str | None = None, name: str | None = None, frame: float | None = None, camera_id: str | None = None, clear_camera: bool | None = None) -> dict:
+        """Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera."""
+        return self.command('marker.edit', **{"operation": operation, "markerID": marker_id, "clipID": clip_id, "name": name, "frame": frame, "cameraID": camera_id, "clearCamera": clear_camera})
+
+    def clip_set(self, *, clip_id: str | None = None, name: str | None = None, start_frame: int | None = None, end_frame: int | None = None) -> dict:
+        """Renames a clip or changes its first and last frame. A loop key right after the end moves along."""
+        return self.command('clip.set', **{"clipID": clip_id, "name": name, "startFrame": start_frame, "endFrame": end_frame})
 
     def materials_list(self, *, offset: int | None = None, count: int | None = None) -> dict:
         """Lists the materials in the project, one page at a time."""

@@ -32,7 +32,7 @@ final class CommandCoverageTests: XCTestCase {
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers
+        case applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake
         case requireRevision, batch
 
         init(_ command: DocumentCommand) {
@@ -41,6 +41,8 @@ final class CommandCoverageTests: XCTestCase {
             case .setPaintLayers: .setPaintLayers
             case .setAssets: .setAssets
             case .setMeshCaches: .setMeshCaches
+            case .setVolume: .setVolume
+            case .setVolumeBake: .setVolumeBake
             case .editCurves: .editCurves
             case .setMarkers: .setMarkers
             case .addGeometry: .addGeometry
@@ -174,6 +176,8 @@ final class CommandCoverageTests: XCTestCase {
             case .assignMaterial: .shared("material.assign")
             case .addImage: .toolOnly("image_add")
             case .setMeshCaches: .toolOnly("motion_cache")
+            case .setVolume: .shared("volume.set")
+            case .setVolumeBake: .toolOnly("volume_bake")
             case .paintTiles: .toolOnly("object_paint")
             case .applyMaterialTexture: .inside("material.texture binds an image through updateMaterial.")
             // Materials have a command. Images that nothing uses do not.
@@ -186,13 +190,18 @@ final class CommandCoverageTests: XCTestCase {
             case .applyModifiersThrough: .shared("modifier.apply")
             case .setMultires: .toolOnly("mesh_multires")
             case .replaceMesh: .shared("mesh.replace")
+            case .updateCamera: .toolOnly("camera_edit")
             case .updateEnvironment: .toolOnly("environment_set")
             case .createClip: .toolOnly("clip_create")
             case .setAction: .toolOnly("clip_action")
-            case .setMarkers: .toolOnly("animation_markers")
-            case .updateClipRange: .toolOnly("animation_clip")
-            // The timeline sends all of these as editCurves now, and so does the tool.
-            case .editCurves, .deleteKeyframes, .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents: .toolOnly("animation_edit")
+            case .setMarkers: .shared("marker.edit")
+            case .updateClipRange: .shared("clip.set")
+            // The timeline sends all of these as editCurves now, and so do the tool and the commands.
+            case .editCurves: .shared("curve.edit")
+            case .deleteKeyframes: .shared("key.remove")
+            case .moveKeyframes: .shared("key.move")
+            case .scaleKeyframes: .shared("key.scale")
+            case .updateKeyframeTangents: .shared("key.handle")
             case .insertKeyframe: .toolOnly("keyframe_insert")
             case .addConstraint, .updateConstraint: .toolOnly("constraint_add")
             case .removeConstraint: .toolOnly("constraint_remove")
@@ -218,22 +227,23 @@ final class CommandCoverageTests: XCTestCase {
             case .selectObjects: .shared("selection.set")
             case .requireRevision: .inside("Guards other edits against an older project.")
             case .batch: .inside("Holds other edits.")
-            // Only a few tools touch a camera or light, and none takes exact values.
+            // Only a few tools touch a light, and none takes exact values.
             case .reviseGeometry, .convertGeometry, .setOrigin, .setSceneLayout, .setTextBlocks,
                  .setDrawing, .setFilmColor, .setCalibratedLighting, .setCompositeGraph, .setPropertyAnimation,
                  .setTracking, .setDisplayUnit, .renameMaterial, .relinkImage, .duplicateModifier,
-                 .updateCamera, .updateLight, .setSequenceTimeline, .updateRenderSettings, .deleteClip,
+                 .updateLight, .setSequenceTimeline, .updateRenderSettings, .deleteClip,
                  .removeShapeKey, .setRenderIncluded, .applyLibrary: .missing
             }
         }
     }
 
     /// Edits that nobody can reach. Lower this when a gap closes. Never raise it.
-    private let mayBeMissing = 23
+    private let mayBeMissing = 22
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
-    /// It rose from 37 to 44 with the animation strips: five edits that were missing and two new ones got tools.
-    /// Their seven shared commands come next and bring it back to 37. Raise it only for an edit that has a tool, and say why here.
-    private let mayNeedATool = 44
+    /// It rose from 37 to 38 with the cameras: `updateCamera` was missing, and `camera_edit` sets a camera's lens, focus and guides.
+    /// Raise it only for an edit that has a tool, and say why here.
+    /// Smoke adds one to 38, setVolumeBake: a bake is the result of a long calculation, like physics_simulate, and not something to set.
+    private let mayNeedATool = 39
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)
