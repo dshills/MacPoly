@@ -117,10 +117,14 @@ final class ObjectClipTests: XCTestCase {
         let rest = shape.vertices.map { SIMD3(Double($0.position.x), Double($0.position.y), Double($0.position.z)) }
         let recorded = MeshCache(motion: try MeshMotion(mesh: shape, fps: 24, startFrame: 0, frames: [rest, rest.map { $0 + SIMD3(0, 1, 0) }]), name: "Hop")
         s.document.meshCaches[s.child] = recorded
-        s.document.objects[s.cutter]?.volume = SceneVolume(kind: .smoke)
-        s.document.objects[s.cutter]?.volume?.simulation?.emitters = [GasEmitter(objectID: s.child)]
+        var volume = SceneVolume(kind: .smoke), smoking = SceneObject(name: "Plume", collectionID: s.document.rootCollectionID, parentID: s.body, kind: .empty)
+        volume.simulation?.emitters = [GasEmitter(objectID: s.child)]
+        smoking.volume = volume
+        s.document.objects[smoking.id] = smoking
+        s.document.objectOrder.append(smoking.id)
+        s.document.collections[s.document.rootCollectionID]?.objectIDs.append(smoking.id)
         let smoke = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (1, 0, 0) }
-        s.document.volumeBakes[s.cutter] = smoke
+        s.document.volumeBakes[smoking.id] = smoke
         s.document.physics = ScenePhysics(joints: [PhysicsJoint(name: "Hinge", kind: .hinge, first: s.body, second: s.child),
                                                    PhysicsJoint(name: "Loose", kind: .hinge, first: s.body, second: s.parent)])
         let clip = try s.document.copyObjects([s.body])
@@ -133,15 +137,17 @@ final class ObjectClipTests: XCTestCase {
             let joints = (after.physics?.joints ?? []).filter { news.contains($0.first) }
             XCTAssertEqual(joints.map(\.name), ["Hinge"], "a joint to something that stayed behind is not copied")
             XCTAssertEqual(joints.first?.second, child)
+            let plume = try XCTUnwrap(news.first { after.objects[$0]?.volume != nil })
+            XCTAssertEqual(after.volumeBakes[plume], smoke)
+            XCTAssertEqual(after.volumeBakes.count, before + 1)
+            XCTAssertEqual(after.objects[plume]?.volume?.sourceIDs, [child], "the smoke points at the copied emitter")
         }
-        // In another project the smoke comes along as the target of the cut, and points at the copied emitter.
-        let empty = DocumentSnapshot.makeEmpty(), (after, _) = try apply(empty.paste(clip), to: empty)
-        let plume = try XCTUnwrap(after.objects.values.first { $0.volume != nil })
-        XCTAssertEqual(after.volumeBakes, [plume.id: smoke])
-        XCTAssertEqual(plume.volume?.sourceIDs, after.objects.values.filter { $0.name == "Child" }.map(\.id))
-        // And with a copy of the smoke itself, in the same project.
-        let (twice, _) = try apply(s.document.paste(s.document.copyObjects([s.cutter])), to: s.document)
-        XCTAssertEqual(twice.volumeBakes.count, 2)
+        // Smoke that is copied alone brings its emitter into another project, and keeps the one in its own.
+        let alone = try s.document.copyObjects([smoking.id]), empty = DocumentSnapshot.makeEmpty()
+        let away = try apply(empty.paste(alone), to: empty).scene, home = try apply(s.document.paste(alone), to: s.document).scene
+        XCTAssertEqual(away.objects.values.first { $0.volume != nil }?.volume?.sourceIDs, away.objects.values.filter { $0.name == "Child" }.map(\.id))
+        XCTAssertEqual(home.volumeBakes.count, 2)
+        XCTAssertEqual(home.objects.values.filter { $0.volume?.sourceIDs == [s.child] }.count, 2)
     }
 
     func testCutAndPasteIsWholeAndUndoes() throws {
