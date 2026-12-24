@@ -1,0 +1,90 @@
+import XCTest
+import PolyCore
+import PolyEvaluation
+@testable import PolyMCP
+
+final class GeometryGroupMCPTests: XCTestCase {
+    private func setUp() throws -> (InMemoryMCPDocumentHost, MCPToolRegistry) {
+        let start = DocumentSnapshot.makeDefault()
+        let commands = ["House", "Barn"].map { name -> DocumentCommand in
+            let mesh = MeshHandle.cube(size: .one)
+            return .addObject(object: SceneObject(name: name, collectionID: start.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID))), mesh: mesh)
+        }
+        let scene = try DocumentReducer.apply(command: .batch(commands: commands, label: "Set up"), to: start, selection: .init()).get().snapshot
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        return (host, MCPToolRegistry(host: host, renderEngine: MCPRenderEngine()))
+    }
+
+    private func graph(_ name: String, _ host: InMemoryMCPDocumentHost) async throws -> GeometryNodeGraph {
+        let scene = await host.readSnapshot()
+        return try XCTUnwrap(scene.objects.values.first { $0.name == name }?.kind.meshData?.geometryGraph)
+    }
+
+    private func step(_ values: [String: JSONValue]) -> JSONValue { .object(values) }
+
+    func testOneRoofServesTwoHouses() async throws {
+        let (host, tools) = try setUp()
+        let list = await tools.callTool(name: "geo_group_list", arguments: [:])
+        XCTAssertTrue("\(list)".contains("Gable Roof"))
+        let used = await tools.callTool(name: "geo_group_use", arguments: ["objects": .array(["House", "Barn"]), "group": "roof", "values": .object(["Overhang": .double(0.3)])])
+        XCTAssertFalse(used.isError, "\(used)")
+        let edited = await tools.callTool(name: "geo_group_edit", arguments: ["group": "Gable Roof", "name": "Barn Roof", "steps": .array([
+            step(["do": "editInput", "input": "Overhang", "maximum": .double(2)]), step(["do": "setDefault", "input": "Overhang", "value": .double(0.1)]),
+            step(["do": "hideFromObject", "input": "Material Slot"])
+        ])])
+        XCTAssertFalse(edited.isError, "\(edited)")
+        for name in ["House", "Barn"] {
+            let graph = try await graph(name, host), node = try XCTUnwrap(graph.nodes.first { $0.kind == .group })
+            XCTAssertEqual(graph.groups.map(\.name), ["Barn Roof"])
+            XCTAssertEqual(graph.groups[0].inputs.first { $0.name == "Overhang" }?.maximum, 2)
+            XCTAssertFalse(graph.groups[0].inputs.contains { $0.name == "Material Slot" })
+            XCTAssertEqual(node.parameters["overhang"], .float(0.3))
+        }
+        // A second roof of a renamed group is that same group.
+        let again = await tools.callTool(name: "geo_group_list", arguments: [:])
+        XCTAssertFalse("\(again)".contains("Gable Roof"))
+    }
+
+    func testNodesBecomeAGroupAndComeBack() async throws {
+        let (host, tools) = try setUp()
+        let built = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": "House", "steps": .array([
+            step(["do": "add", "kind": "primitiveCylinder", "name": "Post"]), step(["do": "add", "kind": "transform", "name": "Lean"]),
+            step(["do": "connect", "from": "Post", "to": "Lean"]), step(["do": "connect", "from": "Lean", "to": "Group Output"]),
+            step(["do": "showOnObject", "node": "Post", "setting": "height", "name": "Height", "minimum": .double(0.1), "maximum": .double(9)])
+        ])])
+        XCTAssertFalse(built.isError, "\(built)")
+        let made = await tools.callTool(name: "geo_group_create", arguments: ["object": "House", "nodes": .array(["Post", "Lean"]), "name": "Leaning Post"])
+        XCTAssertFalse(made.isError, "\(made)")
+        let read = await tools.callTool(name: "geo_group_get", arguments: ["group": "Leaning Post"])
+        XCTAssertTrue("\(read)".contains("Lean") && "\(read)".contains("Height"), "\(read)")
+        let added = await tools.callTool(name: "geo_nodes_edit_graph", arguments: ["object": "Barn", "steps": .array([
+            step(["do": "add", "kind": "group", "group": "Leaning Post", "name": "Pole", "settings": .object(["height": .double(3)])]),
+            step(["do": "connect", "from": "Pole", "to": "Group Output"])
+        ])])
+        XCTAssertFalse(added.isError, "\(added)")
+        let apart = await tools.callTool(name: "geo_group_ungroup", arguments: ["object": "Barn", "node": "Pole"])
+        XCTAssertFalse(apart.isError, "\(apart)")
+        let barn = try await graph("Barn", host), house = try await graph("House", host)
+        XCTAssertEqual(barn.nodes.first { $0.name == "Post" }?.parameters["height"], .float(3))
+        XCTAssertEqual(barn.groups.count, 0)
+        XCTAssertEqual(house.groups.count, 1)
+    }
+
+    func testWhatCannotWorkIsRefusedAndChangesNothing() async throws {
+        let (host, tools) = try setUp()
+        let before = await host.readSnapshot().revision
+        for (name, arguments) in [
+            ("geo_group_use", ["objects": .array(["House"]), "group": "Shed"]),
+            ("geo_group_use", ["objects": .array(["House"]), "group": "roof", "values": .object(["Overhang": .double(-4)])]),
+            ("geo_group_use", ["objects": .array(["House"]), "group": "roof", "placement": "through"]),
+            ("geo_group_edit", ["group": "roof", "name": "Mine"]),
+            ("geo_group_create", ["object": "House", "nodes": .array(["Post"]), "name": "Post"]),
+            ("geo_group_ungroup", ["object": "House", "node": "Post"])
+        ] as [(String, [String: JSONValue])] {
+            let result = await tools.callTool(name: name, arguments: arguments)
+            XCTAssertTrue(result.isError, "\(name) \(arguments)")
+        }
+        let after = await host.readSnapshot().revision
+        XCTAssertEqual(before, after)
+    }
+}

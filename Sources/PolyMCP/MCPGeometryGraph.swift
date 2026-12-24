@@ -24,7 +24,7 @@ extension MCPToolRegistry {
                     "object": object,
                     "steps": .object(["type": .string("array"), "description": .string("""
                         Up to 256 steps. Name nodes by name or UUID. \
-                        {do:add, kind, name?, settings?}, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, \
+                        {do:add, kind, name?, settings?} where kind group also needs group, {do:remove, node}, {do:set, node, settings}, {do:mute, node, muted}, \
                         {do:connect, from, fromSocket?, to, toSocket?}, {do:disconnect, to, toSocket?}, \
                         {do:showOnObject, node, setting?|fieldSocket?|lookup?, name?, minimum?, maximum?}, {do:hideFromObject, input}, \
                         {do:editInput, input, name?, minimum?, maximum?} where a null limit removes it. \
@@ -52,7 +52,7 @@ extension MCPToolRegistry {
         ]
     }()
 
-    private func problem(_ text: String) -> MCPToolError { MCPToolError(code: "INVALID_GEOMETRY_GRAPH", message: text) }
+    func graphProblem(_ text: String) -> MCPToolError { MCPToolError(code: "INVALID_GEOMETRY_GRAPH", message: text) }
 
     func handleGeometryGraph(_ name: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         if name == "geo_nodes_catalog" { return catalog(args["search"]?.stringValue ?? "") }
@@ -60,36 +60,36 @@ extension MCPToolRegistry {
         let (object, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         let current = object.kind.meshData?.geometryGraph
         if name == "geo_nodes_get" {
-            guard let current else { throw problem("‘\(object.name)’ has no geometry nodes.") }
-            return .json(report(current, in: snapshot))
+            guard let current else { throw graphProblem("‘\(object.name)’ has no geometry nodes.") }
+            return .json(reportGraph(current, in: snapshot))
         }
         if name == "geo_nodes_share" {
-            guard let current else { throw problem("‘\(object.name)’ has no geometry nodes to share.") }
+            guard let current else { throw graphProblem("‘\(object.name)’ has no geometry nodes to share.") }
             let targets: [ObjectID]
             if let raw = args["targets"] {
-                guard let names = raw.arrayValue, !names.isEmpty, names.count <= 4096 else { throw problem("List at least one target.") }
+                guard let names = raw.arrayValue, !names.isEmpty, names.count <= 4096 else { throw graphProblem("List at least one target.") }
                 targets = try names.map { item in
-                    guard let text = item.stringValue else { throw problem("Targets are names or UUIDs.") }
+                    guard let text = item.stringValue else { throw graphProblem("Targets are names or UUIDs.") }
                     return try resolveMeshObject(text, in: snapshot).0.id
                 }.filter { $0 != object.id }
             } else { targets = snapshot.objectsSharingGeometryGraph(with: object.id) }
             guard let command = try snapshot.sharingGeometryGraph(from: object.id, to: targets, removingKeys: args["removeKeys"]?.boolValue == true) else {
-                throw problem("No other object uses this graph. List targets.")
+                throw graphProblem("No other object uses this graph. List targets.")
             }
-            try await unchanged(since: snapshot)
+            try await requireUnchanged(since: snapshot)
             _ = try await host.applyCommand(command, label: "Share Geometry Nodes")
             return .json(.object(["graphID": .string(current.id.uuidString), "updated": .array(targets.map { .string($0.uuidString) })]))
         }
 
         if name == "geo_nodes_key_input" {
-            guard let current else { throw problem("‘\(object.name)’ has no geometry nodes.") }
+            guard let current else { throw graphProblem("‘\(object.name)’ has no geometry nodes.") }
             let input = try input(try requireString("input", in: args), of: current)
             let clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
-            guard let frame = args["frame"]?.doubleValue.flatMap(Int.init(exactly:)), (-1_000_000...1_000_000).contains(frame) else { throw problem("Pass a whole frame number.") }
-            let value = try args["value"].map { try value($0, like: input.value, reference: nil, name: input.name, in: snapshot) } ?? current.value(of: input)
-            try checkRange(value, of: input, in: current)
+            guard let frame = args["frame"]?.doubleValue.flatMap(Int.init(exactly:)), (-1_000_000...1_000_000).contains(frame) else { throw graphProblem("Pass a whole frame number.") }
+            let value = try args["value"].map { try nodeValue($0, like: input.value, reference: nil, name: input.name, in: snapshot) } ?? current.value(of: input)
+            try checkGraphRange(value, of: input, in: current)
             let command = try snapshot.keyingGeometryInput(input.id, to: value, of: object.id, clip: clip.id, tick: clip.tick(atFrame: frame))
-            try await unchanged(since: snapshot)
+            try await requireUnchanged(since: snapshot)
             _ = try await host.applyCommand(command, label: "Key \(input.name)")
             return .json(.object(["input": .string(input.id), "clip": .string(clip.name), "frame": .int(Int64(frame)), "value": value.fieldJSON]))
         }
@@ -98,28 +98,28 @@ extension MCPToolRegistry {
         switch name {
         case "geo_nodes_apply_starter":
             guard let starter = GeometryStarter(rawValue: try requireString("starter", in: args)) else {
-                throw problem("Starters are \(GeometryStarter.allCases.map(\.rawValue).joined(separator: ", ")).")
+                throw graphProblem("Starters are \(GeometryStarter.allCases.map(\.rawValue).joined(separator: ", ")).")
             }
             if let text = args["source"]?.stringValue {
                 let source = try resolveMeshObject(text, in: snapshot).0
-                guard source.id != object.id else { throw problem("Choose a source other than the object itself.") }
-                guard starter == .scatterAvoiding || snapshot.curveSource(for: source.id) != nil else { throw problem("‘\(source.name)’ is not a curve.") }
+                guard source.id != object.id else { throw graphProblem("Choose a source other than the object itself.") }
+                guard starter == .scatterAvoiding || snapshot.curveSource(for: source.id) != nil else { throw graphProblem("‘\(source.name)’ is not a curve.") }
                 graph = starter.graph(path: .object(source.id), avoiding: source.id)
             } else { graph = try snapshot.geometryStarter(starter, for: object.id) }
         case "geo_nodes_set_inputs":
-            guard let current else { throw problem("‘\(object.name)’ has no geometry nodes.") }
-            guard let values = args["values"]?.objectValue, !values.isEmpty else { throw problem("Pass at least one input value.") }
+            guard let current else { throw graphProblem("‘\(object.name)’ has no geometry nodes.") }
+            guard let values = args["values"]?.objectValue, !values.isEmpty else { throw graphProblem("Pass at least one input value.") }
             graph = current
             for (key, raw) in values.sorted(by: { $0.key < $1.key }) {
                 let input = try input(key, of: current)
                 if case .null = raw { graph.inputValues[input.id] = nil; continue }
                 let reference: GeometryNodeParameter.Reference? = input.kind == .object ? .object : input.kind == .collection ? .collection : nil
-                let value = try value(raw, like: input.value, reference: reference, name: input.name, in: snapshot)
-                try checkRange(value, of: input, in: current)
+                let value = try nodeValue(raw, like: input.value, reference: reference, name: input.name, in: snapshot)
+                try checkGraphRange(value, of: input, in: current)
                 graph.inputValues[input.id] = value
             }
         default:
-            guard let steps = args["steps"]?.arrayValue, (1...256).contains(steps.count) else { throw problem("Pass 1 to 256 steps.") }
+            guard let steps = args["steps"]?.arrayValue, (1...256).contains(steps.count) else { throw graphProblem("Pass 1 to 256 steps.") }
             graph = current ?? {
                 let input = GeometryNode(name: "Group Input", kind: .groupInput, canvasPosition: SIMD2(40, 120))
                 let output = GeometryNode(name: "Group Output", kind: .groupOutput, canvasPosition: SIMD2(560, 120))
@@ -128,27 +128,27 @@ extension MCPToolRegistry {
             }()
             graph.formatVersion = 2
             for (i, step) in steps.enumerated() {
-                do { try apply(step, to: &graph, in: snapshot) } catch let error as MCPToolError {
+                do { try applyGraphStep(step, to: &graph, in: snapshot) } catch let error as MCPToolError {
                     throw MCPToolError(code: error.code, message: "Step \(i + 1): \(error.message)")
-                } catch { throw problem("Step \(i + 1): \(error.localizedDescription)") }
+                } catch { throw graphProblem("Step \(i + 1): \(error.localizedDescription)") }
             }
         }
         try graph.validateForEvaluation()
         // Try it on the document as it would be. An edit that cannot run is refused whole.
         let command = snapshot.settingGeometryGraphs([(object.id, graph)], label: "Edit Geometry Nodes", removingKeys: args["removeKeys"]?.boolValue == true)
         let trial = try DocumentReducer.apply(command: command, to: snapshot, selection: .init()).get().snapshot
-        guard let input = trial.meshes[object.kind.meshData!.meshID] else { throw problem("The object's mesh is missing.") }
+        guard let input = trial.meshes[object.kind.meshData!.meshID] else { throw graphProblem("The object's mesh is missing.") }
         let scene = try renderEngine.evaluator.geometryScene(for: object.id, graph: graph, snapshot: trial)
         let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, scene: scene).get()
-        try await unchanged(since: snapshot)
+        try await requireUnchanged(since: snapshot)
         _ = try await host.applyCommand(command, label: "Edit Geometry Nodes")
-        guard case .object(var response) = report(graph, in: snapshot) else { return .json(report(graph, in: snapshot)) }
+        guard case .object(var response) = reportGraph(graph, in: snapshot) else { return .json(reportGraph(graph, in: snapshot)) }
         response["faces"] = .int(Int64(result.mesh.faceCount))
         response["copies"] = .int(Int64(result.instanceSets.reduce(0) { $0 + $1.placements.count }))
         return .json(.object(response))
     }
 
-    private func unchanged(since snapshot: DocumentSnapshot) async throws {
+    func requireUnchanged(since snapshot: DocumentSnapshot) async throws {
         guard await host.readSnapshot().revision == snapshot.revision else {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was applied. Try again.")
         }
@@ -158,64 +158,73 @@ extension MCPToolRegistry {
         let found = graph.inputs.filter { $0.id == key }
         let matches = found.isEmpty ? graph.inputs.filter { $0.name == key } : found
         guard let input = matches.first, matches.count == 1 else {
-            throw problem("No single input is called “\(key)”. Inputs: \(graph.inputs.map(\.id).joined(separator: ", ")).")
+            throw graphProblem("No single input is called “\(key)”. Inputs: \(graph.inputs.map(\.id).joined(separator: ", ")).")
         }
         return input
     }
 
-    private func checkRange(_ value: NodeValue, of input: GeometryGraphInput, in graph: GeometryNodeGraph) throws {
+    func checkGraphRange(_ value: NodeValue, of input: GeometryGraphInput, in graph: GeometryNodeGraph) throws {
         let input = graph.narrowed(input)
         guard input.accepts(value) else {
-            throw problem("“\(input.name)” takes \(range(input.minimum, input.maximum) ?? "another type of value").")
+            throw graphProblem("“\(input.name)” takes \(graphRange(input.minimum, input.maximum) ?? "another type of value").")
         }
     }
 
     // MARK: Steps
 
-    private func apply(_ raw: JSONValue, to graph: inout GeometryNodeGraph, in snapshot: DocumentSnapshot) throws {
-        guard let step = raw.objectValue, let action = step["do"]?.stringValue else { throw problem("Every step needs “do”.") }
+    func applyGraphStep(_ raw: JSONValue, to graph: inout GeometryNodeGraph, in snapshot: DocumentSnapshot) throws {
+        guard let step = raw.objectValue, let action = step["do"]?.stringValue else { throw graphProblem("Every step needs “do”.") }
         func text(_ key: String) throws -> String {
-            guard let value = step[key]?.stringValue, !value.isEmpty else { throw problem("“\(action)” needs “\(key)”.") }
+            guard let value = step[key]?.stringValue, !value.isEmpty else { throw graphProblem("“\(action)” needs “\(key)”.") }
             return value
         }
         func row(_ key: String) throws -> Int {
             let name = try text(key)
             let matches = graph.nodes.indices.filter { graph.nodes[$0].name == name || graph.nodes[$0].id.uuidString.lowercased() == name.lowercased() }
             guard let i = matches.first, matches.count == 1 else {
-                throw problem(matches.isEmpty ? "There is no node called “\(name)”." : "Several nodes are called “\(name)”. Use the UUID.")
+                throw graphProblem(matches.isEmpty ? "There is no node called “\(name)”." : "Several nodes are called “\(name)”. Use the UUID.")
             }
             return i
         }
         func socket(_ key: String, _ known: [String: NodeSocketType], _ node: GeometryNode, preferring type: NodeSocketType? = nil) throws -> String {
             if let name = step[key]?.stringValue {
-                guard known[name] != nil else { throw problem("“\(node.name)” has no socket “\(name)”. Sockets: \(known.keys.sorted().joined(separator: ", ")).") }
+                if known[name] == nil, let port = (graph.inputPorts(of: node) + graph.outputPorts(of: node)).first(where: { $0.name == name && known[$0.id] != nil }) { return port.id }
+                guard known[name] != nil else { throw graphProblem("“\(node.name)” has no socket “\(name)”. Sockets: \(known.keys.sorted().joined(separator: ", ")).") }
                 return name
             }
             let fitting = known.filter { type == nil || $0.value == type }.keys.sorted()
             guard let first = fitting.first, fitting.count == 1 else {
-                throw problem("Name the \(key) of “\(node.name)”: \(known.keys.sorted().joined(separator: ", ")).")
+                throw graphProblem("Name the \(key) of “\(node.name)”: \(known.keys.sorted().joined(separator: ", ")).")
             }
             return first
         }
         func settings(_ i: Int) throws {
             guard let items = step["settings"] else { return }
-            guard let items = items.objectValue else { throw problem("Settings are a set of names and values.") }
+            guard let items = items.objectValue else { throw graphProblem("Settings are a set of names and values.") }
             for (key, raw) in items.sorted(by: { $0.key < $1.key }) {
-                guard let setting = graph.nodes[i].kind.parameter(key) else {
-                    throw problem("“\(graph.nodes[i].name)” has no setting “\(key)”. Settings: \(graph.nodes[i].kind.parameterList.map(\.key).joined(separator: ", ")).")
+                guard let setting = graph.parameter(key, of: graph.nodes[i]) else {
+                    throw graphProblem("“\(graph.nodes[i].name)” has no setting “\(key)”. Settings: \(graph.parameters(of: graph.nodes[i]).map(\.key).joined(separator: ", ")).")
                 }
                 // A setting offered on the object is stored there, and the node's own copy is not read.
                 let target = GeometryGraphInput.Target(graph.nodes[i].id, key: key), input = graph.inputs.first { $0.targets.contains(target) }
                 let known = input.map(graph.value(of:)) ?? graph.nodes[i].parameters[key] ?? setting.value
-                let made = try value(raw, like: known, reference: setting.reference, name: setting.label, in: snapshot)
-                if let input { try checkRange(made, of: input, in: graph) }
+                let made = try nodeValue(raw, like: known, reference: setting.reference, name: setting.label, in: snapshot)
+                if let input { try checkGraphRange(made, of: input, in: graph) }
                 graph = graph.setting(made, for: target)
             }
         }
         switch action {
         case "add":
-            guard let kind = GeometryNodeKind(rawValue: try text("kind")) else { throw problem("Unknown node kind. See geo_nodes_catalog.") }
-            var node = GeometryNode.fresh(kind, at: SIMD2((graph.nodes.map(\.canvasPosition.x).max() ?? 0) + 260, 120))
+            guard let kind = GeometryNodeKind(rawValue: try text("kind")) else { throw graphProblem("Unknown node kind. See geo_nodes_catalog.") }
+            let place = SIMD2((graph.nodes.map(\.canvasPosition.x).max() ?? 0) + 260, 120)
+            if kind == .group {
+                let source = snapshot.geometryGroupSource()
+                try graph.addGroup(try geometryGroup(try text("group"), among: source).id, from: source, at: place)
+                if let name = step["name"]?.stringValue, !name.isEmpty { graph.nodes[graph.nodes.count - 1].name = name }
+                try settings(graph.nodes.count - 1)
+                return
+            }
+            var node = GeometryNode.fresh(kind, at: place)
             if let name = step["name"]?.stringValue, !name.isEmpty { node.name = name }
             graph.nodes.append(node)
             try settings(graph.nodes.count - 1)
@@ -224,21 +233,22 @@ extension MCPToolRegistry {
             graph.nodes.removeAll { $0.id == id }
             graph.links.removeAll { $0.fromNodeID == id || $0.toNodeID == id }
             graph.pruneInputs()
+            graph.pruneGroups()
         case "set":
-            guard step["settings"] != nil else { throw problem("“set” needs “settings”.") }
+            guard step["settings"] != nil else { throw graphProblem("“set” needs “settings”.") }
             try settings(try row("node"))
         case "mute":
-            guard let muted = step["muted"]?.boolValue else { throw problem("“mute” needs “muted”.") }
+            guard let muted = step["muted"]?.boolValue else { throw graphProblem("“mute” needs “muted”.") }
             graph.nodes[try row("node")].muted = muted
         case "connect":
             let from = graph.nodes[try row("from")], to = graph.nodes[try row("to")]
-            let output = try socket("fromSocket", from.kind.outputSockets, from)
-            let input = try socket("toSocket", to.kind.inputSockets, to, preferring: from.kind.outputSockets[output])
+            let output = try socket("fromSocket", graph.outputSockets(of: from), from)
+            let input = try socket("toSocket", graph.inputSockets(of: to), to, preferring: graph.outputSockets(of: from)[output])
             graph.links.removeAll { $0.toNodeID == to.id && $0.toSocket == input }
             graph.links.append(NodeLink(fromNodeID: from.id, fromSocket: output, toNodeID: to.id, toSocket: input))
         case "disconnect":
             let to = graph.nodes[try row("to")]
-            let input = try socket("toSocket", to.kind.inputSockets, to)
+            let input = try socket("toSocket", graph.inputSockets(of: to), to)
             graph.links.removeAll { $0.toNodeID == to.id && $0.toSocket == input }
         case "showOnObject":
             let node = graph.nodes[try row("node")]
@@ -246,7 +256,7 @@ extension MCPToolRegistry {
             if let key = step["fieldSocket"]?.stringValue { target = .init(node.id, .field, key: key) }
             else if let key = step["lookup"]?.stringValue { target = .init(node.id, .lookup, key: key) }
             else { target = .init(node.id, key: try text("setting")) }
-            try graph.expose(target, name: step["name"]?.stringValue ?? node.kind.parameter(target.key)?.label ?? target.key)
+            try graph.expose(target, name: step["name"]?.stringValue ?? graph.parameter(target.key, of: node)?.label ?? target.key)
             let last = graph.inputs.count - 1
             if let low = step["minimum"]?.doubleValue { graph.inputs[last].minimum = low }
             if let high = step["maximum"]?.doubleValue { graph.inputs[last].maximum = high }
@@ -258,7 +268,7 @@ extension MCPToolRegistry {
             func limit(_ key: String, _ old: Double?) throws -> Double? {
                 guard let raw = step[key] else { return old }
                 if case .null = raw { return nil }
-                guard [.float, .int, .vec3].contains(known.kind), let number = raw.doubleValue else { throw problem("“\(key)” takes a number or null, on an input that is a number.") }
+                guard [.float, .int, .vec3].contains(known.kind), let number = raw.doubleValue else { throw graphProblem("“\(key)” takes a number or null, on an input that is a number.") }
                 return number
             }
             graph.inputs[i].minimum = try limit("minimum", known.minimum)
@@ -266,37 +276,37 @@ extension MCPToolRegistry {
             let changed = graph.inputs[i]
             graph.inputs[i].value = graph.clamped(changed.value, for: changed)
             if let own = graph.inputValues[known.id] { graph.inputValues[known.id] = graph.clamped(own, for: changed) }
-        default: throw problem("Unknown step “\(action)”.")
+        default: throw graphProblem("Unknown step “\(action)”.")
         }
     }
 
-    private func value(_ raw: JSONValue, like known: NodeValue, reference: GeometryNodeParameter.Reference?, name: String,
+    func nodeValue(_ raw: JSONValue, like known: NodeValue, reference: GeometryNodeParameter.Reference?, name: String,
                        in snapshot: DocumentSnapshot) throws -> NodeValue {
         if let reference {
-            guard let text = raw.stringValue else { throw problem("“\(name)” takes a name or UUID.") }
+            guard let text = raw.stringValue else { throw graphProblem("“\(name)” takes a name or UUID.") }
             if text.isEmpty { return .string("") }
             if reference == .collection {
                 let matches = snapshot.collections.values.filter { $0.name == text || $0.id.uuidString.lowercased() == text.lowercased() }
-                guard let item = matches.first, matches.count == 1 else { throw problem("No single collection is called “\(text)”.") }
+                guard let item = matches.first, matches.count == 1 else { throw graphProblem("No single collection is called “\(text)”.") }
                 return .string(item.id.uuidString)
             }
             return .string(try resolveMeshObject(text, in: snapshot).0.id.uuidString)
         }
         switch known {
         case .string:
-            guard let text = raw.stringValue else { throw problem("“\(name)” takes text.") }
+            guard let text = raw.stringValue else { throw graphProblem("“\(name)” takes text.") }
             return .string(text)
         case .int:
-            guard let number = raw.doubleValue, let whole = Int(exactly: number) else { throw problem("“\(name)” takes a whole number.") }
+            guard let number = raw.doubleValue, let whole = Int(exactly: number) else { throw graphProblem("“\(name)” takes a whole number.") }
             return .int(whole)
         default:
-            do { return try known.replacingFieldValue(raw) } catch { throw problem("“\(name)” has the wrong type of value.") }
+            do { return try known.replacingFieldValue(raw) } catch { throw graphProblem("“\(name)” has the wrong type of value.") }
         }
     }
 
     // MARK: Reports
 
-    private func range(_ low: Double?, _ high: Double?) -> String? {
+    func graphRange(_ low: Double?, _ high: Double?) -> String? {
         switch (low, high) {
         case (nil, nil): nil
         case (let low?, nil): "at least \(low.formatted())"
@@ -305,7 +315,7 @@ extension MCPToolRegistry {
         }
     }
 
-    private func report(_ graph: GeometryNodeGraph, in snapshot: DocumentSnapshot) -> JSONValue {
+    func reportGraph(_ graph: GeometryNodeGraph, in snapshot: DocumentSnapshot) -> JSONValue {
         let names = Dictionary(graph.nodes.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
         let used = graph.applyingInputs()
         return .object([

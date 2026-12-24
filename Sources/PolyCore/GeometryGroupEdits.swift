@@ -404,3 +404,39 @@ extension DocumentSnapshot {
         }
     }
 }
+
+public enum GeometryGroupSide: String, Sendable, Hashable { case `in`, out }
+
+/// Changing what goes into and comes out of the group whose inside this is.
+public extension GeometryNodeGraph {
+    private func end(_ side: GeometryGroupSide) -> Int? { nodes.firstIndex { $0.kind == (side == .in ? .groupInput : .groupOutput) && $0.ports != nil } }
+
+    func ports(_ side: GeometryGroupSide) -> [GeometryGroupPort] { end(side).flatMap { nodes[$0].ports } ?? [] }
+
+    @discardableResult
+    mutating func addPort(_ side: GeometryGroupSide, name: String, type: NodeSocketType) -> String {
+        if end(side) == nil {
+            let left = nodes.map(\.canvasPosition.x).min() ?? 0, right = nodes.map(\.canvasPosition.x).max() ?? 0, y = nodes.first?.canvasPosition.y ?? 0
+            nodes.append(GeometryNode(name: side == .in ? "Goes In" : "Comes Out", kind: side == .in ? .groupInput : .groupOutput,
+                                      canvasPosition: SIMD2(side == .in ? left - 260 : right + 260, y), ports: []))
+        }
+        let i = end(side)!, stem = side.rawValue
+        var n = nodes[i].ports!.count + 1
+        while nodes[i].ports!.contains(where: { $0.id == "\(stem)\(n)" }) { n += 1 }
+        nodes[i].ports!.append(.init(id: "\(stem)\(n)", name: name, type: type))
+        return "\(stem)\(n)"
+    }
+
+    mutating func renamePort(_ side: GeometryGroupSide, _ id: String, to name: String) {
+        guard let i = end(side), let j = nodes[i].ports!.firstIndex(where: { $0.id == id }) else { return }
+        nodes[i].ports![j].name = name
+    }
+
+    mutating func removePort(_ side: GeometryGroupSide, _ id: String) {
+        guard let i = end(side) else { return }
+        let node = nodes[i].id
+        nodes[i].ports!.removeAll { $0.id == id }
+        links.removeAll { side == .in ? $0.fromNodeID == node && $0.fromSocket == id : $0.toNodeID == node && $0.toSocket == id }
+        if side == .in, nodes[i].ports!.isEmpty { nodes.remove(at: i) }
+    }
+}
