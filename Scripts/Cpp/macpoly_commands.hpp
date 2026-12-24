@@ -1,0 +1,258 @@
+// Written by Scripts/scripting/generate.py from Schemas/scripting-v1.json. Do not edit.
+// Part of macpoly.hpp.
+#pragma once
+
+// What a script can ask for. Join them with |.
+inline constexpr unsigned ReadDocument = MP_READ_DOCUMENT;
+inline constexpr unsigned EditDocument = MP_EDIT_DOCUMENT;
+inline constexpr unsigned ReadMesh = MP_READ_MESH;
+inline constexpr unsigned EditMesh = MP_EDIT_MESH;
+inline constexpr unsigned ReadMaterial = MP_READ_MATERIAL;
+inline constexpr unsigned EditMaterial = MP_EDIT_MATERIAL;
+inline constexpr unsigned ReadModifier = MP_READ_MODIFIER;
+inline constexpr unsigned EditModifier = MP_EDIT_MODIFIER;
+inline constexpr unsigned RunTools = MP_RUN_TOOLS;
+
+// Every command by its own name.
+class Commands {
+public:
+    mp_scene *raw = nullptr;
+
+    /// Lists what this build of MacPoly supports.
+    mp_capabilities_result capabilities() const { auto result = mp_cmd_capabilities(raw); check(raw); return result; }
+    /// Lists the objects in the project, one page at a time.
+    mp_objects_list_result objects_list(mp_objects_list_fields fields) const { auto result = mp_cmd_objects_list(raw, fields); check(raw); return result; }
+    /// Reads one object's name, position, rotation, scale and parent.
+    mp_object_get_result object_get(mp_object_get_fields fields) const { auto result = mp_cmd_object_get(raw, fields); check(raw); return result; }
+    /// Adds a basic shape.
+    mp_object_add_result object_add(mp_object_add_fields fields) const { auto result = mp_cmd_object_add(raw, fields); check(raw); return result; }
+    /// Renames an object.
+    void object_rename(mp_object_rename_fields fields) const { mp_cmd_object_rename(raw, fields); check(raw); }
+    /// Moves, turns or scales an object. Values replace the current ones.
+    void object_transform(mp_object_transform_fields fields) const { mp_cmd_object_transform(raw, fields); check(raw); }
+    /// Puts an object under a parent, or takes it out when there is no parent.
+    void object_parent(mp_object_parent_fields fields) const { mp_cmd_object_parent(raw, fields); check(raw); }
+    /// Shows or hides objects in the view.
+    void object_visibility(mp_object_visibility_fields fields) const { mp_cmd_object_visibility(raw, fields); check(raw); }
+    /// Locks objects so that they cannot be changed, or unlocks them.
+    void object_lock(mp_object_lock_fields fields) const { mp_cmd_object_lock(raw, fields); check(raw); }
+    /// Moves objects into a collection.
+    void object_collection(mp_object_collection_fields fields) const { mp_cmd_object_collection(raw, fields); check(raw); }
+    /// Deletes objects and keeps their children.
+    void object_remove(mp_object_remove_fields fields) const { mp_cmd_object_remove(raw, fields); check(raw); }
+    /// Lists the collections in the project, one page at a time.
+    mp_collections_list_result collections_list(mp_collections_list_fields fields) const { auto result = mp_cmd_collections_list(raw, fields); check(raw); return result; }
+    /// Adds a collection, inside another one if you name it.
+    mp_collection_add_result collection_add(mp_collection_add_fields fields) const { auto result = mp_cmd_collection_add(raw, fields); check(raw); return result; }
+    /// Renames, moves, shows, hides or locks a collection.
+    void collection_set(mp_collection_set_fields fields) const { mp_cmd_collection_set(raw, fields); check(raw); }
+    /// Lists the selected objects. The last one is active.
+    mp_selection_get_result selection_get() const { auto result = mp_cmd_selection_get(raw); check(raw); return result; }
+    /// Selects objects. The last one becomes active.
+    mp_selection_set_result selection_set(mp_selection_set_fields fields) const { auto result = mp_cmd_selection_set(raw, fields); check(raw); return result; }
+    /// Reads one number, such as translation.x.
+    mp_property_get_result property_get(mp_property_get_fields fields) const { auto result = mp_cmd_property_get(raw, fields); check(raw); return result; }
+    /// Sets one number, such as translation.x.
+    mp_property_set_result property_set(mp_property_set_fields fields) const { auto result = mp_cmd_property_set(raw, fields); check(raw); return result; }
+    /// Reads the geometry of an object.
+    mp_mesh_read_result mesh_read(mp_mesh_read_fields fields) const { auto result = mp_cmd_mesh_read(raw, fields); check(raw); return result; }
+    /// Adds an object with its own geometry.
+    mp_mesh_add_result mesh_add(mp_mesh_add_fields fields) const { auto result = mp_cmd_mesh_add(raw, fields); check(raw); return result; }
+    /// Replaces the geometry of an object.
+    mp_mesh_replace_result mesh_replace(mp_mesh_replace_fields fields) const { auto result = mp_cmd_mesh_replace(raw, fields); check(raw); return result; }
+    /// Moves the points of a mesh without changing its faces.
+    void mesh_positions(mp_mesh_positions_fields fields) const { mp_cmd_mesh_positions(raw, fields); check(raw); }
+    /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
+    mp_mesh_edit_result mesh_edit(mp_mesh_edit_fields fields) const { auto result = mp_cmd_mesh_edit(raw, fields); check(raw); return result; }
+    /// Lists the UV maps and color layers of a mesh.
+    mp_mesh_layers_result mesh_layers(mp_mesh_layers_fields fields) const { auto result = mp_cmd_mesh_layers(raw, fields); check(raw); return result; }
+    /// Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one.
+    mp_mesh_add_layer_result mesh_add_layer(mp_mesh_add_layer_fields fields) const { auto result = mp_cmd_mesh_add_layer(raw, fields); check(raw); return result; }
+    /// Renames or moves a UV map or color layer, or makes it the one to edit or to render.
+    void mesh_set_layer(mp_mesh_set_layer_fields fields) const { mp_cmd_mesh_set_layer(raw, fields); check(raw); }
+    /// Removes a UV map or color layer.
+    void mesh_remove_layer(mp_mesh_remove_layer_fields fields) const { mp_cmd_mesh_remove_layer(raw, fields); check(raw); }
+    /// Splits the faces of cloth or a soft body that has too few to bend.
+    mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
+    /// Lists the armatures in the project.
+    mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
+    /// Lists the bones, saved poses, IK chains and driven shapes of an armature.
+    mp_rig_get_result rig_get(mp_rig_get_fields fields) const { auto result = mp_cmd_rig_get(raw, fields); check(raw); return result; }
+    /// Deletes an armature. Meshes bound to it keep their shape.
+    void rig_remove(mp_rig_remove_fields fields) const { mp_cmd_rig_remove(raw, fields); check(raw); }
+    /// Protects the weights of a bone from changes, or frees them.
+    void rig_lock_bone(mp_rig_lock_bone_fields fields) const { mp_cmd_rig_lock_bone(raw, fields); check(raw); }
+    /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
+    void rig_parent_bone(mp_rig_parent_bone_fields fields) const { mp_cmd_rig_parent_bone(raw, fields); check(raw); }
+    /// Copies a bone and those below it to the other side.
+    mp_rig_mirror_bone_result rig_mirror_bone(mp_rig_mirror_bone_fields fields) const { auto result = mp_cmd_rig_mirror_bone(raw, fields); check(raw); return result; }
+    /// Deletes a saved pose.
+    void rig_remove_pose(mp_rig_remove_pose_fields fields) const { mp_cmd_rig_remove_pose(raw, fields); check(raw); }
+    /// Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump.
+    void rig_match_ik(mp_rig_match_ik_fields fields) const { mp_cmd_rig_match_ik(raw, fields); check(raw); }
+    /// Removes an IK chain.
+    void rig_remove_ik(mp_rig_remove_ik_fields fields) const { mp_cmd_rig_remove_ik(raw, fields); check(raw); }
+    /// Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
+    void rig_drive_shape(mp_rig_drive_shape_fields fields) const { mp_cmd_rig_drive_shape(raw, fields); check(raw); }
+    /// Lists the materials in the project, one page at a time.
+    mp_materials_list_result materials_list(mp_materials_list_fields fields) const { auto result = mp_cmd_materials_list(raw, fields); check(raw); return result; }
+    /// Lists the images in the project, one page at a time.
+    mp_images_list_result images_list(mp_images_list_fields fields) const { auto result = mp_cmd_images_list(raw, fields); check(raw); return result; }
+    /// Lists the material in each slot of an object. An empty slot is null.
+    mp_material_slots_result material_slots(mp_material_slots_fields fields) const { auto result = mp_cmd_material_slots(raw, fields); check(raw); return result; }
+    /// Adds a material.
+    mp_material_add_result material_add(mp_material_add_fields fields) const { auto result = mp_cmd_material_add(raw, fields); check(raw); return result; }
+    /// Renames a material or changes its settings.
+    void material_set(mp_material_set_fields fields) const { mp_cmd_material_set(raw, fields); check(raw); }
+    /// Makes a copy of a material.
+    mp_material_copy_result material_copy(mp_material_copy_fields fields) const { auto result = mp_cmd_material_copy(raw, fields); check(raw); return result; }
+    /// Deletes a material that no object uses.
+    void material_remove(mp_material_remove_fields fields) const { mp_cmd_material_remove(raw, fields); check(raw); }
+    /// Deletes every material that no object uses.
+    mp_materials_remove_unused_result materials_remove_unused() const { auto result = mp_cmd_materials_remove_unused(raw); check(raw); return result; }
+    /// Puts a material on an object.
+    void material_assign(mp_material_assign_fields fields) const { mp_cmd_material_assign(raw, fields); check(raw); }
+    /// Empties a material slot of an object.
+    void material_unassign(mp_material_unassign_fields fields) const { mp_cmd_material_unassign(raw, fields); check(raw); }
+    /// Uses an image that is already in the project as a texture.
+    void material_texture(mp_material_texture_fields fields) const { mp_cmd_material_texture(raw, fields); check(raw); }
+    /// Removes a texture from a material.
+    void material_clear_texture(mp_material_clear_texture_fields fields) const { mp_cmd_material_clear_texture(raw, fields); check(raw); }
+    /// Lists the modifiers of an object, first to last.
+    mp_modifiers_list_result modifiers_list(mp_modifiers_list_fields fields) const { auto result = mp_cmd_modifiers_list(raw, fields); check(raw); return result; }
+    /// Adds a modifier to an object.
+    mp_modifier_add_result modifier_add(mp_modifier_add_fields fields) const { auto result = mp_cmd_modifier_add(raw, fields); check(raw); return result; }
+    /// Changes a modifier. Settings that are left out stay as they are.
+    void modifier_set(mp_modifier_set_fields fields) const { mp_cmd_modifier_set(raw, fields); check(raw); }
+    /// Moves a modifier to another place in the list.
+    void modifier_move(mp_modifier_move_fields fields) const { mp_cmd_modifier_move(raw, fields); check(raw); }
+    /// Removes a modifier.
+    void modifier_remove(mp_modifier_remove_fields fields) const { mp_cmd_modifier_remove(raw, fields); check(raw); }
+    /// Makes a modifier, and those above it, part of the mesh.
+    mp_modifier_apply_result modifier_apply(mp_modifier_apply_fields fields) const { auto result = mp_cmd_modifier_apply(raw, fields); check(raw); return result; }
+    /// Lists the geometry nodes of an object.
+    mp_graph_get_result graph_get(mp_graph_get_fields fields) const { auto result = mp_cmd_graph_get(raw, fields); check(raw); return result; }
+    /// Turns one geometry node off or on.
+    void graph_mute(mp_graph_mute_fields fields) const { mp_cmd_graph_mute(raw, fields); check(raw); }
+    /// Removes the geometry nodes of an object.
+    void graph_clear(mp_graph_clear_fields fields) const { mp_cmd_graph_clear(raw, fields); check(raw); }
+};
+
+struct Modifier {
+    mp_modifier raw;
+    std::string id() const { return raw.id; }
+    /// Makes it, and those above it, part of the mesh.
+    void apply() const { mp_apply(raw); check(raw.object.scene); }
+};
+
+// Mesh operations and modifiers.
+class Shape {
+public:
+    mp_object raw;
+
+    /// Rounds or cuts off edges.
+    void bevel(mp_parts parts, mp_bevel_settings settings) const { mp_bevel(raw, parts, settings); check(raw.scene); }
+    /// Joins two open borders with new faces.
+    void bridge(mp_parts parts, mp_bridge_settings settings = {}) const { mp_bridge(raw, parts, settings); check(raw.scene); }
+    /// Removes seam marks.
+    void clear_seam(mp_parts parts) const { mp_clear_seam(raw, parts); check(raw.scene); }
+    /// Removes sharp marks.
+    void clear_sharp(mp_parts parts) const { mp_clear_sharp(raw, parts); check(raw.scene); }
+    /// Cuts along points on the surface.
+    void cut(mp_cut_settings settings) const { mp_cut(raw, settings); check(raw.scene); }
+    /// Deletes parts of the mesh.
+    void delete_(mp_parts parts) const { mp_delete(raw, parts); check(raw.scene); }
+    /// Removes edges and joins the faces beside them.
+    void dissolve(mp_parts parts) const { mp_dissolve(raw, parts); check(raw.scene); }
+    /// Removes points and joins the faces around them.
+    void dissolve_vertices(mp_parts parts) const { mp_dissolve_vertices(raw, parts); check(raw.scene); }
+    /// Pulls faces out or pushes them in.
+    void extrude(mp_parts parts, mp_extrude_settings settings) const { mp_extrude(raw, parts, settings); check(raw.scene); }
+    /// Closes an open border with a face.
+    void fill(mp_parts parts) const { mp_fill(raw, parts); check(raw.scene); }
+    /// Turns faces inside out.
+    void flip_normals(mp_parts parts) const { mp_flip_normals(raw, parts); check(raw.scene); }
+    /// Makes smaller faces inside faces.
+    void inset(mp_parts parts, mp_inset_settings settings) const { mp_inset(raw, parts, settings); check(raw.scene); }
+    /// Adds rings of edges across a strip of faces.
+    void loop_cut(mp_parts parts, mp_loop_cut_settings settings = {}) const { mp_loop_cut(raw, parts, settings); check(raw.scene); }
+    /// Marks edges as seams for unwrapping.
+    void mark_seam(mp_parts parts) const { mp_mark_seam(raw, parts); check(raw.scene); }
+    /// Marks edges as sharp.
+    void mark_sharp(mp_parts parts) const { mp_mark_sharp(raw, parts); check(raw.scene); }
+    /// Merges points into one.
+    void merge(mp_parts parts) const { mp_merge(raw, parts); check(raw.scene); }
+    /// Splits faces into triangles around their centers.
+    void poke(mp_parts parts, mp_poke_settings settings = {}) const { mp_poke(raw, parts, settings); check(raw.scene); }
+    /// Points all faces outward.
+    void recalculate_normals(mp_parts parts) const { mp_recalculate_normals(raw, parts); check(raw.scene); }
+    /// Turns part of a mesh, in scene space.
+    void rotate(mp_parts parts, mp_rotate_settings settings) const { mp_rotate(raw, parts, settings); check(raw.scene); }
+    /// Scales part of a mesh, in scene space.
+    void scale(mp_parts parts, mp_scale_settings settings) const { mp_scale(raw, parts, settings); check(raw.scene); }
+    /// Shows faces flat.
+    void shade_flat(mp_parts parts) const { mp_shade_flat(raw, parts); check(raw.scene); }
+    /// Shows faces smooth.
+    void shade_smooth(mp_parts parts) const { mp_shade_smooth(raw, parts); check(raw.scene); }
+    /// Moves points along their normals.
+    void shrink_fatten(mp_parts parts, mp_shrink_fatten_settings settings) const { mp_shrink_fatten(raw, parts, settings); check(raw.scene); }
+    /// Evens out points.
+    void smooth(mp_parts parts, mp_smooth_settings settings = {}) const { mp_smooth(raw, parts, settings); check(raw.scene); }
+    /// Moves points toward a sphere.
+    void sphere(mp_parts parts, mp_sphere_settings settings = {}) const { mp_sphere(raw, parts, settings); check(raw.scene); }
+    /// Sweeps faces around an axis.
+    void spin(mp_parts parts, mp_spin_settings settings = {}) const { mp_spin(raw, parts, settings); check(raw.scene); }
+    /// Separates the faces along edges.
+    void split(mp_parts parts) const { mp_split(raw, parts); check(raw.scene); }
+    /// Divides faces into smaller ones.
+    void subdivide(mp_parts parts, mp_subdivide_settings settings = {}) const { mp_subdivide(raw, parts, settings); check(raw.scene); }
+    /// Moves part of a mesh, in scene space.
+    void translate(mp_parts parts, mp_translate_settings settings) const { mp_translate(raw, parts, settings); check(raw.scene); }
+    /// Splits faces into triangles.
+    void triangulate(mp_parts parts) const { mp_triangulate(raw, parts); check(raw.scene); }
+    /// Projects texture coordinates onto faces.
+    void uv_project(mp_parts parts, mp_uv_project_settings settings = {}) const { mp_uv_project(raw, parts, settings); check(raw.scene); }
+    /// Unwraps texture coordinates.
+    void uv_unwrap(mp_uv_unwrap_settings settings = {}) const { mp_uv_unwrap(raw, settings); check(raw.scene); }
+    /// Merges points that are close together.
+    void weld(mp_parts parts, mp_weld_settings settings = {}) const { mp_weld(raw, parts, settings); check(raw.scene); }
+
+    /// Repeats the object.
+    Modifier add_array(mp_array_modifier settings = {}) const { Modifier made{mp_add_array(raw, settings)}; check(raw.scene); return made; }
+    /// Rounds edges.
+    Modifier add_bevel(mp_bevel_modifier settings = {}) const { Modifier made{mp_add_bevel(raw, settings)}; check(raw.scene); return made; }
+    /// Adds, cuts out or keeps the overlap with another object.
+    Modifier add_boolean(mp_boolean_modifier settings) const { Modifier made{mp_add_boolean(raw, settings)}; check(raw.scene); return made; }
+    /// Bends the object along a curve.
+    Modifier add_curve(mp_curve_modifier settings) const { Modifier made{mp_add_curve(raw, settings)}; check(raw.scene); return made; }
+    /// Repeats the object along a curve.
+    Modifier add_curve_array(mp_curve_array_modifier settings) const { Modifier made{mp_add_curve_array(raw, settings)}; check(raw.scene); return made; }
+    /// Reduces the number of faces.
+    Modifier add_decimate(mp_decimate_modifier settings = {}) const { Modifier made{mp_add_decimate(raw, settings)}; check(raw.scene); return made; }
+    /// Roughens the surface with noise.
+    Modifier add_displace(mp_displace_modifier settings = {}) const { Modifier made{mp_add_displace(raw, settings)}; check(raw.scene); return made; }
+    /// Mirrors the object.
+    Modifier add_mirror(mp_mirror_modifier settings = {}) const { Modifier made{mp_add_mirror(raw, settings)}; check(raw.scene); return made; }
+    /// Rebuilds the surface with even faces.
+    Modifier add_remesh(mp_remesh_modifier settings = {}) const { Modifier made{mp_add_remesh(raw, settings)}; check(raw.scene); return made; }
+    /// Sweeps the object around an axis.
+    Modifier add_screw(mp_screw_modifier settings = {}) const { Modifier made{mp_add_screw(raw, settings)}; check(raw.scene); return made; }
+    /// Pulls the object onto another surface.
+    Modifier add_shrinkwrap(mp_shrinkwrap_modifier settings) const { Modifier made{mp_add_shrinkwrap(raw, settings)}; check(raw.scene); return made; }
+    /// Twists, bends or tapers the object.
+    Modifier add_simple_deform(mp_simple_deform_modifier settings = {}) const { Modifier made{mp_add_simple_deform(raw, settings)}; check(raw.scene); return made; }
+    /// Evens out the surface.
+    Modifier add_smooth(mp_smooth_modifier settings = {}) const { Modifier made{mp_add_smooth(raw, settings)}; check(raw.scene); return made; }
+    /// Gives thin surfaces a thickness.
+    Modifier add_solidify(mp_solidify_modifier settings = {}) const { Modifier made{mp_add_solidify(raw, settings)}; check(raw.scene); return made; }
+    /// Makes the surface smooth and round.
+    Modifier add_subdivide(mp_subdivide_modifier settings = {}) const { Modifier made{mp_add_subdivide(raw, settings)}; check(raw.scene); return made; }
+    /// Copies surface data from another object.
+    Modifier add_transfer(mp_transfer_modifier settings) const { Modifier made{mp_add_transfer(raw, settings)}; check(raw.scene); return made; }
+    /// Improves shading on large flat faces.
+    Modifier add_weighted_normal(mp_weighted_normal_modifier settings = {}) const { Modifier made{mp_add_weighted_normal(raw, settings)}; check(raw.scene); return made; }
+    /// Merges points that are close together.
+    Modifier add_weld(mp_weld_modifier settings = {}) const { Modifier made{mp_add_weld(raw, settings)}; check(raw.scene); return made; }
+    /// Turns edges into thin bars.
+    Modifier add_wireframe(mp_wireframe_modifier settings = {}) const { Modifier made{mp_add_wireframe(raw, settings)}; check(raw.scene); return made; }
+};

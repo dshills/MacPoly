@@ -296,20 +296,50 @@ final class VolumeAgentTests: XCTestCase {
         }
     }
 
-    func testAHeldBakeCanBeCancelledAndIsNotKeptWhenTheAgentLeaves() async throws {
-        for leaves in [false, true] {
-            let stage = try stage(), window = stage.window, volumes = window.volumes, tools = stage.tools
-            _ = try entry(await bake(tools, "run", wait: false))
+    func testAHeldBakeCanBeCancelled() async throws {
+        let stage = try stage(), window = stage.window, volumes = window.volumes
+        _ = try entry(await bake(stage.tools, "run", wait: false))
+        window.agent.session.takeOver()
+        stage.solver.release()
+        try await wait("the hold") { volumes.isHeld }
+        volumes.cancel()
+        XCTAssertFalse(volumes.isRunning || volumes.isHeld)
+        XCTAssertTrue(window.volumeDocument.volumeBakes.isEmpty)
+        XCTAssertNil(volumes.offer(of: stage.smoke, in: window.volumeDocument))
+    }
+
+    /// A paused agent leaves its finished bake behind. The person uses it as their own step, or throws it away.
+    func testThePersonDecidesAboutTheBakeOfAnAgentThatLeft() async throws {
+        for (uses, changes) in [(true, false), (true, true), (false, false)] {
+            let stage = try stage(), window = stage.window, volumes = window.volumes, smoke = stage.smoke
+            let made = volumes.engine, density = window.volumeDocument.objects[smoke]?.volume?.look.density
+            // Any other density stands for settings that need a new bake.
+            volumes.engine = VolumeService(status: { id, doc in
+                doc.volumeBakes[id] == nil ? .neverBaked : doc.objects[id]?.volume?.look.density == density ? .current : .outOfDate
+            }, problems: made.problems, bake: made.bake)
+            _ = try entry(await bake(stage.tools, "run", wait: false))
             window.agent.session.takeOver()
             stage.solver.release()
             try await wait("the hold") { volumes.isHeld }
-            if leaves { window.agent.isConnected = false } else { volumes.cancel() }
-            try await wait("the end") { !volumes.isRunning }
+            window.agent.isConnected = false
+            try await wait("the offer") { volumes.offer(of: smoke, in: window.volumeDocument) != nil }
+            XCTAssertFalse(volumes.isRunning || volumes.isHeld)
             XCTAssertTrue(window.volumeDocument.volumeBakes.isEmpty)
-            XCTAssertFalse(volumes.isHeld)
-            guard leaves else { continue }
-            guard case .failed(let reason)? = volumes.state(of: stage.smoke, in: window.volumeDocument) else { return XCTFail("The card says why.") }
-            XCTAssertTrue(reason.message.contains("Claude left"), reason.message)
+            XCTAssertEqual(volumes.offer(of: smoke, in: window.volumeDocument)?.agentName, "Claude")
+            if changes {
+                var volume = try XCTUnwrap(window.volumeDocument.objects[smoke]?.volume)
+                volume.look.density = 9
+                XCTAssertTrue(window.applyVolume(.setVolume(objectID: smoke, volume)))
+                volumes.refresh(from: window, after: .zero)
+                try await wait("the card to say so") { volumes.offer(of: smoke, in: window.volumeDocument)?.isOutOfDate == true }
+            }
+            let steps = window.history.undoCount
+            if uses { volumes.useOffer(of: smoke, in: window) } else { volumes.discardOffer(of: smoke) }
+            XCTAssertNil(volumes.offer(of: smoke, in: window.volumeDocument))
+            XCTAssertEqual(window.volumeDocument.volumeBakes[smoke] != nil, uses)
+            XCTAssertEqual(window.history.undoCount, steps + (uses ? 1 : 0))
+            XCTAssertNil(window.history.undoAuthor, "It is the person's own step.")
+            if changes { try await wait("the status") { volumes.state(of: smoke, in: window.volumeDocument) == .outOfDate } }
         }
     }
 

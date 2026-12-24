@@ -1377,6 +1377,745 @@
       "changes" : false,
       "fields" : [
         {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.layers",
+      "permission" : "mesh.read",
+      "result" : [
+        {
+          "name" : "uv",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "color",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Lists the UV maps and color layers of a mesh."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "layer",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "uv",
+            "color"
+          ]
+        },
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "layer" : {
+            "enum" : [
+              "uv",
+              "color"
+            ],
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id",
+          "layer",
+          "name"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.addLayer",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "layerID",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Adds a UV map or color layer and makes it the one to edit. A UV map starts as a copy of the present one."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "layer",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "uv",
+            "color"
+          ]
+        },
+        {
+          "name" : "layerID",
+          "required" : true,
+          "type" : "integer"
+        },
+        {
+          "name" : "name",
+          "required" : false,
+          "type" : "text"
+        },
+        {
+          "name" : "index",
+          "required" : false,
+          "type" : "integer"
+        },
+        {
+          "name" : "active",
+          "required" : false,
+          "type" : "flag"
+        },
+        {
+          "name" : "render",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "index" : {
+            "type" : "integer"
+          },
+          "layer" : {
+            "enum" : [
+              "uv",
+              "color"
+            ],
+            "type" : "string"
+          },
+          "layerID" : {
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "render" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [
+          "id",
+          "layer",
+          "layerID"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.setLayer",
+      "permission" : "mesh.edit",
+      "result" : [
+
+      ],
+      "summary" : "Renames or moves a UV map or color layer, or makes it the one to edit or to render."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "layer",
+          "required" : true,
+          "type" : "choice",
+          "values" : [
+            "uv",
+            "color"
+          ]
+        },
+        {
+          "name" : "layerID",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "layer" : {
+            "enum" : [
+              "uv",
+              "color"
+            ],
+            "type" : "string"
+          },
+          "layerID" : {
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "id",
+          "layer",
+          "layerID"
+        ],
+        "type" : "object"
+      },
+      "name" : "mesh.removeLayer",
+      "permission" : "mesh.edit",
+      "result" : [
+
+      ],
+      "summary" : "Removes a UV map or color layer."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "name" : "physics.refine",
+      "permission" : "mesh.edit",
+      "result" : [
+        {
+          "name" : "faces",
+          "required" : true,
+          "type" : "integer"
+        }
+      ],
+      "summary" : "Splits the faces of cloth or a soft body that has too few to bend."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+
+        },
+        "required" : [
+
+        ],
+        "type" : "object"
+      },
+      "name" : "rigs.list",
+      "permission" : "document.read",
+      "result" : [
+        {
+          "name" : "rigs",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Lists the armatures in the project."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.get",
+      "permission" : "document.read",
+      "result" : [
+        {
+          "name" : "name",
+          "required" : true,
+          "type" : "text"
+        },
+        {
+          "name" : "bones",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "poses",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "ik",
+          "required" : true,
+          "type" : "records"
+        },
+        {
+          "name" : "shapes",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Lists the bones, saved poses, IK chains and driven shapes of an armature."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.remove",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Deletes an armature. Meshes bound to it keep their shape."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "locked",
+          "required" : true,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "locked" : {
+            "type" : "boolean"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "boneID",
+          "locked"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.lockBone",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Protects the weights of a bone from changes, or frees them."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "parentBoneID",
+          "required" : false,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "parentBoneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.parentBone",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "boneID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.mirrorBone",
+      "permission" : "document.edit",
+      "result" : [
+        {
+          "name" : "bones",
+          "required" : true,
+          "type" : "records"
+        }
+      ],
+      "summary" : "Copies a bone and those below it to the other side."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "poseID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "poseID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "poseID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.removePose",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Deletes a saved pose."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "ikID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "value",
+          "required" : false,
+          "type" : "number"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ikID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "ikID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.matchIK",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Hands bones over to IK (value 1) or back to their own turns (value 0) without a jump."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "ikID",
+          "required" : true,
+          "type" : "id"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "ikID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "ikID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.removeIK",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Removes an IK chain."
+    },
+    {
+      "changes" : true,
+      "fields" : [
+        {
+          "name" : "skeletonID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "id",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "shapeKeyID",
+          "required" : true,
+          "type" : "id"
+        },
+        {
+          "name" : "boneID",
+          "required" : false,
+          "type" : "id"
+        },
+        {
+          "name" : "rotation",
+          "required" : false,
+          "type" : "quaternion"
+        },
+        {
+          "name" : "falloffDegrees",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "value",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "enabled",
+          "required" : false,
+          "type" : "flag"
+        }
+      ],
+      "input" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "boneID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "falloffDegrees" : {
+            "type" : "number"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "rotation" : {
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "shapeKeyID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "skeletonID" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "skeletonID",
+          "id",
+          "shapeKeyID"
+        ],
+        "type" : "object"
+      },
+      "name" : "rig.driveShape",
+      "permission" : "document.edit",
+      "result" : [
+
+      ],
+      "summary" : "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop."
+    },
+    {
+      "changes" : false,
+      "fields" : [
+        {
           "name" : "offset",
           "required" : false,
           "type" : "integer"
@@ -2986,6 +3725,794 @@
       "summary" : "Merges points that are close together."
     }
   ],
+  "model" : {
+    "byKind" : {
+      "mesh.edit" : "meshOperations",
+      "modifier.add" : "modifiers"
+    },
+    "concepts" : [
+      {
+        "hasID" : false,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "field" : "meshID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "shape",
+                "field" : "primitive",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.add",
+            "name" : "add",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds a cube, plane, sphere, cylinder, cone or torus."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "new"
+              },
+              {
+                "field" : "meshID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "field" : "geometry",
+                "from" : "value"
+              }
+            ],
+            "command" : "mesh.add",
+            "name" : "addMesh",
+            "returns" : {
+              "kind" : "new",
+              "type" : "object"
+            },
+            "summary" : "Adds an object with its own geometry."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "materialSettings"
+              }
+            ],
+            "command" : "material.add",
+            "name" : "addMaterial",
+            "returns" : {
+              "kind" : "new",
+              "type" : "material"
+            },
+            "summary" : "Adds a material."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "objects.list",
+            "name" : "objects",
+            "returns" : {
+              "field" : "objects",
+              "kind" : "pages",
+              "type" : "object"
+            },
+            "summary" : "Every object, with its name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "materials.list",
+            "name" : "materials",
+            "returns" : {
+              "field" : "materials",
+              "kind" : "pages",
+              "type" : "material"
+            },
+            "summary" : "Every material, with its name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "objects.list",
+            "name" : "find",
+            "returns" : {
+              "field" : "objects",
+              "kind" : "named",
+              "type" : "object"
+            },
+            "summary" : "The one object with this name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "materials.list",
+            "name" : "findMaterial",
+            "returns" : {
+              "field" : "materials",
+              "kind" : "named",
+              "type" : "material"
+            },
+            "summary" : "The one material with this name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              }
+            ],
+            "command" : "collection.add",
+            "name" : "addCollection",
+            "returns" : {
+              "kind" : "new",
+              "type" : "collection"
+            },
+            "summary" : "Adds a collection."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "collections.list",
+            "name" : "collections",
+            "returns" : {
+              "field" : "collections",
+              "kind" : "pages",
+              "type" : "collection"
+            },
+            "summary" : "Every collection, with its name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "collections.list",
+            "name" : "findCollection",
+            "returns" : {
+              "field" : "collections",
+              "kind" : "named",
+              "type" : "collection"
+            },
+            "summary" : "The one collection with this name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "materials.removeUnused",
+            "name" : "removeUnusedMaterials",
+            "summary" : "Deletes every material that no object uses."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "selection.get",
+            "name" : "selection",
+            "returns" : {
+              "field" : "ids",
+              "kind" : "ids",
+              "type" : "object"
+            },
+            "summary" : "The selected objects. The last one is active."
+          },
+          {
+            "bindings" : [
+              {
+                "argument" : "objects",
+                "field" : "ids",
+                "from" : "argument",
+                "list" : true,
+                "type" : "object"
+              }
+            ],
+            "command" : "selection.set",
+            "name" : "select",
+            "summary" : "Selects objects. The last one becomes active."
+          }
+        ],
+        "name" : "scene",
+        "summary" : "The project's scene, on a copy that belongs to this script."
+      },
+      {
+        "hasID" : true,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              }
+            ],
+            "command" : "object.get",
+            "name" : "read",
+            "returns" : {
+              "kind" : "result"
+            },
+            "summary" : "Its name, position, rotation, scale and parent."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "field" : "place",
+                "from" : "value"
+              }
+            ],
+            "command" : "object.transform",
+            "name" : "place",
+            "summary" : "Moves, turns or scales it. Parts that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.rename",
+            "name" : "rename",
+            "summary" : "Changes its name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              },
+              {
+                "argument" : "visible",
+                "field" : "visible",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.visibility",
+            "name" : "show",
+            "summary" : "Shows or hides it in the view."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              },
+              {
+                "argument" : "locked",
+                "field" : "locked",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.lock",
+            "name" : "lock",
+            "summary" : "Locks it so that it cannot be changed, or unlocks it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              },
+              {
+                "argument" : "collection",
+                "field" : "collectionID",
+                "from" : "argument",
+                "type" : "collection"
+              }
+            ],
+            "command" : "object.collection",
+            "name" : "setCollection",
+            "summary" : "Moves it into a collection."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "parent",
+                "field" : "parentID",
+                "from" : "argument",
+                "type" : "object"
+              }
+            ],
+            "command" : "object.parent",
+            "name" : "setParent",
+            "summary" : "Puts it under a parent without moving it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              }
+            ],
+            "command" : "object.parent",
+            "name" : "clearParent",
+            "summary" : "Takes it out of its parent without moving it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              },
+              {
+                "argument" : "material",
+                "field" : "materialID",
+                "from" : "argument",
+                "type" : "material"
+              }
+            ],
+            "command" : "material.assign",
+            "name" : "setMaterial",
+            "summary" : "Puts a material in the first slot."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              }
+            ],
+            "command" : "material.unassign",
+            "name" : "clearMaterial",
+            "summary" : "Empties the first material slot."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "self"
+              }
+            ],
+            "command" : "modifiers.list",
+            "name" : "modifiers",
+            "returns" : {
+              "field" : "modifiers",
+              "kind" : "list",
+              "type" : "modifier"
+            },
+            "summary" : "Its modifiers, first to last, with their names."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              }
+            ],
+            "command" : "object.remove",
+            "name" : "remove",
+            "summary" : "Deletes it and keeps its children."
+          }
+        ],
+        "name" : "object",
+        "owner" : "scene",
+        "summary" : "A thing with a place in the scene."
+      },
+      {
+        "hasID" : false,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              }
+            ],
+            "command" : "mesh.read",
+            "name" : "read",
+            "returns" : {
+              "kind" : "value",
+              "type" : "geometry"
+            },
+            "summary" : "Its points and faces."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "geometry",
+                "from" : "value"
+              }
+            ],
+            "command" : "mesh.replace",
+            "name" : "replace",
+            "summary" : "Gives it other points and faces."
+          }
+        ],
+        "name" : "mesh",
+        "owner" : "object",
+        "summary" : "The shape of an object."
+      },
+      {
+        "hasID" : true,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "modifier.set",
+            "name" : "rename",
+            "summary" : "Changes its name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              },
+              {
+                "argument" : "enabled",
+                "field" : "enabled",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "modifier.set",
+            "name" : "enable",
+            "summary" : "Turns it on or off."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              },
+              {
+                "argument" : "index",
+                "field" : "index",
+                "from" : "argument"
+              }
+            ],
+            "command" : "modifier.move",
+            "name" : "move",
+            "summary" : "Moves it to another place in the list, from 0."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              }
+            ],
+            "command" : "modifier.apply",
+            "name" : "apply",
+            "summary" : "Makes it, and those above it, part of the mesh."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "id",
+                "from" : "owner"
+              },
+              {
+                "field" : "modifierID",
+                "from" : "self"
+              }
+            ],
+            "command" : "modifier.remove",
+            "name" : "remove",
+            "summary" : "Removes it."
+          }
+        ],
+        "name" : "modifier",
+        "owner" : "object",
+        "summary" : "A live change to an object's shape."
+      },
+      {
+        "hasID" : true,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "material.set",
+            "name" : "rename",
+            "summary" : "Changes its name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "required" : true,
+                "type" : "materialSettings"
+              }
+            ],
+            "command" : "material.set",
+            "name" : "change",
+            "summary" : "Changes settings. The ones that are left out stay as they are."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "argument" : "channel",
+                "field" : "channel",
+                "from" : "argument"
+              },
+              {
+                "argument" : "imageID",
+                "field" : "imageID",
+                "from" : "argument"
+              },
+              {
+                "argument" : "settings",
+                "field" : "settings",
+                "from" : "argument",
+                "type" : "textureSettings"
+              }
+            ],
+            "command" : "material.texture",
+            "name" : "setTexture",
+            "summary" : "Uses an image of the project as a texture."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "argument" : "channel",
+                "field" : "channel",
+                "from" : "argument"
+              }
+            ],
+            "command" : "material.clearTexture",
+            "name" : "clearTexture",
+            "summary" : "Removes a texture."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "field" : "newMaterialID",
+                "from" : "new"
+              }
+            ],
+            "command" : "material.copy",
+            "name" : "copy",
+            "returns" : {
+              "kind" : "new",
+              "type" : "material"
+            },
+            "summary" : "Makes a copy of it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              }
+            ],
+            "command" : "material.remove",
+            "name" : "remove",
+            "summary" : "Deletes it. No object may use it."
+          }
+        ],
+        "name" : "material",
+        "owner" : "scene",
+        "summary" : "A named surface."
+      },
+      {
+        "hasID" : true,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "rename",
+            "summary" : "Changes its name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "visible",
+                "field" : "visible",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "show",
+            "summary" : "Shows or hides its objects in the view."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "locked",
+                "field" : "locked",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "lock",
+            "summary" : "Locks its objects so that they cannot be changed, or unlocks them."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "parent",
+                "field" : "parentCollectionID",
+                "from" : "argument",
+                "required" : true,
+                "type" : "collection"
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "setParent",
+            "summary" : "Puts it inside another collection."
+          }
+        ],
+        "name" : "collection",
+        "owner" : "scene",
+        "summary" : "A named group of objects."
+      }
+    ],
+    "plain" : [
+      "capabilities",
+      "graph.clear",
+      "graph.get",
+      "graph.mute",
+      "images.list",
+      "material.slots",
+      "mesh.addLayer",
+      "mesh.layers",
+      "mesh.positions",
+      "mesh.removeLayer",
+      "mesh.setLayer",
+      "physics.refine",
+      "property.get",
+      "property.set",
+      "rig.driveShape",
+      "rig.get",
+      "rig.lockBone",
+      "rig.matchIK",
+      "rig.mirrorBone",
+      "rig.parentBone",
+      "rig.remove",
+      "rig.removeIK",
+      "rig.removePose",
+      "rigs.list"
+    ],
+    "values" : {
+      "geometry" : {
+        "faces" : "counts indices",
+        "points" : "positions"
+      },
+      "place" : {
+        "position" : "translation",
+        "rotation" : "rotation",
+        "scale" : "scale"
+      }
+    }
+  },
   "modifiers" : [
     {
       "name" : "array",
@@ -3522,7 +5049,8 @@
     "material.read",
     "material.edit",
     "modifier.read",
-    "modifier.edit"
+    "modifier.edit",
+    "tools.run"
   ],
   "protocol" : 1,
   "textureSettings" : [

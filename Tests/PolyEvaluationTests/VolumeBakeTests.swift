@@ -355,23 +355,36 @@ final class VolumeBakeTests: XCTestCase {
         }
     }
 
+    /// What all threads of this process have carried out so far. Unlike time, it does not grow when other programs slow the Mac down.
+    private static func instructions() -> UInt64 {
+        var usage = rusage_info_v4()
+        let status = withUnsafeMutablePointer(to: &usage) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+        }
+        XCTAssertEqual(status, 0)
+        return usage.ri_instructions
+    }
+
     func testCancelStopsWithinHalfASecond() async throws {
         // As many cells as a project may have, without optimization.
         var scene = Scene(cells: 128, frames: 200, size: [2, 2, 2])
         scene.emit(scene.add("Coal", .cube(size: [1, 0.3, 1]), at: [0, 0.9, 0]))
+        // About half a second of one fast core on an M4 Pro, which gets through 19.6 billion instructions of this solver per second.
+        // Instructions are counted because time also grows with whatever else the Mac is doing.
+        let halfASecond = 9.8e9
         for (threads, wait) in [(14, 400), (14, 1_500), (1, 900)] {
             let doc = scene.doc, smoke = scene.smoke
             let work = Task.detached { try VolumeRun.bake(smoke, in: doc, threads: threads) }
             try await Task.sleep(for: .milliseconds(wait))
-            // Work of all threads together, since time on the clock also counts waiting for other programs.
-            let clock = ContinuousClock.now, start = clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)
+            let clock = ContinuousClock.now, before = Self.instructions()
             work.cancel()
             let result = await work.result
-            let worked = Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) - start) / 1e9
+            // The threads share the work. Whatever only one of them can do shows in the case with one thread.
+            let worked = Double(Self.instructions() - before) / Double(threads)
             XCTAssertThrowsError(try result.get()) { XCTAssertTrue($0 is CancellationError, "\($0)") }
-            XCTAssertLessThan(ContinuousClock.now - clock, .seconds(10), "\(threads) threads")
-            print("CANCEL \(threads) threads: \(worked) s of work after it")
-            XCTAssertLessThan(worked, 0.5, "\(threads) threads")
+            XCTAssertLessThan(worked, halfASecond, "\(threads) threads, after \(wait) ms")
+            // A cancel that only waits carries out nothing.
+            XCTAssertLessThan(ContinuousClock.now - clock, .seconds(10), "\(threads) threads, after \(wait) ms")
         }
     }
 }

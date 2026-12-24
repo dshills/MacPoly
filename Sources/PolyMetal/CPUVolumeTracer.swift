@@ -119,10 +119,17 @@ struct CPUVolumeTracer: Sendable {
         return now > 0 ? volume.medium.color.w * min(now, 65_504) : 0
     }
 
-    private func glow(_ volume: Volume, _ q: SIMD3<Float>) -> SIMD3<Float> {
+    private func glow(_ volume: Volume, _ q: SIMD3<Float>) -> SIMD4<Float> {
         let now = sample(volume, q) { SIMD2(Float($0 >> 16 & 255), Float($0 >> 24)) / 255 }
-        let cool = volume.medium.cool.xyz
-        return (cool + (volume.medium.hot.xyz - cool) * now.x) * now.y
+        guard now.y > 0 else { return .zero }
+        let v = volume.medium
+        var warm = now.x
+        if v.noiseScale.w > 0 {
+            let p = q * v.noiseScale.xyz + v.noiseShift.xyz
+            warm *= 1 - v.noiseScale.w * Self.smoothstep(0.25, 0.75, (Self.noise(p, 0) * 2 + Self.noise(p * 2 + 17, 0)) / 3)
+        }
+        let fade = v.cool.xyz * (1 / (0.45 + 0.55 * warm) - 1)
+        return SIMD4(v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z)), v.noiseShift.w) * now.y
     }
 
     // MARK: - Rays
@@ -178,11 +185,13 @@ struct CPUVolumeTracer: Sendable {
             for k in volumes.indices where k != i { end = min(end, events[k]) }
             guard let span = Self.cross(volume.medium, origin, direction, end) else { continue }
             let steps = span.count(Self.steps), size = (span.to - span.from) / Float(steps), offset = Self.random(&random)
-            var through: Float = 1
+            var through: Float = 1, veil: Float = 1
             for s in 0..<steps where through > 1e-4 {
                 let q = span.start + span.step * (span.from + (Float(s) + offset) * size)
                 let removed = density(volume, q), passes = exp(-removed * size)
-                hit.glow += glow(volume, q) * (through * (removed * size > 1e-4 ? (1 - passes) / removed : size))
+                let flame = glow(volume, q), taken = flame.w * size, left = exp(-taken)
+                hit.glow += flame.xyz * (through * (removed * size > 1e-4 ? (1 - passes) / removed : size) * veil * (taken > 1e-4 ? (1 - left) / taken : 1))
+                veil *= left
                 through *= passes
             }
         }

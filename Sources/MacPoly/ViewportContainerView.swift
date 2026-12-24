@@ -119,6 +119,8 @@ struct ViewportContainerView: View {
                             VStack(alignment: .leading, spacing: 4) { statusBadges }.lineLimit(1)
                         }
                     }
+                } else {
+                    fixableErrors.padding(12)
                 }
 
                 // Quick Radial Pie Menu Overlay (Q)
@@ -148,12 +150,8 @@ struct ViewportContainerView: View {
                    help: "Renders and exports use full detail. Click to show full detail here too.") { editorState.viewportDetailMode = .lockedFull }
                 .accessibilityIdentifier("macpoly.viewport.reducedSubdivBadge")
         }
-        if editorState.shadingMode == .pathTraced && editorState.tracingStopped {
-            notice(Self.tracingStopped, "exclamationmark.triangle", help: Self.tracingStoppedHelp, action: "arrow.clockwise") {
-                editorState.onRetryTracing?()
-            }
-            .accessibilityIdentifier("macpoly.viewport.tracingStoppedBadge")
-        } else if editorState.shadingMode == .pathTraced {
+        fixableErrors
+        if editorState.shadingMode == .pathTraced && !editorState.tracingStopped {
             notice("Ray tracing, pass \(min(editorState.pathTraceSampleCount, 64)) of 64", "rays", help: "The picture gets cleaner with each pass")
                 .accessibilityIdentifier("macpoly.viewport.pathTracedBadge")
         }
@@ -175,6 +173,17 @@ struct ViewportContainerView: View {
         if editorState.isTurntableActive {
             notice("Turning", "rotate.3d", help: "Click to stop") { editorState.stopTurntable() }
                 .accessibilityIdentifier("macpoly.viewport.turntableBadge")
+        }
+    }
+
+    /// Errors the person can do something about. They also show while an agent builds and everything else is hidden.
+    @ViewBuilder
+    private var fixableErrors: some View {
+        if editorState.shadingMode == .pathTraced && editorState.tracingStopped {
+            notice(Self.tracingStopped, "exclamationmark.triangle", help: Self.tracingStoppedHelp, action: "arrow.clockwise") {
+                editorState.onRetryTracing?()
+            }
+            .accessibilityIdentifier("macpoly.viewport.tracingStoppedBadge")
         }
     }
 

@@ -11,13 +11,15 @@ struct VolumeMedium {
     var color: SIMD4<Float>
     /// rgb: light given off per metre by the hottest flames. w: where light scatters to, from -1 to 1.
     var hot: SIMD4<Float>
-    /// rgb: the same for the coolest flames. w: blend between the two stored frames.
+    /// rgb: how steeply that light fades in cooler flames. w: blend between the two stored frames.
     var cool: SIMD4<Float>
     /// xyz: how much detail there is along each side, which decides the steps. w: 1 for fog.
     var cells: SIMD4<Float>
     /// x: heights of falloff in the box, 0 for uniform. y: soft edge. z: noise.
     var fog: SIMD4<Float>
+    /// xyz: patches of noise along each side, in fog or for the tongues in flames. w: how much cooler it is between tongues.
     var noiseScale: SIMD4<Float>
+    /// xyz: how far the noise has moved. w: the light of other flames that a flame takes away per metre.
     var noiseShift: SIMD4<Float>
     /// x: lights that reach it, one bit each. y: seed of the noise.
     var mask: SIMD4<UInt32>
@@ -96,7 +98,15 @@ extension EvaluatedVolume {
             if look.glow > 0 {
                 let glow = Float(look.glow)
                 medium.hot = SIMD4(Self.fireColor(kelvin: look.temperature) * glow, medium.hot.w)
-                medium.cool = SIMD4(Self.fireColor(kelvin: look.temperature * 0.55) * glow * 0.15, medium.cool.w)
+                medium.cool = SIMD4(Self.fireFade(kelvin: look.temperature), medium.cool.w)
+                // Tongues belong to the box: a 24th of it wide, and three to four times as tall. They rise as fast as hot gas in a flame
+                // of this height, but never so fast that they jump from frame to frame. Before and after the bake they stand still.
+                let wide = size.max() / 24, scale = size / SIMD3(wide, wide * 3.6, wide)
+                let last = Double(bake.startFrame + bake.frameCount - 1), held = min(max(frame, Double(bake.startFrame)), last)
+                let moved = abs(frame) > 1e-9 ? seconds * held / frame * min(1.2, 0.4 * (9.81 / size.y).squareRoot()) * scale.y : 0
+                medium.noiseScale = SIMD4(SIMD3<Float>(scale), Float(look.flameDetail))
+                if look.flameDetail > 0 { medium.cells = SIMD4(simd_max(medium.cells.xyz, SIMD3<Float>(scale * 2)), 0) }
+                medium.noiseShift = SIMD4(0, moved.isFinite ? -Float(moved - (moved / 1024).rounded(.down) * 1024) : 0, 0, 10)
             }
         }
         return medium
@@ -104,6 +114,19 @@ extension EvaluatedVolume {
 
     /// Linear sRGB color of a body this hot, with a brightness of 1.
     static func fireColor(kelvin: Double) -> SIMD3<Float> {
+        let light = fireLight(kelvin: kelvin)
+        return light.brightness > 0 ? SIMD3<Float>(light.color / light.brightness) : .zero
+    }
+
+    /// How steeply each color fades: at `kelvin / t` of the temperature, light is down by exp(-fade * (t - 1)).
+    static func fireFade(kelvin: Double) -> SIMD3<Float> {
+        let hot = fireLight(kelvin: kelvin).color, half = fireLight(kelvin: kelvin / 2).color
+        var fade = SIMD3<Float>.zero
+        for i in 0..<3 where hot[i] > 0 { fade[i] = Float(half[i] > 0 ? min(200, max(0, log(hot[i] / half[i]))) : 200) }
+        return fade
+    }
+
+    private static func fireLight(kelvin: Double) -> (color: SIMD3<Double>, brightness: Double) {
         func bell(_ x: Double, _ middle: Double, _ below: Double, _ above: Double) -> Double {
             let t = (x - middle) / (x < middle ? below : above)
             return exp(-0.5 * t * t)
@@ -116,11 +139,9 @@ extension EvaluatedVolume {
                                  0.821 * bell(nanometres, 568.8, 46.9, 40.5) + 0.286 * bell(nanometres, 530.9, 16.3, 31.1),
                                  1.217 * bell(nanometres, 437, 11.8, 36) + 0.681 * bell(nanometres, 459, 26, 13.8))
         }
-        guard xyz.y > 0 else { return .zero }
-        xyz /= xyz.y
         let rgb = SIMD3(3.2406 * xyz.x - 1.5372 * xyz.y - 0.4986 * xyz.z, -0.9689 * xyz.x + 1.8758 * xyz.y + 0.0415 * xyz.z,
                         0.0557 * xyz.x - 0.2040 * xyz.y + 1.0570 * xyz.z)
-        return SIMD3<Float>(simd_max(rgb, .zero))
+        return (simd_max(rgb, .zero), xyz.y)
     }
 }
 

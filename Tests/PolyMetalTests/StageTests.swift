@@ -245,6 +245,49 @@ final class StageTests: XCTestCase {
         XCTAssertEqual(pictures["reported"], calm)
     }
 
+    /// A frame whose uploads fail is never sent, although the refiner has counted it.
+    @MainActor
+    func testRefiningStartsOverAfterAFrameThatWasNeverSent() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = MetalViewportRenderer(device: device)
+        let view = MTKView(frame: CGRect(x: 0, y: 0, width: 160, height: 120), device: device)
+        renderer.attach(to: view)
+        fix(view)
+        renderer.shadingMode = .materialPreview
+        renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+        let plain = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+        renderer.overlayContext = plain
+        renderer.currentPacket = packet()
+        func draw(_ frames: Int) throws {
+            for _ in 0..<frames { view.draw(); try wait(for: renderer) }
+        }
+        try draw(10)
+        XCTAssertFalse(renderer.isSettled)
+
+        // All graphics memory is taken when an overlay needs some. It does not change the picture below it.
+        let cache = try XCTUnwrap(renderer.resourceCache), before = renderer.diagnostics()
+        var sketch = SketchOverlayState(), crowded = plain
+        sketch.lines = [.init((0..<600).map { SIMD3(Double($0) * 0.001, 0, 0) }, color: SIMD4(1, 1, 1, 1))]
+        crowded.sketch = sketch
+        renderer.overlayContext = crowded
+        cache.clearAll()
+        var free = 0
+        XCTAssertThrowsError(try cache.resourceBroker.acquire(ResourceRequest(gpuResidencyBytes: .max))) {
+            free = ($0 as? ResourceRefusal)?.available ?? 0
+        }
+        let everything = try cache.resourceBroker.acquire(ResourceRequest(gpuResidencyBytes: free))
+        try draw(1)
+        everything.release()
+        renderer.overlayContext = plain
+        XCTAssertGreaterThan(renderer.diagnostics().cacheStats.uploadFailures, before.cacheStats.uploadFailures)
+        XCTAssertEqual(renderer.diagnostics().renderedFrameCount, before.renderedFrameCount, "That frame was not sent")
+
+        try draw(StageRefiner.frames - 1)
+        XCTAssertFalse(renderer.isSettled, "The average starts over, so one frame is still missing")
+        try draw(1)
+        XCTAssertTrue(renderer.isSettled)
+    }
+
     private func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
         zip(a, b).map { abs(Double($0) - Double($1)) }.reduce(0, +) / Double(max(1, a.count))
     }

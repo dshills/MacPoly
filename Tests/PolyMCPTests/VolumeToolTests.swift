@@ -91,8 +91,11 @@ final class VolumeToolTests: XCTestCase {
         let baked = try entry(await stage.call("volume_bake", "run", ["object": name]))
         XCTAssertEqual(baked["status"], .string("current"))
         XCTAssertEqual(baked["bake"]?.objectValue?["frames"], .int(3))
-        let look = try entry(await stage.call("scene_volume", "update", ["object": name, "density": .double(9), "glow": .double(2)]))
+        let look = try entry(await stage.call("scene_volume", "update", ["object": name, "density": .double(9), "glow": .double(2), "flameDetail": .double(0.2)]))
         XCTAssertEqual(look["status"], .string("current"), "A look change needs no new bake.")
+        XCTAssertEqual(look["flameDetail"]?.doubleValue, 0.2)
+        await assertRefused(stage, "scene_volume", "update", ["object": name, "flameDetail": .double(1.5)], "flame detail from 0 to 1")
+        await assertRefused(stage, "scene_volume", "add", ["kind": .string("smoke"), "flameDetail": .double(0.5)], "Only fire")
         XCTAssertEqual(look["emitters"]?.arrayValue?.first?.objectValue?["fuel"]?.doubleValue, 3, "What is not passed stays.")
         let finer = try entry(await stage.call("scene_volume", "update", ["object": name, "cells": .int(32), "position": vec([1, 2, 3]),
             "emitters": .array([.object(["object": .string("Pot"), "endFrame": .null])])]))

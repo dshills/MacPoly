@@ -128,7 +128,13 @@ enum InterfaceSnapshots {
                     case "takeOver": agent?.takeOver()
                     case "handBack": agent?.handBack()
                     case "together": agent?.buildTogether()
+                    case "look":
+                        BeautifulView.shared.look = StageLook(rawValue: words[1])
+                        editor?.reevaluateScene()
                     case "undo": editor?.performUndo()
+                    case "close":
+                        agent?.document?.updateChangeCount(.changeCleared)
+                        agent?.document?.close()
                     case "rename":
                         // An edit by hand, through the same door as every panel.
                         if let object = editor?.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) {
@@ -473,8 +479,8 @@ struct InterfacePicture {
             guard let panel = controller.scriptWindow else { return }
             panel.setFrameOrigin(NSPoint(x: InterfaceSnapshots.origin.x + 840, y: InterfaceSnapshots.origin.y + 120))
             if let file = ScriptDesk.examples.first(where: { $0.lastPathComponent == example }) { panel.desk.openExample(file) }
+            await panel.desk.findPythons()
             try await until(panel.desk)
-            controller.macPolyDocument.editorState.frameSelection()
         }
     }
 
@@ -498,9 +504,21 @@ struct InterfacePicture {
 
     private static func startNew(_ desk: ScriptDesk) async throws { desk.start(.python) }
 
+    /// Long lines at several depths, typed as a person would.
+    private static func longLines(_ desk: ScriptDesk) async throws {
+        try await Task.sleep(for: .milliseconds(300))
+        guard let field = desk.commands.field else { return }
+        let words = "the seat rests on three legs that lean outward, so the stool stands firmly even on an uneven floor in the workshop"
+        let step = desk.language == .go ? "\t" : "    ", note = desk.language == .go ? "//" : "#"
+        let lines = (0..<4).map { String(repeating: step, count: $0) + "\(note) \($0): \(words)" }
+        field.insertText(lines.joined(separator: "\n") + "\n", replacementRange: NSRange(location: 0, length: 0))
+    }
+
     private static let scripts = [
+        scriptsWindow("wrap", until: longLines), scriptsWindow("wrap-go", light: true, example: "stool.go", until: longLines),
         scriptsWindow("new", until: startNew), scriptsWindow("ask", until: askOnly), scriptsWindow("done", until: run),
-        scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken)
+        scriptsWindow("done-light", light: true, example: "stool.go", until: run), scriptsWindow("error", light: true, until: runBroken),
+        scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
     static let all: [InterfacePicture] = [basics, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], physics, physicsCanvas, volumes, recordedMotion, screenFaults].flatMap { $0 }

@@ -83,11 +83,28 @@ enum VolumeShaderSource {
 
     inline bool smokeGlows(constant SmokeVolume& v) { return any(v.hot.rgb > 0.0f); }
 
-    // Light given off per metre.
-    inline float3 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat) {
+    // Light given off per metre, and in w how much of the light of flames behind it a flame takes away per metre.
+    inline float4 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat) {
         float2 now = heat[index * 2u].sample(smokeSampler, q, level(0)).rg;
         if (v.cool.w > 0.0f) now = mix(now, heat[index * 2u + 1u].sample(smokeSampler, q, level(0)).rg, v.cool.w);
-        return now.y * mix(v.cool.rgb, v.hot.rgb, now.x);
+        if (!(now.y > 0.0f)) return 0.0f;
+        // Tongues finer than the cells of a bake rise through the flames. Between them it is cooler.
+        float warm = now.x;
+        if (v.noiseScale.w > 0.0f) {
+            float3 p = q * v.noiseScale.xyz + v.noiseShift.xyz;
+            float n = (smokeNoise(p, 0u) * 2.0f + smokeNoise(p * 2.0f + 17.0f, 0u)) / 3.0f;
+            warm *= 1.0f - v.noiseScale.w * smoothstep(0.25f, 0.75f, n);
+        }
+        warm = 0.45f + 0.55f * warm;
+        // Wien's law: light fades steeply with temperature, and blue and green faster than red.
+        return float4(v.hot.rgb * exp(-v.cool.rgb * (1.0f / warm - 1.0f)), v.noiseShift.w) * now.y;
+    }
+
+    // The share of a flame's light that gets past the flame in front of it, on average over a step. `veil` goes on to the next.
+    inline float smokeVeil(float taken, thread float& veil) {
+        float passes = exp(-taken), share = veil * (taken > 1e-4f ? (1.0f - passes) / taken : 1.0f);
+        veil *= passes;
+        return share;
     }
 
     struct SmokeSpan { float3 start, step; float from, to, cells; };
@@ -167,12 +184,13 @@ enum VolumeShaderSource {
             SmokeSpan span;
             if (!smokeCross(set.volumes[i], origin, direction, end, span)) continue;
             uint steps = smokeSteps(span, set.info.y);
-            float size = (span.to - span.from) / float(steps), offset = smokeRandom(random), through = 1.0f;
+            float size = (span.to - span.from) / float(steps), offset = smokeRandom(random), through = 1.0f, veil = 1.0f;
             for (uint s = 0u; s < steps && through > 1e-4f; ++s) {
                 float3 q = span.start + span.step * (span.from + (float(s) + offset) * size);
                 float removed = smokeDensity(set.volumes[i], i, q, density), passes = exp(-removed * size);
                 float share = removed * size > 1e-4f ? (1.0f - passes) / removed : size;
-                hit.glow += smokeGlow(set.volumes[i], i, q, heat) * (through * share);
+                float4 flame = smokeGlow(set.volumes[i], i, q, heat);
+                hit.glow += flame.rgb * (through * share * smokeVeil(flame.w * size, veil));
                 through *= passes;
             }
         }
@@ -243,13 +261,78 @@ enum VolumeShaderSource {
         }
     }
 
-    struct SmokeVaryings { float4 position [[position]]; };
+    // How much gets out of a volume from places all over its box: the share of light from around each of the six directions
+    // that its own smoke lets through. One cube of `smokeOpenSide` places per volume, one above the other in depth.
+    constant uint smokeOpenSide = 32u;
 
-    vertex SmokeVaryings smoke_vertex(uint vid [[vertex_id]]) {
+    kernel void smoke_open_kernel(uint3 at [[thread_position_in_grid]],
+                                  constant SmokeSet& set [[buffer(0)]],
+                                  SmokeMaps density [[texture(0)]],
+                                  texture3d<float, access::write> sides [[texture(16)]],
+                                  texture3d<float, access::write> depths [[texture(17)]]) {
+        uint index = at.z / smokeOpenSide;
+        if (index >= min(set.info.x, 8u)) return;
+        float3 q = (float3(float2(at.xy), float(at.z % smokeOpenSide)) + 0.5f) / float(smokeOpenSide);
+        float3 low = 0.0f, high = 0.0f;
+        // The six directions, and between them the eight corners of a cube.
+        for (uint d = 0u; d < 14u; ++d) {
+            float3 way = 0.0f;
+            if (d < 6u) way[d / 2u] = (d & 1u) != 0u ? 1.0f : -1.0f;
+            else way = float3((d & 1u) != 0u ? 1.0f : -1.0f, (d & 2u) != 0u ? 1.0f : -1.0f, (d & 4u) != 0u ? 1.0f : -1.0f) * 0.57735027f;
+            float3 rate = (set.volumes[index].toBox * float4(way, 0.0f)).xyz;
+            rate = select(rate, float3(1e-12f), abs(rate) < 1e-12f);
+            float3 ends = max(-q / rate, (1.0f - q) / rate);
+            float metres = min(ends.x, min(ends.y, ends.z)), size = metres / 12.0f, depth = 0.0f;
+            if (!(metres > 0.0f) || !isfinite(metres)) metres = size = 0.0f;
+            for (uint s = 0u; s < 12u; ++s) depth += smokeDensity(set.volumes[index], index, q + rate * ((float(s) + 0.5f) * size), density) * size;
+            float through = exp(-min(depth, 24.0f));
+            low += pow(max(-way, 0.0f), 2.0f) * through;
+            high += pow(max(way, 0.0f), 2.0f) * through;
+        }
+        // One direction and four corners at a third each point to every side.
+        low *= 3.0f / 7.0f;
+        high *= 3.0f / 7.0f;
+        sides.write(float4(low.x, high.x, low.y, high.y), at);
+        depths.write(float4(low.z, high.z, 0.0f, 0.0f), at);
+    }
+
+    struct SmokeOpen { float3 low, high; };
+
+    inline SmokeOpen smokeOpen(texture3d<float> sides, texture3d<float> depths, uint index, float3 q) {
+        // Stay away from the cube of the next volume.
+        float edge = 0.5f / float(smokeOpenSide);
+        q.z = (clamp(q.z, edge, 1.0f - edge) + float(index)) * float(smokeOpenSide) / float(sides.get_depth());
+        float4 a = sides.sample(smokeSampler, q, level(0)), b = depths.sample(smokeSampler, q, level(0));
+        return { float3(a.x, a.z, b.x), float3(a.y, a.w, b.y) };
+    }
+
+    // The sky from around each of the six directions. It is the same for the whole picture.
+    struct SmokeVaryings {
+        float4 position [[position]];
+        float3 left [[flat]], right [[flat]], below [[flat]], above [[flat]], back [[flat]], front [[flat]];
+    };
+
+    vertex SmokeVaryings smoke_vertex(uint vid [[vertex_id]], constant FrameUniforms& frame [[buffer(1)]],
+                                      texture2d<float> hdri [[texture(0)]], sampler hdriSampler [[sampler(0)]]) {
         SmokeVaryings out;
         out.position = float4(vid == 1u ? 3.0f : -1.0f, vid == 2u ? 3.0f : -1.0f, 0.0f, 1.0f);
+        float power = max(frame.hdriParams.w, 0.0f), turn = frame.hdriParams.x;
+        out.left = sampleHDRIIrradiance(hdri, hdriSampler, float3(-1, 0, 0), turn) * power;
+        out.right = sampleHDRIIrradiance(hdri, hdriSampler, float3(1, 0, 0), turn) * power;
+        out.below = sampleHDRIIrradiance(hdri, hdriSampler, float3(0, -1, 0), turn) * power;
+        out.above = sampleHDRIIrradiance(hdri, hdriSampler, float3(0, 1, 0), turn) * power;
+        out.back = sampleHDRIIrradiance(hdri, hdriSampler, float3(0, 0, -1), turn) * power;
+        out.front = sampleHDRIIrradiance(hdri, hdriSampler, float3(0, 0, 1), turn) * power;
         return out;
     }
+
+    // What the first scattering turns into when light goes on to scatter four more times, as in a finished picture. Light that
+    // does not get out, the share `stays`, meets smoke again. Where smoke is thick, much of it comes back.
+    inline float3 smokeAgain(float3 stays) { return 1.0f + stays * (1.0f + stays * (1.0f + stays * (1.0f + stays))); }
+
+    // Solid and Material are for working, not for judging light. As on solid objects, form has to show there on every backdrop,
+    // so smoke gets darker with depth and toward its underside.
+    inline float smokeShape(SmokeOpen open, float stays) { return mix(0.18f, 0.65f, saturate(0.65f * open.high.y + 0.35f * (1.0f - stays))); }
 
     // Light that arrives at a place, without any shadow. Rectangles count as their centre.
     inline float3 smokeArrives(LightUniform light, bool calibrated, float3 position, thread float3& toLight) {
@@ -293,10 +376,10 @@ enum VolumeShaderSource {
                                    SmokeMaps heat [[texture(16)]],
                                    depth2d<float, access::read> depthMap [[texture(32)]],
                                    depth2d<float> shadowMap [[texture(33)]],
-                                   texture2d<float> hdri [[texture(34)]],
                                    texture3d<float> shadeMap [[texture(35)]],
-                                   sampler shadowSampler [[sampler(0)]],
-                                   sampler hdriSampler [[sampler(1)]]) {
+                                   texture3d<float> openSides [[texture(36)]],
+                                   texture3d<float> openDepths [[texture(37)]],
+                                   sampler shadowSampler [[sampler(0)]]) {
         float2 ndc = float2(in.position.x / frame.viewportParams.x * 2.0f - 1.0f, 1.0f - in.position.y / frame.viewportParams.y * 2.0f)
             - frame.viewportParams.zw;
         float4 a = frame.invViewProjMatrix * float4(ndc, 0.0f, 1.0f), b = frame.invViewProjMatrix * float4(ndc, 1.0f, 1.0f);
@@ -336,18 +419,13 @@ enum VolumeShaderSource {
         }
         float thrift = min(1.0f, float(set.info.y) / max(wanted, 1.0f));
 
-        bool calibrated = (frame.flags & 8u) != 0u;
-        float ambientPower = frame.hdriParams.w;
-        float3 above = 0.0f, below = 0.0f;
-        if (ambientPower > 0.0f) {
-            above = sampleHDRIIrradiance(hdri, hdriSampler, float3(0, 1, 0), frame.hdriParams.x);
-            below = sampleHDRIIrradiance(hdri, hdriSampler, float3(0, -1, 0), frame.hdriParams.x);
-        }
-        float3 ambient = 0.5f * (above + below) * ambientPower;
+        bool calibrated = (frame.flags & 8u) != 0u, working = frame.shadingMode == 1u || frame.shadingMode == 2u;
         uint lightCount = min(frame.lightCount, kMaxLights);
-        float offset = fract(interleavedGradientNoise(in.position.xy) + pass.shift.x);
+        // Each pixel starts its steps elsewhere. Chance looks like grain, while a regular pattern would lie over the smoke as a grid.
+        float offset = fract(smokeLattice(int3(int2(in.position.xy), 0), 5u) + pass.shift.x);
         float3 light = 0.0f;
         float through = 1.0f;
+        float veils[8] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
         for (uint c = 0u; c + 1u < count && through > 1e-3f; ++c) {
             float length_ = cuts[c + 1u] - cuts[c];
             if (!(paces[c] > 0.0f) || !(length_ > 0.0f)) continue;
@@ -358,23 +436,39 @@ enum VolumeShaderSource {
                 float3 position = origin + direction * t;
                 float removed[8];
                 float total = 0.0f;
-                float3 source = 0.0f;
+                float3 source = 0.0f, glow = 0.0f;
+                SmokeOpen open = { float3(1.0f), float3(1.0f) };
                 for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
                     removed[i] = 0.0f;
                     if (!crosses[i] || spans[i].from > middle || middle >= spans[i].to) continue;
                     float3 q = spans[i].start + spans[i].step * t;
                     removed[i] = smokeDensity(set.volumes[i], i, q, density);
                     total += removed[i];
-                    source += set.volumes[i].color.rgb * ambient * removed[i];
-                    if (smokeGlows(set.volumes[i])) source += smokeGlow(set.volumes[i], i, q, heat);
+                    SmokeOpen own = smokeOpen(openSides, openDepths, i, q);
+                    open.low *= own.low;
+                    open.high *= own.high;
+                    if (smokeGlows(set.volumes[i])) {
+                        float4 flame = smokeGlow(set.volumes[i], i, q, heat);
+                        glow += flame.rgb * smokeVeil(flame.w * size, veils[i]);
+                    }
                 }
                 if (total > 1e-6f) {
+                    float stays = saturate(1.0f - (dot(open.low, 1.0f) + dot(open.high, 1.0f)) / 6.0f);
+                    float3 sky = (in.left * open.low.x + in.right * open.high.x + in.below * open.low.y + in.above * open.high.y
+                                  + in.back * open.low.z + in.front * open.high.z) / 6.0f;
+                    float3 again[8];
+                    for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
+                        float3 kept = set.volumes[i].color.rgb * stays;
+                        float3 more = smokeAgain(kept);
+                        if (removed[i] > 0.0f) source += set.volumes[i].color.rgb * sky * more * removed[i];
+                        again[i] = kept * more / (4.0f * M_PI_F);
+                    }
                     bool shaded = false;
                     for (uint l = 0u; l < lightCount; ++l) {
                         float3 toLight;
                         float3 arrives = smokeArrives(lights[l], calibrated, position, toLight);
                         if (!any(arrives > 0.0f)) continue;
-                        if (!shaded && uint(lights[l].positionAndKind.w + 0.5f) == 0u && lights[l].spotParams.z > 0.5f) {
+                        if (shade.info.x != 0u && !shaded && uint(lights[l].positionAndKind.w + 0.5f) == 0u && lights[l].spotParams.z > 0.5f) {
                             shaded = true;
                             arrives *= smokeShade(shade, shadeMap, position);
                             if (frame.shadowParams.x > 0.5f) {
@@ -384,14 +478,19 @@ enum VolumeShaderSource {
                                 if (all(uv >= 0.0f) && all(uv <= 1.0f) && p.z >= 0.0f && p.z <= 1.0f)
                                     arrives *= shadowMap.sample_compare(shadowSampler, uv, p.z - frame.shadowParams.z, level(0));
                             }
+                        } else if ((pass.info.x & (1u << l)) == 0u) {
+                            // Other lamps have no map. The six directions tell well enough how deep in the smoke this place is.
+                            arrives *= dot(toLight * toLight, select(open.low, open.high, toLight > 0.0f));
                         }
                         float along = dot(direction, toLight);
                         for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
                             if (removed[i] > 0.0f && (set.volumes[i].mask.x & (1u << l)) != 0u)
-                                source += set.volumes[i].color.rgb * arrives * (removed[i] * smokePhase(set.volumes[i].hot.w, along));
+                                source += set.volumes[i].color.rgb * arrives * removed[i] * (smokePhase(set.volumes[i].hot.w, along) + again[i]);
                         }
                     }
+                    if (working) source *= smokeShape(open, stays);
                 }
+                source += glow;
                 float passes = exp(-total * size);
                 light += source * (through * (total * size > 1e-4f ? (1.0f - passes) / total : size));
                 through *= passes;
@@ -399,6 +498,12 @@ enum VolumeShaderSource {
         }
         if (!all(isfinite(light))) light = 0.0f;
         return float4(light, 1.0f - through);
+    }
+
+    vertex float4 smoke_rest_vertex(uint vid [[vertex_id]]) { return float4(vid == 1u ? 3.0f : -1.0f, vid == 2u ? 3.0f : -1.0f, 0.0f, 1.0f); }
+
+    fragment float4 smoke_rest_fragment(float4 position [[position]], texture2d<float, access::read> average [[texture(0)]]) {
+        return average.read(uint2(position.xy));
     }
     """#
 }

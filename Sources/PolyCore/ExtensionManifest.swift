@@ -44,6 +44,8 @@ public enum ExtensionPermission: String, Codable, CaseIterable, Hashable, Sendab
     case modifierEdit = "modifier.edit"
     case image = "image.read"
     case export = "document.export"
+    /// For scripts. Extensions cannot ask for it.
+    case tools = "tools.run"
 
     static let firstVersion: Set<Self> = [.read, .edit, .file, .network]
 }
@@ -99,7 +101,7 @@ public struct ExtensionManifest: Codable, Equatable, Identifiable, Sendable {
             scoped = grants.isSubset(of: ExtensionPermission.firstVersion) && grants.contains(.edit)
         } else {
             // Something to do, and object IDs whenever object contents are read.
-            scoped = !grants.isDisjoint(with: [.edit, .meshEdit, .materialEdit, .modifierEdit, .export]) &&
+            scoped = !grants.contains(.tools) && !grants.isDisjoint(with: [.edit, .meshEdit, .materialEdit, .modifierEdit, .export]) &&
                 (grants.contains(.read) || grants.isDisjoint(with: [.meshRead, .materialRead, .modifierRead]))
         }
         guard Self.versions.contains(version), scoped, validID(id), validTitle(title),
