@@ -203,16 +203,19 @@ class Tools:
         """
         return self._run('building_add', {"balconies": balconies, "depth": depth, "floors": floors, "front": front, "groundColor": ground_color, "height": height, "lights": lights, "name": name, "panesAcross": panes_across, "panesDown": panes_down, "position": position, "seed": seed, "side": side, "simple": simple, "trimColor": trim_color, "wallColor": wall_color, "width": width, "windowHeight": window_height, "windowWidth": window_width})
 
-    def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, brush: Literal["comb", "grow", "trim", "smooth", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
+    def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, braid: float | None = None, brush: Literal["comb", "grab", "slide", "pinch", "puff", "smooth", "grow", "trim", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, curl: float | None = None, frizz: float | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
         """Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
 
         action: Operation
         object: Mesh object name or UUID.
-        brush: Guide operation
+        braid: 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides.
+        brush: What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it.
         children: Interpolated children per guide, 0 to 16.
         clump: Child attraction to parent tips, 0 to 1.
         count: Guide count, 1 to 100000.
-        invert: Reverse density, size or comb.
+        curl: 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later.
+        frizz: 0 smooth to 1 wild single hairs.
+        invert: Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke.
         length: Initial guide length.
         material_slot: Zero-based emitter material slot.
         max_distance: Maximum local projection distance. Required for rebind and plant.
@@ -225,7 +228,7 @@ class Tools:
         strength: Brush strength from 0 to 1.
         symmetry_x: Mirror dabs on local X.
         """
-        return self._run('mesh_groom', {"action": action, "object": object, "brush": brush, "children": children, "clump": clump, "count": count, "invert": invert, "length": length, "materialSlot": material_slot, "maxDistance": max_distance, "points": points, "pressures": pressures, "radius": radius, "rootRadius": root_radius, "seed": seed, "segments": segments, "strength": strength, "symmetryX": symmetry_x})
+        return self._run('mesh_groom', {"action": action, "object": object, "braid": braid, "brush": brush, "children": children, "clump": clump, "count": count, "curl": curl, "frizz": frizz, "invert": invert, "length": length, "materialSlot": material_slot, "maxDistance": max_distance, "points": points, "pressures": pressures, "radius": radius, "rootRadius": root_radius, "seed": seed, "segments": segments, "strength": strength, "symmetryX": symmetry_x})
 
     def mesh_multires(self, *, action: Literal["create", "subdivide", "switch", "reshape", "reproject", "inspect", "remove"], object: str, level: int | None = None, levels: int | None = None, target: str | None = None, tolerance: float | None = None) -> Any:
         """Create, subdivide the highest detail level, switch, reshape, reproject, inspect or remove a multiresolution sculpt. Use mesh_sculpt_stroke on the active level.
@@ -797,37 +800,52 @@ class Tools:
         """
         return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
 
-    def character_add(self, *, name: str, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
-        """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+        """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
+        blinks: Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
         build: Proportions to begin with. Default hero.
-        detail: lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.
+        detail: lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.
+        expressions: Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
         fps: Frames per second of the clips. Default 30.
         head: Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
         height: Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
         legs: Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
-        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
         speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
         style: How the moves feel. Default natural.
         translation: Where the soles stand, in meters. Default [0, 0, 0].
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
         """
-        return self._run('character_add', {"name": name, "build": build, "colors": colors, "detail": detail, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
 
-    def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
+    def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
         """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
 
         skeleton: Name or UUID of the armature, or of the mesh that follows it.
         fps: Frames per second of the clips. Default 30.
-        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+        moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
         name: First word of the clip names. Default the name of the character.
         replace: Make clips anew that already have these names. Default false.
         speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
         style: How the moves feel. Default natural.
         """
         return self._run('character_moves', {"skeleton": skeleton, "fps": fps, "moves": moves, "name": name, "replace": replace, "speed": speed, "style": style})
+
+    def character_gun(self, *, gun: Literal["rifle", "pistol"], skeleton: str, fps: int | None = None, moves: Sequence[Literal["rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
+        """Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size.
+
+        gun: Which gun. The other kind is hidden if the hand holds it already.
+        skeleton: Name or UUID of the armature, or of the mesh that follows it.
+        fps: Frames per second of the clips. Default 30.
+        moves: Default all five moves of this gun.
+        replace: Make clips anew that already have these names. Default false.
+        speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+        style: How the moves feel. Default natural.
+        """
+        return self._run('character_gun', {"gun": gun, "skeleton": skeleton, "fps": fps, "moves": moves, "replace": replace, "speed": speed, "style": style})
 
     def motion_check(self, *, clips: Sequence[str] | None = None, skeleton: str | None = None, speed: float | None = None) -> Any:
         """Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
@@ -838,8 +856,25 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
+    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, seed: int | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, volume: float | None = None) -> Any:
+        """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
+
+        character: Name or UUID of the character, its armature or its hair.
+        color: Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+        curl: 0 straight to 1 curly.
+        density: 0.3 to 4, where 1 is usual. More locks need more triangles.
+        finish: Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.
+        length: 0.3 to 3, where 1 is usual for the style.
+        mess: 0 tidy to 1 wild.
+        part: Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+        seed: Another number lays the locks a little differently.
+        style: The cut. Default short. Another style brings its own curl, mess and part.
+        volume: 0.3 to 2.5, where 1 is usual for the style.
+        """
+        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "length": length, "mess": mess, "part": part, "seed": seed, "style": style, "volume": volume})
+
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
-        """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+        """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
 
         to: Name or UUID of the armature that gets the move, or of the mesh that follows it.
         clip: Name or UUID of the move. Needed when the source has more than one.
@@ -851,10 +886,10 @@ class Tools:
         loops: Whether the move starts again. By default the clip or its poses tell.
         matches: Corrections. All other bones are matched by name and by the shape of the skeleton.
         name: Name of the new clip. Default the character and the move, such as 'Friend Walk'.
-        path: Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+        path: Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result.
         plant_feet: Hold standing feet to the floor. Default true.
         replace: Make a clip anew that already has this name. Default false.
-        start_frame: First frame of the source to use. Default its first.
+        start_frame: First frame of the source to use, or first picture of a video, from 0. Default its first.
         tempo: natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural.
         travel: keep leaves the way over the ground as in the source. onTheSpot is for games that move the character themselves. overGround really walks. Default keep.
         """
@@ -1175,7 +1210,7 @@ class Tools:
         open_sides: Sides of the box that gas leaves through.
         position: Middle of the box, relative to its parent. By default add stands the box on the ground at the origin.
         seed: Another number gives other whirls or patches.
-        size: Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+        size: Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
         start_frame: First baked frame. Default 0.
         swirl: Keeps small whirls alive, 0 to 10.
         temperature: Color of the hottest flames in kelvin, 500 to 20000.
@@ -1236,23 +1271,24 @@ class Tools:
         """
         return self._run('shape_key_edit', {"action": action, "object": object, "shapeKey": shape_key, "amount": amount, "center": center, "maximum": maximum, "minimum": minimum, "name": name, "offset": offset, "on": on, "other": other, "place": place, "points": points, "radius": radius, "targets": targets})
 
-    def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove"], object: str, clip: str | None = None, frame: int | None = None, name: str | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
-        """Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+    def face_slider_edit(self, *, action: Literal["add", "move", "rename", "place", "remove", "blink"], object: str, clip: str | None = None, frame: int | None = None, name: str | None = None, on: bool | None = None, position: Vector | None = None, shape_keys: Sequence[str] | None = None, slider: str | None = None, x: float | None = None, y: float | None = None) -> Any:
+        """Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
 
-        action: add makes sliders for keys that have none.
+        action: add makes sliders for keys that have none. blink turns automatic blinking on or off.
         object: Mesh object name or UUID.
         clip: With move: write a keyframe into this clip.
         frame: Frame of the keyframe. Needs clip.
         name: New name for rename.
+        on: With blink: true to blink by itself, false to stop.
         position: New place in the object's space for place.
         shape_keys: Shape keys for add. Default all. A left and a right key share one pad.
-        slider: Slider name or UUID. Needed for every action but add.
+        slider: Slider name or UUID. Needed for every action but add and blink.
         x: Knob from -1 (left) to 1 (right) for move. Default: as it is.
         y: Knob from -1 (down) to 1 (up) for move. Default: as it is.
         """
-        return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "name": name, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
+        return self._run('face_slider_edit', {"action": action, "object": object, "clip": clip, "frame": frame, "name": name, "on": on, "position": position, "shapeKeys": shape_keys, "slider": slider, "x": x, "y": y})
 
-    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
+    def mesh_paint_colors(self, *, action: Literal["fill", "stroke", "inspect"], objects: Sequence[str], color: Vector | None = None, face_i_ds: Sequence[int] | None = None, hardness: float | None = None, mirror: bool | None = None, mode: Literal["paint", "erase", "smooth"] | None = None, palette_color: str | None = None, points: Sequence[Vector] | None = None, radius: float | None = None, strength: float | None = None, whole_faces: bool | None = None) -> Any:
         """Color meshes on their points or faces, without images or UV maps. Use it for low-poly game models. The first paint moves the plain color of the material into the mesh and turns the material white, so the shape looks the same and new paint has exactly the given color. Shapes that share the material keep theirs. A picture or pattern on the material goes on tinting the paint, and the answer says so. Colors export to GLB and FBX. For detail finer than the faces, paint images with the paint tools.
 
         action: fill colors whole meshes or the given faces. stroke paints along points on the surface. inspect reports the layers and the most common colors.
@@ -1262,12 +1298,13 @@ class Tools:
         hardness: For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
         mirror: For stroke: paint the other side too, across the object's X axis (default false).
         mode: For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint).
+        palette_color: Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
         points: For stroke: 1 to 4096 points in meters, in order.
         radius: For stroke: brush radius in meters.
         strength: For stroke: 0 to 1 (default 1).
         whole_faces: For stroke: give each face one flat color, the usual low-poly look (default false).
         """
-        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
+        return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
     def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
         """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
@@ -1356,7 +1393,7 @@ class Tools:
         """
         return self._run('game_asset_check', {"clips": clips, "engine": engine, "format": format, "objects": objects})
 
-    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
+    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, blinking: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
         """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
@@ -1364,6 +1401,7 @@ class Tools:
         all_or_nothing: Write no file when one object is refused. Default false.
         allow_loss: Losses you accept, by the codes that game_asset_check reports.
         at_origin: Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
+        blinking: Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.
         clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
         format: File format. By default fbx for unreal and unity, glb for godot and gltf.
         frame: Freeze this frame instead of including the clips.
@@ -1371,16 +1409,29 @@ class Tools:
         output_path: One file for all objects, ending in the format's own extension.
         overwrite: Replace files that are already there. Default false.
         """
-        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "clips": clips, "format": format, "frame": frame, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
+        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "format": format, "frame": frame, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
 
     def game_asset_palette(self, *, colors: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, palette: str | None = None) -> Any:
-        """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+        """Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
 
         colors: Swatches to change.
         objects: Mesh objects to move to the palette. Leave out to only change colors.
         palette: Name of the shared material. Default Palette. Use the same name to add to it.
         """
         return self._run('game_asset_palette', {"colors": colors, "objects": objects, "palette": palette})
+
+    def project_palette(self, *, collect: bool | None = None, colors: Sequence[Mapping[str, Any]] | None = None, fills: Sequence[Mapping[str, Any]] | None = None, links: Sequence[Mapping[str, Any]] | None = None, look: str | None = None, looks: Sequence[Mapping[str, Any]] | None = None, remove: bool | None = None) -> Any:
+        """Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+
+        collect: Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+        colors: Colors to add or change.
+        fills: Meshes or faces to paint with a palette color, on their points.
+        links: Materials that follow a color. They take its color, roughness and metal.
+        look: The look that the project shows from now on.
+        looks: Looks to add or change. They are handled before the colors.
+        remove: Remove the whole palette. Everything keeps the colors it has.
+        """
+        return self._run('project_palette', {"collect": collect, "colors": colors, "fills": fills, "links": links, "look": look, "looks": looks, "remove": remove})
 
     def mesh_bevel(self, *, object: str, width: float, angle_tolerance_degrees: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edge_i_ds: Sequence[int] | None = None, face_direction: str | None = None, profile: float | None = None, segments: int | None = None) -> Any:
         """Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
@@ -1774,7 +1825,7 @@ class Tools:
         """
         return self._run('mesh_extrude', {"distance": distance, "object": object, "angleToleranceDegrees": angle_tolerance_degrees, "customDirection": custom_direction, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual})
 
-    def mesh_inset(self, *, object: str, thickness: float, angle_tolerance_degrees: float | None = None, depth: float | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None) -> Any:
+    def mesh_inset(self, *, object: str, thickness: float, angle_tolerance_degrees: float | None = None, depth: float | None = None, face_direction: str | None = None, face_i_ds: Sequence[int] | None = None, individual: bool | None = None) -> Any:
         """Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
 
         object: Mesh object name or UUID.
@@ -1783,8 +1834,9 @@ class Tools:
         depth: Optional depth offset along face normal (default 0).
         face_direction: AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).
         face_i_ds: Explicit face IDs to inset.
+        individual: Give each face its own border, so the faces need not lie in one plane. Default false.
         """
-        return self._run('mesh_inset', {"object": object, "thickness": thickness, "angleToleranceDegrees": angle_tolerance_degrees, "depth": depth, "faceDirection": face_direction, "faceIDs": face_i_ds})
+        return self._run('mesh_inset', {"object": object, "thickness": thickness, "angleToleranceDegrees": angle_tolerance_degrees, "depth": depth, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual})
 
     def mesh_loop_cut(self, *, object: str, cuts: int | None = None, edge_id: int | None = None, slide: float | None = None) -> Any:
         """Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
@@ -2080,16 +2132,17 @@ class Tools:
         """
         return self._run('render_movie', {"outputPath": output_path, "camera": camera, "clip": clip, "endFrame": end_frame, "format": format, "height": height, "overwrite": overwrite, "samples": samples, "shadingMode": shading_mode, "startFrame": start_frame, "width": width})
 
-    def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
+    def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, blinking: bool | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
         """Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export.
 
         output_path: Destination .glb file path.
         allow_loss: Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+        blinking: Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
         motion_pivots: Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
         overwrite: Overwrite existing file (default true).
         pose_frame: Export the finished shape at this frame, without animation or skins.
         """
-        return self._run('export_glb', {"outputPath": output_path, "allowLoss": allow_loss, "motionPivots": motion_pivots, "overwrite": overwrite, "poseFrame": pose_frame})
+        return self._run('export_glb', {"outputPath": output_path, "allowLoss": allow_loss, "blinking": blinking, "motionPivots": motion_pivots, "overwrite": overwrite, "poseFrame": pose_frame})
 
     def export_obj(self, *, output_path: str, allow_loss: Sequence[str] | None = None, object: str | None = None, overwrite: bool | None = None) -> Any:
         """Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.

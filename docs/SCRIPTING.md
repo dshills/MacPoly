@@ -8,7 +8,7 @@ Choose **Edit → Scripts…**. The window stays beside your scene.
 
 1. Pick a new script or an example from the file name menu.
 2. Click **Run** (⌘R).
-3. Read what the script asks for, then click **Allow**.
+3. Read what the script asks for, then click **Allow**. A new script that you have not changed runs right away.
 
 MacPoly tells you what changed and offers **Undo**. If a script stops with an error, nothing in the project changes, and **Show Line** takes you to the problem. **Stop** (⌘.) ends a script that takes too long.
 

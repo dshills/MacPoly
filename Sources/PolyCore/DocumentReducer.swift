@@ -229,6 +229,8 @@ public indirect enum DocumentCommand: Sendable {
     case changeAttachments(BoneAttachmentChange)
     /// Replace detail levels and collision. Nil removes them.
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
+    /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
+    case setHairStyle(objectID: ObjectID, HairStyle?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     /// Replace physics settings. Nil takes the object out of physics.
@@ -271,6 +273,7 @@ public indirect enum DocumentCommand: Sendable {
     /// Prepared by `DocumentSnapshot.prepareShapeKeys` or by editing a key on the canvas.
     case setShapeKeys(objectID: ObjectID, keys: [ShapeKey], label: String, newSelection: SelectionState? = nil)
     case setFaceControls(objectID: ObjectID, controls: [FaceControl], label: String)
+    case setBlinking(objectID: ObjectID, blinking: Blinking?)
 
     // Procedural Geometry & Shader Node Graphs (V1.6 / Track C)
     case setGeometryGraph(objectID: ObjectID, graph: GeometryNodeGraph?)
@@ -368,6 +371,7 @@ public indirect enum DocumentCommand: Sendable {
         case .removeConstraint: return "Remove Constraint"
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
+        case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
@@ -394,6 +398,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setShapeKeyWeight: return "Adjust Shape Key"
         case .removeShapeKey: return "Remove Shape Key"
         case .setShapeKeys(_, _, let label, _), .setFaceControls(_, _, let label): return label
+        case .setBlinking(_, let blinking): return blinking == nil ? "Stop Blinking" : "Blink by Itself"
         case .setGeometryGraph(_, let g): return g == nil ? "Remove Geometry Nodes" : "Edit Geometry Nodes"
         case .setShaderGraph(_, let g): return g == nil ? "Remove Shader Nodes" : "Edit Shader Nodes"
         case .setMaterialNodes(_, _, let label): return label
@@ -673,7 +678,8 @@ public enum DocumentReducer {
                         },
                         volume: src.volume?.remapping { oldToNewObject[$0] ?? $0 },
                         particles: src.particles?.remapping(oldToNewObject),
-                        forceField: src.forceField
+                        forceField: src.forceField,
+                        hair: src.hair
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -2242,6 +2248,15 @@ public enum DocumentReducer {
                     try ensureUnlocked(objectID, in: next)
                     try next.replaceFaceControls(on: objectID, with: controls)
                     affectedObjectIDs = [objectID]
+
+                case .setBlinking(let objectID, let blinking):
+                    try ensureUnlocked(objectID, in: next)
+                    guard var object = next.objects[objectID], var data = object.kind.meshData else { throw PolyCoreError.objectNotFound(objectID) }
+                    data.blinking = blinking
+                    try data.validateBlinking()
+                    object.kind = .mesh(data)
+                    next.objects[objectID] = object
+                    affectedObjectIDs = [objectID]
                 default:
                     throw PolyCoreError.invalidOperation("Unexpected command in editRig.")
                 }
@@ -2271,12 +2286,19 @@ public enum DocumentReducer {
                 try editAnimation()
             case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .setVertexGroups, .poseJoint,
                  .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey,
-                 .setShapeKeys, .setFaceControls:
+                 .setShapeKeys, .setFaceControls, .setBlinking:
                 try editRig()
             case .setGameAsset(let objectID, let spec):
                 guard next.objects[objectID] != nil else { throw PolyCoreError.objectNotFound(objectID) }
                 try ensureUnlocked(objectID, in: next)
                 next.objects[objectID]?.gameAsset = spec.flatMap { $0.isEmpty ? nil : $0 }
+                affectedObjectIDs = [objectID]
+
+            case .setHairStyle(let objectID, let style):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("A hairstyle needs a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = style?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.hair = style
                 affectedObjectIDs = [objectID]
 
             case .setObjectPhysics(let settings):
@@ -2876,6 +2898,7 @@ public enum DocumentReducer {
         if before.referencePictures != after.referencePictures {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
+        if before.palettes != after.palettes { bytes += 8192 * (before.palettes.count + after.palettes.count) }
         if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0

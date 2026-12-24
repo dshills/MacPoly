@@ -333,7 +333,9 @@ type MeshGroomTool struct {
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Guide operation One of: comb, grow, trim, smooth, density, radius.
+	// 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides.
+	Braid *float64 `json:"braid,omitempty"`
+	// What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. One of: comb, grab, slide, pinch, puff, smooth, grow, trim, density, radius.
 	Brush *string `json:"brush,omitempty"`
 	// Interpolated children per guide, 0 to 16.
 	Children *int `json:"children,omitempty"`
@@ -341,7 +343,11 @@ type MeshGroomTool struct {
 	Clump *float64 `json:"clump,omitempty"`
 	// Guide count, 1 to 100000.
 	Count *int `json:"count,omitempty"`
-	// Reverse density, size or comb.
+	// 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later.
+	Curl *float64 `json:"curl,omitempty"`
+	// 0 smooth to 1 wild single hairs.
+	Frizz *float64 `json:"frizz,omitempty"`
+	// Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke.
 	Invert *bool `json:"invert,omitempty"`
 	// Initial guide length.
 	Length *float64 `json:"length,omitempty"`
@@ -1542,14 +1548,18 @@ type CharacterAddColors struct {
 	Belt *string `json:"belt,omitempty"`
 	// Color of the bottom, such as #c98a5e.
 	Bottom *string `json:"bottom,omitempty"`
+	// Color of the brows, such as #c98a5e.
+	Brows *string `json:"brows,omitempty"`
 	// Color of the eye whites, such as #c98a5e. Not for lowPoly.
 	EyeWhites *string `json:"eyeWhites,omitempty"`
 	// Color of the eyes, such as #c98a5e.
 	Eyes *string `json:"eyes,omitempty"`
 	// Color of the hair, such as #c98a5e.
 	Hair *string `json:"hair,omitempty"`
-	// Color of the lips, such as #c98a5e. Not for lowPoly.
+	// Color of the lips, such as #c98a5e.
 	Lips *string `json:"lips,omitempty"`
+	// Color of the mouth, such as #c98a5e.
+	Mouth *string `json:"mouth,omitempty"`
 	// Color of the pupils, such as #c98a5e. Not for lowPoly.
 	Pupils *string `json:"pupils,omitempty"`
 	// Color of the shoes, such as #c98a5e.
@@ -1564,11 +1574,15 @@ type CharacterAddColors struct {
 type CharacterAddTool struct {
 	// Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
 	Name string `json:"name"`
+	// Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
+	Blinks *bool `json:"blinks,omitempty"`
 	// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
 	Build  *string             `json:"build,omitempty"`
 	Colors *CharacterAddColors `json:"colors,omitempty"`
-	// lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
+	// lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
 	Detail *string `json:"detail,omitempty"`
+	// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
+	Expressions *bool `json:"expressions,omitempty"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1577,7 +1591,7 @@ type CharacterAddTool struct {
 	Height *float64 `json:"height,omitempty"`
 	// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
 	Legs *float64 `json:"legs,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
 	Moves []string `json:"moves,omitempty"`
 	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
 	Speed *float64 `json:"speed,omitempty"`
@@ -1591,7 +1605,7 @@ type CharacterAddTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
 func (t Tools) CharacterAdd(settings CharacterAddTool) (*ToolReply, error) {
 	return t.scene.Tool("character_add", settings)
 }
@@ -1602,7 +1616,7 @@ type CharacterMovesTool struct {
 	Skeleton string `json:"skeleton"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
 	Moves []string `json:"moves,omitempty"`
 	// First word of the clip names. Default the name of the character.
 	Name *string `json:"name,omitempty"`
@@ -1619,6 +1633,29 @@ func (t Tools) CharacterMoves(settings CharacterMovesTool) (*ToolReply, error) {
 	return t.scene.Tool("character_moves", settings)
 }
 
+// CharacterGunTool holds the settings of Tools.CharacterGun.
+type CharacterGunTool struct {
+	// Which gun. The other kind is hidden if the hand holds it already. One of: rifle, pistol.
+	Gun string `json:"gun"`
+	// Name or UUID of the armature, or of the mesh that follows it.
+	Skeleton string `json:"skeleton"`
+	// Frames per second of the clips. Default 30.
+	Fps *int `json:"fps,omitempty"`
+	// Default all five moves of this gun.
+	Moves []string `json:"moves,omitempty"`
+	// Make clips anew that already have these names. Default false.
+	Replace *bool `json:"replace,omitempty"`
+	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+	Speed *float64 `json:"speed,omitempty"`
+	// How the moves feel. Default natural. One of: natural, bouncy, heavy.
+	Style *string `json:"style,omitempty"`
+}
+
+// CharacterGun: Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size.
+func (t Tools) CharacterGun(settings CharacterGunTool) (*ToolReply, error) {
+	return t.scene.Tool("character_gun", settings)
+}
+
 // MotionCheckTool holds the settings of Tools.MotionCheck.
 type MotionCheckTool struct {
 	// Default all clips that move the armature.
@@ -1632,6 +1669,37 @@ type MotionCheckTool struct {
 // MotionCheck: Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
 func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_check", settings)
+}
+
+// CharacterHairTool holds the settings of Tools.CharacterHair.
+type CharacterHairTool struct {
+	// Name or UUID of the character, its armature or its hair.
+	Character string `json:"character"`
+	// Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.
+	Color *string `json:"color,omitempty"`
+	// 0 straight to 1 curly.
+	Curl *float64 `json:"curl,omitempty"`
+	// 0.3 to 4, where 1 is usual. More locks need more triangles.
+	Density *float64 `json:"density,omitempty"`
+	// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
+	Finish *string `json:"finish,omitempty"`
+	// 0.3 to 3, where 1 is usual for the style.
+	Length *float64 `json:"length,omitempty"`
+	// 0 tidy to 1 wild.
+	Mess *float64 `json:"mess,omitempty"`
+	// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+	Part *float64 `json:"part,omitempty"`
+	// Another number lays the locks a little differently.
+	Seed *int `json:"seed,omitempty"`
+	// The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid.
+	Style *string `json:"style,omitempty"`
+	// 0.3 to 2.5, where 1 is usual for the style.
+	Volume *float64 `json:"volume,omitempty"`
+}
+
+// CharacterHair: Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
+func (t Tools) CharacterHair(settings CharacterHairTool) (*ToolReply, error) {
+	return t.scene.Tool("character_hair", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.
@@ -1664,13 +1732,13 @@ type MoveTransferTool struct {
 	Matches []MoveTransferMatches `json:"matches,omitempty"`
 	// Name of the new clip. Default the character and the move, such as 'Friend Walk'.
 	Name *string `json:"name,omitempty"`
-	// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.
+	// Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result.
 	Path *string `json:"path,omitempty"`
 	// Hold standing feet to the floor. Default true.
 	PlantFeet *bool `json:"plantFeet,omitempty"`
 	// Make a clip anew that already has this name. Default false.
 	Replace *bool `json:"replace,omitempty"`
-	// First frame of the source to use. Default its first.
+	// First frame of the source to use, or first picture of a video, from 0. Default its first.
 	StartFrame *int `json:"startFrame,omitempty"`
 	// natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. One of: natural, recorded.
 	Tempo *string `json:"tempo,omitempty"`
@@ -1678,7 +1746,7 @@ type MoveTransferTool struct {
 	Travel *string `json:"travel,omitempty"`
 }
 
-// MoveTransfer: Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
+// MoveTransfer: Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
 func (t Tools) MoveTransfer(settings MoveTransferTool) (*ToolReply, error) {
 	return t.scene.Tool("move_transfer", settings)
 }
@@ -2317,7 +2385,7 @@ type SceneVolumeTool struct {
 	Position *Vector `json:"position,omitempty"`
 	// Another number gives other whirls or patches.
 	Seed *int `json:"seed,omitempty"`
-	// Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.
+	// Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells.
 	Size *Vector `json:"size,omitempty"`
 	// First baked frame. Default 0.
 	StartFrame *int `json:"startFrame,omitempty"`
@@ -2433,7 +2501,7 @@ func (t Tools) ShapeKeyEdit(settings ShapeKeyEditTool) (*ToolReply, error) {
 
 // FaceSliderEditTool holds the settings of Tools.FaceSliderEdit.
 type FaceSliderEditTool struct {
-	// add makes sliders for keys that have none. One of: add, move, rename, place, remove.
+	// add makes sliders for keys that have none. blink turns automatic blinking on or off. One of: add, move, rename, place, remove, blink.
 	Action string `json:"action"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
@@ -2443,11 +2511,13 @@ type FaceSliderEditTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// New name for rename.
 	Name *string `json:"name,omitempty"`
+	// With blink: true to blink by itself, false to stop.
+	On *bool `json:"on,omitempty"`
 	// New place in the object's space for place.
 	Position *Vector `json:"position,omitempty"`
 	// Shape keys for add. Default all. A left and a right key share one pad.
 	ShapeKeys []string `json:"shapeKeys,omitempty"`
-	// Slider name or UUID. Needed for every action but add.
+	// Slider name or UUID. Needed for every action but add and blink.
 	Slider *string `json:"slider,omitempty"`
 	// Knob from -1 (left) to 1 (right) for move. Default: as it is.
 	X *float64 `json:"x,omitempty"`
@@ -2455,7 +2525,7 @@ type FaceSliderEditTool struct {
 	Y *float64 `json:"y,omitempty"`
 }
 
-// FaceSliderEdit: Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.
+// FaceSliderEdit: Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.
 func (t Tools) FaceSliderEdit(settings FaceSliderEditTool) (*ToolReply, error) {
 	return t.scene.Tool("face_slider_edit", settings)
 }
@@ -2476,6 +2546,8 @@ type MeshPaintColorsTool struct {
 	Mirror *bool `json:"mirror,omitempty"`
 	// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
 	Mode *string `json:"mode,omitempty"`
+	// Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.
+	PaletteColor *string `json:"paletteColor,omitempty"`
 	// For stroke: 1 to 4096 points in meters, in order.
 	Points []Vector `json:"points,omitempty"`
 	// For stroke: brush radius in meters.
@@ -2689,6 +2761,8 @@ type GameAssetExportTool struct {
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
 	AtOrigin *bool `json:"atOrigin,omitempty"`
+	// Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.
+	Blinking *bool `json:"blinking,omitempty"`
 	// Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
 	Clips []string `json:"clips,omitempty"`
 	// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
@@ -2730,9 +2804,92 @@ type GameAssetPaletteTool struct {
 	Palette *string `json:"palette,omitempty"`
 }
 
-// GameAssetPalette: Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
+// GameAssetPalette: Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
 func (t Tools) GameAssetPalette(settings GameAssetPaletteTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_palette", settings)
+}
+
+// ProjectPaletteColorsLooks is one part of ProjectPaletteColorsLooks.
+type ProjectPaletteColorsLooks struct {
+	// Name of the look.
+	Look string `json:"look"`
+	// Color such as #6b4a2f.
+	Color *string `json:"color,omitempty"`
+	// 0 to 1.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// 0 to 1.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// ProjectPaletteColors is one part of ProjectPaletteColors.
+type ProjectPaletteColors struct {
+	// Name of the color, such as Roof. A new name adds a color.
+	Name string `json:"name"`
+	// Color such as #6b4a2f. A new color gets it in every look, an existing one in the look that shows.
+	Color *string `json:"color,omitempty"`
+	// What this color is in single looks.
+	Looks []ProjectPaletteColorsLooks `json:"looks,omitempty"`
+	// 0 to 1, for materials. Default 0.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// Take this color away. What followed it keeps its present color.
+	Remove *bool `json:"remove,omitempty"`
+	// A new name.
+	Rename *string `json:"rename,omitempty"`
+	// 0 to 1, for materials. Default 0.8.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// ProjectPaletteFills is one part of ProjectPaletteFills.
+type ProjectPaletteFills struct {
+	// Name of the palette color.
+	Color string `json:"color"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Only these face IDs. Default the whole mesh.
+	Faces []int `json:"faces,omitempty"`
+}
+
+// ProjectPaletteLinks is one part of ProjectPaletteLinks.
+type ProjectPaletteLinks struct {
+	// Material name or UUID.
+	Material string `json:"material"`
+	// Name of the palette color to follow. Leave out to let the material go.
+	Color *string `json:"color,omitempty"`
+}
+
+// ProjectPaletteLooks is one part of ProjectPaletteLooks.
+type ProjectPaletteLooks struct {
+	// Name of the look. A new name adds a look.
+	Name string `json:"name"`
+	// For a new look: the look to start from. Default the one that shows.
+	Like *string `json:"like,omitempty"`
+	// Take this look away.
+	Remove *bool `json:"remove,omitempty"`
+	// A new name.
+	Rename *string `json:"rename,omitempty"`
+}
+
+// ProjectPaletteTool holds the settings of Tools.ProjectPalette.
+type ProjectPaletteTool struct {
+	// Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.
+	Collect *bool `json:"collect,omitempty"`
+	// Colors to add or change.
+	Colors []ProjectPaletteColors `json:"colors,omitempty"`
+	// Meshes or faces to paint with a palette color, on their points.
+	Fills []ProjectPaletteFills `json:"fills,omitempty"`
+	// Materials that follow a color. They take its color, roughness and metal.
+	Links []ProjectPaletteLinks `json:"links,omitempty"`
+	// The look that the project shows from now on.
+	Look *string `json:"look,omitempty"`
+	// Looks to add or change. They are handled before the colors.
+	Looks []ProjectPaletteLooks `json:"looks,omitempty"`
+	// Remove the whole palette. Everything keeps the colors it has.
+	Remove *bool `json:"remove,omitempty"`
+}
+
+// ProjectPalette: Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
+func (t Tools) ProjectPalette(settings ProjectPaletteTool) (*ToolReply, error) {
+	return t.scene.Tool("project_palette", settings)
 }
 
 // MeshBevelTool holds the settings of Tools.MeshBevel.
@@ -3469,6 +3626,8 @@ type MeshInsetTool struct {
 	FaceDirection *string `json:"faceDirection,omitempty"`
 	// Explicit face IDs to inset.
 	FaceIDs []int `json:"faceIDs,omitempty"`
+	// Give each face its own border, so the faces need not lie in one plane. Default false.
+	Individual *bool `json:"individual,omitempty"`
 }
 
 // MeshInset: Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
@@ -4201,6 +4360,8 @@ type ExportGlbTool struct {
 	OutputPath string `json:"outputPath"`
 	// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
 	AllowLoss []string `json:"allowLoss,omitempty"`
+	// Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
+	Blinking *bool `json:"blinking,omitempty"`
 	// Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
 	MotionPivots *bool `json:"motionPivots,omitempty"`
 	// Overwrite existing file (default true).

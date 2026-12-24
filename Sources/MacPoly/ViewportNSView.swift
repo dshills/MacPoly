@@ -96,8 +96,20 @@ public final class ViewportMTKView: MTKView {
         renderer.onTracingStopped = { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.editorState.tracingStopped = self.renderer.tracingStopped
+                let stopped = self.renderer.tracingStopped, byResets = stopped && self.renderer.stoppedByResets
+                if byResets, !self.editorState.tracingStoppedByResets { GraphicsResetNotice.say(GraphicsResetNotice.liveViewStopped) }
+                self.editorState.tracingStopped = stopped
+                self.editorState.tracingStoppedByResets = byResets
                 self.scheduleViewportDiagnostics()
+            }
+        }
+        renderer.onRecovery = { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let notice = self.editorState.tracingReset
+                if self.renderer.recoversFromReset { notice.hear(.repeating) }
+                else if self.renderer.tracingStopped || self.renderer.shadingMode != .pathTraced { notice.end() }
+                else { notice.hear(.caughtUp) }
             }
         }
         renderer.onTraceStarted = { [weak self] in self?.scheduleViewportDiagnostics() }

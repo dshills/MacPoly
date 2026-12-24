@@ -739,13 +739,21 @@
             ],
             "type" : "string"
           },
+          "braid" : {
+            "description" : "0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides.",
+            "type" : "number"
+          },
           "brush" : {
-            "description" : "Guide operation",
+            "description" : "What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it.",
             "enum" : [
               "comb",
+              "grab",
+              "slide",
+              "pinch",
+              "puff",
+              "smooth",
               "grow",
               "trim",
-              "smooth",
               "density",
               "radius"
             ],
@@ -763,8 +771,16 @@
             "description" : "Guide count, 1 to 100000.",
             "type" : "integer"
           },
+          "curl" : {
+            "description" : "0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later.",
+            "type" : "number"
+          },
+          "frizz" : {
+            "description" : "0 smooth to 1 wild single hairs.",
+            "type" : "number"
+          },
           "invert" : {
-            "description" : "Reverse density, size or comb.",
+            "description" : "Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke.",
             "type" : "boolean"
           },
           "length" : {
@@ -3900,6 +3916,10 @@
       "name" : "character_add",
       "settings" : {
         "properties" : {
+          "blinks" : {
+            "description" : "Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.",
+            "type" : "boolean"
+          },
           "build" : {
             "description" : "Proportions to begin with. Default hero.",
             "enum" : [
@@ -3921,6 +3941,10 @@
                 "description" : "Color of the bottom, such as #c98a5e.",
                 "type" : "string"
               },
+              "brows" : {
+                "description" : "Color of the brows, such as #c98a5e.",
+                "type" : "string"
+              },
               "eyeWhites" : {
                 "description" : "Color of the eye whites, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
@@ -3934,7 +3958,11 @@
                 "type" : "string"
               },
               "lips" : {
-                "description" : "Color of the lips, such as #c98a5e. Not for lowPoly.",
+                "description" : "Color of the lips, such as #c98a5e.",
+                "type" : "string"
+              },
+              "mouth" : {
+                "description" : "Color of the mouth, such as #c98a5e.",
                 "type" : "string"
               },
               "pupils" : {
@@ -3957,7 +3985,7 @@
             "type" : "object"
           },
           "detail" : {
-            "description" : "lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.",
+            "description" : "lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.",
             "enum" : [
               "lowPoly",
               "medium",
@@ -3965,6 +3993,10 @@
               "highest"
             ],
             "type" : "string"
+          },
+          "expressions" : {
+            "description" : "Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.",
+            "type" : "boolean"
           },
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",
@@ -3983,7 +4015,7 @@
             "type" : "number"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -4002,7 +4034,17 @@
                 "bowReady",
                 "bowShot",
                 "staffReady",
-                "staffStrike"
+                "staffStrike",
+                "rifleReady",
+                "rifleAim",
+                "rifleFire",
+                "rifleReload",
+                "rifleRun",
+                "pistolReady",
+                "pistolAim",
+                "pistolFire",
+                "pistolReload",
+                "pistolRun"
               ],
               "type" : "string"
             },
@@ -4048,7 +4090,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights."
+      "summary" : "Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights."
     },
     {
       "changes" : true,
@@ -4060,7 +4102,7 @@
             "type" : "integer"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -4079,7 +4121,17 @@
                 "bowReady",
                 "bowShot",
                 "staffReady",
-                "staffStrike"
+                "staffStrike",
+                "rifleReady",
+                "rifleAim",
+                "rifleFire",
+                "rifleReload",
+                "rifleRun",
+                "pistolReady",
+                "pistolAim",
+                "pistolFire",
+                "pistolReload",
+                "pistolRun"
               ],
               "type" : "string"
             },
@@ -4119,6 +4171,73 @@
       "summary" : "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate."
     },
     {
+      "changes" : true,
+      "name" : "character_gun",
+      "settings" : {
+        "properties" : {
+          "fps" : {
+            "description" : "Frames per second of the clips. Default 30.",
+            "type" : "integer"
+          },
+          "gun" : {
+            "description" : "Which gun. The other kind is hidden if the hand holds it already.",
+            "enum" : [
+              "rifle",
+              "pistol"
+            ],
+            "type" : "string"
+          },
+          "moves" : {
+            "description" : "Default all five moves of this gun.",
+            "items" : {
+              "description" : "A move of this gun.",
+              "enum" : [
+                "rifleReady",
+                "rifleAim",
+                "rifleFire",
+                "rifleReload",
+                "rifleRun",
+                "pistolReady",
+                "pistolAim",
+                "pistolFire",
+                "pistolReload",
+                "pistolRun"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "replace" : {
+            "description" : "Make clips anew that already have these names. Default false.",
+            "type" : "boolean"
+          },
+          "skeleton" : {
+            "description" : "Name or UUID of the armature, or of the mesh that follows it.",
+            "type" : "string"
+          },
+          "speed" : {
+            "description" : "Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.",
+            "type" : "number"
+          },
+          "style" : {
+            "description" : "How the moves feel. Default natural.",
+            "enum" : [
+              "natural",
+              "bouncy",
+              "heavy"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeleton",
+          "gun"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size."
+    },
+    {
       "changes" : false,
       "name" : "motion_check",
       "settings" : {
@@ -4143,6 +4262,79 @@
         "type" : "object"
       },
       "summary" : "Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps."
+    },
+    {
+      "changes" : true,
+      "name" : "character_hair",
+      "settings" : {
+        "properties" : {
+          "character" : {
+            "description" : "Name or UUID of the character, its armature or its hair.",
+            "type" : "string"
+          },
+          "color" : {
+            "description" : "Such as #6b3a1e. It also colors the painted scalp. Default: the hair color of the character.",
+            "type" : "string"
+          },
+          "curl" : {
+            "description" : "0 straight to 1 curly.",
+            "type" : "number"
+          },
+          "density" : {
+            "description" : "0.3 to 4, where 1 is usual. More locks need more triangles.",
+            "type" : "number"
+          },
+          "finish" : {
+            "description" : "Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.",
+            "enum" : [
+              "locks",
+              "cards",
+              "strands"
+            ],
+            "type" : "string"
+          },
+          "length" : {
+            "description" : "0.3 to 3, where 1 is usual for the style.",
+            "type" : "number"
+          },
+          "mess" : {
+            "description" : "0 tidy to 1 wild.",
+            "type" : "number"
+          },
+          "part" : {
+            "description" : "Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.",
+            "type" : "number"
+          },
+          "seed" : {
+            "description" : "Another number lays the locks a little differently.",
+            "type" : "integer"
+          },
+          "style" : {
+            "description" : "The cut. Default short. Another style brings its own curl, mess and part.",
+            "enum" : [
+              "short",
+              "swept",
+              "spiky",
+              "curly",
+              "bob",
+              "long",
+              "ponytail",
+              "bun",
+              "braid"
+            ],
+            "type" : "string"
+          },
+          "volume" : {
+            "description" : "0.3 to 2.5, where 1 is usual for the style.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step."
     },
     {
       "changes" : true,
@@ -4202,7 +4394,7 @@
             "type" : "string"
           },
           "path" : {
-            "description" : "Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project.",
+            "description" : "Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result.",
             "type" : "string"
           },
           "plantFeet" : {
@@ -4214,7 +4406,7 @@
             "type" : "boolean"
           },
           "startFrame" : {
-            "description" : "First frame of the source to use. Default its first.",
+            "description" : "First frame of the source to use, or first picture of a video, from 0. Default its first.",
             "type" : "integer"
           },
           "tempo" : {
@@ -4244,7 +4436,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything."
+      "summary" : "Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything."
     },
     {
       "changes" : true,
@@ -6001,7 +6193,7 @@
             "type" : "integer"
           },
           "size" : {
-            "description" : "Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells.",
+            "description" : "Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells.",
             "items" : {
               "type" : "number"
             },
@@ -6284,13 +6476,14 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "add makes sliders for keys that have none.",
+            "description" : "add makes sliders for keys that have none. blink turns automatic blinking on or off.",
             "enum" : [
               "add",
               "move",
               "rename",
               "place",
-              "remove"
+              "remove",
+              "blink"
             ],
             "type" : "string"
           },
@@ -6310,6 +6503,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "on" : {
+            "description" : "With blink: true to blink by itself, false to stop.",
+            "type" : "boolean"
+          },
           "position" : {
             "description" : "New place in the object's space for place.",
             "items" : {
@@ -6327,7 +6524,7 @@
             "type" : "array"
           },
           "slider" : {
-            "description" : "Slider name or UUID. Needed for every action but add.",
+            "description" : "Slider name or UUID. Needed for every action but add and blink.",
             "type" : "string"
           },
           "x" : {
@@ -6345,7 +6542,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions."
+      "summary" : "Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions."
     },
     {
       "changes" : true,
@@ -6401,6 +6598,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "paletteColor" : {
+            "description" : "Name of a color of the project palette, in place of color. The paint then follows the palette and its looks.",
+            "type" : "string"
           },
           "points" : {
             "description" : "For stroke: 1 to 4096 points in meters, in order.",
@@ -6911,6 +7112,10 @@
             "description" : "Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.",
             "type" : "boolean"
           },
+          "blinking" : {
+            "description" : "Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.",
+            "type" : "boolean"
+          },
           "clips" : {
             "description" : "Animation clips to include, such as [\"Idle\", \"Walk\"]. The first one becomes the main clip. By default all clips, and [] includes none.",
             "items" : {
@@ -7019,7 +7224,169 @@
         },
         "type" : "object"
       },
-      "summary" : "Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step."
+      "summary" : "Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "project_palette",
+      "settings" : {
+        "properties" : {
+          "collect" : {
+            "description" : "Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on.",
+            "type" : "boolean"
+          },
+          "colors" : {
+            "description" : "Colors to add or change.",
+            "items" : {
+              "properties" : {
+                "color" : {
+                  "description" : "Color such as #6b4a2f. A new color gets it in every look, an existing one in the look that shows.",
+                  "type" : "string"
+                },
+                "looks" : {
+                  "description" : "What this color is in single looks.",
+                  "items" : {
+                    "properties" : {
+                      "color" : {
+                        "description" : "Color such as #6b4a2f.",
+                        "type" : "string"
+                      },
+                      "look" : {
+                        "description" : "Name of the look.",
+                        "type" : "string"
+                      },
+                      "metallic" : {
+                        "description" : "0 to 1.",
+                        "type" : "number"
+                      },
+                      "roughness" : {
+                        "description" : "0 to 1.",
+                        "type" : "number"
+                      }
+                    },
+                    "required" : [
+                      "look"
+                    ],
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                },
+                "metallic" : {
+                  "description" : "0 to 1, for materials. Default 0.",
+                  "type" : "number"
+                },
+                "name" : {
+                  "description" : "Name of the color, such as Roof. A new name adds a color.",
+                  "type" : "string"
+                },
+                "remove" : {
+                  "description" : "Take this color away. What followed it keeps its present color.",
+                  "type" : "boolean"
+                },
+                "rename" : {
+                  "description" : "A new name.",
+                  "type" : "string"
+                },
+                "roughness" : {
+                  "description" : "0 to 1, for materials. Default 0.8.",
+                  "type" : "number"
+                }
+              },
+              "required" : [
+                "name"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "fills" : {
+            "description" : "Meshes or faces to paint with a palette color, on their points.",
+            "items" : {
+              "properties" : {
+                "color" : {
+                  "description" : "Name of the palette color.",
+                  "type" : "string"
+                },
+                "faces" : {
+                  "description" : "Only these face IDs. Default the whole mesh.",
+                  "items" : {
+                    "type" : "integer"
+                  },
+                  "type" : "array"
+                },
+                "object" : {
+                  "description" : "Mesh object name or UUID.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "object",
+                "color"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "links" : {
+            "description" : "Materials that follow a color. They take its color, roughness and metal.",
+            "items" : {
+              "properties" : {
+                "color" : {
+                  "description" : "Name of the palette color to follow. Leave out to let the material go.",
+                  "type" : "string"
+                },
+                "material" : {
+                  "description" : "Material name or UUID.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "material"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "look" : {
+            "description" : "The look that the project shows from now on.",
+            "type" : "string"
+          },
+          "looks" : {
+            "description" : "Looks to add or change. They are handled before the colors.",
+            "items" : {
+              "properties" : {
+                "like" : {
+                  "description" : "For a new look: the look to start from. Default the one that shows.",
+                  "type" : "string"
+                },
+                "name" : {
+                  "description" : "Name of the look. A new name adds a look.",
+                  "type" : "string"
+                },
+                "remove" : {
+                  "description" : "Take this look away.",
+                  "type" : "boolean"
+                },
+                "rename" : {
+                  "description" : "A new name.",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "name"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "remove" : {
+            "description" : "Remove the whole palette. Everything keeps the colors it has.",
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name."
     },
     {
       "changes" : true,
@@ -8709,6 +9076,10 @@
               "type" : "integer"
             },
             "type" : "array"
+          },
+          "individual" : {
+            "description" : "Give each face its own border, so the faces need not lie in one plane. Default false.",
+            "type" : "boolean"
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
@@ -10423,6 +10794,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "blinking" : {
+            "description" : "Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.",
+            "type" : "boolean"
           },
           "motionPivots" : {
             "description" : "Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.",

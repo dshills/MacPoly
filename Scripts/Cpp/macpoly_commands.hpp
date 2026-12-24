@@ -82,7 +82,7 @@ public:
     void mesh_set_layer(mp_mesh_set_layer_fields fields) const { mp_cmd_mesh_set_layer(raw, fields); check(raw); }
     /// Removes a UV map or color layer.
     void mesh_remove_layer(mp_mesh_remove_layer_fields fields) const { mp_cmd_mesh_remove_layer(raw, fields); check(raw); }
-    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.
+    /// Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color.
     mp_mesh_paint_colors_result mesh_paint_colors(mp_mesh_paint_colors_fields fields) const { auto result = mp_cmd_mesh_paint_colors(raw, fields); check(raw); return result; }
     /// Fills a mesh, or some of its faces, with one linear color.
     void mesh_fill_colors(mp_mesh_fill_colors_fields fields) const { mp_cmd_mesh_fill_colors(raw, fields); check(raw); }
@@ -152,10 +152,14 @@ public:
     void rig_remove_ik(mp_rig_remove_ik_fields fields) const { mp_cmd_rig_remove_ik(raw, fields); check(raw); }
     /// Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.
     void rig_drive_shape(mp_rig_drive_shape_fields fields) const { mp_cmd_rig_drive_shape(raw, fields); check(raw); }
-    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
+    /// Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
     mp_character_add_result character_add(mp_character_add_fields fields) const { auto result = mp_cmd_character_add(raw, fields); check(raw); return result; }
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+    mp_character_hair_result character_hair(mp_character_hair_fields fields) const { auto result = mp_cmd_character_hair(raw, fields); check(raw); return result; }
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.
     mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
+    /// Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.
+    mp_character_gun_result character_gun(mp_character_gun_fields fields) const { auto result = mp_cmd_character_gun(raw, fields); check(raw); return result; }
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     mp_motion_check_result motion_check(mp_motion_check_fields fields) const { auto result = mp_cmd_motion_check(raw, fields); check(raw); return result; }
     /// Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
@@ -198,6 +202,10 @@ public:
     void material_texture(mp_material_texture_fields fields) const { mp_cmd_material_texture(raw, fields); check(raw); }
     /// Removes a texture from a material.
     void material_clear_texture(mp_material_clear_texture_fields fields) const { mp_cmd_material_clear_texture(raw, fields); check(raw); }
+    /// Reads the palette of the project: its colors, its looks and what follows them.
+    mp_palette_get_result palette_get() const { auto result = mp_cmd_palette_get(raw); check(raw); return result; }
+    /// Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.
+    mp_palette_edit_result palette_edit(mp_palette_edit_fields fields) const { auto result = mp_cmd_palette_edit(raw, fields); check(raw); return result; }
     /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
     mp_textures_combine_result textures_combine(mp_textures_combine_fields fields) const { auto result = mp_cmd_textures_combine(raw, fields); check(raw); return result; }
     /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.

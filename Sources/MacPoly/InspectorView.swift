@@ -139,6 +139,8 @@ public struct InspectorView: View {
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):
+                                let hair = HairSection(editor: editorState, object: obj)
+                                if hair.isOnCharacter { hair.onlyActive(in: editorState) }
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
@@ -151,7 +153,7 @@ public struct InspectorView: View {
                                 ShapeKeyPanel(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 advancedModelingSection(obj: obj).onlyActive(in: editorState)
                                 geometryNodesSection(obj: obj, meshData: mData).onlyActive(in: editorState)
-                                GroomInspector(editor: editorState, host: obj.id).id(obj.id).onlyActive(in: editorState)
+                                if !hair.isOnCharacter { hair.onlyActive(in: editorState) }
                                 riggingAndSkinningSection(activeObject: obj).onlyActive(in: editorState)
                             case .camera(let cam):
                                 CameraInspector(editor: editorState, id: obj.id, camera: cam).id(obj.id)
@@ -285,7 +287,7 @@ public struct InspectorView: View {
                         Text(editorState.snapshot.displayUnit.format(dist))
                             .font(.caption.monospacedDigit())
                     }
-                case .inset(_, _, let thick, let depth):
+                case .inset(_, _, let thick, let depth, let each):
                     HStack {
                         Text("Thickness")
                         Slider(value: Binding(
@@ -304,6 +306,12 @@ public struct InspectorView: View {
                         Text(editorState.snapshot.displayUnit.format(depth))
                             .font(.caption.monospacedDigit())
                     }
+                    Toggle("Each Face", isOn: Binding(
+                        get: { each },
+                        set: { editorState.updateInsetPreview(thickness: thick, depth: depth, individual: $0) }
+                    ))
+                    .help("Give every selected face its own border. Off, faces that lie in one plane share one.")
+                    .accessibilityIdentifier("macpoly.modal.inset.eachFace")
                 case .bevel(_, _, let width, let segs):
                     let unit = editorState.snapshot.displayUnit
                     editFactor("Width (\(unit.symbol))", unit.fromMeters(width),

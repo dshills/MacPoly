@@ -1423,7 +1423,7 @@ public enum PackageCodec {
     // MARK: - Scene Codec (`scene.json`)
 
     private static let sceneKnownKeys: Set<String> = [
-        "textBlocks", "referencePictures", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes", "shatterGroups",
+        "textBlocks", "referencePictures", "palettes", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes", "shatterGroups",
         "name", "displayUnit", "activeCameraID", "activeClipID",
         "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting",
         "environment", "resources", "geometrySources", "sculpts"
@@ -1437,8 +1437,8 @@ public enum PackageCodec {
     private static let objectKnownKeys: Set<String> = [
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
-        "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField"
+        "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1544,6 +1544,7 @@ public enum PackageCodec {
             if let physics = o.physics { oObj["physics"] = try encodePhysics(physics, member: member, limits: limits) }
             if let particles = o.particles { oObj["particles"] = try encodeEffect(particles, member: member, limits: limits) }
             if let force = o.forceField { oObj["forceField"] = try encodeEffect(force, member: member, limits: limits) }
+            if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
@@ -1563,6 +1564,7 @@ public enum PackageCodec {
                 if !m.faceControls.isEmpty {
                     oObj["faceControls"] = .array(m.faceControls.map(\.packed))
                 }
+                if let blinking = m.blinking { oObj["blinking"] = blinking.packed }
                 if !m.vertexGroups.isEmpty { oObj["vertexGroups"] = .array(m.vertexGroups.map(encodeVertexGroup)) }
                 if let geometryGraph = m.geometryGraph {
                     oObj["geometryGraph"] = try encodeGeometryNodeGraph(geometryGraph, limits: limits)
@@ -1747,6 +1749,10 @@ public enum PackageCodec {
             try ReferencePicture.validate(snapshot.referencePictures, images: snapshot.images)
             sceneObj["referencePictures"] = encodeReferencePictures(snapshot.referencePictures)
         }
+        if !snapshot.palettes.isEmpty {
+            try ProjectPalette.validate(snapshot.palettes)
+            sceneObj["palettes"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(snapshot.palettes), memberName: member, limits: limits)
+        }
         if !snapshot.assets.isEmpty {
             try snapshot.validateAssets()
             sceneObj["assets"] = encodeAssets(snapshot)
@@ -1814,6 +1820,7 @@ public enum PackageCodec {
         let sceneLayout: SceneLayout?
         let textBlocks: [TextBlock]
         let referencePictures: [ReferencePicture]
+        let palettes: [ProjectPalette]
         let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
         let drawing: DrawingProject?
@@ -2094,6 +2101,7 @@ public enum PackageCodec {
                     skinBinding: skinBinding,
                     shapeKeys: shapeKeys,
                     faceControls: faceControls,
+                    blinking: try Blinking.unpack(oObj["blinking"], member: member),
                     geometryGraph: geometryGraph,
                     vertexGroups: try decodeVertexGroups(oObj["vertexGroups"], member: member)
                 ))
@@ -2241,6 +2249,18 @@ public enum PackageCodec {
                 }
             }
 
+            let hair = try oObj["hair"].map { value in
+                do {
+                    let hair = try JSONDecoder().decode(HairStyle.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard hair.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Hair settings out of range.") }
+                    return hair
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed hair settings on \(oName).")
+                }
+            }
+
             objects[oid] = SceneObject(
                 id: oid,
                 name: oName,
@@ -2258,7 +2278,8 @@ public enum PackageCodec {
                 physics: physics,
                 volume: volume,
                 particles: particles,
-                forceField: force
+                forceField: force,
+                hair: hair
             )
             objectOrder.append(oid)
 
@@ -2611,6 +2632,13 @@ public enum PackageCodec {
         let shatterGroups = try dict["shatterGroups"].map {
             try decodeEffect([ShatterGroup].self, from: $0, what: "shattered pieces", member: member, lossless: &lossless, limits: limits)
         } ?? []
+        let palettes: [ProjectPalette] = try dict["palettes"].map { value in
+            do {
+                let palettes = try JSONDecoder().decode([ProjectPalette].self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                try ProjectPalette.validate(palettes)
+                return palettes
+            } catch { throw StorageError.schemaValidationFailed(member: member, detail: "The project palette is damaged. \(error.localizedDescription)") }
+        } ?? []
         return DecodedScenePayload(
             sequenceTimeline: sequenceTimeline,
             name: name,
@@ -2621,6 +2649,7 @@ public enum PackageCodec {
             sceneLayout: layout,
             textBlocks: textBlocks,
             referencePictures: try dict["referencePictures"].map { try decodeReferencePictures($0, member: member) } ?? [],
+            palettes: palettes,
             assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,
             drawing: drawing,

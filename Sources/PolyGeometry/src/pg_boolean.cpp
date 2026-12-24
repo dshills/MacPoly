@@ -1,3 +1,4 @@
+#include "pg_layer_sources.hpp"
 #include "pg_mesh_internal.hpp"
 #include <cmath>
 #include <cstdint>
@@ -356,6 +357,8 @@ struct SpatialVertexPool {
 struct CSGTri {
     uint32_t v[3]; // indices into SpatialVertexPool
     PGVec2f uv[3];
+    uint32_t corner[3];                 // the corners of the whole triangle it was cut from
+    std::array<float, 3> weight[3];     // where each point lies between them
     uint32_t materialSlot{0};
     uint32_t flags{0};
     PGVec3d normal{0, 1, 0};
@@ -1274,6 +1277,8 @@ void subdivideTriangleWithConstraints(
                 static_cast<float>(w0 * tri.uv[0].x + w1 * tri.uv[1].x + w2 * tri.uv[2].x),
                 static_cast<float>(w0 * tri.uv[0].y + w1 * tri.uv[1].y + w2 * tri.uv[2].y)
             };
+            st.corner[k] = tri.corner[k];
+            st.weight[k] = {float(w0), float(w1), float(w2)};
             st.bounds.expand(pool.verts[gv[k]].position);
         }
         st.centroid = mul(add(add(pool.verts[gv[0]].position,
@@ -1325,9 +1330,11 @@ void extractMeshCSGTris(
             PGVec2f uv0 = fUVs[lt[0]];
             PGVec2f uv1 = fUVs[lt[1]];
             PGVec2f uv2 = fUVs[lt[2]];
+            uint32_t c1 = f.cornerStart + lt[1], c2 = f.cornerStart + lt[2];
             if (reverseWinding) {
                 std::swap(v1, v2);
                 std::swap(uv1, uv2);
+                std::swap(c1, c2);
             }
             if (v0 == v1 || v1 == v2 || v2 == v0) continue;
             const PGVec3d& p0 = pool.verts[v0].position;
@@ -1340,6 +1347,8 @@ void extractMeshCSGTris(
             CSGTri tr{};
             tr.v[0] = v0; tr.v[1] = v1; tr.v[2] = v2;
             tr.uv[0] = uv0; tr.uv[1] = uv1; tr.uv[2] = uv2;
+            tr.corner[0] = f.cornerStart + lt[0]; tr.corner[1] = c1; tr.corner[2] = c2;
+            tr.weight[0] = {1, 0, 0}; tr.weight[1] = {0, 1, 0}; tr.weight[2] = {0, 0, 1};
             tr.materialSlot = f.materialSlot;
             tr.flags = f.flags;
             tr.normal = mul(n, 1.0 / l);
@@ -1438,12 +1447,19 @@ PGStatus pg_mesh_bisect(
 
         std::vector<FaceSpec> outFaces;
         outFaces.reserve(mesh->faces.size() * 2);
+        LayerSources sources(*mesh);
+        std::unordered_map<uint64_t, uint32_t> around; // the colors a cap takes over
+        auto addSource = [&](uint64_t vertex, uint32_t source) {
+            sources.add(source);
+            if (fillCap && mesh->layers) around.emplace(vertex, source);
+        };
 
         struct PolyCorner {
             uint64_t vID;
             uint32_t origVIdx; // kInvalidIdx if newly created on plane
             int8_t side;
             PGVec2f uv;
+            uint32_t source;
         };
 
         auto emitClippedPoly = [&](const std::vector<PolyCorner>& poly,
@@ -1451,14 +1467,16 @@ PGStatus pg_mesh_bisect(
                                    int8_t keepSign) {
             std::vector<uint64_t> vids;
             std::vector<PGVec2f> uvs;
+            std::vector<uint32_t> loops;
             size_t m = poly.size();
             vids.reserve(m + 2);
             uvs.reserve(m + 2);
 
-            auto pushV = [&](uint64_t id, const PGVec2f& uv) {
+            auto pushV = [&](uint64_t id, const PGVec2f& uv, uint32_t source) {
                 if (!vids.empty() && vids.back() == id) return;
                 vids.push_back(id);
                 uvs.push_back(uv);
+                loops.push_back(source);
             };
 
             for (size_t i = 0; i < m; ++i) {
@@ -1467,21 +1485,23 @@ PGStatus pg_mesh_bisect(
                 bool in0 = (keepSign > 0) ? (c0.side >= 0) : (c0.side <= 0);
 
                 if (in0) {
-                    pushV(c0.vID, c0.uv);
+                    pushV(c0.vID, c0.uv, c0.source);
                 }
                 if ((c0.side > 0 && c1.side < 0) || (c0.side < 0 && c1.side > 0)) {
                     double t = 0.5;
                     uint64_t sID = getSplitVertex(c0.vID, c0.origVIdx, c1.vID, c1.origVIdx, t);
-                    pushV(sID, lerpUV(c0.uv, c1.uv, t));
+                    pushV(sID, lerpUV(c0.uv, c1.uv, t), sources.mix(c0.source, c1.source, t));
                 }
             }
             if (vids.size() >= 2 && vids.front() == vids.back()) {
                 vids.pop_back();
                 uvs.pop_back();
+                loops.pop_back();
             }
             if (vids.size() >= 3) {
                 FaceSpec fs;
                 fs.id = nextID++;
+                for (size_t i = 0; i < vids.size(); ++i) addSource(vids[i], loops[i]);
                 fs.vertexIDs = std::move(vids);
                 fs.uvs = std::move(uvs);
                 fs.materialSlot = matSlot;
@@ -1504,7 +1524,7 @@ PGStatus pg_mesh_bisect(
                 int8_t s = vSide[vit->second];
                 if (s > 0) hasPos = true;
                 else if (s < 0) hasNeg = true;
-                corners[k] = {c.vertexID, vit->second, s, c.uv};
+                corners[k] = {c.vertexID, vit->second, s, c.uv, f.cornerStart + k};
             }
             if (!ok) continue;
 
@@ -1524,6 +1544,7 @@ PGStatus pg_mesh_bisect(
                     for (const auto& c : corners) {
                         fs.vertexIDs.push_back(c.vID);
                         fs.uvs.push_back(c.uv);
+                        addSource(c.vID, c.source);
                     }
                     outFaces.push_back(std::move(fs));
                 }
@@ -1539,6 +1560,7 @@ PGStatus pg_mesh_bisect(
                     for (const auto& c : corners) {
                         fs.vertexIDs.push_back(c.vID);
                         fs.uvs.push_back(c.uv);
+                        addSource(c.vID, c.source);
                     }
                     outFaces.push_back(std::move(fs));
                 }
@@ -1554,6 +1576,7 @@ PGStatus pg_mesh_bisect(
                     for (const auto& c : corners) {
                         fs.vertexIDs.push_back(c.vID);
                         fs.uvs.push_back(c.uv);
+                        addSource(c.vID, c.source);
                     }
                     outFaces.push_back(std::move(fs));
                 }
@@ -1693,6 +1716,8 @@ PGStatus pg_mesh_bisect(
                     fs.id = nextID++;
                     fs.vertexIDs = {triIDs[0], triIDs[1], triIDs[2]};
                     for (int k = 0; k < 3; ++k) {
+                        const auto it = around.find(triIDs[k]);
+                        sources.add(it == around.end() ? LayerSources::kNone : LayerSources::colorOnly(it->second));
                         Vec2d q = project2D(vPos[triIDs[k]], uAxis, vAxis, signFlip);
                         fs.uvs.push_back({
                             static_cast<float>((q.x - minU) * invSpan),
@@ -1704,10 +1729,11 @@ PGStatus pg_mesh_bisect(
             }
         }
 
-        PGMeshOpaque* candidate = buildMeshFromSpecs(
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
             mesh->uuid, nextID, outVerts, outFaces, nullptr, true
-        );
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        ));
+        sources.carry(*candidate);
+        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {
@@ -1917,9 +1943,11 @@ PGStatus pg_mesh_boolean(
             }
             if (keep) {
                 CSGTri outT = t;
+                for (auto& corner : outT.corner) corner += uint32_t(meshA->corners.size());
                 if (flip) {
                     std::swap(outT.v[1], outT.v[2]);
                     std::swap(outT.uv[1], outT.uv[2]);
+                    std::swap(outT.weight[1], outT.weight[2]);
                     outT.normal = neg(outT.normal);
                 }
                 kept.push_back(outT);
@@ -1955,6 +1983,16 @@ PGStatus pg_mesh_boolean(
             triGroups[{s[0], s[1], s[2]}].push_back(i);
         }
 
+        // Joining lines up the maps of both meshes, with the corners of A first.
+        std::unique_ptr<PGMeshOpaque, decltype(&pg_mesh_release)> joined(nullptr, pg_mesh_release);
+        if (meshA->layers || meshB->layers) {
+            PGMeshRef both = nullptr;
+            const auto status = pg_mesh_join_meshes(meshA, meshB, mat4Identity(), 0, &both, nullptr, meshA->layers ? outDiagnostics : nullptr);
+            joined.reset(both);
+            if (status != PG_OK && meshA->layers) return status;
+        }
+        LayerSources sources(joined ? *joined : *meshA);
+
         std::vector<FaceSpec> faceSpecs;
         faceSpecs.reserve(triGroups.size());
         uint64_t nextFaceID = pool.nextID + 1;
@@ -1974,15 +2012,17 @@ PGStatus pg_mesh_boolean(
             fs.id = nextFaceID++;
             fs.vertexIDs = {pool.verts[t.v[0]].id, pool.verts[t.v[1]].id, pool.verts[t.v[2]].id};
             fs.uvs = {t.uv[0], t.uv[1], t.uv[2]};
+            for (const auto& w : t.weight) sources.add(sources.inside(t.corner, w));
             fs.materialSlot = t.materialSlot;
             fs.flags = t.flags;
             faceSpecs.push_back(std::move(fs));
         }
 
-        PGMeshOpaque* candidate = buildMeshFromSpecs(
+        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
             meshA->uuid, nextFaceID, pool.verts, faceSpecs, nullptr, true
-        );
-        return validateAndPublish(candidate, outMesh, outDiagnostics);
+        ));
+        sources.carry(*candidate);
+        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

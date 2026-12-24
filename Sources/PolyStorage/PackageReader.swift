@@ -653,7 +653,7 @@ extension PackageCodec.DecodedScenePayload {
             }
             sculpts[id] = sculpt
         }
-        let snapshot = DocumentSnapshot(
+        var snapshot = DocumentSnapshot(
             documentID: documentID,
             generation: generation,
             revision: revision,
@@ -697,6 +697,7 @@ extension PackageCodec.DecodedScenePayload {
             isReadOnly: readOnly,
             repairIssues: repairIssues
         )
+        snapshot.palettes = palettes
 
         do {
             try snapshot.compositeGraph?.validate()

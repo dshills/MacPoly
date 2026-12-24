@@ -4,10 +4,10 @@ enum ConfinedTools {
     /// These work only on the project. Some can also save a file, and then the setting that names it is refused.
     static let allowed = Set("""
         add_area_light animation_clip animation_create_turntable animation_curves animation_edit animation_markers animation_strips bake_maps camera_create_dolly_zoom_clip camera_create_orbit_ring camera_edit camera_frame_subject
-        building_add character_add character_moves clip_action clip_create configure_atmosphere configure_post_process constraint_add
+        building_add character_add character_gun character_hair character_moves clip_action clip_create configure_atmosphere configure_post_process constraint_add
         constraint_add_follow_path constraint_list constraint_remove curve_draw curve_edit detail_bake environment_set face_slider_edit fcurve_apply_easing fcurve_set_extrapolation force_field
         game_asset_check game_asset_palette game_asset_set group_edit
-        edge_set_values mesh_open mesh_paint_colors mesh_reshape mesh_simplify object_set_shape object_shatter surface_edit
+        edge_set_values mesh_open mesh_paint_colors mesh_reshape mesh_simplify object_set_shape object_shatter project_palette surface_edit
         geo_group_create geo_group_edit geo_group_get geo_group_list geo_group_ungroup geo_group_use
         geo_nodes_apply_starter geo_nodes_catalog geo_nodes_clear geo_nodes_create_forest geo_nodes_create_noise_displace
         geo_nodes_create_scatter geo_nodes_edit_fields geo_nodes_edit_graph geo_nodes_get geo_nodes_key_input geo_nodes_realize

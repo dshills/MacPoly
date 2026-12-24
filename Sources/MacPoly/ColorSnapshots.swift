@@ -9,12 +9,12 @@ import simd
 /// events. A failed check ends the run with an error.
 @MainActor
 extension InterfacePicture {
-    private static func colorCheck(_ condition: Bool, _ what: String) throws {
+    static func colorCheck(_ condition: Bool, _ what: String) throws {
         guard condition else { throw CheckFailure(description: "Color check failed: \(what)") }
     }
 
     /// Drags over places given as shares of the canvas.
-    private static func brush(_ places: [SIMD2<Double>], _ controller: StudioWindowController, option: Bool = false, releases: Bool = true) async throws {
+    static func brush(_ places: [SIMD2<Double>], _ controller: StudioWindowController, option: Bool = false, releases: Bool = true) async throws {
         func find(_ view: NSView) -> ViewportMTKView? { (view as? ViewportMTKView) ?? view.subviews.lazy.compactMap(find).first }
         guard let view = controller.window?.contentView.flatMap(find) else { throw CheckFailure(description: "No canvas") }
         let state = controller.macPolyDocument.editorState
@@ -40,7 +40,7 @@ extension InterfacePicture {
     }
 
     /// The undo manager gathers the changes of one event, so each pause sends the app an empty one.
-    private static func colorPause() async throws {
+    static func colorPause() async throws {
         if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                           context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
         try await Task.sleep(for: .milliseconds(300))
@@ -49,7 +49,7 @@ extension InterfacePicture {
     private static func dash(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> [SIMD2<Double>] { (0...16).map { a + (b - a) * (Double($0) / 16) } }
 
     /// A small low-poly pine on a patch of ground, all parts selected and the color brush on.
-    private static func pine(_ controller: StudioWindowController) async throws -> (state: DocumentEditorState, ids: [String: ObjectID]) {
+    static func pine(_ controller: StudioWindowController) async throws -> (state: DocumentEditorState, ids: [String: ObjectID]) {
         let state = controller.macPolyDocument.editorState
         let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
         var commands: [DocumentCommand] = [.deleteObjects(objectIDs: old, keepChildren: false)], ids = [String: ObjectID]()
