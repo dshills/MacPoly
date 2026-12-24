@@ -35,7 +35,7 @@ final class EditManyUITests: XCTestCase {
 
         // Everything moves to the same height.
         canvas.click()
-        app.typeKey("a", modifierFlags: [])
+        app.typeKey("a", modifierFlags: .command)
         XCTAssertTrue(element("macpoly.inspector.shareEdits", app).waitForExistence(timeout: 5))
         let height = element("macpoly.inspector.shared.position.Y", app)
         XCTAssertTrue(height.waitForExistence(timeout: 5))
