@@ -181,8 +181,9 @@ final class ConfinedScriptTests: XCTestCase {
         XCTAssertLessThanOrEqual(done.output.utf8.count, 1003)
         XCTAssertTrue(done.output.contains("NameError"), done.output)
         // Nothing is left behind.
-        let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("macpoly-script-") }
-        XCTAssertEqual(left, [])
+        done = try run("import os\nprint(os.getcwd(), end='')")
+        XCTAssertTrue(done.output.contains("/macpoly-script-"), done.output)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: done.output), done.output)
     }
 
     /// A setting that names a file must be known, or a confined script could use it.
@@ -195,8 +196,9 @@ final class ConfinedScriptTests: XCTestCase {
             guard let parts = value.objectValue else { return }
             for (name, setting) in parts["properties"]?.objectValue ?? [:] {
                 let word = name.lowercased(), kind = setting["type"]?.stringValue
+                let isText = kind == "string" || (kind == "array" && setting["items"]?["type"]?.stringValue == "string")
                 if ["path", "file", "folder", "directory"].contains(where: word.contains), !others.contains(name), kind != "array" || word != "path" {
-                    XCTAssertTrue(depth == 0 && kind == "string" && known.contains(name), "\(tool) has '\(name)', which MCPScriptTools does not check")
+                    XCTAssertTrue(depth == 0 && isText && known.contains(name), "\(tool) has '\(name)', which MCPScriptTools does not check")
                 }
                 check(setting, tool, depth: depth + 1)
             }

@@ -1445,6 +1445,132 @@ impl Fields for PhysicsSimulateTool<'_> {
     }
 }
 
+/// The settings of `Tools::import_scene`.
+#[derive(Clone, Copy, Default)]
+pub struct ImportSceneTool<'a> {
+    /// Files to read, at most 64.
+    pub paths: &'a [&'a str],
+    /// Default import. inspect reads the files and changes nothing. One of: import, inspect.
+    pub action: Option<&'a str>,
+    /// What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters.
+    pub alembic_unit: Option<&'a str>,
+    /// Replace the current document instead of adding to it (default false).
+    pub replace_scene: Option<bool>,
+    /// Folder that linked images and layers may be read from.
+    pub root: Option<&'a str>,
+    /// Leave out skeletons, shape keys and all motion (default false).
+    pub static_only: Option<bool>,
+    /// Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}.
+    pub versions: Option<&'a Json>,
+}
+impl Fields for ImportSceneTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("paths", &self.paths);
+        out.optional("action", &self.action);
+        out.optional("alembicUnit", &self.alembic_unit);
+        out.optional("replaceScene", &self.replace_scene);
+        out.optional("root", &self.root);
+        out.optional("staticOnly", &self.static_only);
+        out.optional("versions", &self.versions);
+    }
+}
+
+/// The settings of `Tools::motion_cache`.
+#[derive(Clone, Copy, Default)]
+pub struct MotionCacheTool<'a> {
+    /// Operation One of: record, open, save, set, remove, inspect.
+    pub action: &'a str,
+    /// Mesh object name or UUID.
+    pub object: &'a str,
+    /// Seconds before the motion starts.
+    pub delay: Option<f64>,
+    /// Last frame to record or save. Default: end of the active clip.
+    pub end_frame: Option<i64>,
+    /// The .pc2 or .mdd file for open and save. save does not replace a file.
+    pub path: Option<&'a str>,
+    /// Whether the motion plays.
+    pub playing: Option<bool>,
+    /// Start again at the end.
+    pub repeats: Option<bool>,
+    /// 0.001 to 1000.
+    pub speed: Option<f64>,
+    /// First frame to record or save. Default: start of the active clip.
+    pub start_frame: Option<i64>,
+    /// Which way is up in the file (default automatic for open, y for save). One of: automatic, y, z.
+    pub up_axis: Option<&'a str>,
+}
+impl Fields for MotionCacheTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("object", &self.object);
+        out.optional("delay", &self.delay);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("path", &self.path);
+        out.optional("playing", &self.playing);
+        out.optional("repeats", &self.repeats);
+        out.optional("speed", &self.speed);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("upAxis", &self.up_axis);
+    }
+}
+
+/// The settings of `Tools::asset_library`.
+#[derive(Clone, Copy, Default)]
+pub struct AssetLibraryTool<'a> {
+    /// list finds assets, use adds one here, mark offers something of this project, unmark takes that back. One of: list, use, mark, unmark.
+    pub action: &'a str,
+    /// use: name or ID from list. Required for use.
+    pub asset: Option<&'a str>,
+    /// mark: who made it.
+    pub author: Option<&'a str>,
+    /// list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
+    pub catalog: Option<&'a str>,
+    /// mark and unmark: name or ID of a collection.
+    pub collection: Option<&'a str>,
+    /// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
+    pub library: Option<&'a str>,
+    /// mark and unmark: name or ID of a material.
+    pub material: Option<&'a str>,
+    /// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
+    pub method: Option<&'a str>,
+    /// use: direction the surface there faces. Default is up.
+    pub normal: Option<Vector>,
+    /// use: mesh object that gets a material. mark and unmark: the object.
+    pub object: Option<&'a str>,
+    /// use: point in world meters that a model stands on. Default is the middle of the ground.
+    pub position: Option<Vector>,
+    /// list: words that all have to appear in the name, tags, catalog, author or project.
+    pub search: Option<&'a str>,
+    /// use: material slot of the object, from 0. Default 0.
+    pub slot: Option<i64>,
+    /// mark: a short description.
+    pub summary: Option<&'a str>,
+    /// mark: words to find it by.
+    pub tags: Option<&'a [&'a str]>,
+    /// mark and unmark: true for the sky, light and finish of the scene.
+    pub world: Option<bool>,
+}
+impl Fields for AssetLibraryTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("asset", &self.asset);
+        out.optional("author", &self.author);
+        out.optional("catalog", &self.catalog);
+        out.optional("collection", &self.collection);
+        out.optional("library", &self.library);
+        out.optional("material", &self.material);
+        out.optional("method", &self.method);
+        out.optional("normal", &self.normal);
+        out.optional("object", &self.object);
+        out.optional("position", &self.position);
+        out.optional("search", &self.search);
+        out.optional("slot", &self.slot);
+        out.optional("summary", &self.summary);
+        out.optional("tags", &self.tags);
+        out.optional("world", &self.world);
+    }
+}
+
 /// The settings of `Tools::collection_export_all`.
 #[derive(Clone, Copy)]
 pub struct CollectionExportAllTool<'a> {
@@ -3536,12 +3662,15 @@ pub struct ImportUsdzTool<'a> {
     pub replace_scene: Option<bool>,
     /// Directory that linked layers and images may be read from. A .usdz file does not need it.
     pub root: Option<&'a str>,
+    /// Leave out skeletons, blend shapes and all motion (default false).
+    pub static_only: Option<bool>,
 }
 impl Fields for ImportUsdzTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("path", &self.path);
         out.optional("replaceScene", &self.replace_scene);
         out.optional("root", &self.root);
+        out.optional("staticOnly", &self.static_only);
     }
 }
 
@@ -10145,6 +10274,21 @@ impl Tools<'_> {
         self.0.tool("physics_simulate", &settings)
     }
 
+    /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+    pub fn import_scene(&self, settings: ImportSceneTool) -> Result<ToolReply> {
+        self.0.tool("import_scene", &settings)
+    }
+
+    /// Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
+    pub fn motion_cache(&self, settings: MotionCacheTool) -> Result<ToolReply> {
+        self.0.tool("motion_cache", &settings)
+    }
+
+    /// Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
+        self.0.tool("asset_library", &settings)
+    }
+
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     pub fn collection_export_all(&self, settings: CollectionExportAllTool) -> Result<ToolReply> {
         self.0.tool("collection_export_all", &settings)
@@ -10495,7 +10639,7 @@ impl Tools<'_> {
         self.0.tool("physics_simulate_cloth", &settings)
     }
 
-    /// Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras and lights. Motion and skeletons are left out. Warnings name everything left out.
+    /// Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. Warnings name everything left out.
     pub fn import_usdz(&self, settings: ImportUsdzTool) -> Result<ToolReply> {
         self.0.tool("import_usdz", &settings)
     }

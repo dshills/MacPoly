@@ -96,6 +96,18 @@ The names are those of extensions: `document.read`, `document.edit`, `mesh.read`
 
 Safe mode blocks scripts too.
 
+## The sandbox for scripts from agents
+
+`ScriptRunner.runConfined` takes the text of a script. It never falls back to running outside the sandbox: when something cannot be set up, it refuses.
+
+- **Rules.** `sandbox-exec` with everything refused that is not named. The script reads its folder, the script libraries, its language and what macOS needs to start a program. It writes only in its folder and reaches only MacPoly's private socket. Links are refused, because they could lead MacPoly or a compiler elsewhere.
+- **Two steps.** Compilers need to start their own parts, so building may fork and running may not. Both are confined, since a script can name any file in an `#include`.
+- **Other programs.** `sysctl` and `process-info` are limited to named values, because they show the environment of other programs, where keys often live. `kern.hostname` stays readable, since Python and Node do not start properly without it.
+- **Environment.** It starts empty. MacPoly's own is never passed on.
+- **Tools** run in MacPoly, outside the sandbox. `ConfinedTools` lists the ones a script may use, and a test fails when a tool is on neither list or a setting that names a file is unknown.
+- **Limits.** Time, without the time on hold, output, memory and the size of the folder. `ConfinedRun` says which one ended the script.
+- **Proof.** `ConfinedScriptTests` runs a script that tries every way out we know. Something found later becomes another attempt in that test.
+
 ## Versioning
 
 - `protocol` is a whole number for the messages above. It starts at 1 and changes only if an old client would break.

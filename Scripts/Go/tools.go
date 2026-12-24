@@ -1120,6 +1120,99 @@ func (t Tools) PhysicsSimulate(settings PhysicsSimulateTool) (*ToolReply, error)
 	return t.scene.Tool("physics_simulate", settings)
 }
 
+// ImportSceneTool holds the settings of Tools.ImportScene.
+type ImportSceneTool struct {
+	// Files to read, at most 64.
+	Paths []string `json:"paths"`
+	// Default import. inspect reads the files and changes nothing. One of: import, inspect.
+	Action *string `json:"action,omitempty"`
+	// What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters.
+	AlembicUnit *string `json:"alembicUnit,omitempty"`
+	// Replace the current document instead of adding to it (default false).
+	ReplaceScene *bool `json:"replaceScene,omitempty"`
+	// Folder that linked images and layers may be read from.
+	Root *string `json:"root,omitempty"`
+	// Leave out skeletons, shape keys and all motion (default false).
+	StaticOnly *bool `json:"staticOnly,omitempty"`
+	// Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}.
+	Versions map[string]any `json:"versions,omitempty"`
+}
+
+// ImportScene: Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+func (t Tools) ImportScene(settings ImportSceneTool) (*ToolReply, error) {
+	return t.scene.Tool("import_scene", settings)
+}
+
+// MotionCacheTool holds the settings of Tools.MotionCache.
+type MotionCacheTool struct {
+	// Operation One of: record, open, save, set, remove, inspect.
+	Action string `json:"action"`
+	// Mesh object name or UUID.
+	Object string `json:"object"`
+	// Seconds before the motion starts.
+	Delay *float64 `json:"delay,omitempty"`
+	// Last frame to record or save. Default: end of the active clip.
+	EndFrame *int `json:"endFrame,omitempty"`
+	// The .pc2 or .mdd file for open and save. save does not replace a file.
+	Path *string `json:"path,omitempty"`
+	// Whether the motion plays.
+	Playing *bool `json:"playing,omitempty"`
+	// Start again at the end.
+	Repeats *bool `json:"repeats,omitempty"`
+	// 0.001 to 1000.
+	Speed *float64 `json:"speed,omitempty"`
+	// First frame to record or save. Default: start of the active clip.
+	StartFrame *int `json:"startFrame,omitempty"`
+	// Which way is up in the file (default automatic for open, y for save). One of: automatic, y, z.
+	UpAxis *string `json:"upAxis,omitempty"`
+}
+
+// MotionCache: Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
+func (t Tools) MotionCache(settings MotionCacheTool) (*ToolReply, error) {
+	return t.scene.Tool("motion_cache", settings)
+}
+
+// AssetLibraryTool holds the settings of Tools.AssetLibrary.
+type AssetLibraryTool struct {
+	// list finds assets, use adds one here, mark offers something of this project, unmark takes that back. One of: list, use, mark, unmark.
+	Action string `json:"action"`
+	// use: name or ID from list. Required for use.
+	Asset *string `json:"asset,omitempty"`
+	// mark: who made it.
+	Author *string `json:"author,omitempty"`
+	// list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
+	Catalog *string `json:"catalog,omitempty"`
+	// mark and unmark: name or ID of a collection.
+	Collection *string `json:"collection,omitempty"`
+	// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
+	Library *string `json:"library,omitempty"`
+	// mark and unmark: name or ID of a material.
+	Material *string `json:"material,omitempty"`
+	// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
+	Method *string `json:"method,omitempty"`
+	// use: direction the surface there faces. Default is up.
+	Normal *Vector `json:"normal,omitempty"`
+	// use: mesh object that gets a material. mark and unmark: the object.
+	Object *string `json:"object,omitempty"`
+	// use: point in world meters that a model stands on. Default is the middle of the ground.
+	Position *Vector `json:"position,omitempty"`
+	// list: words that all have to appear in the name, tags, catalog, author or project.
+	Search *string `json:"search,omitempty"`
+	// use: material slot of the object, from 0. Default 0.
+	Slot *int `json:"slot,omitempty"`
+	// mark: a short description.
+	Summary *string `json:"summary,omitempty"`
+	// mark: words to find it by.
+	Tags []string `json:"tags,omitempty"`
+	// mark and unmark: true for the sky, light and finish of the scene.
+	World *bool `json:"world,omitempty"`
+}
+
+// AssetLibrary: Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
+	return t.scene.Tool("asset_library", settings)
+}
+
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.
 type CollectionExportAllRecipeJobs struct {
 	// Collection UUID or unique exact name.
@@ -2810,9 +2903,11 @@ type ImportUsdzTool struct {
 	ReplaceScene *bool `json:"replaceScene,omitempty"`
 	// Directory that linked layers and images may be read from. A .usdz file does not need it.
 	Root *string `json:"root,omitempty"`
+	// Leave out skeletons, blend shapes and all motion (default false).
+	StaticOnly *bool `json:"staticOnly,omitempty"`
 }
 
-// ImportUsdz: Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras and lights. Motion and skeletons are left out. Warnings name everything left out.
+// ImportUsdz: Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. Warnings name everything left out.
 func (t Tools) ImportUsdz(settings ImportUsdzTool) (*ToolReply, error) {
 	return t.scene.Tool("import_usdz", settings)
 }

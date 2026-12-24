@@ -99,6 +99,12 @@ public:
     mp_tool_reply physics_scene(mp_tool_physics_scene_settings settings) const { auto reply = mp_tool_physics_scene(raw, settings); check(raw); return reply; }
     /// Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes.
     mp_tool_reply physics_simulate(mp_tool_physics_simulate_settings settings) const { auto reply = mp_tool_physics_simulate(raw, settings); check(raw); return reply; }
+    /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+    mp_tool_reply import_scene(mp_tool_import_scene_settings settings) const { auto reply = mp_tool_import_scene(raw, settings); check(raw); return reply; }
+    /// Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
+    mp_tool_reply motion_cache(mp_tool_motion_cache_settings settings) const { auto reply = mp_tool_motion_cache(raw, settings); check(raw); return reply; }
+    /// Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    mp_tool_reply asset_library(mp_tool_asset_library_settings settings) const { auto reply = mp_tool_asset_library(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
@@ -239,7 +245,7 @@ public:
     mp_tool_reply physics_simulate_rigid_bodies(mp_tool_physics_simulate_rigid_bodies_settings settings = {}) const { auto reply = mp_tool_physics_simulate_rigid_bodies(raw, settings); check(raw); return reply; }
     /// Run deterministic XPBD cloth/soft-body draping (gravity, wind, pinned top edge, ground & scene obstacle collisions) on a mesh object.
     mp_tool_reply physics_simulate_cloth(mp_tool_physics_simulate_cloth_settings settings) const { auto reply = mp_tool_physics_simulate_cloth(raw, settings); check(raw); return reply; }
-    /// Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras and lights. Motion and skeletons are left out. Warnings name everything left out.
+    /// Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. Warnings name everything left out.
     mp_tool_reply import_usdz(mp_tool_import_usdz_settings settings) const { auto reply = mp_tool_import_usdz(raw, settings); check(raw); return reply; }
     /// Import a binary FBX file, versions 7.3 to 7.7: hierarchy, meshes, materials, textures, skeletons, skin weights, shape keys and clips. Adds to the scene in one undo step unless replaceScene is true. Warnings name everything left out.
     mp_tool_reply import_fbx(mp_tool_import_fbx_settings settings) const { auto reply = mp_tool_import_fbx(raw, settings); check(raw); return reply; }

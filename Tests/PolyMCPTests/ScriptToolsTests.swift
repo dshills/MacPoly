@@ -125,7 +125,12 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "one.stl").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "more/two.stl").path))
 
+        // A list of files asks for each folder, and short paths work in it too.
+        try tool(&session, "import_scene", #"{"paths":["one.stl","more/two.stl"]}"#)
+        XCTAssertEqual(asked.count, 2)
+
         allowsFolders = false
+        XCTAssertEqual(try refusal(&session, "import_scene", #"{"paths":["one.stl","/usr/share/dict/words"]}"#).code, "not_permitted")
         let outside = folder.deletingLastPathComponent().appending(path: "\(folder.lastPathComponent)-other/three.stl")
         XCTAssertEqual(try refusal(&session, "export_stl", #"{"outputPath":"\#(outside.path)","allowLoss":["all"]}"#).code, "not_permitted")
         XCTAssertEqual(try refusal(&session, "export_stl", #"{"outputPath":"../three.stl","allowLoss":["all"]}"#).code, "not_permitted")

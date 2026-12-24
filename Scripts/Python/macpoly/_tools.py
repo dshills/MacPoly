@@ -613,6 +613,57 @@ class Tools:
         """
         return self._run('physics_simulate', {"action": action, "sourceClip": source_clip})
 
+    def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
+        """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+
+        paths: Files to read, at most 64.
+        action: Default import. inspect reads the files and changes nothing.
+        alembic_unit: What one unit of an Alembic file is (default meters).
+        replace_scene: Replace the current document instead of adding to it (default false).
+        root: Folder that linked images and layers may be read from.
+        static_only: Leave out skeletons, shape keys and all motion (default false).
+        versions: Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}.
+        """
+        return self._run('import_scene', {"paths": paths, "action": action, "alembicUnit": alembic_unit, "replaceScene": replace_scene, "root": root, "staticOnly": static_only, "versions": versions})
+
+    def motion_cache(self, *, action: Literal["record", "open", "save", "set", "remove", "inspect"], object: str, delay: float | None = None, end_frame: int | None = None, path: str | None = None, playing: bool | None = None, repeats: bool | None = None, speed: float | None = None, start_frame: int | None = None, up_axis: Literal["automatic", "y", "z"] | None = None) -> Any:
+        """Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
+
+        action: Operation
+        object: Mesh object name or UUID.
+        delay: Seconds before the motion starts.
+        end_frame: Last frame to record or save. Default: end of the active clip.
+        path: The .pc2 or .mdd file for open and save. save does not replace a file.
+        playing: Whether the motion plays.
+        repeats: Start again at the end.
+        speed: 0.001 to 1000.
+        start_frame: First frame to record or save. Default: start of the active clip.
+        up_axis: Which way is up in the file (default automatic for open, y for save).
+        """
+        return self._run('motion_cache', {"action": action, "object": object, "delay": delay, "endFrame": end_frame, "path": path, "playing": playing, "repeats": repeats, "speed": speed, "startFrame": start_frame, "upAxis": up_axis})
+
+    def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, normal: Vector | None = None, object: str | None = None, position: Vector | None = None, search: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
+        """Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+
+        action: list finds assets, use adds one here, mark offers something of this project, unmark takes that back.
+        asset: use: name or ID from list. Required for use.
+        author: mark: who made it.
+        catalog: list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
+        collection: mark and unmark: name or ID of a collection.
+        library: Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
+        material: mark and unmark: name or ID of a material.
+        method: use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.
+        normal: use: direction the surface there faces. Default is up.
+        object: use: mesh object that gets a material. mark and unmark: the object.
+        position: use: point in world meters that a model stands on. Default is the middle of the ground.
+        search: list: words that all have to appear in the name, tags, catalog, author or project.
+        slot: use: material slot of the object, from 0. Default 0.
+        summary: mark: a short description.
+        tags: mark: words to find it by.
+        world: mark and unmark: true for the sky, light and finish of the scene.
+        """
+        return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "library": library, "material": material, "method": method, "normal": normal, "object": object, "position": position, "search": search, "slot": slot, "summary": summary, "tags": tags, "world": world})
+
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
 
@@ -1518,14 +1569,15 @@ class Tools:
         """
         return self._run('physics_simulate_cloth', {"object": object, "gravity": gravity, "groundY": ground_y, "pinTopFraction": pin_top_fraction, "steps": steps, "stiffness": stiffness, "wind": wind})
 
-    def import_usdz(self, *, path: str, replace_scene: bool | None = None, root: str | None = None) -> Any:
-        """Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras and lights. Motion and skeletons are left out. Warnings name everything left out.
+    def import_usdz(self, *, path: str, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None) -> Any:
+        """Import a USD scene (.usdz, .usda, .usdc or .usd, text or binary): hierarchy, meshes, normals, texture maps, preview materials with textures, cameras, lights, skeletons, blend shapes and animation. Warnings name everything left out.
 
         path: Path to a .usdz, .usda, .usdc or .usd file on disk.
         replace_scene: If true, replaces the current document (default true). If false, adds to the scene in one undo step.
         root: Directory that linked layers and images may be read from. A .usdz file does not need it.
+        static_only: Leave out skeletons, blend shapes and all motion (default false).
         """
-        return self._run('import_usdz', {"path": path, "replaceScene": replace_scene, "root": root})
+        return self._run('import_usdz', {"path": path, "replaceScene": replace_scene, "root": root, "staticOnly": static_only})
 
     def import_fbx(self, *, path: str, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None) -> Any:
         """Import a binary FBX file, versions 7.3 to 7.7: hierarchy, meshes, materials, textures, skeletons, skin weights, shape keys and clips. Adds to the scene in one undo step unless replaceScene is true. Warnings name everything left out.
