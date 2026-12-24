@@ -93,6 +93,7 @@ struct Reducer {
         PGVec3d p;
         bool open; // could also end up at u or at v
         bool lone; // goes without its image on the other side
+        double crease = 0; // how much creasing its price already covers
         bool operator>(const Join& o) const { return cost != o.cost ? cost > o.cost : u != o.u ? u > o.u : v > o.v; }
     };
 
@@ -492,17 +493,21 @@ struct Reducer {
         return dot(normalize(cross(sub(at[1], at[0]), sub(at[2], at[0]))), normalize(want));
     }
 
-    bool bendsWell(uint32_t u, uint32_t v, const PGVec3d& p) const {
+    static constexpr double kCrease = 10; // the price of a triangle that turns inside out in a pose
+    double paid = 0, unpaid = 0;
+
+    // How much of the surface would turn inside out, or nearly, in the worst of the poses. The larger the triangle, the more it shows.
+    double creaseOf(uint32_t u, uint32_t v, const PGVec3d& p) const {
         const auto &a = verts[u], &b = verts[v];
-        if (!options.poses || a.bones.empty() || b.bones.empty()) return true;
+        if (!options.poses || a.bones.empty() || b.bones.empty()) return 0;
         Weights bones = a.bones;
         blend(bones, b.bones, shareOf(a.p, b.p, p), 8);
+        double sum = 0;
         for (int end = 0; end < 2; ++end) {
             const uint32_t from = end ? v : u, other = end ? u : v;
-            bool good = true;
             around(from, [&](uint32_t i) {
                 const auto& t = tris[i];
-                if (!good || slotOf(t, other) >= 0) return;
+                if (slotOf(t, other) >= 0) return;
                 const int k = slotOf(t, from);
                 std::array<PGVec3d, 3> was = {placeOf(t.v[0]), placeOf(t.v[1]), placeOf(t.v[2])}, now = was;
                 std::array<const Weights*, 3> old = {&verts[t.v[0]].bones, &verts[t.v[1]].bones, &verts[t.v[2]].bones}, next = old;
@@ -512,14 +517,16 @@ struct Reducer {
                 bool rigid = true;
                 for (int j = 0; j < 3; ++j) rigid = rigid && next[j]->size() == 1 && (*next[j])[0].first == (*next[0])[0].first;
                 if (rigid) return;
+                double worst = 0;
                 for (uint32_t pose = 0; pose < options.poseCount; ++pose) {
                     const double out = outward(pose, now, next);
-                    if (out < 0.2 && out < outward(pose, was, old)) { good = false; return; }
+                    if (out < 0.2 - worst && out < outward(pose, was, old)) worst = 0.2 - out;
                 }
+                const double area = 0.5 * length(cross(sub(now[1], now[0]), sub(now[2], now[0])));
+                sum += worst * area * area;
             });
-            if (!good) return false;
         }
-        return true;
+        return sum;
     }
 
     // MARK: Joining
@@ -607,7 +614,11 @@ struct Reducer {
             });
             if (!good) return false;
         }
-        return stage == 2 || bendsWell(u, v, p);
+        if (stage == 2) return true;
+        const double crease = creaseOf(u, v, p);
+        if (crease <= paid) return true;
+        unpaid = std::max(unpaid, crease);
+        return false;
     }
 
     static constexpr size_t kSources = 96; // enough that what is left out does not show
@@ -780,9 +791,18 @@ struct Reducer {
                     const Join next = heap.top();
                     heap.pop();
                     if (!verts[next.u].alive || !verts[next.v].alive || verts[next.u].version != next.versionU || verts[next.v].version != next.versionV) continue;
+                    paid = next.crease;
+                    unpaid = 0;
                     if (work(next, heap)) report.crossedSeams = report.crossedSeams || stage > 0;
                     else {
                         if (next.open) for (int place : {1, 2}) if (judge(next.u, next.v, join, place)) heap.push(join);
+                        // A small crease is better than losing a foot, so it has a price.
+                        if (unpaid > next.crease) {
+                            join = next;
+                            join.crease = unpaid * (1 + 1e-9);
+                            join.cost += kCrease * (unpaid - next.crease);
+                            heap.push(join);
+                        }
                         // Its image may be what does not fit. Where the surface stays the same, it can go alone.
                         const auto &a = verts[next.u], &b = verts[next.v];
                         if (axis >= 0 && !next.lone && a.mirror != next.v && movesNothing(a, b, next.p)) {
