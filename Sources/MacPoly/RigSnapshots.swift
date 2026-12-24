@@ -98,6 +98,108 @@ extension InterfacePicture {
         window.orderFront(nil)
     }
 
+    /// Clicks and boxes while figures walk, with the newest frames always a little behind, as on a real screen.
+    private static func selectWhilePlaying(_ controller: StudioWindowController) async throws {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        if !old.isEmpty { _ = state.commit(.deleteObjects(objectIDs: old, keepChildren: false)) }
+        state.addCharacter(.hero)
+        guard let first = state.selection.activeObjectID, state.isPlaying else { return try expect(false, "a first figure that moves") }
+        state.duplicate([first], linked: false)
+        guard let second = state.selection.activeObjectID, second != first else { return try expect(false, "a second figure") }
+        state.addShape(.gear(), name: "Gear", title: "Gear")
+        guard let gear = state.selection.activeObjectID, state.commit(.setTransform(objectID: gear, transform: Transform(translation: [0, 0, -30]))) else { return try expect(false, "a third thing far away") }
+        state.updateSelection { $0.selectedObjectIDs = [first, second]; $0.activeObjectID = first }
+        state.frameSelection()
+        try await Task.sleep(for: .seconds(1))
+        let view = try await view(controller)
+        func send(_ type: NSEvent.EventType, _ p: NSPoint, _ flags: NSEvent.ModifierFlags) throws {
+            guard let event = NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil), modifierFlags: flags, timestamp: 0, windowNumber: view.window?.windowNumber ?? 0,
+                                                 context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { throw CheckFailure(description: "No event") }
+            switch type {
+            case .leftMouseDown: view.mouseDown(with: event)
+            case .leftMouseUp: view.mouseUp(with: event)
+            default: view.mouseDragged(with: event)
+            }
+        }
+        /// The clip goes on while the button is down. The frame on screen is the one from before.
+        func timePasses() async throws {
+            let tick = state.currentPacket?.evaluatedTick
+            try await wait("the clip to go on") { state.currentPacket?.evaluatedTick != tick }
+        }
+        func gesture(_ points: [NSPoint], _ flags: NSEvent.ModifierFlags = [], meanwhile: () -> Void = {}) async throws {
+            view.renderer.treatCurrentFrameAsDisplayed()
+            try await timePasses()
+            try send(.leftMouseDown, points[0], flags)
+            for p in points.dropFirst() { try send(.leftMouseDragged, p, flags); try await timePasses() }
+            meanwhile()
+            try send(.leftMouseUp, points[points.count - 1], flags)
+        }
+        func around(_ ids: [ObjectID]) throws -> (NSPoint, NSPoint) {
+            let box = state.boundsInMotion(ids)
+            var low = NSPoint(x: CGFloat.infinity, y: .infinity), high = NSPoint(x: -CGFloat.infinity, y: -.infinity)
+            for i in 0..<8 {
+                let p = try screen(SIMD3(i & 1 == 0 ? box.min.x : box.max.x, i & 2 == 0 ? box.min.y : box.max.y, i & 4 == 0 ? box.min.z : box.max.z), view, state)
+                low = NSPoint(x: min(low.x, p.x), y: min(low.y, p.y)); high = NSPoint(x: max(high.x, p.x), y: max(high.y, p.y))
+            }
+            return (NSPoint(x: low.x - 6, y: low.y - 6), NSPoint(x: high.x + 6, y: high.y + 6))
+        }
+        func box(_ ids: [ObjectID]) throws -> [NSPoint] {
+            let (a, b) = try around(ids)
+            return [a, NSPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), b]
+        }
+        func chest(_ id: ObjectID) throws -> NSPoint {
+            let bounds = state.evaluatedBounds([id])
+            return try screen([bounds.center.x, bounds.min.y + (bounds.max.y - bounds.min.y) * 0.68, bounds.center.z], view, state)
+        }
+        var chosen: Set<ObjectID> { Set(state.selection.selectedObjectIDs) }
+        for tool in [GizmoToolKind.select, .translate] {
+            state.setActiveGizmoTool(tool)
+            state.clearSelection()
+            try await gesture(box([first, second]))
+            try expect(chosen.isSuperset(of: [first, second]), "a box around two walking figures selects both with \(tool): \(chosen.count)")
+            state.clearSelection()
+            try await gesture([chest(first)])
+            try expect(chosen == [first], "a click selects a walking figure with \(tool)")
+            try await gesture([chest(second)], .shift)
+            try expect(chosen == [first, second], "Shift adds the other one with \(tool)")
+            try await gesture([chest(second)], .shift)
+            try expect(chosen == [first], "and takes it out again with \(tool)")
+            state.clearSelection()
+            try await gesture(box([first, second]), .shift)
+            try expect(chosen.isSuperset(of: [first, second]), "a box with Shift adds with \(tool)")
+            state.clearSelection()
+            state.updateSelection { $0.selectedObjectIDs = [gear]; $0.activeObjectID = gear }
+            let before = state.snapshot.objects.count
+            try await gesture(box([first, second])) {
+                _ = state.commit(.deleteObjects(objectIDs: [second], keepChildren: false))
+                view.renderer.treatCurrentFrameAsDisplayed()
+            }
+            try expect(state.snapshot.objects.count < before && chosen == [gear], "a box is dropped when something was deleted meanwhile with \(tool)")
+            state.performUndo()
+            state.clearSelection()
+            try await gesture(box([first, second])) {
+                _ = state.commit(.setTransform(objectID: gear, transform: Transform(translation: [0, 0, -31])))
+                view.renderer.treatCurrentFrameAsDisplayed()
+            }
+            try expect(chosen.isSuperset(of: [first, second]), "a box counts when something else was only moved meanwhile with \(tool)")
+            state.performUndo()
+        }
+        // Faces of a figure that plays.
+        state.setActiveGizmoTool(.select)
+        state.updateSelection { $0.selectedObjectIDs = [first]; $0.activeObjectID = first }
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(.face)
+        state.updateSelection { $0.clearComponentSelection() }
+        if !state.isPlaying { state.startPlayback() }
+        try await gesture(box([first]))
+        let faces = state.selection.components(for: first)[.face].count
+        try expect(faces > 10, "a box selects faces while the clip plays: \(faces)")
+        state.stopPlayback()
+        state.setInteractionMode(.object)
+        state.updateSelection { $0.selectedObjectIDs = [first, second]; $0.activeObjectID = first }
+    }
+
     /// A smooth standing body in an A pose, made of round limbs.
     private static func body(cell: Double = 0.03) throws -> MeshHandle {
         let limbs: [(SIMD3<Double>, SIMD3<Double>, Double)] = [
@@ -626,6 +728,7 @@ extension InterfacePicture {
                 InterfacePicture("character-first" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 2500) { controller in
                     try firstCharacter(controller, light: light)
                 },
+                InterfacePicture("character-select" + end, size: NSSize(width: 1024, height: 740), appearance: look, settle: 1500) { try await selectWhilePlaying($0) },
                 InterfacePicture("characters-detailed" + end, size: size, appearance: look, settle: 4000) { controller in
                     let state = controller.macPolyDocument.editorState
                     let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }

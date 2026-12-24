@@ -30,7 +30,7 @@ public final class ViewportMTKView: MTKView {
         case orbit
         case pan
         case boxSelect(start: NSPoint, current: NSPoint)
-        case select(PickContextToken)
+        case select(SelectionScene)
         case modalDrag(start: NSPoint, original: ModalToolSession)
         case gizmoDrag
         case volumeSide
@@ -40,7 +40,7 @@ public final class ViewportMTKView: MTKView {
     }
 
     private var dragMode: DragMode = .none
-    private var boxContext: PickContextToken?
+    private var boxContext: SelectionScene?
     private var navigationPending = false
     private var lastMousePoint: NSPoint = .zero
     private var lastHoverPoint: NSPoint? = nil
@@ -317,10 +317,29 @@ public final class ViewportMTKView: MTKView {
 
     private func selectionContext() -> PickContextToken? {
         guard let context = renderer.selectableContext(),
-              context.packetIdentity == editorState.currentPacket?.packetIdentity,
+              context.packetIdentity == editorState.currentPacket?.packetIdentity || editorState.isPlaying,
               context.documentID == editorState.snapshot.documentID,
               context.revision == editorState.snapshot.revision else { return nil }
         return context
+    }
+
+    /// What a press began on. A box or a stroke counts as long as this stays the same, however far the clip has played meanwhile.
+    private struct SelectionScene: Equatable {
+        let documentID: DocumentID?, viewport: ViewportMetrics?, mode: InteractionMode, objects: Set<ObjectID>
+        /// Faces, bones and points can change in any edit. Whole objects only come and go.
+        let revision: UInt64?
+    }
+
+    private func scene(_ token: PickContextToken) -> SelectionScene {
+        let mode = editorState.selection.mode, isWhole = mode == .object && !editorState.rig.isPosing(editorState) && editorState.pointTool == nil
+        return SelectionScene(documentID: token.documentID, viewport: token.viewport, mode: mode,
+                              objects: Set(editorState.snapshot.objects.keys), revision: isWhole ? nil : token.revision)
+    }
+
+    /// The picture on screen now, if it still shows what the press began on.
+    private func context(for start: SelectionScene?) -> PickContextToken? {
+        guard let start, let token = selectionContext(), scene(token) == start else { return nil }
+        return token
     }
 
     public override func mouseExited(with event: NSEvent) {
@@ -496,7 +515,7 @@ public final class ViewportMTKView: MTKView {
                 case nil: break
                 }
             }
-            dragMode = .select(token)
+            dragMode = .select(scene(token))
             editorState.select.press(pt)
             return
         }
@@ -518,7 +537,7 @@ public final class ViewportMTKView: MTKView {
             if editorState.rig.pickBone(pt, toggle: mods.contains(.shift), view: quadDrawView(), editor: editorState) {
                 dragMode = .none
             } else {
-                boxContext = token
+                boxContext = scene(token)
                 dragMode = .boxSelect(start: pt, current: pt)
             }
             return
@@ -530,7 +549,7 @@ public final class ViewportMTKView: MTKView {
             case .grab(let place): beginGrab(at: pt, place: place)
             case .handled: break
             case nil:
-                boxContext = token
+                boxContext = scene(token)
                 dragMode = .boxSelect(start: pt, current: pt)
             }
             return
@@ -547,7 +566,7 @@ public final class ViewportMTKView: MTKView {
 
         // Check whether click hit something or empty space (drag on empty space starts box select per UI-02)
         if !click(at: pt, toggle: mods.contains(.shift), token: token) {
-            boxContext = token
+            boxContext = scene(token)
             dragMode = .boxSelect(start: pt, current: pt)
         } else {
             dragMode = .none
@@ -610,8 +629,8 @@ public final class ViewportMTKView: MTKView {
             )
             onSelectionBoxChanged?(rect)
 
-        case .select(let token):
-            if let step = editorState.select.drag(pt), !gather(step, token: token) { cancelSelectDrag() }
+        case .select(let start):
+            if let step = editorState.select.drag(pt), context(for: start).map({ gather(step, token: $0) }) != true { cancelSelectDrag() }
 
         case .modalDrag(let start, let original):
             guard editorState.modalSession != nil else { return }
@@ -716,13 +735,13 @@ public final class ViewportMTKView: MTKView {
             return
         }
         switch dragMode {
-        case .select(let token):
-            finishSelectDrag(at: pt, event.modifierFlags, token: token)
+        case .select(let start):
+            finishSelectDrag(at: pt, event.modifierFlags, from: start)
 
         case .boxSelect(let start, _):
             onSelectionBoxChanged?(nil)
             defer { boxContext = nil }
-            guard let token = boxContext, token == selectionContext() else { break }
+            guard let token = context(for: boxContext) else { break }
             let rect = CGRect(
                 x: min(start.x, pt.x),
                 y: min(start.y, pt.y),
@@ -1301,10 +1320,10 @@ public final class ViewportMTKView: MTKView {
         } != nil
     }
 
-    private func finishSelectDrag(at pt: NSPoint, _ flags: NSEvent.ModifierFlags, token: PickContextToken) {
+    private func finishSelectDrag(at pt: NSPoint, _ flags: NSEvent.ModifierFlags, from scene: SelectionScene) {
         let tool = editorState.select
         defer { tool.cancel() }
-        guard let start = tool.path.first, token == selectionContext() else { return }
+        guard let start = tool.path.first, let token = context(for: scene) else { return }
         let way = tool.way(flags, editor: editorState)
         if tool.shape == .brush {
             // A dab counts like a stroke.
