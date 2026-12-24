@@ -108,6 +108,10 @@ public enum AutomationRegistry {
         let fps: Int?
         let replace: Bool?
         let clipID: ClipID?
+        let sourceSkeletonID: SkeletonID?
+        let tempo, travel: String?
+        let facesForward, plantFeet, loops: Bool?
+        let bones, sourceBones, stillBones: [JointID]?
         let layer: String?
         let layerID: Int?
         let active, render: Bool?
@@ -140,6 +144,11 @@ public enum AutomationRegistry {
         let pairs: [AutomationTextures.Pair]?
         let maps: [String]?
         let slot, index: Int?
+        // Triangle budget
+        let triangles: Int?
+        let protect: [String]?
+        let protection: Double?
+        let symmetric: Bool?
         let enabled: Bool?
         let settings: [String:AutomationValue]?
     }

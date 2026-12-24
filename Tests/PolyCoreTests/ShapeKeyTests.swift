@@ -255,7 +255,8 @@ final class ShapeKeyTests: XCTestCase {
         let slider = try XCTUnwrap(XCTUnwrap(doc.objects[id]?.kind.meshData).suggestedFaceControls(for: [smile], mesh: mesh).first)
         try apply(.setFaceControls(objectID: id, controls: [slider], label: "Add"), &doc)
         try apply(doc.movingFaceControl(slider.id, of: id, to: [0, 0.5], key: (clip.id, 10)), &doc)
-        for (label, low, high) in [("Smile Weight", -0.5, 1.5), ("Smile", 0, 1.0)] {
+        // A shape that also goes below zero gets a slider that moves both ways.
+        for (label, low, high) in [("Smile Weight", -0.5, 1.5), ("Smile", -1, 1.0)] {
             for (delta, end) in [(9.0, high), (-9, low)] {
                 let curve = try XCTUnwrap(doc.animationCurves(clipID: clip.id).first { $0.label == label }, label)
                 let next = try doc.applying(.move([.init(curve: curve.id, key: curve.keys[0].id)], ticks: 0, value: delta, axes: [0]), clipID: clip.id)
@@ -290,7 +291,8 @@ final class ShapeKeyTests: XCTestCase {
             // A pose names shapes by identity alone, so beside the original the copy needs one of its own.
             if target.objects[id] != nil { XCTAssertNotEqual(shape.id, smile) }
             XCTAssertEqual(data.faceControls.map(\.name), original.faceControls.map(\.name))
-            XCTAssertEqual(data.faceControls[0].links.map(\.shapeKeyID), [shape.id])
+            XCTAssertEqual(data.faceControls[0].links.map(\.shapeKeyID), [shape.id, shape.id])
+            XCTAssertEqual(data.faceControls[0].links.map(\.direction), [.up, .down])
             XCTAssertTrue(after.clips.values.contains { $0.tracks.contains { $0.target == .shapeKeyWeight(copy, shape.id) } })
             let points = Set(try XCTUnwrap(after.meshes[data.meshID]).vertices.map(\.id))
             XCTAssertTrue(points.isSuperset(of: data.shapeKeys[0].vertexDeltas.keys))

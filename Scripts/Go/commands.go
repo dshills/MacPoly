@@ -494,6 +494,32 @@ func (s *Scene) MeshEdit(fields MeshEditFields) (MeshEditResult, error) {
 	return result, err
 }
 
+// MeshReduceFields are the fields of mesh.reduce.
+type MeshReduceFields struct {
+	ID         string   `json:"id"`
+	Triangles  int      `json:"triangles"`
+	Protect    []string `json:"protect,omitempty"`
+	Protection *float64 `json:"protection,omitempty"`
+	Symmetric  *bool    `json:"symmetric,omitempty"`
+}
+
+// MeshReduceResult is what mesh.reduce returns.
+type MeshReduceResult struct {
+	VertexCount int      `json:"vertexCount"`
+	EdgeCount   int      `json:"edgeCount"`
+	FaceCount   int      `json:"faceCount"`
+	Triangles   int      `json:"triangles"`
+	Before      int      `json:"before"`
+	Notes       []string `json:"notes"`
+}
+
+// MeshReduce: Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
+func (s *Scene) MeshReduce(fields MeshReduceFields) (MeshReduceResult, error) {
+	var result MeshReduceResult
+	err := s.Command("mesh.reduce", fields, &result)
+	return result, err
+}
+
 // MeshLayersFields are the fields of mesh.layers.
 type MeshLayersFields struct {
 	ID string `json:"id"`
@@ -904,6 +930,47 @@ type MotionCheckResult struct {
 func (s *Scene) MotionCheck(fields MotionCheckFields) (MotionCheckResult, error) {
 	var result MotionCheckResult
 	err := s.Command("motion.check", fields, &result)
+	return result, err
+}
+
+// MotionTransferFields are the fields of motion.transfer.
+type MotionTransferFields struct {
+	SkeletonID       string   `json:"skeletonID"`
+	SourceSkeletonID string   `json:"sourceSkeletonID"`
+	ClipID           string   `json:"clipID"`
+	Name             *string  `json:"name,omitempty"`
+	Tempo            *string  `json:"tempo,omitempty"`  // natural, recorded
+	Travel           *string  `json:"travel,omitempty"` // keep, onTheSpot, overGround
+	FacesForward     *bool    `json:"facesForward,omitempty"`
+	PlantFeet        *bool    `json:"plantFeet,omitempty"`
+	Loops            *bool    `json:"loops,omitempty"`
+	StartFrame       *int     `json:"startFrame,omitempty"`
+	EndFrame         *int     `json:"endFrame,omitempty"`
+	Fps              *int     `json:"fps,omitempty"`
+	Bones            []string `json:"bones,omitempty"`
+	SourceBones      []string `json:"sourceBones,omitempty"`
+	StillBones       []string `json:"stillBones,omitempty"`
+	Replace          *bool    `json:"replace,omitempty"`
+}
+
+// MotionTransferResult is what motion.transfer returns.
+type MotionTransferResult struct {
+	ClipID      string           `json:"clipID"`
+	Name        string           `json:"name"`
+	Frames      int              `json:"frames"`
+	Fps         int              `json:"fps"`
+	Loops       bool             `json:"loops"`
+	Speed       float64          `json:"speed"`
+	FeetPlanted bool             `json:"feetPlanted"`
+	Matches     []map[string]any `json:"matches"`
+	Findings    []string         `json:"findings"`
+	Notes       []string         `json:"notes"`
+}
+
+// MotionTransfer: Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
+func (s *Scene) MotionTransfer(fields MotionTransferFields) (MotionTransferResult, error) {
+	var result MotionTransferResult
+	err := s.Command("motion.transfer", fields, &result)
 	return result, err
 }
 
@@ -1664,6 +1731,12 @@ func (m Mesh) Read() (Geometry, error) {
 func (m Mesh) Replace(geometry Geometry) error {
 	positions, counts, indices := geometry.pack()
 	_, err := m.object.scene.MeshReplace(MeshReplaceFields{ID: m.object.ID, Positions: positions, Counts: counts, Indices: indices})
+	return err
+}
+
+// Reduce: Brings it down to a number of triangles. Vertex groups or bones named in protect keep more detail.
+func (m Mesh) Reduce(triangles int, protect []string, protection float64, symmetric bool) error {
+	_, err := m.object.scene.MeshReduce(MeshReduceFields{ID: m.object.ID, Triangles: triangles, Protect: protect, Protection: &protection, Symmetric: &symmetric})
 	return err
 }
 

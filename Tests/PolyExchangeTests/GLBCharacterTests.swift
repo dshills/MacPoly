@@ -174,16 +174,17 @@ private struct GLBCharacter {
 
 final class GLBCharacterTests: XCTestCase {
     /// Reads the character and compares every point, at rest and in every move.
-    @discardableResult private func check(_ character: GLBCharacter, _ options: GLBImportOptions = .init(), within limit: Double = 1e-3,
+    /// `shown` is what should move on screen when that differs from the file.
+    @discardableResult private func check(_ character: GLBCharacter, _ options: GLBImportOptions = .init(), shown: GLBCharacter? = nil, within limit: Double = 1e-3,
                                           file: StaticString = #filePath, line: UInt = #line) throws -> ExchangeImportResult {
         let result = try GLBImporter.importGLB(data: character.data(), name: "Test", options: options)
         for skeleton in result.snapshot.skeletons.values { try skeleton.validateRig() }
         for (index, move) in character.moves.enumerated() {
             let clip = try XCTUnwrap(result.snapshot.clips.values.first { $0.name == move.name }, file: file, line: line)
             for part in [0, 0.2, 0.5, 0.9] {
-                let shown = Int((part * move.length * Double(clip.fps)).rounded()), time = Double(shown) / Double(clip.fps)
-                let got = try FBXFixture.points(result.snapshot, clip: clip.id, frame: shown)
-                for (name, want) in character.points(time, move: index) {
+                let frame = Int((part * move.length * Double(clip.fps)).rounded()), time = Double(frame) / Double(clip.fps)
+                let got = try FBXFixture.points(result.snapshot, clip: clip.id, frame: frame)
+                for (name, want) in (shown ?? character).points(time, move: index) {
                     XCTAssertLessThan(FBXFixture.distance(want, got[name] ?? []), limit, "\(name) in \(move.name) at \(time) s", file: file, line: line)
                 }
             }
@@ -376,7 +377,14 @@ final class GLBCharacterTests: XCTestCase {
         XCTAssertEqual(codes(strong), [])
         XCTAssertEqual(strong.snapshot.objects.values.flatMap { $0.kind.meshData?.shapeKeys ?? [] }.map(\.range.upperBound).max() ?? 0, 1.5, accuracy: 1e-5)
         character.smile = { 20 * $0 }
-        XCTAssertEqual(codes(try check(character)), ["GLB_SHAPE_KEY_LIMITED"])
+        // Past ten times its strength a shape stays at that limit, and a note names it.
+        var limited = character
+        limited.smile = { min(20 * $0, ShapeKey.limits.upperBound) }
+        let wild = try check(character, shown: limited)
+        XCTAssertEqual(codes(wild), ["GLB_SHAPE_KEY_LIMITED"])
+        let key = try XCTUnwrap(wild.snapshot.objects.values.flatMap { $0.kind.meshData?.shapeKeys ?? [] }.first), note = try XCTUnwrap(wild.report.warnings.first?.message)
+        XCTAssertEqual(key.range.upperBound, ShapeKey.limits.upperBound)
+        XCTAssertTrue(note.contains(key.name) && note.contains("were limited"), note)
     }
 
     func testAThingInTheHandFollowsItsBone() throws {
