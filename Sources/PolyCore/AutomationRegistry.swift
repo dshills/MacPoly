@@ -81,7 +81,7 @@ public enum AutomationRegistry {
         let meshID: MeshID?
         let nodeID: NodeID?
         let ids: [ObjectID]?
-        let property, name, primitive: String?
+        let property, name, primitive, gun: String?
         let value: Double?
         let translation, rotation, scale: [Double]?
         let visible, renderVisible, locked, preserveWorld, muted: Bool?

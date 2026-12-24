@@ -61,6 +61,55 @@ final class GunMoveTests: XCTestCase {
         }
     }
 
+    /// One step makes the gun, ties it to the hand and writes the moves. The gun then stays in the fist in every clip.
+    func testAGunInTheHand() throws {
+        let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
+        let made = try empty.characterCommand(CharacterBody(.hero, detail: .lowPoly), name: "Hero", objectID: hero, at: [2, 0, 1], turn: 70)
+        var scene = try DocumentReducer.apply(command: made.command, to: empty, selection: .init()).get().snapshot
+        scene = try DocumentReducer.apply(command: .setTransform(objectID: hero, transform: Transform(translation: [2, 0, 1], rotation: Quatd(axis: [0, 1, 0], angleDegrees: 70), scale: [1.5, 1.5, 1.5])), to: scene, selection: .init()).get().snapshot
+        let count = scene.objects.count
+        func give(_ gun: HumanGun, replaces: Bool = false) throws -> MadeGun {
+            let one = try scene.gunCommand(GunRequest(gun, skeletonID: made.skeletonID, settings: .init(moves: gun.moves, replaces: replaces)), attach: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+            scene = try DocumentReducer.apply(command: one.command, to: scene, selection: .init()).get().snapshot
+            return one
+        }
+        func isShown(_ id: ObjectID) -> Bool { scene.objects[id]?.viewportVisible == true && scene.objects[id]?.renderVisible == true }
+        let rifle = try give(.rifle)
+        XCTAssertTrue(rifle.isNew && rifle.hidden.isEmpty)
+        XCTAssertEqual(scene.objects.count, count + 3)
+        XCTAssertEqual(rifle.moves.count, 5)
+        XCTAssertEqual(scene.objects[rifle.gunID]?.name, "Hero Rifle")
+        XCTAssertEqual(scene.heldGuns(skeletonID: made.skeletonID).map(\.pieces), [rifle.pieces])
+
+        let rig = try XCTUnwrap(scene.skeletons[made.skeletonID]), hand = try HumanBones(rig).right.hand
+        for clip in scene.clips.values {
+            var first: simd_double4x4?
+            for frame in stride(from: clip.startFrame, through: clip.endFrame, by: 3) {
+                let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, frame: frame).pose
+                let plan = try ConstraintEvaluator.resolve(snapshot: scene, pose: pose, previous: nil)
+                let solved = try SkinningEvaluator.checkedSkeleton(rig, pose: pose, objectWorldMatrices: plan.matrices, curves: scene.rigCurves)
+                let inHand = try XCTUnwrap(solved.jointWorldMatrices[hand]).inverse * XCTUnwrap(plan.matrices[rifle.gunID])
+                if let first { for c in 0..<4 { XCTAssertLessThan(simd_distance(inHand[c], first[c]), 1e-5, "\(clip.name) frame \(frame)") } } else { first = inHand }
+            }
+        }
+
+        // The other gun takes its place, and coming back to the first one makes nothing new.
+        let pistol = try give(.pistol)
+        XCTAssertEqual(pistol.hidden, [rifle.gunID])
+        XCTAssertTrue(isShown(pistol.gunID) && !isShown(rifle.gunID))
+        let again = try give(.rifle, replaces: true)
+        XCTAssertFalse(again.isNew)
+        XCTAssertEqual(again.gunID, rifle.gunID)
+        XCTAssertTrue(isShown(rifle.gunID) && !isShown(pistol.gunID))
+        XCTAssertEqual(scene.objects.count, count + 6)
+        XCTAssertEqual(scene.heldGuns(skeletonID: made.skeletonID).count, 2)
+        // Moves made on their own also move the pieces of the gun that is there.
+        let more = try scene.humanMovesCommand(.init(moves: [.rifleReload], replaces: true), skeletonID: made.skeletonID)
+        let done = try DocumentReducer.apply(command: more.command, to: scene, selection: .init()).get().snapshot
+        XCTAssertTrue(done.clips[more.moves[0].clipID]?.tracks.contains { $0.target == .objectTranslation(rifle.pieces.magazine!) } == true)
+        XCTAssertThrowsError(try scene.gunCommand(GunRequest(.rifle, skeletonID: made.skeletonID, settings: .init(moves: [.walk])), attach: { try BoneAttachmentMotion.command(for: $0, in: $1) }))
+    }
+
     /// A shot and a reload begin and end as aiming does, so that a game can join them.
     func testShotsJoinTheAim() throws {
         let f = try figure(.hero)

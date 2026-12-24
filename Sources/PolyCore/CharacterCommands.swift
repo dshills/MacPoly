@@ -64,19 +64,20 @@ public extension DocumentSnapshot {
     }
 
     /// Gives an armature of a person ready moves, one clip for each, in one undo step. Clips are named after `name`, such as "Hero Walk".
-    /// The pieces of `gun` move along in the clips that use it.
+    /// The pieces of a gun move along in the clips that use it. Without `gun`, that is the one the character holds.
     func humanMovesCommand(_ settings: HumanMoveSettings, skeletonID: SkeletonID, name: String? = nil, gun: GunObjects? = nil) throws -> (command: DocumentCommand, moves: [MadeMove]) {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         guard !settings.moves.isEmpty else { throw PolyCoreError.invalidOperation("Name at least one move: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")).") }
         guard Set(settings.moves).count == settings.moves.count else { throw PolyCoreError.invalidOperation("Name each move once.") }
         let body = try HumanBones(rig), size = BodyMeasure(body, in: self), owner = name ?? moveOwner(of: rig)
+        let guns = gun.map { [$0] } ?? heldGuns(skeletonID: skeletonID).map(\.pieces)
         var scene = self, commands = [DocumentCommand](), made = [MadeMove]()
         func add(_ command: DocumentCommand) throws {
             scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
             commands.append(command)
         }
         for move in settings.moves {
-            let title = "\(owner) \(move.title)", old = clips.values.filter { $0.name.lowercased() == title.lowercased() }
+            let gun = guns.first { $0.gun == move.gun }, title = "\(owner) \(move.title)", old = clips.values.filter { $0.name.lowercased() == title.lowercased() }
             var id = ClipID()
             if let first = old.first {
                 guard settings.replaces else { throw PolyCoreError.invalidOperation("The project already has a clip named “\(first.name)”. Ask to replace it, or rename it.") }
@@ -90,7 +91,7 @@ public extension DocumentSnapshot {
             let keys = PoseKeys(poses: motion.poses, isSmooth: true, loopFrame: move.loops ? motion.frames : nil)
             let clip = AnimationClip(id: id, name: title, fps: settings.fps, startFrame: 0, endFrame: 0)
             try add(try scene.poseKeysCommand(keys, skeletonID: skeletonID, clip: clip, label: title))
-            if let gun, move.gun == gun.gun {
+            if let gun {
                 let places = Dictionary(uniqueKeysWithValues: [gun.bolt, gun.magazine].compactMap { $0 }.compactMap { id in scene.objects[id].map { (id, $0.transform) } })
                 let keys = gun.keys(motion, clip: clip, size: size, places: places)
                 if !keys.isEmpty { try add(.batch(commands: keys, label: title)) }

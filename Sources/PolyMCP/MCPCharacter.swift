@@ -39,6 +39,16 @@ extension MCPToolRegistry {
                     "replace": S.boolean("Make clips anew that already have these names. Default false.")
                 ], required: ["skeleton"])),
             MCPToolSchema(
+                name: "character_gun",
+                description: "Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. "
+                    + "The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size.",
+                inputSchema: S.object(properties: [
+                    "skeleton": S.string("Name or UUID of the armature, or of the mesh that follows it."),
+                    "gun": S.string("Which gun. The other kind is hidden if the hand holds it already.", enumValues: HumanGun.allCases.map(\.rawValue)),
+                    "moves": S.array(items: S.string("A move of this gun.", enumValues: HumanMove.allCases.filter { $0.gun != nil }.map(\.rawValue)), description: "Default all five moves of this gun."),
+                    "style": style, "speed": speed, "fps": fps, "replace": S.boolean("Make clips anew that already have these names. Default false.")
+                ], required: ["skeleton", "gun"])),
+            MCPToolSchema(
                 name: "motion_check",
                 description: "Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, "
                     + "whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.",
@@ -59,6 +69,7 @@ extension MCPToolRegistry {
             switch tool {
             case "character_add": return try await characterAdd(args, snapshot)
             case "character_moves": return try await characterMoves(args, snapshot)
+            case "character_gun": return try await characterGun(args, snapshot)
             default: return try motionCheck(args, snapshot)
             }
         } catch let error as PolyCoreError {
@@ -172,6 +183,22 @@ extension MCPToolRegistry {
                               "grip": try Self.grip(made.moves, rig.id, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, rig.id, isBow: true, in: done) ?? .null,
                               "gunGrip": try Self.gunGrip(made.moves, rig.id, in: done) ?? .null,
                               "next": .string("Look at a few frames with render_frame, or check the motion with motion_check.")]))
+    }
+
+    private func characterGun(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
+        let rig = try armature(try requireString("skeleton", in: args), in: snapshot)
+        guard let gun = try Self.choice(HumanGun.self, args["gun"], "gun") else { throw Self.refused("Say which gun: \(HumanGun.allCases.map(\.rawValue).joined(separator: " or ")).") }
+        var settings = try Self.moveSettings(args)
+        if args["moves"]?.arrayValue == nil { settings.moves = gun.moves }
+        let made = try snapshot.gunCommand(GunRequest(gun, skeletonID: rig.id, settings: settings), attach: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+        let done = try await applyRigging(made.command, from: snapshot, label: made.isNew ? "Add \(gun.title)" : "Add Moves")
+        func name(_ id: ObjectID?) -> JSONValue { id.flatMap { done.objects[$0]?.name }.map { .string($0) } ?? .null }
+        return .json(.object([
+            "skeleton": .string(rig.name), "gun": name(made.gunID), "gunID": .string(made.gunID.uuidString), "isNew": .bool(made.isNew),
+            "pieces": .object([gun == .pistol ? "slide" : "bolt": name(made.pieces.bolt), "magazine": name(made.pieces.magazine)]),
+            "hidden": .array(made.hidden.map { name($0) }), "clips": .array(made.moves.map(Self.describe)),
+            "next": .string("Look at a few frames with render_frame. The shot leaves at hitFrame. Write everything for your engine with game_asset_export.")
+        ]))
     }
 
     private func motionCheck(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) throws -> MCPToolCallResult {

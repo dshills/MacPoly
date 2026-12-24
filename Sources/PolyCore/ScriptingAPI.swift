@@ -210,6 +210,10 @@ public enum ScriptingAPI {
               returns: "id:id! skeletonID:id! clips:records! grip:record gunGrip:records"),
         .init("character.moves", .edit, "Gives an armature of a person ready moves, worked out for its own legs: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.",
               "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record gunGrip:records"),
+        .init("character.gun", .edit, "Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. "
+                  + "Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.",
+              "skeletonID:id! ids:ids! gun:" + choice(HumanGun.self) + "! moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag",
+              returns: "gunID:id! boltID:id! magazineID:id! isNew:flag! hidden:ids! clips:records!"),
         .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
               "skeletonID:id! clipID:id speed:number", returns: "clips:records!"),
         .init("motion.transfer", .edit, "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.",

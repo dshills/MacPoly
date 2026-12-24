@@ -38,6 +38,21 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertTrue(before.objects.isEmpty && before.skeletons.isEmpty && before.clips.isEmpty && before.materials.count == DocumentSnapshot.makeEmpty().materials.count, "one step back removes all of it")
     }
 
+    func testAnAgentGivesACharacterAGun() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
+        let before = await host.readSnapshot(), made = try await call("character_gun", #"{"skeleton":"Hero","gun":"pistol"}"#)
+        XCTAssertEqual(made["gun"]?.stringValue, "Hero Pistol")
+        XCTAssertEqual(made["pieces"]?["slide"]?.stringValue, "Hero Pistol Slide")
+        XCTAssertEqual(made["clips"]?.arrayValue?.compactMap { $0["move"]?.stringValue }, ["pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"])
+        XCTAssertNotNil(made["clips"]?.arrayValue?.first { $0["move"]?.stringValue == "pistolFire" }?["hitFrame"]?.intValue)
+        for wrong in [#"{"skeleton":"Hero","gun":"cannon"}"#, #"{"skeleton":"Hero"}"#, #"{"skeleton":"Hero","gun":"pistol","moves":["walk"],"replace":true}"#, #"{"skeleton":"Hero","gun":"pistol"}"#] {
+            try await call("character_gun", wrong, fails: true)
+        }
+        _ = try await host.undo()
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), before.semanticHash())
+    }
+
     /// An agent places a figure, then moves, turns and resizes it. It keeps its shape and its moves, and a game gets it at the origin.
     func testAFigureKeepsItsMovesWhereverAnAgentPutsIt() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk","attack"],"translation":[1,0,2],"turnDegrees":90}"#)

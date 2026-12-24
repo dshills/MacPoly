@@ -62,6 +62,7 @@ struct CharacterMovesPanel: View {
     @State private var moves = Set(HumanMove.basic)
     @State private var style = HumanMove.Style.natural
     @State private var speed = 1.0
+    @State private var givesGun = true
     @State private var checks: [MotionCheck]?
     @State private var revision: UInt64?
 
@@ -74,6 +75,10 @@ struct CharacterMovesPanel: View {
         ForEach(HumanGun.allCases, id: \.self) { gun in
             StudioCaption(gun.rawValue.capitalized)
             tiles(HumanMove.allCases.filter { $0.gun == gun }, columns: 5)
+        }
+        if !guns.isEmpty {
+            Toggle(guns.count == 1 ? "Put a \(guns[0].title) in the Hand" : "Put the Guns in the Hand", isOn: $givesGun).toggleStyle(.checkbox)
+                .help("Makes a simple gun that fits this body. Its slide or bolt and its magazine move in the clips").accessibilityIdentifier("macpoly.character.givesGun")
         }
         Picker("Feel", selection: $style) { ForEach(HumanMove.Style.allCases) { Text($0.title).tag($0) } }
             .pickerStyle(.segmented).accessibilityIdentifier("macpoly.character.style")
@@ -101,6 +106,9 @@ struct CharacterMovesPanel: View {
             }
         }
     }
+
+    /// The guns that the chosen moves need.
+    private var guns: [HumanGun] { HumanGun.allCases.filter { gun in moves.contains { $0.gun == gun } } }
 
     private var problem: String? {
         guard let rig else { return "Add a character or a human rig first." }
@@ -134,10 +142,36 @@ struct CharacterMovesPanel: View {
     private func add() {
         guard let rig else { return }
         let settings = HumanMoveSettings(moves: HumanMove.allCases.filter(moves.contains), style: style, speed: speed, replaces: true), scene = editor.committedSnapshot
-        editor.rig.calculate("Making Moves", editor: editor) { _, _ in try scene.humanMovesCommand(settings, skeletonID: rig.id) } then: { made in
+        let guns = givesGun ? guns : []
+        editor.rig.calculate("Making Moves", editor: editor) { _, _ in try Self.make(settings, guns: guns, for: rig.id, in: scene) } then: { made in
             guard editor.addMoves(made) else { return }
             check()
         }
+    }
+
+    /// The chosen moves, and the guns for them. With both guns, the hand shows the one whose moves come first.
+    private nonisolated static func make(_ settings: HumanMoveSettings, guns: [HumanGun], for rig: SkeletonID, in scene: DocumentSnapshot) throws -> (command: DocumentCommand, moves: [MadeMove]) {
+        guard !guns.isEmpty else { return try scene.humanMovesCommand(settings, skeletonID: rig) }
+        var now = scene, commands = [DocumentCommand](), made = [MadeMove]()
+        func add(_ command: DocumentCommand) throws {
+            now = try DocumentReducer.apply(command: command, to: now, selection: .init()).get().snapshot
+            commands.append(command)
+        }
+        var others = settings
+        others.moves = settings.moves.filter { move in !guns.contains { $0 == move.gun } }
+        if !others.moves.isEmpty {
+            let moves = try now.humanMovesCommand(others, skeletonID: rig)
+            try add(moves.command)
+            made += moves.moves
+        }
+        for gun in guns.reversed() {
+            var own = settings
+            own.moves = settings.moves.filter { $0.gun == gun }
+            let one = try now.gunCommand(GunRequest(gun, skeletonID: rig, settings: own), attach: { try BoneAttachmentMotion.command(for: $0, in: $1) })
+            try add(one.command)
+            made = one.moves + made // so that the first clip shows a gun in the hand
+        }
+        return (.batch(commands: commands, label: "Add Moves"), made)
     }
 
     private func check() {

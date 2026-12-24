@@ -4641,7 +4641,7 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "rig_animate", "motion_trails":
                 return try await handleRigging(name, arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
-            case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
+            case "character_add", "character_moves", "character_gun", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_add": return try await handleShapeKeyAdd(arguments)
             case "shape_key_set_weight": return try await handleShapeKeySetWeight(arguments)
