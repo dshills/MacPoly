@@ -143,7 +143,7 @@ enum ScriptCommand {
             case .finished(let value): outcome = value
             case .nothing: return fail(.invalidInput, "The script ended without finishing its session. Nothing was changed.")
             case .failed(let status): return fail(.invalidInput, "The script failed with exit code \(status). Nothing was changed.")
-            case .stopped: return fail(.interrupted, "The script was stopped. Nothing was changed.")
+            case .stopped, .outOfTime: return fail(.interrupted, "The script was stopped. Nothing was changed.")
             }
             if let result = outcome.apply(to: history) {
                 switch result {

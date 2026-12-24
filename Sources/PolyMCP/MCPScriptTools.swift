@@ -22,16 +22,22 @@ public final class MCPScriptTools: ScriptTools {
     private let host = ScriptToolHost()
     private let registry: MCPToolRegistry
     private let folder: URL?
+    private let isConfined: Bool
 
     /// `folder` is where short paths start, usually beside the script. Nil for a script without a file.
-    public init(folder: URL?) {
+    /// A confined script gets no tool that touches files.
+    public init(folder: URL?, isConfined: Bool = false) {
         self.folder = folder
+        self.isConfined = isConfined
         registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
     }
 
     public func prepare(_ tool: String, settings: Data) throws -> (settings: Data, folders: [URL]) {
         guard let schema = Self.byName[tool] else {
             throw ScriptError(.unknownCommand, Self.leftOut.contains(tool) ? "Scripts cannot use \(tool)." : Self.words(MCPToolGuide.unknownTool(tool)))
+        }
+        guard !isConfined || ConfinedTools.allowed.contains(tool) else {
+            throw ScriptError(.notPermitted, "\(tool) can use files, so a script in the sandbox cannot run it.")
         }
         guard var given = try JSONDecoder().decode(JSONValue.self, from: settings).objectValue else {
             throw ScriptError(.invalidRequest, "'settings' must be an object.")
@@ -45,9 +51,11 @@ public final class MCPScriptTools: ScriptTools {
             if Self.nameSettings.contains(name) {
                 guard !text.contains("/"), text != ".." else { throw ScriptError(.invalidCommand, "'\(name)' is a name, so it cannot hold '/'.") }
             } else if Self.fileSettings.contains(name) || Self.folderSettings.contains(name) {
+                guard !isConfined else { throw ScriptError(.notPermitted, "A script in the sandbox cannot use files, so leave out '\(name)'.") }
                 let place = try self.place(text)
                 given[name] = .string(place.path)
-                folders.append(Self.folderSettings.contains(name) ? place : place.deletingLastPathComponent())
+                // A link can lead to another folder.
+                folders.append(Self.folderSettings.contains(name) ? place : place.resolvingSymlinksInPath().deletingLastPathComponent())
             }
         }
         return (try JSONEncoder().encode(JSONValue.object(given)), folders)

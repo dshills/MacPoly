@@ -150,6 +150,22 @@ final class ScriptToolsTests: XCTestCase {
         }
     }
 
+    func testAConfinedScriptGetsNoFileTools() throws {
+        let names = Set(MCPScriptTools.schemas.map(\.name))
+        XCTAssertEqual(names.subtracting(ConfinedTools.allowed).subtracting(ConfinedTools.refused), [], "Decide whether a confined script can use these.")
+        XCTAssertEqual(ConfinedTools.allowed.union(ConfinedTools.refused).subtracting(names), [])
+        XCTAssertTrue(ConfinedTools.allowed.isDisjoint(with: ConfinedTools.refused))
+        let tools = MCPScriptTools(folder: folder, isConfined: true)
+        for name in ConfinedTools.refused {
+            XCTAssertThrowsError(try tools.prepare(name, settings: Data("{}".utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
+        }
+        for (name, settings) in [("render_frame", #"{"outputPath":"a.png"}"#), ("mesh_sculpt_stroke", #"{"object":"A","brush":"draw","points":[[0,0,0]],"stampPath":"/etc/hosts"}"#),
+                                 ("scene_reference_picture", #"{"action":"add","path":"~/Pictures/a.png"}"#)] {
+            XCTAssertThrowsError(try tools.prepare(name, settings: Data(settings.utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
+        }
+        XCTAssertEqual(try tools.prepare("object_add_light", settings: Data("{}".utf8)).folders, [])
+    }
+
     func testStopEndsALongTool() throws {
         let tools = MCPScriptTools(folder: nil), settings = Data(#"{"kind":"uvSphere","segments":512,"rings":256}"#.utf8)
         XCTAssertThrowsError(try tools.run("object_add_primitive", settings: settings, scene: .makeDefault(), selection: .init(), cancelled: { true })) {

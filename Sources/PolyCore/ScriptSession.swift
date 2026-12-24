@@ -91,6 +91,11 @@ public struct ScriptSession {
         self.services = services
     }
 
+    /// The script's own copy, as it is now.
+    public var current: (scene: DocumentSnapshot, selection: SelectionState) { (scene, selection) }
+    /// Goes up with every change to the copy.
+    public private(set) var changeCount = 0
+
     /// True once nothing more will be accepted.
     public var isClosed: Bool { state == .closed || state == .ready }
 
@@ -231,6 +236,7 @@ public struct ScriptSession {
         if next.edits.isEmpty, plan.selection != selection {
             edits.append(.selectObjects(ids: plan.selection.selectedObjectIDs))
         }
+        if !next.edits.isEmpty || plan.selection != selection { changeCount += 1 }
         hasEdits = hasEdits || !next.edits.isEmpty
         edits += next.edits
         next.edits = []
@@ -273,6 +279,7 @@ public struct ScriptSession {
             hasEdits = true
             // "result" may no longer mean the same parts.
             progress.authored = .init()
+            changeCount += 1
         } else if done.selection != selection {
             edits.append(.selectObjects(ids: done.selection.selectedObjectIDs))
         }

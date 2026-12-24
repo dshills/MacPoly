@@ -377,7 +377,7 @@ final class ScriptDesk {
     private func finish(_ ending: Swift.Result<ScriptResult, any Error>) {
         do {
             switch try ending.get() {
-            case .stopped: result = .unchanged("Stopped. Nothing in the project changed.")
+            case .stopped, .outOfTime: result = .unchanged("Stopped. Nothing in the project changed.")
             case .nothing: result = .unchanged("The script ended without changing the project.")
             case .failed(let status):
                 let printed = output.filter(\.isError).map(\.text).joined()
