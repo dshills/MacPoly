@@ -8,7 +8,7 @@ public extension CharacterBody {
         public var id: String { rawValue }
         public var title: String { self == .lowPoly ? "Low Poly" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
         /// Roughly how many triangles one figure has.
-        public var triangles: Int { [750, 17_000, 65_000, 250_000][levels] }
+        public var triangles: Int { [820, 17_000, 65_000, 250_000][levels] }
         var levels: Int { Self.allCases.firstIndex(of: self)! }
     }
 }
