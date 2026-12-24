@@ -31,6 +31,7 @@ public extension BoneAttachmentMotion {
         let (clip, tick) = try cue(moment, in: scene)
         let ids = try topmost(ids, in: scene).filter { $0 != link.characterID }
         guard !ids.isEmpty else { throw PolyCoreError.invalidOperation("Choose the object to pick up, not the character itself.") }
+        try refuseOtherClips(ids, moment, in: scene)
         let shown = try Shown(scene, moment), frame = try shown.bone(link)
         var change = BoneAttachmentChange(label: "Pick Up", placements: ids.compactMap { scene.objects[$0].map(BoneAttachmentChange.Placement.init) }, in: scene)
         change.notes += whereabouts(clip, moment, in: scene)
@@ -64,6 +65,7 @@ public extension BoneAttachmentMotion {
         let shown = try Shown(scene, moment)
         var seen = Set<ObjectID>()
         for id in ids where scene.objects[id] == nil { throw PolyCoreError.objectNotFound(id) }
+        try refuseOtherClips(ids, moment, in: scene)
         let ids = ids.filter { seen.insert($0).inserted && !held(shown, $0).isEmpty }
         guard !ids.isEmpty else { throw PolyCoreError.invalidOperation("No bone holds this at frame \(moment.frame). Go to a frame where one does.") }
         var change = BoneAttachmentChange(label: "Let Go", placements: ids.compactMap { scene.objects[$0].map(BoneAttachmentChange.Placement.init) }, in: scene)
@@ -203,6 +205,21 @@ extension BoneAttachmentMotion {
             }
         }
         return nil
+    }
+
+    /// A character that goes on with its own clip also plays the cues and keys of what it holds there. New cues in the shown clip
+    /// would cut across them, so they are made where the others are.
+    private static func refuseOtherClips(_ ids: [ObjectID], _ moment: Moment, in scene: DocumentSnapshot) throws {
+        guard let shown = moment.clipID.flatMap({ scene.clips[$0] }) else { return }
+        for (part, clip) in Companion.all(beside: shown, in: scene) {
+            let clips = Set([clip.id] + (clip.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? []))
+            for id in ids where part.things.contains(id) {
+                let hasCue = scene.propertyAnimation?.curves.contains { clips.contains($0.clipID) && $0.target.owner == id.rawValue && part.contains($0.target) } == true
+                let hasKeys = clips.contains { scene.clips[$0]?.tracks.contains { $0.target.isTransformChannel && $0.target.objectID == id && !$0.keyframes.isEmpty } == true }
+                guard hasCue || hasKeys else { continue }
+                throw PolyCoreError.invalidOperation("“\(scene.objects[id]?.name ?? "This object")” follows its keys in “\(clip.name)”, which its character plays by itself. Show “\(clip.name)” first, then do this there.")
+            }
+        }
     }
 
     /// Another strip that moves the object. Its keys and those of a drop would mix.

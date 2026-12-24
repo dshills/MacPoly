@@ -218,7 +218,7 @@ final class MovedCharacterTests: XCTestCase {
                 let clip = try XCTUnwrap(scene.clips.values.first { $0.name == "Hero.001 \(move.title)" }).id
                 for frame in [0, 7, 16] {
                     XCTAssertLessThan(off(try skin(scene, copy, clip, frame), try skin(hero.scene, hero.id, hero.clip(move), frame)), 2e-5, "\(move) \(frame)")
-                    XCTAssertEqual(try skin(scene, hero.id, clip, frame), try skin(scene, hero.id, clip, 0), "The first figure stands still meanwhile.")
+                    XCTAssertEqual(try skin(scene.withoutCompanions(), hero.id, clip, frame), try skin(scene.withoutCompanions(), hero.id, clip, 0), "The first figure is not in this clip.")
                 }
                 XCTAssertEqual(try MotionCheck(try XCTUnwrap(scene.clips[clip]), of: rig, in: scene).findings.map(\.message), [])
             }
@@ -230,6 +230,46 @@ final class MovedCharacterTests: XCTestCase {
             _ = try history.undo().get()
             XCTAssertEqual(history.currentSnapshot.semanticHash(), hero.scene.semanticHash())
         }
+    }
+
+    /// Only one clip is shown at a time. The other figures go on with the last one that was shown for them.
+    func testEveryFigureGoesOnWithItsOwnLastMove() throws {
+        let hero = try hero(), tall = ObjectID()
+        func show(_ clip: ClipID, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            var render = scene.renderSettings
+            render.activeClipID = clip
+            return try apply(.updateRenderSettings(render), to: scene)
+        }
+        var scene = try show(hero.clip(.attack), hero.scene)
+        let made = try scene.characterCommand(.init(.tall), name: "Tall", objectID: tall, at: [2, 0, 0], moves: .init(moves: [.idle, .walk]))
+        scene = try apply(made.command, to: scene)
+        XCTAssertEqual(scene.renderSettings.activeClipID, hero.clip(.attack))
+        // The new figure plays its first move at once.
+        let idle = made.moves[0].clipID, walk = made.moves[1].clipID
+        for frame in [0, 5, 12] { XCTAssertLessThan(off(try skin(scene, tall, hero.clip(.attack), frame), try skin(scene, tall, idle, frame)), 2e-5, "\(frame)") }
+        // The new one gets the stage, and the first one goes on attacking, from the start again when its move is over.
+        scene = try show(walk, scene)
+        let attack = try XCTUnwrap(scene.clips[hero.clip(.attack)]), length = try XCTUnwrap(attack.terminalKeyFrame ?? attack.endFrame + 1) - attack.startFrame
+        for frame in [0, 5, 12] {
+            let own = try skin(hero.scene, hero.id, attack.id, frame)
+            XCTAssertLessThan(off(try skin(scene, hero.id, walk, frame), own), 2e-5, "\(frame)")
+            XCTAssertLessThan(off(try skin(scene, hero.id, walk, frame + length), own), 2e-5, "\(frame) again")
+            XCTAssertLessThan(off(try skin(scene, tall, walk, frame), try skin(scene.withoutCompanions(), tall, walk, frame)), 1e-9)
+        }
+        // A copy goes on with what the first one shows.
+        let twin = try apply(.duplicateObjects(objectIDs: [tall], linked: false, offset: [2, 0, 0]), to: scene), id = try XCTUnwrap(twin.objectOrder.first { twin.objects[$0]?.name == "Tall.001" })
+        for frame in [0, 9] { XCTAssertLessThan(off(try skin(twin, id, walk, frame), try skin(twin, tall, walk, frame)), 2e-5) }
+        // A sampled clip holds its own keys only.
+        let baked = try AnimationEvaluator.bakedAction(snapshot: scene, clipID: walk)
+        for track in baked.tracks {
+            guard case .jointRotation(hero.rig, _) = track.target else { continue }
+            XCTAssertTrue(track.keyframes.allSatisfy { $0.value == track.keyframes[0].value }, "The first figure stays at rest in it.")
+        }
+        // Replacing or deleting the clip.
+        let anew = try apply(try scene.humanMovesCommand(.init(moves: [.attack], style: .heavy, replaces: true), skeletonID: hero.rig).command, to: scene)
+        XCTAssertEqual(anew.skeletons[hero.rig]?.carrier?.clipID, attack.id)
+        let gone = try apply(.deleteClip(clipID: attack.id), to: scene)
+        XCTAssertEqual(SceneEvaluator().evaluate(snapshot: gone, clipID: walk, frame: 3, quality: .full).diagnostics.filter { $0.severity == .error }.map(\.message), [])
     }
 
     /// Clothes share the bones of the body on purpose.

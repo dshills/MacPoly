@@ -471,6 +471,7 @@ private struct BVHWriter {
         var scope = DocumentSnapshot.makeEmpty()
         scope.skeletons[skeleton.id] = skeleton
         scope.clips[clip.id] = clip
+        scope = scope.withoutCompanions()
         let basis = coordinates.basis
         var previous: [JointID:V] = [:]
         for f in clip.startFrame...last {

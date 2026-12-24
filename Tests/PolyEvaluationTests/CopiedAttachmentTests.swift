@@ -14,8 +14,8 @@ final class CopiedAttachmentTests: XCTestCase {
         try DocumentReducer.apply(command: command, to: scene, selection: SelectionState(), nextRevision: scene.revision + 1).get().snapshot
     }
 
-    private func add(_ name: String, at place: SIMD3<Double> = .zero, turn: Double = 0, to scene: inout DocumentSnapshot) throws -> Figure {
-        let id = ObjectID(), made = try scene.characterCommand(.init(), name: name, objectID: id, at: place, turn: turn, moves: .init(moves: [.walk]))
+    private func add(_ name: String, at place: SIMD3<Double> = .zero, turn: Double = 0, move: HumanMove = .walk, to scene: inout DocumentSnapshot) throws -> Figure {
+        let id = ObjectID(), made = try scene.characterCommand(.init(), name: name, objectID: id, at: place, turn: turn, moves: .init(moves: [move]))
         scene = try apply(made.command, to: scene)
         let bone = try XCTUnwrap(scene.weaponGrip(skeletonID: made.skeletonID)).bone
         return Figure(id: id, rig: made.skeletonID, hand: try XCTUnwrap(scene.skeletons[made.skeletonID]?.joints.first { $0.name == bone }?.id), clip: made.moves[0].clipID)
@@ -41,6 +41,12 @@ final class CopiedAttachmentTests: XCTestCase {
     private func hand(_ hero: Figure, _ frame: Int, _ scene: DocumentSnapshot, clip: ClipID? = nil, line: UInt = #line) throws -> simd_double4x4 {
         let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: clip ?? hero.clip, frame: frame)
         return try XCTUnwrap(packet.skeletons.first { $0.id == hero.rig }?.jointWorldMatrices[hero.hand], line: line)
+    }
+
+    private func show(_ clip: ClipID, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        var render = scene.renderSettings
+        render.activeClipID = clip
+        return try apply(.updateRenderSettings(render), to: scene)
     }
 
     private func beside(_ matrix: simd_double4x4) -> simd_double4x4 { Transform(translation: step).matrix * matrix }
@@ -110,7 +116,9 @@ final class CopiedAttachmentTests: XCTestCase {
         XCTAssertEqual(heroes.scene.objects[sword], scene.objects[sword])
         for frame in frames {
             assertSamePlace(try world(sword, hero.clip, frame, heroes.scene), try world(sword, hero.clip, frame, scene), 1e-12)
-            assertSamePlace(try world(sword, second.clip, frame, heroes.scene), try world(sword, second.clip, 0, heroes.scene), 1e-12, "The second hero moves no sword.")
+            assertSamePlace(try world(sword, second.clip, frame, heroes.scene), try world(sword, hero.clip, frame, scene), 1e-9, "The first hero goes on with it.")
+            let bare = heroes.scene.withoutCompanions()
+            assertSamePlace(try world(sword, second.clip, frame, bare), try world(sword, second.clip, 0, bare), 1e-12, "The second hero moves no sword.")
         }
     }
 
@@ -148,6 +156,43 @@ final class CopiedAttachmentTests: XCTestCase {
         for frame in all { assertSamePlace(try world(sword, hero.clip, frame, blades.scene), try world(sword, hero.clip, frame, scene), 1e-12, "first, frame \(frame)") }
     }
 
+    /// The guard is on stage. The hero and its copy walk on by themselves, take their swords and drop them at their own frames.
+    func testSwordsFollowTheClipTheirOwnCharacterPlays() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let hero = try add("Hero", at: [1, 0, 2], turn: 40, to: &scene), sword = try addSword(in: hero, to: &scene), lying = scene
+        scene = try apply(.changeAttachments(BoneAttachmentMotion.pickUp([sword], with: BoneAttachmentMotion.link(hero.rig, hero.hand, in: scene), in: scene, at: .init(clipID: hero.clip, frame: 5))), to: scene)
+        scene = try apply(.changeAttachments(BoneAttachmentMotion.letGo([sword], in: scene, at: .init(clipID: hero.clip, frame: 14))), to: scene)
+        let alone = scene, walk = try XCTUnwrap(scene.clips[hero.clip]), length = (walk.terminalKeyFrame ?? walk.endFrame + 1) - walk.startFrame
+        let made = try copy([hero.id, sword], in: try show(hero.clip, scene)), second = try twin(of: hero, made, from: scene), blade = try XCTUnwrap(made.copies[sword])
+        XCTAssertEqual(made.scene.skeletons[second.rig]?.carrier?.clipID, second.clip)
+        scene = made.scene
+        let guardsman = try add("Guard", at: [6, 0, 0], move: .run, to: &scene)
+        for stage in [try show(guardsman.clip, scene), try show(hero.clip, scene), try show(second.clip, scene)] {
+            for frame in [0, 3, 5, 9, 13, 14, 17, length + 3, length + 9, length + 14] {
+                let shown = try XCTUnwrap(stage.renderSettings.activeClipID)
+                // The shown clip does not repeat by itself. The others do.
+                let first = shown == hero.clip ? frame : frame % length, other = shown == second.clip ? frame : frame % length
+                assertSamePlace(try world(sword, shown, frame, stage), try world(sword, hero.clip, first, alone), 1e-6, "first, frame \(frame)")
+                assertSamePlace(try world(blade, shown, frame, stage), beside(try world(sword, hero.clip, other, alone)), 1e-6, "copy, frame \(frame)")
+            }
+        }
+
+        // A cue in the guard's clip would cut across the hero's own, so it says where to make it.
+        let stage = try show(guardsman.clip, scene), now = BoneAttachmentMotion.Moment(clipID: guardsman.clip, frame: 9)
+        XCTAssertThrowsError(try BoneAttachmentMotion.letGo([sword], in: stage, at: now)) { XCTAssertTrue($0.localizedDescription.contains("Show “Hero Walk” first"), $0.localizedDescription) }
+        XCTAssertThrowsError(try BoneAttachmentMotion.pickUp([sword], with: BoneAttachmentMotion.link(guardsman.rig, guardsman.hand, in: stage), in: stage, at: now))
+
+        // Without cues of its own, the sword is let go in the shown clip, where the walking hand is then.
+        var plain = try attach(sword, hero, lying)
+        let sentry = try add("Guard", at: [6, 0, 0], move: .run, to: &plain)
+        plain = try show(sentry.clip, plain)
+        let before = plain
+        plain = try apply(.changeAttachments(BoneAttachmentMotion.letGo([sword], in: plain, at: .init(clipID: sentry.clip, frame: 9))), to: plain)
+        for frame in [0, 4, 9] { assertSamePlace(try world(sword, sentry.clip, frame, plain), try world(sword, sentry.clip, frame, before), 1e-6, "held, frame \(frame)") }
+        for frame in [12, 19] { assertSamePlace(try world(sword, sentry.clip, frame, plain), try world(sword, sentry.clip, 9, before), 1e-6, "dropped, frame \(frame)") }
+        XCTAssertGreaterThan(simd_distance(try world(sword, sentry.clip, 0, before).columns.3, try world(sword, sentry.clip, 9, before).columns.3), 1e-3)
+    }
+
     /// An animation made of strips has its cues on a layer of its own, which both swords share.
     func testCuesOnThePropsLayerStay() throws {
         var scene = DocumentSnapshot.makeEmpty()
@@ -161,9 +206,12 @@ final class CopiedAttachmentTests: XCTestCase {
         let made = try copy([hero.id, sword], in: scene), second = try twin(of: hero, made, from: scene), blade = try XCTUnwrap(made.copies[sword])
         XCTAssertEqual(made.scene.influenceCurves(of: [blade]).map(\.clipID), scene.influenceCurves(of: [sword]).map(\.clipID))
         for frame in frames { assertSamePlace(try world(sword, story.id, frame, made.scene), try world(sword, story.id, frame, scene), 1e-12) }
-        let grip = try hand(second, 5, made.scene, clip: story.id).inverse * world(blade, story.id, 5, made.scene)
-        assertSamePlace(try world(blade, story.id, 9, made.scene), try hand(second, 9, made.scene, clip: story.id) * grip, 1e-6)
-        assertSamePlace(try world(blade, story.id, 20, made.scene), beside(try world(sword, story.id, 20, scene)), 1e-6, "Dropped beside the first one.")
+        for frame in [0, 3, 5, 9, 14, 20] { assertSamePlace(try world(blade, story.id, frame, made.scene), beside(try world(sword, story.id, frame, scene)), 1e-6, "copy, frame \(frame)") }
+        // The hero goes on with its strips, cues and all, while somebody else is shown.
+        var busy = try show(story.id, scene)
+        let guardsman = try add("Guard", at: [6, 0, 0], move: .run, to: &busy)
+        XCTAssertEqual(busy.skeletons[hero.rig]?.carrier?.clipID, story.id)
+        for frame in [0, 3, 5, 9, 14, 20] { assertSamePlace(try world(sword, guardsman.clip, frame, busy), try world(sword, story.id, frame, scene), 1e-9, "own strips, frame \(frame)") }
     }
 
     /// One clip moves both the horse and its rider, who gets off at frame 14.
@@ -177,6 +225,7 @@ final class CopiedAttachmentTests: XCTestCase {
         scene = try apply(.changeAttachments(BoneAttachmentMotion.attach([rider.id], to: BoneAttachmentMotion.link(horse.rig, saddle.id, in: scene), in: scene, at: .init(clipID: rider.clip, frame: 0))), to: scene)
         scene = try apply(.changeAttachments(BoneAttachmentMotion.letGo([rider.id], in: scene, at: .init(clipID: rider.clip, frame: 14))), to: scene)
 
+        scene = try show(rider.clip, scene)
         let ids = [horse.id, rider.id, sword], made = try copy(ids, in: scene), second = try twin(of: rider, made, from: scene)
         XCTAssertEqual(made.scene.skeletons.count, 4)
         XCTAssertEqual(made.scene.clips.count, scene.clips.count * 2, "A clip that moves two figures is copied once.")
@@ -185,6 +234,18 @@ final class CopiedAttachmentTests: XCTestCase {
             for id in ids {
                 assertSamePlace(try world(made.copies[id]!, second.clip, frame, made.scene), beside(try world(id, rider.clip, frame, scene)), 1e-6, "\(scene.objects[id]!.name), frame \(frame)")
                 assertSamePlace(try world(id, rider.clip, frame, made.scene), try world(id, rider.clip, frame, scene), 1e-12, "first \(scene.objects[id]!.name), frame \(frame)")
+            }
+        }
+        // Both play the one new clip, and go on with it while somebody else is shown.
+        let steed = try XCTUnwrap(made.scene.objects[made.copies[horse.id]!]?.kind.meshData?.skinBinding?.skeletonID)
+        XCTAssertEqual([steed, second.rig].map { made.scene.skeletons[$0]?.carrier?.clipID }, [second.clip, second.clip])
+        XCTAssertEqual([horse.rig, rider.rig].map { made.scene.skeletons[$0]?.carrier?.clipID }, [rider.clip, rider.clip])
+        var watched = made.scene
+        let guardsman = try add("Guard", at: [9, 0, 0], move: .run, to: &watched)
+        for frame in frames {
+            for id in ids {
+                assertSamePlace(try world(made.copies[id]!, guardsman.clip, frame, watched), try world(made.copies[id]!, second.clip, frame, made.scene), 1e-9, "beside the guard, copy of \(scene.objects[id]!.name), frame \(frame)")
+                assertSamePlace(try world(id, guardsman.clip, frame, watched), try world(id, rider.clip, frame, scene), 1e-9, "beside the guard, \(scene.objects[id]!.name), frame \(frame)")
             }
         }
         // The second horse carries its own rider and sword, and needs nothing of the first group.
@@ -232,6 +293,7 @@ final class CopiedAttachmentTests: XCTestCase {
             XCTAssertEqual(link.skeletonID, scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID, line: line)
             let clip = try XCTUnwrap(scene.influenceCurves(of: [blade.id]).first?.clipID, line: line)
             XCTAssertNil(was.clips[clip], "The cue is in a clip that came along.", line: line)
+            XCTAssertEqual(scene.skeletons[link.skeletonID]?.carrier?.clipID, clip, "It plays that clip by itself.", line: line)
             for frame in frames {
                 let shown = try world(id, clip, frame, scene).inverse * world(blade.id, clip, frame, scene)
                 assertSamePlace(shown, try world(hero.id, hero.clip, frame, shop).inverse * world(sword, hero.clip, frame, shop), 1e-6, "frame \(frame)", line: line)

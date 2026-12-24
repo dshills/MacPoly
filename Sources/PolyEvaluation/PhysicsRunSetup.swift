@@ -80,6 +80,12 @@ struct PhysicsSetup {
         return result
     }
 
+    /// Clips that carrying characters play by themselves beside the source.
+    private func ownClips(_ rigs: Set<SkeletonID>) -> [(rig: SkeletonResource, clip: AnimationClip)] {
+        guard let source, !rigs.isEmpty else { return [] }
+        return snapshot.companions(of: source).filter { rigs.contains($0.rig.id) }
+    }
+
     func closure(_ start: [ObjectID], following next: (ObjectID) -> [ObjectID]) -> Set<ObjectID> {
         var seen = Set<ObjectID>(), pending = start
         while let id = pending.popLast() { if seen.insert(id).inserted { pending += next(id) } }
@@ -136,7 +142,7 @@ struct PhysicsSetup {
         if snapshot.propertyAnimation?.isEmpty == false || source?.action?.layers.isEmpty == false { return true }
         if source?.tracks.contains(where: { $0.target.isTransformChannel && ids.contains($0.target.objectID) }) == true { return true }
         let rigs = carryingRigs(ids)
-        if !rigs.isEmpty, source?.tracks.contains(where: { CurveTarget.track($0.target).joint.map { rigs.contains($0.skeleton) } == true }) == true { return true }
+        if !rigs.isEmpty, source?.tracks.contains(where: { CurveTarget.track($0.target).joint.map { rigs.contains($0.skeleton) } == true }) == true || !ownClips(rigs).isEmpty { return true }
         return ids.contains { id in
             snapshot.objects[id]?.constraints.contains { constraint in
                 guard constraint.enabled else { return false }
@@ -327,7 +333,11 @@ struct PhysicsSetup {
         if let source {
             // Other tracks count too, because the result carries copies of them.
             feed("clip \(source.preciseFPS) \(source.startFrame) \(source.endFrame)")
-            let clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
+            var clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
+            for (rig, clip) in ownClips(carryingRigs(reading)) {
+                feed("own clip \(rig.id.uuidString) \(clip.id.uuidString) \(clip.preciseFPS) \(clip.startFrame) \(clip.endFrame) \(clip.terminalKeyFrame ?? -1)")
+                clips += [clip.id] + (clip.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
+            }
             var seen = Set<ClipID>()
             for clip in clips.compactMap({ seen.insert($0).inserted ? snapshot.clips[$0] : nil }) {
                 feed("tracks of " + clip.id.uuidString)

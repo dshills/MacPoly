@@ -201,7 +201,12 @@ final class CarriedAttachmentTests: XCTestCase {
         let twin = ObjectID(), body = try XCTUnwrap(scene.objects[hero.id])
         var pair = try apply(.addObject(object: SceneObject(id: twin, name: "Twin", collectionID: body.collectionID, transform: Transform(translation: [4, 0, 0]), kind: body.kind)), to: scene)
         pair = try apply(.changeAttachments(BoneAttachmentMotion.attach([sword], to: BoneLink(skeletonID: hero.rig, jointID: hero.hand, characterID: twin), in: pair, at: .init(clipID: hero.clip, frame: 0))), to: pair)
-        func rest(_ s: DocumentSnapshot) throws -> simd_double4x4 { try XCTUnwrap(SceneEvaluator().evaluate(snapshot: s, clipID: nil, frame: 0).worldMatrices[sword]) }
+        func rest(_ s: DocumentSnapshot) throws -> simd_double4x4 {
+            var still = s
+            still.clips = [:]
+            still.renderSettings.activeClipID = nil
+            return try XCTUnwrap(SceneEvaluator().evaluate(snapshot: still, clipID: nil, frame: 0).worldMatrices[sword])
+        }
         let held = try rest(pair)
         let alone = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: false), in: pair, at: .init(clipID: hero.clip, frame: 0)), to: pair)
         XCTAssertEqual(alone.objects[sword]?.isAttachedToBone, true)
@@ -228,5 +233,22 @@ final class CarriedAttachmentTests: XCTestCase {
             let world = try XCTUnwrap(sampler.sample(setup.tick(frame)).worlds[sword])
             assertSamePlace(world, try shown(sword, hero, scene, frame).object, 1e-9, "frame \(frame)")
         }
+
+        // Another character is shown, and the hero goes on with its own walk. The run sees the same sword as the canvas.
+        let guardsman = try add("Guard", at: [6, 0, 0], to: &scene)
+        XCTAssertEqual(scene.skeletons[hero.rig]?.carrier?.clipID, hero.clip)
+        let beside = PhysicsSetup(scene, sourceClipID: guardsman.clip)
+        XCTAssertTrue(beside.isAnimated(beside.placing))
+        var other = PhysicsSampler(beside.trimmed(to: beside.placing), clipID: guardsman.clip), places = [simd_double4x4]()
+        for frame in [0, 5, 16] {
+            let world = try XCTUnwrap(other.sample(beside.tick(frame)).worlds[sword])
+            assertSamePlace(world, try XCTUnwrap(SceneEvaluator().evaluate(snapshot: scene, clipID: guardsman.clip, frame: frame).worldMatrices[sword]), 1e-9, "beside, frame \(frame)")
+            assertSamePlace(world, try shown(sword, hero, scene, frame).object, 1e-9, "its own walk, frame \(frame)")
+            places.append(world)
+        }
+        XCTAssertGreaterThan(simd_distance(places[0].columns.3, places[1].columns.3), 1e-3)
+        let digest = try beside.digest()
+        scene.clips[hero.clip]?.tracks.removeAll { if case .jointRotation = $0.target { true } else { false } }
+        XCTAssertNotEqual(try PhysicsSetup(scene, sourceClipID: guardsman.clip).digest(), digest, "The run depends on the hero's own clip.")
     }
 }

@@ -43,8 +43,8 @@ final class BoneAttachmentExchangeTests: XCTestCase {
     }
 
     /// The eight corners of the sword in the scene, sorted so that files may order vertices as they like.
-    private func corners(_ doc: DocumentSnapshot, frame: Int, line: UInt = #line) throws -> [SIMD3<Double>] {
-        let sword = try XCTUnwrap(doc.objects.values.first { $0.name == "Sword" }, line: line), clip = try XCTUnwrap(doc.clips.values.first, line: line)
+    private func corners(_ doc: DocumentSnapshot, frame: Int, clip name: String? = nil, line: UInt = #line) throws -> [SIMD3<Double>] {
+        let sword = try XCTUnwrap(doc.objects.values.first { $0.name == "Sword" }, line: line), clip = try XCTUnwrap(doc.clips.values.first { name == nil || $0.name == name }, "\(doc.clips.values.map(\.name))", line: line)
         let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: clip.startFrame + frame)
         XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics)", line: line)
         let world = try XCTUnwrap(packet.worldMatrices[sword.id], line: line), mesh = try XCTUnwrap(sword.kind.meshData.flatMap { doc.meshes[$0.meshID] }, line: line)
@@ -181,6 +181,52 @@ final class BoneAttachmentExchangeTests: XCTestCase {
             let points = mesh.vertices.map { world.transformPoint(SIMD3($0.position.x, $0.position.y, $0.position.z)) }
             XCTAssertFalse(points.isEmpty)
             for p in try corners(doc, frame: 6) { XCTAssertLessThan(points.map { simd_distance($0, p) }.min() ?? .infinity, 1e-4, "USD \(note)") }
+        }
+    }
+
+    /// The guard is shown and the hero walks on by itself. A file with one pose shows the scene as it is. A file with clips keeps
+    /// the cues in the hero's clip, and the sword lies still in the guard's.
+    func testFilesFollowTheClipTheHeroPlays() throws {
+        var doc = DocumentSnapshot.makeEmpty(name: "Two")
+        func apply(_ command: DocumentCommand) throws { doc = try DocumentReducer.apply(command: command, to: doc, selection: SelectionState(), nextRevision: doc.revision + 1).get().snapshot }
+        let made = try doc.characterCommand(CharacterBody(.hero), name: "Hero", at: [1, 0, 2], turn: 40, moves: .init(moves: [.walk]))
+        try apply(made.command)
+        let blade = MeshHandle.cube(size: [0.05, 0.8, 0.02]), clip = made.moves[0].clipID, grip = try XCTUnwrap(doc.weaponGrip(skeletonID: made.skeletonID))
+        let hand = try XCTUnwrap(doc.skeletons[made.skeletonID]?.joints.first { $0.name == grip.bone })
+        let sword = SceneObject(name: "Sword", collectionID: doc.rootCollectionID, transform: Transform(translation: grip.position), kind: .mesh(.init(meshID: blade.meshID, materialSlots: [nil])))
+        try apply(.addObject(object: sword, mesh: blade))
+        try apply(.changeAttachments(BoneAttachmentMotion.pickUp([sword.id], with: BoneAttachmentMotion.link(made.skeletonID, hand.id, in: doc), in: doc, at: .init(clipID: clip, frame: 5))))
+        try apply(.changeAttachments(BoneAttachmentMotion.letGo([sword.id], in: doc, at: .init(clipID: clip, frame: 14))))
+        let more = try doc.characterCommand(CharacterBody(.tall), name: "Guard", at: [5, 0, 0], moves: .init(moves: [.run]))
+        try apply(more.command)
+        var render = doc.renderSettings
+        render.activeClipID = more.moves[0].clipID
+        try apply(.updateRenderSettings(render))
+        XCTAssertEqual(doc.skeletons[made.skeletonID]?.carrier?.clipID, clip)
+
+        func assertSame(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>], _ note: String, line: UInt = #line) {
+            XCTAssertFalse(b.isEmpty, note, line: line)
+            for p in a { XCTAssertLessThan(b.map { simd_distance($0, p) }.min() ?? .infinity, 1e-4, note, line: line) }
+        }
+        for frame in [9, 17] {
+            let scene = try corners(doc, frame: frame, clip: "Guard Run")
+            assertSame(try corners(doc, frame: frame, clip: "Hero Walk"), scene, "scene \(frame)")
+            for format in [ExchangeFormat.glb, .fbx, .usda] {
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + format.rawValue)
+                defer { try? FileManager.default.removeItem(at: file) }
+                try ExchangeRegistry.write(format, snapshot: doc, to: file, frame: frame, approved: Set(ExchangeLossCode.allCases))
+                let still = try ExchangeRegistry.read(format, from: file).snapshot, copy = try XCTUnwrap(still.objects.values.first { $0.name == "Sword" })
+                let world = try XCTUnwrap(SceneEvaluator().evaluate(snapshot: still).worldMatrices[copy.id]), mesh = try XCTUnwrap(copy.kind.meshData.flatMap { still.meshes[$0.meshID] })
+                assertSame(scene, mesh.vertices.map { world.transformPoint(SIMD3($0.position.x, $0.position.y, $0.position.z)) }, "\(format) pose \(frame)")
+            }
+        }
+        let bare = doc.withoutCompanions()
+        for (note, read) in [("GLB", try glb(doc).doc), ("FBX", try fbx(doc).doc)] {
+            for frame in [0, 5, 9, 14, 17] {
+                for name in ["Hero Walk", "Guard Run"] {
+                    assertSame(try corners(bare, frame: frame, clip: name), try corners(read.withoutCompanions(), frame: frame, clip: name), "\(note) \(name) \(frame)")
+                }
+            }
         }
     }
 

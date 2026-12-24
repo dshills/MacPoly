@@ -45,6 +45,7 @@ struct FBXExporter {
         self.options = options
         let original = source
         var source = source.withoutVisualNodes(averaging: true), stuck: String?
+        if options.frame == nil { source = source.withoutCompanions() }
         do { source = try source.settlingRigs() } catch { stuck = error.localizedDescription }
         snapshot = source
         packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(name: ""), clipID: nil, frame: 0, quality: .full)

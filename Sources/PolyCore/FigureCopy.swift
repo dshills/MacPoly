@@ -134,6 +134,12 @@ extension DocumentSnapshot {
             clips[made.id] = made
             figures.clips[clip.id] = made.id
         }
+        // Each copy goes on with what its first one is playing. Several that play one clip together get the one new clip.
+        let shown = source.renderSettings.activeClipID.flatMap { source.clips[$0] }
+        for (old, rig) in rigs {
+            let playing = shown?.moves(old, in: source) == true ? shown?.id : source.skeletons[old]?.carrier?.clipID
+            skeletons[rig.id]?.carrier?.clipID = playing.flatMap { figures.clips[$0] }
+        }
     }
 
     /// How far a copy was moved from the first one, in the space of its parent.

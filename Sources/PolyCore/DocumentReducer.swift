@@ -1628,7 +1628,9 @@ public enum DocumentReducer {
                     if let clipID = settings.activeClipID, next.clips[clipID] == nil {
                         throw PolyCoreError.clipNotFound(clipID)
                     }
+                    let shown = next.renderSettings.activeClipID
                     next.renderSettings = settings
+                    if settings.activeClipID != shown { next.rememberClip(settings.activeClipID) }
 
                 case .setActiveCamera(let camID):
                     if let camID {
@@ -1659,6 +1661,7 @@ public enum DocumentReducer {
                         throw PolyCoreError.duplicateIdentifier("Clip \(clip.id.uuidString)")
                     }
                     try validateClip(clip)
+                    for rig in Set(next.skeletons.keys) where clip.moves(rig, in: next) { next.offerClip(clip, to: rig) }
                     next.clips[clip.id] = clip
                     if next.renderSettings.activeClipID == nil {
                         next.renderSettings.activeClipID = clip.id
@@ -1750,6 +1753,10 @@ public enum DocumentReducer {
                     clip.tracks[trackIndex] = track
                     next.clips[clipID] = clip
                     affectedObjectIDs = [target.objectID]
+                    switch target {
+                    case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): next.offerClip(clip, to: rig)
+                    default: break
+                    }
 
                 case .deleteKeyframes(let clipID, let keyIDs):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
@@ -1966,7 +1973,10 @@ public enum DocumentReducer {
                        next.objects.values.contains(where: { $0.kind.meshData?.skinBinding?.skeletonID == skeleton.id }) {
                         throw PolyCoreError.invalidOperation("Reordering or deleting joints would invalidate skin indices. Unbind first.")
                     }
+                    // An edit of the bones may have started before the figure got its clip.
+                    let clip = next.skeletons[skeleton.id]?.carrier?.clipID
                     next.skeletons[skeleton.id] = skeleton
+                    if skeleton.carrier?.clipID == nil { next.skeletons[skeleton.id]?.carrier?.clipID = clip }
 
                 case .deleteSkeleton(let skeletonID):
                     guard next.skeletons[skeletonID] != nil else {

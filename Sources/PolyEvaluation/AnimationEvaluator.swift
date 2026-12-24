@@ -212,7 +212,9 @@ public struct AnimationEvaluator: Sendable {
         var shapeKeyWeights: [ShapeKeyID: Double] = [:]
 
         // Resolve strip timing once, then blend in authored order over the previous layer.
-        for sample in clip.actionSamples(at: tick) {
+        // Figures that this clip leaves alone go on with their own.
+        let samples = Companion.samples(of: clip, at: tick, in: snapshot)
+        for (sample, part) in samples {
             guard let source = snapshot.clips[sample.clipID] else {
                 diagnostics.append(DiagnosticItem(code: "ANIM_ACTION_MISSING", severity: .error,
                     message: "Missing action in '\(clip.name)'.", targetEntity: sample.clipID.uuidString))
@@ -227,6 +229,7 @@ public struct AnimationEvaluator: Sendable {
                     guard let remapped = slot.remap(track.target) else { continue }
                     target = remapped
                 } else { target = track.target }
+                if let part, !part.contains(target) { continue }
                 switch target {
                 case .objectTranslation(let oid):
                     guard let object = snapshot.objects[oid] else { continue }
@@ -1604,5 +1607,76 @@ enum ConstraintEvaluator {
         case .negY: axisCorrection = Quatd(axis: SIMD3<Double>(1, 0, 0), angleDegrees: 90.0)
         }
         return (camQuat * axisCorrection).normalized() ?? camQuat
+    }
+}
+
+/// What a figure moves by itself: its bones, its goals, its shapes and what its bones hold, but not its way through the scene.
+struct Companion {
+    let rig: SkeletonID, figure: ObjectID?
+    /// Objects whose keys belong to the figure: goals, and what hangs on its bones. Below a bone, their keys go along with it.
+    private(set) var things: Set<ObjectID>
+    /// The rules that hold them. Picking up and letting go are keys of these.
+    private(set) var holds = Set<UUID>()
+
+    private init(_ rig: SkeletonResource, held: [SkeletonID: [ObjectID]], in scene: DocumentSnapshot) {
+        self.rig = rig.id
+        let owner = rig.carrier?.objectID
+        figure = owner
+        things = Set(rig.ikConstraints.flatMap(\.objectIDs).filter { scene.objects[$0]?.parentID == owner })
+        for id in held[rig.id] ?? [] {
+            things.insert(id)
+            holds.formUnion(scene.objects[id]?.constraints.filter { $0.kind.attachment?.bone.skeletonID == rig.id }.map(\.id) ?? [])
+        }
+        // A rider's own clip can say where the rider gets on and off.
+        if let owner, let object = scene.objects[owner], object.isAttachedToBone {
+            things.insert(owner)
+            holds.formUnion(object.constraints.filter { $0.kind.attachment != nil }.map(\.id))
+        }
+    }
+
+    /// All that plays at a tick of the shown clip. Figures that it leaves alone come first, each repeating its own clip at that
+    /// clip's length, so the shown clip has the last word on everything it has keys for.
+    static func samples(of clip: AnimationClip, at tick: Int64, in scene: DocumentSnapshot) -> [(sample: ActionSample, part: Companion?)] {
+        all(beside: clip, in: scene).flatMap { part, own in own.actionSamples(at: own.repeated(tick - clip.startTick)).map { ($0, part) } }
+            + clip.actionSamples(at: tick).map { ($0, nil) }
+    }
+
+    static func all(beside clip: AnimationClip, in scene: DocumentSnapshot) -> [(part: Companion, clip: AnimationClip)] {
+        let found = scene.companions(of: clip)
+        guard !found.isEmpty else { return [] }
+        var held = [SkeletonID: [ObjectID]]()
+        for (id, object) in scene.objects where object.isAttachedToBone {
+            for rig in Set(object.constraints.compactMap { $0.kind.attachment?.bone.skeletonID }) { held[rig, default: []].append(id) }
+        }
+        return found.map { (Companion($0.rig, held: held, in: scene), $0.clip) }
+    }
+
+    func contains(_ target: TrackTarget) -> Bool {
+        switch target {
+        case .jointTranslation(rig, _), .jointRotation(rig, _), .jointScale(rig, _): true
+        case .shapeKeyWeight(let id, _): id == figure
+        case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): things.contains(id)
+        default: false
+        }
+    }
+
+    func contains(_ path: AnimatedPath) -> Bool {
+        switch path.channel {
+        case .constraintInfluence: path.element.map(holds.contains) == true
+        case .jointX, .jointY, .jointZ: path.owner == rig.rawValue
+        case .shapeWeight: path.owner == figure?.rawValue
+        case .locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ: things.contains(ObjectID(rawValue: path.owner))
+        default: false
+        }
+    }
+}
+
+private extension AnimationClip {
+    /// The tick of this clip after `time` has passed, when it plays over and over.
+    func repeated(_ time: Int64) -> Int64 {
+        let length = (terminalKeyTick ?? tick(atFrame: endFrame + 1)) - startTick
+        guard length > 0 else { return startTick }
+        let rest = time % length
+        return startTick + (rest < 0 ? rest + length : rest)
     }
 }

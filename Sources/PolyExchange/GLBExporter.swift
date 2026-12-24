@@ -184,6 +184,7 @@ public enum GLBExporter {
         // 0. Replace detail levels and collision with ordinary objects on a copy.
         let source = snapshot
         var snapshot = snapshot.withoutVisualNodes(), options = options
+        if options.currentPoseFrame == nil { snapshot = snapshot.withoutCompanions() }
         do { snapshot = try snapshot.settlingRigs() } catch {
             errors.append(DiagnosticItem(code: "GLB_RIG_PLACE", severity: .error, message: error.localizedDescription))
         }

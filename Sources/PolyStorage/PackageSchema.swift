@@ -3015,7 +3015,9 @@ public enum PackageCodec {
 
         // Written only where it is used, so that other rigs keep their bytes.
         if let carrier = skeleton.carrier {
-            obj["carrier"] = .object(["objectID": .string(carrier.objectID.uuidString), "inverse": .array(carrier.inverse.values.map { .double($0 == 0 ? 0 : $0) })])
+            var item: [String: CanonicalJSONValue] = ["objectID": .string(carrier.objectID.uuidString), "inverse": .array(carrier.inverse.values.map { .double($0 == 0 ? 0 : $0) })]
+            if let clip = carrier.clipID { item["clipID"] = .string(clip.uuidString) }
+            obj["carrier"] = .object(item)
         }
 
         if !skeleton.poseOverrides.isEmpty {
@@ -3207,11 +3209,13 @@ public enum PackageCodec {
             }
         }
         if let value = dict["carrier"] {
-            guard let item = value.objectValue, Set(item.keys) == ["objectID", "inverse"], let id = item["objectID"]?.stringValue.flatMap({ ObjectID(uuidString: $0) }),
+            guard let item = value.objectValue, Set(item.keys).subtracting(["clipID"]) == ["objectID", "inverse"], let id = item["objectID"]?.stringValue.flatMap({ ObjectID(uuidString: $0) }),
                   let numbers = item["inverse"]?.arrayValue?.compactMap(\.doubleValue), let inverse = try? ChildOfInverse(values: numbers) else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "The carrier needs an object and an affine inverse.")
             }
-            skeleton.carrier = RigCarrier(objectID: id, inverse: inverse)
+            let clip = item["clipID"]?.stringValue.flatMap { ClipID(uuidString: $0) }
+            guard item["clipID"] == nil || clip != nil else { throw StorageError.schemaValidationFailed(member: member, detail: "The clip of a figure needs an id.") }
+            skeleton.carrier = RigCarrier(objectID: id, inverse: inverse, clipID: clip)
         }
         return (skeleton, lossless)
     }
