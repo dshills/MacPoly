@@ -1318,6 +1318,57 @@ impl FromJson for CharacterAddResult {
     }
 }
 
+/// The fields of character.hair.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterHairFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    pub style: Option<&'a str>,
+    /// locks, cards, strands
+    pub finish: Option<&'a str>,
+    pub length: Option<f64>,
+    pub volume: Option<f64>,
+    pub parting: Option<f64>,
+    pub curl: Option<f64>,
+    pub mess: Option<f64>,
+    pub density: Option<f64>,
+    pub seed: Option<i64>,
+    pub color: Option<Color>,
+}
+
+impl Fields for CharacterHairFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("style", &self.style);
+        out.optional("finish", &self.finish);
+        out.optional("length", &self.length);
+        out.optional("volume", &self.volume);
+        out.optional("parting", &self.parting);
+        out.optional("curl", &self.curl);
+        out.optional("mess", &self.mess);
+        out.optional("density", &self.density);
+        out.optional("seed", &self.seed);
+        out.optional("color", &self.color);
+    }
+}
+
+/// What character.hair returns.
+#[derive(Clone, Debug)]
+pub struct CharacterHairResult {
+    pub id: String,
+    pub triangles: i64,
+}
+
+impl FromJson for CharacterHairResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(CharacterHairResult {
+            id: needed(json, "id")?,
+            triangles: needed(json, "triangles")?,
+        })
+    }
+}
+
 /// The fields of character.moves.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterMovesFields<'a> {
@@ -2390,6 +2441,11 @@ impl Scene {
     /// Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
     pub fn character_add(&self, fields: CharacterAddFields) -> Result<CharacterAddResult> {
         self.command("character.add", &fields)
+    }
+
+    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+    pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
+        self.command("character.hair", &fields)
     }
 
     /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.

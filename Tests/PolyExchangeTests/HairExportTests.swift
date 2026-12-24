@@ -10,8 +10,10 @@ final class HairExportTests: XCTestCase {
         let plain = try run(empty.characterCommand(CharacterBody(.hero), name: "Hero", objectID: hero, moves: .init(moves: [.walk])).command, empty)
         for finish in [HairStyle.Finish.locks, .cards] {
             let scene = try run(plain.hairCommand(HairStyle(.ponytail, finish: finish), on: hero).command, plain)
-            let (data, report) = try GLBExporter.exportGLB(snapshot: scene)
-            XCTAssertEqual(report.warnings, try GLBExporter.exportGLB(snapshot: plain).1.warnings)
+            // Losses that the character has without hair, such as its other moves and the light, are not about hair.
+            let options = GLBExportOptions(approvedLosses: [.animation, .lighting])
+            let (data, report) = try GLBExporter.exportGLB(snapshot: scene, options: options)
+            XCTAssertEqual(Set(report.losses.map(\.code)), Set(try GLBExporter.exportGLB(snapshot: plain, options: options).1.losses.map(\.code)), "hair loses nothing more")
             let length = data.subdata(in: 12..<16).withUnsafeBytes { Int($0.loadUnaligned(as: UInt32.self)) }
             let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data.subdata(in: 20..<(20 + length))) as? [String: Any])
             let nodes = try XCTUnwrap(json["nodes"] as? [[String: Any]]), skins = try XCTUnwrap(json["skins"] as? [[String: Any]])

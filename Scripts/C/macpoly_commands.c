@@ -627,6 +627,29 @@ mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_f
     return result;
 }
 
+mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields) {
+    mp_character_hair_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "style", fields.style, false);
+    mp_put_text(&w, "finish", fields.finish, false);
+    if (fields.length.set) mp_put_double(&w, "length", fields.length.value);
+    if (fields.volume.set) mp_put_double(&w, "volume", fields.volume.value);
+    if (fields.parting.set) mp_put_double(&w, "parting", fields.parting.value);
+    if (fields.curl.set) mp_put_double(&w, "curl", fields.curl.value);
+    if (fields.mess.set) mp_put_double(&w, "mess", fields.mess.value);
+    if (fields.density.set) mp_put_double(&w, "density", fields.density.value);
+    if (fields.seed.set) mp_put_long(&w, "seed", fields.seed.value);
+    if (fields.color.set) mp_put_numbers(&w, "color", (double[]){fields.color.red, fields.color.green, fields.color.blue, fields.color.opacity}, 4);
+    const mp_json *reply = mp_command(scene, "character.hair", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.triangles = (long)mp_value(mp_get(reply, "triangles"));
+    return result;
+}
+
 mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields) {
     mp_character_moves_result result = {0};
     if (mp_failed(scene)) return result;

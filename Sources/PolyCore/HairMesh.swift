@@ -165,6 +165,8 @@ extension HairMesh {
 extension GroomResource {
     /// Hairs along given lines, rooted at the nearest places of a mesh.
     static func hairs(on mesh: MeshHandle, lines: [[SIMD3<Double>]], radius: Double, children: Int = 5, shape: GroomShape = .plain) throws -> GroomResource {
+        // One groomed hair holds up to 32 pieces.
+        let lines = lines.map { $0.count > 33 ? GroomShape.resampled($0, 32) : $0 }
         let index = try mesh.makeSurfaceIndex().get(), rooted = lines.compactMap { line in line.first.flatMap { index.nearest(to: $0) }.map { ($0, line) } }
         let planted = try empty(on: mesh, children: children, clump: 0.35).planting(on: mesh, hits: rooted.map(\.0), length: 1, radius: radius, segments: 1)
         var guides = planted.guides

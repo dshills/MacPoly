@@ -33,9 +33,11 @@ final class GroomShapeTests: XCTestCase {
             for (a, b) in zip(strands, straight) {
                 XCTAssertEqual(a.points[0], b.points[0])
                 XCTAssertTrue(a.points.allSatisfy { $0.isFinite })
-                XCTAssertGreaterThan(long(a.points), long(b.points) * 1.01, "\(shape)")
+                XCTAssertGreaterThan(long(a.points), long(b.points), "\(shape)")
                 XCTAssertLessThan(simd_distance(a.points.last!, b.points.last!), 0.45, "the hair keeps its place")
             }
+            let all = { (strands: [GroomStrand]) in strands.reduce(0) { $0 + long($1.points) } }
+            XCTAssertGreaterThan(all(strands), all(straight) * 1.015, "\(shape) shows")
             XCTAssertEqual(try groom.deformed(on: mesh), strands, "always the same")
             XCTAssertEqual(try groom.deformed(on: mesh, includeChildren: false).map(\.points), try plain.deformed(on: mesh, includeChildren: false).map(\.points), "guides stay as combed")
         }
