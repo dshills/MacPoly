@@ -151,6 +151,14 @@ public struct AssetLibraries: Codable, Equatable, Sendable {
         self.ignored = ignored
     }
 
+    /// Where the app keeps the artist's list. Tests and off-screen runs have one of their own.
+    public static var artistFile: URL {
+        let process = ProcessInfo.processInfo
+        let folder = process.environment["MACPOLY_ISOLATED_DEFAULTS"] == "1"
+            ? FileManager.default.temporaryDirectory.appending(path: "MacPoly-\(process.processIdentifier)") : URL.applicationSupportDirectory.appending(path: "MacPoly")
+        return folder.appending(path: "AssetLibraries.json")
+    }
+
     public static func load(from file: URL) -> Self {
         guard let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 4 << 20,
               let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }

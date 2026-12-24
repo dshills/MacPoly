@@ -1,0 +1,161 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import PolyStorage
+import simd
+
+/// The asset library for agents. An asset arrives through the same edit as one dragged onto the canvas.
+extension MCPToolRegistry {
+    static let assetSchemas: [MCPToolSchema] = {
+        typealias S = MCPSchemaBuilder
+        return [MCPToolSchema(
+            name: "asset_library",
+            description: "Find and add models, materials and worlds from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.",
+            inputSchema: S.object(properties: [
+                "action": S.string("list finds assets, use adds one here, mark offers something of this project, unmark takes that back.", enumValues: ["list", "use", "mark", "unmark"]),
+                "library": S.string("Project or folder on disk to look in. Leave it out for this project and the artist's own libraries."),
+                "search": S.string("list: words that all have to appear in the name, tags, catalog, author or project."),
+                "catalog": S.string("list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs."),
+                "asset": S.string("use: name or ID from list. Required for use."),
+                "method": S.string("use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.", enumValues: AssetMethod.allCases.map(\.rawValue)),
+                "position": S.vec3("use: point in world meters that a model stands on. Default is the middle of the ground."),
+                "normal": S.vec3("use: direction the surface there faces. Default is up."),
+                "object": S.string("use: mesh object that gets a material. mark and unmark: the object."),
+                "slot": S.integer("use: material slot of the object, from 0. Default 0."),
+                "collection": S.string("mark and unmark: name or ID of a collection."),
+                "material": S.string("mark and unmark: name or ID of a material."),
+                "world": S.boolean("mark and unmark: true for the sky, light and finish of the scene."),
+                "tags": S.array(items: S.string("Tag"), description: "mark: words to find it by."),
+                "author": S.string("mark: who made it."),
+                "summary": S.string("mark: a short description.")
+            ], required: ["action"]))]
+    }()
+
+    func handleAssetLibrary(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        func fail(_ message: String, _ next: String) -> MCPToolError { MCPToolError(code: "ASSET_LIBRARY", message: message, suggestedAction: next) }
+        let known = Self.assetSchemas[0].inputSchema.objectValue?["properties"]?.objectValue ?? [:]
+        if let stray = args.keys.sorted().first(where: { known[$0] == nil }) {
+            throw fail("asset_library has no setting '\(stray)'. Nothing was changed.", "Use \(known.keys.sorted().joined(separator: ", ")).")
+        }
+        func text(_ key: String) throws -> String? {
+            guard let raw = args[key], !raw.isNull else { return nil }
+            guard let value = raw.stringValue else { throw fail("'\(key)' is not text.", "Give '\(key)' as text.") }
+            return value.isEmpty ? nil : value
+        }
+        func vector(_ key: String) throws -> SIMD3<Double>? {
+            guard let raw = args[key], !raw.isNull else { return nil }
+            guard let value = raw.vec3Value, value.isFinite else { throw fail("'\(key)' is not a point.", "Give '\(key)' as [x, y, z].") }
+            return value
+        }
+        let snapshot = await host.readSnapshot(), file = await host.readFileURL()
+
+        func find() async throws -> (entries: [AssetEntry], unreadable: [URL]) {
+            let place = try text("library").map(resolvePathURL)
+            if let place, !FileManager.default.fileExists(atPath: place.path) {
+                throw fail("There is nothing at \(place.path).", "Give the path of a .macpoly project or a folder with projects.")
+            }
+            let own = place == nil ? AssetCatalog.assets(in: snapshot, url: file) : []
+            return await Task.detached {
+                var libraries = AssetLibraries()
+                if let place { libraries.add(place) } else { libraries = .load(from: AssetLibraries.artistFile) }
+                let found = await AssetIndex().entries(in: libraries.allProjects())
+                return (own + found.entries.filter { place != nil || $0.projectID != snapshot.documentID }, found.unreadable)
+            }.value
+        }
+
+        switch try requireString("action", in: args) {
+        case "list":
+            let found = try await find(), search = try text("search") ?? "", catalog = try text("catalog").map(AssetMark.catalog(from:))
+            let shown = found.entries.filter { $0.matches(search) && (catalog.map($0.isIn(catalog:)) ?? true) }
+            return .json(.object([
+                "revision": .int(Int64(snapshot.revision)), "count": .int(Int64(shown.count)),
+                // A large library would flood the reply.
+                "assets": .array(shown.prefix(200).map(Self.assetReport)),
+                "catalogs": .array(AssetCatalog.catalogs(of: found.entries).map { .string($0) }),
+                "unreadable": .array(found.unreadable.map { .string($0.path) })
+            ]))
+        case "use":
+            let key = try requireString("asset", in: args)
+            guard let method = try text("method").map(AssetMethod.init(rawValue:)) ?? .reuse else {
+                throw fail("There is no such method.", "Use reuse, append or link.")
+            }
+            let entries = try await find().entries
+            let matches = entries.filter { $0.target.id.uuidString.caseInsensitiveCompare(key) == .orderedSame || $0.name.caseInsensitiveCompare(key) == .orderedSame }
+            guard let entry = matches.first else { throw fail("No asset is called '\(key)'.", "Use action list to see what there is, or give 'library'.") }
+            guard matches.count == 1 else {
+                throw fail("\(matches.count) assets are called '\(key)'.", "Give the ID from list as 'asset'. If the ID is the same too, give the project as 'library'.")
+            }
+            var slot: AssetImport.Slot?
+            if entry.target.kind == .material {
+                guard let name = try text("object") else { throw fail("“\(entry.name)” is a material and needs an object.", "Give the mesh object that gets it as 'object'.") }
+                let object = try resolveMeshObject(name, in: snapshot).0
+                let index = args["slot"].map(\.intValue) ?? 0
+                guard let index, index >= 0, index < max(1, object.kind.meshData?.materialSlots.count ?? 0) else {
+                    throw fail("“\(object.name)” has no such material slot.", "Use a slot from 0 to \(max(1, object.kind.meshData?.materialSlots.count ?? 0) - 1).")
+                }
+                slot = .init(objectID: object.id, index: Int(index))
+            }
+            let point = try vector("position") ?? .zero, normal = try vector("normal") ?? SIMD3(0, 1, 0)
+            guard simd_length(normal) > 1e-9 else { throw fail("'normal' has no length.", "Give a direction such as [0, 1, 0].") }
+            let isHome = entry.projectID == snapshot.documentID, target = entry.target, name = entry.name
+            guard isHome || entry.url != nil else { throw fail("The project with “\(name)” was never saved.", "Save it with project_save first.") }
+            let made = try await Task.detached {
+                let source = isHome ? snapshot : try LibraryArchive.read(entry.url!)
+                let extract = try AssetExtract(target, from: source)
+                let placement = extract.root == nil ? matrix_identity_double4x4 : AssetPlacement.matrix(
+                    bounds: SceneEvaluator().evaluate(snapshot: extract.snapshot, frame: 0).sceneBounds, point: point, normal: simd_normalize(normal))
+                return try AssetImport(target, from: source, path: entry.url.map { LibraryArchive.reference(to: $0, from: file) } ?? source.name,
+                                       method: method, into: snapshot, placement: placement, slot: slot)
+            }.value
+            let after = try await host.applyCommand(made.command, label: nil).snapshot
+            var result: [String: JSONValue] = ["revision": .int(Int64(after.revision)), "asset": Self.assetReport(entry), "notes": .array(made.notes.map { .string($0) })]
+            if let id = made.objectID { result["objectID"] = .string(id.uuidString); result["objectName"] = .string(after.objects[id]?.name ?? "") }
+            if let id = made.materialID { result["materialID"] = .string(id.uuidString); result["materialName"] = .string(after.materials[id]?.name ?? "") }
+            return .json(.object(result))
+        case let action where action == "mark" || action == "unmark":
+            var targets = [AssetTarget]()
+            if let name = try text("object") { targets.append(.object(try resolveObject(name, in: snapshot).id)) }
+            if let name = try text("material") { targets.append(.material(try resolveMaterial(name, in: snapshot).id)) }
+            if let name = try text("collection") {
+                let matches = snapshot.collections.values.filter { $0.id != snapshot.rootCollectionID && ($0.name == name || $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame) }
+                guard matches.count == 1 else {
+                    throw fail(matches.isEmpty ? "No collection is called '\(name)'." : "More than one collection is called '\(name)'.", "Give the ID of a collection.")
+                }
+                targets.append(.collection(matches[0].id))
+            }
+            if args["world"]?.boolValue == true { targets.append(.world) }
+            guard targets.count == 1, let target = targets.first else {
+                throw fail("\(action) needs exactly one thing.", "Give one of object, collection, material or world.")
+            }
+            if action == "unmark" {
+                guard snapshot.asset(target) != nil else { throw fail("“\(snapshot.assetName(target) ?? "")” is not an asset.", "Use action list to see what is.") }
+                let after = try await host.applyCommand(AssetMark.remove([target], in: snapshot), label: nil).snapshot
+                return .json(.object(["revision": .int(Int64(after.revision)), "assetID": .string(target.id.uuidString), "name": .string(after.assetName(target) ?? "")]))
+            }
+            var mark = snapshot.asset(target) ?? AssetMark(target: target)
+            if args["catalog"] != nil { mark.catalog = try text("catalog") ?? "" }
+            if args["author"] != nil { mark.author = try text("author") ?? "" }
+            if args["summary"] != nil { mark.summary = try text("summary") ?? "" }
+            if let raw = args["tags"], !raw.isNull {
+                guard let list = raw.arrayValue, case let tags = list.compactMap(\.stringValue), tags.count == list.count else {
+                    throw fail("'tags' is not a list of words.", "Give tags as [\"wood\", \"chair\"].")
+                }
+                mark.tags = tags
+            }
+            let after = try await host.applyCommand(AssetMark.set(mark, in: snapshot), label: nil).snapshot
+            guard let entry = AssetCatalog.assets(in: after, url: file).first(where: { $0.target == target }) else { throw fail("The asset is gone.", "Try again.") }
+            return .json(.object(["revision": .int(Int64(after.revision)), "asset": Self.assetReport(entry),
+                                  "next": .string("Save the project. Other projects can use the asset from then on.")]))
+        default: throw fail("There is no such action.", "Use list, use, mark or unmark.")
+        }
+    }
+
+    private static func assetReport(_ entry: AssetEntry) -> JSONValue {
+        .object([
+            "assetID": .string(entry.target.id.uuidString), "name": .string(entry.name), "kind": .string(entry.target.kind.rawValue),
+            "catalog": .string(entry.catalog), "tags": .array(entry.tags.map { .string($0) }), "author": .string(entry.author),
+            "summary": .string(entry.summary), "project": .string(entry.projectName), "path": entry.url.map { .string($0.path) } ?? .null,
+            "hasPicture": .bool(entry.picture != nil)
+        ])
+    }
+}
