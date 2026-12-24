@@ -70,13 +70,19 @@ final class ParticleTests: XCTestCase {
 
     /// Waits until the background is done. The limit is work, not time: something endless reaches it, a busy computer does not.
     private func rest(_ store: ParticleStore, _ document: DocumentID) async throws {
+        try await wait { store.progress(of: document).first?.isSolving != true }
+    }
+
+    /// Waits as long as it takes, but for no more than 60 seconds of work, so that a busy Mac changes nothing.
+    private func wait(file: StaticString = #filePath, line: UInt = #line, until isDone: () -> Bool) async throws {
         func work() -> Int {
             var usage = rusage()
             getrusage(RUSAGE_SELF, &usage)
             return usage.ru_utime.tv_sec + usage.ru_stime.tv_sec
         }
         let limit = work() + 60
-        while store.progress(of: document).first?.isSolving == true, work() < limit { try await Task.sleep(for: .milliseconds(5)) }
+        while !isDone(), work() < limit { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(isDone(), "Still waiting after 60 seconds of work.", file: file, line: line)
     }
 
     // MARK: PART-01
@@ -461,14 +467,16 @@ final class ParticleTests: XCTestCase {
 
     func testTheCanvasNeverWaitsAndHearsWhenAFrameIsReady() async throws {
         let (scene, id) = try busy(), doc = scene.doc, store = ParticleStore(), clip = doc.renderSettings.activeClipID, tick = scene.tick(50)
-        let ready = expectation(forNotification: ParticleStore.didChange, object: store) { _ in
-            ((try? store.frame(doc, clipID: clip, emitter: id, tick: tick, waits: false))?.isExact ?? false)
+        let heard = OSAllocatedUnfairLock(initialState: false)
+        let observer = NotificationCenter.default.addObserver(forName: ParticleStore.didChange, object: store, queue: nil) { _ in
+            if (try? store.frame(doc, clipID: clip, emitter: id, tick: tick, waits: false))?.isExact == true { heard.withLock { $0 = true } }
         }
-        ready.assertForOverFulfill = false
+        defer { NotificationCenter.default.removeObserver(observer) }
         let start = ContinuousClock.now, first = try store.frame(doc, clipID: clip, emitter: id, tick: tick, waits: false)
         XCTAssertLessThan(ContinuousClock.now - start, .milliseconds(100))
         XCTAssertFalse(first.isExact)
-        await fulfillment(of: [ready], timeout: 60)
+        try await wait { heard.withLock { $0 } }
+        XCTAssertTrue(heard.withLock { $0 }, "No notification came with the frame.")
         let shown = try store.frame(doc, clipID: clip, emitter: id, tick: tick, waits: false)
         XCTAssertEqual(ParticleScene.bits(shown), ParticleScene.bits(try scene.frame(id, 50)))
         // It goes on to the end of the clip.
@@ -539,6 +547,84 @@ final class ParticleTests: XCTestCase {
         _ = try store.frame(doc, clipID: nil, emitter: id, tick: tick, waits: false)
         XCTAssertEqual(store.progress(of: doc.documentID).first?.isSolving, true)
         store.forget(doc.documentID)
+    }
+
+    /// How the work is cut follows the clock, so the cut may not change one bit: neither for particles in flight, nor on an obstacle, nor stuck to it.
+    func testTheSizeOfABatchChangesNothing() throws {
+        for hit in [ParticleEmitter.Hit.bounce, .stick] {
+            var scene = ParticleScene()
+            let id = try scene.add("Rain", at: [0, 1.5, 0], scale: [3, 1, 3], particles: ParticleEmitter(endFrame: 20, rate: 3000, burst: 18_000, life: .init(100), hit: hit, seed: 5))
+            let rock = try scene.add("Rock", .uvSphere(radius: 1, segments: 24, rings: 12), physics: .init(kind: .obstacle))
+            try scene.animate(rock, [(0, [0, 0, 0]), (24, [0.5, 0.5, 0])])
+            try scene.run(.addObject(object: SceneObject(name: "Swirl", collectionID: scene.doc.rootCollectionID, kind: .empty,
+                                                         forceField: ForceField(kind: .turbulence, strength: 3)), mesh: nil))
+            let doc = scene.doc, tick = scene.tick(24)
+            func solve(_ batch: Int?) throws -> ParticleFrame {
+                try ParticleThreads.$fixedBatch.withValue(batch) { try ParticleStore().frame(doc, clipID: doc.renderSettings.activeClipID, emitter: id, tick: tick, waits: true) }
+            }
+            let usual = try solve(nil), bits = ParticleScene.bits(usual)
+            XCTAssertGreaterThan(usual.count, 18_000)
+            for batch in [1, 37, 512, 16_384, 1 << 30] { XCTAssertTrue(ParticleScene.bits(try solve(batch)) == bits, "\(hit), batches of \(batch)") }
+            // The rock was in the way of some.
+            var free = scene
+            try free.run(.deleteObjects(objectIDs: [rock], keepChildren: false))
+            let open = try ParticleStore().frame(free.doc, clipID: doc.renderSettings.activeClipID, emitter: id, tick: tick, waits: true)
+            XCTAssertFalse(ParticleScene.bits(open) == bits)
+        }
+    }
+
+    /// Ten quick edits of a large obstacle: old setups stop, and nothing keeps a closed document.
+    func testSetupsDoNotPileUp() async throws {
+        func alive() -> Int { ParticleSetup.count.withLock { $0.alive } }
+        try await wait { alive() == 0 }
+        ParticleSetup.count.withLock { $0.most = 0 }
+        var scene = ParticleScene()
+        let rock = try scene.add("Boulder", .uvSphere(radius: 2, segments: 250, rings: 101), physics: .init(kind: .obstacle))
+        let id = try scene.add("Rain", at: [0, 4, 0], scale: [3, 1, 3], particles: ParticleEmitter(rate: 0, burst: 200, life: .init(100)))
+        let store = ParticleStore()
+        var most = 0
+        for edit in 1...10 {
+            try scene.run(.setTransform(objectID: rock, transform: Transform(scale: SIMD3(repeating: 1 + Double(edit) / 10))))
+            _ = try store.frame(scene.doc, clipID: nil, emitter: id, tick: scene.tick(5), waits: false)
+            try await Task.sleep(for: .milliseconds(60))
+            most = max(most, alive())
+        }
+        XCTAssertGreaterThan(most, 0)
+        XCTAssertLessThanOrEqual(ParticleSetup.count.withLock { $0.most }, 2)
+        // The last one is used, and stays for the next frame.
+        try await rest(store, scene.doc.documentID)
+        let shown = try store.frame(scene.doc, clipID: nil, emitter: id, tick: scene.tick(5), waits: false)
+        XCTAssertTrue(shown.isExact)
+        XCTAssertEqual(ParticleScene.bits(shown), ParticleScene.bits(try ParticleStore().frame(scene.doc, clipID: nil, emitter: id, tick: scene.tick(5), waits: true)))
+        try await wait { alive() == 0 }
+        XCTAssertEqual(alive(), 0)
+        // Closed while a setup is at work.
+        try scene.run(.setTransform(objectID: rock, transform: Transform(scale: SIMD3(repeating: 3))))
+        _ = try store.frame(scene.doc, clipID: nil, emitter: id, tick: scene.tick(5), waits: false)
+        try await wait { alive() > 0 }
+        store.forget(scene.doc.documentID)
+        try await wait { alive() == 0 && store.runCount == 0 }
+        XCTAssertEqual(alive(), 0)
+        XCTAssertEqual(store.runCount, 0, "A closed document is still held.")
+    }
+
+    /// The shape of a large obstacle takes seconds. A stop does not wait for it, and leaves nothing half done behind.
+    func testAStopDuringTheSetupIsQuickAndLeavesNoTrace() throws {
+        var scene = ParticleScene()
+        try scene.add("Boulder", .uvSphere(radius: 2, segments: 300, rings: 201), physics: .init(kind: .obstacle))
+        let id = try scene.add("Rain", at: [0, 4, 0], scale: [3, 1, 3], particles: ParticleEmitter(rate: 0, burst: 200, life: .init(100)))
+        let doc = scene.doc, store = ParticleStore(), tick = scene.tick(20)
+        // Measured from a point in time, not from the last question: a long silence before that question is the fault to find.
+        for _ in 0..<3 {
+            let stop = ContinuousClock.now + .milliseconds(50)
+            XCTAssertThrowsError(try store.frame(doc, clipID: nil, emitter: id, tick: tick, waits: true) { .now < stop }) {
+                XCTAssertTrue($0 is CancellationError, "\($0)")
+            }
+            XCTAssertLessThan(ContinuousClock.now - stop, .milliseconds(500))
+        }
+        let after = try store.frame(doc, clipID: nil, emitter: id, tick: tick, waits: true)
+        XCTAssertEqual(ParticleScene.bits(after), ParticleScene.bits(try ParticleStore().frame(doc, clipID: nil, emitter: id, tick: tick, waits: true)))
+        XCTAssertEqual(after.count, 200)
     }
 
     func testAProblemIsReportedWithoutBlockingTheCanvas() async throws {

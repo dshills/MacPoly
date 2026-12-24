@@ -382,15 +382,25 @@ struct ParticleMotion: Sendable {
 }
 
 /// Runs a job on every part of a range, on as many threads as there are. False when `keepGoing` stopped it.
+/// The job may not depend on how the range is cut: the time a batch takes decides that, so that a stop is
+/// noticed soon on a slow or busy Mac too. Batches never get so small that waiting for the threads costs more than the work.
 enum ParticleThreads {
+    /// Tests set the size of every batch here, to show that it changes nothing.
+    @TaskLocal static var fixedBatch: Int?
+
     static func run(_ count: Int, part: Int = 512, keepGoing: () -> Bool, _ job: @Sendable (Range<Int>) -> Void) -> Bool {
-        var start = 0
+        let most = part * 32, least = part
+        let fixed = fixedBatch
+        var start = 0, batch = fixed ?? least
         while start < count {
             guard keepGoing() else { return false }
-            let end = min(count, start + part * 32), parts = (end - start + part - 1) / part, first = start
+            let end = min(count, start + batch), size = max(1, min(part, (batch + 31) / 32)), parts = (end - start + size - 1) / size, first = start
+            let began = ContinuousClock.now
             if parts == 1 { job(start..<end) } else {
-                DispatchQueue.concurrentPerform(iterations: parts) { i in job(first + i * part..<min(end, first + (i + 1) * part)) }
+                DispatchQueue.concurrentPerform(iterations: parts) { i in job(first + i * size..<min(end, first + (i + 1) * size)) }
             }
+            let took = ContinuousClock.now - began
+            if fixed != nil { } else if took < .milliseconds(12) { batch = min(most, batch * 2) } else if took > .milliseconds(35) { batch = max(least, batch / 2) }
             start = end
         }
         return keepGoing()
