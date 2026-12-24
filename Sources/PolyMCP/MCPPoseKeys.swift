@@ -18,7 +18,7 @@ extension MCPToolRegistry {
             name: "rig_animate",
             description: "Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. "
                 + "Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. "
-                + "The clip is added if the project has none by that name. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. "
+                + "The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. "
                 + #"Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24."#,
             inputSchema: S.object(properties: [
                 "skeleton": S.string("Armature name or UUID."),

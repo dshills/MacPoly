@@ -61,11 +61,22 @@ final class HeroJobTests: XCTestCase {
                 XCTAssertEqual(l, left, accuracy: 0.01, "left at \(frame)")
                 XCTAssertEqual(r, right, accuracy: 0.01, "right at \(frame)")
             }
+            // The leg slows down toward each end of its swing, as a curve does and an even turn does not.
+            let early = try await turn("Thigh.L", clip: "Walk", frame: 1), start = try await turn("Thigh.L", clip: "Walk", frame: 0)
+            let mid = try await turn("Thigh.L", clip: "Walk", frame: 6), later = try await turn("Thigh.L", clip: "Walk", frame: 7)
+            XCTAssertLessThan(abs(early - start), abs(later - mid) * 0.6)
             // Sending the same poses again gives the same clip. Nothing piles up.
             try await call("rig_animate", walk)
         }
         let scene = await host.readSnapshot()
         XCTAssertEqual(scene.clips.count, 1)
+        // Other poses leave nothing of the old ones behind.
+        try await call("rig_animate", #"{"skeleton":"Hero Rig","clip":"Walk","smooth":false,"keys":[{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":10}]},{"frame":24,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":10}]}]}"#)
+        for frame in [3, 12, 19] {
+            let now = try await turn("Thigh.L", clip: "Walk", frame: frame)
+            XCTAssertEqual(now, 10, accuracy: 0.01, "frame \(frame)")
+        }
+        _ = try await host.undo()
         _ = try await host.undo(); _ = try await host.undo(); _ = try await host.undo()
         let before = await host.readSnapshot()
         XCTAssertTrue(before.clips.isEmpty, "Each call is one undo step.")
@@ -101,7 +112,7 @@ final class HeroJobTests: XCTestCase {
         """#)
         let done = await host.readSnapshot(), clip = try XCTUnwrap(done.clips.values.first), after = try XCTUnwrap(done.skeletons[rig.id])
         let still = rig.restWorldMatrices()
-        func foot(at frame: Int) throws -> (turn: Double, bend: Double) {
+        func angles(at frame: Int) throws -> (turn: Double, bend: Double) {
             let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: done, clipID: clip.id, frame: frame).pose
             let worlds = SkinningEvaluator.evaluateSkeleton(after, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: done, pose: pose)).jointWorldMatrices
             func angle(_ id: JointID) -> Double {
@@ -112,12 +123,12 @@ final class HeroJobTests: XCTestCase {
         }
         var bend = 0.0
         for frame in 0...12 {
-            let now = try foot(at: frame)
+            let now = try angles(at: frame)
             XCTAssertEqual(now.turn, 0, accuracy: 0.1, "frame \(frame)")
             bend = max(bend, now.bend)
         }
         XCTAssertGreaterThan(bend, 5, "The leg above has to move, or this shows nothing.")
-        let tilted = try foot(at: 20)
+        let tilted = try angles(at: 20)
         XCTAssertEqual(tilted.turn, 20, accuracy: 0.1)
 
         // Game engines play motion frame by frame, so writing it that way is no loss to approve.
