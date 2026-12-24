@@ -266,6 +266,7 @@ private extension DocumentCommand {
         case .setLocked(_, let l): return l ? "Lock Objects" : "Unlock Objects"
         case .createCollection: return "Create Collection"
         case .moveObjectToCollection: return "Move to Collection"
+        case .arrangeScene: return "Arrange Scene List"
         case .setCollectionFlags: return "Update Collection"
         case .applyLibrary: return "Update Library"
         case .setSceneLayout: return "Update Scenes and View Layers"

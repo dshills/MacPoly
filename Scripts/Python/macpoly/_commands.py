@@ -66,6 +66,22 @@ class Commands:
         """Moves objects into a collection."""
         return self.command('object.collection', **{"ids": ids, "collectionID": collection_id})
 
+    def objects_set(self, *, ids: Sequence[str], visible: bool | None = None, render_visible: bool | None = None, locked: bool | None = None, part: Literal["place", "light", "camera"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped."""
+        return self.command('objects.set', **{"ids": ids, "visible": visible, "renderVisible": render_visible, "locked": locked, "part": part, "settings": settings})
+
+    def objects_material(self, *, ids: Sequence[str], slot: int | None = None, material_id: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it."""
+        return self.command('objects.material', **{"ids": ids, "slot": slot, "materialID": material_id, "settings": settings})
+
+    def objects_modifier(self, *, ids: Sequence[str], kind: str, index: int | None = None, enabled: bool | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Changes one kind of modifier on many objects. Index counts from 0 among those of that kind."""
+        return self.command('objects.modifier', **{"ids": ids, "kind": kind, "index": index, "enabled": enabled, "settings": settings})
+
+    def scene_arrange(self, *, place: Literal["before", "after", "inside"], ids: Sequence[str] | None = None, collection_i_ds: Sequence[str] | None = None, to_object_id: str | None = None, to_collection_id: str | None = None) -> dict:
+        """Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene."""
+        return self.command('scene.arrange', **{"ids": ids, "collectionIDs": collection_i_ds, "place": place, "toObjectID": to_object_id, "toCollectionID": to_collection_id})
+
     def object_remove(self, *, ids: Sequence[str]) -> dict:
         """Deletes objects and keeps their children."""
         return self.command('object.remove', **{"ids": ids})

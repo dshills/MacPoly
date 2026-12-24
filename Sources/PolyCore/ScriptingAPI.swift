@@ -143,6 +143,14 @@ public enum ScriptingAPI {
         .init("object.visibility", .edit, "Shows or hides objects in the view.", "ids:ids! visible:flag!"),
         .init("object.lock", .edit, "Locks objects so that they cannot be changed, or unlocks them.", "ids:ids! locked:flag!"),
         .init("object.collection", .edit, "Moves objects into a collection.", "ids:ids! collectionID:id!"),
+        .init("objects.set", .edit, "Sets the same values on many objects. Settings that are left out stay as they are on each. Objects without that part are named in skipped.",
+              "ids:ids! visible:flag renderVisible:flag locked:flag part:place|light|camera settings:settings", returns: "ids:ids! skipped:ids!"),
+        .init("objects.material", .materialEdit, "Puts a material on many objects, or changes the materials they have. A material changes on every object that uses it.",
+              "ids:ids! slot:integer materialID:id settings:settings", returns: "ids:ids! skipped:ids!"),
+        .init("objects.modifier", .modifierEdit, "Changes one kind of modifier on many objects. Index counts from 0 among those of that kind.",
+              "ids:ids! kind:text! index:integer enabled:flag settings:settings", returns: "ids:ids! skipped:ids!"),
+        .init("scene.arrange", .edit, "Orders, groups and parents rows of the scene list: before or after another row, or inside a collection or object. Nothing moves in the scene.",
+              "ids:ids collectionIDs:ids place:before|after|inside! toObjectID:id toCollectionID:id"),
         .init("object.remove", .edit, "Deletes objects and keeps their children.", "ids:ids!"),
         .init("collections.list", .read, "Lists the collections in the project, one page at a time.", page,
               returns: "total:integer! collections:records!"),
@@ -336,6 +344,11 @@ public enum ScriptingAPI {
         """)
     static let textureSettings = Field.list("wrap:\(choice(SamplerWrap.self)) filter:\(choice(SamplerFilter.self))")
 
+    /// For objects.set, by part. Positions are in meters and rotations in degrees, from the parent or in the world. A light range of 0 has no limit.
+    static let placeSettings = Field.list("positionX:number positionY:number positionZ:number rotationX:number rotationY:number rotationZ:number scaleX:number scaleY:number scaleZ:number world:flag")
+    static let lightSettings = Field.list("color:vector3 intensity:number range:number castsShadows:flag innerCone:number outerCone:number width:number height:number")
+    static let cameraSettings = Field.list("focalLength:number sensorWidth:number sensorHeight:number shiftRight:number shiftUp:number blur:flag fStop:number")
+
     /// For volume.add and volume.set. The last row is for fog, the three before it are for smoke and fire.
     static let volumeSettings = Field.list("""
         size:vector3 density:number color:vector3 anisotropy:number glow:number temperature:number flameDetail:number seed:integer \
@@ -353,7 +366,7 @@ public enum ScriptingAPI {
         "choice": "One of the listed values.", "vector3": "Three numbers: x, y, z. Y is up and lengths are in meters.",
         "quaternion": "Four numbers: x, y, z, w.", "color": "Four numbers from 0 to 1: red, green, blue, opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, volumeSettings and emitterSettings.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
@@ -381,6 +394,9 @@ public enum ScriptingAPI {
             "textureSettings": textureSettings.map(\.json),
             "volumeSettings": volumeSettings.map(\.json),
             "emitterSettings": emitterSettings.map(\.json),
+            "placeSettings": placeSettings.map(\.json),
+            "lightSettings": lightSettings.map(\.json),
+            "cameraSettings": cameraSettings.map(\.json),
             "permissions": permissions.map(\.rawValue),
             "errors": ScriptError.Code.allCases.map(\.rawValue),
             "types": types,

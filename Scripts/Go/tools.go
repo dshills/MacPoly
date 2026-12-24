@@ -817,6 +817,135 @@ func (t Tools) SelectionRegion(settings SelectionRegionTool) (*ToolReply, error)
 	return t.scene.Tool("selection_region", settings)
 }
 
+// ObjectsEditCamera is one part of ObjectsEditCamera.
+type ObjectsEditCamera struct {
+	Blur         *bool    `json:"blur,omitempty"`
+	FStop        *float64 `json:"fStop,omitempty"`
+	FocalLength  *float64 `json:"focalLength,omitempty"`
+	SensorHeight *float64 `json:"sensorHeight,omitempty"`
+	SensorWidth  *float64 `json:"sensorWidth,omitempty"`
+	ShiftRight   *float64 `json:"shiftRight,omitempty"`
+	ShiftUp      *float64 `json:"shiftUp,omitempty"`
+}
+
+// ObjectsEditLight is one part of ObjectsEditLight.
+type ObjectsEditLight struct {
+	CastsShadows *bool     `json:"castsShadows,omitempty"`
+	Color        []float64 `json:"color,omitempty"`
+	Height       *float64  `json:"height,omitempty"`
+	InnerCone    *float64  `json:"innerCone,omitempty"`
+	Intensity    *float64  `json:"intensity,omitempty"`
+	OuterCone    *float64  `json:"outerCone,omitempty"`
+	Range        *float64  `json:"range,omitempty"`
+	Width        *float64  `json:"width,omitempty"`
+}
+
+// ObjectsEditMaterialSettings is one part of ObjectsEditMaterialSettings.
+type ObjectsEditMaterialSettings struct {
+	AlphaCutoff *float64 `json:"alphaCutoff,omitempty"`
+	// One of: opaque, mask, blend.
+	AlphaMode              *string   `json:"alphaMode,omitempty"`
+	BaseColor              []float64 `json:"baseColor,omitempty"`
+	Clearcoat              *float64  `json:"clearcoat,omitempty"`
+	ClearcoatRoughness     *float64  `json:"clearcoatRoughness,omitempty"`
+	Dispersion             *float64  `json:"dispersion,omitempty"`
+	DoubleSided            *bool     `json:"doubleSided,omitempty"`
+	Emissive               []float64 `json:"emissive,omitempty"`
+	Ior                    *float64  `json:"ior,omitempty"`
+	Iridescence            *float64  `json:"iridescence,omitempty"`
+	IridescenceThicknessNm *float64  `json:"iridescenceThicknessNM,omitempty"`
+	Metallic               *float64  `json:"metallic,omitempty"`
+	NormalScale            *float64  `json:"normalScale,omitempty"`
+	OcclusionStrength      *float64  `json:"occlusionStrength,omitempty"`
+	PatternScale           *float64  `json:"patternScale,omitempty"`
+	Roughness              *float64  `json:"roughness,omitempty"`
+	SheenColor             []float64 `json:"sheenColor,omitempty"`
+	SheenRoughness         *float64  `json:"sheenRoughness,omitempty"`
+	Subsurface             *float64  `json:"subsurface,omitempty"`
+	SubsurfaceColor        []float64 `json:"subsurfaceColor,omitempty"`
+	// One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield, patinaCopper, japaneseSeigaiha, sandstoneCarving, crystalWaterCaustics, neonRainStreaks, brushedTitaniumHex, muranoSwirlGlass, renaissanceFresco, gildedArtNouveau, auroraPlasmaCore, incaPolygonalStone, wovenAndeanTextile, egyptianHieroglyphs, desertSandRipples, cherryBlossomPetals, shojiPaperLattice, frostedSnowSparkle, stainedTudorTimber, damaskRoyalSilk, galaxyNebulaCrystal, basaltHexColumns, solarGoldLeaf, bioluminescentMycelium, persianCarpetWeave, glacierBlueIce, tibetanMandalaGold, bioluminescentJellyfish, wroughtIronScrollwork.
+	SurfacePattern *string  `json:"surfacePattern,omitempty"`
+	Transmission   *float64 `json:"transmission,omitempty"`
+}
+
+// ObjectsEditMaterial is one part of ObjectsEditMaterial.
+type ObjectsEditMaterial struct {
+	// New values for the materials they have.
+	Settings *ObjectsEditMaterialSettings `json:"settings,omitempty"`
+	// Slot, from 0. Default: 0.
+	Slot *int `json:"slot,omitempty"`
+	// Material name or UUID to put on them.
+	Use *string `json:"use,omitempty"`
+}
+
+// ObjectsEditModifier is one part of ObjectsEditModifier.
+type ObjectsEditModifier struct {
+	// Such as bevel.
+	Kind string `json:"kind"`
+	// Turn it on or off.
+	Enabled *bool `json:"enabled,omitempty"`
+	// Which one of that kind, from 0. Default: 0.
+	Index *int `json:"index,omitempty"`
+	// New values by name. Look them up with build_commands.
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// ObjectsEditPlace is one part of ObjectsEditPlace.
+type ObjectsEditPlace struct {
+	PositionX *float64 `json:"positionX,omitempty"`
+	PositionY *float64 `json:"positionY,omitempty"`
+	PositionZ *float64 `json:"positionZ,omitempty"`
+	RotationX *float64 `json:"rotationX,omitempty"`
+	RotationY *float64 `json:"rotationY,omitempty"`
+	RotationZ *float64 `json:"rotationZ,omitempty"`
+	ScaleX    *float64 `json:"scaleX,omitempty"`
+	ScaleY    *float64 `json:"scaleY,omitempty"`
+	ScaleZ    *float64 `json:"scaleZ,omitempty"`
+	World     *bool    `json:"world,omitempty"`
+}
+
+// ObjectsEditTool holds the settings of Tools.ObjectsEdit.
+type ObjectsEditTool struct {
+	// For cameras. Lens and sensor in millimeters.
+	Camera *ObjectsEditCamera `json:"camera,omitempty"`
+	// For lights. Color from 0 to 1. Range in meters, 0 for no limit. Cones are for spot lights, width and height for area lights.
+	Light *ObjectsEditLight `json:"light,omitempty"`
+	// Lock them against changes.
+	Locked *bool `json:"locked,omitempty"`
+	// Material of one slot. A material changes on every object that uses it.
+	Material *ObjectsEditMaterial `json:"material,omitempty"`
+	// One modifier that they already have.
+	Modifier *ObjectsEditModifier `json:"modifier,omitempty"`
+	// Objects to change. Default: the selection.
+	Objects []string `json:"objects,omitempty"`
+	// Position in meters, rotation in degrees and scale, one axis at a time. With 'world' true from the world, otherwise from the parent.
+	Place *ObjectsEditPlace `json:"place,omitempty"`
+	// Include them in renders.
+	RenderVisible *bool `json:"renderVisible,omitempty"`
+	// Show them in the view.
+	Visible *bool `json:"visible,omitempty"`
+}
+
+// ObjectsEdit: Set the same values on many objects: visibility, place, light, camera, material or modifier. What you leave out stays as it is on each. One undo step.
+func (t Tools) ObjectsEdit(settings ObjectsEditTool) (*ToolReply, error) {
+	return t.scene.Tool("objects_edit", settings)
+}
+
+// SceneArrangeTool holds the settings of Tools.SceneArrange.
+type SceneArrangeTool struct {
+	// What to move, in the order wanted. Children come along.
+	Items []string `json:"items"`
+	// Where it goes, seen from 'target'. One of: before, after, inside.
+	Place string `json:"place"`
+	// Object or collection, by name or UUID.
+	Target string `json:"target"`
+}
+
+// SceneArrange: Tidy the scene list: order objects and collections, put them into a collection, or under a parent object. Nothing moves in the scene. One undo step.
+func (t Tools) SceneArrange(settings SceneArrangeTool) (*ToolReply, error) {
+	return t.scene.Tool("scene_arrange", settings)
+}
+
 // UVEditTool holds the settings of Tools.UVEdit.
 type UVEditTool struct {
 	// inspect reports pieces. transform moves, turns and scales. set places single corners. split cuts faces loose. rip opens edges inside a piece. stitch moves the partner piece here and joins it, weld joins both halfway. relax evens out stretch, relaxBrush does so along a path. pin and unpin hold and release corners. movePins drags pinned corners and unfolds the rest. straighten makes a grid of quads even. turnToEdge levels the longest outline edge, turnUpright points world up to the top. stack lays matching pieces on the first one. copy takes the map of another object with the same faces. One of: inspect, transform, set, split, rip, stitch, weld, relax, relaxBrush, pin, unpin, movePins, straighten, align, distribute, turnToEdge, turnUpright, pack, stack, copy.
