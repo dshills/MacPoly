@@ -226,7 +226,7 @@ final class CommandCoverageTests: XCTestCase {
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)
-        let commands = Set(ScriptingAPI.commands.map(\.name)), tools = Set(MCPToolRegistry.allSchemas.map(\.name))
+        let commands = Set(BuildSteps.commands.map(\.name)), tools = Set(MCPToolRegistry.allSchemas.map(\.name))
         var missing = [String](), toolOnly = [String]()
         for edit in Edit.allCases {
             switch edit.reach {
