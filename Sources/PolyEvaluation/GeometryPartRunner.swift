@@ -1,0 +1,288 @@
+import Foundation
+import PolyCore
+import simd
+
+/// Runs a group once for every part of what comes in. Parts with equal geometry and equal settings share one result,
+/// so a facade with four kinds of windows works out four windows, however many copies it has.
+struct GeometryPartRunner {
+    struct Outcome {
+        var mesh: MeshHandle
+        var sets: [GeometryInstanceSet]
+        var held: StoredValueFlow.Held
+    }
+
+    let graph: GeometryNodeGraph
+    let node: GeometryNode
+    let each: GeometryEachPart
+    let id: MeshID
+    let maxTriangles: Int
+    let lookups: GeometrySurfaceLookups
+    /// Evaluates the inside of the group for one part.
+    let evaluate: (GeometryNodeGraph, MeshHandle, StoredValueFlow.Held) throws -> GeometryGraphEvaluationResult
+
+    private struct Part {
+        let id: UInt64
+        let size: SIMD3<Double>
+        let place: SIMD3<Double>
+        let stored: (String) throws -> NodeValue
+    }
+
+    func run(mesh: MeshHandle?, sets: [GeometryInstanceSet], held: StoredValueFlow.Held, budget: inout Int) throws -> Outcome {
+        if each.part == .copy { return try copies(mesh, sets, held, &budget) }
+        guard let mesh, mesh.faceCount > 0 else {
+            guard sets.isEmpty else { throw problem("There are only copies here. Choose Every Copy, or add Realize Instances before it.") }
+            return Outcome(mesh: .empty(id: id), sets: [], held: .init())
+        }
+        return try surfaces(mesh, held, &budget)
+    }
+
+    private func problem(_ text: String) -> PolyCoreError { .invalidOperation("“\(node.name)” runs once for each part. \(text)") }
+
+    // MARK: Settings of one part
+
+    private func settings(_ part: Part, number: Int, count: Int) throws -> [String: NodeValue] {
+        guard let group = graph.group(of: node) else { return [:] }
+        let body = group.body(with: graph.groups)
+        var result: [String: NodeValue] = [:]
+        for (key, source) in each.settings {
+            guard let input = group.inputs.first(where: { $0.id == key }) else { continue }
+            let value: NodeValue
+            switch source.kind {
+            case .number: value = .float(Double(number) + (source.low ?? 0))
+            case .count: value = .float(Double(count))
+            case .random:
+                var x = part.id &+ (UInt64(truncatingIfNeeded: source.seed ?? 0) &* 0x9e3779b97f4a7c15) &+ 0x9e3779b97f4a7c15
+                x = (x ^ (x >> 30)) &* 0xbf58476d1ce4e5b9
+                x = (x ^ (x >> 27)) &* 0x94d049bb133111eb
+                let share = Double((x ^ (x >> 31)) >> 11) * 0x1p-53
+                let low = source.low ?? 0, high = max(low, source.high ?? 1)
+                // Every whole number has the same chance, the highest one included.
+                value = input.kind == .int ? .int(Int(min(high, (low + share * (high - low + 1)).rounded(.down))))
+                    : input.kind == .bool ? .bool(low + share * (high - low) > 0.5) : .float(low + share * (high - low))
+            case .stored: value = try part.stored(source.name ?? "")
+            case .width: value = .float(part.size.x)
+            case .height: value = .float(part.size.y)
+            case .depth: value = .float(part.size.z)
+            case .place: value = .vec3(part.place)
+            }
+            let type: GeometryFieldType = switch input.kind {
+            case .int: .int
+            case .bool: .bool
+            case .vec3: .vec3
+            case .color: .color
+            default: .float
+            }
+            guard let fitting = value.converted(to: type) else {
+                throw problem("“\(source.name ?? source.kind.title)” cannot set \(input.name), because it holds a \(value.fieldType?.plainName ?? "text").")
+            }
+            result[key] = body.clamped(fitting, for: input)
+        }
+        return result
+    }
+
+    private struct Key: Hashable {
+        let mesh: ObjectIdentifier
+        let settings: [String: NodeValue]
+        let values: [String: NodeValue]
+    }
+
+    private func result(_ mesh: MeshHandle, _ settings: [String: NodeValue], _ held: StoredValueFlow.Held) throws -> GeometryGraphEvaluationResult {
+        try Task.checkCancellation()
+        guard let body = graph.partBody(of: node, settings: settings) else { throw problem("Its group is missing.") }
+        do {
+            let result = try evaluate(body, mesh, held)
+            guard result.realizedSources.allSatisfy({ $0.color == .one }) else {
+                throw PolyCoreError.invalidOperation("Copies with a color of their own cannot be made real inside it.")
+            }
+            return result
+        } catch let error as PolyCoreError { throw problem(error.errorDescription ?? "\(error)") }
+    }
+
+    private func limited(_ count: Int) throws {
+        guard count <= GeometryEachPart.resultLimit else {
+            throw PolyCoreError.geometryFailure(status: .limitExceeded, message:
+                "“\(node.name)” would need more than \(GeometryEachPart.resultLimit) different results. Use fewer parts, or settings with fewer different values.", diagnostics: [])
+        }
+    }
+
+    // MARK: Copies
+
+    private func copies(_ mesh: MeshHandle?, _ sets: [GeometryInstanceSet], _ held: StoredValueFlow.Held, _ budget: inout Int) throws -> Outcome {
+        guard !sets.isEmpty else {
+            guard (mesh?.faceCount ?? 0) == 0 else { throw problem("There are no copies here. Connect Instance on Points, or choose Every Face or Every Separate Piece.") }
+            return Outcome(mesh: .empty(id: id), sets: [], held: held)
+        }
+        let count = sets.reduce(0) { $0 + $1.placements.count }
+        let readsValues = graph.partBody(of: node, settings: [:])?.usesStoredValues == true
+        var order: [Key] = [], members: [Key: [RenderPlacement]] = [:], sources: [Key: MeshHandle] = [:], number = 0
+        for set in sets {
+            let extent = set.prototype.bounds.extents
+            for placement in set.placements {
+                if number & 4095 == 0 { try Task.checkCancellation() }
+                let m = placement.localMatrix.placementMatrix
+                func length(_ c: SIMD4<Double>) -> Double { simd_length(SIMD3(c.x, c.y, c.z)) }
+                let part = Part(id: placement.stableID,
+                                size: extent * SIMD3(length(m.columns.0), length(m.columns.1), length(m.columns.2)),
+                                place: SIMD3(m.columns.3.x, m.columns.3.y, m.columns.3.z)) { name in
+                    guard let layer = held.rows.layers[name] else { throw missing(name, held.rows.layers.keys.sorted(), "copies") }
+                    return layer.value(placement.stableID) ?? .nothing(layer.column.type ?? .float)
+                }
+                let whole = readsValues ? held.rows.layers.compactMapValues { $0.value(placement.stableID) } : [:]
+                let key = Key(mesh: ObjectIdentifier(set.prototype), settings: try settings(part, number: number, count: count), values: whole)
+                if members[key] == nil {
+                    order.append(key)
+                    sources[key] = set.prototype
+                    try limited(order.count)
+                }
+                members[key, default: []].append(placement)
+                number += 1
+            }
+        }
+        var made: [GeometryInstanceSet] = [], after = StoredValueFlow.Held(mesh: held.mesh, rows: held.rows, shared: held.shared)
+        for key in order {
+            let source = sources[key]!, own = members[key]!
+            var values = held.shared[key.mesh] ?? StoredMeshValues(mesh: source)
+            for (name, value) in key.values where values.layers[name] == nil { values.layers[name] = .init(domain: .face, column: .uniform(value)) }
+            let result = try result(source, key.settings, .init(mesh: values, shared: held.shared))
+            if result.mesh.faceCount > 0 {
+                guard own.count <= budget else { throw tooMany() }
+                budget -= own.count
+                made.append(try GeometryInstanceSet(prototype: result.mesh, placements: own))
+                if let values = result.held?.mesh { after.shared[ObjectIdentifier(result.mesh)] = values }
+            }
+            after.shared.merge(result.held?.shared ?? [:]) { first, _ in first }
+            for inner in result.instanceSets where !inner.placements.isEmpty {
+                guard inner.placements.count <= budget / own.count else { throw tooMany() }
+                budget -= own.count * inner.placements.count
+                var set = try GeometryInstanceSet(prototype: inner.prototype, placements: own.flatMap { outer in
+                    inner.placements.map {
+                        RenderPlacement(localMatrix: outer.localMatrix * $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: outer.stableID),
+                                        color: outer.color * $0.color)
+                    }
+                })
+                set.depth = inner.depth + 1
+                made.append(set)
+                try after.rows.add(outer: own.map(\.stableID), of: held.rows, inner: inner.placements.map(\.stableID), of: result.held?.rows ?? .init())
+            }
+        }
+        return Outcome(mesh: mesh ?? .empty(id: id), sets: made, held: after)
+    }
+
+    private func tooMany() -> PolyCoreError {
+        .geometryFailure(status: .limitExceeded, message: "“\(node.name)” makes too many copies. Use fewer parts.", diagnostics: [])
+    }
+
+    private func missing(_ name: String, _ known: [String], _ what: String) -> PolyCoreError {
+        problem(known.isEmpty ? "Nothing stores “\(name)” on the \(what) before it. Add a Store Value node."
+            : "Nothing stores “\(name)” on the \(what) before it. Stored here: \(known.joined(separator: ", ")).")
+    }
+
+    // MARK: Faces, pieces and stored values
+
+    private func surfaces(_ mesh: MeshHandle, _ held: StoredValueFlow.Held, _ budget: inout Int) throws -> Outcome {
+        let context = GeometryFieldContext(mesh: mesh)
+        func onFaces(_ name: String) throws -> FieldColumn {
+            guard let layer = held.mesh?.layers[name] else { throw missing(name, held.mesh?.layers.keys.sorted() ?? [], "surface") }
+            return try context.adapt(layer.column, from: layer.domain, to: .face)
+        }
+        let groups = try parts(of: mesh, value: each.part == .value ? onFaces(each.name ?? "") : nil)
+        try limited(groups.count)
+        guard groups.count * mesh.faceCount <= 200_000_000 else { throw problem("This surface has too many faces for that many parts. Use a simpler surface.") }
+        var columns: [String: FieldColumn] = [:]
+        for source in each.settings.values { if let name = source.name { columns[name] = try onFaces(name) } }
+
+        var pieces: [StoredValueFlow.Part] = [], sets: [GeometryInstanceSet] = [], after = StoredValueFlow.Held(shared: held.shared), triangles = 0
+        for (number, faces) in groups.enumerated() {
+            try Task.checkCancellation()
+            let first = faces[0]
+            let one = groups.count == 1 ? mesh : try mesh.separateFaces(faceIDs: faces.map { mesh.faces[$0].id }).get().separated
+            let part = Part(id: mesh.faces[first].id, size: one.bounds.extents, place: one.bounds.center) { columns[$0]?[first] ?? .float(0) }
+            let values = try held.mesh.map { try StoredValueFlow.carry($0.layers, from: [mesh], to: one, .identity) }
+            let result = try result(one, settings(part, number: number, count: groups.count), .init(mesh: values, shared: held.shared))
+            if result.mesh.faceCount > 0 {
+                triangles += ModifierStackEvaluator.derivedTriangleCount(of: result.mesh)
+                guard triangles <= maxTriangles else {
+                    throw PolyCoreError.geometryFailure(status: .limitExceeded, message: "“\(node.name)” makes too many triangles. Use fewer parts or a simpler group.", diagnostics: [])
+                }
+                pieces.append((result.mesh, result.held?.mesh, [:]))
+            }
+            after.shared.merge(result.held?.shared ?? [:]) { first, _ in first }
+            for inner in result.instanceSets where !inner.placements.isEmpty {
+                guard inner.placements.count <= budget else { throw tooMany() }
+                budget -= inner.placements.count
+                var set = try GeometryInstanceSet(prototype: inner.prototype, placements: inner.placements.map {
+                    RenderPlacement(localMatrix: $0.localMatrix, stableID: RenderPlacement.child($0.stableID, of: part.id), color: $0.color)
+                })
+                set.depth = inner.depth
+                sets.append(set)
+                try after.rows.add(outer: [part.id], of: .init(), inner: inner.placements.map(\.stableID), of: result.held?.rows ?? .init())
+            }
+        }
+        guard !pieces.isEmpty else { return Outcome(mesh: .empty(id: id), sets: sets, held: after) }
+        let joined = pieces.count == 1 ? pieces[0].mesh : try GeometryInstanceSet.realize(try pieces.map {
+            try GeometryInstanceSet(prototype: $0.mesh, placements: [.init(localMatrix: matrix_identity_float4x4, stableID: 0)])
+        }, maxTriangles: maxTriangles).mesh
+        if pieces.contains(where: { $0.values?.layers.isEmpty == false }) { after.mesh = StoredMeshValues(mesh: joined, layers: try StoredValueFlow.combine(pieces)) }
+        return Outcome(mesh: joined, sets: sets, held: after)
+    }
+
+    /// Rows of faces that go in together, in a lasting order.
+    private func parts(of mesh: MeshHandle, value: FieldColumn?) throws -> [[Int]] {
+        if each.part == .face { return (0..<mesh.faceCount).map { [$0] } }
+        if let value {
+            if value.isUniform { return [Array(0..<mesh.faceCount)] }
+            var groups: [NodeValue: [Int]] = [:], order: [NodeValue] = []
+            for i in 0..<mesh.faceCount {
+                if groups[value[i]] == nil { order.append(value[i]) }
+                groups[value[i], default: []].append(i)
+            }
+            // Numbers go up, so that floor 0 comes first.
+            func number(_ value: NodeValue) -> Double? { value.converted(to: .float)?.floatValue }
+            return order.enumerated().sorted { a, b in
+                let x = number(a.element) ?? 0, y = number(b.element) ?? 0
+                return x == y ? a.offset < b.offset : x < y
+            }.map { groups[$0.element]! }
+        }
+        return withExtendedLifetime(mesh) {
+            var parent = Array(0..<mesh.vertexCount)
+            func root(_ i: Int) -> Int {
+                var i = i
+                while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
+                return i
+            }
+            func points(_ face: Int) -> [Int] {
+                let start = Int(mesh.faces[face].cornerStart)
+                return (start..<start + Int(mesh.faces[face].cornerCount)).compactMap { mesh.index(ofVertex: mesh.corners[$0].vertexID) }
+            }
+            for f in 0..<mesh.faceCount {
+                let list = points(f)
+                for p in list.dropFirst() { parent[root(p)] = root(list[0]) }
+            }
+            var groups: [Int: Int] = [:], result: [[Int]] = []
+            for f in 0..<mesh.faceCount {
+                let key = root(points(f)[0])
+                if groups[key] == nil { groups[key] = result.count; result.append([]) }
+                result[groups[key]!].append(f)
+            }
+            return result
+        }
+    }
+}
+
+extension StoredRowValues {
+    /// Adds copies made inside a part. Their own values come first, then those of the part.
+    mutating func add(outer: [UInt64], of parts: StoredRowValues, inner: [UInt64], of own: StoredRowValues) throws {
+        let names = Set(parts.layers.keys).union(own.layers.keys)
+        guard !names.isEmpty else { return }
+        let ids = outer.flatMap { part in inner.map { RenderPlacement.child($0, of: part) } }
+        for name in names {
+            let before = layers[name], type = (before ?? own.layers[name] ?? parts.layers[name])?.column.type ?? .float
+            let old = before?.rows.ids ?? [], all = old + ids
+            layers[name] = .init(rows: .init(all), column: try .make(type, count: all.count) { i in
+                if i < old.count { return before!.column[i] }
+                let n = i - old.count
+                return (own.layers[name]?.value(inner[n % inner.count]) ?? parts.layers[name]?.value(outer[n / inner.count]))?.converted(to: type) ?? .nothing(type)
+            })
+        }
+    }
+}

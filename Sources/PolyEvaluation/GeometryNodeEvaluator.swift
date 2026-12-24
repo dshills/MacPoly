@@ -31,6 +31,8 @@ public struct GeometryGraphEvaluationResult: Sendable {
     public let distributedPoints: [EvaluatedPointInstance]
     public let placementHashHex: String
     public let diagnostics: [DiagnosticItem]
+    /// The values stored on the result.
+    var held: StoredValueFlow.Held?
 
     public init(
         mesh: MeshHandle,
@@ -94,7 +96,8 @@ public enum GeometryNodeEvaluator {
     }
 
     private static func run(graph: GeometryNodeGraph, inputMesh: MeshHandle, maxTriangles: Int,
-                            frame: Int, inspectionNodeID: NodeID?, scene: GeometryNodeScene?) throws -> Result<GeometryGraphEvaluationResult, PolyCoreError> {
+                            frame: Int, inspectionNodeID: NodeID?, scene: GeometryNodeScene?,
+                            given: StoredValueFlow.Held = .init()) throws -> Result<GeometryGraphEvaluationResult, PolyCoreError> {
         let order: [NodeID]
         switch graph.topologicalOrder() {
         case .success(let ordered):
@@ -168,7 +171,7 @@ public enum GeometryNodeEvaluator {
             return nil
         }
 
-        let flow = StoredValueFlow(nodes: nodeByID, links: incomingByNode, rests: restOutputs,
+        let flow = StoredValueFlow(nodes: nodeByID, links: incomingByNode, rests: restOutputs, given: given,
             mesh: { meshOutputs[$0] }, sets: { instanceOutputs[$0] ?? [] }, points: { pointOutputs[$0] ?? [] })
 
         for nodeID in order {
@@ -203,7 +206,7 @@ public enum GeometryNodeEvaluator {
                     realizedOutputs[nodeID] = realizedOutputs[previous.fromNodeID]
                 } else {
                     // Newer nodes may change the faces, which is fine while no copy has a color of its own.
-                    guard node.kind.needsSceneGraph, realizedOutputs[previous.fromNodeID]!.allSatisfy({ $0.color == .one }) else {
+                    guard node.kind.needsSceneGraph || node.kind == .group, realizedOutputs[previous.fromNodeID]!.allSatisfy({ $0.color == .one }) else {
                         throw PolyCoreError.invalidOperation("Move Realize Instances after '\(node.name)' to preserve face identity.")
                     }
                 }
@@ -212,6 +215,19 @@ public enum GeometryNodeEvaluator {
             if shared && ![.joinGeometry, .instanceOnPoints, .realizeInstances, .transform, .groupOutput].contains(node.kind)
                 && !GeometrySceneNodes.allowsShared(node) {
                 throw PolyCoreError.invalidOperation("Insert Realize Instances before '\(node.name)' to edit shared topology.")
+            }
+            if node.kind == .group, let each = node.each, let port = graph.inputPorts(of: node).first?.id {
+                let runner = GeometryPartRunner(graph: graph, node: node, each: each, id: generatedID, maxTriangles: triLimit, lookups: sceneNodes.lookups) { body, mesh, held in
+                    try run(graph: body.resolvedForEvaluation(), inputMesh: mesh, maxTriangles: triLimit, frame: frame, inspectionNodeID: nil,
+                            scene: scene, given: held).get()
+                }
+                let source = links.first { $0.toSocket == port }
+                let output = try runner.run(mesh: source.flatMap { meshOutputs[$0.fromNodeID] } ?? (source == nil ? inputMesh : nil), sets: sets(port),
+                                            held: source.flatMap { try flow.output($0.fromNodeID) } ?? .init(), budget: &placementBudget)
+                meshOutputs[nodeID] = output.mesh
+                instanceOutputs[nodeID] = output.sets
+                flow.record(output.held, for: nodeID)
+                continue
             }
             if node.kind == .storeValue {
                 let source = resolveInputMesh(for: nodeID, socketNames: ["Geometry"]) ?? inputMesh
@@ -661,6 +677,7 @@ public enum GeometryNodeEvaluator {
             }
         }
 
+        var last = order.last { nodeByID[$0]?.kind == .groupOutput }
         let resolvedMesh: MeshHandle
         if let fm = finalMesh {
             resolvedMesh = fm
@@ -668,6 +685,7 @@ public enum GeometryNodeEvaluator {
                   let m = meshOutputs[lastGeoNode] {
             resolvedMesh = m
             finalSets = instanceOutputs[lastGeoNode] ?? []
+            last = lastGeoNode
         } else {
             resolvedMesh = inputMesh
         }
@@ -687,6 +705,7 @@ public enum GeometryNodeEvaluator {
         )
         result.instanceSets = finalSets
         result.realizedSources = realized
+        result.held = try last.flatMap { try flow.output($0) }
         return .success(result)
     }
 

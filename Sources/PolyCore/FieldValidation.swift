@@ -366,6 +366,7 @@ public extension GeometryNodeGraph {
                     }
                 }
             }
+            if node.each != nil { try validateParts(of: node) }
             if node.kind == .group { try validateSettings(ofGroup: node) } else { try node.validateSettings() }
             if node.kind == .realizeInstances {
                 for key in ["start", "count"] {

@@ -527,7 +527,7 @@ private struct GraphSourceChanges {
             if case .particleEmitter = modifier.kind { return true }
             if modifier.kind.shaping?.isTimed == true { return true }
             return modifier.targetObjectIDs.contains { $0 != id && moves(id, against: $0) }
-        } || mesh.geometryGraph?.unfolded().nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
+        } || mesh.geometryGraph?.unfolded().allNodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
     }
 
     /// Whether something here follows a surface that bones, shape keys or a simulation change.

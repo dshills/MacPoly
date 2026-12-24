@@ -1,10 +1,11 @@
 import Foundation
+import os
 import PolyCore
 import simd
 
 /// Named values on the parts of one mesh. Each column follows the order of that mesh's own points, edges, faces or corners.
-struct StoredMeshValues {
-    struct Layer {
+struct StoredMeshValues: Sendable {
+    struct Layer: Sendable {
         let domain: GeometryFieldDomain
         let column: FieldColumn
     }
@@ -24,13 +25,22 @@ struct StoredMeshValues {
 }
 
 /// Named values on scattered points or on copies, found by stable ID.
-struct StoredRowValues {
-    final class Rows {
+struct StoredRowValues: Sendable {
+    final class Rows: Sendable {
         let ids: [UInt64]
-        private(set) lazy var index = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        private let made = OSAllocatedUnfairLock<[UInt64: Int]?>(initialState: nil)
+        /// Made on first use. Results are shared between threads.
+        var index: [UInt64: Int] {
+            made.withLock { known in
+                if let known { return known }
+                let result = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+                known = result
+                return result
+            }
+        }
         init(_ ids: [UInt64]) { self.ids = ids }
     }
-    struct Layer {
+    struct Layer: Sendable {
         let rows: Rows
         let column: FieldColumn
 
@@ -118,7 +128,8 @@ final class StoredValueTracer {
     let sources: [MeshHandle]
     let target: MeshHandle
     let method: Method
-    private let indices: [MeshSurfaceIndex?]
+    /// Made only when some part is really new.
+    private var made: [MeshSurfaceIndex?]?
     private let faceRows: [[UInt64: Int]]
     private let vertexRows: [[UInt64: Int]]
     private lazy var edgeRows = sources.map { mesh in
@@ -137,7 +148,6 @@ final class StoredValueTracer {
         self.sources = sources
         self.target = target
         self.method = method
-        indices = try sources.map { $0.faceCount > 0 ? try $0.makeSurfaceIndex().get() : nil }
         faceRows = sources.map { Dictionary(uniqueKeysWithValues: $0.faces.enumerated().map { ($1.id, $0) }) }
         vertexRows = sources.map { Dictionary(uniqueKeysWithValues: $0.vertices.enumerated().map { ($1.id, $0) }) }
     }
@@ -176,10 +186,19 @@ final class StoredValueTracer {
             default: break
             }
         }
+        guard missing.contains(where: { result.rows[$0].x < 0 }) else { return result }
+        let indices = try indices()
         for (n, i) in missing.enumerated() where result.rows[i].x < 0 {
             if n & 4095 == 0 { try Task.checkCancellation() }
-            nearest(domain, i, &result)
+            nearest(domain, i, indices, &result)
         }
+        return result
+    }
+
+    private func indices() throws -> [MeshSurfaceIndex?] {
+        if let made { return made }
+        let result = try sources.map { $0.faceCount > 0 ? try $0.makeSurfaceIndex().get() : nil }
+        made = result
         return result
     }
 
@@ -225,7 +244,7 @@ final class StoredValueTracer {
         return range.reduce(.zero) { $0 + position(mesh, mesh.corners[$1].vertexID) } / Double(max(1, range.count))
     }
 
-    private func nearest(_ domain: GeometryFieldDomain, _ i: Int, _ result: inout StoredValueOrigins) {
+    private func nearest(_ domain: GeometryFieldDomain, _ i: Int, _ indices: [MeshSurfaceIndex?], _ result: inout StoredValueOrigins) {
         withExtendedLifetime(target) {
             let place: SIMD3<Double>
             switch domain {
@@ -239,21 +258,22 @@ final class StoredValueTracer {
                 place = simd_mix(position(target, target.corners[i].vertexID), center(target, face: cornerFaces[i]), SIMD3(repeating: 0.01))
             case .point, .instance: return
             }
-            find(domain, at: place, i, &result)
+            find(domain, at: place, i, indices, &result)
         }
     }
 
     /// The old parts nearest to each of some places, for points scattered on a surface.
     func origins(_ domain: GeometryFieldDomain, at places: [SIMD3<Double>]) throws -> StoredValueOrigins {
         var result = StoredValueOrigins(count: places.count)
+        let indices = try indices()
         for (i, place) in places.enumerated() {
             if i & 4095 == 0 { try Task.checkCancellation() }
-            find(domain, at: place, i, &result)
+            find(domain, at: place, i, indices, &result)
         }
         return result
     }
 
-    private func find(_ domain: GeometryFieldDomain, at place: SIMD3<Double>, _ i: Int, _ result: inout StoredValueOrigins) {
+    private func find(_ domain: GeometryFieldDomain, at place: SIMD3<Double>, _ i: Int, _ indices: [MeshSurfaceIndex?], _ result: inout StoredValueOrigins) {
         withExtendedLifetime(sources) {
             var found: (source: Int, hit: SurfaceHit)?
             for (s, index) in indices.enumerated() {

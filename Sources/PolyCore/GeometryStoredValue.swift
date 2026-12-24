@@ -42,7 +42,7 @@ public extension GeometryFieldNode {
 public extension GeometryNodeGraph {
     var usesStoredValues: Bool {
         allNodes.contains { node in
-            node.kind == .storeValue
+            node.kind == .storeValue || node.each != nil
                 || (node.fields.map { $0.nodes + $0.groups.flatMap(\.nodes) } ?? []).contains { $0.op == .storedValue }
         }
     }

@@ -3501,6 +3501,9 @@ public enum PackageCodec {
             ]
             if node.muted { properties["muted"] = .bool(true) }
             if let group = node.group { properties["group"] = .string(group.uuidString) }
+            if let each = node.each {
+                properties["each"] = .object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode(each), memberName: "scene.json", limits: limits))
+            }
             if let fields = node.fields {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -3590,8 +3593,14 @@ public enum PackageCodec {
                 }
                 group = known
             }
+            var each: GeometryEachPart?
+            if let raw = nObj["each"] {
+                do { each = try JSONDecoder().decode(GeometryEachPart.self, from: try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)) } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid choice of parts on '\(nName)'.")
+                }
+            }
             nodes.append(GeometryNode(id: nid, name: nName, kind: kind, canvasPosition: canvasPos,
-                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false, group: group))
+                                      parameters: params, fields: fields, muted: nObj["muted"]?.boolValue ?? false, group: group, each: each))
         }
         var links: [NodeLink] = []
         links.reserveCapacity(linksArr.count)

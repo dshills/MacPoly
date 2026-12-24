@@ -6,7 +6,7 @@ import simd
 /// stored values do no extra work.
 final class StoredValueFlow {
     /// The values on everything one node hands over.
-    struct Held {
+    struct Held: Sendable {
         var mesh: StoredMeshValues?
         /// On scattered points or on copies.
         var rows = StoredRowValues()
@@ -22,10 +22,11 @@ final class StoredValueFlow {
     private let mesh: (NodeID) -> MeshHandle?
     private let sets: (NodeID) -> [GeometryInstanceSet]
     private let points: (NodeID) -> [EvaluatedPointInstance]
+    private let given: Held
     private let active: Bool
     private var known: [NodeID: Held] = [:]
 
-    init(nodes: [NodeID: GeometryNode], links: [NodeID: [NodeLink]], rests: [NodeID: NodeID], mesh: @escaping (NodeID) -> MeshHandle?,
+    init(nodes: [NodeID: GeometryNode], links: [NodeID: [NodeLink]], rests: [NodeID: NodeID], given: Held = .init(), mesh: @escaping (NodeID) -> MeshHandle?,
          sets: @escaping (NodeID) -> [GeometryInstanceSet], points: @escaping (NodeID) -> [EvaluatedPointInstance]) {
         self.nodes = nodes
         self.links = links
@@ -33,7 +34,8 @@ final class StoredValueFlow {
         self.mesh = mesh
         self.sets = sets
         self.points = points
-        active = nodes.values.contains { $0.kind == .storeValue }
+        self.given = given
+        active = nodes.values.contains { $0.kind == .storeValue || $0.each != nil } || !given.names.isEmpty || !given.shared.isEmpty
     }
 
     // MARK: Reading and storing
@@ -89,6 +91,12 @@ final class StoredValueFlow {
         return output
     }
 
+    /// What a node that works by itself hands over.
+    func record(_ held: Held, for id: NodeID) { known[id] = held }
+
+    /// What a node hands over, when anything is stored at all.
+    func output(_ id: NodeID) throws -> Held? { active ? try held(id) : nil }
+
     // MARK: From node to node
 
     private func upstream(_ node: GeometryNode, _ ports: [String]) throws -> Held {
@@ -110,6 +118,7 @@ final class StoredValueFlow {
         guard let node = nodes[main[id] ?? id] else { return Held() }
         if node.muted { return try upstream(node, [node.kind.bypassSocket ?? "Geometry"]) }
         switch node.kind {
+        case .groupInput: return given
         case .storeValue: return Held()
         case .switchGeometry:
             return try upstream(node, [node.setting("switch") == .bool(true) ? "GeometryB" : "GeometryA"])
@@ -118,8 +127,8 @@ final class StoredValueFlow {
             let parts = [try upstream(node, ["GeometryA"]), try upstream(node, ["GeometryB"])]
             let meshes = ["GeometryA", "GeometryB"].compactMap { port in links[node.id]?.first { $0.toSocket == port }.flatMap { mesh($0.fromNodeID) } }
             guard meshes.count == 2, let target = mesh(id), target.vertexCount > 0 else { return Held() }
-            let both = try combine(zip(meshes, parts).map { ($0, $1.mesh, [:]) })
-            return Held(mesh: try carry(both, from: meshes, to: target, .place))
+            let both = try Self.combine(zip(meshes, parts).map { ($0, $1.mesh, [:]) })
+            return Held(mesh: try Self.carry(both, from: meshes, to: target, .place))
         case .distributePointsOnFaces:
             let before = try upstream(node, ["Geometry"])
             guard let values = before.mesh, !values.layers.isEmpty else { return Held() }
@@ -145,13 +154,13 @@ final class StoredValueFlow {
                 case .subdivide, .convexHull, .hairStrands: .place
                 default: .identity
                 }
-                result.mesh = try carry(values.layers, from: [values.mesh], to: target, method)
+                result.mesh = try Self.carry(values.layers, from: [values.mesh], to: target, method)
             }
             return result
         }
     }
 
-    private func carry(_ layers: [String: StoredMeshValues.Layer], from sources: [MeshHandle], to target: MeshHandle,
+    static func carry(_ layers: [String: StoredMeshValues.Layer], from sources: [MeshHandle], to target: MeshHandle,
                        _ method: StoredValueTracer.Method) throws -> StoredMeshValues {
         if layers.isEmpty { return StoredMeshValues(mesh: target) }
         if sources.count == 1, sources[0] === target { return StoredMeshValues(mesh: target, layers: layers) }
@@ -166,10 +175,10 @@ final class StoredValueFlow {
         return result
     }
 
-    private typealias Part = (mesh: MeshHandle, values: StoredMeshValues?, whole: [String: NodeValue])
+    typealias Part = (mesh: MeshHandle, values: StoredMeshValues?, whole: [String: NodeValue])
 
     /// The values of several meshes one after the other. A name that is on different kinds of parts ends up on the first kind.
-    private func combine(_ parts: [Part]) throws -> [String: StoredMeshValues.Layer] {
+    static func combine(_ parts: [Part]) throws -> [String: StoredMeshValues.Layer] {
         var kinds: [String: (GeometryFieldDomain, GeometryFieldType)] = [:]
         for part in parts {
             for (name, layer) in part.values?.layers ?? [:] where kinds[name] == nil { kinds[name] = (layer.domain, layer.column.type ?? .float) }
@@ -222,7 +231,7 @@ final class StoredValueFlow {
             }
             if let mesh = mesh(link.fromNodeID), mesh.faceCount > 0, mesh.vertexCount > 0 { parts.append((mesh, one.mesh, [:])) }
         }
-        if let target = mesh(node.id), matches(parts, target) { result.mesh = StoredMeshValues(mesh: target, layers: try combine(parts)) }
+        if let target = mesh(node.id), matches(parts, target) { result.mesh = StoredMeshValues(mesh: target, layers: try Self.combine(parts)) }
         return result
     }
 
@@ -269,7 +278,7 @@ final class StoredValueFlow {
                 parts.append((set.prototype, values, whole))
             }
         }
-        result.mesh = matches(parts, target) ? StoredMeshValues(mesh: target, layers: try combine(parts)) : nil
+        result.mesh = matches(parts, target) ? StoredMeshValues(mesh: target, layers: try Self.combine(parts)) : nil
         return result
     }
 }
