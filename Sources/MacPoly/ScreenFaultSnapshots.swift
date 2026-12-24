@@ -33,6 +33,10 @@ extension InterfacePicture {
         print("CHECK \(what)")
     }
 
+    private static func expectQuiet(_ holds: Bool, _ what: String) throws {
+        if !holds { throw FaultFailure(description: "Check failed: \(what)") }
+    }
+
     @MainActor private static func record(_ controller: StudioWindowController) async throws {
         let state = controller.macPolyDocument.editorState
         guard let id = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil })?.id else { throw FaultFailure(description: "no mesh") }
@@ -43,8 +47,13 @@ extension InterfacePicture {
             state.committedSnapshot.playingClip?.tracks.first { $0.target == .objectTranslation(id) }?.keyframes.count ?? 0
         }
         func near(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Bool { simd_distance(a, b) < 1e-9 }
-        /// Undo joins everything that happens before the next event, so each step needs one of its own.
-        func pause() async throws { try await Task.sleep(for: .milliseconds(60)) }
+        /// Undo joins everything that happens before the next event. Waiting alone does not end a step, so each one gets an event.
+        func pause() async throws {
+            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                              context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
+            try await Task.sleep(for: .milliseconds(60))
+            try expectQuiet(state.undoManager?.groupingLevel ?? 0 == 0, "each step ends before the next")
+        }
         func drag(_ steps: [SIMD3<Double>], commit: Bool = true) async throws {
             let session = GizmoDragSession(tool: .translate, handle: .xAxis, space: .world, pivotWorld: shown(), axisFrame: matrix_identity_double3x3,
                                            startRayOrigin: .zero, startRayDirection: [0, 0, -1], startHitPoint: .zero, startScreenPoint: .zero)
