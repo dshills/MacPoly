@@ -1,4 +1,5 @@
 import PolyCore
+import PolyEvaluation
 import simd
 import SwiftUI
 
@@ -28,6 +29,7 @@ struct LightSection: View {
             Divider()
             shadows
             if case .spot(let inner, let outer) = light.kind { cone(inner, outer) }
+            if kind != .sun { reach }
             if kind != .sun { LightPatternRow(editor: editor, object: object, light: light) }
             Divider()
             LightReachRow(editor: editor, object: object, light: light) { reach in edit { $0.shaping.reach = reach } }
@@ -147,6 +149,17 @@ struct LightSection: View {
         StudioSlider(title: "Edge fade", value: outer > 0 ? 1 - inner / outer : 0, range: 0...1, format: { "\(Int(($0 * 100).rounded()))%" }) { value in
             edit { $0.kind = .spot(innerConeDegrees: outer * (1 - value), outerConeDegrees: outer) }
         }
+    }
+
+    /// The far right is no limit.
+    private var reach: some View {
+        let low = 0.2, high = 100.0
+        return StudioSlider(title: "Reach", value: light.range.map { log(min(max($0, low), high) / low) / log(high / low) * 0.97 } ?? 1, range: 0...1,
+                            format: { _ in light.range.map(Self.length) ?? "No limit" }) { place in
+            edit { $0.range = place > 0.985 ? nil : LightHandleLayout.tidy(low * pow(high / low, min(1, place / 0.97))) }
+        }
+        .help("Fades the light out at this distance. Real lights have no limit.")
+        .accessibilityIdentifier("macpoly.light.reachDistance")
     }
 
     static func length(_ meters: Double) -> String {

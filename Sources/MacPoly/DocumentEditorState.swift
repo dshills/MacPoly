@@ -1727,6 +1727,28 @@ public final class DocumentEditorState {
         }
     }
 
+    // MARK: - Dragging a light on the canvas
+
+    func beginLightPreview() -> Bool {
+        guard !hasActivePreview, case .success = history.beginPreview(label: "Shape Light") else { return false }
+        return true
+    }
+
+    func updateLightPreview(_ id: ObjectID, _ light: LightData) {
+        guard history.hasActivePreview, case .success = history.updatePreview(command: .updateLight(objectID: id, light: light)) else { return }
+        reevaluateScene()
+    }
+
+    func endLightPreview() {
+        let result = history.commitPreview(policy: .warn)
+        if case .failed = result {
+            history.cancelPreview()
+            reevaluateScene()
+        } else {
+            _ = handleHistoryCommitResult(result, retryCommand: nil)
+        }
+    }
+
     @discardableResult
     public func commitGizmoPreview() -> Bool {
         guard activeGizmoDrag != nil else { return false }

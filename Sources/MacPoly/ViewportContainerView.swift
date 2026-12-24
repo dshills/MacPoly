@@ -98,6 +98,8 @@ struct ViewportContainerView: View {
                         .allowsHitTesting(false)
                 }
 
+                LightHandlesOverlay(editor: editorState).coordinateSpace(name: "lights")
+
                 StudioCanvasControls(editor: editorState, chrome: chrome) {
                     if let gizmoReadout = editorState.activeGizmoReadout, let drag = editorState.activeGizmoDrag {
                         gizmoReadoutHUD(readout: gizmoReadout, session: drag)
