@@ -172,10 +172,15 @@ final class BoneAttachmentExchangeTests: XCTestCase {
             XCTAssertEqual(nodes.first { ($0["children"] as? [Int])?.contains(node) == true }?["name"] as? String, hand.name, note)
             try assertSameMotion(doc, packed.doc, "GLB \(note)")
             try assertSameMotion(doc, film.doc, "FBX \(note)")
-            let losses = USDExporter.preflightUSDExport(snapshot: doc)
-            XCTAssertFalse(losses.isBlocked, "\(losses.errors)")
-            let usd = try USDExporter.exportUSDA(snapshot: doc, options: .init(approvedLosses: losses.requiredLossCodes)).usdaString
-            try assertSameMotion(doc, USDImporter.importUSD(data: Data(usd.utf8)).snapshot, "USD \(note)")
+            // USD holds one pose of a figure with goals for its hands and feet.
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".usda")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try ExchangeRegistry.write(.usda, snapshot: doc, to: file, frame: 6, approved: Set(ExchangeLossCode.allCases))
+            let still = try ExchangeRegistry.read(.usda, from: file).snapshot, copy = try XCTUnwrap(still.objects.values.first { $0.name == "Sword" })
+            let world = try XCTUnwrap(SceneEvaluator().evaluate(snapshot: still).worldMatrices[copy.id]), mesh = try XCTUnwrap(copy.kind.meshData.flatMap { still.meshes[$0.meshID] })
+            let points = mesh.vertices.map { world.transformPoint(SIMD3($0.position.x, $0.position.y, $0.position.z)) }
+            XCTAssertFalse(points.isEmpty)
+            for p in try corners(doc, frame: 6) { XCTAssertLessThan(points.map { simd_distance($0, p) }.min() ?? .infinity, 1e-4, "USD \(note)") }
         }
     }
 

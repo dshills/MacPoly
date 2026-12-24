@@ -584,6 +584,8 @@ extension InterfacePicture {
                         let made = try carrying(controller), state = made.state
                         guard let hero = state.snapshot.character(of: made.hand.skeletonID) else { throw CheckFailure(description: "No hero") }
                         try expect(state.commit(.setTransform(objectID: hero, transform: Transform(translation: [1.6, 0, -0.8], rotation: Quatd(axis: [0, 1, 0], angleDegrees: -50), scale: SIMD3(repeating: 0.7)))), "moved")
+                        _ = state.commit(.selectObjects(ids: [hero]))
+                        state.frameSelection()
                         _ = state.commit(.selectObjects(ids: [made.sword]))
                         state.currentFrame = made.clip.startFrame + (made.clip.endFrame - made.clip.startFrame) / 2
                     },

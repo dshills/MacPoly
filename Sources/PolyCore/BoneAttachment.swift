@@ -145,6 +145,7 @@ public extension DocumentSnapshot {
                 return "“\(skeleton.name)” follows \(name(b))"
             case (.object(let a), .object(let b)):
                 if objects[a]?.parentID == b { return "\(name(a)) belongs to \(name(b))" }
+                if objects[a]?.constraints.contains(where: { $0.enabled && $0.influence > 0 && $0.bone?.characterID == b }) == true { return "\(name(a)) follows a bone of \(name(b))" }
                 return "\(name(a)) follows \(name(b))"
             case (.skeleton, .skeleton): return "a skeleton follows itself"
             }

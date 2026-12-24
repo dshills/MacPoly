@@ -141,7 +141,7 @@ final class CarriedAttachmentTests: XCTestCase {
             XCTAssertTrue($0.localizedDescription.contains("“Hero”") && $0.localizedDescription.contains("“Sword”"), $0.localizedDescription)
         }
         let follow = ObjectConstraint(kind: .copyLocation(targetObjectID: sword, useX: true, useY: true, useZ: true, offset: .zero))
-        XCTAssertThrowsError(try apply(.addConstraint(objectID: hero.id, constraint: follow), to: scene)) { XCTAssertTrue($0.localizedDescription.contains("carries that bone"), $0.localizedDescription) }
+        XCTAssertThrowsError(try apply(.addConstraint(objectID: hero.id, constraint: follow), to: scene)) { XCTAssertTrue($0.localizedDescription.contains("“Sword” follows a bone of “Hero”"), $0.localizedDescription) }
         // A bare bone link names no character, and the carrier alone closes the circle.
         let bare = ObjectConstraint(kind: .trackTo(targetObjectID: nil, trackAxis: .negZ, upAxis: .y), targetBone: BoneLink(skeletonID: hero.rig, jointID: hero.hand))
         XCTAssertThrowsError(try apply(.addConstraint(objectID: hero.id, constraint: bare), to: scene)) { XCTAssertTrue($0.localizedDescription.contains("carries that bone"), $0.localizedDescription) }
@@ -199,12 +199,16 @@ final class CarriedAttachmentTests: XCTestCase {
 
         let double = try apply(.duplicateObjects(objectIDs: [hero.id, sword], linked: false, offset: [2, 0, 0]), to: scene)
         let copy = try XCTUnwrap(double.objects.values.first { $0.id != sword && $0.isAttachedToBone }), shifted = try places(double, copy.id)
-        for (a, b) in zip(shifted, was) {
-            var moved = b
-            moved[3] += SIMD4(2, 0, 0, 0)
-            assertSamePlace(a, moved, 1e-7, "The copy's sword is in the copy's hand.")
+        // Both skins share the bones, so the copy's hand is where the copy's own skin shows it.
+        let twin = try XCTUnwrap(copy.constraints.first?.kind.attachment?.bone.characterID)
+        XCTAssertNotEqual(twin, hero.id)
+        for (index, frame) in [0, 8, 17].enumerated() {
+            let packet = SceneEvaluator().evaluate(snapshot: double, clipID: hero.clip, frame: frame), rig = try XCTUnwrap(packet.skeletons.first { $0.id == hero.rig })
+            let bone = try XCTUnwrap(rig.jointWorldMatrices[hero.hand]) * XCTUnwrap(rig.jointInverseBindMatrices[hero.hand])
+            let skins = try [hero.id, twin].map { bone * (try XCTUnwrap(packet.worldMatrices[$0])) }
+            assertSamePlace(shifted[index], skins[1] * skins[0].inverse * was[index], 1e-7, "The copy's sword is in the copy's hand.")
         }
-        let alone = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: true), in: double, at: .init(clipID: hero.clip, frame: 0)), to: double)
+        let alone = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: false), in: double, at: .init(clipID: hero.clip, frame: 0)), to: double)
         XCTAssertEqual(alone.objects[copy.id]?.isAttachedToBone, true)
         XCTAssertEqual(alone.skeletons[hero.rig]?.carrier?.objectID, copy.constraints.first?.kind.attachment?.bone.characterID)
         try same(alone, copy.id, shifted, "The copy took over the bones.")
