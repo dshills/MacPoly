@@ -382,13 +382,29 @@ enum WaitBenchmark {
     private static func referenceFile(_ folder: URL, _ scene: String) -> URL { folder.appendingPathComponent("\(scene)-1080p.rgba") }
 
     private static func reference(_ url: URL, _ device: any MTLDevice, _ quick: Bool, _ folder: URL, _ report: inout Report) throws {
-        let packet = try finalPacket(load(url), SceneEvaluator())
-        let samples = quick ? 256 : referenceSamples
-        let output = try MetalPathTracer(device: device).renderFrame(packet: packet, width: finalPixels.width, height: finalPixels.height,
-                                                                     settings: settings(samples, denoise: false))
-        report.pictures = [.init(samples: samples, denoised: false, milliseconds: output.renderTimeMilliseconds, similarity: nil)]
-        try ExportCommand.atomicWriteFile(data: Data(output.rgba8SRGBBytes), to: referenceFile(folder, report.scene), overwrite: true)
-        try save(output.rgba8SRGBBytes, finalPixels, folder.appendingPathComponent("\(report.scene)-1080p.png"))
+        let packet = try finalPacket(load(url), SceneEvaluator()), size = finalPixels
+        let samples = quick ? 256 : referenceSamples, tracer = try MetalPathTracer(device: device)
+        // A shared Mac cannot wait an hour for one picture. Each run adds a few minutes, and the next goes on from there.
+        let unfinished = folder.appendingPathComponent("\(report.scene)-1080p.parts")
+        var parts = (try? Data(contentsOf: unfinished)).flatMap { PathTraceParts(width: size.width, height: size.height, data: $0) }
+            ?? PathTraceParts(width: size.width, height: size.height)
+        let start = parts.samples
+        var elapsed = 0.0
+        while parts.samples < samples, elapsed < 180_000 {
+            try autoreleasepool {
+                elapsed += try milliseconds {
+                    try parts.add(min(64, samples - parts.samples), packet: packet, tracer: tracer, settings: settings(1, denoise: false))
+                }
+                try ExportCommand.atomicWriteFile(data: parts.data, to: unfinished, overwrite: true)
+            }
+        }
+        report.pictures = [.init(samples: parts.samples - start, denoised: false, milliseconds: elapsed, similarity: nil)]
+        report.notes.append("\(parts.samples) of \(samples) samples.")
+        guard parts.samples >= samples else { return }
+        let picture = try tracer.develop(parts, packet: packet)
+        try save(picture, size, folder.appendingPathComponent("\(report.scene)-1080p.png"))
+        try ExportCommand.atomicWriteFile(data: Data(picture), to: referenceFile(folder, report.scene), overwrite: true)
+        try FileManager.default.removeItem(at: unfinished)
     }
 
     private static func final(_ url: URL, _ device: any MTLDevice, _ quick: Bool, _ folder: URL, _ report: inout Report) throws {

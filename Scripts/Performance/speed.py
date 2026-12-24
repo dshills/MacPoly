@@ -225,6 +225,10 @@ def report(folder):
     return bool(failed)
 
 
+def finished(references, scene):
+    return (references / f"{Path(CONFIG['scenes'][scene]['path']).stem}-1080p.rgba").exists()
+
+
 def measure(args):
     folder = Path(args.output).resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -234,17 +238,21 @@ def measure(args):
     for run in range(1, args.runs + 1):
         for scene in args.scenes:
             for part in args.parts:
-                if part == "reference" and (references / f"{Path(CONFIG['scenes'][scene]['path']).stem}-1080p.rgba").exists():
+                if part == "reference" and finished(references, scene):
                     continue
                 output = folder / f"{scene}.{part}.run{run}.json"
-                if output.exists() and "error" not in json.loads(output.read_text()):
+                if part != "reference" and output.exists() and "error" not in json.loads(output.read_text()):
                     continue
-                output.unlink(missing_ok=True)
-                row = run_part(args.cli, scene, part, output, references, args.wrap, args.quick)
-                output.write_text(json.dumps(row, indent=1))
-                print(run, scene, part, row.get("error", "ok").strip(), row["load"], flush=True)
-                if row.get("graphicsHangs"):
-                    sys.exit("The graphics chip was reset. Stopping.")
+                while True:
+                    output.unlink(missing_ok=True)
+                    row = run_part(args.cli, scene, part, output, references, args.wrap, args.quick)
+                    output.write_text(json.dumps(row, indent=1))
+                    print(run, scene, part, row.get("error", "ok").strip(), *(row.get("notes", []) if part == "reference" else []), row["load"], flush=True)
+                    if row.get("graphicsHangs"):
+                        sys.exit("The graphics chip was reset. Stopping.")
+                    # A reference grows by a few minutes at a time, so that others get their turn on the graphics chip.
+                    if part != "reference" or "error" in row or finished(references, scene):
+                        break
     return report(folder)
 
 

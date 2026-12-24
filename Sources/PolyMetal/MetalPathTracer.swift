@@ -1863,7 +1863,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         return currentOutput
     }
 
-    private func encodeResolveSRGB(
+    func encodeResolveSRGB(
         commandBuffer: any MTLCommandBuffer,
         linearBeauty: any MTLTexture,
         outputSRGB: any MTLTexture,
