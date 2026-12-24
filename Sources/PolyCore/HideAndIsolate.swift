@@ -89,19 +89,25 @@ public extension DocumentSnapshot {
         var next = selection
         next.clearComponentSelection()
         var edited: [(MeshID, MeshHandle)] = []
+        // Copies that share a mesh hide and show their parts together.
+        var chosen: [MeshID: Set<UInt64>] = [:], done: Set<MeshID> = []
+        for id in selection.selectedObjectIDs {
+            if let meshID = objects[id]?.kind.meshData?.meshID { chosen[meshID, default: []].formUnion(selection.components(for: id)[selection.domain]) }
+        }
         for id in selection.selectedObjectIDs {
             guard let meshID = objects[id]?.kind.meshData?.meshID, let mesh = meshes[meshID],
                   effectiveViewportVisible(objectID: id) else { continue }
             guard !effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
-            let picked = selection.components(for: id)[selection.domain]
+            let picked = chosen[meshID] ?? []
             if action != .reveal && picked.isEmpty { continue }
             guard sculpts[meshID] == nil else {
                 throw PolyCoreError.invalidOperation("This mesh has sculpt detail levels. Hide its face sets in Sculpt mode.")
             }
+            let isNew = done.insert(meshID).inserted
             switch action {
-            case .hide: edited.append((meshID, try mesh.hidingParts(picked, in: selection.domain)))
+            case .hide: if isNew { edited.append((meshID, try mesh.hidingParts(picked, in: selection.domain))) }
             case .hideOthers:
-                edited.append((meshID, try mesh.hidingParts(picked, in: selection.domain, others: true)))
+                if isNew { edited.append((meshID, try mesh.hidingParts(picked, in: selection.domain, others: true))) }
                 next.setComponents(selection.components(for: id), for: id)
             case .reveal, .isolate:
                 guard mesh.hasHiddenFaces else { continue }
@@ -109,7 +115,7 @@ public extension DocumentSnapshot {
                 shown[selection.domain] = mesh.hiddenComponents(in: selection.domain)
                 shown.active = shown[selection.domain].min()
                 next.setComponents(shown, for: id)
-                edited.append((meshID, try mesh.revealingParts()))
+                if isNew { edited.append((meshID, try mesh.revealingParts())) }
             }
         }
         guard !edited.isEmpty else {

@@ -164,7 +164,7 @@ public extension DocumentSnapshot {
         var newMaterials: [MaterialID] = []
         for (id, material) in source.materials {
             if let here = materials[id] {
-                let sameImages = material.referencedImageIDs.allSatisfy { ns.kept.contains($0.rawValue) }
+                let sameImages = material.referencedImageIDs.union(source.paintStacks[id]?.imageIDs ?? []).allSatisfy { ns.kept.contains($0.rawValue) }
                 if home || (here == material && paintStacks[id] == source.paintStacks[id] && sameImages) { ns.kept.insert(id.rawValue); continue }
             } else { ns.kept.insert(id.rawValue) }
             newMaterials.append(id)

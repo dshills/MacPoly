@@ -21,7 +21,7 @@ final class EverydayCommandToolTests: XCTestCase {
     }
 
     func testVisibilityIsOneStepAndRefusesUnknownSettings() async throws {
-        let host = InMemoryMCPDocumentHost(), registry = MCPToolRegistry(host: host)
+        let host = InMemoryMCPDocumentHost(), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         let scene = await host.readSnapshot()
         let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
         let hidden = try await call(registry, "visibility_change", ["action": "hide", "objects": .array([.string(object.name)])])
@@ -32,7 +32,7 @@ final class EverydayCommandToolTests: XCTestCase {
         XCTAssertEqual(summary.undoCount, 1)
         _ = try await call(registry, "visibility_change", ["action": "reveal"])
         let isolated = try await call(registry, "visibility_change", ["action": "isolate", "objects": .array([.string(object.name)])])
-        XCTAssertEqual(isolated["isolated"], .bool(true))
+        XCTAssertEqual(isolated["isolated"], JSONValue.bool(true))
         _ = try await call(registry, "visibility_change", ["action": "endIsolation"])
         now = await host.readSnapshot()
         XCTAssertNil(now.isolatedObjectIDs)
@@ -50,7 +50,7 @@ final class EverydayCommandToolTests: XCTestCase {
     }
 
     func testCopyGoesFromOneProjectToAnother() async throws {
-        let first = MCPToolRegistry(host: InMemoryMCPDocumentHost()), host = InMemoryMCPDocumentHost(), second = MCPToolRegistry(host: host)
+        let first = MCPToolRegistry(host: InMemoryMCPDocumentHost(), renderEngine: MCPRenderEngine()), host = InMemoryMCPDocumentHost(), second = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         let names = await host.readSnapshot().objects.values.filter { $0.kind.meshData != nil }.map(\.name)
         let before = await host.readSnapshot().objects.count
         _ = try await call(first, "clipboard_use", ["action": "copy", "objects": .array([.string(names[0])])])
@@ -59,14 +59,15 @@ final class EverydayCommandToolTests: XCTestCase {
         let after = await host.readSnapshot().objects.count
         XCTAssertEqual(after, before + 1)
         _ = await refusal(second, "clipboard_use", ["action": "paste", "objects": .array([])])
+        _ = await refusal(second, "clipboard_use", ["action": "paste", "offset": .array([.int(1), .string("far"), .int(0), .int(0)])])
     }
 
     func testTheNewestActionIsReadChangedAndRepeated() async throws {
-        let host = InMemoryMCPDocumentHost(), registry = MCPToolRegistry(host: host)
+        let host = InMemoryMCPDocumentHost(), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         _ = await refusal(registry, "action_adjust", ["action": "read"])
         _ = try await host.applyCommand(.addPrimitive(kind: .cylinder()), label: nil)
         let read = try await call(registry, "action_adjust", ["action": "read"])
-        XCTAssertEqual(read["canChange"], .bool(true))
+        XCTAssertEqual(read["canChange"], JSONValue.bool(true))
         _ = try await call(registry, "action_adjust", ["action": "change", "values": .object(["radius": .double(2), "capEnds": .bool(false)])])
         var steps = try await call(registry, "history_go", [:])
         XCTAssertEqual(steps["currentStep"]?.doubleValue, 1)
@@ -82,12 +83,14 @@ final class EverydayCommandToolTests: XCTestCase {
     }
 
     func testTransformFollowsDirectionsAndPivot() async throws {
-        let host = InMemoryMCPDocumentHost(), registry = MCPToolRegistry(host: host)
-        let object = try await XCTUnwrap(host.readSnapshot().objects.values.first { $0.kind.meshData != nil })
+        let host = InMemoryMCPDocumentHost(), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let before = await host.readSnapshot()
+        let object = try XCTUnwrap(before.objects.values.first { $0.kind.meshData != nil })
         let name = JSONValue.array([.string(object.name)])
         _ = try await call(registry, "selection_transform", ["action": "turn", "amount": .array([.int(0), .int(90), .int(0)]), "around": "anchor", "anchor": .array([.int(1), .int(0), .int(0)]), "objects": name])
         _ = try await call(registry, "selection_transform", ["action": "move", "amount": .array([.int(1), .int(0), .int(0)]), "directions": "object", "objects": name])
-        let place = try await XCTUnwrap(host.readSnapshot().objects[object.id]).transform.translation
+        let after = await host.readSnapshot()
+        let place = try XCTUnwrap(after.objects[object.id]).transform.translation
         let start = object.transform.translation - SIMD3(1, 0, 0)
         // A quarter turn takes X to -Z, for the place around the anchor and for the object's own X.
         XCTAssertLessThan(simd_distance(place, SIMD3(1 + start.z, start.y, -start.x - 1)), 1e-9)
@@ -99,7 +102,7 @@ final class EverydayCommandToolTests: XCTestCase {
     }
 
     func testRegionSelectsWhatTheCameraSees() async throws {
-        let host = InMemoryMCPDocumentHost(), registry = MCPToolRegistry(host: host)
+        let host = InMemoryMCPDocumentHost(), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         let all = JSONValue.array([[0, 0], [1, 0], [1, 1], [0, 1]].map { JSONValue.array($0.map { .int(Int64($0)) }) })
         let objects = try await call(registry, "selection_region", ["outline": all])
         XCTAssertFalse(try XCTUnwrap(objects["selected"]?.arrayValue).isEmpty)

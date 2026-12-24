@@ -194,7 +194,7 @@ public struct Keymap: Sendable, Codable, Equatable {
 
     /// Gives commands that are newer than a saved keymap their usual keys, unless the user took those for something else.
     public mutating func addNewCommands(from registry: CommandRegistry) {
-        for command in registry.allCommands where commandScopes[command.id] == nil {
+        for command in registry.allCommands where commandScopes[command.id] == nil && bindings[command.id] == nil {
             commandScopes[command.id] = command.scope
             guard let key = command.defaultShortcut,
                   !bindings.contains(where: { $0.value == key && commandScopes[$0.key] == command.scope }) else { continue }

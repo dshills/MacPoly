@@ -405,6 +405,7 @@ public final class DocumentEditorState {
         self.showTimeline = preferences.showTimeline
         self.showDiagnosticsPanel = preferences.showDiagnosticsPanel
         self.snapSettings = preferences.snapSettings
+        self.snapSettings.targetObjectID = nil
 
         // Detect simulated Metal unavailability for PLAT-01 testing
         if ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] == "1" {

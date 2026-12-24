@@ -473,6 +473,18 @@ public struct SnapScene: Sendable {
         var points: [(id: UInt64, at: SIMD3<Double>)] = []
         var edges: [(id: UInt64, a: SIMD3<Double>, b: SIMD3<Double>)] = []
         var centers: [(id: UInt64, at: SIMD3<Double>, normal: SIMD3<Double>)] = []
+
+        /// The first surface along the line, looking through hidden and moving faces.
+        func hit(from origin: SIMD3<Double>, along direction: SIMD3<Double>) -> (distance: Double, point: SIMD3<Double>, normal: SIMD3<Double>, faceID: UInt64)? {
+            guard let surface, let way = direction.normalized() else { return nil }
+            var passed = 0.0
+            for _ in 0..<64 {
+                guard let hit = surface.raycast(origin: origin + way * passed, direction: way) else { return nil }
+                if !skippedFaces.contains(hit.faceID) { return (passed + hit.distance, hit.point, hit.normal, hit.faceID) }
+                passed += hit.distance + max(1e-7, (passed + hit.distance) * 1e-7)
+            }
+            return nil
+        }
     }
 
     private let targets: [Prepared]
@@ -563,7 +575,7 @@ public struct SnapScene: Sendable {
         }
         let wanted = settings.targets
         for target in targets {
-            if let ray, let hit = target.surface?.raycast(origin: ray.origin, direction: ray.direction), !target.skippedFaces.contains(hit.faceID),
+            if let ray, let hit = target.hit(from: ray.origin, along: ray.direction),
                hit.distance < (nearest?.distance ?? .infinity), let point = screen(hit.point) {
                 nearest = (hit.distance, SnapCandidate(kind: .faceSurface, worldPosition: hit.point,
                     worldNormal: hit.normal, screenPosition: point, objectID: target.id, elementID: hit.faceID))

@@ -240,7 +240,7 @@ extension MCPToolRegistry {
             guard let clip = Self.objectClip.withLock({ $0 }) else { throw MCPToolError(code: "NOTHING_COPIED", message: "Copy objects with action 'copy' first.") }
             var offset = SIMD3<Double>.zero
             if let raw = args["offset"] {
-                guard let values = raw.arrayValue?.compactMap(\.doubleValue), values.count == 3 else { throw invalid("offset must be three numbers.") }
+                let values = try numbers(raw, "offset", count: 3)
                 offset = SIMD3(values[0], values[1], values[2])
             }
             let paste = try snapshot.paste(clip, offset: offset)

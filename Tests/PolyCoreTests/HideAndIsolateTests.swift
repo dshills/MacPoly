@@ -209,4 +209,24 @@ final class HideAndIsolateTests: XCTestCase {
         XCTAssertEqual(history.currentSelection.selectedVertexIDs, [center])
         XCTAssertEqual(history.currentSelection.activeElementID, center)
     }
+
+    func testCopiesThatShareAMeshHideTheirPartsTogether() throws {
+        var (scene, object, id) = grid()
+        var copy = scene.objects[object]!
+        copy = SceneObject(name: "Copy", collectionID: copy.collectionID, kind: copy.kind)
+        scene.objects[copy.id] = copy
+        scene.objectOrder.append(copy.id)
+        scene.collections[copy.collectionID]?.objectIDs.append(copy.id)
+        let faces = scene.meshes[id]!.faces.map(\.id)
+        for (action, hidden) in [(VisibilityAction.hide, Set(faces[0...1])), (.hideOthers, Set(faces[2...]))] {
+            var selection = editing(object, .face, [faces[0]])
+            selection.selectedObjectIDs.append(copy.id)
+            var parts = MeshComponentSelection()
+            parts.faces = [faces[1]]
+            selection.setComponents(parts, for: copy.id)
+            let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+            try run(action, history)
+            XCTAssertEqual(history.committedSnapshot.meshes[id]!.hiddenComponents(in: .face), hidden)
+        }
+    }
 }

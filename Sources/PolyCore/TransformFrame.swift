@@ -145,7 +145,9 @@ public extension MeshEditTransform {
             var next = object.transform
             let origin = parent.transformPoint(next.translation), center = individualOrigins ? origin : pivot
             switch request.motion {
-            case .move(let delta): next.translation += inverse.transformDirection(delta)
+            case .move(let delta):
+                guard delta.isFinite else { throw PolyCoreError.invalidOperation("The distance must be finite.") }
+                next.translation += inverse.transformDirection(delta)
             case .rotate(let degrees, let axis):
                 guard degrees.isFinite, let axis = axis.normalized() else { throw PolyCoreError.invalidOperation("Rotation needs a valid axis and angle.") }
                 // A mirrored parent turns the other way around.

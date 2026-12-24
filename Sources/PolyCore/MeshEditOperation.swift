@@ -222,7 +222,7 @@ public enum MeshEditOperation: Sendable {
                 switch self {
                 case .triangulate, .recalculateNormals: throw PolyCoreError.invalidOperation("Reveal the hidden faces first. This changes the whole mesh.")
                 case .cutPath: break
-                default: if ids.isEmpty { ids = shown[input].sorted() }
+                default: if includeAll { ids = shown[input].sorted() }
                 }
             }
             let wholeMesh = includeAll && shown == nil

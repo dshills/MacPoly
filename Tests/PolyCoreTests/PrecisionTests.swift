@@ -224,4 +224,23 @@ final class PrecisionTests: XCTestCase {
         XCTAssertEqual(history.undoCount, 2)
         XCTAssertThrowsError(try action.again(selection: SelectionState(mode: .edit)))
     }
+
+    func testSurfacesBehindHiddenFacesAttract() throws {
+        var (scene, box) = makeScene()
+        let key = box.kind.meshData!.meshID, mesh = scene.meshes[key]!
+        let top = try XCTUnwrap(mesh.faces.first { mesh.faceNormal(faceID: $0.id).y > 0.9 }).id
+        scene.meshes[key] = try mesh.hidingParts([top], in: .face)
+        let aim = SIMD3<Double>(0, 1, 0)
+        let found = try SnapScene(snapshot: scene, excluding: [], settings: SnapSettings(enabled: true, targets: [.faceSurface]))
+            .snap(raw: aim, pivot: .zero, cursor: pointer(at: aim), viewProjection: camera, viewport: size)
+        // The line from the eye goes on through the opening to the inside of the far walls or the floor.
+        let place = try XCTUnwrap(found?.snappedPosition)
+        XCTAssertLessThan(place.y, 1 - 1e-6)
+        XCTAssertEqual(max(abs(place.x), abs(place.y), abs(place.z)), 1, accuracy: 1e-6)
+    }
+
+    func testAMoveToNowhereIsRefused() {
+        let (scene, box) = makeScene()
+        XCTAssertThrowsError(try MeshEditTransform(.move(SIMD3(.nan, 0, 0)), pivot: .zero).objectTransforms([box.id], in: scene))
+    }
 }

@@ -403,7 +403,7 @@ public final class TransactionHistory: @unchecked Sendable {
     /// Names of the steps that can be undone, oldest first, then of those that can be redone, next first.
     public var stepLabels: (undo: [String], redo: [String]) { (undoStack.map(\.label), redoStack.reversed().map(\.label)) }
 
-    /// Identifies the newest step. It stays the same through selecting, undoing and redoing.
+    /// Identifies the newest step, or nil while later steps are undone. Selecting does not change it, and redoing brings it back.
     public var newestStep: UInt64? { redoStack.isEmpty ? undoStack.last?.changes.toRevision : nil }
 
     /// Makes the newest step again with other values. It stays one step, and nothing changes when `build` or its
