@@ -525,12 +525,17 @@ export interface CharacterAddFields {
   head?: number;
   legs?: number;
   width?: number;
+  detail?: "lowPoly" | "medium" | "high" | "highest";
   skin?: Color;
   hair?: Color;
   top?: Color;
   bottom?: Color;
   shoes?: Color;
   eyes?: Color;
+  lips?: Color;
+  belt?: Color;
+  eyeWhites?: Color;
+  pupils?: Color;
   translation?: Vector;
   turnDegrees?: number;
   moves?: readonly string[];
@@ -574,6 +579,40 @@ export interface MotionCheckFields {
 /** What motion.check returns. */
 export interface MotionCheckResult {
   clips: Json[];
+}
+
+/** The fields of motion.transfer. */
+export interface MotionTransferFields {
+  skeletonID: string;
+  sourceSkeletonID: string;
+  clipID: string;
+  name?: string;
+  tempo?: "natural" | "recorded";
+  travel?: "keep" | "onTheSpot" | "overGround";
+  facesForward?: boolean;
+  plantFeet?: boolean;
+  loops?: boolean;
+  startFrame?: number;
+  endFrame?: number;
+  fps?: number;
+  bones?: readonly string[];
+  sourceBones?: readonly string[];
+  stillBones?: readonly string[];
+  replace?: boolean;
+}
+
+/** What motion.transfer returns. */
+export interface MotionTransferResult {
+  clipID: string;
+  name: string;
+  frames: number;
+  fps: number;
+  loops: boolean;
+  speed: number;
+  feetPlanted: boolean;
+  matches: Json[];
+  findings: string[];
+  notes: string[];
 }
 
 /** The fields of key.move. */
@@ -1602,12 +1641,12 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
 
-  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
   async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
     return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
   }
@@ -1615,6 +1654,11 @@ export class Commands extends Session {
   /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
   async motionCheck(fields: MotionCheckFields): Promise<MotionCheckResult> {
     return (await this.command("motion.check", fields)) as unknown as MotionCheckResult;
+  }
+
+  /** Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one. */
+  async motionTransfer(fields: MotionTransferFields): Promise<MotionTransferResult> {
+    return (await this.command("motion.transfer", fields)) as unknown as MotionTransferResult;
   }
 
   /** Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip. */

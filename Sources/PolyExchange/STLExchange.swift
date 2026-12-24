@@ -171,7 +171,7 @@ public enum STLExchange {
         var cMin = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
         var cMax = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
         var allWatertight = !packet.hasBlockingErrors
-        warnings.append(contentsOf: packet.diagnostics.filter { $0.severity == .error }.map(\.message))
+        warnings.append(contentsOf: (packet.diagnostics.filter { $0.severity == .error } + packet.missingTargetWarnings).map(\.message))
         if packet.instanceBatches.contains(where: { $0.prototype.renderVisible && !$0.placements.isEmpty }) {
             allWatertight = false
             warnings.append(placementWarning)

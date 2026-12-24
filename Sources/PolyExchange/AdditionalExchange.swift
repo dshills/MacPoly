@@ -12,6 +12,8 @@ struct ProfileMesh {
     var points = [SIMD3<Double>]()
     var counts = [UInt32]()
     var indices = [UInt32]()
+    /// One linear color for each point, or empty.
+    var colors = [SIMD4<Float>]()
 
     static func check(_ valid: Bool, _ message: String = "Invalid geometry or exchange budget exceeded.") throws {
         if !valid { throw ExchangeError.invalidInput(message) }
@@ -58,14 +60,14 @@ public enum AdditionalExchange {
         if format == .fbx, direction == .write {
             return .init(format: format, direction: direction, units: "cm", axes: "Right handed, +Y up",
                          native: [.geometry, .normals, .uvSets, .colors, .skin, .morph, .instances, .hierarchy],
-                         partial: [.animation, .timing, .materials, .alpha],
-                         notes: ["Binary FBX 7.4 scene with bones, skin weights, blend shapes, sampled clips, detail levels and collision for game engines. A chosen frame freezes the pose.",
-                                 "Materials carry base color, normal and emission. Lights and cameras are omitted."], available: true)
+                         partial: [.animation, .timing, .materials, .alpha, .cameras],
+                         notes: ["Binary FBX 7.4 scene with cameras, bones, skin weights, blend shapes, sampled clips, detail levels and collision for game engines. A chosen frame freezes the pose.",
+                                 "Materials carry base color, normal and emission. Lights are omitted."], available: true)
         }
         if format == .fbx {
             return .init(format: format, direction: direction, units: "UnitScaleFactor", axes: "Any, converted to right handed +Y up",
                          native: [.geometry, .normals, .uvSets, .colors, .hierarchy, .skin, .morph, .instances, .compressed],
-                         partial: [.animation, .timing, .materials, .alpha, .visibility],
+                         partial: [.animation, .timing, .materials, .alpha, .visibility, .cameras, .lights],
                          notes: ["Binary FBX 7.3 to 7.7 with hierarchy, pivots, materials, skeletons, the four strongest skin weights, shape keys, cameras, lights and one clip per animation stack with its layers blended. Curves are sampled at every frame.",
                                  "PNG and JPEG textures are read from inside the file, or from a folder you choose. Lower detail levels and engine collision meshes are skipped."])
         }
@@ -78,6 +80,10 @@ public enum AdditionalExchange {
             partial.insert(.normals)
         case .ply:
             note = "PLY 1.0 binary little endian output and binary little endian or ASCII polygon input."
+            if direction == .read {
+                note += " Colors on points become a color layer."
+                partial.insert(.colors)
+            }
         case .abc:
             return .init(format: format, direction: direction, units: "m", axes: axes,
                          native: [.geometry, .normals, .uvSets, .hierarchy, .caches, .timing], partial: [.animation, .cameras],
@@ -317,8 +323,10 @@ public enum AdditionalExchange {
             default: throw ExchangeError.unsupportedFeature(format.rawValue)
             }
             try geometry.validate()
-            mesh = try MeshHandle.buildFromRaw(id: id, positions: geometry.points, faceCornerCounts: geometry.counts,
-                                               faceVertexIndices: geometry.indices).get().mesh
+            let shape = try MeshHandle.buildFromRaw(id: id, positions: geometry.points, faceCornerCounts: geometry.counts,
+                                                    faceVertexIndices: geometry.indices).get().mesh
+            mesh = geometry.colors.isEmpty ? shape
+                : try shape.addingColorLayer(name: "Color", colors: geometry.indices.map { geometry.colors[Int($0)] })
         }
         let object = SceneObject(id: ObjectID(), name: name, collectionID: snapshot.rootCollectionID,
                                  parentID: nil, childOrder: 0, transform: .identity,
@@ -328,6 +336,7 @@ public enum AdditionalExchange {
         snapshot.collections[snapshot.rootCollectionID]?.objectIDs = [object.id]
         snapshot.meshes[id] = mesh
         snapshot.meshNames[id] = name
+        snapshot.addMaterialUnderPointColors()
         return .init(snapshot: snapshot, bounds: mesh.bounds,
                      report: .init(informationalNotes: description.notes))
     }

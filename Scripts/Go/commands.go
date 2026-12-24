@@ -830,12 +830,17 @@ type CharacterAddFields struct {
 	Head        *float64 `json:"head,omitempty"`
 	Legs        *float64 `json:"legs,omitempty"`
 	Width       *float64 `json:"width,omitempty"`
+	Detail      *string  `json:"detail,omitempty"` // lowPoly, medium, high, highest
 	Skin        *Color   `json:"skin,omitempty"`
 	Hair        *Color   `json:"hair,omitempty"`
 	Top         *Color   `json:"top,omitempty"`
 	Bottom      *Color   `json:"bottom,omitempty"`
 	Shoes       *Color   `json:"shoes,omitempty"`
 	Eyes        *Color   `json:"eyes,omitempty"`
+	Lips        *Color   `json:"lips,omitempty"`
+	Belt        *Color   `json:"belt,omitempty"`
+	EyeWhites   *Color   `json:"eyeWhites,omitempty"`
+	Pupils      *Color   `json:"pupils,omitempty"`
 	Translation *Vector  `json:"translation,omitempty"`
 	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
 	Moves       []string `json:"moves,omitempty"`
@@ -852,7 +857,7 @@ type CharacterAddResult struct {
 	Grip       map[string]any   `json:"grip,omitempty"`
 }
 
-// CharacterAdd: Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.
 func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
 	var result CharacterAddResult
 	err := s.Command("character.add", fields, &result)
@@ -876,7 +881,7 @@ type CharacterMovesResult struct {
 	Grip  map[string]any   `json:"grip,omitempty"`
 }
 
-// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
 func (s *Scene) CharacterMoves(fields CharacterMovesFields) (CharacterMovesResult, error) {
 	var result CharacterMovesResult
 	err := s.Command("character.moves", fields, &result)
@@ -899,6 +904,47 @@ type MotionCheckResult struct {
 func (s *Scene) MotionCheck(fields MotionCheckFields) (MotionCheckResult, error) {
 	var result MotionCheckResult
 	err := s.Command("motion.check", fields, &result)
+	return result, err
+}
+
+// MotionTransferFields are the fields of motion.transfer.
+type MotionTransferFields struct {
+	SkeletonID       string   `json:"skeletonID"`
+	SourceSkeletonID string   `json:"sourceSkeletonID"`
+	ClipID           string   `json:"clipID"`
+	Name             *string  `json:"name,omitempty"`
+	Tempo            *string  `json:"tempo,omitempty"`  // natural, recorded
+	Travel           *string  `json:"travel,omitempty"` // keep, onTheSpot, overGround
+	FacesForward     *bool    `json:"facesForward,omitempty"`
+	PlantFeet        *bool    `json:"plantFeet,omitempty"`
+	Loops            *bool    `json:"loops,omitempty"`
+	StartFrame       *int     `json:"startFrame,omitempty"`
+	EndFrame         *int     `json:"endFrame,omitempty"`
+	Fps              *int     `json:"fps,omitempty"`
+	Bones            []string `json:"bones,omitempty"`
+	SourceBones      []string `json:"sourceBones,omitempty"`
+	StillBones       []string `json:"stillBones,omitempty"`
+	Replace          *bool    `json:"replace,omitempty"`
+}
+
+// MotionTransferResult is what motion.transfer returns.
+type MotionTransferResult struct {
+	ClipID      string           `json:"clipID"`
+	Name        string           `json:"name"`
+	Frames      int              `json:"frames"`
+	Fps         int              `json:"fps"`
+	Loops       bool             `json:"loops"`
+	Speed       float64          `json:"speed"`
+	FeetPlanted bool             `json:"feetPlanted"`
+	Matches     []map[string]any `json:"matches"`
+	Findings    []string         `json:"findings"`
+	Notes       []string         `json:"notes"`
+}
+
+// MotionTransfer: Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
+func (s *Scene) MotionTransfer(fields MotionTransferFields) (MotionTransferResult, error) {
+	var result MotionTransferResult
+	err := s.Command("motion.transfer", fields, &result)
 	return result, err
 }
 

@@ -145,6 +145,7 @@ public enum USDExporter {
         do {
             let posed = try clip.map { try MeshMotionExport.posed(snapshot, solved, clip: $0, frame: frame ?? $0.startFrame) } ?? snapshot
             packet = evaluator.evaluate(snapshot: posed, clipID: clipID, frame: frame ?? clip?.startFrame ?? 0, quality: .full)
+            warnings += packet.missingTargetWarnings
             if packet.hasBlockingErrors {
                 errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
             } else if let activeClip {
@@ -791,6 +792,7 @@ public enum USDExporter {
                 lines.append("\(ci)float verticalApertureOffset = \(fmt(shift.y * span / aspect))")
                 lines.append("\(ci)custom token macpoly:sensorFit = \"\(optics.fit.rawValue)\"")
                 lines.append("\(ci)custom float2 macpoly:sensor = (\(fmt(optics.sensorWidthMM)), \(fmt(optics.sensorHeightMM)))")
+                if optics.squeeze != 1 { lines.append("\(ci)custom float macpoly:squeeze = \(fmt(optics.squeeze))") }
                 if let focus = optics.focus {
                     lines.append("\(ci)float focusDistance = \(fmt(focus.distance))")
                     lines.append("\(ci)float fStop = \(fmt(focus.isEnabled ? focus.fStop : 0))")

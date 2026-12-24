@@ -13,6 +13,7 @@ final class VolumePipelines: @unchecked Sendable {
     let stage: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
     let shade, open: any MTLComputePipelineState
     let volumes, averaged, rested: any MTLRenderPipelineState
+    let pointColors: PointColorPipelines
 
     init(device: any MTLDevice) throws {
         let options = MTLCompileOptions()
@@ -26,12 +27,17 @@ final class VolumePipelines: @unchecked Sendable {
             guard let made = library.makeFunction(name: name) else { throw PolyMetalError.shaderFunctionNotFound(name) }
             return made
         }
-        let mesh = try function("mesh_vertex_instanced")
+        var plain = false
+        let meshConstants = MTLFunctionConstantValues()
+        meshConstants.setConstantValue(&plain, type: .bool, index: 2)
+        let mesh = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
+        pointColors = PointColorPipelines(library: library)
         func surface(cutout: Bool, blends: Bool, stage: Bool = false) throws -> any MTLRenderPipelineState {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
+            constants.setConstantValue(&plain, type: .bool, index: 2)
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.label = "MacPoly.PBR.InSmoke"
             descriptor.vertexFunction = mesh

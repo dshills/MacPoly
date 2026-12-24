@@ -102,11 +102,16 @@ public enum AutomationRegistry {
         // Characters
         let build, style: String?
         let height, head, legs, width, turnDegrees, speed: Double?
-        let skin, hair, top, bottom, shoes, eyes: [Double]?
+        let skin, hair, top, bottom, shoes, eyes, lips, belt, eyeWhites, pupils: [Double]?
+        let detail: String?
         let moves: [String]?
         let fps: Int?
         let replace: Bool?
         let clipID: ClipID?
+        let sourceSkeletonID: SkeletonID?
+        let tempo, travel: String?
+        let facesForward, plantFeet, loops: Bool?
+        let bones, sourceBones, stillBones: [JointID]?
         let layer: String?
         let layerID: Int?
         let active, render: Bool?
