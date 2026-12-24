@@ -171,7 +171,9 @@ final class LivePassTests: XCTestCase {
 
     func testTheLastPictureStaysInAShortPauseAndTheViewGoesOnAfterAMove() async throws {
         let (view, renderer) = try open(Self.packet(smoke: false), LiveFaults(["ViewportFrame": [4]]))
-        while renderer.traceRetry.losses == 0 { view.draw(); try await Task.sleep(for: .milliseconds(1)) }
+        let deadline = CACurrentMediaTime() + 30
+        while renderer.traceRetry.losses == 0, CACurrentMediaTime() < deadline { view.draw(); try await Task.sleep(for: .milliseconds(1)) }
+        XCTAssertEqual(renderer.traceRetry.losses, 1)
         let frames = renderer.diagnostics().renderedFrameCount
         for _ in 0..<5 { view.draw() }
         XCTAssertEqual(renderer.diagnostics().renderedFrameCount, frames, "The last good picture stays.")
