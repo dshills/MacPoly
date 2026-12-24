@@ -143,7 +143,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             return
         }
         Self.log.warning("The live view traces again in \(pause) s: \(error.localizedDescription, privacy: .public)")
-        recoversFromReset = reset
+        // A loss of another kind does not end it. Only a good picture or giving up does.
+        if reset { recoversFromReset = true }
         nextAttempt?.cancel()
         nextAttempt = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(pause)) } catch { return }
