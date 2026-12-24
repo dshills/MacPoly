@@ -381,6 +381,38 @@ struct InterfacePicture {
         state.frameVisibleScene()
     }
 
+    /// Eight shapes with surface patterns, some of them stretched. Nothing is selected, so no outline covers them.
+    private static func patternProps(_ state: DocumentEditorState, combined: Bool) async throws {
+        var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
+        var ids = [ObjectID]()
+        let shapes: [MeshHandle] = [.cube(size: [1, 1, 1]), .cylinder(radius: 0.5, height: 1), .torus(majorRadius: 0.4, minorRadius: 0.17), .cone(radiusBottom: 0.55, height: 1.1)]
+        let looks: [(ProceduralSurfacePattern, SIMD4<Double>, Double)] = [
+            (.woodGrain, [0.55, 0.33, 0.16, 1], 0), (.brick, [0.6, 0.25, 0.18, 1], 0), (.marble, [0.85, 0.84, 0.8, 1], 0), (.obsidianLava, [0.3, 0.28, 0.27, 1], 0),
+            (.cobblestone, [0.45, 0.45, 0.48, 1], 0), (.hammeredMetal, [0.8, 0.6, 0.35, 1], 1), (.patinaCopper, [0.7, 0.4, 0.25, 1], 0.7), (.quiltedLeather, [0.4, 0.16, 0.12, 1], 0)]
+        for (i, look) in looks.enumerated() {
+            var material = MaterialResource(name: look.0.displayName, baseColorFactor: look.1, metallicFactor: look.2, roughnessFactor: 0.55)
+            material.surfacePattern = look.0
+            material.patternScale = 1.5
+            let mesh = try shapes[i % 4].uvSmartUnwrap().get().mesh
+            var object = SceneObject(name: "Prop \(i + 1)", collectionID: state.snapshot.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+            object.transform = Transform(translation: [Double(i % 4) * 1.5 - 2.25, 0.6, Double(i / 4) * 1.7 - 0.8], rotation: Quatd(axis: [0, 1, 0], angleRadians: Double(i) * 0.5),
+                                         scale: i % 3 == 1 ? [1.2, 0.8, 1] : [1, 1, 1])
+            commands += [.createMaterial(material: material), .addObject(object: object, mesh: mesh)]
+            ids.append(object.id)
+        }
+        _ = state.commit(.batch(commands: commands + [.selectObjects(ids: ids)], label: "Set Up Picture"))
+        state.shadingMode = .materialPreview
+        state.frameSelection()
+        if combined {
+            var settings = TextureSetSettings()
+            settings.size = 4096
+            state.textureSets.run(.combine(ids, settings), in: state)
+            while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+            try expect(Set(ids.compactMap { state.snapshot.objects[$0]?.kind.meshData?.materialSlots.first }).count == 1, "The props do not share a material.")
+        }
+        state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
+    }
+
     private static func combineProps(_ state: DocumentEditorState) async throws {
         state.textureSets.run(.combine(state.selection.selectedObjectIDs, TextureSetSettings()), in: state)
         while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
@@ -620,6 +652,10 @@ struct InterfacePicture {
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
         InterfacePicture("texture-set-before", settle: 9000, stage: .uvMaterials) { try props(editor($0)) },
         InterfacePicture("texture-set-after", settle: 9000, stage: .uvMaterials) { try props(editor($0)); try await combineProps(editor($0)) },
+        InterfacePicture("texture-set-patterns-before", settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: false) },
+        InterfacePicture("texture-set-patterns-after", settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: true) },
+        InterfacePicture("texture-set-patterns-before-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: false) },
+        InterfacePicture("texture-set-patterns-after-light", appearance: .light, settle: 9000, stage: .uvMaterials) { try await patternProps(editor($0), combined: true) },
         InterfacePicture("wear-panel", settle: 9000, stage: .uvMaterials, prepare: openWear),
         panel(.add), panel(.lighting), panel(.materials), panel(.effects), panel(.lens), panel(.photo), panel(.export, light: true),
         panel(.softSelect), panel(.meshTools), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.views),
