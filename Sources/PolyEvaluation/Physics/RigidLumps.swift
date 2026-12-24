@@ -61,7 +61,7 @@ extension RigidWorld {
     func lumps() -> [RigidLump] {
         guard hasBonds else { return [] }
         var isJoined = [Bool](repeating: false, count: bodies.count)
-        for joint in joints where joint.bond == nil {
+        for joint in joints where joint.bond == nil || joint.second == nil {
             isJoined[joint.first] = true
             if let second = joint.second { isJoined[second] = true }
         }
