@@ -88,6 +88,8 @@ struct MoveTransferView: View {
         }
         .background(colors.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        // Without its own element, the card would give its name to every button and menu in it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.transfer.\(kind)")
     }
 

@@ -109,8 +109,8 @@ struct TrimStrip: View {
                     Rectangle().fill(colors.sidebar.opacity(0.72)).frame(width: max(0, from - handle), height: height).offset(x: handle)
                     Rectangle().fill(colors.sidebar.opacity(0.72)).frame(width: max(0, handle + wide - to), height: height).offset(x: to)
                     RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(colors.accent, lineWidth: 2).frame(width: to - from + handle * 2, height: height).offset(x: from - handle)
-                    end("Start of the move", part.lowerBound) { move(.start, by: $0, from: part) }.offset(x: from - handle)
-                    end("End of the move", part.upperBound) { move(.end, by: $0, from: part) }.offset(x: to)
+                    end("Start of the move", "start", part.lowerBound) { move(.start, by: $0, from: part) }.offset(x: from - handle)
+                    end("End of the move", "end", part.upperBound) { move(.end, by: $0, from: part) }.offset(x: to)
                 }
                 .contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
@@ -155,14 +155,18 @@ struct TrimStrip: View {
         .accessibilityHidden(true)
     }
 
-    private func end(_ name: String, _ time: Double, _ nudge: @escaping (Double) -> Void) -> some View {
+    private func end(_ name: String, _ id: String, _ time: Double, _ nudge: @escaping (Double) -> Void) -> some View {
         RoundedRectangle(cornerRadius: 4, style: .continuous).fill(colors.accent).frame(width: handle, height: height)
             .overlay { Capsule().fill(.white.opacity(0.9)).frame(width: 2, height: 14) }
             .help("Drag to choose where the move starts and ends")
-            .accessibilityElement()
-            .accessibilityLabel(name)
-            .accessibilityValue(String(format: "%.1f seconds", time - take.start))
-            .accessibilityAdjustableAction { nudge($0 == .increment ? 0.1 : -0.1) }
+            // A slider for VoiceOver and tests, so that they learn the kind of control and its time.
+            .accessibilityRepresentation {
+                Slider(value: Binding(get: { time - take.start }, set: { nudge($0 - (time - take.start)) }), in: 0...length)
+                    .accessibilityLabel(name)
+                    .accessibilityValue(String(format: "%.1f seconds", time - take.start))
+                    .accessibilityAdjustableAction { nudge($0 == .increment ? 0.1 : -0.1) }
+                    .accessibilityIdentifier("macpoly.transfer.trim.\(id)")
+            }
     }
 
     private func move(_ grip: Grip, by change: Double, from old: ClosedRange<Double>) {
