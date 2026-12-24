@@ -334,6 +334,8 @@ public struct InspectorView: View {
                     MeshToolControls(editor: editorState, tool: tool, values: values)
                 case .budget(let budget):
                     TriangleBudgetControls(editor: editorState, session: budget)
+                case .volumeMesh(let session):
+                    VolumeMeshControls(editor: editorState, session: session)
                 case .knife(let first, let active):
                     editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
                     editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }
@@ -1683,7 +1685,21 @@ public struct InspectorView: View {
 
                     Divider()
 
-                    // 5. High-to-Low Map Baker
+                    // 5. Fog in the shape of the mesh
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Into Fog")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Button("Turn into Fog…") { editorState.executeCommand(id: "volume.fromMesh") }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                            .help("Turns the selected meshes into fog of the same shape. You see it at once.")
+                            .accessibilityIdentifier("macpoly.inspector.meshToFog")
+                    }
+
+                    Divider()
+
+                    // 6. High-to-Low Map Baker
                     VStack(alignment: .leading, spacing: 5) {
                         Text("High-to-Low Map Baker")
                             .font(.caption.weight(.semibold))

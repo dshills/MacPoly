@@ -34,6 +34,8 @@ struct StudioGuide: Equatable {
         var toolPreview: String?
         /// False for a tool without a number to drag or type.
         var toolTakesValue = true
+        /// What dragging in the canvas does, for tools that take no typed value.
+        var toolDrag: String?
         /// The tool has choices in the panel.
         var toolHasChoices = false
         /// The number of points clicked while the knife is out.
@@ -85,8 +87,8 @@ struct StudioGuide: Equatable {
         func command(_ text: String, _ id: String) -> Step { Step(text, key: now.shortcut(id), command: id) }
 
         if let tool = now.toolPreview {
-            steps = [Step(now.toolTakesValue ? "Move the pointer or type a value to set \(tool)"
-                : now.toolHasChoices ? "Choose what \(tool) does in the panel" : "This is what \(tool) does"), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
+            steps = [Step(now.toolDrag ?? (now.toolTakesValue ? "Move the pointer or type a value to set \(tool)"
+                : now.toolHasChoices ? "Choose what \(tool) does in the panel" : "This is what \(tool) does")), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
         } else if let points = now.knifePoints {
             let text = points == 0 ? "Click a point, edge or face where the cut starts"
                 : points < 3 ? "Click where the cut goes next" : "Click where the cut goes next, or the first point to close the loop"

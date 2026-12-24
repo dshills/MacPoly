@@ -59,6 +59,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
     case particles = "particles.v1"
+    case shapedFog = "shaped-fog.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
     case shapeKeyTools = "shape-key-tools.v1"
@@ -78,7 +79,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .projectPalette, .hairStyles, .groomShape, .realSize, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
-        case .vertexGroups: return "1.17.0"
+        case .vertexGroups, .shapedFog: return "1.17.0"
         case .modelingTools, .geometryGroups, .geometryValues: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
@@ -127,6 +128,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .sculptTools: return "Keep face sets on meshes, folded faces on detail levels, and saved brushes with stamps or automatic protection."
         case .boneRelations: return "Evaluate bones that follow curves, objects or other bones, keyed bone scale, and saved poses with IK goals."
         case .riggedSculpts: return "Bend sculpt levels with the bones of their cage."
+        case .shapedFog: return "Keep fog in the shape of a mesh."
         case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
         case .movingPoles: return "Aim elbows and knees at objects that move."
@@ -221,6 +223,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.usesVertexGroups() { features.append(.vertexGroups) }
         try snapshot.validateEffects()
         if snapshot.usesEffects { features.append(.particles) }
+        if snapshot.objects.values.contains(where: { $0.volume?.fog?.isShaped == true }) { features.append(.shapedFog) }
         try snapshot.validateMeshCaches()
         if !snapshot.meshCaches.isEmpty { features.append(.meshCaches) }
         if snapshot.usesVolumes {

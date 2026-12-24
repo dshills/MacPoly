@@ -169,7 +169,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["blinking.v1", "project-palette.v1", "camera-optics.v1", "mesh-cache.v1", "asset-marks.v1", "moving-poles.v1", "bone-attachments.v1", "modeling-tools.v1", "geometry-groups.v1", "geometry-values.v1", "vertex-groups.v1", "rigged-sculpts.v1", "carried-rigs.v1", "own-clips.v1", "real-size.v1", "surface-aging.v1", "groom-shape.v1", "hair-styles.v1", "shape-key-tools.v1"] } } } },
+      "if": { "properties": { "requiredFeatures": { "contains": { "enum": ["blinking.v1", "project-palette.v1", "camera-optics.v1", "mesh-cache.v1", "asset-marks.v1", "moving-poles.v1", "bone-attachments.v1", "modeling-tools.v1", "geometry-groups.v1", "geometry-values.v1", "vertex-groups.v1", "rigged-sculpts.v1", "carried-rigs.v1", "own-clips.v1", "real-size.v1", "surface-aging.v1", "shaped-fog.v1", "groom-shape.v1", "hair-styles.v1", "shape-key-tools.v1"] } } } },
       "then": { "properties": { "minimumReaderVersion": { "enum": ["1.17", "1.17.0"] } } }
     },
     {

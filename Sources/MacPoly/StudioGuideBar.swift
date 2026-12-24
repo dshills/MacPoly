@@ -19,6 +19,9 @@ struct StudioGuideBar: View {
         now.componentCount = editor.selection.totalComponentCount
         now.sceneIsEmpty = editor.snapshot.objects.isEmpty
         now.toolPreview = editor.modalSession?.title
+        if case .volumeMesh(let session) = editor.modalSession {
+            now.toolDrag = session.makesFog ? "Drag sideways to set how soft it is" : "Drag sideways to set how much to keep"
+        }
         if case .tool(let tool, _, _) = editor.modalSession {
             now.toolTakesValue = editor.meshToolField != nil
             now.toolHasChoices = !tool.parameters.isEmpty

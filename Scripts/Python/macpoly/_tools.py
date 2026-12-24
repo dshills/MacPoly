@@ -1228,6 +1228,19 @@ class Tools:
         """
         return self._run('volume_bake', {"action": action, "object": object, "wait": wait})
 
+    def volume_convert(self, *, objects: Sequence[str], detail: int | None = None, frame: int | None = None, hide_source: bool | None = None, keep: float | None = None, smoothing: int | None = None, softness: float | None = None) -> Any:
+        """Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume.
+
+        objects: One smoke or fire object, or one or more meshes that become a single fog.
+        detail: Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog.
+        frame: Scene frame to use. Default 0, or the last baked frame of smoke and fire.
+        hide_source: Hide the original (default true).
+        keep: Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps.
+        smoothing: Smoke and fire: how often it is softened first, 0 to 12. Default 2.
+        softness: Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3.
+        """
+        return self._run('volume_convert', {"objects": objects, "detail": detail, "frame": frame, "hideSource": hide_source, "keep": keep, "smoothing": smoothing, "softness": softness})
+
     def camera_edit(self, *, action: Literal["set", "inspect"], camera: str, blur: bool | None = None, f_stop: float | None = None, focal_length: float | None = None, focus_distance: float | None = None, focus_object: str | None = None, focus_point: Vector | None = None, guides: Sequence[Literal["thirds", "center", "diagonals", "actionSafe", "titleSafe"]] | None = None, move_with_view: bool | None = None, sensor_fit: Literal["automatic", "horizontal", "vertical"] | None = None, sensor_height: float | None = None, sensor_width: float | None = None, shift_right: float | None = None, shift_up: float | None = None, squeeze: float | None = None) -> Any:
         """Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
 
