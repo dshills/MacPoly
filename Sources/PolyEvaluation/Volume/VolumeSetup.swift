@@ -180,7 +180,7 @@ struct VolumeSetup {
         let bent = shapes.filter { snapshot.objects[$0].map { !PhysicsShapeReader.isPlain($0, in: snapshot) } ?? false }
         let rigs = Set(bent.compactMap { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID })
         if !bent.isEmpty, let source = scene.source {
-            let clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
+            let clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? []) + snapshot.ownClips(behind: shapes, while: source)
             var seen = Set<ClipID>()
             for clip in clips.compactMap({ seen.insert($0).inserted ? snapshot.clips[$0] : nil }) {
                 let tracks = clip.tracks.filter { track in

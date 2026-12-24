@@ -40,7 +40,7 @@ final class GeometrySceneNodeTests: XCTestCase {
         let packet = evaluator.evaluate(snapshot: scene, clipID: clip, frame: frame)
         defer { withExtendedLifetime(packet) {} }
         var out = Shown()
-        out.errors = packet.diagnostics.filter { $0.severity == .error }.map(\.message)
+        out.errors = packet.diagnostics.filter { $0.severity != .info }.map(\.message)
         for item in packet.instances where item.objectID == id {
             guard let mesh = packet.meshes[item.contentKey] else { continue }
             out.key = item.contentKey

@@ -258,6 +258,38 @@ final class ParticleNeighborTests: XCTestCase {
         XCTAssertEqual(Set([try digest(nil), try digest(0.25), try digest(1), try digest(1)]).count, 3)
     }
 
+    /// A figure goes on with a clip of its own while the scene shows another. What bodies and particles meet follows that clip.
+    func testBodiesAndParticlesNoticeTheOwnClipOfAFigure() throws {
+        var scene = ParticleScene()
+        let tap = try scene.add("Tap", at: [0, 20, 0], particles: emitter()), figure = try scene.add("Figure", physics: .init(kind: .obstacle, shape: .mesh))
+        let rig = SkeletonResource.makeTwoBoneRig(), stranger = SkeletonResource.makeTwoBoneRig(name: "Stranger")
+        func wave(_ rig: SkeletonResource, _ x: Double) -> AnimationClip {
+            AnimationClip(name: "Wave", fps: 24, startFrame: 0, endFrame: 10, tracks: [AnimationTrack(target: .jointTranslation(rig.id, rig.joints[0].id), keyframes: [
+                Keyframe(tick: 0, value: .vec3([x, 0, 0]), interpolation: .linear)])])
+        }
+        let own = wave(rig, 1), theirs = wave(stranger, 1), shot = AnimationClip(name: "Shot", fps: 24, startFrame: 0, endFrame: 20)
+        for clip in [own, theirs, shot] { scene.doc.clips[clip.id] = clip }
+        for (var bones, clip) in [(rig, own), (stranger, theirs)] {
+            bones.carrier = RigCarrier(objectID: figure, clipID: clip.id)
+            scene.doc.skeletons[bones.id] = bones
+        }
+        let mesh = try XCTUnwrap(scene.doc.objects[figure]?.kind.meshData?.meshID)
+        scene.doc.objects[figure]?.kind = .mesh(.init(meshID: mesh, skinBinding: .init(skeletonID: rig.id, vertexWeights: [:])))
+        func digests(_ change: (inout DocumentSnapshot) -> Void) throws -> [String] {
+            var doc = scene.doc
+            change(&doc)
+            return [try PhysicsSetup(doc, sourceClipID: shot.id).digest(), try ParticleInputs(doc, clipID: shot.id, emitter: tap).digest()]
+        }
+        let first = try digests { _ in }
+        XCTAssertNotEqual(first[0], try digests { $0.clips[own.id]?.tracks = wave(rig, 2).tracks }[0])
+        XCTAssertNotEqual(first[1], try digests { $0.clips[own.id]?.tracks = wave(rig, 2).tracks }[1])
+        XCTAssertEqual(first, try digests { $0.clips[theirs.id]?.tracks = wave(stranger, 2).tracks }, "Bones that shape nothing here")
+        // Every pass of the shot shows the same particles, while the figures just go on.
+        let later = scene.doc.goingOn(for: 1000)
+        XCTAssertNotEqual(later.skeletons, scene.doc.skeletons)
+        XCTAssertEqual(try ParticleInputs(later, clipID: shot.id, emitter: tap).snapshot.skeletons, scene.doc.skeletons)
+    }
+
     func testAnObstacleWithAnotherRecordingIsAnotherObstacle() throws {
         var scene = ParticleScene()
         let mesh = MeshHandle.plane()

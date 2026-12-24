@@ -1176,6 +1176,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     feedTag("camera-optics.v1")
                     feedDouble(optics.sensorWidthMM); feedDouble(optics.sensorHeightMM); feedString(optics.fit.rawValue)
                     feedDouble(optics.shiftX); feedDouble(optics.shiftY)
+                    if optics.squeeze != 1 { feedTag("squeeze"); feedDouble(optics.squeeze) }
                     feedBool(optics.focus != nil)
                     if let focus = optics.focus {
                         feedBool(focus.isEnabled); feedDouble(focus.distance); feedOptionalID(focus.objectID)

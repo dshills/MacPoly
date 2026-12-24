@@ -17,6 +17,7 @@ struct ParticleInputs: Sendable {
     private let forces: [ObjectID]
 
     init(_ snapshot: DocumentSnapshot, clipID: ClipID?, emitter id: ObjectID) throws {
+        let snapshot = snapshot.inFirstPass()
         guard let object = snapshot.objects[id], let emitter = object.particles, object.kind.meshData != nil else {
             throw SimulationCacheError("This object does not give off particles.")
         }
@@ -93,6 +94,7 @@ struct ParticleInputs: Sendable {
             (object.viewportVisible, object.renderVisible, object.locked) = (true, true, false)
             try feed(object)
         }
+        if let clip { for own in snapshot.ownClips(behind: reading, while: clip) { if let own = snapshot.clips[own] { try feed(own) } } }
         if let animation = snapshot.propertyAnimation, !animation.isEmpty { hash.update(data: try animation.encoded()) }
         return Data(hash.finalize()).base64EncodedString()
     }

@@ -431,14 +431,17 @@ extension InterfacePicture {
         try await pause()
         try require(try box() == before, "one undo step")
 
-        // Selecting by the outline, away from every handle.
-        state.clearSelection()
-        try await ready()
+        // Selecting by the outline, away from every handle, whatever tool is chosen.
         guard let edge = try box().edges.first(where: { $0.sides == [.right, .front] }) else { throw Trouble(description: "Volumes: no edge") }
-        let line = try aim(edge.a + (edge.b - edge.a) * 0.8)
-        try send(.leftMouseDown, line)
-        try send(.leftMouseUp, line)
-        try require(state.selection.selectedObjectIDs == [id] && state.activeVolume?.id == id, "a click on the outline selects it")
+        for tool in [GizmoToolKind.select, .translate] {
+            state.setActiveGizmoTool(tool)
+            state.clearSelection()
+            try await ready()
+            let line = try aim(edge.a + (edge.b - edge.a) * 0.8)
+            try send(.leftMouseDown, line)
+            try send(.leftMouseUp, line)
+            try require(state.selection.selectedObjectIDs == [id] && state.activeVolume?.id == id, "a click on the outline selects it with \(tool)")
+        }
 
         // Picking an obstacle by clicking it.
         state.editVolume(id) { $0.simulation?.obstacles = [] }

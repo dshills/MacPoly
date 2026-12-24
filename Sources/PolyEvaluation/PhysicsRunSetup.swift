@@ -141,6 +141,7 @@ struct PhysicsSetup {
     func isAnimated(_ ids: Set<ObjectID>) -> Bool {
         if snapshot.propertyAnimation?.isEmpty == false || source?.action?.layers.isEmpty == false { return true }
         if source?.tracks.contains(where: { $0.target.isTransformChannel && ids.contains($0.target.objectID) }) == true { return true }
+        if let source, !snapshot.ownClips(behind: ids, while: source).isEmpty { return true }
         return ids.contains { id in
             snapshot.objects[id]?.constraints.contains { constraint in
                 guard constraint.enabled else { return false }
@@ -160,6 +161,10 @@ struct PhysicsSetup {
         guard snapshot.propertyAnimation?.isEmpty != false else { return result }
         result.objects = snapshot.objects.filter { ids.contains($0.key) }
         result.objectOrder = ids.sorted()
+        if let source {
+            // Without its keys for bones, the clip would seem to leave figures alone that it moves.
+            for rig in snapshot.skeletons.keys where source.moves(rig, in: snapshot) { result.skeletons[rig]?.carrier?.clipID = nil }
+        }
         if let source, source.action?.layers.isEmpty != false {
             result.clips[source.id]?.tracks = source.tracks.filter { $0.target.isTransformChannel && ids.contains($0.target.objectID) }
         }
@@ -343,6 +348,7 @@ struct PhysicsSetup {
             // Other tracks count too, because the result carries copies of them.
             feed("clip \(source.preciseFPS) \(source.startFrame) \(source.endFrame)")
             let clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
+                + snapshot.ownClips(behind: reading.union(shaped).union(readByGraphs), while: source)
             var seen = Set<ClipID>()
             for clip in clips.compactMap({ seen.insert($0).inserted ? snapshot.clips[$0] : nil }) {
                 feed("tracks of " + clip.id.uuidString)
@@ -414,6 +420,7 @@ struct PhysicsSetup {
                 for id in rig.poseOverrides.keys.sorted() { feed(id.uuidString); try encode(rig.poseOverrides[id]!) }
                 try encode(rig.ikConstraints)
                 if let authoring = rig.rigAuthoring { try encode(authoring) }
+                if let carrier = rig.carrier { try encode(carrier) }
             }
         }
     }
@@ -481,6 +488,21 @@ extension DocumentSnapshot {
         guard let data = objects[id]?.kind.meshData else { return [] }
         let rig = data.skinBinding.flatMap { skeletons[$0.skeletonID] }
         return data.modifiers.filter(\.enabled).flatMap(\.targetObjectIDs) + (rig?.ikConstraints.flatMap(\.objectIDs) ?? [])
+            + [rig?.carrier?.objectID].compactMap { $0 }.filter { $0 != id }
+    }
+
+    /// Clips that figures play by themselves while another is on show, with the strips in them. Only those that can move or shape one of `objects`.
+    func ownClips(behind objects: Set<ObjectID>, while shown: AnimationClip) -> [ClipID] {
+        let others = companions(of: shown)
+        guard !others.isEmpty else { return [] }
+        // Modifiers follow the pose of their target as well.
+        let meshes = objects.union(objects.flatMap { shapersBesideGraph(of: $0) })
+        let rigs = Set(meshes.compactMap { self.objects[$0]?.kind.meshData?.skinBinding?.skeletonID })
+        return others.filter { other in
+            // Its clip can move the shape keys of the figure too.
+            let figure = other.rig.carrier.map(\.objectID).flatMap { meshes.contains($0) ? self.objects[$0]?.kind.meshData : nil }
+            return rigs.contains(other.rig.id) || figure?.shapeKeys.isEmpty == false || !objects.isDisjoint(with: other.rig.ikConstraints.flatMap(\.objectIDs))
+        }.flatMap { [$0.clip.id] + ($0.clip.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? []) }
     }
 
     /// The objects that the node graph of one reads, in the order of its nodes, so that a copy of everything reads them alike.

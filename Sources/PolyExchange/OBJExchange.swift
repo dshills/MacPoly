@@ -592,6 +592,7 @@ public enum OBJExchange {
         let evaluator = options.evaluator ?? SceneEvaluator()
         let snapshot = ParticleExport.source(snapshot, clipID: options.clipID ?? snapshot.renderSettings.activeClipID, frame: options.currentPoseFrame ?? 0)
         let packet = evaluator.evaluate(snapshot: snapshot, clipID: options.clipID, frame: options.currentPoseFrame ?? 0, quality: .full).hangingParticlesOnEmitters(in: snapshot)
+        warnings += packet.missingTargetWarnings
         if packet.hasBlockingErrors {
             errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
         }

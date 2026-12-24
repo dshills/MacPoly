@@ -11,7 +11,29 @@ struct FBXScene {
         case detailGroup(thresholds: [Double])
         case joint(length: Double)
         case mesh(geometry: Int)
+        case camera(Camera)
     }
+
+    /// A lens on film in millimetres. FBX cameras look along +X, so their node has to be turned.
+    struct Camera {
+        /// Width in metres of a view without perspective.
+        var orthographicWidth: Double?
+        var focalLength = 50.0
+        var film = SIMD2<Double>(36, 24)
+        var squeeze = 1.0
+        var fitsHeight = false
+        /// Millimetres to the right and up.
+        var offset = SIMD2<Double>.zero
+        var focus: (isOn: Bool, distance: Double, fStop: Double)?
+        var near = 0.1, far = 1000.0
+        /// Pixels of the finished picture.
+        var picture = SIMD2<Double>(1920, 1080)
+
+        /// Turns the view from -Z here to +X there.
+        static let turn = Quatd(axis: [0, 1, 0], angleRadians: .pi / 2)
+    }
+
+    enum LensChannel: String { case focalLength = "FocalLength", offsetX = "FilmOffsetX", offsetY = "FilmOffsetY", focusDistance = "FocusDistance", fStop = "MacPolyFStop" }
 
     struct Node {
         var name: String
@@ -88,6 +110,8 @@ struct FBXScene {
         var transforms: [(node: Int, channel: Channel, values: [SIMD3<Double>])] = []
         /// Weights from 0 to 1.
         var weights: [(geometry: Int, shape: Int, values: [Double])] = []
+        /// Millimetres and metres, as in `Camera`.
+        var lenses: [(node: Int, channel: LensChannel, values: [Double])] = []
     }
 
     var nodes = [Node]()
@@ -188,6 +212,7 @@ struct FBXScene {
             }
         }
 
+        var cameraIDs = [Int: Int64]()
         for (index, node) in nodes.enumerated() {
             let id = nodeIDs[index], type: String
             switch node.kind {
@@ -208,6 +233,10 @@ struct FBXScene {
             case .mesh(let geometry):
                 type = "Mesh"
                 link(geometryIDs[geometry], id)
+            case .camera(let camera):
+                type = "Camera"
+                cameraIDs[index] = last + 1
+                attribute(id, type, record(camera, world: world(index)), name: node.name)
             }
             let t = node.transform
             objects.append(.init("Model", [.id(id), P.title(node.name, "Model"), .text(type)], [
@@ -290,11 +319,57 @@ struct FBXScene {
                 animate(nodeIDs[track.node], property, label, [("X", track.values.map { $0.x * factor }), ("Y", track.values.map { $0.y * factor }),
                                                               ("Z", track.values.map { $0.z * factor })])
             }
+            for track in clip.lenses {
+                guard let id = cameraIDs[track.node] else { continue }
+                let factor = switch track.channel {
+                case .focalLength, .fStop: 1.0
+                case .offsetX, .offsetY: 1 / P.inch
+                case .focusDistance: P.unit
+                }
+                animate(id, track.channel.rawValue, track.channel.rawValue, [(track.channel.rawValue, track.values.map { $0 * factor })])
+            }
             for track in clip.weights {
                 animate(channelIDs[track.geometry][track.shape], "DeformPercent", "DeformPercent", [("DeformPercent", track.values.map { $0 * 100 })])
             }
         }
         return try document(objects, links, takes)
+    }
+
+    private static let inch = 25.4
+
+    private func record(_ camera: Camera, world: simd_double4x4) -> [FBXNode] {
+        typealias P = Self
+        func number(_ name: String, _ v: Double) -> FBXNode { P.property(name, "Number", "", "A", [.real(v)]) }
+        func size(_ name: String, _ v: Double) -> FBXNode { P.property(name, "double", "Number", "", [.real(v)]) }
+        func choice(_ name: String, _ v: Int32) -> FBXNode { P.property(name, "enum", "", "", [.int(v)]) }
+        func degrees(_ side: Double) -> Double { 2 * atan(side / 2 / camera.focalLength) * 180 / .pi }
+        let place = world.transformPoint(.zero) * P.unit
+        let ahead = world.transformPoint([1, 0, 0]) * P.unit - place, up = world.transformPoint([0, 1, 0]) * P.unit - place
+        let focus = camera.focus.map { $0.distance * P.unit }, target = place + simd_normalize(ahead) * (focus ?? 100)
+        let across = degrees(camera.film.x * camera.squeeze), tall = degrees(camera.film.y)
+        var list = [
+            P.property("Position", "Vector", "", "A", P.vector(place)), P.property("UpVector", "Vector", "", "A", P.vector(simd_normalize(up))),
+            P.property("InterestPosition", "Vector", "", "A", P.vector(target)),
+            // The picture has a fixed size in pixels.
+            choice("AspectRatioMode", 2), size("AspectWidth", camera.picture.x), size("AspectHeight", camera.picture.y),
+            number("FilmOffsetX", camera.offset.x / P.inch), number("FilmOffsetY", camera.offset.y / P.inch),
+            size("FilmWidth", camera.film.x / P.inch), size("FilmHeight", camera.film.y / P.inch), size("FilmAspectRatio", camera.film.x / camera.film.y),
+            size("FilmSqueezeRatio", camera.squeeze),
+            // The focal length leads, and the angles follow.
+            choice("ApertureMode", 3), choice("GateFit", camera.fitsHeight ? 1 : 2),
+            P.property("FieldOfView", "FieldOfView", "", "A", [.real(across)]), P.property("FieldOfViewX", "FieldOfViewX", "", "A", [.real(across)]),
+            P.property("FieldOfViewY", "FieldOfViewY", "", "A", [.real(tall)]), number("FocalLength", camera.focalLength),
+            size("NearPlane", camera.near * P.unit), size("FarPlane", camera.far * P.unit),
+            choice("CameraProjectionType", camera.orthographicWidth == nil ? 0 : 1),
+            // Autodesk's programs count in steps of thirty units.
+            size("OrthoZoom", (camera.orthographicWidth ?? 0.3) * P.unit / 30),
+            P.property("UseDepthOfField", "bool", "", "", [.int(camera.focus?.isOn == true ? 1 : 0)]), choice("FocusSource", 1),
+            size("FocusDistance", focus ?? 200)]
+        if let focus = camera.focus { list.append(P.property(LensChannel.fStop.rawValue, "Number", "", "AU", [.real(focus.fStop)])) }
+        return [.init("TypeFlags", [.text("Camera")]), .init("GeometryVersion", [.int(124)]), .init("Properties70", [], list),
+                .init("Position", P.vector(place)), .init("Up", P.vector(simd_normalize(up))), .init("LookAt", P.vector(target)),
+                .init("ShowInfoOnMoving", [.int(1)]), .init("ShowAudio", [.int(0)]), .init("AudioColor", P.vector([0, 1, 0])),
+                .init("CameraOrthoZoom", [.real(1)])]
     }
 
     private func record(_ geometry: Geometry, id: Int64) -> FBXNode {
