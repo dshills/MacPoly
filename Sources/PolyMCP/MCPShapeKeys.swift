@@ -107,6 +107,8 @@ extension MCPToolRegistry {
     }
 
     private func editKey(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
+        // Some agents send null for everything they leave out.
+        let args = args.filter { !$0.value.isNull }
         let word = try requireString("action", in: args)
         guard let order = ShapeKeyOrder(rawValue: word) else {
             throw problem("There is no action “\(word)”.", "Use \(ShapeKeyOrder.allCases.map(\.rawValue).joined(separator: ", ")).")
@@ -196,6 +198,7 @@ extension MCPToolRegistry {
     }
 
     private func editSlider(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
+        let args = args.filter { !$0.value.isNull }
         let action = try requireString("action", in: args)
         let uses: [String: Set<String>] = ["add": ["shapeKeys"], "move": ["slider", "x", "y", "clip", "frame"], "rename": ["slider", "name"],
                                            "place": ["slider", "position"], "remove": ["slider"]]
