@@ -256,6 +256,8 @@ extension MCPToolRegistry {
         if names.contains("curve.edit") { reply["curveModifiers"] = BuildSteps.description["curveModifiers"] }
         if names.contains(where: { $0.hasPrefix("material.") }) { reply["materialSettings"] = BuildSteps.description["materialSettings"] }
         if names.contains("material.texture") { reply["textureSettings"] = BuildSteps.description["textureSettings"] }
+        if names.contains("volume.add") || names.contains("volume.set") { reply["volumeSettings"] = BuildSteps.description["volumeSettings"] }
+        if names.contains("volume.emitter") { reply["emitterSettings"] = BuildSteps.description["emitterSettings"] }
         reply["types"] = BuildSteps.description["types"]
         if names.contains(where: { ["mesh.add", "mesh.replace", "mesh.positions"].contains($0) }) { reply["plainLists"] = .string(BuildSteps.listHelp) }
         return .json(.object(reply))

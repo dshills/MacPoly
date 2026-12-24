@@ -152,7 +152,7 @@ public struct InspectorView: View {
                             case .light(let light):
                                 lightSection(obj: obj, light: light)
                             case .empty:
-                                EmptyView()
+                                if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume) }
                             }
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj) }
                             objectConstraintsSection(obj)
@@ -569,7 +569,9 @@ public struct InspectorView: View {
                 }
             case .light: return ("sun.max.fill", AppleStudioPalette.lightTint, "Light")
             case .camera: return ("video.fill", AppleStudioPalette.cameraTint, "Camera")
-            case .empty: return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
+            case .empty:
+                if let kind = obj.volume?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, kind.title) }
+                return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
             }
         }()
         return HStack(spacing: 9) {

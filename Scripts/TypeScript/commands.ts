@@ -312,6 +312,49 @@ export interface PhysicsRefineResult {
   faces: number;
 }
 
+/** The fields of volume.add. */
+export interface VolumeAddFields {
+  id: string;
+  name: string;
+  kind: "smoke" | "fire" | "fog";
+  translation?: Vector;
+  settings?: object;
+}
+
+/** What volume.add returns. */
+export interface VolumeAddResult {
+  id: string;
+}
+
+/** The fields of volume.set. */
+export interface VolumeSetFields {
+  id: string;
+  kind?: "smoke" | "fire" | "fog";
+  keep?: readonly string[];
+  settings?: object;
+}
+
+/** The fields of volume.emitter. */
+export interface VolumeEmitterFields {
+  id: string;
+  sourceID: string;
+  enabled?: boolean;
+  settings?: object;
+}
+
+/** The fields of volume.obstacle. */
+export interface VolumeObstacleFields {
+  id: string;
+  sourceID: string;
+  enabled?: boolean;
+}
+
+/** The fields of volume.removeSource. */
+export interface VolumeRemoveSourceFields {
+  id: string;
+  sourceID: string;
+}
+
 /** What rigs.list returns. */
 export interface RigsListResult {
   rigs: Json[];
@@ -1261,6 +1304,31 @@ export class Commands extends Session {
   /** Splits the faces of cloth or a soft body that has too few to bend. */
   async physicsRefine(fields: PhysicsRefineFields): Promise<PhysicsRefineResult> {
     return (await this.command("physics.refine", fields)) as unknown as PhysicsRefineResult;
+  }
+
+  /** Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake. */
+  async volumeAdd(fields: VolumeAddFields): Promise<VolumeAddResult> {
+    return (await this.command("volume.add", fields)) as unknown as VolumeAddResult;
+  }
+
+  /** Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place. */
+  async volumeSet(fields: VolumeSetFields): Promise<void> {
+    await this.command("volume.set", fields);
+  }
+
+  /** Lets a mesh give off smoke or fire, or changes how it does. */
+  async volumeEmitter(fields: VolumeEmitterFields): Promise<void> {
+    await this.command("volume.emitter", fields);
+  }
+
+  /** Lets smoke or fire flow around a mesh. */
+  async volumeObstacle(fields: VolumeObstacleFields): Promise<void> {
+    await this.command("volume.obstacle", fields);
+  }
+
+  /** Takes a mesh out of the emitters and obstacles of smoke or fire. */
+  async volumeRemoveSource(fields: VolumeRemoveSourceFields): Promise<void> {
+    await this.command("volume.removeSource", fields);
   }
 
   /** Lists the armatures in the project. */
