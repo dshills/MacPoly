@@ -134,7 +134,7 @@ public enum ScriptingAPI {
         .init("object.get", .read, "Reads one object's name, position, rotation, scale and parent.", "id:id!",
               returns: "id:id! name:text! translation:vector3! rotation:quaternion! scale:vector3! visible:flag! meshID:id parentID:id"),
         .init("object.add", .edit, "Adds a basic shape.",
-              "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus!", returns: "id:id! meshID:id!"),
+              "id:id! meshID:id! name:text! primitive:cube|plane|sphere|cylinder|cone|torus|circle|geoSphere!", returns: "id:id! meshID:id!"),
         .init("object.rename", .edit, "Renames an object.", "id:id! name:text!"),
         .init("object.transform", .edit, "Moves, turns or scales an object. Values replace the current ones.",
               "id:id! translation:vector3 rotation:quaternion scale:vector3"),
@@ -244,7 +244,7 @@ public enum ScriptingAPI {
     private static let axis = "axis:" + choice(Axis3D.self)
 
     static let meshOperations: [Variant] = [
-        .init("bevel", on: "edge", "Rounds or cuts off edges.", "width:number! segments:integer"),
+        .init("bevel", on: "edge", "Rounds or cuts off edges.", "width:number! segments:integer profile:number corner:" + choice(MeshBevelCorner.self)),
         .init("bridge", on: "edge", "Joins two open borders with new faces.", "twist:integer cuts:integer"),
         .init("clearSeam", on: "edge", "Removes seam marks."),
         .init("clearSharp", on: "edge", "Removes sharp marks."),
@@ -277,11 +277,12 @@ public enum ScriptingAPI {
         .init("uvProject", on: "face", "Projects texture coordinates onto faces.", "method:planar|box|cylindrical scale:number " + axis),
         .init("uvUnwrap", on: "all", "Unwraps texture coordinates.", "angleDegrees:number textureSize:integer paddingPixels:integer"),
         .init("weld", on: "vertex", "Merges points that are close together.", "distance:number")
-    ]
+    ] + MeshTool.allCases.map(Variant.init)
 
     static let modifiers: [Variant] = [
         .init("array", "Repeats the object.", "count:integer offset:vector3 rotationDegrees:vector3 scale:vector3"),
-        .init("bevel", "Rounds edges.", "width:number segments:integer filter:\(choice(BevelFilter.self)) angleDegrees:number"),
+        .init("bevel", "Rounds edges or corners.",
+              "width:number segments:integer filter:\(choice(BevelFilter.self)) angleDegrees:number points:flag profile:number corner:\(choice(MeshBevelCorner.self)) earlierCorners:flag"),
         .init("boolean", "Adds, cuts out or keeps the overlap with another object.", "targetObject:id! booleanOp:union|difference|intersection"),
         .init("curve", "Bends the object along a curve.", "targetObject:id! \(axis) curveOffset:number rollDegrees:number stretch:flag"),
         .init("curveArray", "Repeats the object along a curve.",

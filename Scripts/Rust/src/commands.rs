@@ -138,7 +138,7 @@ pub struct ObjectAddFields<'a> {
     pub id: &'a str,
     pub mesh_id: &'a str,
     pub name: &'a str,
-    /// cube, plane, sphere, cylinder, cone, torus
+    /// cube, plane, sphere, cylinder, cone, torus, circle, geoSphere
     pub primitive: &'a str,
 }
 
@@ -2129,19 +2129,24 @@ impl Scene {
 
 /// For `Object::edit`. Rounds or cuts off edges.
 #[derive(Clone, Copy, Default)]
-pub struct Bevel {
+pub struct Bevel<'a> {
     pub width: f64,
     pub segments: Option<i64>,
+    pub profile: Option<f64>,
+    /// smooth, flat, point
+    pub corner: Option<&'a str>,
 }
 
-impl Fields for Bevel {
+impl Fields for Bevel<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("width", &self.width);
         out.optional("segments", &self.segments);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
     }
 }
 
-impl MeshOperation for Bevel {
+impl MeshOperation for Bevel<'_> {
     fn name(&self) -> &'static str {
         "bevel"
     }
@@ -2702,6 +2707,274 @@ impl MeshOperation for Weld {
     }
 }
 
+/// For `Object::edit`. Cut the points off, or round them.
+#[derive(Clone, Copy, Default)]
+pub struct BevelVertices<'a> {
+    pub width: Option<f64>,
+    pub segments: Option<i64>,
+    pub profile: Option<f64>,
+    /// smooth, flat
+    pub corner: Option<&'a str>,
+}
+
+impl Fields for BevelVertices<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+        out.optional("segments", &self.segments);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
+    }
+}
+
+impl MeshOperation for BevelVertices<'_> {
+    fn name(&self) -> &'static str {
+        "bevelVertices"
+    }
+}
+
+/// For `Object::edit`. Tear the surface open along the edges, or at the points.
+#[derive(Clone, Copy, Default)]
+pub struct Rip {
+    pub distance: Option<f64>,
+    pub direction: Option<i64>,
+    pub fill: Option<bool>,
+}
+
+impl Fields for Rip {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+        out.optional("direction", &self.direction);
+        out.optional("fill", &self.fill);
+    }
+}
+
+impl MeshOperation for Rip {
+    fn name(&self) -> &'static str {
+        "rip"
+    }
+}
+
+/// For `Object::edit`. Shrink each connected group of edges or faces to one point.
+#[derive(Clone, Copy, Default)]
+pub struct Collapse {}
+
+impl Fields for Collapse {
+    fn write(&self, _: &mut Writer) {}
+}
+
+impl MeshOperation for Collapse {
+    fn name(&self) -> &'static str {
+        "collapse"
+    }
+}
+
+/// For `Object::edit`. Remove edge loops and join the faces on both sides.
+#[derive(Clone, Copy, Default)]
+pub struct DeleteLoop {
+    pub whole: Option<bool>,
+}
+
+impl Fields for DeleteLoop {
+    fn write(&self, out: &mut Writer) {
+        out.optional("whole", &self.whole);
+    }
+}
+
+impl MeshOperation for DeleteLoop {
+    fn name(&self) -> &'static str {
+        "deleteLoop"
+    }
+}
+
+/// For `Object::edit`. Remove edges and points where the surface is nearly flat.
+#[derive(Clone, Copy, Default)]
+pub struct DissolveFlat {
+    pub angle: Option<f64>,
+    pub keep_borders: Option<bool>,
+}
+
+impl Fields for DissolveFlat {
+    fn write(&self, out: &mut Writer) {
+        out.optional("angle", &self.angle);
+        out.optional("keepBorders", &self.keep_borders);
+    }
+}
+
+impl MeshOperation for DissolveFlat {
+    fn name(&self) -> &'static str {
+        "dissolveFlat"
+    }
+}
+
+/// For `Object::edit`. Pair adjoining triangles into quads.
+#[derive(Clone, Copy, Default)]
+pub struct TrianglesToQuads {
+    pub face_angle: Option<f64>,
+    pub shape_angle: Option<f64>,
+    pub compare_uvs: Option<bool>,
+    pub compare_colors: Option<bool>,
+    pub compare_seams: Option<bool>,
+    pub compare_sharp: Option<bool>,
+    pub compare_materials: Option<bool>,
+}
+
+impl Fields for TrianglesToQuads {
+    fn write(&self, out: &mut Writer) {
+        out.optional("faceAngle", &self.face_angle);
+        out.optional("shapeAngle", &self.shape_angle);
+        out.optional("compareUVs", &self.compare_uvs);
+        out.optional("compareColors", &self.compare_colors);
+        out.optional("compareSeams", &self.compare_seams);
+        out.optional("compareSharp", &self.compare_sharp);
+        out.optional("compareMaterials", &self.compare_materials);
+    }
+}
+
+impl MeshOperation for TrianglesToQuads {
+    fn name(&self) -> &'static str {
+        "trianglesToQuads"
+    }
+}
+
+/// For `Object::edit`. Undo even subdivision to get a coarser mesh.
+#[derive(Clone, Copy, Default)]
+pub struct ReduceSubdivision {
+    pub levels: Option<i64>,
+}
+
+impl Fields for ReduceSubdivision {
+    fn write(&self, out: &mut Writer) {
+        out.optional("levels", &self.levels);
+    }
+}
+
+impl MeshOperation for ReduceSubdivision {
+    fn name(&self) -> &'static str {
+        "reduceSubdivision"
+    }
+}
+
+/// For `Object::edit`. Move the selection the same distance away from its center, or toward it.
+#[derive(Clone, Copy, Default)]
+pub struct PushPull {
+    pub distance: Option<f64>,
+}
+
+impl Fields for PushPull {
+    fn write(&self, out: &mut Writer) {
+        out.optional("distance", &self.distance);
+    }
+}
+
+impl MeshOperation for PushPull {
+    fn name(&self) -> &'static str {
+        "pushPull"
+    }
+}
+
+/// For `Object::edit`. Slant the selection along one axis.
+#[derive(Clone, Copy, Default)]
+pub struct Shear<'a> {
+    pub angle: Option<f64>,
+    /// x, y, z
+    pub axis: Option<&'a str>,
+    /// x, y, z
+    pub across: Option<&'a str>,
+}
+
+impl Fields for Shear<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("angle", &self.angle);
+        out.optional("axis", &self.axis);
+        out.optional("across", &self.across);
+    }
+}
+
+impl MeshOperation for Shear<'_> {
+    fn name(&self) -> &'static str {
+        "shear"
+    }
+}
+
+/// For `Object::edit`. Add an edge loop on both sides of the edges.
+#[derive(Clone, Copy, Default)]
+pub struct OffsetEdgeLoops {
+    pub width: Option<f64>,
+}
+
+impl Fields for OffsetEdgeLoops {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+    }
+}
+
+impl MeshOperation for OffsetEdgeLoops {
+    fn name(&self) -> &'static str {
+        "offsetEdgeLoops"
+    }
+}
+
+/// For `Object::edit`. Turn the faces into a panel with thickness.
+#[derive(Clone, Copy, Default)]
+pub struct SolidifyFaces {
+    pub thickness: Option<f64>,
+}
+
+impl Fields for SolidifyFaces {
+    fn write(&self, out: &mut Writer) {
+        out.optional("thickness", &self.thickness);
+    }
+}
+
+impl MeshOperation for SolidifyFaces {
+    fn name(&self) -> &'static str {
+        "solidifyFaces"
+    }
+}
+
+/// For `Object::edit`. Turn the faces into bars along their edges.
+#[derive(Clone, Copy, Default)]
+pub struct WireframeFaces {
+    pub width: Option<f64>,
+    pub thickness: Option<f64>,
+}
+
+impl Fields for WireframeFaces {
+    fn write(&self, out: &mut Writer) {
+        out.optional("width", &self.width);
+        out.optional("thickness", &self.thickness);
+    }
+}
+
+impl MeshOperation for WireframeFaces {
+    fn name(&self) -> &'static str {
+        "wireframeFaces"
+    }
+}
+
+/// For `Object::edit`. Cut the faces where they cross the rest of the mesh, or join the two.
+#[derive(Clone, Copy, Default)]
+pub struct Intersect<'a> {
+    /// cut, combine, subtract, keep overlap
+    pub keep: Option<&'a str>,
+    pub within: Option<bool>,
+    pub separate: Option<bool>,
+}
+
+impl Fields for Intersect<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("keep", &self.keep);
+        out.optional("within", &self.within);
+        out.optional("separate", &self.separate);
+    }
+}
+
+impl MeshOperation for Intersect<'_> {
+    fn name(&self) -> &'static str {
+        "intersect"
+    }
+}
+
 /// For `Object::add_modifier`. Repeats the object.
 #[derive(Clone, Copy, Default)]
 pub struct ArrayModifier {
@@ -2726,14 +2999,19 @@ impl ModifierKind for ArrayModifier {
     }
 }
 
-/// For `Object::add_modifier`. Rounds edges.
+/// For `Object::add_modifier`. Rounds edges or corners.
 #[derive(Clone, Copy, Default)]
 pub struct BevelModifier<'a> {
     pub width: Option<f64>,
     pub segments: Option<i64>,
-    /// all, angle, sharp
+    /// all, angle, sharp, weight
     pub filter: Option<&'a str>,
     pub angle_degrees: Option<f64>,
+    pub points: Option<bool>,
+    pub profile: Option<f64>,
+    /// smooth, flat, point
+    pub corner: Option<&'a str>,
+    pub earlier_corners: Option<bool>,
 }
 
 impl Fields for BevelModifier<'_> {
@@ -2742,6 +3020,10 @@ impl Fields for BevelModifier<'_> {
         out.optional("segments", &self.segments);
         out.optional("filter", &self.filter);
         out.optional("angleDegrees", &self.angle_degrees);
+        out.optional("points", &self.points);
+        out.optional("profile", &self.profile);
+        out.optional("corner", &self.corner);
+        out.optional("earlierCorners", &self.earlier_corners);
     }
 }
 

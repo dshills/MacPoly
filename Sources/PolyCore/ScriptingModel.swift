@@ -131,7 +131,7 @@ enum ScriptingModel {
 
     static let concepts: [Concept] = [
         Concept(name: "scene", summary: "The project's scene, on a copy that belongs to this script.", owner: nil, hasID: false, methods: [
-            Method("add", "object.add", "Adds a cube, plane, sphere, cylinder, cone or torus.", "id=new meshID=new name primitive=shape", returns: .new("object")),
+            Method("add", "object.add", "Adds a cube, plane, sphere, cylinder, cone, torus, circle or geoSphere.", "id=new meshID=new name primitive=shape", returns: .new("object")),
             Method("addMesh", "mesh.add", "Adds an object with its own geometry.", "id=new meshID=new name +geometry", returns: .new("object")),
             Method("addMaterial", "material.add", "Adds a material.", "materialID=new name settings:materialSettings", returns: .new("material")),
             Method("objects", "objects.list", "Every object, with its name.", returns: .pages("object", in: "objects")),

@@ -236,10 +236,36 @@ public:
     void uv_unwrap(mp_uv_unwrap_settings settings = {}) const { mp_uv_unwrap(raw, settings); check(raw.scene); }
     /// Merges points that are close together.
     void weld(mp_parts parts, mp_weld_settings settings = {}) const { mp_weld(raw, parts, settings); check(raw.scene); }
+    /// Cut the points off, or round them.
+    void bevel_vertices(mp_parts parts, mp_bevel_vertices_settings settings = {}) const { mp_bevel_vertices(raw, parts, settings); check(raw.scene); }
+    /// Tear the surface open along the edges, or at the points.
+    void rip(mp_parts parts, mp_rip_settings settings = {}) const { mp_rip(raw, parts, settings); check(raw.scene); }
+    /// Shrink each connected group of edges or faces to one point.
+    void collapse(mp_parts parts) const { mp_collapse(raw, parts); check(raw.scene); }
+    /// Remove edge loops and join the faces on both sides.
+    void delete_loop(mp_parts parts, mp_delete_loop_settings settings = {}) const { mp_delete_loop(raw, parts, settings); check(raw.scene); }
+    /// Remove edges and points where the surface is nearly flat.
+    void dissolve_flat(mp_parts parts, mp_dissolve_flat_settings settings = {}) const { mp_dissolve_flat(raw, parts, settings); check(raw.scene); }
+    /// Pair adjoining triangles into quads.
+    void triangles_to_quads(mp_parts parts, mp_triangles_to_quads_settings settings = {}) const { mp_triangles_to_quads(raw, parts, settings); check(raw.scene); }
+    /// Undo even subdivision to get a coarser mesh.
+    void reduce_subdivision(mp_parts parts, mp_reduce_subdivision_settings settings = {}) const { mp_reduce_subdivision(raw, parts, settings); check(raw.scene); }
+    /// Move the selection the same distance away from its center, or toward it.
+    void push_pull(mp_parts parts, mp_push_pull_settings settings = {}) const { mp_push_pull(raw, parts, settings); check(raw.scene); }
+    /// Slant the selection along one axis.
+    void shear(mp_parts parts, mp_shear_settings settings = {}) const { mp_shear(raw, parts, settings); check(raw.scene); }
+    /// Add an edge loop on both sides of the edges.
+    void offset_edge_loops(mp_parts parts, mp_offset_edge_loops_settings settings = {}) const { mp_offset_edge_loops(raw, parts, settings); check(raw.scene); }
+    /// Turn the faces into a panel with thickness.
+    void solidify_faces(mp_parts parts, mp_solidify_faces_settings settings = {}) const { mp_solidify_faces(raw, parts, settings); check(raw.scene); }
+    /// Turn the faces into bars along their edges.
+    void wireframe_faces(mp_parts parts, mp_wireframe_faces_settings settings = {}) const { mp_wireframe_faces(raw, parts, settings); check(raw.scene); }
+    /// Cut the faces where they cross the rest of the mesh, or join the two.
+    void intersect(mp_parts parts, mp_intersect_settings settings = {}) const { mp_intersect(raw, parts, settings); check(raw.scene); }
 
     /// Repeats the object.
     Modifier add_array(mp_array_modifier settings = {}) const { Modifier made{mp_add_array(raw, settings)}; check(raw.scene); return made; }
-    /// Rounds edges.
+    /// Rounds edges or corners.
     Modifier add_bevel(mp_bevel_modifier settings = {}) const { Modifier made{mp_add_bevel(raw, settings)}; check(raw.scene); return made; }
     /// Adds, cuts out or keeps the overlap with another object.
     Modifier add_boolean(mp_boolean_modifier settings) const { Modifier made{mp_add_boolean(raw, settings)}; check(raw.scene); return made; }
