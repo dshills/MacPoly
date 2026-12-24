@@ -404,6 +404,9 @@ inline float interleavedGradientNoise(float2 pos) {
     return fract(52.9829189f * fract(dot(pos, float2(0.06711056f, 0.00583715f))));
 }
 
+// True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
+constant bool kStage [[function_constant(1)]];
+
 // 16-tap Vogel-disk rotated soft PCF with slope-scaled bias
 inline float sampleShadowPCF(
     float3 worldPos,
@@ -436,7 +439,7 @@ inline float sampleShadowPCF(
     float2 slope = float2(0.0f);
 
     // Only the working stage asks for this: the edge gets softer the farther the caster is.
-    if (frame.shadowParams.x > 1.5f) {
+    if (kStage) {
         constexpr sampler plain(coord::normalized, address::clamp_to_edge, filter::nearest);
         float softness = frame.hdriParams.y, search = max(softness * 0.25f, filterRadius);
         float turn = (interleavedGradientNoise(fragCoord) + frame.shadowParams.x) * (2.0f * kPI), blockers = 0.0f, found = 0.0f;
@@ -460,7 +463,7 @@ inline float sampleShadowPCF(
     }
 
     float rotAngle = interleavedGradientNoise(fragCoord) * (2.0f * kPI);
-    if (frame.shadowParams.x > 1.5f) { rotAngle += frame.shadowParams.x * (2.0f * kPI); }
+    if (kStage) { rotAngle += frame.shadowParams.x * (2.0f * kPI); }
     const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
 
@@ -468,7 +471,7 @@ inline float sampleShadowPCF(
         float r = sqrt((float(k) + 0.5f) / 16.0f);
         float theta = float(k) * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
-        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, compareDepth + dot(slope, offset));
+        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, kStage ? compareDepth + dot(slope, offset) : compareDepth);
     }
     return visibility * (1.0f / 16.0f);
 }

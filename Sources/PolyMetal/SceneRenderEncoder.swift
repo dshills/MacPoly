@@ -818,8 +818,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
 
         let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting
-        encoder.setRenderPipelineState(studio ? pipelines.studioPipeline :
-            (xRay ? pipelines.pbrXRayPipeline : pipelines.pbrOpaquePipeline))
+        let surface = stage == nil ? (opaque: pipelines.pbrOpaquePipeline, cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
+            : pipelines.stagePipelines
+        encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
         Self.bindOrdinary(encoder, fragment: true)
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
 
@@ -836,7 +837,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache,
                                     shadow: (texture: boundShadow, sampler: pipelines.shadowCompareSampler))
         binder.finish = stage.map { ($0.finish, packet.instances.count) }
-        if !xRay && !studio { binder.pipelines = (pipelines.pbrOpaquePipeline, pipelines.pbrCutoutPipeline) }
+        if !xRay && !studio { binder.pipelines = (surface.opaque, surface.cutout) }
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], blendOnly: Bool) {
             var cursor = 0
@@ -894,7 +895,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             // Premultiplied source-over after opaque depth, with ordinary
             // objects sorted back to front. Placement batches stay compact.
             binder.pipelines = nil
-            encoder.setRenderPipelineState(pipelines.pbrXRayPipeline)
+            encoder.setRenderPipelineState(surface.blended)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             Self.bindOrdinary(encoder, fragment: true)
             let forward = packet.activeCamera.forward
