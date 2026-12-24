@@ -58,6 +58,12 @@ with macpoly.script("Light the room", needs=["tools.run"]) as scene:
 
 The **light** example does the same work in all six.
 
+Three more examples, in Python and TypeScript, are good places to start:
+
+- **crates** makes ten wooden crates of different sizes, turns and shades.
+- **hero** adds a character with a walk and writes it for Godot.
+- **picture** sets up a floor, a ball, a light and a camera, and renders a picture.
+
 ## Scripts that an AI agent writes
 
 A script you run yourself is a normal program with your own rights. A script that an agent writes runs in a sandbox instead. It can work on the project, and that is all:
