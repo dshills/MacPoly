@@ -139,7 +139,7 @@ final class HeroJobTests: XCTestCase {
             XCTAssertEqual(near["allInside"]?.boolValue, false)
             XCTAssertNotNil(near["note"]?.stringValue)
         }
-        try await call("game_asset_set", #"{"objects":["Rock"],"levels":[{"below":0.3,"share":0.5}]}"#)
+        try await call("game_asset_set", #"{"objects":["Rock"],"levels":[{"triangles":0.5}]}"#)
         let godot = try await call("game_asset_check", #"{"objects":["Rock"],"engine":"godot","format":"glb"}"#)
         XCTAssertTrue(godot["notes"]?.arrayValue?.contains { $0.stringValue?.contains("Godot") == true } == true, "\(godot)")
         XCTAssertFalse(godot["warnings"]?.arrayValue?.contains { $0.stringValue?.contains("LOD0") == true } == true, "\(godot)")
