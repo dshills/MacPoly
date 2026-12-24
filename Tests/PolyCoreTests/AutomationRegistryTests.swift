@@ -198,7 +198,7 @@ final class AutomationRegistryTests: XCTestCase {
         XCTAssertEqual(same.scene.objects[id]?.transform.rotation, Quatd.fromEulerXYZDegrees([10, 20, 30]).normalized())
         let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: same.plan.reply) as? [String: Any])
         let read = try XCTUnwrap((reply["results"] as? [[String: Any]])?.last?["degrees"] as? [Double])
-        for (read, given) in zip(read, [10, 20, 30]) { XCTAssertEqual(read, given, accuracy: 1e-9) }
+        for (read, given) in zip(read, [10.0, 20, 30]) { XCTAssertEqual(read, given, accuracy: 1e-9) }
         XCTAssertEqual(history.currentSnapshot.materials[material]?.baseColorFactor, SIMD4(0.8, 0.1, 0.1, 1))
     }
 
