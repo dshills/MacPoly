@@ -933,6 +933,47 @@ func (s *Scene) MotionCheck(fields MotionCheckFields) (MotionCheckResult, error)
 	return result, err
 }
 
+// MotionTransferFields are the fields of motion.transfer.
+type MotionTransferFields struct {
+	SkeletonID       string   `json:"skeletonID"`
+	SourceSkeletonID string   `json:"sourceSkeletonID"`
+	ClipID           string   `json:"clipID"`
+	Name             *string  `json:"name,omitempty"`
+	Tempo            *string  `json:"tempo,omitempty"`  // natural, recorded
+	Travel           *string  `json:"travel,omitempty"` // keep, onTheSpot, overGround
+	FacesForward     *bool    `json:"facesForward,omitempty"`
+	PlantFeet        *bool    `json:"plantFeet,omitempty"`
+	Loops            *bool    `json:"loops,omitempty"`
+	StartFrame       *int     `json:"startFrame,omitempty"`
+	EndFrame         *int     `json:"endFrame,omitempty"`
+	Fps              *int     `json:"fps,omitempty"`
+	Bones            []string `json:"bones,omitempty"`
+	SourceBones      []string `json:"sourceBones,omitempty"`
+	StillBones       []string `json:"stillBones,omitempty"`
+	Replace          *bool    `json:"replace,omitempty"`
+}
+
+// MotionTransferResult is what motion.transfer returns.
+type MotionTransferResult struct {
+	ClipID      string           `json:"clipID"`
+	Name        string           `json:"name"`
+	Frames      int              `json:"frames"`
+	Fps         int              `json:"fps"`
+	Loops       bool             `json:"loops"`
+	Speed       float64          `json:"speed"`
+	FeetPlanted bool             `json:"feetPlanted"`
+	Matches     []map[string]any `json:"matches"`
+	Findings    []string         `json:"findings"`
+	Notes       []string         `json:"notes"`
+}
+
+// MotionTransfer: Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
+func (s *Scene) MotionTransfer(fields MotionTransferFields) (MotionTransferResult, error) {
+	var result MotionTransferResult
+	err := s.Command("motion.transfer", fields, &result)
+	return result, err
+}
+
 // KeyMoveFields are the fields of key.move.
 type KeyMoveFields struct {
 	Frames    *float64 `json:"frames,omitempty"`

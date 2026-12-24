@@ -17,7 +17,7 @@ enum ConfinedTools {
         mesh_boolean mesh_cut mesh_budget mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
         mesh_poke_faces mesh_proportional_transform mesh_quad_remesh mesh_sculpt_filter mesh_sculpt_mask mesh_sculpt_stroke
         mesh_sculpt_trim mesh_select_faces mesh_shrink_fatten mesh_smooth_vertices mesh_subdivide_faces mesh_symmetrize mesh_to_sphere
-        mesh_voxel_remesh modifier_add modifier_apply_through modifier_copy modifier_limit modifier_remove modifier_shape motion_cache motion_check motion_trails node_graph_validate object_add_3d_text
+        mesh_voxel_remesh modifier_add modifier_apply_through modifier_copy modifier_limit modifier_remove modifier_shape motion_cache motion_check motion_trails move_transfer node_graph_validate object_add_3d_text
         object_add_airship object_add_alloy_wheel object_add_alpine_cable_car object_add_antique_globe object_add_arched_bridge
         object_add_archway object_add_art_deco_skyscraper object_add_astral_portal object_add_atlantis_temple object_add_baroque_carriage
         object_add_battlement_wall object_add_bell_campanile object_add_biplane object_add_boat_hull object_add_bookshelf
