@@ -28,18 +28,19 @@ extension MCPToolRegistry {
                     "radius": S.number("Size of that area. The move fades out toward its edge."),
                     "offset": S.vec3("How far the middle of the area moves.")
                 ], required: ["object", "shapeKey", "action"])),
-            MCPToolSchema(name: "face_slider_edit", description: "Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions.",
+            MCPToolSchema(name: "face_slider_edit", description: "Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions.",
                 inputSchema: S.object(properties: [
                     "object": S.string("Mesh object name or UUID."),
-                    "action": S.string("add makes sliders for keys that have none.", enumValues: ["add", "move", "rename", "place", "remove"]),
-                    "slider": S.string("Slider name or UUID. Needed for every action but add."),
+                    "action": S.string("add makes sliders for keys that have none. blink turns automatic blinking on or off.", enumValues: ["add", "move", "rename", "place", "remove", "blink"]),
+                    "slider": S.string("Slider name or UUID. Needed for every action but add and blink."),
                     "shapeKeys": texts("Shape keys for add. Default all. A left and a right key share one pad."),
                     "x": S.number("Knob from -1 (left) to 1 (right) for move. Default: as it is."),
                     "y": S.number("Knob from -1 (down) to 1 (up) for move. Default: as it is."),
                     "clip": S.string("With move: write a keyframe into this clip."),
                     "frame": S.integer("Frame of the keyframe. Needs clip."),
                     "name": S.string("New name for rename."),
-                    "position": S.vec3("New place in the object's space for place.")
+                    "position": S.vec3("New place in the object's space for place."),
+                    "on": S.boolean("With blink: true to blink by itself, false to stop.")
                 ], required: ["object", "action"]))
         ]
     }()
@@ -201,8 +202,8 @@ extension MCPToolRegistry {
         let args = args.filter { !$0.value.isNull }
         let action = try requireString("action", in: args)
         let uses: [String: Set<String>] = ["add": ["shapeKeys"], "move": ["slider", "x", "y", "clip", "frame"], "rename": ["slider", "name"],
-                                           "place": ["slider", "position"], "remove": ["slider"]]
-        guard let settings = uses[action] else { throw problem("There is no action “\(action)”.", "Use add, move, rename, place or remove.") }
+                                           "place": ["slider", "position"], "remove": ["slider"], "blink": ["on"]]
+        guard let settings = uses[action] else { throw problem("There is no action “\(action)”.", "Use add, move, rename, place, remove or blink.") }
         try check(args, tool: "face_slider_edit", action: action, uses: settings.union(["object", "action"]))
         let (object, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         guard let data = object.kind.meshData else { throw problem("‘\(object.name)’ is not a mesh.") }
@@ -214,6 +215,14 @@ extension MCPToolRegistry {
             guard !added.isEmpty else { throw problem("These shape keys already have sliders.", "Move them with the action move.") }
             _ = try await run(.setFaceControls(objectID: object.id, controls: controls + added, label: "Add Face Sliders"), "Add Face Sliders", from: snapshot)
             return .json(.object(["objectID": .string(object.id.uuidString), "sliders": .array(added.map { Self.describe($0, on: object) })]))
+        }
+        if action == "blink" {
+            guard let on = args["on"]?.boolValue else { throw problem("blink needs on, true or false.") }
+            guard !on || !data.blinkKeys.isEmpty else {
+                throw problem("‘\(object.name)’ has no shape key that closes the eyes.", "Make one with shape_key_add and put blink in its name, such as eyeBlinkLeft.")
+            }
+            _ = try await run(try snapshot.blinkingCommand(on, for: object.id), on ? "Blink by Itself" : "Stop Blinking", from: snapshot)
+            return .json(.object(["objectID": .string(object.id.uuidString), "blinksByItself": .bool(on)]))
         }
         let name = try requireString("slider", in: args)
         guard let i = controls.firstIndex(where: { $0.id.uuidString.lowercased() == name.lowercased() }) ?? controls.firstIndex(where: { $0.name == name })

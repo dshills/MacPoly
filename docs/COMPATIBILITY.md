@@ -159,6 +159,7 @@ A project with vertex groups, with a modifier that works on a part of the mesh o
 | Required feature | Holds |
 | --- | --- |
 | `shape-key-tools.v1` | [Shape keys](SHAPE_KEYS.md) that are turned off, shown alone, built on another key, have a range other than 0 to 1 or move a mesh with sculpt levels, and face sliders. GLB and FBX receive names, order and weights, with slider motion baked into the keys |
+| `blinking.v1` | Faces that [blink by themselves](SHAPE_KEYS.md#blinking-by-itself). New characters do. |
 
 Projects with plain shape keys are written as before.
 
@@ -173,6 +174,10 @@ Deleting an object also removes the constraints, modifiers and node settings tha
 ### 2.13 Smoke, fire and fog need reader 1.16.0
 
 A project with smoke, fire or fog has the required feature `scene-volumes.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before. Smoke, fire and fog stay in MacPoly projects. Every export names them as left out.
+
+### 2.14 Fog in the shape of a mesh needs reader 1.17.0
+
+A project with [fog in the shape of a mesh](VOLUMES.md#a-mesh-to-fog) has the required feature `shaped-fog.v1`, and earlier versions of MacPoly refuse to open it. Other fog is written as before.
 
 ### 2.15 A project palette needs reader 1.17.0
 

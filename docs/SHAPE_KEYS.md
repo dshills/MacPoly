@@ -48,8 +48,17 @@ The shapes have the names that ARKit uses, so game engines and face trackers can
 
 Brows, lips and the inside of the mouth have materials of their own. Brows follow the color of the hair, a little darker, until you choose a color for them. Characters that you made before stay as they are.
 
+### Blinking by itself
+
+New characters blink by themselves, about every four seconds and each in a rhythm of its own. The same frame always shows the same eyes, whether you play, scrub or render it. Your own work with the Blink slider still counts: the blink comes on top.
+
+- Turn **Blinks by Itself** on or off in the Shape Keys panel, under Face Sliders. It works for every face with a shape that has “blink” in its name.
+- In clips shorter than two seconds, such as a quick walk, the eyes stay open. In every clip they are open at the start and at the end, so loops join up.
+- GLB, glTF and FBX get the blinks as keyframes. Turn off **Include automatic blinking** when you export for a game that blinks the eyes itself.
+
 ## Files
 
 - GLB and FBX keep names, order and strength. Shapes that are turned off or shown alone arrive as they look, and slider motion becomes keyframes of the shapes. The sliders themselves stay in the MacPoly project.
 - `.blend` files keep ranges as well. A key that builds on another is written as its own difference.
+- A project with a face that blinks by itself also needs MacPoly 1.17 or later, and older versions say so when they open it.
 - A project that uses ranges, turned-off shapes, keys on other keys or face sliders needs MacPoly 1.17 or later. Other projects are saved as before.

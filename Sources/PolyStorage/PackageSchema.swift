@@ -1444,7 +1444,7 @@ public enum PackageCodec {
     private static let objectKnownKeys: Set<String> = [
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
-        "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls",
+        "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
         "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "hair"
     ]
 
@@ -1569,6 +1569,7 @@ public enum PackageCodec {
                 if !m.faceControls.isEmpty {
                     oObj["faceControls"] = .array(m.faceControls.map(\.packed))
                 }
+                if let blinking = m.blinking { oObj["blinking"] = blinking.packed }
                 if !m.vertexGroups.isEmpty { oObj["vertexGroups"] = .array(m.vertexGroups.map(encodeVertexGroup)) }
                 if let geometryGraph = m.geometryGraph {
                     oObj["geometryGraph"] = try encodeGeometryNodeGraph(geometryGraph, limits: limits)
@@ -2103,6 +2104,7 @@ public enum PackageCodec {
                     skinBinding: skinBinding,
                     shapeKeys: shapeKeys,
                     faceControls: faceControls,
+                    blinking: try Blinking.unpack(oObj["blinking"], member: member),
                     geometryGraph: geometryGraph,
                     vertexGroups: try decodeVertexGroups(oObj["vertexGroups"], member: member)
                 ))
