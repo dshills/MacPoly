@@ -167,7 +167,8 @@ final class LibraryCharacterTests: XCTestCase {
         for (new, old) in zip(scene.objects[id]!.kind.meshData!.shapeKeys, [hero.smile, hero.flex, hero.blink]) { names[new.id.uuidString] = old.uuidString }
         func old<T: Codable>(_ value: T) throws -> T {
             var text = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
-            for (from, to) in names { text = text.replacingOccurrences(of: from, with: to) }
+            // Paths of animated values write the same identities in capitals.
+            for (from, to) in names { text = text.replacingOccurrences(of: from, with: to, options: .caseInsensitive) }
             return try JSONDecoder().decode(T.self, from: Data(text.utf8))
         }
         scene.skeletons = try scene.skeletons.mapValues(old)
