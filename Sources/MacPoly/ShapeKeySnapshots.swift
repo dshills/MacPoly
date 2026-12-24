@@ -228,6 +228,32 @@ extension InterfacePicture {
         state.reevaluateScene()
     }
 
+    /// Every slider can be reached: none lies under a panel, over another one or beyond the edge.
+    private static func reachable(_ state: DocumentEditorState, _ what: String) async throws {
+        var found = ["not measured"]
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(150))
+            found = FaceControlOverlay.problems(state)
+            if found.isEmpty { break }
+        }
+        try expect(found.isEmpty, "\(what): \(found.joined(separator: " "))")
+    }
+
+    private static func sliderCheck(_ controller: StudioWindowController) async throws {
+        let state = try animated(controller)
+        try await reachable(state, "the head in Animate")
+        state.setWorkspace(.model)
+        try await reachable(state, "the head in Model")
+        for close in [true, false] {
+            for workspace in [WorkspaceKind.model, .animate] {
+                state.setWorkspace(workspace)
+                try await hero(controller, .lowPoly, close: close)
+                try await reachable(state, "the \(close ? "face" : "whole hero") in \(workspace)")
+            }
+        }
+        print("SLIDER CHECK passed at \(Int(state.shapes.sliderCanvas.width)) x \(Int(state.shapes.sliderCanvas.height))")
+    }
+
     private static var heroes: [InterfacePicture] {
         let happy: [String: SIMD2<Double>] = ["Brows": [0, 0.6], "Smile": [0, 1], "Open Mouth": [0, -0.5]], raised: [String: SIMD2<Double>] = ["Brows": [0, 1]]
         let large = NSSize(width: 1728, height: 1080), small = NSSize(width: 1024, height: 700)
@@ -248,7 +274,9 @@ extension InterfacePicture {
     }
 
     static var shapes: [InterfacePicture] {
-        heroes + [InterfacePicture("shapes-check", size: NSSize(width: 1280, height: 800), prepare: smileCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
+        heroes + [InterfacePicture("shapes-check", size: NSSize(width: 1280, height: 800), prepare: smileCheck),
+                  InterfacePicture("shapes-sliders-small", size: NSSize(width: 1024, height: 700), prepare: sliderCheck),
+                  InterfacePicture("shapes-sliders-large", size: NSSize(width: 1728, height: 1080), prepare: sliderCheck)] + [false, true].flatMap { light -> [InterfacePicture] in
             let look: StudioAppearance = light ? .light : .dark, end = light ? "-light" : ""
             return [NSSize(width: 1728, height: 1080), NSSize(width: 1024, height: 700)].flatMap { size -> [InterfacePicture] in
                 let name = end + (size.width < 1100 ? "-small" : "")

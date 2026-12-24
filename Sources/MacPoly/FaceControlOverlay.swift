@@ -21,6 +21,9 @@ struct FaceControlOverlay: View {
                 .frame(width: geo.size.width, height: geo.size.height)
             }
         }
+        #if DEBUG
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.shapes.sliderCanvas = $0 }
+        #endif
         .clipped()
         .accessibilityElement(children: .contain).accessibilityLabel("Face Sliders")
         .accessibilityIdentifier("macpoly.viewport.faceSliders")
@@ -51,7 +54,8 @@ struct FaceControlOverlay: View {
 
     #if DEBUG
     /// What is wrong with the sliders in a canvas, for the checks: hidden behind a panel, over each other or cut off.
-    static func problems(_ editor: DocumentEditorState, in area: CGRect) -> [String] {
+    static func problems(_ editor: DocumentEditorState) -> [String] {
+        let area = editor.shapes.sliderCanvas
         guard let camera = editor.currentPacket?.activeCamera else { return ["There is no camera."] }
         let size = SIMD2(Double(area.width), Double(area.height)), shown = editor.shapes.shown(editor), seen = seen(shown, editor, camera.viewProjMatrix, size)
         let panels = panels(editor, in: area), names = seen.map(\.item.control.name)
