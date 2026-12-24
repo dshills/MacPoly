@@ -315,12 +315,15 @@
                   "type" : "array"
                 },
                 {
+                  "type" : "string"
+                },
+                {
                   "type" : "null"
                 }
               ],
-              "description" : "Number, boolean, [x,y,z] or [r,g,b,a]."
+              "description" : "Number, boolean, [x,y,z], [r,g,b,a], or the name of a palette color or object."
             },
-            "description" : "Input ID or name to value. Null returns to the default.",
+            "description" : "Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.",
             "type" : "object"
           }
         },
@@ -6491,6 +6494,10 @@
           "object" : {
             "description" : "use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.",
             "type" : "string"
+          },
+          "picture" : {
+            "description" : "mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.",
+            "type" : "boolean"
           },
           "pose" : {
             "description" : "mark and unmark: name or ID of a saved pose of an armature.",

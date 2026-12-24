@@ -3616,6 +3616,7 @@ public enum PackageCodec {
                 .object(try CanonicalJSONParser.parseObject(data: try encoder.encode($0), memberName: "scene.json", limits: limits))
             })
         }
+        if !graph.inputColors.isEmpty { encoded["inputColors"] = .object(graph.inputColors.mapValues { .int64(Int64($0)) }) }
         if !graph.inputValues.isEmpty { encoded["inputValues"] = .object(graph.inputValues.mapValues(encodeNodeValue)) }
         if !graph.groups.isEmpty {
             let encoder = JSONEncoder()
@@ -3719,6 +3720,18 @@ public enum PackageCodec {
                 inputValues[key] = try decodeNodeValue(value, member: member, path: "geometryGraph.inputValues.\(key)")
             }
         }
+        var inputColors: [String: Int] = [:]
+        if let raw = obj["inputColors"] {
+            guard let items = raw.objectValue, items.count <= GeometryNodeGraph.inputLimit else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid palette colors on '\(name)'.")
+            }
+            for (key, value) in items {
+                guard let slot = value.int64Value, (0..<Int64(ProjectPalette.maximumColors)).contains(slot) else {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Invalid palette color on '\(name)'.")
+                }
+                inputColors[key] = Int(slot)
+            }
+        }
         var groups: [GeometryNodeGroup] = []
         if let raw = obj["groups"] {
             guard let items = raw.arrayValue, items.count <= GeometryNodeGraph.groupLimit else {
@@ -3733,8 +3746,9 @@ public enum PackageCodec {
                 }
             }
         }
-        let graph = GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links, formatVersion: version,
+        var graph = GeometryNodeGraph(id: id, name: name, nodes: nodes, links: links, formatVersion: version,
                                       inputs: inputs, inputValues: inputValues, groups: groups)
+        graph.inputColors = inputColors
         let encoded = try encodeGeometryNodeGraph(graph, limits: limits)
         // Protect nested additions by newer readers, including socket defaults
         // and group definitions that Codable would otherwise drop on resave.

@@ -189,6 +189,7 @@ A project with a palette has the required feature `project-palette.v1`, and earl
 - A blend of two palette colors is worked out exactly in every look. Three or more colors in one point are a close match when the shape uses more than five.
 - Any painted shape, with or without a palette, may carry one more layer with the plain color its material had before the first stroke. **Erase** needs it. It also counts toward the 8 layers, and MacPoly does not list it.
 - A shape that is pasted into another project, or linked from it, keeps its colors and no longer follows the palette.
+- Color settings of geometry nodes, such as the walls of a building, can follow a palette color too. The color that shows is saved with them, so they look the same if the palette is taken away.
 
 ---
 

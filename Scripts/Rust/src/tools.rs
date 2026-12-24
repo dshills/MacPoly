@@ -197,7 +197,7 @@ impl Fields for GeoNodesEditGraphTool<'_> {
 pub struct GeoNodesSetInputsTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Input ID or name to value. Null returns to the default.
+    /// Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default.
     pub values: &'a Json,
 }
 impl Fields for GeoNodesSetInputsTool<'_> {
@@ -3068,6 +3068,8 @@ pub struct AssetLibraryTool<'a> {
     pub normal: Option<Vector>,
     /// use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object.
     pub object: Option<&'a str>,
+    /// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
+    pub picture: Option<bool>,
     /// mark and unmark: name or ID of a saved pose of an armature.
     pub pose: Option<&'a str>,
     /// use: point in world meters that a model stands on. Default is the middle of the ground.
@@ -3098,6 +3100,7 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("nodes", &self.nodes);
         out.optional("normal", &self.normal);
         out.optional("object", &self.object);
+        out.optional("picture", &self.picture);
         out.optional("pose", &self.pose);
         out.optional("position", &self.position);
         out.optional("search", &self.search);
