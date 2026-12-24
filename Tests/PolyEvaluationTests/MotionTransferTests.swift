@@ -109,6 +109,8 @@ final class MotionTransferTests: XCTestCase {
                 rig.ikConstraints[i].poleTargetPosition = rig.ikConstraints[i].poleTargetPosition.map { $0 * size }
             }
             rig.recomputeInverseBindMatrices()
+            // An armature from before figures took their bones along.
+            rig.carrier = nil
             scene.skeletons[both.rig] = rig
             let body = try XCTUnwrap(scene.objects.values.first { $0.name == "Friend" }).id
             scene.objects[body]?.transform.translation *= size
@@ -122,6 +124,49 @@ final class MotionTransferTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// A figure that was moved, turned or resized after it was made gives and gets the same moves.
+    func testFiguresThatWentElsewhereAfterTheyWereMade() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk, .backFlip, .twoHandChop])), both = try add(CharacterBody(.small), "Friend", at: [2, 0, 0], turn: 30, moves: .init(moves: [.idle]), to: hero.scene)
+        let ids = try ["Hero", "Friend"].map { name in try XCTUnwrap(both.scene.objects.values.first { $0.name == name }).id }
+        let away = [Transform(translation: [-3, 1.5, 2], rotation: Quatd(axis: simd_normalize([0.2, 1, -0.1]), angleDegrees: -70), scale: SIMD3(repeating: 0.5)),
+                    Transform(translation: [4, 0, -2], rotation: Quatd(axis: [0, 1, 0], angleDegrees: 115), scale: SIMD3(repeating: 1.6))]
+        func placed(_ list: [(ObjectID, Transform)]) throws -> DocumentSnapshot {
+            try DocumentReducer.apply(command: .transformObjects(transforms: Dictionary(uniqueKeysWithValues: list), label: "Move"), to: both.scene, selection: .init()).get().snapshot
+        }
+        func bones(_ scene: DocumentSnapshot, _ clip: ClipID, _ frame: Int) throws -> [SIMD3<Double>] {
+            try XCTUnwrap(SceneEvaluator().evaluate(snapshot: scene, clipID: clip, frame: frame, quality: .full).skeletons.first { $0.id == both.rig }).bones.map(\.headWorld)
+        }
+        for move in hero.moves {
+            func run(_ scene: DocumentSnapshot) throws -> (BroughtMove, DocumentSnapshot) {
+                let made = try scene.bringMove(try SkeletonMotion(try XCTUnwrap(scene.clips[move.clipID]), of: hero.rig, in: scene), to: both.rig)
+                return (made, try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot)
+            }
+            let (still, home) = try run(both.scene)
+            for (what, list) in [("source", [(ids[0], away[0])]), ("target", [(ids[1], away[1])]), ("both", [(ids[0], away[1]), (ids[1], away[0])])] {
+                let scene = try placed(list), (made, after) = try run(scene), rig = try XCTUnwrap(after.skeletons[both.rig]), place = after.rigPlace(of: rig) ?? matrix_identity_double4x4, name = "\(move.name), moved \(what)"
+                XCTAssertEqual(made.concerns, [], name)
+                XCTAssertEqual(made.clip.motion.frames, still.clip.motion.frames, name)
+                XCTAssertEqual(made.size, list.first { $0.0 == ids[1] }?.1.scale.x ?? 1, accuracy: 1e-9, name)
+                XCTAssertEqual(made.speed, still.speed * made.size, accuracy: 1e-6, name)
+                for frame in [0, 5, 13] {
+                    let old = try bones(home, still.clip.clipID, frame).map(place.transformPoint), new = try bones(after, made.clip.clipID, frame)
+                    XCTAssertEqual(old.count, new.count)
+                    XCTAssertLessThan(zip(old, new).map { simd_distance($0, $1) }.max() ?? .infinity, 1e-4, "\(name), frame \(frame)")
+                }
+            }
+        }
+    }
+
+    func testMissingPartsAreNotCalledGood() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk])), both = try add(CharacterBody(.small), "Friend", at: [2, 0, 0], moves: .init(moves: []), to: hero.scene)
+        let parts = BodyParts(try XCTUnwrap(both.scene.skeletons[both.rig])), motion = try SkeletonMotion(try XCTUnwrap(both.scene.clips[hero.moves[0].clipID]), of: hero.rig, in: both.scene)
+        XCTAssertEqual(try both.scene.bringMove(motion, to: both.rig).concerns, [])
+        let arm = try XCTUnwrap(parts[.leftUpperArm]), one = try both.scene.bringMove(motion, to: both.rig, corrections: [arm: JointID?.none])
+        XCTAssertEqual(one.concerns.first, "No match for the left upper arm, so it does not follow the move.")
+        let many = try both.scene.bringMove(motion, to: both.rig, corrections: Dictionary(uniqueKeysWithValues: [BodyPart.head, .leftUpperArm, .leftForearm, .leftHand].map { (parts[$0]!, JointID?.none) }))
+        XCTAssertTrue(try XCTUnwrap(many.concerns.first).hasPrefix("4 parts of the body have no match"), many.concerns.joined(separator: " "))
     }
 
     func testForeignNamesAndRestPosesKeepDirections() throws {

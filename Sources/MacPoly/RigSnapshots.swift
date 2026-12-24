@@ -426,10 +426,10 @@ extension InterfacePicture {
             guard let rig = model.targetRig, let head = BodyParts(rig)[.head] else { return }
             model.correct(head, nil)
             try await wait("the correction") { model.result != nil && !model.isBusy }
-            try expect(model.match?.sources[head] == nil && model.isCorrected, "a corrected match")
+            try expect(model.match?.sources[head] == nil && model.isCorrected && model.result?.made.concerns.first?.contains("head") == true, "a corrected match that says what is missing")
             model.forgetCorrections()
             try await wait("the move again") { model.result != nil && !model.isBusy }
-            let host = NSHostingController(rootView: MoveTransferView(model: model, showsBones: bones) {}), window = NSWindow(contentViewController: host)
+            let host = NSHostingController(rootView: MoveTransferView(model: model, showsBones: bones, pointed: model.targetRig.flatMap { BodyParts($0)[.leftUpperArm] }) {}), window = NSWindow(contentViewController: host)
             window.styleMask = [.borderless]
             window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
             let size = host.sizeThatFits(in: NSSize(width: 700, height: 720))

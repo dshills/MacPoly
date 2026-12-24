@@ -30,7 +30,8 @@ public extension SkeletonMotion {
             if cancelled() { throw CancellationError() }
             let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: clip.tick(atFrame: frame)).pose
             let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
-            poses.append(Self.pose(SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: objects, curves: scene.rigCurves).jointWorldMatrices, of: rig))
+            // In the space of the bones at rest, wherever the figure stands now and however large it is there.
+            poses.append(Self.pose(SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: objects, curves: scene.rigCurves, inOwnSpace: true).jointWorldMatrices, of: rig))
         }
         self.init(name: clip.name, skeleton: rig, rate: clip.preciseFPS, poses: poses, loops: false, size: BodyMeasure(of: rig, in: scene))
         loops = poses.count > 2 && (wanted ?? (isCycle || endsAsItBegins))
@@ -86,6 +87,32 @@ public struct BroughtMove: Sendable {
     public let match: BoneMatch
     /// How the new clip looks to a player.
     public let check: MotionCheck
+    /// How large the figure stands in the project, compared with its bones. 1 until somebody resizes it.
+    public let size: Double
+    /// Parts that the caller left without a match on purpose.
+    let leftOut: Set<BodyPart>
+
+    /// How fast the ground passes below the figure as it stands in the project, in meters per second.
+    public var speed: Double { clip.motion.speed * size }
+
+    /// What does not look right yet, in words for a person. Empty when all is well.
+    public var concerns: [String] { said(match.missing) + check.findings.map(\.message) }
+
+    /// The same for scripts and agents, who know which bones they left out.
+    public var unexpected: [String] { said(match.missing.filter { !leftOut.contains($0) }) + check.findings.map(\.message) }
+
+    private func said(_ missing: [BodyPart]) -> [String] {
+        let names = missing.prefix(2).map { "the \($0.title.lowercased())" }.joined(separator: " and ")
+        return missing.isEmpty ? [] : [missing.count < 3 ? "No match for \(names), so \(missing.count == 1 ? "it does" : "they do") not follow the move."
+            : "\(missing.count) parts of the body have no match and do not follow the move, such as \(names)."]
+    }
+
+    /// All that is worth knowing beyond the concerns.
+    public var notes: [String] {
+        let resized = abs(size - 1) > 0.005 && clip.motion.speed > 0.05
+            ? [String(format: "The figure stands %.2f times as large as it was made. The speed given here counts that in, the speed from a motion check does not.", size)] : []
+        return clip.motion.notes + check.notes + resized
+    }
 }
 
 public extension DocumentSnapshot {
@@ -102,6 +129,7 @@ public extension DocumentSnapshot {
         guard let clip = after.clips[written.clip.clipID], let now = after.skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("The motion could not be written.") }
         // The check knows bones by plain names.
         if (try? HumanBones(now)) == nil, let plain = BodyParts(now).human(now) { after.skeletons[skeletonID] = plain.skeleton }
-        return BroughtMove(command: written.command, clip: written.clip, match: match, check: try MotionCheck(clip, of: skeletonID, in: after, cancelled: cancelled))
+        return BroughtMove(command: written.command, clip: written.clip, match: match, check: try MotionCheck(clip, of: skeletonID, in: after, cancelled: cancelled),
+                           size: rigPlace(of: rig).map { cbrt(abs($0.determinant)) } ?? 1, leftOut: Set(match.missing.filter { part in match.targetParts[part].map { corrections[$0] == .some(.none) } ?? false }))
     }
 }

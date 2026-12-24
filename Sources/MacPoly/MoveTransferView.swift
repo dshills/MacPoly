@@ -14,9 +14,10 @@ struct MoveTransferView: View {
     @State private var pointed: JointID?
     @State private var showsBones = false
 
-    init(model: MoveTransferModel, showsBones: Bool = false, close: @escaping () -> Void) {
+    init(model: MoveTransferModel, showsBones: Bool = false, pointed: JointID? = nil, close: @escaping () -> Void) {
         _model = State(initialValue: model)
         _showsBones = State(initialValue: showsBones)
+        _pointed = State(initialValue: pointed)
         self.close = close
     }
 
@@ -80,8 +81,8 @@ struct MoveTransferView: View {
     /// The smaller figure is drawn smaller, but never too small to judge.
     private func share(of motion: SkeletonMotion) -> Double {
         guard let result = model.result else { return 1 }
-        let own = MovingFigure.Limbs.height(motion), tallest = max(MovingFigure.Limbs.height(result.source), MovingFigure.Limbs.height(result.target))
-        return max(0.55, own / max(tallest, 1e-9))
+        let source = MovingFigure.Limbs.height(result.source) * result.sourceSize, target = MovingFigure.Limbs.height(result.target) * result.made.size
+        return max(0.55, (motion.skeleton.id == result.target.skeleton.id ? target : source) / max(source, target, 1e-9))
     }
 
     private var sourceMenu: some View {
@@ -216,8 +217,8 @@ struct MoveTransferView: View {
                     }
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 } else if let result = model.result {
-                    let check = result.made.check
-                    Image(systemName: check.findings.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(check.findings.isEmpty ? Color.green : Color.orange).accessibilityHidden(true)
+                    let isGood = result.made.concerns.isEmpty
+                    Image(systemName: isGood ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(isGood ? Color.green : Color.orange).accessibilityHidden(true)
                     Text(summary(result)).fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
                 } else { Text(model.isBusy ? "Working the move out…" : "Choose a move and a figure.").foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
@@ -236,10 +237,11 @@ struct MoveTransferView: View {
     }
 
     private func summary(_ result: MoveTransferModel.Result) -> String {
-        let check = result.made.check, motion = result.made.clip.motion
-        var words = check.findings.isEmpty ? [motion.plantsFeet ? "Looks good. Standing feet stay at their spot." : "Looks good."] : check.findings.prefix(2).map(\.message)
-        if motion.speed > 0.05 { words.append(String(format: "Move the figure at %.2f m/s in your game.", motion.speed)) }
-        words += motion.notes.prefix(1)
+        let made = result.made, concerns = made.concerns
+        // Without standing feet nothing was held, so there is less to promise.
+        var words = !concerns.isEmpty ? Array(concerns.prefix(2)) : [made.clip.motion.plantsFeet ? "Looks good. Standing feet stay at their spot." : "The move is ready."]
+        if made.speed > 0.05 { words.append(String(format: "Move the figure at %.2f m/s in your game.", made.speed)) }
+        words += made.clip.motion.notes.prefix(1)
         return words.joined(separator: " ")
     }
 

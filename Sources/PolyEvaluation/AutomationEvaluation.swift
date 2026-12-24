@@ -31,9 +31,9 @@ public extension AutomationServices {
             let made = try scene.bringMove(motion, to: target, corrections: options.corrections, settings: options.settings, name: options.name, replaces: options.replaces, cancelled: { Task.isCancelled })
             let result = made.clip.motion
             return (made.command, [
-                "clipID": made.clip.clipID.uuidString, "name": made.clip.name, "frames": result.frames, "fps": result.fps, "loops": result.loops, "speed": result.speed, "feetPlanted": result.plantsFeet,
+                "clipID": made.clip.clipID.uuidString, "name": made.clip.name, "frames": result.frames, "fps": result.fps, "loops": result.loops, "speed": made.speed, "feetPlanted": result.plantsFeet,
                 "matches": armature.joints.compactMap { bone in made.match.sources[bone.id].map { ["boneID": bone.id.uuidString, "sourceBoneID": $0.uuidString] } },
-                "findings": made.check.findings.map(\.message), "notes": result.notes + made.check.notes
+                "findings": made.unexpected, "notes": made.notes
             ])
         }, images: images)
     }

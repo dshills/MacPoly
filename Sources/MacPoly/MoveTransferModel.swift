@@ -11,6 +11,8 @@ final class MoveTransferModel {
     struct Result: Sendable {
         let made: BroughtMove
         let source: SkeletonMotion, target: SkeletonMotion
+        /// How large the source stands in the project, compared with its bones.
+        let sourceSize: Double
         let revision: UInt64
     }
 
@@ -135,7 +137,8 @@ final class MoveTransferModel {
                 let made = try scene.bringMove(motion, to: target, corrections: corrections, settings: settings, name: UUID().uuidString, cancelled: { Task.isCancelled })
                 let after = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
                 guard let clip = after.clips[made.clip.clipID] else { throw PolyCoreError.invalidOperation("The motion could not be written.") }
-                return Result(made: made, source: motion, target: try SkeletonMotion(clip, of: target, in: after, cancelled: { Task.isCancelled }), revision: scene.revision)
+                return Result(made: made, source: motion, target: try SkeletonMotion(clip, of: target, in: after, cancelled: { Task.isCancelled }),
+                              sourceSize: file == nil || motion.skeleton.id != file?.skeletonID ? scene.rigPlace(of: motion.skeleton).map { cbrt(abs($0.determinant)) } ?? 1 : 1, revision: scene.revision)
             }
             do {
                 let found = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }

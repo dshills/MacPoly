@@ -68,12 +68,12 @@ extension MCPToolRegistry {
         let names = Dictionary(motion.skeleton.joints.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }), result = made.clip.motion
         var reply: [String: JSONValue] = [
             "changed": .bool(!isDry), "skeleton": .string(target.name), "clip": .string(made.clip.name), "frames": .int(Int64(result.frames)), "fps": .int(Int64(result.fps)),
-            "seconds": number(Double(result.frames) / Double(result.fps)), "loops": .bool(result.loops), "metersPerSecond": number(result.speed), "legScale": number(result.scale), "feetPlanted": .bool(result.plantsFeet),
+            "seconds": number(Double(result.frames) / Double(result.fps)), "loops": .bool(result.loops), "metersPerSecond": number(made.speed), "legScale": number(result.scale), "feetPlanted": .bool(result.plantsFeet),
             "matches": .array(target.joints.compactMap { bone in
                 made.match.sources[bone.id].flatMap { names[$0] }.map { .object(["bone": .string(bone.name), "follows": .string($0)]) }
             }),
             "unmatched": .array(target.joints.filter { made.match.sources[$0.id] == nil }.map { .string($0.name) }),
-            "ok": .bool(made.check.findings.isEmpty),
+            "ok": .bool(made.unexpected.isEmpty),
             "findings": .array(made.check.findings.map { finding in
                 var entry: [String: JSONValue] = ["problem": .string(finding.problem.rawValue), "message": .string(finding.message), "fix": .string(finding.fix)]
                 if let frame = finding.frame { entry["frame"] = .int(Int64(frame)) }
@@ -81,7 +81,7 @@ extension MCPToolRegistry {
             })
         ]
         if !isDry { reply["clipID"] = .string(made.clip.clipID.uuidString) }
-        let said = notes + result.notes + made.check.notes
+        let said = notes + made.unexpected.prefix(made.unexpected.count - made.check.findings.count) + made.notes
         if !said.isEmpty { reply["notes"] = .array(said.map { .string($0) }) }
         reply["next"] = .string(isDry ? "Call again without dryRun to make the clip." : "Look at a few frames with render_frame.")
         return .json(.object(reply))
