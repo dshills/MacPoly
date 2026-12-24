@@ -217,7 +217,7 @@ final class AutomationAuthoringTests: XCTestCase {
 
         assertRefused([add, texture], "'imageID'")
         for (settings, message) in [(["metallic": 2], "'metallic' must be a number from 0 to 1"), (["metallic": "1"], "'metallic'"),
-                                    (["baseColor": [1, 1, 1]], "4 numbers"), (["alphaCutoff": 0.5], "alphaCutoff"),
+                                    (["baseColor": [1, 1]], "red, green, blue"), (["alphaCutoff": 0.5], "alphaCutoff"),
                                     (["shaderGraph": "x"], "unknown setting"), (["surfacePattern": "gold"], "surfacePattern")] as [(Command, String)] {
             assertRefused([["op": "material.add", "materialID": id.uuidString, "name": "Bad", "settings": settings]], message)
         }
