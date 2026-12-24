@@ -7,6 +7,31 @@ final class VolumeModelTests: XCTestCase {
         try DocumentReducer.apply(command: command, to: doc, selection: SelectionState()).get().snapshot
     }
 
+    /// New smoke and fire move more than before. What was saved keeps the values it was saved with, and so its bake stays valid.
+    func testOnlyNewVolumesGetTheLivelierDefaults() throws {
+        let smoke = GasSettings(for: .smoke), fire = GasSettings(for: .fire)
+        XCTAssertEqual([smoke.swirl, smoke.turbulence], [0.8, 1])
+        XCTAssertEqual([fire.swirl, fire.turbulence], [1.5, 2])
+        // As the first version wrote them.
+        let old = """
+        {"buoyancy":7,"burn":3,"cells":64,"cooling":1.2,"emitters":[],"endFrame":119,"fade":0.6,"obstacles":[],\
+        "openSides":["left","right","top","back","front"],"seed":1,"startFrame":0,"swirl":0.5,"turbulence":0.3,"weight":0.2}
+        """
+        let gas = try JSONDecoder().decode(GasSettings.self, from: Data(old.utf8))
+        XCTAssertEqual([gas.swirl, gas.turbulence, gas.buoyancy], [0.5, 0.3, 7])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: encoder.encode(gas)) as? NSDictionary, try JSONSerialization.jsonObject(with: Data(old.utf8)) as? NSDictionary)
+
+        // Changing how it looks leaves its movement alone.
+        var (doc, plume, _) = try scene(kind: .fire)
+        var volume = try XCTUnwrap(doc.objects[plume]?.volume)
+        volume.simulation = gas
+        volume.look.glow = 12
+        doc = try run(doc, .setVolume(objectID: plume, volume))
+        XCTAssertEqual(doc.objects[plume]?.volume?.simulation, gas)
+    }
+
     /// An empty object for the smoke and a cube that emits.
     private func scene(kind: SceneVolume.Kind = .smoke) throws -> (doc: DocumentSnapshot, smoke: ObjectID, cube: ObjectID) {
         var doc = DocumentSnapshot.makeEmpty()

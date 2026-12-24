@@ -55,6 +55,20 @@ final class VolumeStatusTests: XCTestCase {
         return try run(doc, .setVolume(objectID: plume, volume))
     }
 
+    /// A project from before the livelier defaults, saved and opened again.
+    func testBakesWithTheOldDefaultsStayCurrent() throws {
+        for (swirl, turbulence) in [(0.3, 0.3), (0.5, 0.3)] {
+            let doc = try bake(changing(try scene(baked: false)) { ($0.simulation!.swirl, $0.simulation!.turbulence) = (swirl, turbulence) })
+            var opened = doc
+            let plume = try id("Plume", in: doc)
+            opened.objects[plume] = try JSONDecoder().decode(SceneObject.self, from: JSONEncoder().encode(XCTUnwrap(doc.objects[plume])))
+            XCTAssertEqual(opened.objects[plume]?.volume?.simulation?.swirl, swirl)
+            XCTAssertEqual(try status(opened), .current)
+            let fresh = GasSettings(for: .smoke)
+            XCTAssertEqual(try status(changing(opened) { ($0.simulation!.swirl, $0.simulation!.turbulence) = (fresh.swirl, fresh.turbulence) }), .outOfDate)
+        }
+    }
+
     func testCopiesStayCurrent() throws {
         let doc = try scene()
         XCTAssertEqual(try status(doc), .current)

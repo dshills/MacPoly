@@ -147,8 +147,9 @@ public struct GasSettings: Codable, Hashable, Sendable {
     }
 
     public init(for kind: SceneVolume.Kind) {
-        self.init()
-        if kind == .fire { (buoyancy, fade, cooling, burn, swirl) = (7, 0.6, 1.2, 3, 0.5) }
+        // Calmer smoke rises as a straight column, and wilder smoke fills its box within seconds. Saved objects carry their own values.
+        self.init(swirl: 0.8, turbulence: 1)
+        if kind == .fire { (buoyancy, fade, cooling, burn, swirl, turbulence) = (7, 0.6, 1.2, 3, 1.5, 2) }
     }
 
     private enum CodingKeys: String, CodingKey {

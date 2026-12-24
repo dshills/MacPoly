@@ -75,6 +75,16 @@ final class VolumeToolTests: XCTestCase {
         XCTAssertEqual(before, after, "A refusal changes nothing.", file: file, line: line)
     }
 
+    /// Agents make the same smoke and fire as the app.
+    func testNewVolumesHaveTheDefaultsOfTheApp() async throws {
+        for (kind, usual) in [("smoke", GasSettings(for: .smoke)), ("fire", GasSettings(for: .fire))] {
+            let stage = stage()
+            _ = try entry(await stage.call("scene_volume", "add", ["kind": .string(kind), "name": .string("New"), "emitters": .array([.object(["object": .string("Pot")])])]))
+            let gas = await stage.scene().objects.values.first { $0.name == "New" }?.volume?.simulation
+            XCTAssertEqual([gas?.swirl, gas?.turbulence], [usual.swirl, usual.turbulence], kind)
+        }
+    }
+
     func testAddEditBakeInspectClearRemove() async throws {
         let stage = stage(), name = JSONValue.string("Plume")
         let added = try entry(await stage.call("scene_volume", "add", ["kind": .string("fire"), "name": name, "size": vec([2, 4, 2]),
