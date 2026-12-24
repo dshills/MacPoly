@@ -151,7 +151,7 @@ extension SkeletonResource {
         notes += ikConstraints.filter { goal in
             goal.weight != 0 && !isMissing(goal) && goal.poleObjectID.map { objects[$0] == nil } == true
         }.map { note($0.name, "bends toward its fixed point, because the object for the elbow or knee was deleted.") }
-        notes += relations.filter { isMissing($0) }.map { note($0.name, "has no effect, because the object it follows was deleted.") }
+        notes += relations.filter { isMissing($0) }.map { note($0.shownName, "has no effect, because the object it follows was deleted.") }
         guard !notes.isEmpty else { return (self, []) }
         var rig = self
         rig.ikConstraints.removeAll { isMissing($0) }
