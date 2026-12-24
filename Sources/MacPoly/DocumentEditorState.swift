@@ -356,6 +356,13 @@ public final class DocumentEditorState {
     let wear = SurfaceWearSession()
     let textureSets = TextureSetSession()
     @ObservationIgnored private var showedPaint = false
+    /// The copy an agent's script is working on. The canvas shows it, and the project stays as it is.
+    @ObservationIgnored var scriptDraft: DocumentSnapshot? {
+        didSet {
+            navigationSource = nil
+            reevaluateScene()
+        }
+    }
     let physics = PhysicsController()
     let volumes = VolumeController()
     let motionCache = MotionCacheController()
@@ -762,6 +769,9 @@ public final class DocumentEditorState {
         // Only while playing. At rest a frame always shows the same pose, as in a finished picture.
         if !shot, isPlaying { evalSnapshot = evalSnapshot.goingOn(for: playbackPassed) }
 
+        let drafted = shot ? nil : scriptDraft
+        if let drafted { evalSnapshot = drafted }
+
         // Resolve the camera and rest pose exactly as an output request would.
         let clipID = shot ? evalSnapshot.renderSettings.activeClipID : activeClip?.id
         let aspect = shot ? evalSnapshot.renderSettings.aspectRatio : viewportAspectRatio
@@ -811,10 +821,10 @@ public final class DocumentEditorState {
             cameraOverride: camOverride,
             cameraObjectID: camObjectID,
             aspectRatio: aspect,
-            changes: painted != nil || showedPaint ? nil :
+            changes: painted != nil || drafted != nil || showedPaint ? nil :
                 history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
         )
-        showedPaint = painted != nil
+        showedPaint = painted != nil || drafted != nil
         if canReuse { navigationSource = (request, currentFrame) }
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
     }
@@ -1060,7 +1070,7 @@ public final class DocumentEditorState {
     /// False while an agent builds and the person watches. Says how to step in.
     func personMayEdit() -> Bool {
         guard let agent, !agent.personMayEdit else { return true }
-        reportTransientError("\(agent.session.name) is building. Choose Take Over to edit by hand.")
+        reportTransientError("\(agent.runsScript ? "\(agent.session.name)\u{2019}s script" : agent.session.name) is building. Choose Take Over to edit by hand.")
         return false
     }
 
@@ -1112,8 +1122,8 @@ public final class DocumentEditorState {
     }
 
     /// Makes the changes of a finished script, as one undo step.
-    func execute(_ outcome: ScriptOutcome) throws {
-        try execute(shapesMeshes: outcome.scene != nil || outcome.command.map(isGeometryEditingCommand) == true) {
+    func execute(_ outcome: ScriptOutcome, author: String? = nil, label: String? = nil) throws {
+        try execute(label: label, author: author, shapesMeshes: outcome.scene != nil || outcome.command.map(isGeometryEditingCommand) == true) {
             outcome.apply(to: history) ?? .failed(.invalidOperation("The script changed nothing."))
         }
     }

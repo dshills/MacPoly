@@ -1822,20 +1822,20 @@ class Tools:
         base_color: Linear RGBA [r,g,b,a] or RGB [r,g,b].
         clearcoat: Clearcoat factor in [0, 1].
         clearcoat_roughness: Clearcoat roughness in [0, 1].
-        dispersion: V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0).
+        dispersion: Rainbow fire, as in a diamond, 0 to 1 (default 0).
         double_sided: Render both sides of faces (default false).
         emissive: Linear RGB emissive radiance [r,g,b].
         ior: Index of refraction (default 1.5).
-        iridescence: V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0).
-        iridescence_thickness_nm: V3.4 thin-film thickness in nanometers [100..1200] (default 420.0).
+        iridescence: Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
+        iridescence_thickness_nm: Thin-film thickness in nanometers [100..1200] (default 420.0).
         metallic: Metallic factor in [0, 1].
         name: Material name.
-        pattern_scale: V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5).
+        pattern_scale: 3D procedural pattern spatial frequency in [0.05..100] (default 2.5).
         preset: Optional material preset.
         roughness: Roughness factor in [0, 1].
-        subsurface: V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0).
-        subsurface_color: V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]).
-        surface_pattern: V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').
+        subsurface: Light through skin, wax or leaves, 0 to 1 (default 0).
+        subsurface_color: Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
+        surface_pattern: Built-in surface pattern that needs no texture (default 'none').
         transmission: Glass/dielectric transmission factor in [0, 1].
         """
         return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "transmission": transmission})
@@ -1903,15 +1903,15 @@ class Tools:
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
     def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, width: int | None = None) -> Any:
-        """Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection.
+        """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 
-        aov_dir: Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
+        aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
         aperture_f_stop: Thin-lens depth-of-field aperture f-stop (0 = sharp pinhole). Defaults to the camera's own f-stop, then the project's.
         bounces: Path tracer maximum bounces (1-16, default 6).
         camera: Optional camera object name or UUID.
         clip: Optional clip name or UUID.
         denoise: Enable À-Trous wavelet denoiser for path tracer (default true).
-        engine: Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).
+        engine: Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).
         focus_distance: Thin-lens focus distance in meters. Defaults to the camera's own focus, then the project's.
         frame: Animation frame to render (default 0).
         height: Render height in pixels (16-4096, default 512).
@@ -2295,20 +2295,20 @@ class Tools:
     def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
         """Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV.
 
-        anamorphic_glare: V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
+        anamorphic_glare: Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
         bloom_enabled: Enable linear HDR physically-based bloom.
         bloom_intensity: Bloom blend strength [0..2].
         bloom_threshold: Linear HDR luminance threshold for bloom [0.1..10].
-        chromatic_aberration: V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0).
+        chromatic_aberration: Radial edge lateral chromatic aberration strength [0..1] (default 0.0).
         color_look: V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').
         exposure_stops: Optional camera exposure compensation in EV stops [-6..6].
-        film_grain: V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
+        film_grain: Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
         fxaa_enabled: Enable FXAA 3.11 post-tonemap edge anti-aliasing.
         preset: Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX).
         ssao_enabled: Enable real-time depth-based Screen-Space Ambient Occlusion.
         ssao_intensity: SSAO strength [0..2].
         ssao_radius: SSAO world-space hemisphere radius in meters [0.05..4].
-        tone_mapper: V4.2 view transform / filmic tone mapper (default 'aces').
+        tone_mapper: View transform / filmic tone mapper (default 'aces').
         vignette_intensity: Subtle radial studio vignette [0..1].
         """
         return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})

@@ -8863,7 +8863,7 @@
             "type" : "number"
           },
           "dispersion" : {
-            "description" : "V3.1 spectral optical dispersion / diamond fire strength in [0, 1] (default 0.0).",
+            "description" : "Rainbow fire, as in a diamond, 0 to 1 (default 0).",
             "type" : "number"
           },
           "doubleSided" : {
@@ -8884,11 +8884,11 @@
             "type" : "number"
           },
           "iridescence" : {
-            "description" : "V3.4 physical thin-film iridescence strength in [0, 1] (default 0.0).",
+            "description" : "Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).",
             "type" : "number"
           },
           "iridescenceThicknessNM" : {
-            "description" : "V3.4 thin-film thickness in nanometers [100..1200] (default 420.0).",
+            "description" : "Thin-film thickness in nanometers [100..1200] (default 420.0).",
             "type" : "number"
           },
           "metallic" : {
@@ -8900,7 +8900,7 @@
             "type" : "string"
           },
           "patternScale" : {
-            "description" : "V3.8 3D procedural pattern spatial frequency in [0.05..100] (default 2.5).",
+            "description" : "3D procedural pattern spatial frequency in [0.05..100] (default 2.5).",
             "type" : "number"
           },
           "preset" : {
@@ -8922,11 +8922,11 @@
             "type" : "number"
           },
           "subsurface" : {
-            "description" : "V4.1 physically-based Subsurface Scattering (SSS) strength in [0, 1] (default 0.0).",
+            "description" : "Light through skin, wax or leaves, 0 to 1 (default 0).",
             "type" : "number"
           },
           "subsurfaceColor" : {
-            "description" : "V4.1 linear RGB subsurface scatter tint [r,g,b] (default [1.0, 0.42, 0.22]).",
+            "description" : "Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).",
             "items" : {
               "type" : "number"
             },
@@ -8935,7 +8935,7 @@
             "type" : "array"
           },
           "surfacePattern" : {
-            "description" : "V3.8/V4.3 built-in zero-texture 3D procedural surface shader pattern (default 'none').",
+            "description" : "Built-in surface pattern that needs no texture (default 'none').",
             "enum" : [
               "none",
               "marble",
@@ -9618,7 +9618,7 @@
       "settings" : {
         "properties" : {
           "aovDir" : {
-            "description" : "Optional directory path to export path tracer AOV passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).",
+            "description" : "Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).",
             "type" : "string"
           },
           "apertureFStop" : {
@@ -9642,7 +9642,7 @@
             "type" : "boolean"
           },
           "engine" : {
-            "description" : "Render engine: 'raster' (default) or 'pathtracer' (hardware Metal ray-traced path tracer).",
+            "description" : "Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).",
             "enum" : [
               "raster",
               "pathtracer"
@@ -9708,7 +9708,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Render a full-quality Metal PBR raster or hardware ray-traced path tracer frame and return JSON metadata plus an inline base64 sRGB PNG image for visual inspection."
+      "summary" : "Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at."
     },
     {
       "changes" : false,
@@ -11340,7 +11340,7 @@
       "settings" : {
         "properties" : {
           "anamorphicGlare" : {
-            "description" : "V4.6 Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).",
+            "description" : "Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).",
             "type" : "number"
           },
           "bloomEnabled" : {
@@ -11356,7 +11356,7 @@
             "type" : "number"
           },
           "chromaticAberration" : {
-            "description" : "V4.6 radial edge lateral chromatic aberration strength [0..1] (default 0.0).",
+            "description" : "Radial edge lateral chromatic aberration strength [0..1] (default 0.0).",
             "type" : "number"
           },
           "colorLook" : {
@@ -11378,7 +11378,7 @@
             "type" : "number"
           },
           "filmGrain" : {
-            "description" : "V5.1 Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).",
+            "description" : "Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).",
             "type" : "number"
           },
           "fxaaEnabled" : {
@@ -11402,7 +11402,7 @@
             "type" : "number"
           },
           "toneMapper" : {
-            "description" : "V4.2 view transform / filmic tone mapper (default 'aces').",
+            "description" : "View transform / filmic tone mapper (default 'aces').",
             "enum" : [
               "aces",
               "agx",

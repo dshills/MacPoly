@@ -8,6 +8,7 @@ enum MCPToolGuide {
 
     static let everyday: [String] = [
         "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands",
+        "script_run", "script_wait", "script_guide",
         "scene_new", "scene_open", "scene_save", "scene_inspect", "scene_undo",
         "render_frame", "render_multiview_contact_sheet",
         "object_add_primitive", "object_add_rounded_box", "object_add_light", "object_add_camera", "object_add_empty",
@@ -43,7 +44,7 @@ enum MCPToolGuide {
     // MARK: Looking or changing
 
     private static let looks: Set<String> = [
-        "session_status", "session_wait", "session_say", "tools_find", "build_commands",
+        "session_status", "session_wait", "session_say", "tools_find", "build_commands", "script_wait", "script_guide",
         "scene_inspect", "scene_validate", "scene_diff", "scene_history", "scene_save", "scene_summary_stats", "scene_health_audit",
         "scene_audit_materials", "scene_analyze_lighting_contrast", "scene_inspect_material_usage", "scene_print_prep_check",
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
