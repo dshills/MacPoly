@@ -1020,18 +1020,21 @@ static inline mp_tool_reply mp_tool_uv_layout_image(mp_scene *scene, mp_tool_uv_
 
 typedef struct {
     mp_texts objects; /* Required. 1 to 256 objects. Include every object that uses the same mesh. */
+    mp_flag cut; /* Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
     const char *detail; /* even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore. */
     mp_flag keep_maps; /* Keep the earlier UV maps beside the new one (default true). */
     const char *name; /* Name of the material and the UV map (default Texture Set). Using it again on the same objects updates that material. */
     mp_integer padding; /* Pixels kept free around each piece, 1 to 64 (default 8). */
-    const char *rotation; /* How pieces may turn to fit (default quarter). One of: none, quarter, any. */
+    const char *rotation; /* How pieces may turn to fit (default any). One of: none, quarter, any. */
     mp_flag share_places; /* Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light. */
-    mp_integer size; /* Width and height of every shared image, 64 to 4096 (default 2048). */
+    mp_integer size; /* Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
+    mp_flag trim; /* Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images. */
 } mp_tool_texture_set_settings;
-/* Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step. */
+/* Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step. */
 static inline mp_tool_reply mp_tool_texture_set(mp_scene *scene, mp_tool_texture_set_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "cut", settings.cut);
     mp_set_text(&w, "detail", settings.detail);
     mp_set_flag(&w, "keepMaps", settings.keep_maps);
     mp_set_text(&w, "name", settings.name);
@@ -1039,10 +1042,12 @@ static inline mp_tool_reply mp_tool_texture_set(mp_scene *scene, mp_tool_texture
     mp_set_text(&w, "rotation", settings.rotation);
     mp_set_flag(&w, "sharePlaces", settings.share_places);
     mp_set_integer(&w, "size", settings.size);
+    mp_set_flag(&w, "trim", settings.trim);
     return mp_tool(scene, "texture_set", mp_end(&w));
 }
 
 typedef struct {
+    mp_flag cut; /* Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
     mp_number distance; /* How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
     mp_texts maps; /* What to bake. Default: color, roughness, metal, glow, normal, occlusion. */
     mp_texts match_names; /* Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene. */
@@ -1051,11 +1056,13 @@ typedef struct {
     mp_flag pack; /* Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
     mp_integer padding; /* Pixels kept free around each piece, 1 to 64 (default 8). */
     const char *pairs; /* JSON. Which detailed models belong to which low-poly object. */
-    mp_integer size; /* Width and height of every shared image, 64 to 4096 (default 2048). */
+    mp_integer size; /* Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
+    mp_flag trim; /* Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images. */
 } mp_tool_detail_bake_settings;
 /* Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
 static inline mp_tool_reply mp_tool_detail_bake(mp_scene *scene, mp_tool_detail_bake_settings settings) {
     mp_writer w = mp_begin(scene);
+    mp_set_flag(&w, "cut", settings.cut);
     mp_set_number(&w, "distance", settings.distance);
     mp_set_texts(&w, "maps", settings.maps);
     mp_set_texts(&w, "matchNames", settings.match_names);
@@ -1065,6 +1072,7 @@ static inline mp_tool_reply mp_tool_detail_bake(mp_scene *scene, mp_tool_detail_
     mp_set_integer(&w, "padding", settings.padding);
     mp_set_json(&w, "pairs", settings.pairs);
     mp_set_integer(&w, "size", settings.size);
+    mp_set_flag(&w, "trim", settings.trim);
     return mp_tool(scene, "detail_bake", mp_end(&w));
 }
 

@@ -2969,6 +2969,10 @@
       "name" : "texture_set",
       "settings" : {
         "properties" : {
+          "cut" : {
+            "description" : "Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.",
+            "type" : "boolean"
+          },
           "detail" : {
             "description" : "even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even).",
             "enum" : [
@@ -2998,7 +3002,7 @@
             "type" : "integer"
           },
           "rotation" : {
-            "description" : "How pieces may turn to fit (default quarter).",
+            "description" : "How pieces may turn to fit (default any).",
             "enum" : [
               "none",
               "quarter",
@@ -3011,8 +3015,12 @@
             "type" : "boolean"
           },
           "size" : {
-            "description" : "Width and height of every shared image, 64 to 4096 (default 2048).",
+            "description" : "Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).",
             "type" : "integer"
+          },
+          "trim" : {
+            "description" : "Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.",
+            "type" : "boolean"
           }
         },
         "required" : [
@@ -3020,13 +3028,17 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step."
+      "summary" : "Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step."
     },
     {
       "changes" : true,
       "name" : "detail_bake",
       "settings" : {
         "properties" : {
+          "cut" : {
+            "description" : "Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.",
+            "type" : "boolean"
+          },
           "distance" : {
             "description" : "How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.",
             "type" : "number"
@@ -3099,8 +3111,12 @@
             "type" : "array"
           },
           "size" : {
-            "description" : "Width and height of every shared image, 64 to 4096 (default 2048).",
+            "description" : "Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).",
             "type" : "integer"
+          },
+          "trim" : {
+            "description" : "Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.",
+            "type" : "boolean"
           }
         },
         "type" : "object"

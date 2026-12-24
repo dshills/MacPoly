@@ -1388,6 +1388,8 @@ impl Fields for UVLayoutImageTool<'_> {
 pub struct TextureSetTool<'a> {
     /// 1 to 256 objects. Include every object that uses the same mesh.
     pub objects: &'a [&'a str],
+    /// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
+    pub cut: Option<bool>,
     /// even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore.
     pub detail: Option<&'a str>,
     /// Keep the earlier UV maps beside the new one (default true).
@@ -1396,16 +1398,19 @@ pub struct TextureSetTool<'a> {
     pub name: Option<&'a str>,
     /// Pixels kept free around each piece, 1 to 64 (default 8).
     pub padding: Option<i64>,
-    /// How pieces may turn to fit (default quarter). One of: none, quarter, any.
+    /// How pieces may turn to fit (default any). One of: none, quarter, any.
     pub rotation: Option<&'a str>,
     /// Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
     pub share_places: Option<bool>,
-    /// Width and height of every shared image, 64 to 4096 (default 2048).
+    /// Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
     pub size: Option<i64>,
+    /// Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
+    pub trim: Option<bool>,
 }
 impl Fields for TextureSetTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("objects", &self.objects);
+        out.optional("cut", &self.cut);
         out.optional("detail", &self.detail);
         out.optional("keepMaps", &self.keep_maps);
         out.optional("name", &self.name);
@@ -1413,12 +1418,15 @@ impl Fields for TextureSetTool<'_> {
         out.optional("rotation", &self.rotation);
         out.optional("sharePlaces", &self.share_places);
         out.optional("size", &self.size);
+        out.optional("trim", &self.trim);
     }
 }
 
 /// The settings of `Tools::detail_bake`.
 #[derive(Clone, Copy, Default)]
 pub struct DetailBakeTool<'a> {
+    /// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
+    pub cut: Option<bool>,
     /// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
     pub distance: Option<f64>,
     /// What to bake. Default: color, roughness, metal, glow, normal, occlusion.
@@ -1435,11 +1443,14 @@ pub struct DetailBakeTool<'a> {
     pub padding: Option<i64>,
     /// Which detailed models belong to which low-poly object.
     pub pairs: Option<&'a Json>,
-    /// Width and height of every shared image, 64 to 4096 (default 2048).
+    /// Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
     pub size: Option<i64>,
+    /// Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
+    pub trim: Option<bool>,
 }
 impl Fields for DetailBakeTool<'_> {
     fn write(&self, out: &mut Writer) {
+        out.optional("cut", &self.cut);
         out.optional("distance", &self.distance);
         out.optional("maps", &self.maps);
         out.optional("matchNames", &self.match_names);
@@ -1449,6 +1460,7 @@ impl Fields for DetailBakeTool<'_> {
         out.optional("padding", &self.padding);
         out.optional("pairs", &self.pairs);
         out.optional("size", &self.size);
+        out.optional("trim", &self.trim);
     }
 }
 
@@ -12157,7 +12169,7 @@ impl Tools<'_> {
         self.0.tool("uv_layout_image", &settings)
     }
 
-    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.
     pub fn texture_set(&self, settings: TextureSetTool) -> Result<ToolReply> {
         self.0.tool("texture_set", &settings)
     }

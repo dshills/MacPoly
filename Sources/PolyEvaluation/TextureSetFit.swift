@@ -10,12 +10,30 @@ public struct TextureSetMisfit: Sendable, Equatable {
     public let reason: String
 }
 
+/// What combining some objects would make.
+public struct TextureSetPlan: Sendable, Equatable {
+    /// Objects that cannot join at all.
+    public var misfits = [TextureSetMisfit]()
+    /// Number of materials that the others need.
+    public var sets = 0
+    /// Why there is more than one, such as "clear coat and transparency".
+    public var differences = ""
+
+    public init() {}
+}
+
 public extension TextureSetMaker {
-    /// Everything that keeps `ids` from becoming one set, all at once. The largest group that fits together stays.
+    /// Everything that keeps `ids` from being combined, all at once. See `plan`.
+    static func misfits(_ ids: [ObjectID], moves: Bool = true, splits: Bool = true, in snapshot: DocumentSnapshot) -> [TextureSetMisfit] {
+        plan(ids, moves: moves, splits: splits, in: snapshot).misfits
+    }
+
     /// Objects with the same mesh stay or leave together, because they get the same new UV map.
-    /// Those that leave only because of another one come last.
-    /// - Parameter moves: Whether the meshes get a new UV map, which more kinds of objects do not allow.
-    static func misfits(_ ids: [ObjectID], moves: Bool = true, in snapshot: DocumentSnapshot) -> [TextureSetMisfit] {
+    /// Misfits that leave only because of another one come last.
+    /// - Parameters:
+    ///   - moves: Whether the meshes get a new UV map, which more kinds of objects do not allow.
+    ///   - splits: Whether objects whose materials cannot be one get a set of their own. Otherwise the largest group that fits together stays.
+    static func plan(_ ids: [ObjectID], moves: Bool = true, splits: Bool = true, in snapshot: DocumentSnapshot) -> TextureSetPlan {
         struct Unit { var ids = [ObjectID](), reasons = [ObjectID: String](), values = [ObjectID: [[Double]]]() }
         var units = [Unit](), index = [MeshID: Int](), looks = [MaterialID?: Look](), slots = [MeshID: [Int]]()
         var seen = Set<ObjectID>()
@@ -61,7 +79,7 @@ public extension TextureSetMaker {
         for unit in units {
             var reasons = unit.reasons
             for id in unit.ids where reasons[id] == nil {
-                if let kept, let values = unit.values[id], values != kept { reasons[id] = "another \(Look.differences(kept, values))" }
+                if !splits, let kept, let values = unit.values[id], values != kept { reasons[id] = "another \(Look.differences(kept, values))" }
             }
             guard let first = unit.ids.first(where: { reasons[$0] != nil }) else { continue }
             for id in unit.ids {
@@ -71,7 +89,26 @@ public extension TextureSetMaker {
                 }
             }
         }
-        return causes + followers
+        var plan = TextureSetPlan(), different = [[[Double]]]()
+        plan.misfits = causes + followers
+        let out = Set(plan.misfits.map(\.id))
+        for unit in units { for id in unit.ids where !out.contains(id) { if let values = unit.values[id], !different.contains(values) { different.append(values) } } }
+        plan.sets = different.count
+        plan.differences = Look.differences(among: different)
+        return plan
+    }
+
+    /// Parts whose materials can become one, in the order of the first of each group.
+    internal static func groups(_ parts: [TextureSetPart], images: [ImageID: ImageResource]) -> [[TextureSetPart]] {
+        var order = [[[Double]]](), groups = [[[Double]]: [TextureSetPart]](), looks = [MaterialID?: Look]()
+        for part in parts {
+            let slot = part.slots.first, key = slot.flatMap(part.look), look = looks[key] ?? Look(slot.flatMap { part.materials[$0] }, images: images)
+            looks[key] = look
+            let values: [[Double]] = if case .fine(let found) = look { found } else { [] }
+            if groups[values] == nil { order.append(values) }
+            groups[values, default: []].append(part)
+        }
+        return order.compactMap { groups[$0] }
     }
 
     private enum Look {
@@ -92,8 +129,11 @@ public extension TextureSetMaker {
             SurfaceLook.traits(material) + [("transparency", material.alphaMode == .blend ? [1] : [])]
         }
 
-        static func differences(_ a: [[Double]], _ b: [[Double]]) -> String {
-            let names = zip(traits(MaterialResource(name: "")).map(\.name), zip(a, b)).filter { $1.0 != $1.1 }.map(\.0)
+        static func differences(_ a: [[Double]], _ b: [[Double]]) -> String { differences(among: [a, b]) }
+
+        static func differences(among all: [[[Double]]]) -> String {
+            guard let first = all.first else { return "" }
+            let names = traits(MaterialResource(name: "")).map(\.name).enumerated().filter { i, _ in all.contains { $0[i] != first[i] } }.map(\.element)
             return names.count < 2 ? names.first ?? "" : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
         }
     }

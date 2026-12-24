@@ -796,6 +796,8 @@ export interface UVLayoutImageTool {
 export interface TextureSetTool {
   /** 1 to 256 objects. Include every object that uses the same mesh. */
   readonly objects: readonly string[];
+  /** Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
+  readonly cut?: boolean;
   /** even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). */
   readonly detail?: "even" | "asBefore";
   /** Keep the earlier UV maps beside the new one (default true). */
@@ -804,15 +806,19 @@ export interface TextureSetTool {
   readonly name?: string;
   /** Pixels kept free around each piece, 1 to 64 (default 8). */
   readonly padding?: number;
-  /** How pieces may turn to fit (default quarter). */
+  /** How pieces may turn to fit (default any). */
   readonly rotation?: "none" | "quarter" | "any";
   /** Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light. */
   readonly sharePlaces?: boolean;
-  /** Width and height of every shared image, 64 to 4096 (default 2048). */
+  /** Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
   readonly size?: number;
+  /** Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images. */
+  readonly trim?: boolean;
 }
 
 export interface DetailBakeTool {
+  /** Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
+  readonly cut?: boolean;
   /** How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
   readonly distance?: number;
   /** What to bake. Default: color, roughness, metal, glow, normal, occlusion. */
@@ -829,8 +835,10 @@ export interface DetailBakeTool {
   readonly padding?: number;
   /** Which detailed models belong to which low-poly object. */
   readonly pairs?: readonly ({ readonly high: readonly string[]; readonly low: string; })[];
-  /** Width and height of every shared image, 64 to 4096 (default 2048). */
+  /** Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
   readonly size?: number;
+  /** Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images. */
+  readonly trim?: boolean;
 }
 
 export interface SceneReferencePictureTool {
@@ -7104,7 +7112,7 @@ export class Tools {
     return this.session.tool("uv_layout_image", settings);
   }
 
-  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step. */
+  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step. */
   textureSet(settings: TextureSetTool): Promise<ToolReply> {
     return this.session.tool("texture_set", settings);
   }

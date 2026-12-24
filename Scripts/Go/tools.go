@@ -1162,6 +1162,8 @@ func (t Tools) UVLayoutImage(settings UVLayoutImageTool) (*ToolReply, error) {
 type TextureSetTool struct {
 	// 1 to 256 objects. Include every object that uses the same mesh.
 	Objects []string `json:"objects"`
+	// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
+	Cut *bool `json:"cut,omitempty"`
 	// even gives every surface the same image detail. asBefore gives more room to pieces that had finer images (default even). One of: even, asBefore.
 	Detail *string `json:"detail,omitempty"`
 	// Keep the earlier UV maps beside the new one (default true).
@@ -1170,15 +1172,17 @@ type TextureSetTool struct {
 	Name *string `json:"name,omitempty"`
 	// Pixels kept free around each piece, 1 to 64 (default 8).
 	Padding *int `json:"padding,omitempty"`
-	// How pieces may turn to fit (default quarter). One of: none, quarter, any.
+	// How pieces may turn to fit (default any). One of: none, quarter, any.
 	Rotation *string `json:"rotation,omitempty"`
 	// Equal pieces with the same material that lie on top of each other keep sharing one place (default true). Pass false when every surface needs its own place, such as for baked light.
 	SharePlaces *bool `json:"sharePlaces,omitempty"`
-	// Width and height of every shared image, 64 to 4096 (default 2048).
+	// Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
 	Size *int `json:"size,omitempty"`
+	// Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
+	Trim *bool `json:"trim,omitempty"`
 }
 
-// TextureSet: Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. The old materials stay in the project. One undo step.
+// TextureSet: Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.
 func (t Tools) TextureSet(settings TextureSetTool) (*ToolReply, error) {
 	return t.scene.Tool("texture_set", settings)
 }
@@ -1193,6 +1197,8 @@ type DetailBakePairs struct {
 
 // DetailBakeTool holds the settings of Tools.DetailBake.
 type DetailBakeTool struct {
+	// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
+	Cut *bool `json:"cut,omitempty"`
 	// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
 	Distance *float64 `json:"distance,omitempty"`
 	// What to bake. Default: color, roughness, metal, glow, normal, occlusion.
@@ -1209,8 +1215,10 @@ type DetailBakeTool struct {
 	Padding *int `json:"padding,omitempty"`
 	// Which detailed models belong to which low-poly object.
 	Pairs []DetailBakePairs `json:"pairs,omitempty"`
-	// Width and height of every shared image, 64 to 4096 (default 2048).
+	// Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
 	Size *int `json:"size,omitempty"`
+	// Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
+	Trim *bool `json:"trim,omitempty"`
 }
 
 // DetailBake: Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.

@@ -595,17 +595,23 @@ struct InterfacePicture {
         state.updateSelection { $0 = chosen }
     }
 
-    /// Clear coat, glass and a lock among the props.
-    private static func mixCoats(_ state: DocumentEditorState) async throws {
+    private static func mixCoats(_ state: DocumentEditorState) async throws { try await mixCoats(state, combined: false) }
+
+    /// Clear coat and glass among the props, with a locked one, or combined into several sets.
+    private static func mixCoats(_ state: DocumentEditorState, combined: Bool) async throws {
         let ids = state.selection.selectedObjectIDs
         for (i, name) in [(1, "Bronze Bowl"), (4, "Lacquered Vase"), (6, "Glass Bottle"), (8, "Locked Stand")] {
             guard let slot = state.snapshot.objects[ids[i]]?.kind.meshData?.materialSlots.first ?? nil, var material = state.snapshot.materials[slot] else { return }
             if i == 6 { material.alphaMode = .blend; material.transmissionFactor = 0.9 } else if i != 8 { material.clearcoatFactor = i == 1 ? 0.4 : 1 }
             _ = state.commit(.updateMaterial(material: material))
             _ = state.commit(.renameObject(objectID: ids[i], newName: name))
-            if i == 8 { _ = state.commit(.setLocked(objectIDs: [ids[i]], locked: true)) }
+            if i == 8, !combined { _ = state.commit(.setLocked(objectIDs: [ids[i]], locked: true)) }
         }
         state.updateSelection { $0.selectedObjectIDs = ids; $0.activeObjectID = ids.last }
+        guard combined else { return }
+        state.textureSets.run(.combine(ids, TextureSetSettings()), in: state)
+        for _ in 0..<600 where state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+        try expect((state.textureSets.result?.sets.count ?? 0) > 1, "There is only one set.")
     }
 
     /// The props lie side by side, and only two of them belong together.
@@ -883,6 +889,7 @@ struct InterfacePicture {
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
         textureSet("copies", .combine, leaveOutCopies), textureSet("copies-light", .combine, light: true, leaveOutCopies),
         textureSet("misfits", .combine, mixCoats), textureSet("misfits-light", .combine, light: true, mixCoats),
+        textureSet("sets", .combine) { try await mixCoats($0, combined: true) }, textureSet("sets-light", .combine, light: true) { try await mixCoats($0, combined: true) },
         textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
         InterfacePicture("texture-set-baked-before", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: false) },
         InterfacePicture("texture-set-baked-after", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },
