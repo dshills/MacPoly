@@ -1390,12 +1390,14 @@ public struct MaterialPresetsGridView: View {
     }
 
     /// Gives the look itself, for more than one material.
-    init(material: MaterialResource, onChoose: @escaping @MainActor (StudioMaterialPreset) -> Void) {
+    init(material: MaterialResource, count: Int, onChoose: @escaping @MainActor (StudioMaterialPreset) -> Void) {
         self.material = material
+        self.count = count
         onApply = { _ in }
         self.onChoose = onChoose
     }
 
+    private var count = 1
     private var onChoose: (@MainActor (StudioMaterialPreset) -> Void)?
 
     @State private var showsAll = false
@@ -1403,7 +1405,7 @@ public struct MaterialPresetsGridView: View {
     public var body: some View {
         let all = StudioMaterialPreset.allCases
         VStack(alignment: .leading, spacing: 9) {
-            StudioHint("Click one to give \(material.name) this look.")
+            StudioHint(count > 1 ? "Click one to give all \(count) meshes this look." : "Click one to give \(material.name) this look.")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
                 ForEach(showsAll ? Array(all) : Array(all.prefix(12))) { preset in
                     StudioMaterialTile(preset: preset, height: 62, lines: 2) { if let onChoose { onChoose(preset) } else { onApply(preset.apply(to: material)) } }

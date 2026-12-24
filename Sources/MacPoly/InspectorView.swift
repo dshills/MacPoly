@@ -2521,7 +2521,7 @@ public struct InspectorView: View {
                 if let slot = meshData.materialSlots.firstIndex(where: { $0 != nil }), let activeMatID = meshData.materialSlots[slot],
                    let activeMat = editorState.snapshot.materials[activeMatID] {
                     Divider().padding(.vertical, 2)
-                    MaterialPresetsGridView(material: activeMat, onChoose: { editorState.sharing.apply($0, slot: slot, in: editorState) })
+                    MaterialPresetsGridView(material: activeMat, count: editorState.snapshot.alike(obj.id, in: editorState.sharing.objects(in: editorState)).count, onChoose: { editorState.sharing.apply($0, slot: slot, in: editorState) })
                     Divider().padding(.vertical, 2)
                     AdvancedPBRMaterialSectionView(material: activeMat) { updated in
                         editorState.sharing.change(.updateMaterial(material: updated), in: editorState)
