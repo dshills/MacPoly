@@ -1,6 +1,6 @@
 import Foundation
 
-public enum GeometryFieldType: String, Codable, Sendable, Hashable {
+public enum GeometryFieldType: String, CaseIterable, Codable, Sendable, Hashable {
     case float, int, bool, vec3, color
 
     public var numeric: Bool { self == .int || self == .float }
@@ -206,6 +206,12 @@ public extension GeometryFieldProgram {
                     try check(try input("vector") == .vec3 && input("scale").numeric && input("seed") == .int,
                               "a 3D vector, a number for scale and an integer seed")
                     type = .float
+                case .storedValue:
+                    try check(node.value?.stringValue.map(GeometryStoredValue.validName) ?? false, "the name of a stored value")
+                    guard let kind = node.key.flatMap(GeometryFieldType.init(rawValue:)) else {
+                        throw fieldFailure("Choose what kind of value '\(label)' reads: \(GeometryFieldType.allCases.map(\.rawValue).joined(separator: ", ")).")
+                    }
+                    type = kind
                 case .curveParameter: type = .float
                 case .curveTangent: type = .vec3
                 case .nearestPosition, .nearestNormal, .nearestDistance, .sampleNearest:
@@ -266,8 +272,9 @@ public extension GeometryNodeKind {
         switch self {
         case .groupInput, .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus, .curveSpline,
              .curveLine, .curveCircle, .objectCurve, .objectInfo, .collectionInfo, .group: [:]
-        case .resampleCurve, .trimCurve, .setCurveRadius, .curveToPoints: ["Curve": .curve]
+        case .resampleCurve, .trimCurve, .setCurveRadius, .curveToPoints, .storeOnCurve: ["Curve": .curve]
         case .curveToMesh: ["Curve": .curve, "Profile": .curve]
+        case .storeOnPoints: ["Points": .points]
         case .instanceOnPoints: ["Points": .points, "Instance": .geometry]
         case .joinGeometry, .booleanOp, .switchGeometry: ["GeometryA": .geometry, "GeometryB": .geometry]
         default: ["Geometry": .geometry]
@@ -277,9 +284,9 @@ public extension GeometryNodeKind {
     var outputSockets: [String: NodeSocketType] {
         switch self {
         case .groupOutput, .group: [:]
-        case .distributePointsOnFaces, .curveToPoints: ["Points": .points]
+        case .distributePointsOnFaces, .curveToPoints, .storeOnPoints: ["Points": .points]
         case .curveLine, .curveCircle, .objectCurve, .resampleCurve, .trimCurve, .setCurveRadius,
-             .meshEdgesToCurve: ["Curve": .curve]
+             .meshEdgesToCurve, .storeOnCurve: ["Curve": .curve]
         case .separateGeometry: ["Selected": .geometry, "Rest": .geometry]
         default: ["Geometry": .geometry]
         }
@@ -287,6 +294,7 @@ public extension GeometryNodeKind {
 
     var bypassSocket: String? {
         if outputSockets["Curve"] == .curve, inputSockets["Curve"] == .curve { return "Curve" }
+        if outputSockets["Points"] == .points, inputSockets["Points"] == .points { return "Points" }
         if outputSockets["Geometry"] != .geometry { return nil }
         if inputSockets["Geometry"] == .geometry { return "Geometry" }
         if inputSockets["GeometryA"] == .geometry { return "GeometryA" }
@@ -352,12 +360,15 @@ public extension GeometryNodeGraph {
                     }
                     for (port, source) in fields.outputs {
                         guard let expected = accepted[port], let type = types[source] else { continue }
+                        // Any kind of value can be stored.
+                        if node.kind.storesValue, port == "value" { continue }
                         guard type == expected || type.numeric && expected.numeric else {
                             throw fieldFailure("The '\(port)' field on '\(node.name)' must be \(expected.rawValue), not \(type.rawValue).")
                         }
                     }
                 }
             }
+            if node.each != nil { try validateParts(of: node) }
             if node.kind == .group { try validateSettings(ofGroup: node) } else { try node.validateSettings() }
             if node.kind == .realizeInstances {
                 for key in ["start", "count"] {

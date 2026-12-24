@@ -1,10 +1,12 @@
 # Asset library
 
-Keep models, materials and worlds from any project and use them again everywhere.
+Keep models, materials, worlds, poses and geometry nodes from any project and use them again everywhere.
 
 ## Keep something
 
 Right-click an object or collection in the Scene panel and choose **Add to Library**, or choose **Edit > Add to Library** for the selected object. MacPoly draws its picture. Catalog, tags, author and description are optional. To keep a material or the scene's world, open **Library > Assets** and choose it from the **Libraries** menu.
+
+To keep a pose, open **Saved Poses** while posing, save it, and choose **Add to Library**. To keep geometry nodes, use **Add to Library** below the nodes in the inspector. Both are in the **Edit** menu and in command search too.
 
 Save the project. Its assets then show up in the Library of all your projects. Nothing is copied to another place: the project itself is the library.
 
@@ -15,6 +17,8 @@ Open **Library > Assets** and drag.
 - A model stands on the surface under the pointer. A box shows where. Hold Option to stand it straight up on a slope.
 - A material goes on the part under the pointer.
 - A world replaces the sky, light and finish of the scene.
+- A pose moves the character under the pointer. Bones are matched by name, so it works on another character with the same bone names. With Auto Key on, it sets keys. While you pose with bones selected, only those move.
+- Geometry nodes go on the object under the pointer and replace the nodes it had. Objects that the nodes read come along and keep their places around it.
 
 A click adds a model in the middle of the ground, and puts a material on the selected object. Every one of these is one undo step. MacPoly's own models and materials can be dragged the same way.
 
@@ -26,7 +30,7 @@ A click adds a model in the middle of the ground, and puts a material on the sel
 | Append | A copy with everything of its own. |
 | Link | A copy that stays connected. **Library > Linked Files > Review updates** brings in later changes of its project. What you changed here stays. |
 
-Hold Command while dragging to link one asset without changing the setting. A world always arrives as a copy.
+Hold Command while dragging to link one asset without changing the setting. Worlds, poses and geometry nodes always arrive as a copy.
 
 Linked assets are stored in your project too. It opens and renders without the project they came from.
 
@@ -40,7 +44,7 @@ Libraries that come with MacPoly are always there. They live in the `Libraries` 
 
 ## What comes along
 
-An object brings its children, meshes, materials, pictures, rig, modifiers, node graphs, animation and the objects those depend on. Animation of other objects stays behind. Recorded physics results stay behind and are made again in the new project.
+An object brings its children, meshes, materials, pictures, rig, modifiers, node graphs, animation and the objects those depend on, also those that its node graphs read. Animation of other objects stays behind. Recorded physics results stay behind and are made again in the new project.
 
 ## Files
 

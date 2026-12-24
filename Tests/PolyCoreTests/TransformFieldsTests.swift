@@ -36,4 +36,13 @@ final class TransformFieldsTests: XCTestCase {
         late.objects[id] = nil
         XCTAssertNil(try fields.onto(late), "The object is gone.")
     }
+
+    func testTracesOfZeroShowAsZeroAndStayUntouched() throws {
+        let (doc, id) = try scene(Transform(translation: [4.2629743758966364e-17, -1e-16, 0.00002]))
+        var fields = try TransformFields(snapshot: doc, object: doc.objects[id]!, world: true)
+        XCTAssertEqual([fields.position.x, fields.position.y], ["0", "0"])
+        XCTAssertNotEqual(fields.position.z, "0", "A small value that someone chose stays readable.")
+        fields.position.y = "1"
+        XCTAssertEqual(try fields.onto(doc)?.editedTransform()?.translation, [4.2629743758966364e-17, 1, 0.00002])
+    }
 }

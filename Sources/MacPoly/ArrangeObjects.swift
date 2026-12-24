@@ -228,8 +228,8 @@ extension DocumentEditorState {
             guard simd_distance(box.min, row.originalBounds.min + delta) < 1e-7,
                   simd_distance(box.max, row.originalBounds.max + delta) < 1e-7 else { return false }
         }
-        return commit(.transformObjects(transforms: transforms,
-            label: settings.mode == .align ? "Align Objects" : "Distribute Objects"))
+        guard let move = try? moveCommand(transforms, label: settings.mode == .align ? "Align Objects" : "Distribute Objects") else { return false }
+        return commit(move)
     }
 }
 

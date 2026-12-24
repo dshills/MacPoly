@@ -79,7 +79,7 @@ extension DocumentEditorState {
             let action = selection.mode == .edit
                 ? try LastAction(.transform(request), label: label, worldMatrices: currentPacket?.worldMatrices ?? [:])
                 : try LastAction(request, objects: selection.selectedObjectIDs, label: label)
-            if commit(try action.command(in: snapshot, selection: selection)) { lastAction.remember(action, step: history.newestStep) }
+            if commit(try action.command(in: snapshot, selection: selection, at: attachmentMoment)) { lastAction.remember(action, step: history.newestStep) }
         } catch { reportTransientError(error.localizedDescription) }
     }
 }

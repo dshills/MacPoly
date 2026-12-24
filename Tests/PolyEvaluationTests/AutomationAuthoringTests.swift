@@ -214,10 +214,13 @@ final class AutomationAuthoringTests: XCTestCase {
         // Every described setting is accepted back.
         XCTAssertNoThrow(try plan([add, ["op": "material.set", "materialID": id.uuidString, "settings": try XCTUnwrap(item["settings"])]]))
         XCTAssertNil(try commit([add]).images[image.id], "An unused image stays out of the document")
+        // A color without opacity is opaque.
+        let white = try commit([["op": "material.add", "materialID": id.uuidString, "name": "White", "settings": ["baseColor": [1, 1, 1]]]])
+        XCTAssertEqual(white.materials[id]?.baseColorFactor, [1, 1, 1, 1])
 
         assertRefused([add, texture], "'imageID'")
         for (settings, message) in [(["metallic": 2], "'metallic' must be a number from 0 to 1"), (["metallic": "1"], "'metallic'"),
-                                    (["baseColor": [1, 1, 1]], "4 numbers"), (["alphaCutoff": 0.5], "alphaCutoff"),
+                                    (["baseColor": [1, 1]], "red, green, blue"), (["alphaCutoff": 0.5], "alphaCutoff"),
                                     (["shaderGraph": "x"], "unknown setting"), (["surfacePattern": "gold"], "surfacePattern")] as [(Command, String)] {
             assertRefused([["op": "material.add", "materialID": id.uuidString, "name": "Bad", "settings": settings]], message)
         }

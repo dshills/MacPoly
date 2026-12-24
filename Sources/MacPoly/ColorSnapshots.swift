@@ -94,6 +94,72 @@ extension InterfacePicture {
         try await brush([[0.5, 0.31]], controller)
     }
 
+    /// A rounded red roof on a plain block, as a new user would paint it.
+    private static func roof(_ controller: StudioWindowController) async throws -> (state: DocumentEditorState, roof: ObjectID, block: ObjectID) {
+        let state = controller.macPolyDocument.editorState
+        let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
+        let red = MaterialResource(name: "Roof Red", baseColorFactor: [0.45, 0.06, 0.04, 1], metallicFactor: 0, roughnessFactor: 0.25)
+        let top = MeshHandle.cone(radiusBottom: 1.3, radiusTop: 0.15, height: 1.3, segments: 4), base = MeshHandle.cube(size: [1.5, 1.5, 1.5])
+        func object(_ name: String, _ mesh: MeshHandle, _ y: Double, _ modifiers: [ModifierSpec] = []) -> SceneObject {
+            SceneObject(name: name, collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: [0, y, 0]),
+                        kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [red.id], modifiers: modifiers)))
+        }
+        let roof = object("Roof", top, 2.1, [ModifierSpec(name: "Subdivision", kind: .subdivide(levels: 2, viewportLevels: 2, preserveBoundaries: true))]), block = object("Block", base, 0.75)
+        _ = state.commit(.batch(commands: [.deleteObjects(objectIDs: old, keepChildren: false), .createMaterial(material: red), .addObject(object: roof, mesh: top),
+                                           .addObject(object: block, mesh: base), .selectObjects(ids: [roof.id])], label: "Set Up Picture"))
+        state.setWorkspace(.model)
+        state.shadingMode = .solid
+        state.setWorkspace(.uvMaterials)
+        state.alignCamera(to: .front)
+        state.frameSelection()
+        state.colorPaint.choose(true, in: state)
+        await state.colorPaint.settle(state)
+        try await Task.sleep(for: .milliseconds(500))
+        return (state, roof.id, block.id)
+    }
+
+    private static func roofChecks(_ controller: StudioWindowController) async throws {
+        let (state, roof, block) = try await roof(controller), paint = state.colorPaint
+        func triangles() -> Int { state.lastEvaluationStats.visibleTriangleCount }
+        let rounded = triangles()
+        try colorCheck(paint.surface(in: state) == nil, "the finished shape stays in view while the brush is on")
+        try colorCheck(paint.radius * 2 < 0.4, "the brush starts at about a tenth of the shape, got \(paint.radius * 2)")
+        paint.mode = .paint
+        paint.wholeFaces = true
+        paint.color = ColorPaintPanel.ready[2].color
+        let sand = SIMD4<Float>(SIMD4(ColorPaintTool.linear(paint.color), 1)), before = state.history.undoCount
+        try await brush([[0.5, 0.45], [0.5, 0.5]], controller, releases: false)
+        try colorCheck(paint.isPainting && state.hasActivePreview && triangles() == rounded, "the paint shows on the rounded roof during the stroke")
+        paint.finish(editor: state)
+        try await colorPause()
+        await paint.settle(state)
+        func corners(_ id: ObjectID) -> Set<SIMD4<Float>> { Set(state.snapshot.objects[id]?.kind.meshData.flatMap { state.snapshot.meshes[$0.meshID]?.cornerColors() } ?? []) }
+        func base(_ id: ObjectID) -> SIMD4<Double>? { state.snapshot.objects[id]?.kind.meshData?.materialSlots.first.flatMap { $0 }.flatMap { state.snapshot.materials[$0]?.baseColorFactor } }
+        try colorCheck(corners(roof).contains(sand) && base(roof) == .one && state.history.undoCount == before + 1, "sand on a red roof is sand, in one step: \(corners(roof))")
+        try colorCheck(base(block) == [0.45, 0.06, 0.04, 1], "the block keeps the red material")
+        // Pointing at another shape says what to do, until that changes.
+        try await brush([[0.5, 0.97]], controller)
+        try colorCheck(state.statusBannerMessage?.contains("Block") == true, "another shape is named: \(state.statusBannerMessage ?? "nothing")")
+        state.updateSelection { $0.selectedObjectIDs = [block]; $0.activeObjectID = block }
+        await paint.settle(state)
+        try colorCheck(state.statusBannerMessage == nil, "the line goes when the selection changes")
+        try await brush([[0.03, 0.5], [0.04, 0.5]], controller)
+        try colorCheck(state.statusBannerMessage != nil && !state.hasActivePreview, "a drag beside the shape says so")
+        state.setWorkspace(.model)
+        try colorCheck(state.shadingMode == .materialPreview, "the first paint stays visible when modeling goes on")
+        state.setWorkspace(.uvMaterials)
+    }
+
+    /// The red roof with a few strokes, the brush still on.
+    private static func paintedRoof(_ controller: StudioWindowController, soft: Bool = false) async throws {
+        let (state, _, _) = try await roof(controller), paint = state.colorPaint
+        paint.wholeFaces = !soft
+        paint.color = ColorPaintPanel.ready[2].color
+        try await brush(dash([0.5, 0.3], [0.5, 0.6]), controller)
+        await paint.settle(state)
+        try await Task.sleep(for: .seconds(1))
+    }
+
     /// The colors in the ordinary views, with the brush put away and nothing selected.
     private static func shown(_ controller: StudioWindowController, _ mode: ShadingMode) async throws {
         try await painted(controller)
@@ -149,6 +215,7 @@ extension InterfacePicture {
             shot("colors-import") { $0.macPolyDocument.editorState.beginImport([try scan()]); try await Task.sleep(for: .seconds(4)) },
             shot("colors-imported") { try await imported($0) },
             shot("colors-traced") { try await shown($0, .pathTraced) },
+            shot("colors-roof-before") { _ = try await roof($0) }, shot("colors-roof") { try await paintedRoof($0) }, shot("colors-roof-soft") { try await paintedRoof($0, soft: true) },
             shot("colors-check") { try await runColorChecks($0) }
         ]
     }
@@ -165,7 +232,7 @@ extension InterfacePicture {
         paint.radius = 0.05
         try await brush(dash([0.5, 0.25], [0.5, 0.6]), controller)
         try colorCheck(state.history.undoCount == steps + 1, "one stroke over several shapes is one undo step")
-        for name in ["Top", "Middle", "Lower"] { try colorCheck(colors(name).contains([1, 0, 0, 1]) && colors(name).contains(.one), "the stroke painted part of \(name)") }
+        for name in ["Top", "Middle", "Lower"] { try colorCheck(colors(name).contains([1, 0, 0, 1]) && Set(colors(name)).count == 2, "the stroke painted part of \(name)") }
         try colorCheck(colors("Stone").isEmpty, "shapes the brush did not touch get no layer")
         // A second stroke right away, then both come back one by one.
         paint.color = [0, 0, 1]
@@ -202,6 +269,7 @@ extension InterfacePicture {
         state.executeCommand(id: "colors.fill")
         try colorCheck(["Ground", "Stone", "Trunk"].allSatisfy { Set(colors($0)).count == 1 }, "fill colors every selected shape")
         try colorCheck(paint.key(53, "", editor: state) && !paint.isOn, "Escape puts the brush away")
+        try await roofChecks(controller)
         print("COLOR CHECKS PASSED")
     }
 }

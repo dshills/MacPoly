@@ -34,7 +34,7 @@ public struct StudioRootView: View {
             bannersSection
             if editorState.workspace == .render { renderStudio } else { editingWorkspace }
             if editorState.agent?.isQuiet != true {
-                StudioGuideBar(editor: editorState, chrome: chrome, jobs: jobManager, bridge: mcpBridge)
+                StudioGuideBar(editor: editorState, chrome: chrome, jobs: jobManager)
             }
         }
         .frame(minWidth: 1024, minHeight: 640)
