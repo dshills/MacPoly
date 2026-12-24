@@ -239,6 +239,7 @@ public final class SceneEvaluator: Sendable {
         let binding: MeshSkinBinding?
         let joints: [JointNode]?
         let jointMatrices: [JointID: simd_double4x4]?
+        let rigPlace: simd_double4x4?
         let world: simd_double4x4?
     }
 
@@ -1156,7 +1157,7 @@ public final class SceneEvaluator: Sendable {
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
                 shapeKeys: meshData.shapeKeys,
                 weights: weights,
-                binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices,
+                binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices, rigPlace: evalSkeleton?.place,
                 world: hasActiveSkinning ? worldMatrix : nil)
             let lease = "deform:" + oid.uuidString
             if !reference { acquire(lease) }

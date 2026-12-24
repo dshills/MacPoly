@@ -1,6 +1,8 @@
 import XCTest
 import PolyCore
 import PolyEvaluation
+import PolyExchange
+import simd
 @testable import PolyMCP
 
 /// A moving character in one call, the way an agent asks for it.
@@ -35,6 +37,45 @@ final class CharacterToolTests: XCTestCase {
         let before = await host.readSnapshot()
         XCTAssertTrue(before.objects.isEmpty && before.skeletons.isEmpty && before.clips.isEmpty && before.materials.count == DocumentSnapshot.makeEmpty().materials.count, "one step back removes all of it")
     }
+
+    /// An agent places a figure, then moves, turns and resizes it. It keeps its shape and its moves, and a game gets it at the origin.
+    func testAFigureKeepsItsMovesWhereverAnAgentPutsIt() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["walk","attack"],"translation":[1,0,2],"turnDegrees":90}"#)
+        let first = await host.readSnapshot(), id = try XCTUnwrap(first.objects.values.first { $0.name == "Hero" }).id
+        func skin(_ scene: DocumentSnapshot, _ name: String, _ frame: Int) throws -> [SIMD3<Float>] {
+            let packet = SceneEvaluator().evaluate(snapshot: scene, clipID: try XCTUnwrap(scene.clips.values.first { $0.name == name }).id, frame: frame, quality: .full)
+            let mesh = try XCTUnwrap(packet.meshes[try XCTUnwrap(packet.instances.first { $0.objectID == id }).contentKey]).displayMesh
+            return withExtendedLifetime(mesh) { mesh.vertices.map { [$0.position.x, $0.position.y, $0.position.z] } }
+        }
+        try await call("object_transform", #"{"object":"Hero","translation":[-3,1,5],"rotationDegrees":[0,200,0],"scale":1.5}"#)
+        try await call("build_steps", #"{"label":"Step aside","steps":[{"op":"object.transform","id":"\#(id.uuidString)","translation":[-2,1,5]}]}"#)
+        let moved = await host.readSnapshot()
+        XCTAssertEqual(moved.objects[id]?.transform.translation, [-2, 1, 5])
+        for name in ["Hero Walk", "Hero Attack"] { for frame in [0, 5, 12] {
+            let a = try skin(moved, name, frame), b = try skin(first, name, frame)
+            XCTAssertEqual(a.count, b.count)
+            XCTAssertLessThan(zip(a, b).map { simd_distance($0, $1) }.max()!, 2e-5, "\(name) \(frame)")
+        } }
+        let check = try await call("motion_check", #"{"skeleton":"Hero"}"#)
+        XCTAssertEqual(check["ok"]?.boolValue, true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (engine, format) in [("godot", "glb"), ("unreal", "fbx")] {
+            try await call("game_asset_export", #"{"objects":["Hero"],"engine":"\#(engine)","format":"\#(format)","outputDirectory":"\#(folder.path)","atOrigin":true,"allowLoss":\#(allLosses)}"#)
+            let file = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first { $0.pathExtension == format })
+            let packet = SceneEvaluator().evaluate(snapshot: try ExchangeRegistry.read(XCTUnwrap(ExchangeFormat(rawValue: format)), from: file).snapshot, clipID: nil, frame: 0, quality: .full)
+            let part = try XCTUnwrap(packet.instances.first), mesh = try XCTUnwrap(packet.meshes[part.contentKey]).displayMesh
+            let points = withExtendedLifetime(mesh) { mesh.vertices.map { part.worldMatrix.transformPoint([Double($0.position.x), Double($0.position.y), Double($0.position.z)]) } }
+            XCTAssertEqual(points.map(\.y).min()!, 0, accuracy: 0.05, format)
+            XCTAssertEqual(points.map(\.x).min()! + points.map(\.x).max()!, 0, accuracy: 0.4, format)
+        }
+        _ = try await host.undo()
+        _ = try await host.undo()
+        let back = await host.readSnapshot()
+        XCTAssertEqual(back.semanticHash(), first.semanticHash())
+    }
+
+    private var allLosses: String { "[" + ExchangeLossCode.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ",") + "]" }
 
     func testWeaponMovesTellWhereTheHandleGoesAndFlipsAreMeasured() async throws {
         let plain = try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)

@@ -70,6 +70,7 @@ final class WeightPainter {
         guard let data = editor.snapshot.objects[id]?.kind.meshData, let binding = data.skinBinding, let mesh = editor.snapshot.meshes[data.meshID],
               let rig = editor.snapshot.skeletons[binding.skeletonID], let packet = editor.currentPacket else { skin = nil; ready = nil; return }
         let world = packet.worldMatrices[id] ?? editor.snapshot.worldMatrix(objectID: id)
+        let rest = editor.snapshot.matrix(of: id, asSeenBy: rig, objects: packet.worldMatrices)
         let figure = packet.skeletons.first { $0.id == rig.id }, pose = packet.evaluatedPose ?? EvaluatedPose(), joint = index(editor) ?? 0
         // Modifiers move the visible surface away from the cage, so the colors have to come forward a little more.
         let lift: Float = data.modifiers.contains(where: \.enabled) ? 0.02 : 0.002
@@ -79,7 +80,7 @@ final class WeightPainter {
                     let bent = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: world, shapeKeys: data.shapeKeys, skinBinding: binding,
                                                             evaluatedSkeleton: figure, pose: pose, skeleton: rig)
                     let stroke = try WeightStroke(binding: binding, mesh: mesh, world: world, skeleton: rig,
-                                                  posed: bent.vertices.map { SIMD3(pgVec3d: $0.position) })
+                                                  posed: bent.vertices.map { SIMD3(pgVec3d: $0.position) }, rest: rest)
                     let places = stroke.nodePositions
                     let surface = WeightSurfaceOverlay(positions: places, triangles: stroke.nodeTriangles, lift: lift, isMirrored: world.determinant < 0) {
                         WeightSurfaceOverlay.color(weight: stroke.weight(node: $0, joint: joint))

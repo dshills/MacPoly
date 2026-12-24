@@ -39,7 +39,10 @@ public extension DocumentSnapshot {
         guard objects[objectID] == nil, skeletons[skeletonID] == nil else { throw PolyCoreError.invalidOperation("This ID is already in use.") }
         guard place.isFinite, turn.isFinite else { throw PolyCoreError.invalidOperation("Give finite numbers for the place and the turn.") }
         let spot = Transform(translation: place, rotation: Quatd(axis: [0, 1, 0], angleDegrees: turn))
-        let made = try body.make(name: "\(name) Rig"), rig = made.skeleton.placed(by: spot).copy(id: skeletonID)
+        let made = try body.make(name: "\(name) Rig")
+        // The figure takes its bones along wherever it goes from here.
+        var rig = made.skeleton.placed(by: spot).copy(id: skeletonID)
+        rig.carrier = RigCarrier(objectID: objectID, inverse: try ChildOfInverse(targetWorld: spot.matrix))
 
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = []
         for part in made.slots {
@@ -102,7 +105,9 @@ public extension DocumentSnapshot {
         guard let rig = skeletons[skeletonID] else { return nil }
         let body = try HumanBones(rig), hold = try body.handle(BodyMeasure(body, in: self), isLeft: isBow)
         guard let bone = rig.joints.first(where: { $0.id == body.side(isLeft: isBow).hand }) else { return nil }
-        return (bone.name, hold.place, hold.blade, hold.palm, hold.fingers)
+        guard let place = rigPlace(of: rig) else { return (bone.name, hold.place, hold.blade, hold.palm, hold.fingers) }
+        func way(_ v: SIMD3<Double>) -> SIMD3<Double> { place.transformDirection(v).normalized() ?? v }
+        return (bone.name, place.transformPoint(hold.place), way(hold.blade), way(hold.palm), way(hold.fingers))
     }
 
     /// The figure that follows this armature, or the armature's own name without "Rig".
@@ -139,7 +144,7 @@ public extension CharacterBody.Part {
 
 extension SkeletonResource {
     func copy(id: SkeletonID) -> SkeletonResource {
-        SkeletonResource(id: id, name: name, joints: joints, poseOverrides: poseOverrides, ikConstraints: ikConstraints, rigAuthoring: rigAuthoring)
+        SkeletonResource(id: id, name: name, joints: joints, poseOverrides: poseOverrides, ikConstraints: ikConstraints, rigAuthoring: rigAuthoring, carrier: carrier)
     }
 
     /// The same armature standing somewhere else.

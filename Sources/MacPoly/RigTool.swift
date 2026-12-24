@@ -221,7 +221,7 @@ final class RigTool {
             editor.reportTransientError("Select a mesh and choose a skeleton to bind.")
             return
         }
-        let world = editor.currentPacket?.worldMatrices[objectID] ?? editor.snapshot.worldMatrix(objectID: objectID)
+        let world = editor.snapshot.matrix(of: objectID, asSeenBy: rig, objects: editor.currentPacket?.worldMatrices ?? [:])
         unsolved = nil
         calculate("Weights by Shape", editor: editor) { work, report in
             try HeatWeights.solve(mesh: mesh, meshWorldMatrix: world, skeleton: rig, useDualQuaternion: dualQuaternion, work: work, progress: report)
