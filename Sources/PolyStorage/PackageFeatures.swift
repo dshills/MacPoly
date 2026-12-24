@@ -10,6 +10,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case childOf = "child-of.v1"
     case gameAssets = "game-assets.v1"
     case surfaceWear = "surface-wear.v1"
+    case bakedLight = "baked-light.v1"
     case sculptTools = "sculpt-tools.v1"
     case assetLibraries = "asset-libraries.v1"
     case textBlocks = "text-blocks.v1"
@@ -61,7 +62,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles: return "1.17.0"
+        case .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .bakedLight: return "1.17.0"
         case .physics: return "1.15.0"
         case .vertexGroups: return "1.17.0"
         case .modelingTools: return "1.17.0"
@@ -113,6 +114,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
+        case .bakedLight: return "Keep light and shadow baked for games."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
@@ -294,6 +296,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             }
         }
         if layers { features.append(.surfaceLayers) }
+        if snapshot.materials.values.contains(where: { $0.bakedLight != nil }) { features.append(.bakedLight) }
         for object in snapshot.objects.values { try object.kind.cameraData?.optics.validate() }
         if snapshot.usesCameraOptics {
             for id in snapshot.cameraBackdropImageIDs where snapshot.images[id] == nil { throw PolyCoreError.imageNotFound(id) }

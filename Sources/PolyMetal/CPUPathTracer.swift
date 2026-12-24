@@ -99,7 +99,7 @@ enum CalibratedGloss {
     }
 }
 
-private struct RaySampler {
+struct RaySampler {
     let sampleIndex: UInt32
     let stratified: Bool
     var dimension: UInt32
@@ -148,7 +148,7 @@ private struct RaySampler {
         return SIMD2(cos(angle),sin(angle)) * sqrt(draw.y)
     }
     // Sample the isotropic GGX distribution conditioned on the view direction.
-    mutating func visibleNormal(view: RGB, normal n: RGB, roughness: Float) -> RGB {
+    mutating func visibleNormal(view: SIMD3<Float>, normal n: SIMD3<Float>, roughness: Float) -> SIMD3<Float> {
         guard roughness >= 0.04 else { return n }
         let alpha = max(0.001,roughness*roughness)
         let nv = simd_dot(n,view)
@@ -165,11 +165,59 @@ private struct RaySampler {
         return simd_normalize(alpha*(h-nh*n) + max(0,nh)*n)
     }
 
-    mutating func hemisphere(_ n: RGB) -> RGB {
+    mutating func hemisphere(_ n: SIMD3<Float>) -> SIMD3<Float> {
         let u = simd_normalize(simd_cross(abs(n.x) < 0.8 ? RGB(1,0,0) : RGB(0,1,0),n))
         let v = simd_cross(n,u)
         let p = disk()
         return u*p.x + v*p.y + n*sqrt(max(0,1-simd_length_squared(p)))
+    }
+}
+
+/// Light from one place of a lamp, before anything stands in its way.
+struct LampSample {
+    let direction: SIMD3<Float>
+    let distance: Float
+    let flux: SIMD3<Float>
+
+    /// - Parameter draw: Where on a rectangle, from 0 to 1.
+    init?(_ l: EvaluatedLight, at p: SIMD3<Float>, draw: SIMD2<Float>, calibrated: Bool) {
+        var power = RGB(l.linearColor)*Float(l.intensity)
+        let axis = RGB(l.worldDirection)
+        if case .directional = l.kind {
+            (direction, distance, flux) = (-axis, .greatestFiniteMagnitude, power)
+            return
+        }
+        var source = RGB(l.worldPosition)
+        if case .area = l.kind {
+            source += RGB(l.worldRight)*((draw.x-0.5)*Float(l.areaWidth))
+            source += RGB(l.worldUp)*((draw.y-0.5)*Float(l.areaHeight))
+        }
+        let delta = source-p
+        let r = simd_length(delta)
+        guard r > 0.0001 else { return nil }
+        let dir = delta/r
+        let cosine = simd_dot(-dir,axis)
+        if let limit = l.range, limit > 0 {
+            let ratio = r/Float(limit)
+            let w = max(0,1-ratio*ratio*ratio*ratio)
+            power *= w*w
+        }
+        power /= r*r
+        switch l.kind {
+        case .area:
+            guard cosine > 0 else { return nil }
+            power *= cosine / (calibrated ? .pi : 1)
+        case .spot:
+            let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
+            guard cosine > lo else { return nil }
+            let s = min(1,(cosine-lo)/max(1e-6,hi-lo))
+            power *= s*s*(3-2*s)
+            if calibrated { power /= 2 * .pi * max(1e-6,1-(hi+lo)*0.5) }
+        case .point:
+            if calibrated { power /= 4 * .pi }
+        case .directional: break
+        }
+        (direction, distance, flux) = (dir, r, power)
     }
 }
 
@@ -319,42 +367,10 @@ private struct CPUIntegrator: Sendable {
         return (o,d)
     }
 
-    func lamp(_ l: EvaluatedLight, at p: RGB, rng: inout RaySampler) -> (direction: RGB, distance: Float, flux: RGB)? {
-        var power = RGB(l.linearColor)*Float(l.intensity)
-        let axis = RGB(l.worldDirection)
-        if case .directional = l.kind { return (-axis,.greatestFiniteMagnitude,power) }
-        var source = RGB(l.worldPosition)
-        if case .area = l.kind {
-            let draw = rng.pair()
-            source += RGB(l.worldRight)*((draw.x-0.5)*Float(l.areaWidth))
-            source += RGB(l.worldUp)*((draw.y-0.5)*Float(l.areaHeight))
-        }
-        let delta = source-p
-        let r = simd_length(delta)
-        guard r > 0.0001 else { return nil }
-        let dir = delta/r
-        let cosine = simd_dot(-dir,axis)
-        if let limit = l.range, limit > 0 {
-            let ratio = r/Float(limit)
-            let w = max(0,1-ratio*ratio*ratio*ratio)
-            power *= w*w
-        }
-        power /= r*r
-        switch l.kind {
-        case .area:
-            guard cosine > 0 else { return nil }
-            power *= cosine / (calibrated ? .pi : 1)
-        case .spot:
-            let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
-            guard cosine > lo else { return nil }
-            let s = min(1,(cosine-lo)/max(1e-6,hi-lo))
-            power *= s*s*(3-2*s)
-            if calibrated { power /= 2 * .pi * max(1e-6,1-(hi+lo)*0.5) }
-        case .point:
-            if calibrated { power /= 4 * .pi }
-        case .directional: break
-        }
-        return (dir,r,power)
+    func lamp(_ l: EvaluatedLight, at p: RGB, rng: inout RaySampler) -> LampSample? {
+        var draw = SIMD2<Float>.zero
+        if case .area = l.kind { draw = rng.pair() }
+        return LampSample(l, at: p, draw: draw, calibrated: calibrated)
     }
 
     private func interfaceReflectance(_ cosine: Float, eta: Float) -> Float {

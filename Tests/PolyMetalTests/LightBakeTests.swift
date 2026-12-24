@@ -1,0 +1,148 @@
+import XCTest
+import simd
+import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+
+final class LightBakeTests: XCTestCase {
+    private struct Scene {
+        var doc = DocumentSnapshot.makeEmpty()
+
+        init(sky: Double = 0) throws {
+            // The same light from everywhere, so that expected values are easy to tell.
+            let data = try HDRILoader.encodeRadianceHDR(width: 16, height: 8, float32RGBA: [Float](repeating: 1, count: 16 * 8 * 4))
+            let image = ImageResource(name: "Even.hdr", format: .hdr, width: 16, height: 8, encodedBytes: data)
+            doc.images[image.id] = image
+            doc.environment.hdriImageID = image.id
+            doc.environment.ambientIntensity = sky
+        }
+
+        @discardableResult
+        mutating func add(_ name: String, _ kind: ObjectKind, at transform: Transform = .init()) -> ObjectID {
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID, transform: transform, kind: kind)
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+            return object.id
+        }
+
+        mutating func add(_ name: String, _ mesh: MeshHandle, _ material: MaterialResource?, at transform: Transform = .init()) -> ObjectID {
+            doc.meshes[mesh.meshID] = mesh
+            if let material { doc.materials[material.id] = material }
+            return add(name, .mesh(.init(meshID: mesh.meshID, materialSlots: material.map { [$0.id] } ?? [])), at: transform)
+        }
+
+        /// Shines straight down.
+        mutating func addSun(_ strength: Double) {
+            add("Sun", .light(LightData(kind: .directional, intensity: strength)),
+                at: Transform(translation: [0, 10, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -90)))
+        }
+    }
+
+    private let gray = MaterialResource(name: "Gray", baseColorFactor: [0.5, 0.5, 0.5, 1])
+
+    /// Light at world places, read the way a game reads it: through the second UV map.
+    private func light(_ doc: DocumentSnapshot, _ id: ObjectID, where wanted: (SIMD3<Double>, SIMD3<Double>) -> Bool) throws -> [Double] {
+        let object = try XCTUnwrap(doc.objects[id]), data = try XCTUnwrap(object.kind.meshData), mesh = try XCTUnwrap(doc.meshes[data.meshID])
+        let material = try XCTUnwrap(data.materialSlots.first.flatMap { $0 }.flatMap { doc.materials[$0] }), baked = try XCTUnwrap(material.bakedLight)
+        let layer = try XCTUnwrap(baked.texture.uvLayerID), canvas = try TexturePaintCanvas(decoding: XCTUnwrap(doc.images[baked.texture.imageID]))
+        XCTAssertNotEqual(layer, mesh.renderUVLayerID)
+        let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: layer)), world = doc.worldMatrix(objectID: id)
+        let display = try mesh.triangulateDisplay().get().displayMesh
+        var found = [Double]()
+        withExtendedLifetime(display) {
+            for i in stride(from: 0, to: display.indices.count, by: 3) {
+                let corners = (0..<3).map { Int(display.indices[i + $0]) }
+                for weights in [(0.34, 0.33), (0.8, 0.1), (0.1, 0.8), (0.1, 0.1), (0.45, 0.45)] {
+                    let w = [weights.0, weights.1, 1 - weights.0 - weights.1]
+                    var p = SIMD3<Double>.zero, n = SIMD3<Double>.zero, t = SIMD2<Float>.zero
+                    for k in 0..<3 {
+                        let v = display.vertices[corners[k]]
+                        p += SIMD3(Double(v.position.x), Double(v.position.y), Double(v.position.z)) * w[k]
+                        n += SIMD3(Double(v.normal.x), Double(v.normal.y), Double(v.normal.z)) * w[k]
+                        t += uv[corners[k]] * Float(w[k])
+                    }
+                    let q = world * SIMD4(p, 1)
+                    guard wanted(SIMD3(q.x, q.y, q.z), n) else { continue }
+                    let shade = Float(canvas.pixel(atUV: t).y) / 255
+                    found.append(Double(ColorService.sRGBToLinear(shade)) * baked.strength)
+                }
+            }
+        }
+        XCTAssertFalse(found.isEmpty)
+        return found
+    }
+
+    private func bake(_ scene: Scene, _ ids: [ObjectID], samples: Int = 64, bounces: Int = 0) throws -> (LightBakeResult, DocumentSnapshot) {
+        let made = try LightBaker.bake(ids, settings: LightBakeSettings(size: 128, samples: samples, bounces: bounces), in: scene.doc)
+        return (made, try DocumentReducer.apply(command: made.command, to: scene.doc, selection: SelectionState()).get().snapshot)
+    }
+
+    func testSunAndShadowHaveTheStrengthTheyShould() throws {
+        var scene = try Scene()
+        scene.addSun(Double.pi)
+        let floor = scene.add("Floor", MeshHandle.cube(size: .one), gray, at: Transform(translation: [0, -0.5, 0], scale: [8, 1, 8]))
+        let box = scene.add("Box", MeshHandle.cube(size: .one), gray, at: Transform(translation: [0, 2, 0]))
+        let (result, after) = try bake(scene, [floor, box])
+        XCTAssertEqual(result.objectIDs, [floor, box])
+        XCTAssertEqual(result.materialIDs.count, 1, "Both show one material, and share one image.")
+        for value in try light(after, floor, where: { p, n in n.y > 0.9 && max(abs(p.x), abs(p.z)) > 1 }) { XCTAssertEqual(value, 1, accuracy: 0.03) }
+        for value in try light(after, floor, where: { _, n in n.y < 0.9 }) { XCTAssertLessThan(value, 0.02) }
+        for value in try light(after, box, where: { _, n in n.y > 0.9 }) { XCTAssertEqual(value, 1, accuracy: 0.03) }
+        // Colors keep their map.
+        let mesh = try XCTUnwrap(after.objects[floor]?.kind.meshData.flatMap { after.meshes[$0.meshID] })
+        XCTAssertEqual(mesh.renderUVLayerID, scene.doc.objects[floor]?.kind.meshData.flatMap { scene.doc.meshes[$0.meshID] }?.renderUVLayerID)
+    }
+
+    /// Under a sky that is the same everywhere, a shape without hollows gets all of it, and a corner gets less.
+    func testSkyLightAndSoftCorners() throws {
+        var scene = try Scene(sky: 1)
+        let box = scene.add("Box", MeshHandle.cube(size: .one), gray)
+        let alone = try bake(scene, [box]).1
+        for value in try light(alone, box, where: { _, _ in true }) { XCTAssertEqual(value, 1, accuracy: 0.03) }
+        let floor = scene.add("Floor", MeshHandle.cube(size: .one), gray, at: Transform(translation: [0, -1, 0], scale: [8, 1, 8]))
+        let corner = try bake(scene, [floor, box], samples: 256)
+        // A wall that stands on a large black floor sees half of the sky.
+        for value in try light(corner.1, box, where: { p, n in abs(n.y) < 0.1 && p.y < -0.2 }) { XCTAssertEqual(value, 0.5, accuracy: 0.12) }
+        let bright = try bake(scene, [floor, box], samples: 256, bounces: 4)
+        let less = try light(corner.1, box, where: { _, n in abs(n.y) < 0.1 }), more = try light(bright.1, box, where: { _, n in abs(n.y) < 0.1 })
+        XCTAssertGreaterThan(more.reduce(0, +), less.reduce(0, +) * 1.2, "The floor sends light back up.")
+    }
+
+    func testCopiesGetLightOfTheirOwnAndOthersKeepTheirLook() throws {
+        var scene = try Scene()
+        scene.addSun(Double.pi)
+        let mesh = MeshHandle.cube(size: .one)
+        let low = scene.add("Low", mesh, gray), high = scene.add("High", mesh, gray, at: Transform(translation: [0, 3, 0])), other = scene.add("Other", mesh, gray, at: Transform(translation: [9, 0, 0]))
+        let (result, after) = try bake(scene, [low, high])
+        XCTAssertTrue(result.notes.contains { $0.contains("meshes of their own") }, "\(result.notes)")
+        for value in try light(after, low, where: { _, n in n.y > 0.9 }) { XCTAssertLessThan(value, 0.02) }
+        for value in try light(after, high, where: { _, n in n.y > 0.9 }) { XCTAssertEqual(value, 1, accuracy: 0.03) }
+        XCTAssertEqual(after.objects[other], scene.doc.objects[other])
+        XCTAssertNil(after.materials[gray.id]?.bakedLight)
+        XCTAssertEqual(after.materials[result.materialIDs[0]]?.name, "Gray Lit")
+
+        // A second bake replaces the first one, and removing it takes the map along.
+        var again = scene
+        again.doc = after
+        let twice = try bake(again, [low, high]).1
+        let count = { (doc: DocumentSnapshot, id: ObjectID) in doc.objects[id]?.kind.meshData.flatMap { doc.meshes[$0.meshID] }?.uvLayers.count }
+        XCTAssertEqual(count(twice, low), count(after, low))
+        XCTAssertEqual(twice.materials.count, after.materials.count)
+        let plain = try DocumentReducer.apply(command: LightBaker.removal([low, high], in: twice), to: twice, selection: SelectionState()).get().snapshot
+        XCTAssertEqual(count(plain, low), count(scene.doc, low))
+        XCTAssertTrue(plain.materials.values.allSatisfy { $0.bakedLight == nil })
+        XCTAssertThrowsError(try LightBaker.removal([low], in: plain))
+    }
+
+    func testRefusals() throws {
+        var scene = try Scene()
+        let box = scene.add("Box", MeshHandle.cube(size: .one), nil)
+        XCTAssertThrowsError(try LightBaker.bake([], settings: .init(), in: scene.doc))
+        XCTAssertThrowsError(try LightBaker.bake([box], settings: .init(size: 100_000), in: scene.doc))
+        let dark = try bake(scene, [box]).0
+        XCTAssertTrue(dark.notes.contains { $0.contains("No light") }, "\(dark.notes)")
+        scene.doc.objects[box]?.locked = true
+        XCTAssertThrowsError(try LightBaker.bake([box], settings: .init(), in: scene.doc))
+    }
+}

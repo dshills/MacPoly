@@ -1229,6 +1229,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTexture(mat.normalTexture)
             feedTexture(mat.occlusionTexture)
             feedTexture(mat.emissiveTexture)
+            if let light = mat.bakedLight {
+                feedTag("bakedLight")
+                feedTexture(light.texture)
+                feedDouble(light.strength)
+            }
             if mat.anisotropy != 0 || mat.volumeDensity != 0 || mat.hairRoughness != 0 {
                 feedTag("closure")
                 feedDouble(mat.anisotropy)

@@ -435,6 +435,7 @@ public enum LibraryService {
         .init("normalTexture",\.material.normalTexture),
         .init("occlusionTexture",\.material.occlusionTexture),
         .init("emissiveTexture",\.material.emissiveTexture),
+        .init("bakedLight",\.material.bakedLight),
         .init("clearcoatFactor",\.material.clearcoatFactor),
         .init("clearcoatRoughness",\.material.clearcoatRoughness),
         .init("sheenColor",\.material.sheenColor),

@@ -570,7 +570,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "bakedLightStrength"
     ]
 
     public static func encodeMaterial(
@@ -630,6 +630,10 @@ public enum PackageCodec {
         try addTexture("normal", material.normalTexture, colorSpace: "linear")
         try addTexture("occlusion", material.occlusionTexture, colorSpace: "linear")
         try addTexture("emissive", material.emissiveTexture, colorSpace: "srgb")
+        if let light = material.bakedLight {
+            try addTexture("bakedLight", light.texture, colorSpace: "srgb")
+            obj["bakedLightStrength"] = .double(light.strength)
+        }
 
         if !texturesObj.isEmpty {
             obj["textures"] = .object(texturesObj)
@@ -838,6 +842,10 @@ public enum PackageCodec {
         let normTex = try decodeBinding("normal")
         let occTex = try decodeBinding("occlusion")
         let emissiveTex = try decodeBinding("emissive")
+        let light = try decodeBinding("bakedLight")
+        guard (light == nil) == (dict["bakedLightStrength"] == nil) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Baked light needs an image and a strength.")
+        }
 
         // Extended PBR 2.0 optional fields (default to v1.0 values if omitted)
         let clearcoatFactor: Double
@@ -996,7 +1004,7 @@ public enum PackageCodec {
             }
             return f
         }
-        let material = MaterialResource(
+        var material = MaterialResource(
             id: id,
             name: name,
             baseColorFactor: baseColor,
@@ -1028,6 +1036,7 @@ public enum PackageCodec {
             anisotropy: try factor("anisotropy"), volumeDensity: try factor("volumeDensity"),
             hairRoughness: try factor("hairRoughness"), shaderGraph: shaderGraph
         )
+        if let light { material.bakedLight = BakedLight(texture: light, strength: try factor("bakedLightStrength")) }
         try material.validateSurface()
         return (material, lossless && exactMaterial)
     }
