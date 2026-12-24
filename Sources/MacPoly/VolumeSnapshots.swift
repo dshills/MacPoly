@@ -213,11 +213,11 @@ extension InterfacePicture {
         window.contentViewController = nil
         window.contentView = NSHostingView(rootView: ViewportContainerView(editorState: state, chrome: controller.chrome))
         let scale = window.backingScaleFactor
-        window.setContentSize(NSSize(width: 640 / scale, height: 400 / scale))
+        window.setContentSize(NSSize(width: 480 / scale, height: 270 / scale))
         try await Task.sleep(for: .milliseconds(800))
         try setUpAll(state)
         let view = try canvas(controller), size = view.drawableSize
-        try require(size.width * size.height <= 640 * 400, "the traced canvas is small, not \(size)")
+        try require(size.width * size.height <= 480 * 270, "the traced canvas is small, not \(size)")
         view.renderer.maxViewportPathTraceSamples = 32
         state.shadingMode = .pathTraced
         Task {
@@ -255,9 +255,8 @@ extension InterfacePicture {
     private static func renderAll(_ state: DocumentEditorState) throws {
         try setUpAll(state)
         guard let folder = ProcessInfo.processInfo.environment["MACPOLY_SNAPSHOT_DIR"].map(URL.init(fileURLWithPath:)) else { return }
-        let camera = state.editorCamera.cameraOverride(aspectRatio: 1.6)
-        func packet(_ frame: Int) -> RenderPacket {
-            SceneEvaluator().evaluate(snapshot: state.snapshot, frame: frame, quality: .full, cameraOverride: camera, aspectRatio: 1.6)
+        func packet(_ frame: Int, aspect: Double = 1.6) -> RenderPacket {
+            SceneEvaluator().evaluate(snapshot: state.snapshot, frame: frame, quality: .full, cameraOverride: state.editorCamera.cameraOverride(aspectRatio: aspect), aspectRatio: aspect)
         }
         let quick = try OffscreenRenderer(), settings = RenderSettings(width: 640, height: 400)
         let shot = try quick.renderFrame(packet: packet(20), settings: settings), early = try quick.renderFrame(packet: packet(6), settings: settings)
@@ -267,8 +266,8 @@ extension InterfacePicture {
         print("VOLUME QUICK 640x400 \(shot.renderTimeMilliseconds) ms")
         guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { return print("VOLUME REALISTIC not supported here") }
         let clock = ContinuousClock(), start = clock.now
-        let traced = try MetalPathTracer(device: device).renderFrame(packet: packet(20), width: 640, height: 400, settings: PathTracerSettings(samplesPerPixel: 32))
-        print("VOLUME REALISTIC 640x400, 32 samples, \(clock.now - start)")
+        let traced = try MetalPathTracer(device: device).renderFrame(packet: packet(20, aspect: 480.0 / 270), width: 480, height: 270, settings: PathTracerSettings(samplesPerPixel: 32))
+        print("VOLUME REALISTIC 480x270, 32 samples, \(clock.now - start)")
         try traced.pngData.write(to: folder.appendingPathComponent("volumes-realistic.png"))
     }
 
