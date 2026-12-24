@@ -838,6 +838,49 @@ func (s *Scene) FindMaterial(name string) (Material, error) {
 	return found[0], nil
 }
 
+// AddCollection: Adds a collection.
+func (s *Scene) AddCollection(name string) (Collection, error) {
+	made := Collection{NewID(), s}
+	_, err := s.CollectionAdd(CollectionAddFields{CollectionID: made.ID, Name: name})
+	return made, err
+}
+
+// Collections: Every collection, with its name.
+func (s *Scene) Collections() ([]NamedCollection, error) {
+	items, err := pages(func(offset int) (int, []map[string]any, error) {
+		page, err := s.CollectionsList(CollectionsListFields{Offset: &offset, Count: Set(pageSize)})
+		return page.Total, page.Collections, err
+	}, func(id, name string) NamedCollection { return NamedCollection{Collection{id, s}, name} })
+	return items, err
+}
+
+// FindCollection: The one collection with this name.
+func (s *Scene) FindCollection(name string) (Collection, error) {
+	items, err := pages(func(offset int) (int, []map[string]any, error) {
+		page, err := s.CollectionsList(CollectionsListFields{Offset: &offset, Count: Set(pageSize)})
+		return page.Total, page.Collections, err
+	}, func(id, name string) NamedCollection { return NamedCollection{Collection{id, s}, name} })
+	if err != nil {
+		return Collection{}, err
+	}
+	var found []Collection
+	for _, item := range items {
+		if item.Name == name {
+			found = append(found, item.Collection)
+		}
+	}
+	if len(found) != 1 {
+		return Collection{}, fmt.Errorf("%d collections are named %q", len(found), name)
+	}
+	return found[0], nil
+}
+
+// RemoveUnusedMaterials: Deletes every material that no object uses.
+func (s *Scene) RemoveUnusedMaterials() error {
+	_, err := s.MaterialsRemoveUnused()
+	return err
+}
+
 // Selection: The selected objects. The last one is active.
 func (s *Scene) Selection() ([]Object, error) {
 	result, err := s.SelectionGet()
@@ -882,6 +925,16 @@ func (o Object) Rename(name string) error {
 // Show: Shows or hides it in the view.
 func (o Object) Show(visible bool) error {
 	return o.scene.ObjectVisibility(ObjectVisibilityFields{IDs: []string{o.ID}, Visible: visible})
+}
+
+// Lock: Locks it so that it cannot be changed, or unlocks it.
+func (o Object) Lock(locked bool) error {
+	return o.scene.ObjectLock(ObjectLockFields{IDs: []string{o.ID}, Locked: locked})
+}
+
+// SetCollection: Moves it into a collection.
+func (o Object) SetCollection(collection Collection) error {
+	return o.scene.ObjectCollection(ObjectCollectionFields{IDs: []string{o.ID}, CollectionID: collection.ID})
 }
 
 // SetParent: Puts it under a parent without moving it.
@@ -997,6 +1050,44 @@ func (m Material) ClearTexture(channel string) error {
 	return m.scene.MaterialClearTexture(MaterialClearTextureFields{MaterialID: m.ID, Channel: channel})
 }
 
+// Copy: Makes a copy of it.
+func (m Material) Copy() (Material, error) {
+	made := Material{NewID(), m.scene}
+	_, err := m.scene.MaterialCopy(MaterialCopyFields{MaterialID: m.ID, NewMaterialID: made.ID})
+	return made, err
+}
+
+// Remove: Deletes it. No object may use it.
+func (m Material) Remove() error {
+	return m.scene.MaterialRemove(MaterialRemoveFields{MaterialID: m.ID})
+}
+
+// Collection: A named group of objects.
+type Collection struct {
+	ID    string
+	scene *Scene
+}
+
+// Rename: Changes its name.
+func (c Collection) Rename(name string) error {
+	return c.scene.CollectionSet(CollectionSetFields{CollectionID: c.ID, Name: &name})
+}
+
+// Show: Shows or hides its objects in the view.
+func (c Collection) Show(visible bool) error {
+	return c.scene.CollectionSet(CollectionSetFields{CollectionID: c.ID, Visible: &visible})
+}
+
+// Lock: Locks its objects so that they cannot be changed, or unlocks them.
+func (c Collection) Lock(locked bool) error {
+	return c.scene.CollectionSet(CollectionSetFields{CollectionID: c.ID, Locked: &locked})
+}
+
+// SetParent: Puts it inside another collection.
+func (c Collection) SetParent(parent Collection) error {
+	return c.scene.CollectionSet(CollectionSetFields{CollectionID: c.ID, ParentCollectionID: &parent.ID})
+}
+
 // NamedObject is one from a list, with its name.
 type NamedObject struct {
 	Object
@@ -1006,6 +1097,12 @@ type NamedObject struct {
 // NamedMaterial is one from a list, with its name.
 type NamedMaterial struct {
 	Material
+	Name string
+}
+
+// NamedCollection is one from a list, with its name.
+type NamedCollection struct {
+	Collection
 	Name string
 }
 

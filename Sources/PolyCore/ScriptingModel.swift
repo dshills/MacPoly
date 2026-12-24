@@ -138,6 +138,10 @@ enum ScriptingModel {
             Method("materials", "materials.list", "Every material, with its name.", returns: .pages("material", in: "materials")),
             Method("find", "objects.list", "The one object with this name.", returns: .named("object", in: "objects")),
             Method("findMaterial", "materials.list", "The one material with this name.", returns: .named("material", in: "materials")),
+            Method("addCollection", "collection.add", "Adds a collection.", "collectionID=new name", returns: .new("collection")),
+            Method("collections", "collections.list", "Every collection, with its name.", returns: .pages("collection", in: "collections")),
+            Method("findCollection", "collections.list", "The one collection with this name.", returns: .named("collection", in: "collections")),
+            Method("removeUnusedMaterials", "materials.removeUnused", "Deletes every material that no object uses."),
             Method("selection", "selection.get", "The selected objects. The last one is active.", returns: .ids("object", in: "ids")),
             Method("select", "selection.set", "Selects objects. The last one becomes active.", "ids=objects:[object]")
         ]),
@@ -146,6 +150,8 @@ enum ScriptingModel {
             Method("place", "object.transform", "Moves, turns or scales it. Parts that are left out stay as they are.", "id=self +place"),
             Method("rename", "object.rename", "Changes its name.", "id=self name"),
             Method("show", "object.visibility", "Shows or hides it in the view.", "ids=[self] visible"),
+            Method("lock", "object.lock", "Locks it so that it cannot be changed, or unlocks it.", "ids=[self] locked"),
+            Method("setCollection", "object.collection", "Moves it into a collection.", "ids=[self] collectionID=collection:collection"),
             Method("setParent", "object.parent", "Puts it under a parent without moving it.", "id=self parentID=parent:object"),
             Method("clearParent", "object.parent", "Takes it out of its parent without moving it.", "id=self"),
             Method("setMaterial", "material.assign", "Puts a material in the first slot.", "id=self materialID=material:material"),
@@ -168,7 +174,15 @@ enum ScriptingModel {
             Method("rename", "material.set", "Changes its name.", "materialID=self name!"),
             Method("change", "material.set", "Changes settings. The ones that are left out stay as they are.", "materialID=self settings:materialSettings!"),
             Method("setTexture", "material.texture", "Uses an image of the project as a texture.", "materialID=self channel imageID settings:textureSettings"),
-            Method("clearTexture", "material.clearTexture", "Removes a texture.", "materialID=self channel")
+            Method("clearTexture", "material.clearTexture", "Removes a texture.", "materialID=self channel"),
+            Method("copy", "material.copy", "Makes a copy of it.", "materialID=self newMaterialID=new", returns: .new("material")),
+            Method("remove", "material.remove", "Deletes it. No object may use it.", "materialID=self")
+        ]),
+        Concept(name: "collection", summary: "A named group of objects.", owner: "scene", hasID: true, methods: [
+            Method("rename", "collection.set", "Changes its name.", "collectionID=self name!"),
+            Method("show", "collection.set", "Shows or hides its objects in the view.", "collectionID=self visible!"),
+            Method("lock", "collection.set", "Locks its objects so that they cannot be changed, or unlocks them.", "collectionID=self locked!"),
+            Method("setParent", "collection.set", "Puts it inside another collection.", "collectionID=self parentCollectionID=parent:collection!")
         ])
     ]
 

@@ -79,7 +79,9 @@ extension DocumentEditorState {
 
     func testEveryLanguageStartsWithAScriptThatRuns() async throws {
         let desk = desk()
+        let ready = Set(ScriptRunner.languages().filter(\.isReady).map(\.language.rawValue))
         for language in ScriptDesk.Language.allCases {
+            guard ready.contains(language.rawValue) else { print("\(language.title) is not on this Mac."); continue }
             let count = editor.committedSnapshot.objects.count
             desk.start(language)
             XCTAssertFalse(desk.isEdited)

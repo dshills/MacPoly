@@ -192,7 +192,7 @@ def listed():
 
 GO_SELF = {"scene": ("s *Scene", "s", None, None), "object": ("o Object", "o.scene", "o.ID", None),
            "mesh": ("m Mesh", "m.object.scene", None, "m.object.ID"), "modifier": ("m Modifier", "m.object.scene", "m.ID", "m.object.ID"),
-           "material": ("m Material", "m.scene", "m.ID", None)}
+           "material": ("m Material", "m.scene", "m.ID", None), "collection": ("c Collection", "c.scene", "c.ID", None)}
 
 
 def go_method(concept, method):
@@ -236,7 +236,7 @@ def go_method(concept, method):
     fields_literal = f"{call}Fields{{{', '.join(literal)}}}" if fields else ""
 
     def make(kind, id):
-        inside = {"object": f"{id}, {scene}", "material": f"{id}, {scene}", "modifier": f"{id}, {'o' if concept == 'object' else 'object'}"}[kind]
+        inside = {"object": f"{id}, {scene}", "material": f"{id}, {scene}", "collection": f"{id}, {scene}", "modifier": f"{id}, {'o' if concept == 'object' else 'object'}"}[kind]
         return f"{pascal(kind)}{{{inside}}}"
 
     kind, result = reply["kind"], "error"
@@ -595,7 +595,8 @@ def ts_command(command):
 
 
 TS_SELF = {"scene": ("this", None, None), "object": ("this.scene", "this.id", None), "mesh": ("this.object.scene", None, "this.object.id"),
-           "modifier": ("this.object.scene", "this.id", "this.object.id"), "material": ("this.scene", "this.id", None)}
+           "modifier": ("this.object.scene", "this.id", "this.object.id"), "material": ("this.scene", "this.id", None),
+           "collection": ("this.scene", "this.id", None)}
 TS_CLASS = {"object": "SceneObject"}
 
 

@@ -3132,6 +3132,60 @@
           },
           {
             "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "new"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument"
+              }
+            ],
+            "command" : "collection.add",
+            "name" : "addCollection",
+            "returns" : {
+              "kind" : "new",
+              "type" : "collection"
+            },
+            "summary" : "Adds a collection."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "collections.list",
+            "name" : "collections",
+            "returns" : {
+              "field" : "collections",
+              "kind" : "pages",
+              "type" : "collection"
+            },
+            "summary" : "Every collection, with its name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "collections.list",
+            "name" : "findCollection",
+            "returns" : {
+              "field" : "collections",
+              "kind" : "named",
+              "type" : "collection"
+            },
+            "summary" : "The one collection with this name."
+          },
+          {
+            "bindings" : [
+
+            ],
+            "command" : "materials.removeUnused",
+            "name" : "removeUnusedMaterials",
+            "summary" : "Deletes every material that no object uses."
+          },
+          {
+            "bindings" : [
 
             ],
             "command" : "selection.get",
@@ -3225,6 +3279,41 @@
             "command" : "object.visibility",
             "name" : "show",
             "summary" : "Shows or hides it in the view."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              },
+              {
+                "argument" : "locked",
+                "field" : "locked",
+                "from" : "argument"
+              }
+            ],
+            "command" : "object.lock",
+            "name" : "lock",
+            "summary" : "Locks it so that it cannot be changed, or unlocks it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "ids",
+                "from" : "self",
+                "list" : true
+              },
+              {
+                "argument" : "collection",
+                "field" : "collectionID",
+                "from" : "argument",
+                "type" : "collection"
+              }
+            ],
+            "command" : "object.collection",
+            "name" : "setCollection",
+            "summary" : "Moves it into a collection."
           },
           {
             "bindings" : [
@@ -3533,11 +3622,118 @@
             "command" : "material.clearTexture",
             "name" : "clearTexture",
             "summary" : "Removes a texture."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              },
+              {
+                "field" : "newMaterialID",
+                "from" : "new"
+              }
+            ],
+            "command" : "material.copy",
+            "name" : "copy",
+            "returns" : {
+              "kind" : "new",
+              "type" : "material"
+            },
+            "summary" : "Makes a copy of it."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "materialID",
+                "from" : "self"
+              }
+            ],
+            "command" : "material.remove",
+            "name" : "remove",
+            "summary" : "Deletes it. No object may use it."
           }
         ],
         "name" : "material",
         "owner" : "scene",
         "summary" : "A named surface."
+      },
+      {
+        "hasID" : true,
+        "methods" : [
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "name",
+                "field" : "name",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "rename",
+            "summary" : "Changes its name."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "visible",
+                "field" : "visible",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "show",
+            "summary" : "Shows or hides its objects in the view."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "locked",
+                "field" : "locked",
+                "from" : "argument",
+                "required" : true
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "lock",
+            "summary" : "Locks its objects so that they cannot be changed, or unlocks them."
+          },
+          {
+            "bindings" : [
+              {
+                "field" : "collectionID",
+                "from" : "self"
+              },
+              {
+                "argument" : "parent",
+                "field" : "parentCollectionID",
+                "from" : "argument",
+                "required" : true,
+                "type" : "collection"
+              }
+            ],
+            "command" : "collection.set",
+            "name" : "setParent",
+            "summary" : "Puts it inside another collection."
+          }
+        ],
+        "name" : "collection",
+        "owner" : "scene",
+        "summary" : "A named group of objects."
       }
     ],
     "plain" : [

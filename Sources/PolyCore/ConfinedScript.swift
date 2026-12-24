@@ -282,8 +282,9 @@ private struct Toolchain {
                 throw ScriptRunError.start("Scripts need Go 1.22 or later. This Mac has \(version).")
             }
         default:
-            // rustup puts a small program in front of the real compiler.
-            program = URL(filePath: try Self.ask(locate("rustc"), ["--print", "sysroot"])).appending(path: "bin/rustc").resolvingSymlinksInPath()
+            // rustup puts a small program in front of the real compiler. It goes by the name it is called with, so the link stays.
+            guard let rustc = ScriptProgram.locate("rustc", environment) else { throw ScriptRunError.start(ScriptProgram.missing("rustc")) }
+            program = URL(filePath: try Self.ask(rustc, ["--print", "sysroot"])).appending(path: "bin/rustc").resolvingSymlinksInPath()
             version = Self.numbers(try Self.ask(program, ["--version"]).split(separator: " ").dropFirst().first.map(String.init) ?? "")
                 .map(String.init).joined(separator: ".")
             guard !Self.numbers(version).lexicographicallyPrecedes([1, 88]) else {

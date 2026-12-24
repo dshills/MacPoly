@@ -1012,6 +1012,29 @@ export class Scene extends Commands {
     return new Material(id, this);
   }
 
+  /** Adds a collection. */
+  async addCollection(name: string): Promise<Collection> {
+    const made = new Collection(newID(), this);
+    await this.collectionAdd({ collectionID: made.id, name });
+    return made;
+  }
+
+  /** Every collection, with its name. */
+  async collections(): Promise<Named<Collection>[]> {
+    return named(await pages(async (page) => this.collectionsList(page).then((found) => ({ total: found.total, records: found.collections }))), (id) => new Collection(id, this));
+  }
+
+  /** The one collection with this name. */
+  async findCollection(name: string): Promise<Collection> {
+    const id = only(await pages(async (page) => this.collectionsList(page).then((found) => ({ total: found.total, records: found.collections }))), "collection", name);
+    return new Collection(id, this);
+  }
+
+  /** Deletes every material that no object uses. */
+  async removeUnusedMaterials(): Promise<void> {
+    await this.materialsRemoveUnused();
+  }
+
   /** The selected objects. The last one is active. */
   async selection(): Promise<SceneObject[]> {
     return (await this.selectionGet()).ids.map((id) => new SceneObject(id, this));
@@ -1055,6 +1078,16 @@ export class SceneObject {
   /** Shows or hides it in the view. */
   async show(visible: boolean): Promise<void> {
     await this.scene.objectVisibility({ ids: [this.id], visible });
+  }
+
+  /** Locks it so that it cannot be changed, or unlocks it. */
+  async lock(locked: boolean): Promise<void> {
+    await this.scene.objectLock({ ids: [this.id], locked });
+  }
+
+  /** Moves it into a collection. */
+  async setCollection(collection: Collection): Promise<void> {
+    await this.scene.objectCollection({ ids: [this.id], collectionID: collection.id });
   }
 
   /** Puts it under a parent without moving it. */
@@ -1466,5 +1499,47 @@ export class Material {
   /** Removes a texture. */
   async clearTexture(channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive"): Promise<void> {
     await this.scene.materialClearTexture({ materialID: this.id, channel });
+  }
+
+  /** Makes a copy of it. */
+  async copy(): Promise<Material> {
+    const made = new Material(newID(), this.scene);
+    await this.scene.materialCopy({ materialID: this.id, newMaterialID: made.id });
+    return made;
+  }
+
+  /** Deletes it. No object may use it. */
+  async remove(): Promise<void> {
+    await this.scene.materialRemove({ materialID: this.id });
+  }
+}
+
+/** A named group of objects. */
+export class Collection {
+  readonly id: string;
+  readonly scene: Scene;
+  constructor(id: string, scene: Scene) {
+    this.id = id;
+    this.scene = scene;
+  }
+
+  /** Changes its name. */
+  async rename(name: string): Promise<void> {
+    await this.scene.collectionSet({ collectionID: this.id, name });
+  }
+
+  /** Shows or hides its objects in the view. */
+  async show(visible: boolean): Promise<void> {
+    await this.scene.collectionSet({ collectionID: this.id, visible });
+  }
+
+  /** Locks its objects so that they cannot be changed, or unlocks them. */
+  async lock(locked: boolean): Promise<void> {
+    await this.scene.collectionSet({ collectionID: this.id, locked });
+  }
+
+  /** Puts it inside another collection. */
+  async setParent(parent: Collection): Promise<void> {
+    await this.scene.collectionSet({ collectionID: this.id, parentCollectionID: parent.id });
   }
 }
