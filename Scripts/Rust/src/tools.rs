@@ -3548,7 +3548,7 @@ pub struct ObjectAddLightTool<'a> {
     pub height: Option<f64>,
     /// Spot light inner cone angle in degrees (default 20).
     pub inner_cone_degrees: Option<f64>,
-    /// Intensity (lux for directional, candela for point/spot).
+    /// Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
     pub intensity: Option<f64>,
     /// Light kind. One of: directional, point, spot, area.
     pub kind: Option<&'a str>,

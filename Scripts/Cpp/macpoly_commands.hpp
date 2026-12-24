@@ -24,7 +24,7 @@ public:
     mp_objects_list_result objects_list(mp_objects_list_fields fields) const { auto result = mp_cmd_objects_list(raw, fields); check(raw); return result; }
     /// Reads one object's name, position, rotation, scale and parent.
     mp_object_get_result object_get(mp_object_get_fields fields) const { auto result = mp_cmd_object_get(raw, fields); check(raw); return result; }
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     mp_object_add_result object_add(mp_object_add_fields fields) const { auto result = mp_cmd_object_add(raw, fields); check(raw); return result; }
     /// Renames an object.
     void object_rename(mp_object_rename_fields fields) const { mp_cmd_object_rename(raw, fields); check(raw); }
@@ -230,7 +230,7 @@ public:
     void fill(mp_parts parts) const { mp_fill(raw, parts); check(raw.scene); }
     /// Turns faces inside out.
     void flip_normals(mp_parts parts) const { mp_flip_normals(raw, parts); check(raw.scene); }
-    /// Makes smaller faces inside faces.
+    /// Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
     void inset(mp_parts parts, mp_inset_settings settings) const { mp_inset(raw, parts, settings); check(raw.scene); }
     /// Adds rings of edges across a strip of faces.
     void loop_cut(mp_parts parts, mp_loop_cut_settings settings = {}) const { mp_loop_cut(raw, parts, settings); check(raw.scene); }

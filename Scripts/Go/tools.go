@@ -2945,7 +2945,7 @@ type ObjectAddLightTool struct {
 	Height *float64 `json:"height,omitempty"`
 	// Spot light inner cone angle in degrees (default 20).
 	InnerConeDegrees *float64 `json:"innerConeDegrees,omitempty"`
-	// Intensity (lux for directional, candela for point/spot).
+	// Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
 	Intensity *float64 `json:"intensity,omitempty"`
 	// Light kind. One of: directional, point, spot, area.
 	Kind *string `json:"kind,omitempty"`

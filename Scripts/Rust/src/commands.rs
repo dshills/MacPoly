@@ -2422,7 +2422,7 @@ impl Scene {
         self.command("object.get", &fields)
     }
 
-    /// Adds a basic shape.
+    /// Adds a basic shape around its origin. Each is 2 m wide, and a cube, sphere, cylinder or cone is 2 m high. A torus is 2.5 m wide and 0.5 m high.
     pub fn object_add(&self, fields: ObjectAddFields) -> Result<ObjectAddResult> {
         self.command("object.add", &fields)
     }
@@ -3035,17 +3035,19 @@ impl MeshOperation for FlipNormals {
     }
 }
 
-/// For `Object::edit`. Makes smaller faces inside faces.
+/// For `Object::edit`. Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual.
 #[derive(Clone, Copy, Default)]
 pub struct Inset {
     pub thickness: f64,
     pub depth: Option<f64>,
+    pub individual: Option<bool>,
 }
 
 impl Fields for Inset {
     fn write(&self, out: &mut Writer) {
         out.field("thickness", &self.thickness);
         out.optional("depth", &self.depth);
+        out.optional("individual", &self.individual);
     }
 }
 

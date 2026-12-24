@@ -1493,7 +1493,7 @@ class Tools:
         color: Linear RGB color [r,g,b] (default [1,1,1]).
         height: Height of an area light in meters (default 1.5).
         inner_cone_degrees: Spot light inner cone angle in degrees (default 20).
-        intensity: Intensity (lux for directional, candela for point/spot).
+        intensity: Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
         kind: Light kind.
         name: Optional light name.
         outer_cone_degrees: Spot light outer cone angle in degrees (default 35).

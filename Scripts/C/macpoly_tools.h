@@ -2572,7 +2572,7 @@ typedef struct {
     mp_vector color; /* Linear RGB color [r,g,b] (default [1,1,1]). */
     mp_number height; /* Height of an area light in meters (default 1.5). */
     mp_number inner_cone_degrees; /* Spot light inner cone angle in degrees (default 20). */
-    mp_number intensity; /* Intensity (lux for directional, candela for point/spot). */
+    mp_number intensity; /* Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene. */
     const char *kind; /* Light kind. One of: directional, point, spot, area. */
     const char *name; /* Optional light name. */
     mp_number outer_cone_degrees; /* Spot light outer cone angle in degrees (default 35). */

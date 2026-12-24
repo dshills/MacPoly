@@ -1222,6 +1222,7 @@ void mp_inset(mp_object object, mp_parts parts, mp_inset_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_put_double(&w, "thickness", settings.thickness);
     if (settings.depth.set) mp_put_double(&w, "depth", settings.depth.value);
+    if (settings.individual.set) mp_put_bool(&w, "individual", settings.individual.value);
     edit(object, parts, "inset", mp_end(&w));
 }
 

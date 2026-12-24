@@ -2078,7 +2078,7 @@ export interface ObjectAddLightTool {
   readonly height?: number;
   /** Spot light inner cone angle in degrees (default 20). */
   readonly innerConeDegrees?: number;
-  /** Intensity (lux for directional, candela for point/spot). */
+  /** Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene. */
   readonly intensity?: number;
   /** Light kind. */
   readonly kind?: "directional" | "point" | "spot" | "area";
