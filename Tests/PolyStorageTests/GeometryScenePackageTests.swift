@@ -82,6 +82,7 @@ final class GeometryScenePackageTests: XCTestCase {
     }
 
     /// Every feature that came with 1.14 needs a rule that turns away a manifest with an older reader version.
+    /// Physics asks for 1.15, and a project may hold both.
     func testTheManifestSchemaAsksForTheReaderOfNewFeatures() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let schema = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("Schemas/manifest.schema.json"))) as? [String: Any])
@@ -97,6 +98,7 @@ final class GeometryScenePackageTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(new.count, 4)
         for feature in new { XCTAssertEqual(allowed[feature.rawValue], ["1.14", "1.14.0", "1.15", "1.15.0", "1.16", "1.16.0"], feature.rawValue) }
         XCTAssertEqual(allowed[PackageFeature.curveTools.rawValue], ["1.16", "1.16.0"])
+        XCTAssertEqual(allowed[PackageFeature.physics.rawValue], ["1.15", "1.15.0", "1.16", "1.16.0"])
         XCTAssertEqual(allowed[PackageFeature.animationEditing.rawValue], ["1.16", "1.16.0"])
     }
 }

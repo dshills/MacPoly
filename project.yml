@@ -353,6 +353,8 @@ targets:
       - path: Sources/MacPoly/StudioGuide.swift
       - path: Sources/MacPoly/StudioPalette.swift
       - path: Sources/MacPoly/ProfileSketch.swift
+      - path: Sources/MacPoly/PhysicsEditing.swift
+      - path: Sources/MacPoly/PhysicsJointEditing.swift
     dependencies:
       - target: PolyCore
       - target: PolyGeometry
@@ -378,6 +380,8 @@ targets:
     platform: macOS
     sources:
       - path: Tests/PolyEvaluationTests
+      - path: Sources/MacPoly/PhysicsEditing.swift
+      - path: Sources/MacPoly/PhysicsController.swift
       - path: Sources/MacPoly/TimelineAxis.swift
       - path: Sources/MacPoly/TimelineViewState.swift
       - path: Sources/MacPoly/KeyEditSession.swift

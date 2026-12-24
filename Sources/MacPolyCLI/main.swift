@@ -94,6 +94,9 @@ private func runCLI() -> CLIExitCode {
     case .fluid(let options):
         return FluidCommand.run(options)
 
+    case .physics(let options):
+        return PhysicsCommand.run(options)
+
     case .mcp(let options):
         return MCPCommand.run(options)
     }

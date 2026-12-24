@@ -111,17 +111,21 @@ public struct StudioRootView: View {
                                                                   uv: uv, viewportOnly: editorState.viewportOnly)
             let totalW = geo.size.width - reserved.right - 2 * AppleStudioMetrics.gutter
             let totalH = geo.size.height - reserved.below
-            let minCenterW: CGFloat = uv ? 741 : 480
+            // Unwrap has its tools in the right-hand panel. In a small window the 3D view gets narrower before the panel goes.
+            let minCenterW: CGFloat = uv ? Self.unwrapMinimum : 480
+            let roomyCenterW: CGFloat = uv ? 741 : 480
             let minCenterH: CGFloat = 320
             let desiredLeftW: CGFloat = CGFloat(editorState.preferences.leftSidebarWidth)
-            let desiredRightW: CGFloat = CGFloat(editorState.preferences.inspectorWidth)
+            let desiredRightW: CGFloat = uv
+                ? min(CGFloat(editorState.preferences.inspectorWidth), max(280, totalW - 1 - minCenterW))
+                : CGFloat(editorState.preferences.inspectorWidth)
             let desiredTimelineH: CGFloat = CGFloat(editorState.preferences.timelineHeight)
             let gutter = AppleStudioMetrics.gutter
 
             // Auto-hide secondary panes before shrinking center below 480x320 (UI-01)
             let allowRight = !editorState.viewportOnly && editorState.showInspector && (totalW - desiredRightW - 1 >= minCenterW)
             let rightW: CGFloat = allowRight ? desiredRightW : 0
-            let allowLeft = !editorState.viewportOnly && editorState.showLeftSidebar && (totalW - rightW - desiredLeftW - (allowRight ? 2 : 1) >= minCenterW)
+            let allowLeft = !editorState.viewportOnly && editorState.showLeftSidebar && (totalW - rightW - desiredLeftW - (allowRight ? 2 : 1) >= roomyCenterW)
             let leftW: CGFloat = allowLeft ? desiredLeftW : 0
 
             let wantTimeline = !editorState.viewportOnly && (editorState.showTimeline || editorState.workspace == .animate)
@@ -153,7 +157,7 @@ public struct StudioRootView: View {
                     }
                     if reserved.right > 0 {
                         WorkspaceArea(editor: editorState, edge: .right, size: reserved.right,
-                                      available: geo.size.width - minCenterW)
+                                      available: geo.size.width - roomyCenterW)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -180,6 +184,9 @@ public struct StudioRootView: View {
         }
     }
 
+    /// The map, the divider and the 3D view. With the panel they fit into the smallest window, which is 1024 wide.
+    private static let unwrapMinimum: CGFloat = 260 + 1 + 440
+
     private var showsUnwrap: Bool { editorState.workspace == .uvMaterials && chrome.surfaceTask == .unwrap }
 
     private var canvas: some View {
@@ -189,7 +196,7 @@ public struct StudioRootView: View {
                     UVCanvasView(editorState: editorState)
                         .frame(minWidth: 260)
                     ViewportContainerView(editorState: editorState, chrome: chrome)
-                        .frame(minWidth: 480, minHeight: 312)
+                        .frame(minWidth: 440, minHeight: 312)
                 }
             } else {
                 ViewportContainerView(editorState: editorState, chrome: chrome)

@@ -277,6 +277,7 @@ public final class SceneEvaluator: Sendable {
     public let priority: ResourcePriority
     private let scheduler: MeshBranchScheduler
     private let surfaceDiagnostics = SurfaceDiagnosticCache()
+    private let meshMotions = MeshMotionPlayback()
 
     public init(maxCacheBytes: Int = defaultMaxCacheBytes, mode: SceneEvaluationMode = .incremental,
                 maxConcurrentBranches: Int = 8, resourceBroker: ResourceBroker = .shared,
@@ -302,6 +303,7 @@ public final class SceneEvaluator: Sendable {
     /// Clears all derived stack and display mesh caches.
     public func clearCaches() {
         surfaceDiagnostics.clear()
+        meshMotions.clear()
         state.withLock { s in
             s.epoch &+= 1
             s.transforms = nil
@@ -484,13 +486,14 @@ public final class SceneEvaluator: Sendable {
             tick: tick
         )
         let pose = animResult.pose
-        let snapshot = pose.projectedSnapshot(from: snapshot)
+        let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clipID, tick: tick, reference: reference)
+        let snapshot = moved.snapshot
         let plan: TransformPlan
         let worldMatrices: [ObjectID: simd_double4x4]
         let timeSeconds = TimeClock.ticksToSeconds(tick)
         let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
         let frame = clipID.flatMap { snapshot.clips[$0]?.nearestFrame(atTick: tick) } ?? TimeClock.nearestFrame(forTicks: tick, fps: fps)
-        var diagnostics = animResult.diagnostics
+        var diagnostics = animResult.diagnostics + moved.diagnostics
         if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
             diagnostics.append(.init(code: "SPZ_PROXY", severity: .warning, message: SPZSource.proxyMessage))
         }
@@ -609,7 +612,8 @@ public final class SceneEvaluator: Sendable {
         let prepare: @Sendable (ObjectID) -> Branch? = { [self] oid in
             prepareBranch(oid: oid, snapshot: snapshot, pose: pose, quality: quality,
                           worldMatrices: worldMatrices, evaluatedSkeletonsByID: skeletons,
-                          timeSeconds: timeSeconds, frame: frame, scope: scope, maxTriangles: maxTriangles, epoch: epoch, reference: reference)
+                          timeSeconds: timeSeconds, frame: frame, scope: scope, motionKeys: moved.keys,
+                          maxTriangles: maxTriangles, epoch: epoch, reference: reference)
         }
         let branches: [ObjectID: Branch]
         let wait: Double
@@ -1125,7 +1129,7 @@ public final class SceneEvaluator: Sendable {
     private func prepareBranch(
         oid: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
         worldMatrices: [ObjectID: simd_double4x4], evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton],
-        timeSeconds: Double, frame: Int, scope: String, maxTriangles: Int, epoch: UInt64, reference: Bool,
+        timeSeconds: Double, frame: Int, scope: String, motionKeys: [ObjectID: String], maxTriangles: Int, epoch: UInt64, reference: Bool,
         sources: SourceBranches = SourceBranches()
     ) -> Branch? {
         guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData,
@@ -1190,6 +1194,7 @@ public final class SceneEvaluator: Sendable {
             }
         } else {
             effectiveBaseMesh = baseMesh
+            if meshData.modifiers.isEmpty, meshData.geometryGraph == nil, snapshot.grooms[oid] == nil { positionKey = motionKeys[oid] }
         }
 
         // 4a. Evaluate or retrieve procedural geometry graph + modifier stack from content-addressed cache
@@ -1208,7 +1213,7 @@ public final class SceneEvaluator: Sendable {
                                             sources: sources) { source in
                     sources.branch(source) {
                         prepareBranch(oid: source, snapshot: snapshot, pose: pose, quality: quality, worldMatrices: worldMatrices,
-                                      evaluatedSkeletonsByID: evaluatedSkeletonsByID, timeSeconds: timeSeconds, frame: frame, scope: scope,
+                                      evaluatedSkeletonsByID: evaluatedSkeletonsByID, timeSeconds: timeSeconds, frame: frame, scope: scope, motionKeys: motionKeys,
                                       maxTriangles: maxTriangles, epoch: epoch, reference: reference, sources: sources)
                     }
                 }
@@ -1433,7 +1438,9 @@ public final class SceneEvaluator: Sendable {
         let clip = clipID ?? snapshot.renderSettings.activeClipID
         let tick = clip.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24)
         let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip, tick: tick).pose
-        let projected = pose.projectedSnapshot(from: snapshot)
+        // Graphs read solved cloth and soft bodies as they stand at this frame.
+        let moved = meshMotions.playing(pose.projectedSnapshot(from: snapshot), clipID: clip, tick: tick, reference: mode == .reference)
+        let projected = moved.snapshot
         let matrices = try ConstraintEvaluator.resolve(snapshot: projected, pose: pose, previous: nil).matrices
         var skeletons: [SkeletonID: EvaluatedSkeleton] = [:]
         for (id, skeleton) in projected.skeletons {
@@ -1446,7 +1453,7 @@ public final class SceneEvaluator: Sendable {
         return try resolveScene(graph, host: host, snapshot: projected, matrices: matrices, scope: scope, epoch: epoch, reference: reference, sources: sources) { id in
             sources.branch(id) {
                 prepareBranch(oid: id, snapshot: projected, pose: pose, quality: quality, worldMatrices: matrices,
-                              evaluatedSkeletonsByID: skeletons, timeSeconds: TimeClock.ticksToSeconds(tick), frame: frame, scope: scope,
+                              evaluatedSkeletonsByID: skeletons, timeSeconds: TimeClock.ticksToSeconds(tick), frame: frame, scope: scope, motionKeys: moved.keys,
                               maxTriangles: maxTriangles, epoch: epoch, reference: reference, sources: sources)
             }
         }.get()

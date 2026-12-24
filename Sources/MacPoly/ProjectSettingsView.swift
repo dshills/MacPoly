@@ -210,6 +210,7 @@ struct ProjectSettingsView: View {
                 Text("Make editable objects and reuse \(plan.item.plan.changes.reused) local dependencies. Editing shared data affects every user.")
             case .append: Text("Copy editable assets into the shot without retaining a link.")
             }
+            ForEach(plan.item.plan.notes, id: \.self) { Text($0).textSelection(.enabled) }
             HStack {
                 Button("Cancel Review") {
                     review = nil

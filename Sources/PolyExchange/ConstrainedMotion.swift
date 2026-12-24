@@ -430,6 +430,8 @@ private struct GraphSourceChanges {
 
     init(_ snapshot: DocumentSnapshot) {
         self.snapshot = snapshot
+        // Solved cloth and soft bodies change shape without any track.
+        shaped.formUnion(MeshMotionExport.moving(snapshot, clipID: snapshot.physics?.result?.clipID))
         for target in snapshot.clips.values.flatMap({ $0.actionTargets(in: snapshot) }) {
             switch target {
             case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): moved.insert(id)

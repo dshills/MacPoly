@@ -18,7 +18,8 @@ internal enum RenderCommand {
         private let sigtermSource: any DispatchSourceSignal
         private let announced = OSAllocatedUnfairLock(initialState: false)
 
-        init(token: RenderCancellationToken) {
+        init(token: RenderCancellationToken,
+             notice: String = "Received interrupt signal; cancelling render and preserving verified frames...\n") {
             signal(SIGINT, SIG_IGN)
             signal(SIGTERM, SIG_IGN)
 
@@ -36,7 +37,7 @@ internal enum RenderCommand {
                     return true
                 }
                 if shouldAnnounce {
-                    CLIIO.writeStderr("Received interrupt signal; cancelling render and preserving verified frames...\n")
+                    CLIIO.writeStderr(notice)
                 }
             }
 
