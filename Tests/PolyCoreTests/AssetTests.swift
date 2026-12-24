@@ -1,4 +1,5 @@
 @testable import PolyCore
+import PolyGeometry
 import simd
 import XCTest
 
@@ -89,6 +90,20 @@ final class AssetTests: XCTestCase {
         XCTAssertEqual(again.scene.objects.count, shop.scene.objects.count + 2)
         let place = try world(again.result.objectID, in: again.scene)
         XCTAssertLessThan(simd_distance(place, SIMD3(1, 0, 2)), 1e-9)
+    }
+
+    func testAModelKeepsItsRecordedMotion() throws {
+        var shop = try shop()
+        let mesh = MeshHandle.cube(), rest = mesh.vertices.map { SIMD3(pgVec3d: $0.position) }
+        let motion = try MeshMotion(mesh: mesh, fps: 24, startFrame: 0, frames: [rest, rest.map { $0 + SIMD3(0, 1, 0) }])
+        shop.scene.meshes[mesh.meshID] = mesh
+        shop.scene.objects[shop.lamp]?.kind = .mesh(MeshObjectData(meshID: mesh.meshID))
+        shop.scene = try applied(.setMeshCaches([shop.lamp: MeshCache(motion: motion, name: "Swing")]), to: shop.scene)
+        XCTAssertTrue(try AssetExtract(.object(shop.chair), from: shop.scene).snapshot.meshCaches.isEmpty)
+        for method in AssetMethod.allCases {
+            let made = try bring(.object(shop.lamp), shop.scene, method, into: .makeEmpty(name: "Room"))
+            XCTAssertEqual(made.scene.meshCaches[try XCTUnwrap(made.result.objectID)]?.name, "Swing", "\(method)")
+        }
     }
 
     func testAPaintedMaterialKeepsItsLayers() throws {

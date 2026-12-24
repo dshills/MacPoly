@@ -119,6 +119,7 @@ private extension DocumentSnapshot {
             }
             objects[id] = object
             grooms[id] = source.grooms[id]
+            meshCaches[id] = source.meshCaches[id]
             for rig in Set(references.flatMap { $0.all(SkeletonID.self) }) where skeletons[rig] == nil {
                 guard let skeleton = source.skeletons[rig] else { continue }
                 skeletons[rig] = skeleton

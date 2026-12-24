@@ -190,6 +190,7 @@ public struct DocumentChangeSet: Sendable {
             domains.formUnion([.time, .metadata])
         }
         if old.physics != new.physics { record(.document, documentID.rawValue, .metadata, .metadata) }
+        if old.meshCaches != new.meshCaches { record(.document, documentID.rawValue, .animation, .time) }
         if old.meshMotions != new.meshMotions { record(.document, documentID.rawValue, .animation, .time) }
         for id in changes(old.grooms, new.grooms) {
             objects.insert(id)

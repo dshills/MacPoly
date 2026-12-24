@@ -217,6 +217,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var physics: ScenePhysics?
     /// Solved cloth and soft bodies. They play with the clip in `physics.result`.
     public var meshMotions: [ObjectID: MeshMotion]
+    /// Recorded or imported points. They play with the timeline, whichever clip is active.
+    public var meshCaches: [ObjectID: MeshCache]
     public var objects: [ObjectID: SceneObject]
     public var objectOrder: [ObjectID]
     public var meshes: [MeshID: MeshHandle]
@@ -259,6 +261,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         paintStacks: [MaterialID: PaintStack] = [:],
         physics: ScenePhysics? = nil,
         meshMotions: [ObjectID: MeshMotion] = [:],
+        meshCaches: [ObjectID: MeshCache] = [:],
         objects: [ObjectID: SceneObject] = [:],
         objectOrder: [ObjectID] = [],
         meshes: [MeshID: MeshHandle] = [:],
@@ -299,6 +302,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.paintStacks = paintStacks
         self.physics = physics
         self.meshMotions = meshMotions
+        self.meshCaches = meshCaches
         self.objects = objects
         self.objectOrder = objectOrder
         self.meshes = meshes
@@ -792,6 +796,13 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("mesh-motion.v1")
             feedString(id.uuidString)
             feedString(meshMotions[id]!.digest)
+        }
+        for id in meshCaches.keys.sorted() {
+            let cache = meshCaches[id]!
+            feedTag("mesh-cache.v1")
+            feedString(id.uuidString)
+            feedString("\(cache.motion.digest)/\(cache.isPlaying)/\(cache.delay)/\(cache.speed)/\(cache.repeats)")
+            feedString(cache.name)
         }
         for host in grooms.keys.sorted() {
             feedTag("groom.v1")
