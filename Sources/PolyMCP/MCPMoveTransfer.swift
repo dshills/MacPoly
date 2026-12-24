@@ -74,14 +74,14 @@ extension MCPToolRegistry {
             }),
             "unmatched": .array(target.joints.filter { made.match.sources[$0.id] == nil }.map { .string($0.name) }),
             "ok": .bool(made.unexpected.isEmpty),
-            "findings": .array(made.check.findings.map { finding in
+            "findings": .array(made.findings.map { finding in
                 var entry: [String: JSONValue] = ["problem": .string(finding.problem.rawValue), "message": .string(finding.message), "fix": .string(finding.fix)]
                 if let frame = finding.frame { entry["frame"] = .int(Int64(frame)) }
                 return .object(entry)
             })
         ]
         if !isDry { reply["clipID"] = .string(made.clip.clipID.uuidString) }
-        let said = notes + made.unexpected.prefix(made.unexpected.count - made.check.findings.count) + made.notes
+        let said = notes + made.unexpected.prefix(made.unexpected.count - made.findings.count) + made.notes
         if !said.isEmpty { reply["notes"] = .array(said.map { .string($0) }) }
         reply["next"] = .string(isDry ? "Call again without dryRun to make the clip." : "Look at a few frames with render_frame.")
         return .json(.object(reply))

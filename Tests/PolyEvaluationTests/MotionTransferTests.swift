@@ -159,6 +159,21 @@ final class MotionTransferTests: XCTestCase {
         }
     }
 
+    /// A preview comes without the long look at every frame. The look finds the same as when both are done at once.
+    func testAMoveCanBeLookedAtLater() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk])), both = try add(CharacterBody(.small), "Friend", at: [2, 0, 0], moves: .init(moves: []), to: hero.scene), scene = both.scene
+        let motion = try SkeletonMotion(try XCTUnwrap(scene.clips[hero.moves[0].clipID]), of: hero.rig, in: scene), hand = try XCTUnwrap(BodyParts(try XCTUnwrap(scene.skeletons[both.rig]))[.leftHand])
+        let quick = try scene.bringMove(motion, to: both.rig, corrections: [hand: JointID?.none], checks: false), whole = try scene.bringMove(motion, to: both.rig, corrections: [hand: JointID?.none])
+        XCTAssertNil(quick.check)
+        XCTAssertEqual(quick.concerns, ["No match for the left hand, so it does not follow the move."])
+        let later = try quick.checked(in: scene), look = try XCTUnwrap(later.check), other = try XCTUnwrap(whole.check)
+        XCTAssertEqual(later.concerns, whole.concerns)
+        XCTAssertEqual(look.findings.map(\.message), other.findings.map(\.message))
+        XCTAssertEqual(later.notes, whole.notes)
+        XCTAssertEqual(later.clip.clipID, quick.clip.clipID)
+        XCTAssertThrowsError(try quick.checked(in: scene, cancelled: { true })) { XCTAssertTrue($0 is CancellationError) }
+    }
+
     func testMissingPartsAreNotCalledGood() throws {
         let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk])), both = try add(CharacterBody(.small), "Friend", at: [2, 0, 0], moves: .init(moves: []), to: hero.scene)
         let parts = BodyParts(try XCTUnwrap(both.scene.skeletons[both.rig])), motion = try SkeletonMotion(try XCTUnwrap(both.scene.clips[hero.moves[0].clipID]), of: hero.rig, in: both.scene)

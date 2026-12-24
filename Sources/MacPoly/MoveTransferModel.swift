@@ -9,7 +9,7 @@ import PolyExchange
 final class MoveTransferModel {
     enum Source: Hashable { case clip(SkeletonID, ClipID), file(ClipID) }
     struct Result: Sendable {
-        let made: BroughtMove
+        var made: BroughtMove
         let source: SkeletonMotion, target: SkeletonMotion
         /// How large the source stands in the project, compared with its bones.
         let sourceSize: Double
@@ -18,8 +18,8 @@ final class MoveTransferModel {
 
     let editor: DocumentEditorState
     private(set) var file: MotionFile?
-    var source: Source? { didSet { if source != oldValue { corrections = [:]; typedName = nil; refresh() } } }
-    var target: SkeletonID? { didSet { if target != oldValue { corrections = [:]; typedName = nil; refresh() } } }
+    var source: Source? { didSet { if source != oldValue { corrections = [:]; typedName = nil; result = nil; refresh() } } }
+    var target: SkeletonID? { didSet { if target != oldValue { corrections = [:]; typedName = nil; result = nil; refresh() } } }
     var settings = MotionTransferSettings() { didSet { if settings != oldValue { refresh() } } }
     private(set) var corrections = [JointID: JointID?]()
     /// The name the person typed. Otherwise the clip is named after the figure and the move.
@@ -31,7 +31,10 @@ final class MoveTransferModel {
     var isBusy: Bool { isReading || isWorking }
     private var isReading = false
     private var isWorking = false
+    /// The move is ready and shown, and every frame of it is being looked at. On a detailed body that takes far longer.
+    private(set) var isChecking = false
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var checking: Task<Void, Never>?
     /// Reading a file goes on while other choices are made.
     @ObservationIgnored private var reading: Task<Void, Never>?
 
@@ -96,6 +99,8 @@ final class MoveTransferModel {
                 guard !Task.isCancelled else { return }
                 isReading = false
                 file = found
+                // Also when the same file is read again.
+                source = nil
                 source = found.clips.first.map { .file($0.id) }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -110,6 +115,8 @@ final class MoveTransferModel {
     /// Works the move out again a moment after the last change.
     func refresh() {
         task?.cancel()
+        checking?.cancel()
+        isChecking = false
         problem = nil
         guard let source, let target else { result = nil; isWorking = false; return }
         if case .clip(target, _) = source {
@@ -134,7 +141,7 @@ final class MoveTransferModel {
                     motion = try file.motion(id, cancelled: { Task.isCancelled })
                 }
                 // Only a look, so the name has to clash with nothing.
-                let made = try scene.bringMove(motion, to: target, corrections: corrections, settings: settings, name: UUID().uuidString, cancelled: { Task.isCancelled })
+                let made = try scene.bringMove(motion, to: target, corrections: corrections, settings: settings, name: UUID().uuidString, checks: false, cancelled: { Task.isCancelled })
                 let after = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
                 guard let clip = after.clips[made.clip.clipID] else { throw PolyCoreError.invalidOperation("The motion could not be written.") }
                 return Result(made: made, source: motion, target: try SkeletonMotion(clip, of: target, in: after, cancelled: { Task.isCancelled }),
@@ -145,6 +152,7 @@ final class MoveTransferModel {
                 guard !Task.isCancelled else { return }
                 result = found
                 isWorking = false
+                check(found, in: scene)
             } catch {
                 guard !Task.isCancelled else { return }
                 result = nil
@@ -154,8 +162,25 @@ final class MoveTransferModel {
         }
     }
 
+    /// Looks at every frame while the preview already plays and settings can change.
+    private func check(_ shown: Result, in scene: DocumentSnapshot) {
+        let before = checking
+        isChecking = true
+        checking = Task {
+            // One look at a time, so quick changes don't pile up.
+            await before?.value
+            guard !Task.isCancelled else { return }
+            let work = Task.detached(priority: .utility) { try shown.made.checked(in: scene, cancelled: { Task.isCancelled }) }
+            let made = try? await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+            guard !Task.isCancelled else { return }
+            if let made { result?.made = made }
+            isChecking = false
+        }
+    }
+
     func stop() {
         task?.cancel()
+        checking?.cancel()
         reading?.cancel()
     }
 

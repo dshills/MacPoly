@@ -223,14 +223,21 @@ struct MoveTransferView: View {
                         if let detail = model.detail { Text(detail).font(.system(size: 11)).foregroundStyle(.secondary) }
                     }
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                } else if model.isBusy {
+                    // Never the words about the move before.
+                    Text("Working the move out…").foregroundStyle(.secondary)
+                } else if let result = model.result, model.isChecking, result.made.concerns.isEmpty {
+                    ProgressView().controlSize(.mini).accessibilityHidden(true)
+                    Text("Looking at every frame… You can already bring the move.").foregroundStyle(.secondary)
                 } else if let result = model.result {
                     let isGood = result.made.concerns.isEmpty
                     Image(systemName: isGood ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(isGood ? Color.green : Color.orange).accessibilityHidden(true)
                     Text(summary(result)).fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-                } else { Text(model.isBusy ? "Working the move out…" : "Choose a move and a figure.").foregroundStyle(.secondary) }
+                } else { Text("Choose a move and a figure.").foregroundStyle(.secondary) }
                 Spacer(minLength: 0)
             }
             .frame(minHeight: 30, alignment: .topLeading)
+            .padding(.bottom, 5)
             .accessibilityIdentifier("macpoly.transfer.result")
             HStack(spacing: 8) {
                 Text("Name")
@@ -249,6 +256,7 @@ struct MoveTransferView: View {
         var words = !concerns.isEmpty ? Array(concerns.prefix(2)) : [made.clip.motion.plantsFeet ? "Looks good. Standing feet stay at their spot." : "The move is ready."]
         if made.speed > 0.05 { words.append(String(format: "Move the figure at %.2f m/s in your game.", made.speed)) }
         words += made.clip.motion.notes.prefix(1)
+        if model.isChecking { words.append("Looking at every frame…") }
         return words.joined(separator: " ")
     }
 

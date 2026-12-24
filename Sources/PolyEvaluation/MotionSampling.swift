@@ -85,21 +85,24 @@ public struct BroughtMove: Sendable {
     public let command: DocumentCommand
     public let clip: TransferredClip
     public let match: BoneMatch
-    /// How the new clip looks to a player.
-    public let check: MotionCheck
+    /// How the new clip looks to a player. Nil when it was not looked at yet, which takes far longer than the move itself on a detailed body.
+    public private(set) var check: MotionCheck?
     /// How large the figure stands in the project, compared with its bones. 1 until somebody resizes it.
     public let size: Double
     /// Parts that the caller left without a match on purpose.
     let leftOut: Set<BodyPart>
+    let skeletonID: SkeletonID
 
     /// How fast the ground passes below the figure as it stands in the project, in meters per second.
     public var speed: Double { clip.motion.speed * size }
 
     /// What does not look right yet, in words for a person. Empty when all is well.
-    public var concerns: [String] { said(match.missing) + check.findings.map(\.message) }
+    public var concerns: [String] { said(match.missing) + findings.map(\.message) }
 
     /// The same for scripts and agents, who know which bones they left out.
-    public var unexpected: [String] { said(match.missing.filter { !leftOut.contains($0) }) + check.findings.map(\.message) }
+    public var unexpected: [String] { said(match.missing.filter { !leftOut.contains($0) }) + findings.map(\.message) }
+
+    public var findings: [MotionCheck.Finding] { check?.findings ?? [] }
 
     private func said(_ missing: [BodyPart]) -> [String] {
         let names = missing.prefix(2).map { "the \($0.title.lowercased())" }.joined(separator: " and ")
@@ -111,25 +114,33 @@ public struct BroughtMove: Sendable {
     public var notes: [String] {
         let resized = abs(size - 1) > 0.005 && clip.motion.speed > 0.05
             ? [String(format: "The figure stands %.2f times as large as it was made. The speed given here counts that in, the speed from a motion check does not.", size)] : []
-        return clip.motion.notes + check.notes + resized
+        return clip.motion.notes + (check?.notes ?? []) + resized
+    }
+
+    /// The same move with a look at every frame of it. `scene` is the project it was made for.
+    public func checked(in scene: DocumentSnapshot, cancelled: () -> Bool = { false }) throws -> BroughtMove {
+        var after = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        guard let made = after.clips[clip.clipID], let now = after.skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("The motion could not be written.") }
+        // The check knows bones by plain names.
+        if (try? HumanBones(now)) == nil, let plain = BodyParts(now).human(now) { after.skeletons[skeletonID] = plain.skeleton }
+        var result = self
+        result.check = try MotionCheck(made, of: skeletonID, in: after, cancelled: cancelled)
+        return result
     }
 }
 
 public extension DocumentSnapshot {
     /// Brings a motion to an armature of this project. Corrections name a source bone by target bone, or nil to leave the target bone out.
-    /// Without a name the clip is called after the figure and the move.
+    /// Without a name the clip is called after the figure and the move. Without `checks` nobody looked at the result yet.
     func bringMove(_ motion: SkeletonMotion, to skeletonID: SkeletonID, corrections: [JointID: JointID?] = [:], settings: MotionTransferSettings = .init(),
-                   name: String? = nil, replaces: Bool = false, shows: Bool = true, cancelled: () -> Bool = { false }) throws -> BroughtMove {
+                   name: String? = nil, replaces: Bool = false, shows: Bool = true, checks: Bool = true, cancelled: () -> Bool = { false }) throws -> BroughtMove {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose the armature that gets the move.") }
         var match = BoneMatch(from: motion.skeleton, to: rig)
         for (target, source) in corrections { match.set(source, for: target) }
         let made = try MotionTransfer.transfer(motion, to: rig, match: match, size: BodyMeasure(of: rig, in: self), settings: settings, cancelled: cancelled)
         let written = try transferCommand(made, to: skeletonID, name: name ?? transferredName(motion.name, from: motion.skeleton, to: rig), replaces: replaces, shows: shows)
-        var after = try DocumentReducer.apply(command: written.command, to: self, selection: .init()).get().snapshot
-        guard let clip = after.clips[written.clip.clipID], let now = after.skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("The motion could not be written.") }
-        // The check knows bones by plain names.
-        if (try? HumanBones(now)) == nil, let plain = BodyParts(now).human(now) { after.skeletons[skeletonID] = plain.skeleton }
-        return BroughtMove(command: written.command, clip: written.clip, match: match, check: try MotionCheck(clip, of: skeletonID, in: after, cancelled: cancelled),
-                           size: rigPlace(of: rig).map { cbrt(abs($0.determinant)) } ?? 1, leftOut: Set(match.missing.filter { part in match.targetParts[part].map { corrections[$0] == .some(.none) } ?? false }))
+        let move = BroughtMove(command: written.command, clip: written.clip, match: match, check: nil,
+                           size: rigPlace(of: rig).map { cbrt(abs($0.determinant)) } ?? 1, leftOut: Set(match.missing.filter { part in match.targetParts[part].map { corrections[$0] == .some(.none) } ?? false }), skeletonID: skeletonID)
+        return checks ? try move.checked(in: self, cancelled: cancelled) : move
     }
 }
