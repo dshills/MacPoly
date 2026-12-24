@@ -431,6 +431,36 @@ final class VolumeRenderTests: XCTestCase {
         check(.metal, (0..<side * side).map { pixels[$0].x }, 0.8 * exp(-1), "live")
     }
 
+    /// Scenes without smoke run shaders that hold nothing of it. All of it is behind one switch that only `VolumeShaderSource` turns on.
+    func testOrdinaryShadersHoldNothingOfSmoke() throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/PolyMetal/Shaders")
+        for (name, text) in [("surfaces", ShaderSources.macPolyShadersMSL), ("path tracer", PathTracerShaderSources.pathTracerMSL),
+                             ("surfaces file", try String(contentsOf: folder.appendingPathComponent("MacPolyShaders.metal"), encoding: .utf8)),
+                             ("path tracer file", try String(contentsOf: folder.appendingPathComponent("MacPolyPathTracer.metal"), encoding: .utf8))] {
+            // One entry for each open #if. True and false belong to the switch, nil to any other condition.
+            var open: [Bool?] = [], switched = 0
+            for (number, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+                let word = line.trimmingCharacters(in: .whitespaces)
+                if word.hasPrefix("#if") {
+                    let ours = word.contains("MACPOLY_VOLUMES")
+                    if ours {
+                        switched += 1
+                        XCTAssertTrue(["#if MACPOLY_VOLUMES", "#ifdef MACPOLY_VOLUMES"].contains(word), "\(name) \(number + 1): \(word)")
+                    }
+                    open.append(ours ? true : nil)
+                } else if word.hasPrefix("#else"), let last = open.popLast() {
+                    open.append(last.map { !$0 })
+                } else if word.hasPrefix("#endif") {
+                    _ = open.popLast()
+                } else if !open.contains(true) {
+                    XCTAssertFalse(word.lowercased().contains("smoke") || word.contains("MACPOLY_VOLUMES"), "\(name) \(number + 1): \(word)")
+                }
+            }
+            XCTAssertTrue(open.isEmpty, name)
+            XCTAssertGreaterThan(switched, 0, "\(name) has no switch, so this test checks nothing")
+        }
+    }
+
     /// The first smoke in a view must not hold up the view while its shaders compile.
     func testLiveViewsDoNotWaitForTheirShaders() throws {
         let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
