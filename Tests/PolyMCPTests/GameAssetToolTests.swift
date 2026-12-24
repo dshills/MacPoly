@@ -67,7 +67,7 @@ final class GameAssetToolTests: XCTestCase {
         try await pack()
         try await call("object_add_primitive", #"{"kind":"cube","name":"Lid"}"#)
         try await call("object_reparent", #"{"object":"Lid","parent":"Barrel"}"#)
-        let check = try await call("game_asset_check", #"{"engine":"unreal"}"#)
+        let check = try await call("game_asset_check", #"{"engine":"unreal","objects":["Mossy Rock","Barrel"]}"#)
         let codes = (check["losses"]?.arrayValue ?? []).compactMap { $0.objectValue?["code"]?.stringValue }
         let allow = String(decoding: try JSONEncoder().encode(codes), as: UTF8.self)
         func settings(_ more: String = "") -> String {

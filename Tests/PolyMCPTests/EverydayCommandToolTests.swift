@@ -54,7 +54,7 @@ final class EverydayCommandToolTests: XCTestCase {
         _ = try await call(registry, "object_add_primitive", ["kind": "cube", "name": "Crate", "translation": .array([.int(1), .int(0), .int(0)])])
         let same = try await call(registry, "object_duplicate", ["object": "Crate"])
         XCTAssertTrue(same["note"]?.stringValue?.contains("offset") == true, "\(same)")
-        XCTAssertEqual(same["translation"], .from(SIMD3<Double>(1, 0, 0)))
+        XCTAssertEqual(same["translation"]?.vec3Value, SIMD3(1, 0, 0))
         let beside = try await call(registry, "object_duplicate", ["object": "Crate", "offset": .array([.int(2), .int(0), .int(0)])])
         XCTAssertNil(beside["note"])
     }

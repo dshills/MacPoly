@@ -63,6 +63,11 @@ struct BuildSteps {
         return "Step \(index + 1), \(step["op"]?.stringValue.map { String($0.prefix(64)) } ?? "without an op")" + (names.isEmpty ? "" : " of \(shown)")
     }
 
+    /// The commands count from 0, which would contradict the step's own number in front.
+    static func withoutNumber(_ message: String) -> String {
+        message.replacingOccurrences(of: #" at command \d+"#, with: "", options: .regularExpression)
+    }
+
     /// Commands that may have been meant: a small slip, the same last word, or the same kind of thing.
     static func near(_ name: String, in known: Set<String>) -> [String] {
         if let slip = MCPToolRegistry.closest(to: name, in: known) { return [slip] }
@@ -244,7 +249,7 @@ extension MCPToolRegistry {
             }
         } catch let error as ScriptError {
             let place = error.command.map { $0 < steps.count ? BuildSteps.place($0, steps, in: scene) + ": " : "" } ?? ""
-            throw MCPToolError(code: error.code.rawValue.uppercased(), message: "\(place)\(error.message) Nothing was changed.",
+            throw MCPToolError(code: error.code.rawValue.uppercased(), message: "\(place)\(BuildSteps.withoutNumber(error.message)) Nothing was changed.",
                                suggestedAction: "Look up the command with build_commands, correct the step and send all steps again.")
         }
         if let outcome = step.outcome {
