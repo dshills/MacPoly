@@ -134,14 +134,13 @@ enum TileCommand {
         do {
             let (loaded, digest) = try PackageLoader.load(packagePath: options.package, command: .render)
             hash = digest
-            var doc = loaded.snapshot
+            let doc = loaded.snapshot
             let clip = try options.clip.map {
                 try EntityResolver.resolveClip(query: $0, in: doc, command: .render, documentHash: digest).id
             } ?? doc.renderSettings.activeClipID
             let camera = try options.camera.map {
                 try EntityResolver.resolveCamera(query: $0, in: doc, command: .render, documentHash: digest).id
-            } ?? doc.renderSettings.activeCameraID
-            doc.renderSettings.activeCameraID = camera
+            } ?? doc.shotCamera(clipID: clip, frame: options.frame)
             let links = try options.links.map { path -> [LightLink] in
                 let source = URL(fileURLWithPath: path)
                 let info = try source.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
@@ -205,7 +204,7 @@ enum TileCommand {
             if options.shutter > 0, options.engine == "cpu" {
                 let cpu = CPUPathTracer()
                 metrics = try TemporalTransport.render(snapshot: doc, clipID: clip, frame: options.frame,
-                    settings: settings, plan: plan, backend: "cpu", strata: options.strata,
+                    cameraObjectID: camera, settings: settings, plan: plan, backend: "cpu", strata: options.strata,
                     checkpointDirectory: checkpoint, isCancelled: cancelled, progress: progress, consume: consume) {
                         packet, batch, crop, deliver in
                     _ = try cpu.renderTiles(packet: packet, settings: batch, plan: crop,
@@ -213,7 +212,7 @@ enum TileCommand {
                 }
             } else if options.shutter > 0 {
                 metrics = try MetalPathTracer().renderTemporalTiles(snapshot: doc, clipID: clip, frame: options.frame,
-                    settings: settings, plan: plan, strata: options.strata, checkpointDirectory: checkpoint,
+                    cameraObjectID: camera, settings: settings, plan: plan, strata: options.strata, checkpointDirectory: checkpoint,
                     isCancelled: cancelled, progress: progress, consume: consume)
             } else if options.engine == "cpu" {
                 metrics = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan,

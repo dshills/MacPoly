@@ -144,8 +144,8 @@ public struct StudioRootView: View {
             let effectiveNodeH: CGFloat = allowNodeEditor
                 ? min(max(nodeDrawerHeight ?? usualNodeH, minNodeDrawerH), maxNodeHForLayout)
                 : 0
-            let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= desiredTimelineH)
-            let timelineH: CGFloat = allowTimeline ? desiredTimelineH : 0
+            let allowTimeline = wantTimeline && (availableBottomH - effectiveNodeH >= min(desiredTimelineH, 180))
+            let timelineH: CGFloat = allowTimeline ? min(desiredTimelineH, availableBottomH - effectiveNodeH) : 0
 
             VStack(spacing: 0) {
                 HStack(spacing: 0) {

@@ -179,11 +179,29 @@ final class VolumeModelTests: XCTestCase {
         XCTAssertEqual(doc.framesWithoutClip, -10..<105)
     }
 
+    /// The news for agents compares objects by hand, so a forgotten property would change without a word.
+    func testAgentsHearAboutSmokeAndItsBakes() throws {
+        var empty = DocumentSnapshot.makeEmpty()
+        let object = SceneObject(name: "Plume", collectionID: empty.rootCollectionID, kind: .empty, volume: SceneVolume(kind: .smoke))
+        empty.objects[object.id] = object
+        empty.objectOrder.append(object.id)
+        empty.collections[empty.rootCollectionID]!.objectIDs.append(object.id)
+        var thicker = empty
+        thicker.objects[object.id]!.volume!.look.density += 1
+        let changed = SceneChanges(from: empty, to: thicker)
+        XCTAssertEqual(changed.lines, ["Changed Plume"])
+        XCTAssertFalse(changed.touched.isEmpty)
+        var baked = empty
+        baked.volumeBakes[object.id] = try .synthetic(dimensions: [8, 8, 8], frameCount: 2, startFrame: 0) { _, _ in (1, 0, 0) }
+        XCTAssertEqual(SceneChanges(from: empty, to: baked).lines, ["Baked Plume"])
+        XCTAssertFalse(SceneChanges(from: empty, to: baked).touched.isEmpty)
+        XCTAssertEqual(SceneChanges(from: baked, to: empty).lines, ["Cleared the bake of Plume"])
+    }
+
     /// Edits hold many objects on the stack, and background threads have little of it.
     func testVolumesAddOnlyAPointerToObjects() throws {
-        XCTAssertEqual(MemoryLayout<Boxed<SceneVolume>>.size, MemoryLayout<Int>.size)
         // 384 bytes when this was written, plus room for six more pointers. Particles and force fields need two of them. At 1,156 an edit in a debug build ran out of the
-        // 544 KB stack of a concurrency thread. Put `@Boxed` on a large new property instead of raising this.
+        // 544 KB stack of a concurrency thread. Keep a large new property in an `Apart`, as `volume` is, instead of raising this.
         XCTAssertLessThanOrEqual(MemoryLayout<SceneObject>.size, 432)
         let doc = DocumentSnapshot.makeEmpty()
         var object = SceneObject(name: "Plume", collectionID: doc.rootCollectionID, kind: .empty)

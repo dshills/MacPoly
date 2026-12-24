@@ -41,6 +41,15 @@ final class PhysicsPlaybackTests: XCTestCase {
         XCTAssertLessThan(zip(a, b).map { simd_distance($0, $1) }.max() ?? .infinity, limit, line: line)
     }
 
+    func testAnEditableCopySaysThatClothStaysWithTheOriginal() throws {
+        let sheet = try scene()
+        XCTAssertTrue(try XCTUnwrap(sheet.doc.editableCopyNote(of: sheet.clip)).hasPrefix("Cloth and soft body motion stays with ‘Physics’."))
+        let copy = try sheet.doc.editableCopyCommand(of: sheet.clip), doc = try run(sheet.doc, copy.command)
+        XCTAssertNil(doc.editableCopyNote(of: copy.clip.id))
+        XCTAssertNil(doc.meshMotion(for: sheet.id, clipID: copy.clip.id))
+        XCTAssertNotNil(doc.meshMotion(for: sheet.id, clipID: sheet.clip))
+    }
+
     func testMotionPlaysAtWholeAndFractionalFrames() throws {
         let (doc, id, clip, frames) = try scene()
         let evaluator = SceneEvaluator(mode: .differential)

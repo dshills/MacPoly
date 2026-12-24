@@ -34,6 +34,42 @@ struct AddPanel: View {
         }
     }
 
+    /// Curve objects and text stay editable, so they are added with their source and not as a mesh.
+    private static func source(_ title: String, _ symbol: String, name: String, keywords: String, _ source: GeometrySource) -> Entry {
+        Entry(id: "source.\(name)", title: title, symbol: symbol, keywords: keywords, picture: { try source.generateMesh(id: MeshID()) }) { $0.addGeometry(source, name: name) }
+    }
+
+    private static func smooth(_ points: [SIMD3<Double>], radius: Double, profile: CurveProfile? = nil) -> CurveSource {
+        let curve = CurveSource(points: points.map { CurvePoint($0) }, basis: .bezier, bevelRadius: radius, profileSides: 16, profile: profile)
+        return (try? curve.applying(.handles(.smooth), to: .all(of: curve)).0) ?? curve
+    }
+
+    private static let curves: [Entry] = [
+        Entry(id: "curve.draw", title: "Draw", symbol: "scribble.variable", keywords: "curve freehand pen bezier line path") { $0.executeCommand(id: "curve.draw") },
+        source("Curve", "point.topleft.down.to.point.bottomright.curvepath", name: "Curve", keywords: "bezier path line",
+               .curve(smooth([[-1.5, 0.3, 0], [-0.5, 1.3, 0], [0.5, 0.3, 0], [1.5, 1.3, 0]], radius: 0.14))),
+        source("Circle", "circle", name: "Curve Circle", keywords: "curve ring bezier loop", .curve({
+            var ring = CurveSource.circle(radius: 1)
+            ring.bevelRadius = 0.12
+            ring.points = ring.points.map { point in
+                func stand(_ p: SIMD3<Double>) -> SIMD3<Double> { p + [0, 1.12, 0] }
+                return CurvePoint(stand(point.position), incoming: point.incoming.map(stand), outgoing: point.outgoing.map(stand))
+            }
+            return ring
+        }())),
+        source("Ribbon", "lines.measurement.horizontal", name: "Ribbon", keywords: "curve flat band strip",
+               .curve({
+                   // Standing on its edge, so that the band shows and not only its rim.
+                   var band = smooth([[-1.5, 0.5, 0], [-0.5, 1.1, 0.5], [0.5, 0.6, -0.5], [1.5, 1.2, 0]], radius: 0.3, profile: CurveProfile(.ribbon))
+                   for i in band.points.indices { band.points[i].tilt = .pi / 2 }
+                   return band
+               }())),
+        source("Frame", "square", name: "Curve Frame", keywords: "curve molding border beam rectangle",
+               .curve(CurveSource(points: [[-1.2, 0.15, 0], [1.2, 0.15, 0], [1.2, 1.75, 0], [-1.2, 1.75, 0]].map { CurvePoint($0) }, cyclic: true,
+                                  bevelRadius: 0.12, profile: CurveProfile(.rounded)))),
+        source("Text", "textformat", name: "3D Text", keywords: "letters type word title", .text(TextSource(text: "Text")))
+    ]
+
     private static let shapes: [Entry] = [
         .mesh("Cube", "cube", name: "Cube", lift: 1, keywords: "box") { .cube() },
         .mesh("Sphere", "circle", name: "Sphere", lift: 1, keywords: "ball uv") { .uvSphere() },
@@ -71,6 +107,12 @@ struct AddPanel: View {
         }
     ]
 
+    /// Figures with bones and ready moves.
+    private static let characters: [Entry] = CharacterBody.Build.allCases.map { build in
+        Entry(id: "character.\(build.rawValue)", title: build.title, symbol: "figure.walk", keywords: "character person hero game rig walk run animated figure",
+              picture: { try CharacterBody(build).make(name: build.title).mesh }) { $0.addCharacter(build) }
+    }
+
     private static let models: [Entry] = [
         .mesh("Palace", "building.columns", name: "OrientalPalace", lift: 0, keywords: "samarkand") { try SilkRoadFantasyGenerators.orientalPalace() },
         .mesh("Stupa", "building", name: "HimalayanStupa", lift: 0, keywords: "himalayan temple") { try HimalayanAlpineGenerators.himalayanStupa() },
@@ -95,7 +137,7 @@ struct AddPanel: View {
 
     var body: some View {
         StudioPanelFrame("Add to Scene", subtitle: "Click a picture to place it at the center of the scene.", width: 432) {
-            StudioSearchField(prompt: "Search shapes, lights and models", text: $search)
+            StudioSearchField(prompt: "Search shapes, characters and lights", text: $search)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     group("Shapes", matching(Self.shapes), columns: 6, height: 56)
@@ -104,12 +146,14 @@ struct AddPanel: View {
                             ExactShapeForm(editor: editor, close: close)
                         }
                     }
+                    group("Curves and Text", matching(Self.curves), columns: 6, height: 56)
+                    group("Characters That Move", matching(Self.characters), columns: 5, height: 84)
                     group("Lights and Camera", matching(Self.lights), columns: 4, height: 48)
                     group("Smoke, Fire and Fog", matching(Self.volumes), columns: 3, height: 48,
                           hint: "Smoke and fire rise from the selected shape, or from a small source of their own.")
                     group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                     group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                    if [Self.shapes, Self.lights, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                    if [Self.shapes, Self.curves, Self.characters, Self.lights, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
                         Text("Nothing matches “\(search)”. The Library has more models.")
                             .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                     }

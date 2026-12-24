@@ -702,6 +702,88 @@ func (s *Scene) RigDriveShape(fields RigDriveShapeFields) error {
 	return s.Command("rig.driveShape", fields, nil)
 }
 
+// CharacterAddFields are the fields of character.add.
+type CharacterAddFields struct {
+	ID          string   `json:"id"`
+	SkeletonID  string   `json:"skeletonID"`
+	Name        string   `json:"name"`
+	Build       *string  `json:"build,omitempty"` // hero, tall, small, stocky, realistic
+	Height      *float64 `json:"height,omitempty"`
+	Head        *float64 `json:"head,omitempty"`
+	Legs        *float64 `json:"legs,omitempty"`
+	Width       *float64 `json:"width,omitempty"`
+	Skin        *Color   `json:"skin,omitempty"`
+	Hair        *Color   `json:"hair,omitempty"`
+	Top         *Color   `json:"top,omitempty"`
+	Bottom      *Color   `json:"bottom,omitempty"`
+	Shoes       *Color   `json:"shoes,omitempty"`
+	Eyes        *Color   `json:"eyes,omitempty"`
+	Translation *Vector  `json:"translation,omitempty"`
+	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
+	Moves       []string `json:"moves,omitempty"`
+	Style       *string  `json:"style,omitempty"` // natural, bouncy, heavy
+	Speed       *float64 `json:"speed,omitempty"`
+	Fps         *int     `json:"fps,omitempty"`
+}
+
+// CharacterAddResult is what character.add returns.
+type CharacterAddResult struct {
+	ID         string           `json:"id"`
+	SkeletonID string           `json:"skeletonID"`
+	Clips      []map[string]any `json:"clips"`
+	Grip       map[string]any   `json:"grip,omitempty"`
+}
+
+// CharacterAdd: Adds a low-poly character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. Colors are linear.
+func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
+	var result CharacterAddResult
+	err := s.Command("character.add", fields, &result)
+	return result, err
+}
+
+// CharacterMovesFields are the fields of character.moves.
+type CharacterMovesFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Name       *string  `json:"name,omitempty"`
+	Moves      []string `json:"moves,omitempty"`
+	Style      *string  `json:"style,omitempty"` // natural, bouncy, heavy
+	Speed      *float64 `json:"speed,omitempty"`
+	Fps        *int     `json:"fps,omitempty"`
+	Replace    *bool    `json:"replace,omitempty"`
+}
+
+// CharacterMovesResult is what character.moves returns.
+type CharacterMovesResult struct {
+	Clips []map[string]any `json:"clips"`
+	Grip  map[string]any   `json:"grip,omitempty"`
+}
+
+// CharacterMoves: Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+func (s *Scene) CharacterMoves(fields CharacterMovesFields) (CharacterMovesResult, error) {
+	var result CharacterMovesResult
+	err := s.Command("character.moves", fields, &result)
+	return result, err
+}
+
+// MotionCheckFields are the fields of motion.check.
+type MotionCheckFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	ClipID     *string  `json:"clipID,omitempty"`
+	Speed      *float64 `json:"speed,omitempty"`
+}
+
+// MotionCheckResult is what motion.check returns.
+type MotionCheckResult struct {
+	Clips []map[string]any `json:"clips"`
+}
+
+// MotionCheck: Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
+func (s *Scene) MotionCheck(fields MotionCheckFields) (MotionCheckResult, error) {
+	var result MotionCheckResult
+	err := s.Command("motion.check", fields, &result)
+	return result, err
+}
+
 // MaterialsListFields are the fields of materials.list.
 type MaterialsListFields struct {
 	Offset *int `json:"offset,omitempty"`

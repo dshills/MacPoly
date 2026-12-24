@@ -7,11 +7,14 @@ public struct PoseChange: Sendable, Equatable {
     public var bones: [JointID: Transform]
     /// World positions by IK constraint.
     public var goals: [UUID: SIMD3<Double>]
-    public init(bones: [JointID: Transform] = [:], goals: [UUID: SIMD3<Double>] = [:]) {
+    /// World positions of the points that elbows and knees aim at, by IK constraint.
+    public var poles: [UUID: SIMD3<Double>]
+    public init(bones: [JointID: Transform] = [:], goals: [UUID: SIMD3<Double>] = [:], poles: [UUID: SIMD3<Double>] = [:]) {
         self.bones = bones
         self.goals = goals
+        self.poles = poles
     }
-    public var isEmpty: Bool { bones.isEmpty && goals.isEmpty }
+    public var isEmpty: Bool { bones.isEmpty && goals.isEmpty && poles.isEmpty }
 }
 
 /// The pose is already what was asked for.
@@ -193,6 +196,7 @@ public extension DocumentSnapshot {
                      keys: PoseKeyTarget? = nil, keysUnchanged: Bool = false, activeClip: ClipID? = nil, label: String) throws -> DocumentCommand {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         guard !change.isEmpty else { throw PolyCoreError.invalidOperation("Nothing changes in this pose.") }
+        guard change.poles.isEmpty else { throw PolyCoreError.invalidOperation("The aim of an elbow or knee is keyed with whole poses.") }
         let table = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0) })
         let animated = (activeClip ?? keys?.clipID).flatMap { clips[$0] }?.actionTargets(in: self) ?? []
         var next = rig, commands = [DocumentCommand](), inserts = [DocumentCommand]()
