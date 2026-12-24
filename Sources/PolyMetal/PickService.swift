@@ -580,7 +580,9 @@ public enum PickService {
 
                 let interpDepth = p0.z + (p1.z - p0.z) * t
                 guard interpDepth >= 0.0, interpDepth <= 1.0 else { continue }
-                let worldClosest = w0 + (w1 - w0) * t
+                // The share of the edge on screen is not the share in the world: perspective shortens the far end.
+                let near = (vp * SIMD4<Double>(w0, 1)).w, far = (vp * SIMD4<Double>(w1, 1)).w
+                let worldClosest = w0 + (w1 - w0) * (t * near / (t * near + (1 - t) * far))
                 let screenClosest = a + (b - a) * t
 
                 if !xRay && isPointOccluded(
