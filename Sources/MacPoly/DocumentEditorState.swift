@@ -335,6 +335,10 @@ public final class DocumentEditorState {
     var collectionMove: CollectionMove?
     var arrangeSelection: ArrangeSelection?
     var renameSelection: RenameSelection?
+    /// The object, collection or material whose library entry is being edited.
+    var assetEditing: AssetEditing?
+    /// Opens the Library on the artist's own assets. The window sets it.
+    @ObservationIgnored var onBrowseAssets: (@MainActor () -> Void)?
     public var isCommandPalettePresented: Bool = false
     public var isShortcutOverlayPresented: Bool = false
     // This session is local to the open shot. It grants no persistent access.
@@ -4173,6 +4177,9 @@ public final class DocumentEditorState {
                 await Task.yield()
                 self?.beginArrangeObjects()
             }
+        case "asset.add":
+            if let id = selection.activeObjectID ?? selection.selectedObjectIDs.first { editAsset(.object(id)) }
+        case "asset.browse": onBrowseAssets?()
         case "edit.batchRename":
             Task { @MainActor [weak self] in
                 await Task.yield()
