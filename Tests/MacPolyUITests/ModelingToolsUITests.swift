@@ -380,6 +380,43 @@ final class ModelingToolsUITests: XCTestCase {
         XCTAssertTrue(building.waitForNonExistence(timeout: 5), "One undo must take the building away.")
     }
 
+    /// The colors of a building go into the palette from command search, and the button beside a color lets go of it and undoes in one step.
+    @MainActor
+    func testABuildingColorFollowsThePaletteAndLetsGo() throws {
+        app = isolatedMacPolyApp()
+        app.launch()
+        XCTAssertTrue(element("macpoly.sceneTree.object.Cube").waitForExistence(timeout: 12))
+        for words in ["building", "collect palette"] {
+            app.typeKey("p", modifierFlags: [.command, .shift])
+            let search = element("macpoly.commandPalette.searchField")
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            search.typeText(words + "\r")
+            XCTAssertTrue(search.waitForNonExistence(timeout: 5), "Return must run the command.")
+            XCTAssertTrue(element("macpoly.sceneTree.object.Building").waitForExistence(timeout: 10))
+        }
+        let floors = element("macpoly.inspector.geometryNodes.input.floors"), walls = element("macpoly.inspector.geometryNodes.palette.wallColor")
+        XCTAssertTrue(floors.waitForExistence(timeout: 8))
+        let inspector = floors.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<15 where !(walls.exists && walls.isHittable) { inspector.scroll(byDeltaX: 0, deltaY: -120) }
+        XCTAssertTrue(walls.waitForExistence(timeout: 5), "A color setting must have the palette button.")
+        waitForLabel(walls, "follows")
+        walls.click()
+        let stop = app.menuItems["Stop Following"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "The menu must offer to let go.")
+        stop.click()
+        waitForLabel(walls, "Palette color for")
+        app.typeKey("z", modifierFlags: .command)
+        waitForLabel(walls, "follows")
+    }
+
+    @MainActor
+    private func waitForLabel(_ item: XCUIElement, _ words: String) {
+        let said = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            MainActor.assumeIsolated { "\(item.label) \(item.title)".contains(words) }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [said], timeout: 6), .completed, "The button must say \(words), not \(item.label) \(item.title).")
+    }
+
     /// Inset on a whole cube starts with Each Face on, because its faces have no common border, and the switch can be clicked.
     @MainActor
     func testInsetGivesEveryFaceItsOwnBorder() throws {
