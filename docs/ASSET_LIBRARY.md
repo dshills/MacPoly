@@ -4,7 +4,7 @@ Keep models, materials, worlds, poses, geometry nodes and groups of nodes from a
 
 ## Keep something
 
-Right-click an object or collection in the Scene panel and choose **Add to Library**, or choose **Edit > Add to Library** for the selected object. MacPoly draws its picture. Catalog, tags, author and description are optional. To keep a material or the scene's world, open **Library > Assets** and choose it from the **Libraries** menu.
+Right-click an object or collection in the Scene panel and choose **Add to Library**, or choose **Edit > Add to Library** for the selected object. MacPoly draws its picture, also when an AI agent adds the asset. Catalog, tags, author and description are optional. To keep a material or the scene's world, open **Library > Assets** and choose it from the **Libraries** menu.
 
 To keep a pose, open **Saved Poses** while posing, save it, and choose **Add to Library**. To keep geometry nodes, use **Add to Library** below the nodes in the inspector. To keep one group of nodes, open it in the node editor and choose **Add to Library** beside its name, or use **Add Group to Library** in the inspector. All of these are in the **Edit** menu and in command search too.
 

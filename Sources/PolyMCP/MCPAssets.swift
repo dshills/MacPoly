@@ -31,7 +31,8 @@ extension MCPToolRegistry {
                 "world": S.boolean("mark and unmark: true for the sky, light and finish of the scene."),
                 "tags": S.array(items: S.string("Tag"), description: "mark: words to find it by."),
                 "author": S.string("mark: who made it."),
-                "summary": S.string("mark: a short description.")
+                "summary": S.string("mark: a short description."),
+                "picture": S.boolean("mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.")
             ], required: ["action"]))]
     }()
 
@@ -165,7 +166,17 @@ extension MCPToolRegistry {
                 let after = try await host.applyCommand(AssetMark.remove([target], in: snapshot), label: nil).snapshot
                 return .json(.object(["revision": .int(Int64(after.revision)), "assetID": .string(target.id.uuidString), "name": .string(snapshot.assetName(target) ?? "")]))
             }
-            var mark = snapshot.asset(target) ?? AssetMark(target: target)
+            if let raw = args["picture"], !raw.isNull, raw.boolValue == nil { throw fail("'picture' is not true or false.", "Give 'picture' as true or false.") }
+            var picture: ImageResource?, trouble: String?
+            if snapshot.asset(target) == nil || args["picture"]?.boolValue == true {
+                // An asset without a picture is still useful, so a failure here is only reported.
+                do { picture = try await renderEngine.pictures.assetPicture(target, in: snapshot) } catch { trouble = error.localizedDescription }
+                try Task.checkCancellation()
+            }
+            // Drawing takes a moment, and the artist may have changed the project meanwhile.
+            let current = await host.readSnapshot()
+            guard current.assetName(target) != nil else { throw fail("It was deleted while its picture was drawn.", "Use action list to see what is there.") }
+            var mark = current.asset(target) ?? AssetMark(target: target)
             if args["catalog"] != nil { mark.catalog = try text("catalog") ?? "" }
             if args["author"] != nil { mark.author = try text("author") ?? "" }
             if args["summary"] != nil { mark.summary = try text("summary") ?? "" }
@@ -175,10 +186,12 @@ extension MCPToolRegistry {
                 }
                 mark.tags = tags
             }
-            let after = try await host.applyCommand(AssetMark.set(mark, in: snapshot), label: nil).snapshot
+            let after = try await host.applyCommand(AssetMark.set(mark, preview: picture, in: current), label: nil).snapshot
             guard let entry = AssetCatalog.assets(in: after, url: file).first(where: { $0.target == target }) else { throw fail("The asset is gone.", "Try again.") }
-            return .json(.object(["revision": .int(Int64(after.revision)), "asset": Self.assetReport(entry),
-                                  "next": .string("Save the project. Other projects can use the asset from then on.")]))
+            var result: [String: JSONValue] = ["revision": .int(Int64(after.revision)), "asset": Self.assetReport(entry),
+                                               "next": .string("Save the project. Other projects can use the asset from then on.")]
+            if let trouble { result["notes"] = .array([.string("The asset is kept, but its picture could not be drawn: \(trouble) Use mark with picture true to try again.")]) }
+            return .json(.object(result))
         default: throw fail("There is no such action.", "Use list, use, mark or unmark.")
         }
     }
