@@ -10,7 +10,7 @@ public extension DocumentSnapshot {
         try validateSculpts()
         try validateActions()
         try propertyAnimation?.validate(in:self)
-        do { try validatePhysics(); try validateMeshCaches() } catch { throw LibraryError(error.localizedDescription) }
+        do { try validatePhysics(); try validateMeshCaches(); try validateVolumes() } catch { throw LibraryError(error.localizedDescription) }
         guard Set(objectOrder) == Set(objects.keys), objectOrder.count == objects.count,
               collections[rootCollectionID]?.parentID == nil, collections[rootCollectionID] != nil else {
             throw LibraryError("Incomplete library hierarchy or duplicate object order.")
@@ -77,7 +77,8 @@ public extension DocumentSnapshot {
                 throw LibraryError("The material on \(object.name) was removed. Keep its local copy or reassign it.")
             }
             for modifier in data.modifiers {
-                if let target = modifier.kind.targetObjectID, objects[target]?.kind.meshData == nil {
+                if modifier.targetObjectIDs.contains(where: { objects[$0] == nil }) || modifier.imageIDs.contains(where: { images[$0] == nil })
+                    || (modifier.kind.shaping == nil && modifier.kind.targetObjectID.map { objects[$0]?.kind.meshData == nil } == true) {
                     throw LibraryError("Missing modifier target for \(object.name).")
                 }
             }

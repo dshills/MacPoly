@@ -76,6 +76,18 @@
         }
       }
     },
+    "volumeBakes": {
+      "description": "Objects with baked smoke or fire. Each one has a member volumes/<objectID>.mpvolumes, described in mpvolumes.layout.md.",
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["objectID", "digest"],
+        "properties": {
+          "objectID": { "$ref": "#/$defs/uuid" },
+          "digest": { "description": "SHA-256 of the member.", "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    },
     "meshCaches": {
       "description": "Mesh objects with recorded or imported points for every frame. Each one has a member caches/<objectID>.mpmotion, described in mpmotion.layout.md. While one plays, it stands in for bones and shape keys. Requires the mesh-cache.v1 package feature.",
       "type": "array", "minItems": 1, "maxItems": 100000,
@@ -1445,8 +1457,21 @@
             "convexHull",
             "triangulate",
             "flipFaces",
-            "shadeSmooth"
+            "shadeSmooth",
+            "group"
           ]
+        },
+        "group": {
+          "description": "The group that a node of kind 'group' stands for, by its ID in the graph's groups. Requires the geometry-groups.v1 package feature.",
+          "$ref": "#/$defs/uuid"
+        },
+        "ports": {
+          "description": "What goes in or out, on the input and output node inside a group.",
+          "type": "array", "maxItems": 64,
+          "items": {
+            "type": "object", "required": ["id", "name", "type"],
+            "properties": { "id": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 }, "type": { "enum": ["geometry", "points", "curve"] } }
+          }
         },
         "canvasPosition": {
           "type": "array",
@@ -1563,6 +1588,7 @@
               "value": { "type": "object" },
               "minimum": { "type": "number" },
               "maximum": { "type": "number" },
+              "panel": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The heading the setting is shown under. Requires the geometry-groups.v1 package feature. Omitted when it has none of its own." },
               "targets": {
                 "type": "array", "maxItems": 64,
                 "items": {
@@ -1576,6 +1602,20 @@
         "inputValues": {
           "description": "What this object chose, by input ID. A missing entry uses the default.",
           "type": "object", "additionalProperties": { "type": "object", "required": ["type", "value"] }
+        },
+        "groups": {
+          "description": "Every group that the graph uses, also inside other groups. Requires the geometry-groups.v1 package feature. Omitted when there are none.",
+          "type": "array", "maxItems": 256,
+          "items": {
+            "type": "object", "required": ["id", "name", "nodes", "links", "inputs"],
+            "properties": {
+              "id": { "$ref": "#/$defs/uuid" },
+              "name": { "type": "string", "minLength": 1 },
+              "nodes": { "type": "array", "items": { "type": "object" } },
+              "links": { "type": "array", "items": { "$ref": "#/$defs/geometryLink" } },
+              "inputs": { "$ref": "#/$defs/geometryGraph/properties/inputs" }
+            }
+          }
         }
       },
       "required": [
@@ -1732,6 +1772,92 @@
         "fabric": { "$ref": "#/$defs/physicsFabric" }
       }
     },
+    "sceneVolume": {
+      "description": "Smoke, fire or fog in a box centred on an empty object. Requires the scene-volumes.v1 package feature.",
+      "type": "object",
+      "required": ["kind", "size", "look"],
+      "properties": {
+        "kind": { "enum": ["smoke", "fire", "fog"] },
+        "size": { "description": "Sides of the box in meters, before the scale of the object.", "type": "array", "items": { "type": "number", "minimum": 0.1, "maximum": 100 }, "minItems": 3, "maxItems": 3 },
+        "look": {
+          "type": "object",
+          "required": ["density", "color", "anisotropy", "glow", "temperature"],
+          "properties": {
+            "density": { "type": "number", "minimum": 0, "maximum": 1000 },
+            "color": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 },
+            "anisotropy": { "type": "number", "minimum": -0.95, "maximum": 0.95 },
+            "glow": { "type": "number", "minimum": 0, "maximum": 10000 },
+            "temperature": { "description": "Kelvin.", "type": "number", "minimum": 500, "maximum": 20000 },
+            "flameDetail": { "description": "Fine tongues that are added to flames when they are drawn. Older projects have none stored and use 0.55.", "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "simulation": { "$ref": "#/$defs/gasSettings" },
+        "fog": {
+          "description": "Fog only.",
+          "type": "object",
+          "required": ["falloff", "height", "edge", "noise", "noiseSize", "drift", "seed"],
+          "properties": {
+            "falloff": { "enum": ["uniform", "height"] },
+            "height": { "type": "number", "minimum": 0.001, "maximum": 1000 },
+            "edge": { "type": "number", "minimum": 0, "maximum": 1 },
+            "noise": { "type": "number", "minimum": 0, "maximum": 1 },
+            "noiseSize": { "type": "number", "minimum": 0.01, "maximum": 1000 },
+            "drift": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+            "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+          }
+        }
+      }
+    },
+    "gasSettings": {
+      "description": "Smoke and fire only.",
+      "type": "object",
+      "required": ["cells", "startFrame", "endFrame", "buoyancy", "weight", "swirl", "turbulence", "fade", "cooling", "burn", "emitters", "obstacles", "openSides", "seed"],
+      "properties": {
+        "cells": { "description": "Along the longest side.", "type": "integer", "minimum": 8, "maximum": 256 },
+        "startFrame": { "type": "integer", "minimum": -1000000, "maximum": 1000000 },
+        "endFrame": { "type": "integer", "minimum": -1000000, "maximum": 2000000 },
+        "buoyancy": { "type": "number", "minimum": -1000, "maximum": 1000 },
+        "weight": { "type": "number", "minimum": -1000, "maximum": 1000 },
+        "swirl": { "type": "number", "minimum": 0, "maximum": 10 },
+        "turbulence": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "fade": { "type": "number", "minimum": 0, "maximum": 100 },
+        "cooling": { "type": "number", "minimum": 0, "maximum": 100 },
+        "burn": { "type": "number", "minimum": 0, "maximum": 100 },
+        "emitters": {
+          "type": "array", "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["objectID", "isEnabled", "smoke", "heat", "fuel", "speed", "inheritsMotion"],
+            "properties": {
+              "objectID": { "$ref": "#/$defs/uuid" },
+              "name": { "description": "Kept when the object was deleted.", "type": "string" },
+              "isEnabled": { "type": "boolean" },
+              "smoke": { "type": "number", "minimum": 0, "maximum": 1000 },
+              "heat": { "type": "number", "minimum": 0, "maximum": 1000 },
+              "fuel": { "type": "number", "minimum": 0, "maximum": 1000 },
+              "speed": { "type": "number", "minimum": -100, "maximum": 100 },
+              "inheritsMotion": { "type": "number", "minimum": 0, "maximum": 1 },
+              "startFrame": { "type": "integer" },
+              "endFrame": { "type": "integer" }
+            }
+          }
+        },
+        "obstacles": {
+          "type": "array", "maxItems": 16,
+          "items": {
+            "type": "object",
+            "required": ["objectID", "isEnabled"],
+            "properties": {
+              "objectID": { "$ref": "#/$defs/uuid" },
+              "name": { "description": "Kept when the object was deleted.", "type": "string" },
+              "isEnabled": { "type": "boolean" }
+            }
+          }
+        },
+        "openSides": { "type": "array", "uniqueItems": true, "items": { "enum": ["left", "right", "bottom", "top", "back", "front"] } },
+        "seed": { "type": "integer", "minimum": 0, "maximum": 4294967295 }
+      }
+    },
     "physicsFabric": {
       "description": "Cloth and soft body settings.",
       "type": "object",
@@ -1884,6 +2010,7 @@
         "gameAsset": { "$ref": "#/$defs/gameAsset" },
         "surfaceWear": { "$ref": "#/$defs/surfaceWear" },
         "physics": { "$ref": "#/$defs/objectPhysics" },
+        "volume": { "$ref": "#/$defs/sceneVolume" },
         "meshID": {
           "description": "UUID referencing meshes/<meshID>.mpmesh (required when kind == 'mesh'). Multiple mesh objects may share the same meshID for linked instancing.",
           "$ref": "#/$defs/nullableUUID"
@@ -1894,6 +2021,16 @@
           "items": {
             "$ref": "#/$defs/nullableUUID"
           }
+        },
+        "vertexGroups": {
+          "description": "Named areas of a mesh. Each lists its vertices by persistent ID, written as decimal text, with one weight each. A vertex that is not listed weighs nothing. Requires the vertex-groups.v1 package feature.",
+          "type": "array",
+          "items": { "type": "object", "required": ["id", "name", "vertices", "weights"], "additionalProperties": false, "properties": {
+            "id": { "$ref": "#/$defs/uuid" },
+            "name": { "description": "Different from the other groups of the object.", "type": "string", "minLength": 1, "maxLength": 127 },
+            "vertices": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[0-9]+$" } },
+            "weights": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 } }
+          } }
         },
         "modifiers": {
           "description": "Ordered object-space modifier stack evaluated against the shared base mesh (GEO-03; used when kind == 'mesh').",
@@ -2074,6 +2211,20 @@
           "description": "Solidify: generate rim faces bridging open sheet boundaries.",
           "type": "boolean"
         },
+        "reach": {
+          "description": "Limits the modifier to a part of the mesh: inverted, and exactly one of the others. Without it the modifier works everywhere. Requires the vertex-groups.v1 package feature.",
+          "type": "object", "required": ["inverted"], "minProperties": 2, "maxProperties": 2, "additionalProperties": false,
+          "properties": {
+            "inverted": { "description": "Works on what is outside the area instead.", "type": "boolean" },
+            "group": { "description": "The id of a vertex group of this object.", "$ref": "#/$defs/uuid" },
+            "bone": { "description": "The points that a bone moves, by its skin weights.", "$ref": "#/$defs/uuid" },
+            "mask": { "description": "The painted sculpt mask.", "const": true },
+            "height": { "description": "From where the area begins to where it is full, in meters along one of the object's own axes.", "type": "object", "required": ["axis", "from", "to"], "additionalProperties": false, "properties": { "axis": { "enum": ["x", "y", "z"] }, "from": { "type": "number" }, "to": { "type": "number" } } },
+            "near": { "description": "Near another object: full up to one distance in meters, and gone at the other.", "type": "object", "required": ["object", "full", "end"], "additionalProperties": false, "properties": { "object": { "$ref": "#/$defs/uuid" }, "full": { "type": "number", "minimum": 0 }, "end": { "type": "number", "minimum": 0 } } },
+            "picture": { "description": "The bright part of an image on the mesh.", "type": "object", "required": ["image", "uvLayer"], "additionalProperties": false, "properties": { "image": { "$ref": "#/$defs/uuid" }, "uvLayer": { "type": ["integer", "null"], "minimum": 0, "maximum": 4294967295 } } }
+          }
+        },
+        "hiddenIn": { "description": "Where the modifier is left out, as a sum: 1 the 3D view, 2 Edit mode, 4 final renders. Requires the vertex-groups.v1 package feature.", "type": "integer", "minimum": 0, "maximum": 7 },
         "surface": {
           "type": "object",
           "minProperties": 1,
@@ -2086,7 +2237,22 @@
             "weld": { "type": "object", "required": ["_0"] },
             "lattice": { "type": "object", "required": ["_0"] },
             "curve": { "type": "object", "required": ["_0"] },
-            "curveArray": { "type": "object", "required": ["_0"] }
+            "curveArray": { "type": "object", "required": ["_0"] },
+            "shape": {
+              "description": "Requires the vertex-groups.v1 package feature. Each holds its settings in _0, except hide and triangulate, which have none.",
+              "type": "object", "required": ["_0"], "additionalProperties": false,
+              "properties": { "_0": { "type": "object", "minProperties": 1, "maxProperties": 1, "additionalProperties": false, "properties": {
+                "relief": { "type": "object", "required": ["_0"] },
+                "waves": { "type": "object", "required": ["_0"] },
+                "hide": { "type": "object", "maxProperties": 0 },
+                "triangulate": { "type": "object", "maxProperties": 0 },
+                "span": { "type": "object", "required": ["_0"] },
+                "build": { "type": "object", "required": ["_0"] },
+                "follow": { "type": "object", "required": ["_0"] },
+                "body": { "type": "object", "required": ["_0"] },
+                "project": { "type": "object", "required": ["_0"] }
+              } } }
+            }
           }
         },
         "levels": {
@@ -2186,6 +2352,7 @@
             "fit": { "enum": ["automatic", "horizontal", "vertical"] },
             "shiftX": { "type": "number", "minimum": -10, "maximum": 10 },
             "shiftY": { "type": "number", "minimum": -10, "maximum": 10 },
+            "squeeze": { "description": "Of a wide-screen (anamorphic) lens. 1 when absent.", "type": "number", "minimum": 0.1, "maximum": 10 },
             "focus": {
               "type": "object",
               "required": ["enabled", "distance", "objectID", "point", "fStop", "blades", "bladeRotationDegrees"],

@@ -21,7 +21,8 @@ protocol PointTool: AnyObject {
     func selectAll(_ editor: DocumentEditorState)
     func invert(_ editor: DocumentEditorState)
     func clear(_ editor: DocumentEditorState)
-    func boxSelect(_ box: CGRect, additive: Bool, view: QuadDrawTool.Lens?, editor: DocumentEditorState)
+    /// Changes the selection by the points that lie in any of the areas.
+    func select(in areas: [ScreenRegion], _ way: SelectionCombine, view: QuadDrawTool.Lens?, editor: DocumentEditorState)
     func press(_ point: NSPoint, toggle: Bool, clicks: Int, view: QuadDrawTool.Lens?, editor: DocumentEditorState) -> PointPress?
     /// The button came up where it went down.
     func clicked(_ editor: DocumentEditorState)

@@ -1,0 +1,232 @@
+import XCTest
+@testable import PolyCore
+
+/// Deleting an object takes its own animation with it and nothing else.
+final class DeletedAnimationTests: XCTestCase {
+    private var scene = DocumentSnapshot.makeDefault()
+    private var box = ObjectID(), other = ObjectID(), child = ObjectID(), camera = ObjectID()
+    private var clip = ClipID(), moves = ClipID()
+
+    override func setUpWithError() throws {
+        box = try XCTUnwrap(scene.defaultInitialSelection.activeObjectID)
+        camera = try XCTUnwrap(scene.objects.values.first { $0.kind.cameraData != nil }).id
+        let source = try XCTUnwrap(scene.objects[box])
+        for (name, parent) in [("Other", nil), ("Child", box)] as [(String, ObjectID?)] {
+            var object = SceneObject(name: name, collectionID: source.collectionID, kind: source.kind)
+            object.parentID = parent
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[source.collectionID]?.objectIDs.append(object.id)
+            if parent == nil { other = object.id } else { child = object.id }
+        }
+        let tracks = [box, other, child].map { AnimationTrack(target: .objectTranslation($0), keyframes: [
+            .init(tick: 0, value: .vec3(.zero)), .init(tick: 480, value: .vec3(.one))]) }
+        let source2 = AnimationClip(name: "Moves", endFrame: 48, tracks: tracks)
+        var shot = AnimationClip(name: "Shot", endFrame: 96, tracks: tracks.map { .init(target: $0.target, keyframes: $0.keyframes) })
+        shot.action = ActionSettings(
+            layers: [.init(name: "Base", strips: [.init(clip: source2)])],
+            channels: shot.tracks.map { .init(trackID: $0.id, modifiers: [.stepped(ticks: 40)]) },
+            markers: [.init(name: "Start", tick: 0), .init(name: "Cut", tick: 480, camera: camera)])
+        clip = shot.id
+        moves = source2.id
+        scene.clips = [shot.id: shot, source2.id: source2]
+        scene.renderSettings.activeClipID = shot.id
+        scene.renderSettings.activeCameraID = camera
+
+        var animation = PropertyAnimation()
+        for id in [box, other, child] {
+            let speed = CustomProperty(objectID: id, key: "Speed", value: 2.5)
+            animation.custom.append(speed)
+            animation.curves += [curve(.init(id.rawValue, .scaleX)), curve(speed.path)]
+            animation.drivers.append(.init(target: .init(id.rawValue, .locationY), expression: "speed * 2", variables: ["speed": speed.path]))
+        }
+        animation.curves.append(curve(.init(camera.rawValue, .cameraShiftX)))
+        scene.propertyAnimation = animation
+        try animation.validate(in: scene)
+        try scene.validateActions()
+    }
+
+    /// Two keys with tangents, a weighted handle, an ease and a modifier.
+    private func curve(_ target: AnimatedPath) -> PropertyCurve {
+        let id = TrackID()
+        let keys = [Keyframe(tick: 0, value: .scalar(0.5), interpolation: .cubicHermite, inTangent: [0.1], outTangent: [0.2]),
+                    Keyframe(tick: 480, value: .scalar(1), interpolation: .cubicHermite, inTangent: [0.3], outTangent: [0.4])]
+        return .init(id: id, clipID: clip, target: target, keys: keys, channel: .init(
+            trackID: id, handles: [.init(keyID: keys[0].id, incoming: 0.25, outgoing: 0.5)], modifiers: [.affine(scale: 1, offset: 0)],
+            eases: [.init(keyID: keys[1].id, curve: .init(.sine, .easeIn))]))
+    }
+
+    private func delete(_ ids: [ObjectID], keepChildren: Bool = false, from start: DocumentSnapshot? = nil) throws -> DocumentSnapshot {
+        try DocumentReducer.apply(command: .deleteObjects(objectIDs: ids, keepChildren: keepChildren), to: start ?? scene, selection: .init()).get().snapshot
+    }
+
+    /// Reads the animation as it is written, so a reference in any field is found.
+    private func assertGone(_ ids: [ObjectID], in doc: DocumentSnapshot, line: UInt = #line) throws {
+        let encoder = JSONEncoder()
+        let texts = try [encoder.encode(Array(doc.clips.values)), encoder.encode(doc.propertyAnimation ?? .init()), encoder.encode(Array(doc.objects.values))]
+            .map { String(decoding: $0, as: UTF8.self) }
+        for id in ids {
+            XCTAssertNil(doc.objects[id], line: line)
+            for text in texts { XCTAssertFalse(text.contains(id.uuidString), "Something still points to a deleted object.", line: line) }
+        }
+        XCTAssertNoThrow(try doc.propertyAnimation?.validate(in: doc), line: line)
+        XCTAssertNoThrow(try doc.validateActions(), line: line)
+    }
+
+    private func assertUntouched(_ ids: [ObjectID], in doc: DocumentSnapshot, line: UInt = #line) {
+        let owners = Set(ids.map(\.rawValue)), before = scene.propertyAnimation!
+        XCTAssertEqual(doc.propertyAnimation, .init(curves: before.curves.filter { owners.contains($0.target.owner) },
+                                                    drivers: before.drivers.filter { owners.contains($0.target.owner) },
+                                                    custom: before.custom.filter { owners.contains($0.path.owner) }), line: line)
+        for id in [clip, moves] {
+            let kept = scene.clips[id]!.tracks.filter { ids.contains($0.target.objectID) }
+            XCTAssertEqual(doc.clips[id]?.tracks, kept, line: line)
+            XCTAssertEqual(doc.clips[id]?.action?.channels, scene.clips[id]?.action?.channels.filter { c in kept.contains { $0.id == c.trackID } }, line: line)
+            XCTAssertEqual(doc.clips[id]?.action?.layers, scene.clips[id]?.action?.layers, line: line)
+        }
+    }
+
+    func testKeysDriversAndSettingsGoWithTheirObject() throws {
+        let made = try delete([other])
+        try assertGone([other], in: made)
+        assertUntouched([box, child, camera], in: made)
+        XCTAssertEqual(made.clips[clip]?.action?.markers, scene.clips[clip]?.action?.markers)
+    }
+
+    func testChildrenAreDeletedWithTheirAnimation() throws {
+        let made = try delete([box])
+        try assertGone([box, child], in: made)
+        assertUntouched([other, camera], in: made)
+    }
+
+    func testAChildThatStaysKeepsItsAnimation() throws {
+        // A child with keys of its own on its place cannot change parents, so this one has none.
+        for id in [clip, moves] {
+            let gone = Set(scene.clips[id]!.tracks.filter { $0.target.objectID == child }.map(\.id))
+            scene.clips[id]?.tracks.removeAll { gone.contains($0.id) }
+            scene.clips[id]?.action?.channels.removeAll { gone.contains($0.trackID) }
+        }
+        let made = try delete([box], keepChildren: true)
+        try assertGone([box], in: made)
+        XCTAssertNil(try XCTUnwrap(made.objects[child]).parentID)
+        assertUntouched([child, other, camera], in: made)
+    }
+
+    func testAMarkerStaysWhenItsCameraGoes() throws {
+        let made = try delete([camera])
+        try assertGone([camera], in: made)
+        assertUntouched([box, other, child], in: made)
+        XCTAssertNil(made.renderSettings.activeCameraID)
+        let markers = try XCTUnwrap(made.clips[clip]?.action?.markers), before = try XCTUnwrap(scene.clips[clip]?.action?.markers)
+        XCTAssertEqual(markers.map(\.id), before.map(\.id))
+        XCTAssertEqual(markers.map(\.name), ["Start", "Cut"])
+        XCTAssertEqual(markers.map(\.camera), [nil, nil])
+    }
+
+    func testDeletingEveryAnimatedObjectLeavesNoAnimation() throws {
+        let made = try delete([box, other, camera])
+        try assertGone([box, other, child, camera], in: made)
+        XCTAssertNil(made.propertyAnimation)
+        XCTAssertEqual(made.clips.count, 2)
+    }
+
+    func testUndoAndRedoRestoreEverything() throws {
+        let history = TransactionHistory(initialSnapshot: scene)
+        let result = history.commit(command: .deleteObjects(objectIDs: [box, camera], keepChildren: false))
+        XCTAssertTrue(result.isCommitted, "\(result)")
+        let deleted = history.currentSnapshot
+        try assertGone([box, child, camera], in: deleted)
+        for _ in 0..<2 {
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.propertyAnimation, scene.propertyAnimation)
+            XCTAssertEqual(history.currentSnapshot.clips, scene.clips)
+            XCTAssertEqual(history.currentSnapshot.objects, scene.objects)
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.semanticHash())
+            _ = try history.redo().get()
+            XCTAssertEqual(history.currentSnapshot.propertyAnimation, deleted.propertyAnimation)
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), deleted.semanticHash())
+        }
+    }
+
+    /// The refusal for a scene with these drivers more: who reads what. The project stays as it was.
+    private func refusal(_ readers: [(AnimatedPath, [String: AnimatedPath])], deleting ids: [ObjectID], line: UInt = #line) throws -> String {
+        var read = scene
+        read.propertyAnimation?.drivers += readers.map { .init(target: $0.0, expression: $0.1.keys.sorted().joined(separator: "+"), variables: $0.1) }
+        try read.propertyAnimation?.validate(in: read)
+        let history = TransactionHistory(initialSnapshot: read)
+        guard case .failed(let error) = history.commit(command: .deleteObjects(objectIDs: ids, keepChildren: false)) else {
+            XCTFail("A driver lost its input.", line: line)
+            return ""
+        }
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), read.semanticHash(), line: line)
+        XCTAssertFalse(history.canUndo, line: line)
+        XCTAssertNil(error.localizedDescription.firstMatch(of: /[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}/), error.localizedDescription, line: line)
+        // Nothing is refused when all the readers go in the same step.
+        let owners = readers.map { ObjectID(rawValue: $0.0.owner) }
+        if owners.allSatisfy({ read.objects[$0] != nil }) { try assertGone(ids + owners, in: delete(ids + owners, from: read), line: line) }
+        return error.localizedDescription
+    }
+
+    func testARefusalSaysWhoReadsWhat() throws {
+        scene.objects[box]?.name = "Crate"
+        scene.objects[camera]?.name = "Wide"
+        let x = AnimatedPath(box.rawValue, .locationX), speed = AnimatedPath(box.rawValue, .custom, key: "Speed")
+        let reader = AnimatedPath(other.rawValue, .locationZ), second = AnimatedPath(camera.rawValue, .locationZ)
+        XCTAssertEqual(try refusal([(reader, ["x": x])], deleting: [box]),
+                       "‘Other’ reads Position X of ‘Crate’ in a driver. Remove that driver first, then delete ‘Crate’.")
+        XCTAssertEqual(try refusal([(reader, ["x": speed])], deleting: [box]),
+                       "‘Other’ reads Speed of ‘Crate’ in a driver. Remove that driver first, then delete ‘Crate’.")
+        // The same object twice counts once, and its drivers are plural.
+        XCTAssertEqual(try refusal([(reader, ["x": x]), (.init(other.rawValue, .locationX), ["x": x])], deleting: [box]),
+                       "‘Other’ reads Position X of ‘Crate’ in drivers. Remove those drivers first, then delete ‘Crate’.")
+        XCTAssertEqual(try refusal([(reader, ["x": x, "y": speed])], deleting: [box]),
+                       "‘Other’ reads settings of ‘Crate’ in a driver. Remove that driver first, then delete ‘Crate’.")
+        let material = MaterialResource(name: "Glow")
+        scene.materials[material.id] = material
+        XCTAssertEqual(try refusal([(reader, ["x": x]), (second, ["x": x]), (.init(material.id.rawValue, .roughness), ["x": x])], deleting: [box]),
+                       "‘Other’ and 2 more read Position X of ‘Crate’ in drivers. Remove those drivers first, then delete ‘Crate’.")
+        XCTAssertEqual(try refusal([(.init(material.id.rawValue, .roughness), ["x": x])], deleting: [box]),
+                       "‘Glow’ reads Position X of ‘Crate’ in a driver. Remove that driver first, then delete ‘Crate’.")
+        // A child that would go along is named, not the parent someone chose.
+        XCTAssertEqual(try refusal([(reader, ["x": .init(child.rawValue, .scaleY)])], deleting: [box]),
+                       "‘Other’ reads Scale Y of ‘Child’ in a driver. Remove that driver first, then delete ‘Child’.")
+    }
+
+    func testAReaderCanBeDeletedAlone() throws {
+        scene.propertyAnimation?.drivers.append(.init(target: .init(other.rawValue, .locationZ), expression: "x", variables: ["x": .init(box.rawValue, .locationX)]))
+        try assertGone([other], in: delete([other]))
+    }
+
+    func testCutTakesTheSameAndRefusesTheSame() throws {
+        func cut(_ ids: [ObjectID], from start: DocumentSnapshot) throws -> TransactionOutcome {
+            try DocumentReducer.apply(command: start.cutObjects(ids), to: start, selection: .init()).get()
+        }
+        for ids in [[other], [box], [box, other, camera]] {
+            let made = try cut(ids, from: scene)
+            XCTAssertEqual(made.snapshot.semanticHash(), try delete(ids).semanticHash())
+            XCTAssertTrue(made.label.hasPrefix("Cut "), made.label)
+        }
+        for path in [AnimatedPath(box.rawValue, .locationX), .init(box.rawValue, .custom, key: "Speed")] {
+            var read = scene
+            read.propertyAnimation?.drivers.append(.init(target: .init(other.rawValue, .locationZ), expression: "x", variables: ["x": path]))
+            var reasons = [String]()
+            XCTAssertThrowsError(try cut([box], from: read)) { reasons.append($0.localizedDescription) }
+            XCTAssertThrowsError(try delete([box], from: read)) { reasons.append($0.localizedDescription) }
+            XCTAssertEqual(Set(reasons).count, 1, "\(reasons)")
+            XCTAssertTrue(reasons.first?.hasPrefix("‘Other’ reads ") == true, "\(reasons)")
+        }
+    }
+
+    /// A strip can play one object's motion on another. Neither may go while the strip needs it.
+    func testAnObjectThatAStripPlaysStays() throws {
+        scene.clips[clip]?.action?.layers[0].strips[0].slot = .init(source: box, target: other)
+        try scene.validateActions()
+        for id in [box, other] {
+            XCTAssertThrowsError(try delete([id])) {
+                XCTAssertTrue($0.localizedDescription.contains("Missing slot object in 'Base'"), $0.localizedDescription)
+            }
+        }
+        scene.clips[clip]?.action?.layers = []
+        try assertGone([box, child], in: delete([box]))
+    }
+}

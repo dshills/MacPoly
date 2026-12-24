@@ -500,6 +500,8 @@ public struct RenderPacket: Sendable {
     /// Sampled animation channels before world constraints and IK, for authoring.
     public let evaluatedPose: EvaluatedPose
     public let skeletons: [EvaluatedSkeleton]
+    /// Smoke, fire and fog of the scene, in outliner order. Empty in most scenes.
+    public let volumes: [EvaluatedVolume]
 
     public init(
         documentID: DocumentID,
@@ -528,8 +530,10 @@ public struct RenderPacket: Sendable {
         worldMatrices: [ObjectID: simd_double4x4] = [:],
         skeletons: [EvaluatedSkeleton] = [],
         instanceBatches: [RenderInstanceBatch] = [],
-        realizedSources: [ObjectID: [RealizedGeometry.Source]] = [:]
+        realizedSources: [ObjectID: [RealizedGeometry.Source]] = [:],
+        volumes: [EvaluatedVolume] = []
     ) {
+        self.volumes = volumes
         self.sceneIdentity = packetIdentity
         self.documentID = documentID
         self.documentRevision = documentRevision

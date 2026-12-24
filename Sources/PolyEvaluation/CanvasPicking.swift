@@ -39,11 +39,10 @@ public struct BonePicker: Sendable {
         return best?.id
     }
 
-    /// Bones whose middle lies in a rectangle.
-    public func bones(from low: SIMD2<Double>, to high: SIMD2<Double>) -> Set<JointID> {
+    /// Bones whose middle lies in the region.
+    public func bones(in region: ScreenRegion) -> Set<JointID> {
         Set(bones.filter { bone in
-            guard let p = screen((bone.headWorld + bone.tailWorld) / 2) else { return false }
-            return p.x >= low.x && p.x <= high.x && p.y >= low.y && p.y <= high.y
+            screen((bone.headWorld + bone.tailWorld) / 2).map { region.contains(SIMD2($0.x, $0.y)) } ?? false
         }.map(\.jointID))
     }
 }
