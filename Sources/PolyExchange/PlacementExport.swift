@@ -65,7 +65,7 @@ enum PlacementExport {
         for id in ids.sorted() {
             guard let data = snapshot.objects[id]?.kind.meshData, let graph = data.geometryGraph,
                   graph.formatVersion >= 2 else { continue }
-            if frame == nil && graph.nodes.contains(where: { !$0.muted && $0.fields?.usesSimulation == true }) {
+            if frame == nil && graph.unfolded().nodes.contains(where: { !$0.muted && $0.fields?.usesSimulation == true }) {
                 return issue(id, "Time-varying fields cannot be represented as object motion.",
                              "Choose a current pose frame to freeze the simulation.")
             }

@@ -260,6 +260,15 @@ enum InterfaceSnapshots {
                         try? JSONSerialization.data(withJSONObject: ["typed": typed, "undone": undone, "steps": steps != nil,
                             "untouched": project.editorState.committedSnapshot.revision == scene] as [String: Any])
                             .write(to: file.deletingPathExtension().appendingPathExtension("json"))
+                    case "drag":
+                        // Three metres up, by way of many smaller moves.
+                        guard let editor, let object = editor.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) else { break }
+                        editor.setSelectionDirectly(SelectionState(selectedObjectIDs: [object.id], activeObjectID: object.id))
+                        editor.beginModalTransform(.move)
+                        for part in 1...12 {
+                            editor.updateModalTransformFromDrag(worldDelta: [0, Double(part) / 4, 0], scalarDelta: 0, cursorScreen: nil, viewportSize: CGSize(width: 800, height: 600))
+                        }
+                        _ = editor.commitModalSession()
                     case "previewAndClose":
                         // Command-W with a move still open, and Apply Preview in the question about it.
                         guard let editor, let object = editor.committedSnapshot.objects.values.first(where: { $0.name == words[1] }) else { break }
@@ -848,7 +857,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [basics, meshTools, modifiers, scripts, [sculptDetail], references, assets, geometry, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
+    static let all: [InterfacePicture] = [basics, meshTools, modifiers, scripts, [sculptDetail], references, assets, geometry, geometryGroups, painting, uvPictures, rigs, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),

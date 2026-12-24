@@ -18,6 +18,10 @@ struct StudioGuideBar: View {
         now.componentCount = editor.selection.totalComponentCount
         now.sceneIsEmpty = editor.snapshot.objects.isEmpty
         now.toolPreview = editor.modalSession?.title
+        if case .tool(let tool, _, _) = editor.modalSession {
+            now.toolTakesValue = editor.meshToolField != nil
+            now.toolHasChoices = !tool.parameters.isEmpty
+        }
         now.sculptOutline = editor.sculptTool.owns(editor) ? editor.sculptTool.gesture?.result : nil
         now.knifePoints = editor.knife.owns(editor) ? editor.knife.pointCount : nil
         if editor.rig.owns(editor) {

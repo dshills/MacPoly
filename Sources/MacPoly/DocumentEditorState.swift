@@ -276,6 +276,8 @@ public final class DocumentEditorState {
     var toolPointer: CGPoint?
     @ObservationIgnored var hoverPoint: CGPoint?
     @ObservationIgnored var ripSides: [RipSide] = []
+    /// The side a rip was on when typing began.
+    @ObservationIgnored var typingSide = 1.0
     public var sculptSettings: SculptBrushSettings = SculptBrushSettings()
     public var uvOptions: UVOverlayOptions = UVOverlayOptions()
     @ObservationIgnored private var shadingBeforeMaterials: ShadingMode?
@@ -993,6 +995,7 @@ public final class DocumentEditorState {
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
             ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
+        context.hidesFaceDots = modalSession != nil
         rig.trails.add(to: &context.sketch, editor: self)
         context.weights = colorPaint.surface(in: self) ?? rig.weights.surface(in: self) ?? areas.surface(in: self)
         context.references = references.overlays(in: self) + cameraView.overlays(in: self)
@@ -1117,7 +1120,9 @@ public final class DocumentEditorState {
             let effectiveLabel = (label?.isEmpty == false) ? label! : outcome.label
             if let author { history.creditLastStep(to: author, label: effectiveLabel, joiningPrevious: joiningPrevious) }
             // A joined edit belongs to the step that is registered already.
-            if let um = undoManager, !isPerformingUndoRedo, !joiningPrevious {
+            if author != nil, !joiningPrevious {
+                registerStepOfItsOwn(label: effectiveLabel)
+            } else if let um = undoManager, !isPerformingUndoRedo, !joiningPrevious {
                 let openedGroup = (um.groupingLevel == 0)
                 if openedGroup { um.beginUndoGrouping() }
                 registerNSUndoStep(label: effectiveLabel)
@@ -1223,20 +1228,27 @@ public final class DocumentEditorState {
         um.setActionName(label)
     }
 
+    /// macOS puts everything up to the next key or click into one undo step. An agent works without either, so its steps
+    /// close the one that is open and stay out of the next.
+    private func registerStepOfItsOwn(label: String) {
+        guard let um = undoManager, !isPerformingUndoRedo else { return }
+        while um.groupingLevel > 0 { um.endUndoGrouping() }
+        let byEvent = um.groupsByEvent
+        um.groupsByEvent = false
+        defer { um.groupsByEvent = byEvent }
+        um.beginUndoGrouping()
+        registerNSUndoStep(label: label)
+        um.endUndoGrouping()
+    }
+
     /// Makes the undo menu match the history again after a jump. The menu can hold several edits of one moment as one step,
     /// so going through it could overshoot.
     func rebuildUndoMenu() {
         guard let um = undoManager else { return }
         while um.groupingLevel > 0 { um.endUndoGrouping() }
         um.removeAllActions()
-        let steps = history.stepLabels, byEvent = um.groupsByEvent
-        um.groupsByEvent = false
-        defer { um.groupsByEvent = byEvent }
-        for label in steps.undo + steps.redo {
-            um.beginUndoGrouping()
-            registerNSUndoStep(label: label)
-            um.endUndoGrouping()
-        }
+        let steps = history.stepLabels
+        for label in steps.undo + steps.redo { registerStepOfItsOwn(label: label) }
         // The later steps move over to Redo without changing the project.
         isRebuildingUndoMenu = true
         defer { isRebuildingUndoMenu = false }
@@ -4065,7 +4077,7 @@ public final class DocumentEditorState {
             return false
         }
         guard !graphs.isEmpty else { return false }
-        let lost = snapshot.geometryKeysLost(to: graphs)
+        let lost = snapshot.geometryKeysLost(to: snapshot.followingGroupEdits(graphs))
         if let lost, !confirmRemovingKeys(lost.names) { return false }
         return commit(snapshot.settingGeometryGraphs(graphs, label: label, removingKeys: lost != nil))
     }

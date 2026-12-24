@@ -101,13 +101,14 @@ public extension GeometryNodeKind {
         case .triangulate: "Triangulate"
         case .flipFaces: "Flip Faces"
         case .shadeSmooth: "Shade Smooth"
+        case .group: "Group"
         }
     }
 
     /// Nil for the fixed input and output of a graph.
     var category: GeometryNodeCategory? {
         switch self {
-        case .groupInput, .groupOutput: nil
+        case .groupInput, .groupOutput, .group: nil
         case .primitiveCube, .primitiveSphere, .primitiveCone, .primitiveCylinder, .primitiveGrid, .primitiveTorus: .shapes
         case .curveSpline, .curveLine, .curveCircle, .objectCurve, .resampleCurve, .trimCurve, .setCurveRadius,
              .curveToPoints, .curveToMesh, .meshEdgesToCurve: .curves
@@ -164,6 +165,7 @@ public extension GeometryNodeKind {
         case .triangulate: "Splits every face into triangles."
         case .flipFaces: "Turns the selected faces around."
         case .shadeSmooth: "Shades the selected faces smooth or flat."
+        case .group: "Several nodes as one, with settings of their own."
         }
     }
 
@@ -292,6 +294,7 @@ public extension GeometryNodeKind {
                     P("local", "About Its Own Axes", .bool(true), help: "Turn this off to turn about the object's axes.")]
         case .scaleInstances: return [P("scale", "Scale", .vec3(SIMD3(1, 1, 1)), far)]
         case .shadeSmooth: return [P("smooth", "Smooth", .bool(true))]
+        case .group: return []
         }
     }
 
