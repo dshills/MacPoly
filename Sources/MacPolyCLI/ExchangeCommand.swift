@@ -8,9 +8,9 @@ struct ExchangeOptions: Sendable, Equatable {
     static let help = """
     Usage: macpoly exchange profiles [--json]
            macpoly exchange preflight <scene.macpoly> --format <extension> [--frame N] [--sidecars | --draco-bits N]
-                   [--engine gltf|unreal|unity|godot] [--no-blinking] [--join-colors] [--json]
+                   [--engine gltf|unreal|unity|godot] [--join-colors] [--no-blinking] [--json]
            macpoly exchange export <scene.macpoly> --format <extension> --output <file>
-                   [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot] [--no-blinking] [--join-colors]
+                   [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot] [--join-colors] [--no-blinking]
                    [--allow-loss code,code] [--overwrite] [--json]
            macpoly exchange import <file> --output <new.macpoly> [--root <directory> | --svg-curves]
                    [--static] [--unit meters|centimeters|millimeters] [--choose part=version] [--json]
@@ -57,8 +57,8 @@ struct ExchangeOptions: Sendable, Equatable {
     var frame: Int?
     var approved = Set<ExchangeLossCode>()
     var sidecars = false
-    var blinking = true
     var joinsColors = false
+    var blinking = true
     var dracoBits: Int?
     var engine: GameAssetConvention?
     var asset = GameAssetRequest()
@@ -87,8 +87,8 @@ struct ExchangeOptions: Sendable, Equatable {
             guard seen.insert(token).inserted || token == "--choose" else { throw invalid }
             if token == "--json" { continue }
             if token == "--sidecars", op == .export || op == .preflight { sidecars = true; continue }
-            if token == "--no-blinking", op == .export || op == .preflight { blinking = false; continue }
             if token == "--join-colors", op == .export || op == .preflight { joinsColors = true; continue }
+            if token == "--no-blinking", op == .export || op == .preflight { blinking = false; continue }
             if token == "--svg-curves", op == .import { svgCurves = true; continue }
             if token == "--static", op == .import { staticOnly = true; continue }
             if token == "--overwrite", op == .export { overwrite = true; continue }
