@@ -2454,7 +2454,7 @@ pub struct ObjectPhysicsTool<'a> {
     pub shape: Option<&'a str>,
     /// Resistance to skewing, 0 to 1.
     pub shear: Option<f64>,
-    /// Stay still until something touches it.
+    /// Stay still until something touches it or a force is strong enough to move it.
     pub starts_asleep: Option<bool>,
     /// Resistance to stretching, 0 to 1.
     pub stretch: Option<f64>,
@@ -2788,7 +2788,7 @@ pub struct ObjectShatterTool<'a> {
     pub focus: Option<Vector>,
     /// 0 is even, 1 puts most pieces at the focus. Default 0.7.
     pub focus_strength: Option<f64>,
-    /// Pieces stay together until something hits them. Default true.
+    /// Pieces stay together until something hits them or a strong force breaks them apart. Default true.
     pub hold: Option<bool>,
     /// Material name or UUID for the broken faces. By default a new one.
     pub inside_material: Option<&'a str>,

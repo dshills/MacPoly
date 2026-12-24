@@ -1775,7 +1775,7 @@ typedef struct {
     mp_flag self_collision; /* Keep the surface from passing through itself. */
     const char *shape; /* Collision shape. automatic uses a hull for moving bodies and the exact surface for obstacles. mesh is for obstacles only. gameAsset uses the collision shapes of the object's Game Asset settings. One of: automatic, box, sphere, capsule, cylinder, hull, mesh, gameAsset. */
     mp_number shear; /* Resistance to skewing, 0 to 1. */
-    mp_flag starts_asleep; /* Stay still until something touches it. */
+    mp_flag starts_asleep; /* Stay still until something touches it or a force is strong enough to move it. */
     mp_number stretch; /* Resistance to stretching, 0 to 1. */
     mp_number thickness; /* Gap in meters kept between the surface and anything it touches. */
     mp_vector velocity; /* Starting speed in world space, meters per second. */
@@ -2016,7 +2016,7 @@ typedef struct {
     const char *action; /* Required. Operation One of: run, strength, mass, restore, select, inspect. */
     mp_vector focus; /* World position that gets the smallest pieces. By default they are all about the same size. */
     mp_number focus_strength; /* 0 is even, 1 puts most pieces at the focus. Default 0.7. */
-    mp_flag hold; /* Pieces stay together until something hits them. Default true. */
+    mp_flag hold; /* Pieces stay together until something hits them or a strong force breaks them apart. Default true. */
     const char *inside_material; /* Material name or UUID for the broken faces. By default a new one. */
     mp_number mass; /* Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along. */
     const char *object; /* Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original. */
