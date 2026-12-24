@@ -344,9 +344,12 @@ final class ModelingToolsUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [added], timeout: 6), .completed, "The status line must say that the roof was added.")
 
         let heading = element("macpoly.settingPanel.Size and Place"), width = element("macpoly.inspector.geometryNodes.input.width")
-        let inspector = app.scrollViews.containing(.any, identifier: "macpoly.inspector.geometryNodes.addGroup").firstMatch
+        let position = element("macpoly.section.Transform")
+        XCTAssertTrue(position.waitForExistence(timeout: 5))
+        let inspector = position.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: 200))
+        // The headings are below the visible part of the inspector.
+        for _ in 0..<12 where !(heading.exists && heading.isHittable) { inspector.scroll(byDeltaX: 0, deltaY: -120) }
         XCTAssertTrue(heading.waitForExistence(timeout: 5), "The inspector must show the headings of the group.")
-        for _ in 0..<12 where !heading.isHittable { inspector.scroll(byDeltaX: 0, deltaY: -120) }
         XCTAssertTrue(width.exists)
         heading.click()
         XCTAssertTrue(width.waitForNonExistence(timeout: 5), "A click must close the heading.")
