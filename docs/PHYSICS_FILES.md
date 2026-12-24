@@ -29,7 +29,8 @@ Because the copies are new objects, a result that came from a library may be sho
 | USD, USDZ | Animated | Animated points, with modifiers applied |
 | GLB, glTF, FBX | Animated | Authored shape. Export one frame for a solved pose |
 | Blender | Animated | Authored shape |
-| OBJ, STL, PLY, SVG, Alembic | One frame | One frame |
+| Alembic | Animated | Animated points, with modifiers applied |
+| OBJ, STL, PLY, SVG | One frame | One frame |
 
 USD writes up to 12 million animated points, counted as face corners times frames. Larger motion is frozen at its first frame, and the export names the object. Shorten the action, or use a lighter mesh.
 

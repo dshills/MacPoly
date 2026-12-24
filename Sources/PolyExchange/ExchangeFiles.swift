@@ -25,6 +25,17 @@ struct ExchangeFiles {
         directory = url.deletingLastPathComponent().appendingPathComponent("Assets-" + UUID().uuidString, isDirectory: true)
     }
 
+    /// `write` fills a temporary file, which takes its place only when it is complete.
+    func publish(overwrite: Bool, _ write: (URL) throws -> Void) throws {
+        let temp = destination.deletingLastPathComponent().appendingPathComponent(".export-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try write(temp)
+        try Task.checkCancellation()
+        guard renamex_np(temp.path, destination.path, overwrite ? 0 : UInt32(RENAME_EXCL)) == 0 else {
+            throw ExchangeError.ioFailure("Failed to publish \(destination.lastPathComponent): \(String(cString: strerror(errno))).")
+        }
+    }
+
     func publish(_ main: Data, resources: [String: Data] = [:], overwrite: Bool) throws {
         let manager = FileManager.default
         let temp = destination.deletingLastPathComponent().appendingPathComponent(".export-" + UUID().uuidString)

@@ -4,7 +4,7 @@ import PolyCore
 import os
 import simd
 
-/// Puts solved cloth and soft bodies in place of their base meshes, before shape keys, skinning and modifiers.
+/// Puts solved cloth, soft bodies and cached points in place of their base meshes, before shape keys, skinning and modifiers.
 /// The evaluator calls it for every frame, so everything downstream sees the moved mesh.
 final class MeshMotionPlayback: Sendable {
     struct Result {
@@ -32,9 +32,10 @@ final class MeshMotionPlayback: Sendable {
 
     func playing(_ snapshot: DocumentSnapshot, clipID: ClipID?, tick: Int64, reference: Bool) -> Result {
         var result = Result(snapshot: snapshot)
-        guard !snapshot.meshMotions.isEmpty, let clipID, snapshot.physics?.result?.clipID == clipID else { return result }
-        for id in snapshot.meshMotions.keys.sorted() {
-            guard let motion = snapshot.meshMotion(for: id, clipID: clipID), let object = snapshot.objects[id],
+        let solves = !snapshot.meshMotions.isEmpty && clipID != nil && snapshot.physics?.result?.clipID == clipID
+        guard solves || !snapshot.meshCaches.isEmpty else { return result }
+        for id in Set(solves ? Array(snapshot.meshMotions.keys) : []).union(snapshot.meshCaches.keys).sorted() {
+            guard let played = snapshot.pointMotion(for: id, clipID: clipID), case let motion = played.motion, let object = snapshot.objects[id],
                   var data = object.kind.meshData, let source = snapshot.meshes[data.meshID] else { continue }
             let known = reference ? nil : entries.withLock { $0[id] }.flatMap {
                 $0.source.rawRef == source.rawRef && $0.motion == motion.digest ? $0 : nil
@@ -43,7 +44,7 @@ final class MeshMotionPlayback: Sendable {
             // Sculpted levels replace the base mesh, so the motion has nothing to move.
             let isSculpted = snapshot.sculpts[data.meshID] != nil
             if entry.fits, !isSculpted {
-                let place = Self.place(of: tick, in: motion)
+                let place = played.cache?.place(at: TimeClock.ticksToSeconds(tick)) ?? Self.place(of: tick, in: motion)
                 let key = Self.key(source: source, motion: motion, place: place)
                 if entry.key != key || entry.mesh == nil {
                     let moved = SkinningEvaluator.moving(source, to: motion.positions(at: place), by: source.moving)
@@ -54,20 +55,32 @@ final class MeshMotionPlayback: Sendable {
                 result.snapshot.meshes[address] = entry.mesh
                 result.snapshot.geometrySources[address] = snapshot.geometrySources[data.meshID]
                 data.meshID = address
+                if played.cache != nil {
+                    // The points already hold what bones and shape keys did.
+                    data.skinBinding = nil
+                    data.shapeKeys = []
+                }
                 result.snapshot.objects[id]?.kind = .mesh(data)
                 if entry.isClone { result.keys[id] = key }
             } else {
-                result.diagnostics.append(.init(code: "PHYSICS_MESH_CHANGED", severity: .warning,
+                if played.cache != nil {
+                    result.diagnostics.append(.init(code: "MOTION_CACHE_MISMATCH", severity: .warning,
+                        message: isSculpted ? "‘\(object.name)’ has sculpt levels, which hide its motion cache. It shows the mesh as sculpted."
+                            : "‘\(object.name)’ no longer has the points of its motion cache, so the cache does not play.",
+                        targetEntity: id.uuidString, suggestedAction: isSculpted ? "Apply the sculpt levels, then load the motion again."
+                            : "Undo the change to the mesh, or load the motion again."))
+                } else { result.diagnostics.append(.init(code: "PHYSICS_MESH_CHANGED", severity: .warning,
                     message: isSculpted ? "‘\(object.name)’ has sculpt levels, which hide its physics. It shows the mesh as sculpted."
                         : "‘\(object.name)’ was edited after physics ran, so it shows the mesh as modelled.",
                     targetEntity: id.uuidString, suggestedAction: isSculpted ? "Apply the sculpt levels, then simulate again."
                         : "Simulate again to move the edited mesh."))
+                }
             }
             if !reference { entries.withLock { [entry] in $0[id] = entry } }
         }
         if !reference {
-            let motions = snapshot.meshMotions
-            entries.withLock { if $0.count > motions.count { $0 = $0.filter { motions[$0.key] != nil } } }
+            let motions = snapshot.meshMotions, caches = snapshot.meshCaches
+            entries.withLock { if $0.count > motions.count + caches.count { $0 = $0.filter { motions[$0.key] != nil || caches[$0.key] != nil } } }
         }
         return result
     }
