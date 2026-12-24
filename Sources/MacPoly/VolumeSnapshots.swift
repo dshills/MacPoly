@@ -198,25 +198,18 @@ extension InterfacePicture {
                 }
             }
         } + [
-            InterfacePicture("volumes-style-traced", size: NSSize(width: 1100, height: 760), settle: 12_000) { try await showTraced($0) },
+            InterfacePicture("volumes-style-traced", size: NSSize(width: 1500, height: 940), settle: 12_000) { try await showTraced($0) },
+            InterfacePicture("volumes-style-traced-light", size: NSSize(width: 1500, height: 940), appearance: .light, settle: 12_000) { try await showTraced($0) },
             InterfacePicture("volumes-play", size: NSSize(width: 1500, height: 940), settle: 1500) { try await checkPlayback($0) },
             InterfacePicture("volumes-render", size: NSSize(width: 1500, height: 940), settle: 600) { try renderAll($0.macPolyDocument.editorState) }
         ]
     }
 
-    /// The canvas alone and small, because a traced window of full size keeps the graphics chip busy for too long.
+    /// The real window with a coarse canvas, because a traced one of full size keeps the graphics chip busy for too long.
     private static func showTraced(_ controller: StudioWindowController) async throws {
         let state = controller.macPolyDocument.editorState
-        guard let window = controller.window else { return }
-        window.contentMinSize = .zero
-        window.minSize = .zero
-        window.contentViewController = nil
-        window.contentView = NSHostingView(rootView: ViewportContainerView(editorState: state, chrome: controller.chrome))
-        let scale = window.backingScaleFactor
-        window.setContentSize(NSSize(width: 480 / scale, height: 320 / scale))
-        try await Task.sleep(for: .milliseconds(800))
         try setUpAll(state)
-        // The canvas has a smallest size. Its picture keeps that shape and stays within 480 x 270.
+        // The picture keeps the shape of the canvas and stays within 480 x 270.
         let view = try canvas(controller)
         view.autoResizeDrawable = false
         let fit = min(480 / view.drawableSize.width, 270 / view.drawableSize.height, 1)
