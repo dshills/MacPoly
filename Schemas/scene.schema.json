@@ -57,6 +57,23 @@
         }
       }
     },
+    "meshCaches": {
+      "description": "Mesh objects with recorded or imported points for every frame. Each one has a member caches/<objectID>.mpmotion, described in mpmotion.layout.md. While one plays, it stands in for bones and shape keys. Requires the mesh-cache.v1 package feature.",
+      "type": "array", "minItems": 1, "maxItems": 100000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["objectID", "digest", "name", "playing", "delay", "speed", "repeats"],
+        "properties": {
+          "objectID": { "$ref": "#/$defs/uuid" },
+          "digest": { "description": "SHA-256 of the motion's contents.", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "name": { "description": "Where the points came from, such as a file name.", "type": "string", "maxLength": 1024 },
+          "playing": { "type": "boolean" },
+          "delay": { "description": "Seconds before the motion starts.", "type": "number", "minimum": -1000000, "maximum": 1000000 },
+          "speed": { "type": "number", "minimum": 0.001, "maximum": 1000 },
+          "repeats": { "description": "Starts again at the end. Otherwise the last frame holds.", "type": "boolean" }
+        }
+      }
+    },
     "textBlocks": {
       "description": "Inert UTF-8 content. No implicit execution, paths or privileges. Native limits are 256 KiB per block and 2 MiB including names.",
       "type": "array", "minItems": 1, "maxItems": 128,

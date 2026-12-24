@@ -1,9 +1,11 @@
 """Writes USD fixtures and measures USD files with the USD library inside Blender.
 
 Blender --background --factory-startup --python-exit-code 1 --python Scripts/Parity/usd_blender.py -- write Fixtures/Parity/usd
+Blender --background --factory-startup --python-exit-code 1 --python Scripts/Parity/usd_blender.py -- motion Fixtures/Parity/usd
 Blender --background --factory-startup --python-exit-code 1 --python Scripts/Parity/usd_blender.py -- examples Examples Fixtures/Parity/usd/examples.json
 """
 import json
+import math
 import os
 import struct
 import sys
@@ -11,7 +13,7 @@ import tempfile
 import zlib
 
 import numpy
-from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade, UsdUtils, Vt
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade, UsdSkel, UsdUtils, Vt
 
 
 def measure(path):
@@ -181,6 +183,171 @@ def write(folder):
             json.dump({"layers.usdz": measure(target)}, file, indent=1)
 
 
+def deformed(stage, times):
+    """World positions of every mesh point at each time, worked out by the USD library itself."""
+    unit, up = UsdGeom.GetStageMetersPerUnit(stage), UsdGeom.GetStageUpAxis(stage)
+    result = {}
+    for time in times:
+        cache, places = UsdSkel.Cache(), UsdGeom.XformCache(time)
+        for prim in Usd.PrimRange(stage.GetPseudoRoot(), Usd.TraverseInstanceProxies()):
+            if prim.IsA(UsdSkel.Root):
+                cache.Populate(UsdSkel.Root(prim), Usd.TraverseInstanceProxies())
+        found = []
+        for prim in Usd.PrimRange(stage.GetPseudoRoot(), Usd.TraverseInstanceProxies()):
+            if not prim.IsA(UsdGeom.Mesh):
+                continue
+            points = UsdGeom.Mesh(prim).GetPointsAttr().Get(time)
+            matrix = places.GetLocalToWorldTransform(prim)
+            query = cache.GetSkinningQuery(prim)
+            if query:
+                bones = UsdSkel.BindingAPI(prim).GetInheritedSkeleton()
+                skeleton = cache.GetSkelQuery(bones)
+                if query.HasBlendShapes():
+                    weights = query.GetBlendShapeMapper().Remap(skeleton.GetAnimQuery().ComputeBlendShapeWeights(time))
+                    shapes = UsdSkel.BlendShapeQuery(UsdSkel.BindingAPI(prim))
+                    parts, indices, subs = shapes.ComputeSubShapeWeights(weights)
+                    shapes.ComputeDeformedPoints(parts, indices, subs, shapes.ComputeBlendShapePointIndices(), shapes.ComputeSubShapePointOffsets(), points)
+                if query.HasJointInfluences():
+                    assert query.ComputeSkinnedPoints(skeleton.ComputeSkinningTransforms(time), points, time)
+                    # The query of an instance knows only the shared original, which has no place in the scene.
+                    matrix = places.GetLocalToWorldTransform(bones.GetPrim())
+            block = numpy.array(points, dtype=float)
+            placed = (numpy.c_[block, numpy.ones(len(block))] @ numpy.array(matrix))[:, :3] * unit
+            if up == "Z":
+                placed = placed[:, [0, 2, 1]] * [1, 1, -1]
+            found.append({"name": prim.GetName(), "points": [round(v, 7) for v in placed.flatten().tolist()]})
+        result[str(time)] = found
+    return result
+
+
+def motion(folder):
+    """Moving groups, two copies of a skinned character, shape keys, a zooming camera and a fading lamp."""
+    stage = Usd.Stage.CreateInMemory()
+    UsdGeom.SetStageMetersPerUnit(stage, 0.01)
+    UsdGeom.SetStageUpAxis(stage, "Z")
+    stage.SetTimeCodesPerSecond(48)
+    stage.SetFramesPerSecond(24)
+    stage.SetStartTimeCode(0)
+    stage.SetEndTimeCode(96)
+    keys = (0, 37, 96)
+    UsdGeom.Xform.Define(stage, "/World")
+
+    cart = UsdGeom.Xform.Define(stage, "/World/Cart")
+    move, pivot, turn = cart.AddTranslateOp(), cart.AddTranslateOp(opSuffix="pivot"), cart.AddRotateXYZOp()
+    pivot.Set((30, 0, 10))
+    cart.AddTranslateOp(opSuffix="pivot", isInverseOp=True)
+    for time, x in zip(keys, (0, 200, 50)):
+        move.Set((x, 20, 0), time)
+        turn.Set((x / 4, 10, x), time)
+    box(stage, "/World/Cart/Body", 80).AddTranslateOp().Set((0, 0, 40))
+    wheel = box(stage, "/World/Cart/Wheel", 30)
+    spin = wheel.AddRotateYOp()
+    for time, angle in zip(keys, (0, 300, 90)):
+        spin.Set(angle, time)
+    still = box(stage, "/World/Cart/Still", 20)
+    still.AddTranslateOp().Set((0, 400, 0))
+    still.SetResetXformStack(True)
+    slide = UsdGeom.Xform.Define(stage, "/World/Slide").AddTransformOp()
+    for time in range(0, 97, 2):
+        slide.Set(Gf.Matrix4d().SetScale((1 + time / 96, 1, 1)) * Gf.Matrix4d().SetRotate(Gf.Rotation((1, 2, 3), time)) * Gf.Matrix4d().SetTranslate((0, -300, time)), time)
+    box(stage, "/World/Slide/Block", 50)
+
+    # The character. Its file lists joints, weights and motion in three different orders.
+    hero = UsdSkel.Root.Define(stage, "/Library/Hero")
+    stage.GetPrimAtPath("/Library").SetSpecifier(Sdf.SpecifierClass)
+    rig = UsdSkel.Skeleton.Define(stage, "/Library/Hero/Rig")
+    rig.AddTranslateOp().Set((0, 0, 5))
+    rig.AddScaleOp().Set((2, 2, 2))
+    joints = ["Hip", "Hip/Spine", "Hip/Spine/Head", "Hip/Arm"]
+    rig.CreateJointsAttr(joints)
+    rest = [Gf.Matrix4d().SetTranslate((0, 0, 10)), Gf.Matrix4d().SetRotate(Gf.Rotation((1, 0, 0), 10)) * Gf.Matrix4d().SetTranslate((0, 0, 20)),
+            Gf.Matrix4d().SetTranslate((0, 0, 20)), Gf.Matrix4d().SetRotate(Gf.Rotation((0, 1, 0), 90)) * Gf.Matrix4d().SetTranslate((5, 0, 10))]
+    bind = [rest[0], rest[1] * rest[0], rest[2] * rest[1] * rest[0], rest[3] * rest[0]]
+    rig.CreateRestTransformsAttr(rest)
+    rig.CreateBindTransformsAttr(bind)
+    play = UsdSkel.Animation.Define(stage, "/Library/Hero/Play")
+    play.CreateJointsAttr(["Hip/Arm", "Hip", "Hip/Spine"])
+    play.CreateBlendShapesAttr(["Smile", "Wide"])
+    moves, turns, sizes, amounts = play.CreateTranslationsAttr(), play.CreateRotationsAttr(), play.CreateScalesAttr(), play.CreateBlendShapeWeightsAttr()
+    for time, a, w in zip(keys, (0, 70, -40), ((0, 1), (1, 0.25), (0.5, 0))):
+        moves.Set([(5, 0, 10), (a / 10, 0, 10), (0, 0, 20)], time)
+        quats = [Gf.Rotation(axis, angle).GetQuat() for axis, angle in (((0, 1, 0), 90 + a), ((0, 0, 1), a), ((1, 0, 0), a / 2))]
+        turns.Set([Gf.Quatf(q) for q in quats], time)
+        amounts.Set(Vt.FloatArray(w), time)
+    sizes.Set([(1, 1, 1), (1, 1, 1), (1, 1, 1)])
+    rows, sides = 9, 8
+    points = [((4 + r % 2) * math.cos(2 * math.pi * s / sides), (4 + r % 2) * math.sin(2 * math.pi * s / sides), 7.5 * r) for r in range(rows) for s in range(sides)]
+    skin = UsdGeom.Mesh.Define(stage, "/Library/Hero/Skin")
+    skin.CreatePointsAttr(points)
+    skin.CreateFaceVertexCountsAttr([4] * ((rows - 1) * sides))
+    skin.CreateFaceVertexIndicesAttr([i for r in range(rows - 1) for s in range(sides)
+                                      for i in (r * sides + s, r * sides + (s + 1) % sides, (r + 1) * sides + (s + 1) % sides, (r + 1) * sides + s)])
+    skin.CreateSubdivisionSchemeAttr("none")
+    skin.AddTranslateOp().Set((77, 0, 0))
+    api = UsdSkel.BindingAPI.Apply(skin.GetPrim())
+    api.CreateJointsAttr(["Hip/Spine/Head", "Hip/Spine", "Hip", "Hip/Arm"])
+    api.CreateJointIndicesPrimvar(False, 3).Set([i for r in range(rows) for s in range(sides) for i in ((2, 1, 3) if r < 5 else (1, 0, 3))])
+    api.CreateJointWeightsPrimvar(False, 3).Set([w for r in range(rows) for s in range(sides) for t in (r % 5 / 5,) for a in (0.2 if s == 0 else 0,)
+                                                for w in ((1 - t) * (1 - a), t * (1 - a), a)])
+    api.CreateGeomBindTransformAttr(Gf.Matrix4d().SetScale((1.1, 0.9, 1)) * Gf.Matrix4d().SetTranslate((1, 0, 0)))
+    smile = UsdSkel.BlendShape.Define(stage, "/Library/Hero/Skin/Smile")
+    smile.CreateOffsetsAttr([(3, 0, 1), (0, 4, 0)])
+    smile.CreatePointIndicesAttr([5, 60])
+    wide = UsdSkel.BlendShape.Define(stage, "/Library/Hero/Skin/Wide")
+    wide.CreateOffsetsAttr([(x / 4, y / 4, 0) for x, y, _ in points])
+    api.CreateBlendShapesAttr(["Wide", "Smile"])
+    api.CreateBlendShapeTargetsRel().SetTargets([wide.GetPath(), smile.GetPath()])
+    hat = box(stage, "/Library/Hero/Hat", 6)
+    api = UsdSkel.BindingAPI.Apply(hat.GetPrim())
+    api.CreateJointIndicesPrimvar(True, 1).Set([2])
+    api.CreateJointWeightsPrimvar(True, 1).Set([1.0])
+    api.CreateGeomBindTransformAttr(Gf.Matrix4d().SetTranslate((0, 0, 55)))
+    api = UsdSkel.BindingAPI.Apply(hero.GetPrim())
+    api.CreateSkeletonRel().SetTargets([rig.GetPath()])
+    UsdSkel.BindingAPI.Apply(rig.GetPrim()).CreateAnimationSourceRel().SetTargets([play.GetPath()])
+    for name, y in (("Hero", 0), ("Twin", 150)):
+        copy = stage.DefinePrim("/World/" + name)
+        copy.GetReferences().AddInternalReference("/Library/Hero")
+        copy.SetInstanceable(name == "Twin")
+        walk = UsdGeom.Xformable(copy).AddTranslateOp()
+        walk.Set((300, y, 0), 0)
+        walk.Set((300 - y, y, 0), 96)
+
+    # Shape keys on a skeleton of one still joint, below something that moves.
+    face = UsdSkel.Root.Define(stage, "/World/Cart/Face")
+    stand = UsdSkel.Skeleton.Define(stage, "/World/Cart/Face/Stand")
+    stand.CreateJointsAttr(["root"])
+    stand.CreateRestTransformsAttr([Gf.Matrix4d(1)])
+    stand.CreateBindTransformsAttr([Gf.Matrix4d(1)])
+    talk = UsdSkel.Animation.Define(stage, "/World/Cart/Face/Talk")
+    talk.CreateBlendShapesAttr(["Open"])
+    for time, w in zip(keys, (0, 1, 0.25)):
+        talk.CreateBlendShapeWeightsAttr().Set([w], time)
+    UsdSkel.BindingAPI.Apply(stand.GetPrim()).CreateAnimationSourceRel().SetTargets([talk.GetPath()])
+    mouth = box(stage, "/World/Cart/Face/Mouth", 10)
+    api = UsdSkel.BindingAPI.Apply(mouth.GetPrim())
+    api.CreateJointIndicesPrimvar(True, 1).Set([0])
+    api.CreateJointWeightsPrimvar(True, 1).Set([1.0])
+    api.CreateSkeletonRel().SetTargets([stand.GetPath()])
+    shape = UsdSkel.BlendShape.Define(stage, "/World/Cart/Face/Mouth/Open")
+    shape.CreateOffsetsAttr([(0, 0, 9)] * 2)
+    shape.CreatePointIndicesAttr([0, 1])
+    api.CreateBlendShapesAttr(["Open"])
+    api.CreateBlendShapeTargetsRel().SetTargets([shape.GetPath()])
+
+    lens = UsdGeom.Camera.Define(stage, "/World/Cart/Lens")
+    lens.CreateHorizontalApertureAttr(24)
+    lens.CreateFocalLengthAttr().Set(24, 0)
+    lens.CreateFocalLengthAttr().Set(48, 96)
+    lamp = UsdLux.SphereLight.Define(stage, "/World/Lamp")
+    lamp.CreateIntensityAttr().Set(10, 0)
+    lamp.CreateIntensityAttr().Set(30, 48)
+    target = os.path.join(folder, "motion.usda")
+    stage.GetRootLayer().Export(target)
+    with open(os.path.join(folder, "motion.json"), "w") as file:
+        json.dump(deformed(Usd.Stage.Open(target), (0, 10, 24, 37, 60, 96)), file, separators=(",", ":"))
+
+
 def examples(folder, target):
     found = {}
     for name in sorted(os.listdir(folder)):
@@ -192,4 +359,4 @@ def examples(folder, target):
 
 
 arguments = [os.path.abspath(a) if i else a for i, a in enumerate(sys.argv[sys.argv.index("--") + 1:])]
-{"write": write, "examples": examples}[arguments[0]](*arguments[1:])
+{"write": write, "motion": motion, "examples": examples}[arguments[0]](*arguments[1:])

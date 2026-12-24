@@ -94,6 +94,14 @@ public enum ExchangeError: Error, Sendable, Equatable, LocalizedError {
             return "I/O failure: \(message)"
         }
     }
+
+    /// The message for a person, without the kind of error in front.
+    public static func plainText(_ error: any Error) -> String {
+        switch error as? ExchangeError {
+        case .invalidInput(let message, line: nil), .unsupportedFeature(let message), .ioFailure(let message): message
+        default: error.localizedDescription
+        }
+    }
 }
 
 // MARK: - GLB Options
@@ -273,17 +281,21 @@ public struct ExchangeImportResult: Sendable {
     public let bounds: BoundingBox3d
     public let report: ExchangeConversionReport
     public let isPartialPreview: Bool
+    /// Parts of a USD scene that come in several versions.
+    public let variants: [SceneVariant]
 
     public init(
         snapshot: DocumentSnapshot,
         bounds: BoundingBox3d,
         report: ExchangeConversionReport,
-        isPartialPreview: Bool = false
+        isPartialPreview: Bool = false,
+        variants: [SceneVariant] = []
     ) {
         self.snapshot = snapshot
         self.bounds = bounds
         self.report = report
         self.isPartialPreview = isPartialPreview
+        self.variants = variants
     }
 }
 
