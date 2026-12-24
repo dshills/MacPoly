@@ -154,6 +154,40 @@ final class RealSizeRenderTests: XCTestCase {
         }
     }
 
+    /// Prints how long the graphics chip works on a 2560 x 1440 frame. Runs only with MACPOLY_REAL_TIMES=1.
+    @MainActor
+    func testFrameTimes() throws {
+        guard ProcessInfo.processInfo.environment["MACPOLY_REAL_TIMES"] == "1" else { throw XCTSkip("Set MACPOLY_REAL_TIMES=1") }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let plain = MaterialResource(name: "Paint", baseColorFactor: [0.05, 0.2, 0.42, 1], roughnessFactor: 0.3)
+        func real(_ id: String) throws -> (material: MaterialResource, images: [PolyCore.ImageResource]) { try XCTUnwrap(RealMaterial.all.first { $0.id == id }).make() }
+        var flat = try real("concrete-smooth")
+        flat.material.realSize = nil
+        for (name, made) in [("plain", (plain, [])), ("pictures by UV", flat), ("stone in patches", try real("concrete-smooth")), ("boards", try real("oak-natural")), ("bricks", try real("brick-old"))] {
+            let before = device.currentAllocatedSize, renderer = MetalViewportRenderer(device: device)
+            let view = MTKView(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), device: device)
+            renderer.attach(to: view)
+            view.autoResizeDrawable = false
+            view.drawableSize = view.bounds.size
+            renderer.shadingMode = .materialPreview
+            renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+            renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+            renderer.currentPacket = try still(made, lit: false)
+            var times = [Double]()
+            for _ in 0..<40 {
+                renderer.backingPropertiesChanged() // Starts the refinement over, as a moving camera does.
+                view.draw()
+                let commands = try XCTUnwrap(renderer.commandQueue?.makeCommandBuffer())
+                commands.commit()
+                commands.waitUntilCompleted()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005))
+                times.append(renderer.lastGPUDurationMs)
+            }
+            let sorted = times.dropFirst(5).sorted()
+            print("REAL \(name): median \(String(format: "%.2f", sorted[sorted.count / 2])) ms, best \(String(format: "%.2f", sorted[0])) ms, memory \((device.currentAllocatedSize - min(before, device.currentAllocatedSize)) >> 20) MB")
+        }
+    }
+
     func testLiveViewAndFinalPicturesShowEveryChosenMaterial() throws {
         let environment = ProcessInfo.processInfo.environment
         let folder = environment["MACPOLY_REAL_PICTURES"].map { URL(fileURLWithPath: $0) }
