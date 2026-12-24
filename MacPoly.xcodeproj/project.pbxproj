@@ -400,6 +400,7 @@
 		40A7F2A6FBE4D236B438B975 /* VolumeCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF1F3F0F8B6B19224EFF6B29 /* VolumeCommands.swift */; };
 		40BAFB01F14A0829B39AA92B /* SequenceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49EC7EC6E7CC645177972D1D /* SequenceSheet.swift */; };
 		40BB2867C92A82C6850F6618 /* pg_body.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D3CF1FC0F1602E9FD4F4FFF6 /* pg_body.cpp */; };
+		40D121126A23E3646270B0B1 /* FollowedMesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5753DDA219FD7D7C166CDF8 /* FollowedMesh.swift */; };
 		410D06F10F6F3011E2998BFB /* MCPTriangleBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE46ACF330DA3F73741F8973 /* MCPTriangleBudget.swift */; };
 		4114CCFD0773DDE2158B2172 /* ModifierReachEvaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 748ACB93AECEECCD3243D509 /* ModifierReachEvaluation.swift */; };
 		4123F1EA63AB764E29702FFD /* libPolyEvaluation.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 914F5953A7A7ED7AA624CBF5 /* libPolyEvaluation.a */; };
@@ -3354,6 +3355,7 @@
 		B513EF400381AC6E03892D35 /* PhysicsModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsModelTests.swift; sourceTree = "<group>"; };
 		B52DAA5E9B80937A04E62038 /* pg_quad_remesh.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_quad_remesh.cpp; sourceTree = "<group>"; };
 		B5356F0FC186A7EC5735AEC8 /* InsideAnAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsideAnAppTests.swift; sourceTree = "<group>"; };
+		B5753DDA219FD7D7C166CDF8 /* FollowedMesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FollowedMesh.swift; sourceTree = "<group>"; };
 		B580173788B5D87C82A9CD50 /* TilePNG.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TilePNG.swift; sourceTree = "<group>"; };
 		B5979B2483AA5B7B6A8D80D0 /* MovingPoleStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MovingPoleStorageTests.swift; sourceTree = "<group>"; };
 		B5A0F116123E0E9B65D73395 /* EditorCameraController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorCameraController.swift; sourceTree = "<group>"; };
@@ -5039,6 +5041,7 @@
 				97B7770F117710DA142011C1 /* EvaluatedSurface.swift */,
 				C7D7EB2B43344D3693626121 /* FieldMath.swift */,
 				8471DE5DE9401B24A27105C9 /* FluidSimulation.swift */,
+				B5753DDA219FD7D7C166CDF8 /* FollowedMesh.swift */,
 				55EEC8D3FE84C4A2D92384E6 /* FollowEvaluation.swift */,
 				B6A1D3340DB15DFD2588C9D9 /* GameAssetRealization.swift */,
 				D0CE37251F47B4CA68FEB530 /* GasDetail.swift */,
@@ -8085,6 +8088,7 @@
 				FCBB289208BFDE67AADC8F6E /* FieldMath.swift in Sources */,
 				75B62F0AA4BB67FAE5146D33 /* FluidSimulation.swift in Sources */,
 				F4874D510C393A8EC70D8E67 /* FollowEvaluation.swift in Sources */,
+				40D121126A23E3646270B0B1 /* FollowedMesh.swift in Sources */,
 				D917BDCC5056A19958F8C59E /* GameAssetRealization.swift in Sources */,
 				55FD711825CC3ECD18F056EA /* GasDetail.swift in Sources */,
 				FA80E3DE2037BBC53371483E /* GeometryCurves.swift in Sources */,

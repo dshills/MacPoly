@@ -604,7 +604,7 @@ public struct ModifierStackEvaluator: Sendable {
             ModifierReachScene.make(data: data, mesh: snapshot.sculpts[data.meshID]?.surface ?? mesh,
                                     skeleton: data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] })
         }
-        let shaping = ShapingScene.make(modifiers: data.modifiers, host: host, snapshot: snapshot, world: world, matrices: matrices, poses: poses)
+        let shaping = ShapingScene.make(modifiers: data.modifiers, host: host, snapshot: snapshot, world: world, matrices: matrices, seconds: seconds, poses: poses)
         guard !targets.isEmpty || timeDependent || reach != nil || shaping != nil else { return nil }
         var context = ModifierSceneContext(hostWorldMatrix: world, targets: targets, timeSeconds: seconds,
                                     materialSlotCount: data.materialSlots.count)
