@@ -149,6 +149,26 @@ final class LivePassTests: XCTestCase {
         XCTAssertEqual(found.map { $0.failure == nil }, [true, false, true])
     }
 
+    /// The caller's `done` holds the pass, as the live view's does. A finished pass must still go, or each one keeps its drawable.
+    func testAFinishedPassIsReleased() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice()), queue = try XCTUnwrap(device.makeCommandQueue())
+        weak var kept: LivePass?
+        let ran = OSAllocatedUnfairLock(initialState: 0)
+        try autoreleasepool {
+            let pass = LivePass(accumulation: LiveAccumulation(), bandPixels: 1, simulatedFailure: nil)
+            kept = pass
+            let band = try XCTUnwrap(queue.makeCommandBuffer()), frame = try XCTUnwrap(queue.makeCommandBuffer())
+            pass.track(band: band)
+            pass.track(frame: frame) { _ in withExtendedLifetime(pass) { ran.withLock { $0 += 1 } } }
+            band.commit()
+            frame.commit()
+            frame.waitUntilCompleted()
+        }
+        for _ in 0..<200 where kept != nil { Thread.sleep(forTimeInterval: 0.005) }
+        XCTAssertEqual(ran.withLock { $0 }, 1)
+        XCTAssertNil(kept)
+    }
+
     func testTheLastPictureStaysInAShortPauseAndTheViewGoesOnAfterAMove() async throws {
         let (view, renderer) = try open(Self.packet(smoke: false), LiveFaults(["ViewportFrame": [4]]))
         while renderer.traceRetry.losses == 0 { view.draw(); try await Task.sleep(for: .milliseconds(1)) }

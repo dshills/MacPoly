@@ -70,7 +70,11 @@ final class LivePass: Sendable {
                 state.open -= 1
                 state.failure = state.failure ?? ownFailure
                 state.slowestBand = max(state.slowestBand, seconds)
-                return state.open == 0 && state.done != nil ? state : nil
+                guard state.open == 0, state.done != nil else { return nil }
+                let result = state
+                // `done` may hold this pass and its drawable, so letting go of it here frees both.
+                state.done = nil
+                return result
             }
             guard let finished else { return }
             if let failure = finished.failure { TraceBatchFailure.report(failure) }
