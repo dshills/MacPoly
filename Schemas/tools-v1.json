@@ -8833,7 +8833,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters."
+      "summary" : "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset."
     },
     {
       "changes" : true,

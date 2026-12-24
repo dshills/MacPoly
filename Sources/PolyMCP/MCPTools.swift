@@ -574,7 +574,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "environment_set",
-            description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.",
+            description: "Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
@@ -6620,7 +6620,7 @@ internal struct MCPToolRegistry: Sendable {
                     suggestedAction: "Use studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, or transparent."
                 )
             }
-            env.preset = preset
+            env.choose(preset)
         }
         if let bg = args["backgroundColor"]?.vec3Value {
             env.backgroundColor = bg
@@ -6641,7 +6641,7 @@ internal struct MCPToolRegistry: Sendable {
             env.hdriVisibleInBackground = vis
         }
 
-        _ = try await host.applyCommand(.updateEnvironment(env), label: nil)
+        _ = try await host.applyCommand(snapshot.settingEnvironment(env), label: nil)
         return .json(.object([
             "preset": .string(env.preset.rawValue),
             "backgroundColor": .from(env.backgroundColor),

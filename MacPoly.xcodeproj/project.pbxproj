@@ -562,6 +562,7 @@
 		572C18B4BFD65F6905EEABB3 /* libPolyExchange.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 0015875489DF905579CB2744 /* libPolyExchange.a */; };
 		577B49E299B090A9DEE6992D /* CameraBlurRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B05C6A54F9498C90EC445BFB /* CameraBlurRenderer.swift */; };
 		57AB70461A66E3CA844284B2 /* OverlappingSurfaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98AB86C564E140AF93EB959F /* OverlappingSurfaces.swift */; };
+		57CFC33428408EFF8419ADFC /* SkyLightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09509755D33C237D96FEA29 /* SkyLightTests.swift */; };
 		57DE889171E9883D9EE29B82 /* CanvasPicking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A21EE3881C39A6B874463D0 /* CanvasPicking.swift */; };
 		580DD707A50FEA70F32BBA89 /* StudioGuide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 265FAEEEC351E91FA29A36A8 /* StudioGuide.swift */; };
 		582DBF328968BD823F2F6B66 /* DracoTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37E893E1A0189EB89787E387 /* DracoTests.swift */; };
@@ -861,6 +862,7 @@
 		83DD727EA62FAC0B9F061EA9 /* TransportPassTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24CBCD826ACAA709E09A9BF7 /* TransportPassTests.swift */; };
 		843B28CD3CAC84723F6C4A62 /* QuadRemeshToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D5222834474825E37BA70CB /* QuadRemeshToolTests.swift */; };
 		84696D24B1B424D68D66DA65 /* AndeanSanctuaryGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FF97D00239B23F97C934F70 /* AndeanSanctuaryGenerators.swift */; };
+		84869E3C8640AE2308126F91 /* SkyLight.swift in Sources */ = {isa = PBXBuildFile; fileRef = F44543049D8D4F9C872588DB /* SkyLight.swift */; };
 		84BE6652E34AC78E37576E5C /* MythicLandmarkGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A85D66E387088D3D19BCBFE /* MythicLandmarkGenerators.swift */; };
 		84C167CFF93FF261AA2624BE /* HumanRigPlacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAE4F5830AB3CDF81D0EABEA /* HumanRigPlacer.swift */; };
 		84FAD1DB616B3C44A86AB310 /* TrackingSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63829F7F47BF048ECEEC3C63 /* TrackingSolver.swift */; };
@@ -3376,6 +3378,7 @@
 		B05C6A54F9498C90EC445BFB /* CameraBlurRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraBlurRenderer.swift; sourceTree = "<group>"; };
 		B06444E59331594090BDFDE1 /* MaterialIRStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialIRStorageTests.swift; sourceTree = "<group>"; };
 		B0683802953C6AD537DB8CDE /* TopologyQueryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TopologyQueryTests.swift; sourceTree = "<group>"; };
+		B09509755D33C237D96FEA29 /* SkyLightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyLightTests.swift; sourceTree = "<group>"; };
 		B1619EFFB2F49DE182E6C3AE /* PhysicsSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsSnapshots.swift; sourceTree = "<group>"; };
 		B16AEE0025391B3F8A26BF01 /* SurfaceWearBakeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceWearBakeTests.swift; sourceTree = "<group>"; };
 		B17A8E60FFDEA373ECFC02D3 /* ConsoleSyntax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleSyntax.swift; sourceTree = "<group>"; };
@@ -3757,6 +3760,7 @@
 		F3827505CB4E6C0C55EAAA9B /* MotionTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionTransfer.swift; sourceTree = "<group>"; };
 		F385D5C1FF66EA2D692C255C /* ObjectClip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ObjectClip.swift; sourceTree = "<group>"; };
 		F41AE98AC3689163984FAC91 /* ModelingInventoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelingInventoryTests.swift; sourceTree = "<group>"; };
+		F44543049D8D4F9C872588DB /* SkyLight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyLight.swift; sourceTree = "<group>"; };
 		F4AF0A8BFBD077589D2A6E6D /* LibraryBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBrowserView.swift; sourceTree = "<group>"; };
 		F4B2C45CA8748A7B8EA8492F /* SceneVolume.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneVolume.swift; sourceTree = "<group>"; };
 		F4B461A443F81ABEDF493915 /* VolumeSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeSettings.swift; sourceTree = "<group>"; };
@@ -5068,6 +5072,7 @@
 				8591FCE9B156C2FC97AC964E /* SessionReportTests.swift */,
 				A1990E7DC43D77392C122A7E /* ShapeWeightTests.swift */,
 				810B15E016038D9A7FB68DDD /* SharedEditTests.swift */,
+				B09509755D33C237D96FEA29 /* SkyLightTests.swift */,
 				4385DA40715F2D9735293485 /* SolvedClipTests.swift */,
 				004A586EBFE6156360700E60 /* StripEditingTests.swift */,
 				237E57071643F419920E6A74 /* StudioInterfaceTests.swift */,
@@ -5494,6 +5499,7 @@
 				2F02A6D77A1C0FFE77536DCF /* SharedTransformFields.swift */,
 				5C4B3504D0D1B5C6186408B7 /* ShotCameras.swift */,
 				3F17946BF74571E101CC1AF0 /* SilkRoadFantasyGenerators.swift */,
+				F44543049D8D4F9C872588DB /* SkyLight.swift */,
 				25DAFD0EF4716F4F67A95B14 /* Snapping.swift */,
 				9AB76B6F38B37FE7724B4585 /* SolvedClips.swift */,
 				9DD84A1D56746F6539C1A586 /* SolvedGroom.swift */,
@@ -7127,6 +7133,7 @@
 				6AF29E464AF85C9F155202E3 /* SharedTransformFields.swift in Sources */,
 				4A2C5CF33E1FAE83ADCBD122 /* ShotCameras.swift in Sources */,
 				B0FDFA09A1E873C6EAF35019 /* SilkRoadFantasyGenerators.swift in Sources */,
+				84869E3C8640AE2308126F91 /* SkyLight.swift in Sources */,
 				8A92D080A9A47E7F621B3E1A /* Snapping.swift in Sources */,
 				546A8884276304F67A7BAC60 /* SolvedClips.swift in Sources */,
 				DD486C2DC422BD0FFD186DB4 /* SolvedGroom.swift in Sources */,
@@ -7625,6 +7632,7 @@
 				74C65893A81558713FA0B0E2 /* SessionReportTests.swift in Sources */,
 				912E238FB8AC610508203A54 /* ShapeWeightTests.swift in Sources */,
 				E26D750A4F4BAEB3B52BAC5D /* SharedEditTests.swift in Sources */,
+				57CFC33428408EFF8419ADFC /* SkyLightTests.swift in Sources */,
 				B80E24D49367EC7673D33480 /* SolvedClipTests.swift in Sources */,
 				605AEA0607218700E0BD41C8 /* StripEditingTests.swift in Sources */,
 				580DD707A50FEA70F32BBA89 /* StudioGuide.swift in Sources */,

@@ -7443,7 +7443,7 @@ export class Tools {
     return this.session.tool("material_assign", settings);
   }
 
-  /** Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. */
+  /** Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset. */
   environmentSet(settings: EnvironmentSetTool = {}): Promise<ToolReply> {
     return this.session.tool("environment_set", settings);
   }

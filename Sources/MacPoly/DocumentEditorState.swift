@@ -189,6 +189,10 @@ public final class DocumentEditorState {
     public var pieMenuOrigin: CGPoint? = nil
     public var shadingMode: ShadingMode = .solid
     @ObservationIgnored var viewSwitch = ViewSwitch()
+    /// Whether the scene stood on the stage when it was last shown. Nil before the first time.
+    @ObservationIgnored var stoodOnStage: Bool?
+    /// The view left the stage because of the scene's light, not because somebody chose another view.
+    @ObservationIgnored var leftStage = false
     // Render Studio has its own lighting choice. The modeling view remains intact.
     /// Shows materials without lights or ray tracing in the Render stage, which is quicker on large scenes.
     var usesDraftRenderPreview = false
@@ -817,6 +821,7 @@ public final class DocumentEditorState {
 
     private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem]) {
         self.currentPacket = cameraView.framing(packet, in: self)
+        followLight()
         self.lastEvaluationStats = packet.stats
 
         // Merge document repair diagnostics + evaluation diagnostics

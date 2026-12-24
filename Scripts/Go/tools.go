@@ -3509,7 +3509,7 @@ type EnvironmentSetTool struct {
 	Preset *string `json:"preset,omitempty"`
 }
 
-// EnvironmentSet: Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters.
+// EnvironmentSet: Configure scene lighting environment preset, exposure, ambient intensity, and HDRI skybox parameters. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
 func (t Tools) EnvironmentSet(settings EnvironmentSetTool) (*ToolReply, error) {
 	return t.scene.Tool("environment_set", settings)
 }
