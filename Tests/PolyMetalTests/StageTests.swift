@@ -156,7 +156,7 @@ final class StageTests: XCTestCase {
         commands.waitUntilCompleted()
     }
 
-    /// Prints how long a frame takes with and without the stage while the camera moves. Runs only when asked for.
+    /// Prints how long the graphics chip works on a frame with and without the stage while the camera moves. Runs only when asked for.
     @MainActor
     func testFrameTimes() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_STAGE_TIMES"] == "1" else { throw XCTSkip("Set MACPOLY_STAGE_TIMES=1") }
@@ -189,10 +189,10 @@ final class StageTests: XCTestCase {
                 var times: [Double] = []
                 for _ in 0..<40 {
                     renderer.backingPropertiesChanged() // Starts the refinement over, as a moving camera does.
-                    let start = CACurrentMediaTime()
                     view.draw()
                     try wait(for: renderer)
-                    times.append((CACurrentMediaTime() - start) * 1000)
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.005)) // Lets the renderer note its time.
+                    times.append(renderer.lastGPUDurationMs)
                 }
                 let sorted = times.dropFirst(5).sorted()
                 print("STAGE \(name), \(label): \(Int(view.drawableSize.width))x\(Int(view.drawableSize.height)), median \(String(format: "%.2f", sorted[sorted.count / 2])) ms, best \(String(format: "%.2f", sorted[0])) ms, frames \(renderer.diagnostics().renderedFrameCount)")

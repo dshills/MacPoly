@@ -22,6 +22,13 @@ extension InterfacePicture {
                 let state = controller.macPolyDocument.editorState
                 state.startBeautiful()
                 prepare(state)
+                func canvases(_ view: NSView) -> [ViewportMTKView] {
+                    ((view as? ViewportMTKView).map { [$0] } ?? []) + view.subviews.flatMap(canvases)
+                }
+                InterfaceSnapshots.isReady = { [weak controller] in
+                    let shown = controller?.window?.contentView.map(canvases) ?? []
+                    return !shown.isEmpty && shown.allSatisfy { $0.renderer.isSettled }
+                }
             }
             picture.scene = scene
             return picture

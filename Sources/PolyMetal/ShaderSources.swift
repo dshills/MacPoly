@@ -433,21 +433,30 @@ inline float sampleShadowPCF(
     float bias = clamp(frame.shadowParams.z * (1.0f + 0.85f * tanSlope), frame.shadowParams.z, frame.shadowParams.z * 8.0f);
     float compareDepth = ndc.z - bias;
     float filterRadius = frame.shadowParams.y * 2.25f;
+    float2 slope = float2(0.0f);
 
     // Only the working stage asks for this: the edge gets softer the farther the caster is.
     if (frame.shadowParams.x > 1.5f) {
         constexpr sampler plain(coord::normalized, address::clamp_to_edge, filter::nearest);
         float softness = frame.hdriParams.y, search = max(softness * 0.25f, filterRadius);
         float turn = (interleavedGradientNoise(fragCoord) + frame.shadowParams.x) * (2.0f * kPI), blockers = 0.0f, found = 0.0f;
+        // Depth change of the surface's own plane across the map. A wide search on a slanted face would find the face itself.
+        float4x4 m = frame.lightViewProjMatrix;
+        float3 ax = float3(m[0][0], m[1][0], m[2][0]), ay = float3(m[0][1], m[1][1], m[2][1]), az = float3(m[0][2], m[1][2], m[2][2]);
+        float facing = dot(geomNormal, az) / dot(az, az);
+        if (abs(facing) > 1e-6f) {
+            slope = -float2(2.0f * dot(geomNormal, ax) / dot(ax, ax), -2.0f * dot(geomNormal, ay) / dot(ay, ay)) / facing;
+            // At a grazing angle the plane would run through the whole map.
+            slope *= min(1.0f, 4.0f / max(length(slope), 1e-6f));
+        }
         for (int k = 0; k < 12; ++k) {
             float r = sqrt((float(k) + 0.5f) / 12.0f), a = float(k) * 2.39996323f + turn;
-            float depth = shadowMap.sample(plain, uv + float2(cos(a), sin(a)) * (r * search));
-            if (depth < compareDepth - tanSlope * r * search * 0.5f) { blockers += depth; found += 1.0f; }
+            float2 offset = float2(cos(a), sin(a)) * (r * search);
+            float depth = shadowMap.sample(plain, uv + offset);
+            if (depth < compareDepth + dot(slope, offset)) { blockers += depth; found += 1.0f; }
         }
         if (found < 0.5f) { return 1.0f; }
         filterRadius = clamp(max(compareDepth - blockers / found, 0.0f) * softness, filterRadius, search);
-        // A wide filter on a slanted face would find the face itself.
-        compareDepth -= tanSlope * filterRadius * 0.35f;
     }
 
     float rotAngle = interleavedGradientNoise(fragCoord) * (2.0f * kPI);
@@ -459,7 +468,7 @@ inline float sampleShadowPCF(
         float r = sqrt((float(k) + 0.5f) / 16.0f);
         float theta = float(k) * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
-        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, compareDepth);
+        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, compareDepth + dot(slope, offset));
     }
     return visibility * (1.0f / 16.0f);
 }

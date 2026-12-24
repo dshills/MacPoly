@@ -58,7 +58,7 @@ public struct StageLight: Sendable, Equatable {
             return StageLight(
                 zenith: SIMD3(0.24, 0.40, 0.66), horizon: SIMD3(0.92, 0.66, 0.46), glow: SIMD3(0.95, 0.42, 0.12),
                 ground: SIMD3(0.46, 0.34, 0.24), toKey: unit(-0.80, 0.34, 0.30), keyColor: SIMD3(1.0, 0.70, 0.42),
-                keyIntensity: 4.6, ambient: 0.55, shadowSoftness: 0.05, shadowTint: SIMD3(0.36, 0.38, 0.54),
+                keyIntensity: 4.6, ambient: 0.55, shadowSoftness: 0.08, shadowTint: SIMD3(0.36, 0.38, 0.54),
                 pool: 0, sheen: 0.06,
                 panels: [Panel(direction: unit(-0.80, 0.34, 0.30), halfSize: SIMD2(0.12, 0.12), color: SIMD3(18, 11, 5.5))])
         case (.goldenHour, true):

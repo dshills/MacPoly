@@ -308,6 +308,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var renderedFrameCount: UInt64 = 0
     private var skippedNilDrawableCount: UInt64 = 0
     private var lastFrameDurationMs: Double = 0.0
+    /// How long the graphics chip worked on the last finished frame, without waiting for the display.
+    private(set) var lastGPUDurationMs: Double = 0
     private var lastPickDurationMs: Double = 0.0
     private var needsRedrawFlag: Bool = true
 
@@ -574,9 +576,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         let sem = inFlightSemaphore
         cmdBuf.addCompletedHandler { [weak self] buffer in
-            let failed = buffer.status == .error
+            let failed = buffer.status == .error, seconds = buffer.gpuEndTime - buffer.gpuStartTime
             sem.signal()
             Task { @MainActor [weak self] in
+                self?.lastGPUDurationMs = seconds * 1000
                 // A discarded frame may have taken its shadow map with it.
                 if failed { self?.drawnShadow = nil }
                 if let self, self.deferredDraw { self.requestRedraw() }
@@ -840,6 +843,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     public func showsStage(for packet: RenderPacket) -> Bool { shownStage(for: packet, shading: shadingMode) != nil }
+
+    /// True when a still view on the stage has nothing left to refine.
+    public var isSettled: Bool { stageRefiner?.isFinished ?? false }
 
     /// Refines what stands still. Playback, painting and navigation bring a new packet or stroke each time and start over.
     private func refiner(for packet: RenderPacket, shading: ShadingMode, width: Int, height: Int, cache: GPUResourceCache) -> StageRefiner? {
