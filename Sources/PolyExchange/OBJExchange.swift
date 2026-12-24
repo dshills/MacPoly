@@ -624,7 +624,7 @@ public enum OBJExchange {
         for oid in allOrderedIDs where scopeIDs.contains(oid) {
             guard let obj = snapshot.objects[oid] else { continue }
             let renderVis = snapshot.effectiveRenderVisible(objectID: oid)
-            let viewportVis = snapshot.effectiveViewportVisible(objectID: oid)
+            let viewportVis = snapshot.viewportVisibleIgnoringIsolation(objectID: oid)
 
             switch obj.kind {
             case .light:

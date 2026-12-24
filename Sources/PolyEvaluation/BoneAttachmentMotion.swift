@@ -311,6 +311,59 @@ public enum BoneAttachmentMotion {
         return .batch(commands: [.changeAttachments(change), command], label: command.undoLabel)
     }
 
+    // MARK: - Copy
+
+    /// Copies objects, also to other projects. What is attached to a character that is not copied has nothing to hold it there,
+    /// so the copy also knows how it stands free, in the place where it is now.
+    public static func copy(_ ids: [ObjectID], in scene: DocumentSnapshot, at moment: Moment) throws -> ObjectClip {
+        let (lost, characters) = scene.leftBehind(by: ids)
+        guard !characters.isEmpty else { return try scene.copyObjects(ids) }
+        var stage = scene
+        stage.isReadOnly = false
+        for id in scene.objectSubtrees(rootedAt: Set(characters)) { stage.objects[id]?.locked = false }
+        for (id, rules) in lost {
+            stage.objects[id]?.locked = false
+            for index in stage.objects[id]?.constraints.indices ?? 0..<0 {
+                // A bone that is known without its character goes with it all the same.
+                guard let rule = stage.objects[id]?.constraints[index], rules.contains(rule.id), let old = rule.bone, old.characterID == nil else { continue }
+                let bone = BoneLink(skeletonID: old.skeletonID, jointID: old.jointID, characterID: scene.skeletons[old.skeletonID]?.carrier?.objectID)
+                if var attachment = rule.kind.attachment {
+                    attachment.bone = bone
+                    stage.objects[id]?.constraints[index].kind = .attachToBone(attachment)
+                } else { stage.objects[id]?.constraints[index].targetBone = bone }
+            }
+        }
+        for id in stage.collections.keys { stage.collections[id]?.locked = false }
+        // What is copied from below a character stands on its own. A held object is placed by the hand, whoever its parent is.
+        let copied = scene.objectSubtrees(rootedAt: Set(ids)), leaving = scene.objectSubtrees(rootedAt: Set(characters))
+        for id in copied.intersection(leaving) where scene.objects[id]?.parentID.map(copied.contains) != true {
+            stage.objects[id]?.parentID = nil
+            guard scene.objects[id]?.isAttachedToBone != true, scene.objects[id]?.parentID != nil else { continue }
+            stage.objects[id]?.transform = try transform(scene.worldMatrix(objectID: id)).value
+        }
+        // Whoever reads a setting of the character is no reason to refuse a copy.
+        stage.propertyAnimation?.drivers.removeAll { $0.variables.values.contains { leaving.subtracting(copied).contains(ObjectID(rawValue: $0.owner)) } }
+        let shown = try Shown(scene, moment)
+        let release = releasing(.deleteObjects(objectIDs: characters, keepChildren: false), in: stage, at: moment)
+        var free = try DocumentReducer.apply(command: release, to: stage, selection: SelectionState()).get().snapshot
+        func depth(_ id: ObjectID) -> Int { copied.filter { free.objects[$0] != nil && free.isAncestor($0, of: id) }.count }
+        for (id, rules) in lost.sorted(by: { (depth($0.key), $0.key) < (depth($1.key), $1.key) }) {
+            guard let object = free.objects[id], !object.constraints.contains(where: \.enabled) else { continue }
+            // Keys for picking up and letting go say where the hand was, which means nothing without it.
+            let cued = scene.propertyAnimation?.curves.contains { $0.target.channel == .constraintInfluence && $0.target.element.map(rules.contains) == true } == true
+            guard cued || !hasOwnMotion(id, in: scene) else { continue }
+            let parent = object.parentID.map { free.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
+            free.objects[id]?.transform = try transform(parent.inverse * shown.world(id)).value
+            for (key, clip) in free.clips {
+                let gone = Set(clip.tracks.filter { $0.target.isTransformChannel && $0.target.objectID == id }.map(\.id))
+                guard !gone.isEmpty else { continue }
+                free.clips[key]?.tracks.removeAll { gone.contains($0.id) }
+                free.clips[key]?.action?.channels.removeAll { gone.contains($0.trackID) }
+            }
+        }
+        return try scene.copyObjects(ids, free: free)
+    }
+
     // MARK: - Helpers
 
     /// Objects that ride on another one of the list go with it.
@@ -355,5 +408,12 @@ extension BoneAttachmentChange {
     mutating func keepOnlyKnownInfluence() {
         let known = Set(placements.flatMap { $0.constraints.map(\.id) })
         influence.removeAll { !($0.target.element.map(known.contains) ?? false) }
+    }
+}
+
+public extension LastAction {
+    /// The command that makes this change to `scene`. What a hand holds moves the way it is seen at this moment.
+    func command(in scene: DocumentSnapshot, selection: SelectionState, at moment: BoneAttachmentMotion.Moment) throws -> DocumentCommand {
+        try command(in: scene, selection: selection, frames: BoneAttachmentMotion.frames(of: movedObjects, in: scene, at: moment))
     }
 }

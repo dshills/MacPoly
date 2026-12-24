@@ -106,6 +106,25 @@ extension DocumentSnapshot {
         }
     }
 
+    /// What a copy of these objects would be missing: the constraints on bones of characters that are not copied, and those characters.
+    /// Clothes without the figure that carries their bones miss it too.
+    public func leftBehind(by ids: [ObjectID]) -> (lost: [ObjectID: Set<UUID>], characters: [ObjectID]) {
+        let copied = objectSubtrees(rootedAt: Set(ids.filter { objects[$0] != nil }))
+        var lost = [ObjectID: Set<UUID>](), characters = Set<ObjectID>()
+        for id in copied {
+            guard let object = objects[id] else { continue }
+            for constraint in object.constraints {
+                guard let link = constraint.bone, let character = link.characterID ?? skeletons[link.skeletonID]?.carrier?.objectID, !copied.contains(character) else { continue }
+                lost[id, default: []].insert(constraint.id)
+                characters.insert(character)
+            }
+            if let figure = object.kind.meshData?.skinBinding.flatMap({ skeletons[$0.skeletonID]?.carrier?.objectID }), !copied.contains(figure), objects[figure] != nil {
+                characters.insert(figure)
+            }
+        }
+        return (lost, characters.sorted())
+    }
+
     /// A model that leaves without its character stands on its own, at the place it had when it was attached.
     mutating func releaseFromCharacters(outside target: AssetTarget) -> [String] {
         guard usesBoneAttachments else { return [] }

@@ -1,0 +1,410 @@
+import Foundation
+import simd
+
+/// Copied objects with everything that gives them their look and motion: children, meshes, modifiers and what those
+/// point at, materials with paint and images, rigs, grooms, recorded motion, baked smoke, joints, and the animation of all of these.
+public struct ObjectClip: Sendable {
+    /// The objects that were copied, with their children.
+    public let objects: [ObjectID]
+    public let names: [String]
+    let contents: Contents
+    /// The same objects without the characters that hold them but were not copied, for a project where those are missing.
+    let free: Contents?
+    /// The constraints on bones of these characters, and the characters.
+    let lost: [ObjectID: Set<UUID>], characters: [ObjectID]
+
+    struct Contents: Sendable {
+        let scene: DocumentSnapshot
+        let worlds: [ObjectID: simd_double4x4]
+        /// Drivers that read something outside of the copy.
+        let looseDrivers: Int
+    }
+
+    public var sourceID: DocumentID { contents.scene.documentID }
+
+    /// True while everything that held the originals is still there to hold the copies too.
+    func finds(in document: DocumentSnapshot) -> Bool {
+        document.documentID == sourceID && characters.allSatisfy { document.objects[$0] != nil } && lost.allSatisfy { id, rules in
+            contents.scene.objects[id]?.constraints.allSatisfy { !rules.contains($0.id) || $0.bone.flatMap(document.bone) != nil } == true
+        }
+    }
+
+    /// True when the originals are still in the document, so that a copy in the same place would be hard to notice.
+    public func overlapsOriginals(in document: DocumentSnapshot) -> Bool {
+        document.documentID == sourceID && objects.contains { document.objects[$0] != nil }
+    }
+}
+
+public struct ObjectPaste: Sendable {
+    public let command: DocumentCommand
+    public let objects: [ObjectID]
+    public let notes: [String]
+}
+
+public extension DocumentSnapshot {
+    /// `BoneAttachmentMotion.copy` calls this for objects that a character may hold. `free` is the scene without that character.
+    func copyObjects(_ selected: [ObjectID], free: DocumentSnapshot? = nil) throws -> ObjectClip {
+        let left = leftBehind(by: selected), contents = try contents(of: selected, without: left)
+        let copied = objectSubtrees(rootedAt: Set(selected.filter { objects[$0] != nil })), order = objectOrder.filter(copied.contains)
+        return ObjectClip(objects: order, names: order.compactMap { objects[$0]?.name }, contents: contents,
+                          free: try free.map { try $0.contents(of: order, without: ([:], [])) }, lost: left.lost, characters: left.characters)
+    }
+
+    private func contents(of selected: [ObjectID], without left: (lost: [ObjectID: Set<UUID>], characters: [ObjectID])) throws -> ObjectClip.Contents {
+        let copied = objectSubtrees(rootedAt: Set(selected.filter { objects[$0] != nil }))
+        guard !copied.isEmpty else { throw PolyCoreError.invalidOperation("Select objects to copy first.") }
+
+        var clip = self
+        clip.objects = [:]; clip.objectOrder = []; clip.meshes = [:]; clip.meshNames = [:]; clip.sculpts = [:]; clip.geometrySources = [:]
+        clip.materials = [:]; clip.paintStacks = [:]; clip.images = [:]; clip.skeletons = [:]; clip.grooms = [:]; clip.clips = [:]
+        clip.propertyAnimation = nil; clip.referencePictures = []; clip.textBlocks = []; clip.libraryLinks = []; clip.unknownOptionalJSON = [:]
+        clip.meshMotions = [:]
+
+        // Follow every reference, whichever field holds it, until nothing new turns up.
+        var open = Array(copied), seen = copied
+        func follow(_ data: Data) {
+            for id in Self.identities(in: data) {
+                let object = ObjectID(id), material = MaterialID(id), image = ImageID(id), rig = SkeletonID(id)
+                if objects[object] != nil { if seen.insert(object).inserted { open.append(object) } }
+                else if let value = materials[material] {
+                    guard clip.materials[material] == nil else { continue }
+                    clip.materials[material] = value
+                    clip.paintStacks[material] = paintStacks[material]
+                    let used = value.referencedImageIDs + (value.shaderGraph?.maps?.images ?? []) + (paintStacks[material]?.imageIDs ?? [])
+                    for id in used { clip.images[id] = images[id] }
+                } else if let value = images[image] { clip.images[image] = value }
+                else if let value = skeletons[rig], clip.skeletons[rig] == nil {
+                    clip.skeletons[rig] = value
+                    // A figure that is not copied stays behind, also when its clothes are.
+                    var probe = value
+                    if let figure = probe.carrier?.objectID, left.characters.contains(figure) { probe.carrier = nil }
+                    if let data = try? LibraryCoding.data(probe) { follow(data) }
+                }
+            }
+        }
+        while let id = open.popLast(), var object = objects[id] {
+            // The parent is not needed for the look: a copy without it stays in its place. Neither are the sources of a game asset.
+            var probe = object
+            probe.parentID = nil
+            probe.gameAsset = nil
+            if let lost = left.lost[id] { probe.constraints.removeAll { lost.contains($0.id) } }
+            follow(try LibraryCoding.data(probe))
+            object.gameAsset = object.gameAsset.flatMap { $0.removingSources(Set($0.sourceObjectIDs).subtracting(copied)) }
+            clip.objects[id] = object
+            clip.grooms[id] = grooms[id]
+            if let mesh = object.kind.meshData?.meshID {
+                clip.meshes[mesh] = meshes[mesh]
+                clip.meshNames[mesh] = meshNames[mesh]
+                clip.sculpts[mesh] = sculpts[mesh]
+                clip.geometrySources[mesh] = geometrySources[mesh]
+            }
+        }
+        clip.objectOrder = objectOrder.filter { clip.objects[$0] != nil }
+        clip.meshCaches = meshCaches.filter { clip.objects[$0.key] != nil }
+        clip.volumeBakes = volumeBakes.filter { clip.objects[$0.key] != nil }
+        // A joint is copied when everything it holds is copied.
+        let joints = (physics?.joints ?? []).filter { copied.contains($0.first) && $0.second.map(copied.contains) != false }
+        clip.physics = joints.isEmpty ? nil : ScenePhysics(joints: joints)
+
+        func owns(_ target: TrackTarget) -> Bool {
+            switch target {
+            case .jointTranslation(let id, _), .jointRotation(let id, _), .jointScale(let id, _): clip.skeletons[id] != nil
+            default: clip.objects[target.objectID] != nil
+            }
+        }
+        let owners = Set(clip.objects.keys.map(\.rawValue)).union(clip.skeletons.keys.map(\.rawValue)).union(clip.materials.keys.map(\.rawValue))
+        var loose = 0
+        if let all = propertyAnimation {
+            let mine = all.drivers.filter { owners.contains($0.target.owner) }
+            loose = mine.filter { !$0.variables.values.allSatisfy { owners.contains($0.owner) } }.count
+            let kept = PropertyAnimation(curves: all.curves.filter { owners.contains($0.target.owner) }, drivers: mine,
+                                         custom: all.custom.filter { owners.contains($0.path.owner) })
+            clip.propertyAnimation = kept.isEmpty ? nil : kept
+        }
+        let animated = Set(clip.propertyAnimation?.curves.map(\.clipID) ?? [])
+        for (id, var value) in clips {
+            value.tracks.removeAll { !owns($0.target) }
+            if !value.tracks.isEmpty || animated.contains(id) { clip.clips[id] = value }
+        }
+        // Layers can play a copied action. A layered action that plays none of them says nothing about the copy.
+        let sources = Set(clip.clips.keys)
+        for (id, value) in clips {
+            guard var action = (clip.clips[id] ?? value).action else { continue }
+            let tracks = Set(clip.clips[id]?.tracks.map(\.id) ?? [])
+            action.channels.removeAll { !tracks.contains($0.trackID) }
+            for i in action.layers.indices {
+                action.layers[i].strips.removeAll { strip in
+                    !sources.contains(strip.clipID) || strip.slot.map { clip.objects[$0.source] == nil || clip.objects[$0.target] == nil } == true
+                }
+            }
+            action.layers.removeAll { $0.strips.isEmpty }
+            guard clip.clips[id] != nil || !action.layers.isEmpty else { continue }
+            if let strip = action.tweakStripID, !action.layers.contains(where: { $0.strips.contains { $0.id == strip } }) { action.tweakStripID = nil }
+            var kept = clip.clips[id] ?? value
+            if clip.clips[id] == nil { kept.tracks = [] }
+            kept.action = action
+            clip.clips[id] = kept
+        }
+        return .init(scene: clip, worlds: Dictionary(uniqueKeysWithValues: clip.objects.keys.map { ($0, worldMatrix(objectID: $0)) }), looseDrivers: loose)
+    }
+
+    /// Removes objects with their children and what is animated on them, as one undo step.
+    func cutObjects(_ selected: [ObjectID]) throws -> DocumentCommand {
+        let gone = objectSubtrees(rootedAt: Set(selected.filter { objects[$0] != nil }))
+        guard !gone.isEmpty else { throw PolyCoreError.invalidOperation("Select objects to cut first.") }
+        let names = objectOrder.filter(gone.contains).compactMap { objects[$0]?.name }
+        return .batch(commands: [.deleteObjects(objectIDs: objectOrder.filter(gone.contains), keepChildren: false)], label: names.count == 1 ? "Cut \(names[0])" : "Cut \(names.count) Objects")
+    }
+
+    /// One undo step that adds the copy and selects it. In the document it came from, a copy shares materials and points at the
+    /// same things as its original. In another document it brings them along, and shares what an earlier paste brought already.
+    func paste(_ clip: ObjectClip, into chosen: CollectionID? = nil, offset: SIMD3<Double> = .zero) throws -> ObjectPaste {
+        guard !isReadOnly else { throw PolyCoreError.invalidOperation("This project is read-only.") }
+        guard offset.isFinite else { throw PolyCoreError.invalidTransform(.nonFiniteValues("offset")) }
+        let home = clip.sourceID == documentID, finds = clip.finds(in: self)
+        guard let contents = finds || clip.characters.isEmpty ? clip.contents : clip.free else {
+            throw PolyCoreError.invalidOperation("The character that holds these objects is not in this project. Copy it together with them.")
+        }
+        var source = contents.scene
+        let copied = Set(clip.objects)
+        let added = source.objectOrder.filter { copied.contains($0) || !(home && objects[$0] != nil) }
+
+        var ns = LibraryNamespace(UUID())
+        if home {
+            ns.kept.formUnion(objects.keys.filter { !copied.contains($0) }.map(\.rawValue))
+            ns.kept.formUnion(collections.keys.map(\.rawValue))
+            ns.kept.formUnion(clips.keys.map(\.rawValue))
+            ns.kept.formUnion(source.clips.keys.map(\.rawValue))
+        }
+        var next = self
+        for (id, image) in source.images {
+            if let here = images[id] {
+                if home || here.sha256 == image.sha256 { ns.kept.insert(id.rawValue); continue }
+                let new = ns.map(id)
+                next.images[new] = ImageResource(id: new, name: image.name, sha256: image.sha256, format: image.format, width: image.width,
+                                                 height: image.height, encodedBytes: image.encodedBytes)
+            } else {
+                ns.kept.insert(id.rawValue)
+                next.images[id] = image
+            }
+        }
+        var newMaterials: [MaterialID] = []
+        for (id, material) in source.materials {
+            if let here = materials[id] {
+                let sameImages = material.referencedImageIDs.union(source.paintStacks[id]?.imageIDs ?? []).allSatisfy { ns.kept.contains($0.rawValue) }
+                if home || (here == material && paintStacks[id] == source.paintStacks[id] && sameImages) { ns.kept.insert(id.rawValue); continue }
+            } else { ns.kept.insert(id.rawValue) }
+            newMaterials.append(id)
+        }
+        for id in newMaterials {
+            let new = ns.map(id)
+            next.materials[new] = try ns.remap(source.materials[id]!)
+            next.paintStacks[new] = try source.paintStacks[id]?.remapped(by: ns)
+        }
+        // A rig that was left without a mesh, as after Cut, is taken up again. Otherwise a copied figure gets a rig of its own.
+        // Clothes that are copied without their figure stay on its bones, as they do when they are duplicated.
+        let worn = Set(objects.values.compactMap { $0.kind.meshData?.skinBinding?.skeletonID })
+        let skins = Set(clip.objects.compactMap { source.objects[$0]?.kind.meshData?.skinBinding?.skeletonID })
+        let figures = source.figures(among: copied).rigs
+        let newRigs = Set(source.skeletons.keys.filter { id in
+            !home || skeletons[id] == nil || (worn.contains(id) && (figures[id] != nil || (source.skeletons[id]?.carrier == nil && skins.contains(id))))
+        })
+        ns.kept.formUnion(source.skeletons.keys.filter { !newRigs.contains($0) }.map(\.rawValue))
+        if !home, figures.keys.contains(where: { rig in source.skeletons[rig]?.joints.contains { joint in skeletons.values.contains { $0.joints.contains { $0.id == joint.id } } } == true }) {
+            source = try source.withNewBones(of: figures)
+        }
+        // Figures that get a second rig in their own project are copied the way Duplicate does it.
+        let twins = home ? figures.filter { newRigs.contains($0.key) } : [:]
+        for (id, rig) in source.skeletons where twins[id] == nil && (newRigs.contains(id) || figures[id] != nil) { next.skeletons[ns.map(id)] = try ns.remap(rig) }
+
+        let fallback = chosen.flatMap { collections[$0] == nil ? nil : $0 } ?? sceneLayout?.activeScene?.placements.keys.sorted().first ?? rootCollectionID
+        var stepped = Set<ObjectID>()
+        for id in added {
+            guard let original = source.objects[id] else { continue }
+            var object = try ns.remap(original)
+            let collection = home && collections[original.collectionID] != nil ? original.collectionID : fallback
+            guard !collectionChainLocked(collection) else {
+                throw PolyCoreError.invalidOperation("Unlock the collection \(collections[collection]?.name ?? "") before pasting into it.")
+            }
+            object.collectionID = collection
+            object.locked = false
+            object.childOrder = next.objectOrder.count
+            object.name = DocumentReducer.makeUniqueObjectName(base: original.name, in: next)
+            if let parent = original.parentID, added.contains(parent) {
+                // Moves with its parent.
+            } else {
+                if let parent = original.parentID, home, objects[parent] != nil { object.parentID = parent }
+                else {
+                    object.parentID = nil
+                    if original.parentID != nil || !home || placementTransform(for: collection) != nil {
+                        do {
+                            object.transform = try Transform.reparent(worldMatrix: contents.worlds[id] ?? original.transform.matrix,
+                                                                      newParentWorld: placementTransform(for: collection)?.matrix ?? matrix_identity_double4x4)
+                        } catch let error as TransformError { throw PolyCoreError.invalidTransform(error) }
+                    }
+                }
+                object.transform.translation += offset
+                if offset != .zero { stepped.insert(object.id) }
+            }
+            next.objects[object.id] = object
+            next.objectOrder.append(object.id)
+            next.collections[collection]?.objectIDs.append(object.id)
+            next.grooms[object.id] = source.grooms[id]
+            if let mesh = original.kind.meshData?.meshID, next.meshes[ns.map(mesh)] == nil {
+                let new = ns.map(mesh), bundle = try MeshBundle(source, mesh, as: new)
+                next.meshes[new] = bundle.mesh
+                next.sculpts[new] = bundle.sculpt
+                next.geometrySources[new] = bundle.geometry
+                next.meshNames[new] = object.name
+            }
+        }
+
+        var withoutBake: [String] = [], room = VolumeBake.maximumBytes - next.volumeBytes
+        for id in added {
+            let new = ns.map(id)
+            next.meshCaches[new] = source.meshCaches[id]
+            guard let bake = source.volumeBakes[id] else { continue }
+            if bake.byteCount <= room { next.volumeBakes[new] = bake; room -= bake.byteCount } else { withoutBake.append(next.objects[new]?.name ?? "") }
+        }
+        for var joint in source.physics?.joints ?? [] {
+            joint.id = UUID()
+            joint.first = ns.map(joint.first)
+            joint.second = joint.second.map(ns.map)
+            if next.physics == nil { next.physics = ScenePhysics() }
+            next.physics?.joints.append(joint)
+        }
+
+        // A second figure gets moves of its own. What it holds and what looks at its bones comes with it.
+        let copies = Dictionary(uniqueKeysWithValues: added.map { ($0, ns.map($0)) })
+        var second = FigureCopies()
+        for (rig, figure) in twins.sorted(by: { $0.key < $1.key }) {
+            second.rigs[rig] = try next.copyRig(rig, as: ns.map(rig), of: figure, objects: copies, from: source)
+        }
+        let ways = second.ways(in: source), seconds = Set(twins.values)
+        next.copyMoves(of: &second, objects: copies, from: source)
+
+        // Motion joins the action that is there. Another document gets the action itself.
+        let addedObjects = Set(added)
+        // Cues for picking up and letting go bring the keys of their object along.
+        var cued = [ClipID: Set<ObjectID>](), rules = [ObjectID: Set<UUID>]()
+        if home {
+            for id in added { rules[id] = source.objects[id].map { Set($0.constraints.filter { $0.bone != nil }.map(\.id)) } }
+            for curve in source.influenceCurves(of: addedObjects) where curve.target.element.map({ rules[ObjectID(rawValue: curve.target.owner)]?.contains($0) == true }) == true {
+                cued[curve.clipID, default: []].insert(ObjectID(rawValue: curve.target.owner))
+            }
+        }
+        func arrives(_ target: TrackTarget) -> Bool {
+            switch target {
+            case .jointTranslation(let id, _), .jointRotation(let id, _), .jointScale(let id, _): newRigs.contains(id) && twins[id] == nil
+            case .shapeKeyWeight(let id, _): addedObjects.contains(id) && !seconds.contains(id)
+            default: addedObjects.contains(target.objectID) && !(target.isTransformChannel && ways.contains(target.objectID))
+            }
+        }
+        var newClips: [ClipID] = []
+        for (id, value) in source.clips {
+            var value = value
+            value.tracks.removeAll { track in
+                !arrives(track.target) || second.clips[id] != nil || (track.target.isTransformChannel && cued[id]?.contains(track.target.objectID) == true)
+            }
+            if second.clips[id] != nil, next.clips[id] == nil, cued[id] == nil { continue }
+            var moved = try ns.remap(value)
+            // What steps aside takes its keys along.
+            for t in moved.tracks.indices {
+                guard case .objectTranslation(let id) = moved.tracks[t].target, stepped.contains(id) else { continue }
+                for k in moved.tracks[t].keyframes.indices {
+                    if case .vec3(let place) = moved.tracks[t].keyframes[k].value { moved.tracks[t].keyframes[k].value = .vec3(place + offset) }
+                }
+            }
+            if next.clips[moved.id] != nil {
+                next.clips[moved.id]!.tracks += moved.tracks
+                if let channels = moved.action?.channels.filter({ channel in moved.tracks.contains { $0.id == channel.trackID } }), !channels.isEmpty {
+                    var action = next.clips[moved.id]!.action ?? ActionSettings()
+                    action.channels += channels
+                    next.clips[moved.id]!.action = action
+                }
+            } else {
+                next.clips[moved.id] = moved
+                newClips.append(id)
+            }
+        }
+        if next.renderSettings.activeClipID == nil, !newClips.isEmpty {
+            let first = source.renderSettings.activeClipID.flatMap { newClips.contains($0) ? $0 : nil } ?? newClips.min()!
+            next.renderSettings.activeClipID = ns.map(first)
+        }
+        if home {
+            // Rigs that never had a figure of their own keep their bones.
+            for id in newRigs where twins[id] == nil {
+                guard let rig = source.skeletons[id], let skin = clip.objects.first(where: { source.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == id }) else { continue }
+                second.rigs[id] = .init(id: ns.map(id), figure: skin, copy: ns.map(skin), bones: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.id) }), shapes: [:])
+            }
+            if next.propertyAnimation == nil { next.propertyAnimation = PropertyAnimation() }
+            try next.linkAttachments(copies: copies, figures: second, from: source)
+            if next.propertyAnimation?.isEmpty == true { next.propertyAnimation = nil }
+        } else { try next.keepGrips(copies: copies, from: source) }
+        // A figure goes on with what it was playing.
+        for (rig, _) in figures where twins[rig] == nil {
+            let new = ns.map(rig), shown = source.renderSettings.activeClipID.flatMap { source.clips[$0] }
+            let playing = shown?.moves(rig, in: source) == true ? shown?.id : source.skeletons[rig]?.carrier?.clipID
+            next.skeletons[new]?.carrier?.clipID = playing.map(ns.map).flatMap { next.clips[$0] == nil ? nil : $0 }
+        }
+        if let motion = source.propertyAnimation {
+            let owners = Set(added.map(\.rawValue)).union(newRigs.map(\.rawValue)).union(newMaterials.map(\.rawValue))
+            let known = home ? nil : Set(source.objects.keys.map(\.rawValue)).union(source.skeletons.keys.map(\.rawValue)).union(source.materials.keys.map(\.rawValue))
+            var moved = ns.remap(PropertyAnimation(
+                curves: motion.curves.filter { curve in
+                    guard owners.contains(curve.target.owner) else { return false }
+                    let id = ObjectID(rawValue: curve.target.owner)
+                    if curve.target.channel == .constraintInfluence, curve.target.element.map({ rules[id]?.contains($0) == true }) == true { return false }
+                    return !(curve.target.channel.isPlace && ways.contains(id))
+                },
+                drivers: motion.drivers.filter { driver in
+                    owners.contains(driver.target.owner) && driver.variables.values.allSatisfy { known?.contains($0.owner) ?? true }
+                },
+                custom: motion.custom.filter { owners.contains($0.path.owner) }))
+            if !twins.isEmpty { moved = try moved.following(second) }
+            if !moved.isEmpty {
+                var all = next.propertyAnimation ?? PropertyAnimation()
+                all.curves += moved.curves
+                all.drivers += moved.drivers
+                all.custom += moved.custom
+                next.propertyAnimation = all
+            }
+        }
+
+        try next.validateLibraryClosure()
+        try next.validateBoneAttachments()
+        var notes: [String] = []
+        if !finds, !clip.lost.isEmpty {
+            let names = clip.objects.filter { clip.lost[$0] != nil }.compactMap { source.objects[$0]?.name }
+            notes.append("\(names.quotedList) came without the character that held \(names.count == 1 ? "it, so it stands" : "them, so they stand") free.")
+        }
+        if !home, clip.contents.looseDrivers > 0 {
+            notes.append("\(clip.contents.looseDrivers) driver\(clip.contents.looseDrivers == 1 ? "" : "s") stayed behind, because what they read is not part of the copy.")
+        }
+        if !withoutBake.isEmpty {
+            notes.append("\(withoutBake.sorted().quotedList) came without the baked smoke, because this project would hold more than 1 GB of it. Bake it here with less detail.")
+        }
+        let made = clip.objects.map(ns.map)
+        let label = made.count == 1 ? "Paste \(clip.names.first ?? "Object")" : "Paste \(made.count) Objects"
+        return ObjectPaste(command: .batch(commands: [.applyLibrary(LibraryTransition(before: self, after: next, label: label)),
+                                                      .selectObjects(ids: made)], label: label),
+                           objects: made, notes: notes)
+    }
+
+    /// Every identity that a coded value mentions, also inside the text of node settings.
+    private static func identities(in data: Data) -> Set<UUID> {
+        var found = Set<UUID>()
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let dash = UInt8(ascii: "-")
+            var i = 8
+            while i + 28 <= raw.count {
+                if raw[i] == dash, raw[i + 5] == dash, raw[i + 10] == dash, raw[i + 15] == dash,
+                   let id = UUID(uuidString: String(decoding: raw[(i - 8)..<(i + 28)], as: UTF8.self)) {
+                    found.insert(id)
+                    i += 28
+                } else { i += 1 }
+            }
+        }
+        return found
+    }
+}

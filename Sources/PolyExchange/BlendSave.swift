@@ -184,6 +184,7 @@ struct BlendSavePlan {
         }
         if !doc.paintStacks.isEmpty { losses.insert("Paint layers transfer as flattened images. The layers stay in MacPoly.") }
         if doc.usesPhysics { losses.insert("Physics settings, joints and world stay in MacPoly. Solved keys transfer as ordinary animation.") }
+        if doc.usesVolumes { losses.insert("\(ExchangeRegistry.volumeLoss(doc)) stay in MacPoly.") }
         var solved = [ExchangeLossItem]()
         MeshMotionExport.appendLoss(source, format: "Blender files", to: &solved)
         for loss in solved { losses.insert("\(loss.message) Affects \(loss.affectedEntities.joined(separator: ", ")).") }
@@ -323,7 +324,7 @@ struct BlendSavePlan {
                     errors.insert("Keep mesh coordinates within ten million meters.")
                 }
                 let uv = mesh.uvLayers
-                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge","uv_seam"])
+                let reserved = Set(["position","material_index","sharp_edge","sharp_face","crease_edge","bevel_weight_edge","uv_seam"])
                 if uv.count > 8 || Set(uv.map(\.name)).count != uv.count || uv.contains(where:{
                     !validName($0.name,limit:63) || $0.name.hasPrefix(".") || reserved.contains($0.name)
                 }) {

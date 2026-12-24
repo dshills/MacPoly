@@ -75,6 +75,14 @@ public:
     mp_tool_reply mesh_sculpt_trim(mp_tool_mesh_sculpt_trim_settings settings) const { auto reply = mp_tool_mesh_sculpt_trim(raw, settings); check(raw); return reply; }
     /// Knife: cut a mesh along explicit points on vertices, edges or inside faces, across every face between them. Points on one face are joined there. Others are joined as seen from 'eye' or along 'direction', by default looking straight at the surface between them. A cut that ends inside a face is joined to its nearest reachable corner, and a loop inside a face gets two joining edges. One undo step. Nothing changes on failure.
     mp_tool_reply mesh_cut(mp_tool_mesh_cut_settings settings) const { auto reply = mp_tool_mesh_cut(raw, settings); check(raw); return reply; }
+    /// Hide, reveal or isolate objects or parts of one mesh, to work without clutter. Hidden objects still render, and hidden parts stay in renders and exports. One undo step.
+    mp_tool_reply visibility_change(mp_tool_visibility_change_settings settings) const { auto reply = mp_tool_visibility_change(raw, settings); check(raw); return reply; }
+    /// Copy, cut or paste objects with children, materials, modifiers, rigs and motion, also from one open project to another. Leaves the person's own clipboard alone.
+    mp_tool_reply clipboard_use(mp_tool_clipboard_use_settings settings) const { auto reply = mp_tool_clipboard_use(raw, settings); check(raw); return reply; }
+    /// Move, turn or resize the selected objects or mesh parts along chosen directions and around a chosen point, as one undo step.
+    mp_tool_reply selection_transform(mp_tool_selection_transform_settings settings) const { auto reply = mp_tool_selection_transform(raw, settings); check(raw); return reply; }
+    /// Select objects or mesh parts inside an outline drawn on the active camera's picture, like the lasso. Covered parts stay out by default.
+    mp_tool_reply selection_region(mp_tool_selection_region_settings settings) const { auto reply = mp_tool_selection_region(raw, settings); check(raw); return reply; }
     /// Edit the active UV map of a mesh in place: move, split, stitch, relax, unfold around pins, straighten, line up, pack, stack or copy. Other maps, pins, cut marks and materials stay. One undo step. Use action inspect for pieces, bounds and stretch.
     mp_tool_reply uv_edit(mp_tool_uv_edit_settings settings) const { auto reply = mp_tool_uv_edit(raw, settings); check(raw); return reply; }
     /// Save the active UV map of a mesh as a PNG with a clear background, to paint over in another app.
@@ -123,6 +131,12 @@ public:
     mp_tool_reply physics_scene(mp_tool_physics_scene_settings settings) const { auto reply = mp_tool_physics_scene(raw, settings); check(raw); return reply; }
     /// Solve the physics set up with object_physics, physics_joint and physics_scene. run stores the motion as a clip, makes it the active clip and replaces the last result, in one undo step. remove takes the result out and brings the authored animation back. status tells whether the result is current. Problems name their object. On failure nothing changes.
     mp_tool_reply physics_simulate(mp_tool_physics_simulate_settings settings) const { auto reply = mp_tool_physics_simulate(raw, settings); check(raw); return reply; }
+    /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
+    mp_tool_reply scene_volume(mp_tool_scene_volume_settings settings) const { auto reply = mp_tool_scene_volume(raw, settings); check(raw); return reply; }
+    /// Bake smoke or fire made with scene_volume. run solves every frame and stores the result in the project in one undo step. By default run answers when the bake is stored. With wait false it answers at once and bakes on: status then shows running with its progress, and failure if it stored nothing. cancel stops a bake that you started and changes nothing. The person sees a running bake and can cancel it too. If they pause you, a finished bake waits with waitsForPerson true and is stored when you may build again. One bake runs at a time. clear takes the baked frames out. status tells whether the bake is current and what a new one may take. One bake may take 480 MB and all bakes of a project 1 GB. estimate names the limit that applies: limitedBy is bake or project. On failure nothing changes.
+    mp_tool_reply volume_bake(mp_tool_volume_bake_settings settings) const { auto reply = mp_tool_volume_bake(raw, settings); check(raw); return reply; }
+    /// Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
+    mp_tool_reply camera_edit(mp_tool_camera_edit_settings settings) const { auto reply = mp_tool_camera_edit(raw, settings); check(raw); return reply; }
     /// Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
     mp_tool_reply import_scene(mp_tool_import_scene_settings settings) const { auto reply = mp_tool_import_scene(raw, settings); check(raw); return reply; }
     /// Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
@@ -139,6 +153,20 @@ public:
     mp_tool_reply game_asset_export(mp_tool_game_asset_export_settings settings) const { auto reply = mp_tool_game_asset_export(raw, settings); check(raw); return reply; }
     /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
     mp_tool_reply game_asset_palette(mp_tool_game_asset_palette_settings settings = {}) const { auto reply = mp_tool_game_asset_palette(raw, settings); check(raw); return reply; }
+    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+    mp_tool_reply mesh_bevel(mp_tool_mesh_bevel_settings settings) const { auto reply = mp_tool_mesh_bevel(raw, settings); check(raw); return reply; }
+    /// Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces.
+    mp_tool_reply mesh_reshape(mp_tool_mesh_reshape_settings settings) const { auto reply = mp_tool_mesh_reshape(raw, settings); check(raw); return reply; }
+    /// Tear a mesh open, cut or join it where its own parts cross, or add edge loops beside selected edges.
+    mp_tool_reply mesh_open(mp_tool_mesh_open_settings settings) const { auto reply = mp_tool_mesh_open(raw, settings); check(raw); return reply; }
+    /// Remove detail from a mesh: collapse parts, delete loops, clear flat areas, join triangles into quads or undo subdivision.
+    mp_tool_reply mesh_simplify(mp_tool_mesh_simplify_settings settings) const { auto reply = mp_tool_mesh_simplify(raw, settings); check(raw); return reply; }
+    /// Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
+    mp_tool_reply edge_set_values(mp_tool_edge_set_values_settings settings) const { auto reply = mp_tool_edge_set_values(raw, settings); check(raw); return reply; }
+    /// Change the size, segments or kind of a basic shape after it was added. Use it until the surface itself is edited. Settings you leave out stay.
+    mp_tool_reply object_set_shape(mp_tool_object_set_shape_settings settings) const { auto reply = mp_tool_object_set_shape(raw, settings); check(raw); return reply; }
+    /// Add or change a smooth surface shaped by a grid of control points (NURBS). Use it for car bodies, shells and other flowing forms.
+    mp_tool_reply surface_edit(mp_tool_surface_edit_settings settings) const { auto reply = mp_tool_surface_edit(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
@@ -147,7 +175,7 @@ public:
     mp_tool_reply scene_validate() const { auto reply = mp_tool_scene_validate(raw); check(raw); return reply; }
     /// Compare the current scene's semanticHash and object summary against an optional baselineHash or baselineObjects list.
     mp_tool_reply scene_diff(mp_tool_scene_diff_settings settings = {}) const { auto reply = mp_tool_scene_diff(raw, settings); check(raw); return reply; }
-    /// Add a 3D mesh primitive (cube, plane, uvSphere, cylinder, cone, torus) with optional dimensions, transform, and material.
+    /// Add a 3D mesh primitive (cube, plane, uvSphere, geoSphere, circle, cylinder, cone, torus) with optional dimensions, transform, and material.
     mp_tool_reply object_add_primitive(mp_tool_object_add_primitive_settings settings) const { auto reply = mp_tool_object_add_primitive(raw, settings); check(raw); return reply; }
     /// Add a camera object positioned at `position` aimed at `target`, optionally setting it as the active render camera.
     mp_tool_reply object_add_camera(mp_tool_object_add_camera_settings settings = {}) const { auto reply = mp_tool_object_add_camera(raw, settings); check(raw); return reply; }
@@ -175,8 +203,6 @@ public:
     mp_tool_reply mesh_extrude(mp_tool_mesh_extrude_settings settings) const { auto reply = mp_tool_mesh_extrude(raw, settings); check(raw); return reply; }
     /// Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
     mp_tool_reply mesh_inset(mp_tool_mesh_inset_settings settings) const { auto reply = mp_tool_mesh_inset(raw, settings); check(raw); return reply; }
-    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
-    mp_tool_reply mesh_bevel(mp_tool_mesh_bevel_settings settings) const { auto reply = mp_tool_mesh_bevel(raw, settings); check(raw); return reply; }
     /// Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
     mp_tool_reply mesh_loop_cut(mp_tool_mesh_loop_cut_settings settings) const { auto reply = mp_tool_mesh_loop_cut(raw, settings); check(raw); return reply; }
     /// Apply a sculpt brush stroke across 3D points on a mesh (auto-triangulates if needed). Brushes can use a stamp and can protect face sets, connected parts, open borders, cavities or edges.

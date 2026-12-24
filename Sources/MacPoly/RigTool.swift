@@ -307,10 +307,13 @@ final class RigTool {
         return true
     }
 
-    func boxSelect(_ rect: CGRect, additive: Bool, view: QuadDrawTool.Lens?, editor: DocumentEditorState) {
-        guard let picker = picker(view, editor), let rig = rig(editor) else { return }
-        let found = picker.bones(from: SIMD2(Double(rect.minX), Double(rect.minY)), to: SIMD2(Double(rect.maxX), Double(rect.maxY)))
-        select(additive ? bones.union(found) : found, rig: rig)
+    func bones(in region: ScreenRegion, view: QuadDrawTool.Lens?, editor: DocumentEditorState) -> Set<JointID> {
+        picker(view, editor)?.bones(in: region) ?? []
+    }
+
+    func combine(_ found: Set<JointID>, _ way: SelectionCombine, editor: DocumentEditorState) {
+        guard let rig = rig(editor) else { return }
+        select(way == .replace ? found : way == .add ? bones.union(found) : bones.subtracting(found), rig: rig)
         redraw(editor)
     }
 
@@ -327,6 +330,7 @@ final class RigTool {
     }
 
     func basis(in editor: DocumentEditorState) -> simd_double3x3 {
+        if [.view, .cursor, .custom].contains(editor.transformSpace), editor.activeGizmoTool != .scale { return editor.axes(editor.transformSpace) }
         guard editor.transformSpace != .world || editor.activeGizmoTool == .scale, let activeBone,
               let m = editor.currentPacket?.skeletons.first(where: { $0.id == skeletonID })?.jointWorldMatrices[activeBone]?.upperLeft3x3
         else { return matrix_identity_double3x3 }

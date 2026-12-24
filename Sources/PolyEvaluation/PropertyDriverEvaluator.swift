@@ -151,8 +151,8 @@ public extension EvaluatedPose {
                 guard var data = doc.objects[object]?.kind.meshData,
                       let i = data.modifiers.firstIndex(where: { $0.id.rawValue == path.element }) else { continue }
                 switch data.modifiers[i].kind {
-                case .bevel(_, let segments, let filter, let angle):
-                    data.modifiers[i].kind = .bevel(width: value, segments: segments, filter: filter, angleDegrees: angle)
+                case .bevel(_, let segments, let filter, let angle, let shape):
+                    data.modifiers[i].kind = .bevel(width: value, segments: segments, filter: filter, angleDegrees: angle, shape: shape)
                 case .solidify(_, let offset, let rim):
                     data.modifiers[i].kind = .solidify(thickness: value, offset: offset, createRim: rim)
                 case .simpleDeform(let mode, let axis, let degrees, _):

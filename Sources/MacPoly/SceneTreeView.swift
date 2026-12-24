@@ -356,9 +356,11 @@ public struct SceneTreeView: View {
                     componentListSection(mesh: mesh)
                 } label: {
                     Text("Find a Point, Edge or Face by Number").font(.system(size: 11.5, weight: .medium))
+                        .contentShape(Rectangle()).onTapGesture { showsNumbers.toggle() }
+                        // On the group it would replace the identifiers of the search field and the count.
+                        .accessibilityIdentifier("macpoly.componentList")
                 }
                 .padding(.horizontal, 10).padding(.vertical, 8)
-                .accessibilityIdentifier("macpoly.componentList")
             }
         }
         .background(colors.sidebar)
@@ -568,7 +570,7 @@ public struct SceneTreeView: View {
         let showFlags = isHovered || isSelected || !object.viewportVisible || !object.renderVisible || object.locked
 
         return HStack(spacing: 6) {
-            Image(systemName: iconName(for: object.kind))
+            Image(systemName: iconName(for: object))
                 .foregroundStyle(isActive ? colors.accent : iconTint(for: object.kind))
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 18)
@@ -703,7 +705,7 @@ public struct SceneTreeView: View {
             .disabled(editorState.selection.mode != .object || editorState.hasActivePreview || effectiveLocked || editorState.snapshot.isReadOnly)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(object.name), \(kindLabel(for: object.kind))" + (heldBone(object).map { ", attached to \($0.shown)" } ?? ""))
+        .accessibilityLabel("\(object.name), \(kindLabel(for: object))" + (heldBone(object).map { ", attached to \($0.shown)" } ?? ""))
         .accessibilityValue(isSelected ? "Selected" : "Not selected")
         .accessibilityIdentifier("macpoly.sceneTree.object.\(object.name)")
     }
@@ -859,8 +861,9 @@ public struct SceneTreeView: View {
         showingNewCollectionPopover = false
     }
 
-    private func iconName(for kind: ObjectKind) -> String {
-        switch kind {
+    private func iconName(for object: SceneObject) -> String {
+        if let volume = object.volume { return volume.kind.symbol }
+        switch object.kind {
         case .mesh: return "cube.fill"
         case .empty: return "plus.viewfinder"
         case .camera: return "video.fill"
@@ -877,8 +880,9 @@ public struct SceneTreeView: View {
         }
     }
 
-    private func kindLabel(for kind: ObjectKind) -> String {
-        switch kind {
+    private func kindLabel(for object: SceneObject) -> String {
+        if let volume = object.volume { return volume.kind.title }
+        switch object.kind {
         case .mesh: return "Mesh"
         case .empty: return "Empty"
         case .camera: return "Camera"

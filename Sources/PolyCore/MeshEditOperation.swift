@@ -40,36 +40,14 @@ public struct MeshEditTransform: Sendable {
             throw PolyCoreError.invalidOperation("Choose a finite transform and a positive falloff radius.")
         }
         let result: simd_double4x4
-        switch motion {
-        case .move(let delta):
-            let requested: SIMD3<Double>
-            if let value = numericOverride {
-                switch constraint {
-                case .none: requested = basis.columns.0 * value
-                case .axis(let axis): requested = basis * axis.unitVector * value
-                case .plane(let normal): requested = basis * (SIMD3(repeating: 1) - normal.unitVector) * value
-                }
-            } else { requested = delta }
-            let constrained = SnapEngine.projectOntoConstraint(target: requested, origin: .zero,
-                                                               constraint: constraint, basis: basis)
-            result = Transform(translation: constrained).matrix
+        switch try resolved().motion {
+        case .move(let delta): result = Transform(translation: delta).matrix
         case .rotate(let degrees, let axis):
-            let direction: SIMD3<Double>
-            switch constraint {
-            case .none: direction = axis
-            case .axis(let a), .plane(let a): direction = basis * a.unitVector
-            }
-            guard let unit = direction.normalized(), (numericOverride ?? degrees).isFinite else {
+            guard let unit = axis.normalized(), degrees.isFinite else {
                 throw PolyCoreError.invalidOperation("Rotation needs a valid axis and angle.")
             }
-            result = Transform(rotation: Quatd(axis: unit, angleDegrees: numericOverride ?? degrees)).matrix
-        case .scale(let factors):
-            var scale = numericOverride.map { SIMD3<Double>(repeating: $0) } ?? factors
-            switch constraint {
-            case .none: break
-            case .axis(let a): scale = 1 + (scale - 1) * a.unitVector
-            case .plane(let n): scale = 1 + (scale - 1) * (SIMD3(repeating: 1) - n.unitVector)
-            }
+            result = Transform(rotation: Quatd(axis: unit, angleDegrees: degrees)).matrix
+        case .scale(let scale):
             guard scale.isFinite, min(abs(scale.x), abs(scale.y), abs(scale.z)) > 1e-12 else {
                 throw PolyCoreError.invalidOperation("Scale must be finite and nonzero.")
             }
@@ -125,7 +103,8 @@ public enum MeshEditOperation: Sendable {
     case vertexSlide(factor: Double, neighborIndex: Int)
     case extrude(distance: Double, individual: Bool = false)
     case inset(thickness: Double, depth: Double)
-    case bevel(width: Double, segments: UInt32)
+    case bevel(width: Double, segments: UInt32, profile: Double = 0.5, corner: MeshBevelCorner = .smooth)
+    case tool(MeshTool, MeshToolValues = .init())
     case loopCut(count: UInt32, slide: Double)
     case edgeRoute(MeshEdgeRoute, paths: [ObjectID: [UInt64]] = [:])
     case connect
@@ -151,6 +130,7 @@ public enum MeshEditOperation: Sendable {
     case recalculateNormals
     case edgeFlags(set: UInt32, clear: UInt32)
     case edgeCrease(Float)
+    case edgeValues(MeshEdgeValues)
     case mergeFaces(FaceMergeSettings)
     case shading(MeshShadingAction)
     case triangulate
@@ -161,6 +141,8 @@ public enum MeshEditOperation: Sendable {
         public let command: DocumentCommand
         public let remaps: [ObjectID: MeshRemapTable]
         public let selection: SelectionState
+        /// What differs from the choices that were made, such as corners too tight to round.
+        public var notes: [String] = []
     }
 
     public func prepare(label: String, snapshot: DocumentSnapshot, selection: SelectionState,
@@ -171,8 +153,11 @@ public enum MeshEditOperation: Sendable {
         switch self {
         case .transform, .delete, .deleteLoose, .smooth, .sphere, .shrinkFatten, .recalculateNormals, .triangulate:
             input = selection.domain; result = nil
+        case .tool(let tool, _):
+            if let reason = tool.refusal(selection) { throw PolyCoreError.invalidOperation(reason) }
+            input = selection.domain; result = nil
         case .poke, .subdivide, .spin, .flipNormals: input = .face; result = .face
-        case .edgeFlags, .edgeCrease: input = .edge; result = .edge
+        case .edgeFlags, .edgeCrease, .edgeValues: input = .edge; result = .edge
         case .mergeFaces:
             guard selection.domain == .face else { throw PolyCoreError.invalidOperation("Select faces first.") }
             input = .face
@@ -211,17 +196,20 @@ public enum MeshEditOperation: Sendable {
         switch self {
         case .triangulate, .recalculateNormals, .cutPath:
             includeAll = true
+        case .tool(let tool, _): includeAll = tool.takesAll && selection.totalComponentCount == 0
         case .weld, .poke, .subdivide, .spin, .flipNormals, .smooth, .sphere, .shrinkFatten:
             includeAll = selection.totalComponentCount == 0 && selection.componentCount(in: input) == 0
         default: includeAll = false
         }
         var next = selection
         var remaps: [ObjectID: MeshRemapTable] = [:]
+        var notes: [String] = []
         var outputs: [(MeshID, MeshHandle)] = []
+        var carried: [DocumentCommand] = []
         var seen = Set<MeshID>()
         for id in selection.selectedObjectIDs {
             let components = selection.components(for: id)
-            let ids = components[input].sorted()
+            var ids = components[input].sorted()
             guard includeAll || !ids.isEmpty else { continue }
             if case .cutPath(let target, _) = self, target != id { continue }
             guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.meshes[data.meshID],
@@ -237,7 +225,20 @@ public enum MeshEditOperation: Sendable {
             guard ids.allSatisfy({ mesh.containsComponent($0, in: input) }) else {
                 throw PolyCoreError.invalidOperation("The component selection no longer matches the edit cage.")
             }
+            // Hidden parts take no part in an edit of the whole mesh.
+            let shown = snapshot.sculpts[data.meshID] == nil ? mesh.visibleComponents() : nil
+            if let shown {
+                guard shown[input].isSuperset(of: ids) else { throw PolyCoreError.invalidOperation("Reveal the hidden parts before editing them.") }
+                switch self {
+                case .triangulate, .recalculateNormals: throw PolyCoreError.invalidOperation("Reveal the hidden faces first. This changes the whole mesh.")
+                case .cutPath: break
+                default: if includeAll { ids = shown[input].sorted() }
+                }
+            }
+            let wholeMesh = includeAll && shown == nil
             let output: MeshEditResult
+            var sources: [MeshVertexSource]?
+            var toolDomain: ComponentDomain?
             switch self {
             case .transform(let request):
                 let world = worldMatrices[id] ?? snapshot.worldMatrix(objectID: id)
@@ -266,8 +267,20 @@ public enum MeshEditOperation: Sendable {
                 }
             case .inset(let thickness, let depth):
                 output = try mesh.insetFaces(faceIDs: ids, thickness: thickness, depth: depth).get()
-            case .bevel(let width, let segments):
-                output = try mesh.bevelEdges(edgeIDs: ids, width: width, segments: segments).get()
+            case .bevel(let width, let segments, let profile, let corner):
+                let made = try mesh.bevel(.edge, ids: ids, width: width, segments: segments, profile: profile, corner: corner)
+                output = made.result
+                sources = made.sources
+            case .tool(let tool, let values):
+                let made = try mesh.apply(tool, values, domain: input, ids: ids, world: worldMatrices[id] ?? snapshot.worldMatrix(objectID: id),
+                                          pivot: try snapshot.selectionCenter(selection, worldMatrices: worldMatrices))
+                guard let domain = made.domain else {
+                    outputs.append((data.meshID, try mesh.protectingHiddenParts(in: made.result.mesh, onlyMoves: true)))
+                    continue
+                }
+                output = made.result
+                sources = made.sources
+                toolDomain = domain
             case .loopCut(let count, let slide):
                 let start = components.active.flatMap { components.edges.contains($0) ? $0 : nil } ?? ids[0]
                 output = try mesh.loopCut(startEdgeID: start, cutCount: count, slide: slide).get()
@@ -317,7 +330,7 @@ public enum MeshEditOperation: Sendable {
                 output = try mesh.mergeVertices(vertexIDs: ids, toActive: toActive,
                                                 activeVertexID: components.active ?? 0).get()
             case .weld(let distance):
-                output = try mesh.weldByDistance(vertexIDs: includeAll ? nil : ids, distance: distance).get()
+                output = try mesh.weldByDistance(vertexIDs: wholeMesh ? nil : ids, distance: distance).get()
                 if output.remap.mergedCount == 0 { continue }
             case .poke(let offset):
                 let refined = try mesh.pokeFaces(faceIDs: ids, offset: offset).get()
@@ -329,7 +342,7 @@ public enum MeshEditOperation: Sendable {
                 let spun = try mesh.spinFaces(faceIDs: ids, axis: axis, angleDegrees: degrees, steps: steps).get()
                 output = mesh.refinedResult(spun, selectedFaces: ids)
             case .smooth, .sphere, .shrinkFatten:
-                let vertices = includeAll ? nil : try mesh.componentVertices(input, ids: ids)
+                let vertices = wholeMesh ? nil : try mesh.componentVertices(input, ids: ids)
                 let edited: MeshHandle
                 switch self {
                 case .smooth(let factor, let iterations):
@@ -340,7 +353,7 @@ public enum MeshEditOperation: Sendable {
                     edited = try mesh.shrinkFatten(vertexIDs: vertices, distance: distance).get()
                 default: throw PolyCoreError.invalidOperation("Unsupported vertex operation.")
                 }
-                outputs.append((data.meshID, edited))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited, onlyMoves: true)))
                 continue
             case .mergeFaces(let settings):
                 output = try mesh.mergeFaces(faceIDs: ids, settings: settings).get()
@@ -350,17 +363,21 @@ public enum MeshEditOperation: Sendable {
                 continue
             case .edgeFlags(let set, let clear):
                 let edited = try mesh.setEdgeFlags(edgeIDs: ids, setFlags: set, clearFlags: clear).get()
-                outputs.append((data.meshID, edited.mesh))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited.mesh)))
                 continue
             case .edgeCrease(let weight):
                 let edited = try mesh.settingCreases(edgeIDs: ids, weights: Array(repeating: weight, count: ids.count))
-                outputs.append((data.meshID, edited))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
+                continue
+            case .edgeValues(let values):
+                let edited = try mesh.setting(values, edgeIDs: ids, world: worldMatrices[id] ?? snapshot.worldMatrix(objectID: id))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
                 continue
             case .flipNormals, .recalculateNormals:
                 let edited: MeshHandle
-                if case .flipNormals = self { edited = try mesh.flipNormals(faceIDs: includeAll ? nil : ids).get().mesh }
+                if case .flipNormals = self { edited = try mesh.flipNormals(faceIDs: wholeMesh ? nil : ids).get().mesh }
                 else { edited = try mesh.recalculateNormals(outward: true).get().mesh }
-                outputs.append((data.meshID, edited))
+                outputs.append((data.meshID, try mesh.protectingHiddenParts(in: edited)))
                 continue
             case .triangulate:
                 output = try mesh.commitTriangulate().get()
@@ -373,17 +390,22 @@ public enum MeshEditOperation: Sendable {
                 output = try mesh.deleteElements(domain: MeshDomain(componentDomain: input), elementIDs: ids).get()
             }
             if !output.remap.createdVertices.isEmpty || !output.remap.deletedVertices.isEmpty {
-                try snapshot.requireUnboundVertices(data.meshID)
+                if let sources {
+                    carried += snapshot.carryingVertexData(data.meshID, from: mesh, to: output.mesh, sources: sources)
+                } else { try snapshot.requireUnboundVertices(data.meshID) }
             }
-            outputs.append((data.meshID, output.mesh))
+            var onlyMoves = false
+            if case .transform = self { onlyMoves = true }
+            outputs.append((data.meshID, try mesh.protectingHiddenParts(in: output.mesh, onlyMoves: onlyMoves)))
             remaps[id] = output.remap
+            for note in output.notes where !notes.contains(note) { notes.append(note) }
             if case .transform = self { continue }
             var after = MeshComponentSelection()
             if case .deleteLoose = self {
                 after[input] = Set(ids.filter { output.mesh.containsComponent($0, in:input) })
                 after.active = components.active.flatMap { after[input].contains($0) ? $0 : nil } ?? after[input].min()
             }
-            if let result {
+            if let result = toolDomain ?? result {
                 next.domain = result
                 let candidates: [UInt64]
                 switch self {
@@ -416,8 +438,8 @@ public enum MeshEditOperation: Sendable {
         }
         guard !outputs.isEmpty else { throw PolyCoreError.invalidOperation("Select components to edit.") }
         let commands = outputs.map { DocumentCommand.replaceMesh(meshID: $0.0, newMesh: $0.1,
-                                                                 label: label, newSelection: next) }
-        return Output(command: .batch(commands: commands, label: label), remaps: remaps, selection: next)
+                                                                 label: label, newSelection: next) } + carried
+        return Output(command: .batch(commands: commands, label: label), remaps: remaps, selection: next, notes: notes)
     }
 
     @MainActor
@@ -497,7 +519,7 @@ extension MeshHandle {
         throw invalid
     }
 
-    func containsComponent(_ id: UInt64, in domain: ComponentDomain) -> Bool {
+    public func containsComponent(_ id: UInt64, in domain: ComponentDomain) -> Bool {
         switch domain {
         case .vertex: return findVertex(id: id) != nil
         case .edge: return findEdge(id: id) != nil
@@ -521,6 +543,19 @@ extension MeshHandle {
 }
 
 private extension DocumentSnapshot {
+    /// World-space middle of every selected vertex, over all edited meshes.
+    func selectionCenter(_ selection: SelectionState, worldMatrices: [ObjectID: simd_double4x4]) throws -> SIMD3<Double> {
+        var sum = SIMD3<Double>.zero, count = 0.0
+        for id in selection.selectedObjectIDs {
+            let ids = selection.components(for: id)[selection.domain].sorted()
+            guard !ids.isEmpty, let key = objects[id]?.kind.meshData?.meshID, let mesh = meshes[key] else { continue }
+            let vertices = try mesh.componentVertices(selection.domain, ids: ids)
+            sum += mesh.componentCenter(vertices, world: worldMatrices[id] ?? worldMatrix(objectID: id)) * Double(vertices.count)
+            count += Double(vertices.count)
+        }
+        return count > 0 ? sum / count : .zero
+    }
+
     func requireUnboundVertices(_ meshID: MeshID) throws {
         for id in objectsUsingMesh(meshID) {
             if let data = objects[id]?.kind.meshData, data.skinBinding != nil || !data.shapeKeys.isEmpty {

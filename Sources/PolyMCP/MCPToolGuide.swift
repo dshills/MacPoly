@@ -53,9 +53,16 @@ enum MCPToolGuide {
     ]
     private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export"]
 
-    /// True when a tool leaves the project as it is. It may still write a file. Unknown tools count as changing.
-    static func onlyLooks(_ tool: String) -> Bool {
-        looks.contains(tool) || ["render_", "export_", "scene_export_"].contains { tool.hasPrefix($0) }
+    /// Tools that look or change, depending on their action. Stopping one's own bake leaves the project as it is.
+    private static let lookingActions: [String: Set<String>] = [
+        "scene_volume": ["inspect"], "volume_bake": ["status", "cancel"],
+        "object_physics": ["inspect"], "physics_joint": ["list"], "physics_scene": ["inspect"], "physics_simulate": ["status"]
+    ]
+
+    /// True when a call leaves the project as it is. It may still write a file. Unknown tools count as changing.
+    static func onlyLooks(_ tool: String, _ settings: [String: JSONValue] = [:]) -> Bool {
+        if let action = settings["action"]?.stringValue, lookingActions[tool]?.contains(action) == true { return true }
+        return looks.contains(tool) || ["render_", "export_", "scene_export_"].contains { tool.hasPrefix($0) }
     }
 
     static func annotations(for tool: String) -> JSONValue {
@@ -75,7 +82,7 @@ enum MCPToolGuide {
         ["stairs", "staircase", "steps"], ["round", "bevel", "chamfer", "fillet", "rounded"], ["cut", "slice", "bisect", "knife"],
         ["hole", "subtract", "difference", "boolean", "combine", "union"], ["light", "lamp", "lighting"], ["tree", "forest", "pine"],
         ["copy", "duplicate", "clone"], ["color", "colour", "material"], ["picture", "image", "render"], ["sky", "environment", "sunset", "hdri"],
-        ["fog", "mist", "haze", "atmosphere"], ["move", "transform", "position", "rotate", "scale"], ["animate", "animation", "keyframe", "clip"],
+        ["fog", "mist", "haze", "atmosphere"], ["smoke", "fire", "flame", "flames", "steam", "campfire", "volume"], ["move", "transform", "position", "rotate", "scale"], ["animate", "animation", "keyframe", "clip"],
         ["house", "cabin", "chalet", "cottage", "villa"], ["ground", "terrain", "landscape", "floor"], ["smooth", "subdivide", "subdivision"],
         ["bone", "skeleton", "rig"], ["cloth", "fabric"], ["attach", "hold", "carry", "wear", "grab"], ["undo", "history"], ["text", "letters", "lettering"], ["movie", "video", "mp4"],
         ["game", "unreal", "unity", "godot", "engine"], ["lod", "lods", "detail"], ["collision", "collider", "colliders", "hitbox"]
@@ -111,7 +118,7 @@ enum MCPToolGuide {
                 if name.contains(term) || name.contains(single) { score += 12 }
                 else if nicknames.contains(term) || nicknames.contains(single) { score += 11 }
                 else if name.contains(where: { $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { score += 8 }
-                else if text.contains(term) { score += 4 }
+                else if text.contains(term) || text.contains(term + "s") { score += 4 }
                 else if let family = alike.first(where: { $0.contains(term) }) {
                     if name.contains(where: family.contains) { score += 6 } else if !text.isDisjoint(with: family) { score += 2 }
                 }
@@ -193,9 +200,26 @@ enum MCPToolGuide {
         case "material_assign": return with("Coloring", "an object")
         case "modifier_add": return with("Shaping", "an object")
         case "environment_set", "configure_atmosphere": return "Setting the light and sky"
+        case "scene_volume", "volume_bake":
+            let target = object.map { String($0.prefix(80)) } ?? kind ?? "smoke"
+            switch settings["action"]?.stringValue {
+            case "add": return "Adding \(name ?? kind ?? "smoke")"
+            case "remove": return "Removing \(target)"
+            case "run": return "Baking \(target)"
+            case "cancel": return "Stopping the bake of \(target)"
+            case "clear": return "Clearing the bake of \(target)"
+            case "inspect", "status": return "Looking over the scene"
+            default: return "Adjusting \(target)"
+            }
         case "scene_new": return "Starting a new project"
         case "scene_open": return "Opening a project"
         case "scene_save": return "Saving"
+        case "visibility_change": return "Hiding and showing parts"
+        case "clipboard_use": return "Copying and pasting"
+        case "action_adjust": return "Correcting the last step"
+        case "history_go": return "Looking through the steps"
+        case "selection_transform": return "Placing the selection"
+        case "selection_region": return "Selecting an area"
         case "scene_undo": return "Taking back a step"
         case "scene_redo": return "Repeating a step"
         case "scene_inspect", "scene_validate", "scene_history", "scene_diff": return "Looking over the scene"

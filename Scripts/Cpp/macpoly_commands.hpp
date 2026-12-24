@@ -74,6 +74,16 @@ public:
     void mesh_remove_layer(mp_mesh_remove_layer_fields fields) const { mp_cmd_mesh_remove_layer(raw, fields); check(raw); }
     /// Splits the faces of cloth or a soft body that has too few to bend.
     mp_physics_refine_result physics_refine(mp_physics_refine_fields fields) const { auto result = mp_cmd_physics_refine(raw, fields); check(raw); return result; }
+    /// Adds a box of smoke, fire or fog, on the ground unless you place it. Fog shows at once. Smoke and fire need an emitter and the tool volume_bake.
+    mp_volume_add_result volume_add(mp_volume_add_fields fields) const { auto result = mp_cmd_volume_add(raw, fields); check(raw); return result; }
+    /// Changes smoke, fire or fog. Settings that are left out stay as they are. With a new size, keep names sides of the box that stay in place.
+    void volume_set(mp_volume_set_fields fields) const { mp_cmd_volume_set(raw, fields); check(raw); }
+    /// Lets a mesh give off smoke or fire, or changes how it does.
+    void volume_emitter(mp_volume_emitter_fields fields) const { mp_cmd_volume_emitter(raw, fields); check(raw); }
+    /// Lets smoke or fire flow around a mesh.
+    void volume_obstacle(mp_volume_obstacle_fields fields) const { mp_cmd_volume_obstacle(raw, fields); check(raw); }
+    /// Takes a mesh out of the emitters and obstacles of smoke or fire.
+    void volume_remove_source(mp_volume_remove_source_fields fields) const { mp_cmd_volume_remove_source(raw, fields); check(raw); }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
     /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
@@ -108,6 +118,20 @@ public:
     mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     mp_motion_check_result motion_check(mp_motion_check_fields fields) const { auto result = mp_cmd_motion_check(raw, fields); check(raw); return result; }
+    /// Moves keys in time by frames, and in value by an amount. Rotation counts in degrees. Choose keys by owner, curve, ID or frames, or leave all of these out for the whole clip.
+    void key_move(mp_key_move_fields fields) const { mp_cmd_key_move(raw, fields); check(raw); }
+    /// Stretches the time between keys about a frame that stays in place. A factor of 2 is half the speed.
+    void key_scale(mp_key_scale_fields fields) const { mp_cmd_key_scale(raw, fields); check(raw); }
+    /// Turns the curve handle on one side of one key. The slope is units a second, and the weight is the share of the segment it spans.
+    void key_handle(mp_key_handle_fields fields) const { mp_cmd_key_handle(raw, fields); check(raw); }
+    /// Deletes keys. Choose them by owner, curve, ID or frames.
+    void key_remove(mp_key_remove_fields fields) const { mp_cmd_key_remove(raw, fields); check(raw); }
+    /// Sets, copies, cuts or duplicates keys, eases them, or changes what a curve does between and outside its keys. insert puts a key at frame on one curve, or on a channel of its owner: position, rotation, scale or a single value such as lightIntensity.
+    mp_curve_edit_result curve_edit(mp_curve_edit_fields fields) const { auto result = mp_cmd_curve_edit(raw, fields); check(raw); return result; }
+    /// Adds, changes or removes a timeline marker. From a marker with a camera on, the shot uses that camera.
+    void marker_edit(mp_marker_edit_fields fields) const { mp_cmd_marker_edit(raw, fields); check(raw); }
+    /// Renames a clip or changes its first and last frame. A loop key right after the end moves along.
+    void clip_set(mp_clip_set_fields fields) const { mp_cmd_clip_set(raw, fields); check(raw); }
     /// Lists the materials in the project, one page at a time.
     mp_materials_list_result materials_list(mp_materials_list_fields fields) const { auto result = mp_cmd_materials_list(raw, fields); check(raw); return result; }
     /// Lists the images in the project, one page at a time.
@@ -230,10 +254,36 @@ public:
     void uv_unwrap(mp_uv_unwrap_settings settings = {}) const { mp_uv_unwrap(raw, settings); check(raw.scene); }
     /// Merges points that are close together.
     void weld(mp_parts parts, mp_weld_settings settings = {}) const { mp_weld(raw, parts, settings); check(raw.scene); }
+    /// Cut the points off, or round them.
+    void bevel_vertices(mp_parts parts, mp_bevel_vertices_settings settings = {}) const { mp_bevel_vertices(raw, parts, settings); check(raw.scene); }
+    /// Tear the surface open along the edges, or at the points.
+    void rip(mp_parts parts, mp_rip_settings settings = {}) const { mp_rip(raw, parts, settings); check(raw.scene); }
+    /// Shrink each connected group of edges or faces to one point.
+    void collapse(mp_parts parts) const { mp_collapse(raw, parts); check(raw.scene); }
+    /// Remove edge loops and join the faces on both sides.
+    void delete_loop(mp_parts parts, mp_delete_loop_settings settings = {}) const { mp_delete_loop(raw, parts, settings); check(raw.scene); }
+    /// Remove edges and points where the surface is nearly flat.
+    void dissolve_flat(mp_parts parts, mp_dissolve_flat_settings settings = {}) const { mp_dissolve_flat(raw, parts, settings); check(raw.scene); }
+    /// Pair adjoining triangles into quads.
+    void triangles_to_quads(mp_parts parts, mp_triangles_to_quads_settings settings = {}) const { mp_triangles_to_quads(raw, parts, settings); check(raw.scene); }
+    /// Undo even subdivision to get a coarser mesh.
+    void reduce_subdivision(mp_parts parts, mp_reduce_subdivision_settings settings = {}) const { mp_reduce_subdivision(raw, parts, settings); check(raw.scene); }
+    /// Move the selection the same distance away from its center, or toward it.
+    void push_pull(mp_parts parts, mp_push_pull_settings settings = {}) const { mp_push_pull(raw, parts, settings); check(raw.scene); }
+    /// Slant the selection along one axis.
+    void shear(mp_parts parts, mp_shear_settings settings = {}) const { mp_shear(raw, parts, settings); check(raw.scene); }
+    /// Add an edge loop on both sides of the edges.
+    void offset_edge_loops(mp_parts parts, mp_offset_edge_loops_settings settings = {}) const { mp_offset_edge_loops(raw, parts, settings); check(raw.scene); }
+    /// Turn the faces into a panel with thickness.
+    void solidify_faces(mp_parts parts, mp_solidify_faces_settings settings = {}) const { mp_solidify_faces(raw, parts, settings); check(raw.scene); }
+    /// Turn the faces into bars along their edges.
+    void wireframe_faces(mp_parts parts, mp_wireframe_faces_settings settings = {}) const { mp_wireframe_faces(raw, parts, settings); check(raw.scene); }
+    /// Cut the faces where they cross the rest of the mesh, or join the two.
+    void intersect(mp_parts parts, mp_intersect_settings settings = {}) const { mp_intersect(raw, parts, settings); check(raw.scene); }
 
     /// Repeats the object.
     Modifier add_array(mp_array_modifier settings = {}) const { Modifier made{mp_add_array(raw, settings)}; check(raw.scene); return made; }
-    /// Rounds edges.
+    /// Rounds edges or corners.
     Modifier add_bevel(mp_bevel_modifier settings = {}) const { Modifier made{mp_add_bevel(raw, settings)}; check(raw.scene); return made; }
     /// Adds, cuts out or keeps the overlap with another object.
     Modifier add_boolean(mp_boolean_modifier settings) const { Modifier made{mp_add_boolean(raw, settings)}; check(raw.scene); return made; }
