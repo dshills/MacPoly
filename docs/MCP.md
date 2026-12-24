@@ -213,3 +213,31 @@ MacPoly's MCP architecture is designed to be **local-first, zero-network, and no
 ### B. Headless Batch Inspection & Turntable Preview (CI / Scripted)
 1. Start `macpoly mcp --file Examples/Windmill.macpoly` from an MCP client or automation harness without launching the GUI.
 2. Inspect scene bounds, cameras, and animation clips, render diagnostic `render_frame` or `render_multiview_contact_sheet` PNGs via Apple Silicon Metal, and export a validated `.glb` artifact.
+
+## MacCad Live Link
+
+Run `macpoly mcp --all-tools` over stdio. For a new headless session, start with
+`scene_new` and `{"template":"empty"}`. Skip that step when editing a project.
+Use absolute local paths. Each document holds one assembly.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `cad_link_load` | `path` to a .cadlink | Import parts and an active motion clip when poses are available. |
+| `cad_link_status` | None | Inspect the revision, part UUIDs, finishes, offsets and limits. |
+| `cad_link_finish` | `id` and any of `color`, `metallic`, `roughness`, `opacity` | Set only the supplied values, each in 0–1. Color is an sRGB triple. |
+| `cad_link_sculpt` | `id`, `amountMM` | Set the signed offset in the authorized region. Zero restores the base. |
+| `cad_link_return` | New .cadreturn `path` | Write the current edits for review. Existing files are protected. |
+| `cad_link_refresh` | `path` to a .cadlink | Update the assembly. Repeating the same snapshot returns `changed: false`. |
+
+Send the returned bytes to MacCad unchanged. A new snapshot can acknowledge
+the review with `acceptedRevision` and `acceptedSHA256` (lowercase hex).
+MacPoly checks the receipt against its current edits before dropping overrides.
+If the review differs, refresh stops and the current document stays intact.
+Unacknowledged revisions retain local finish channels and compatible offsets.
+Use `scene_save` to keep that state across sessions.
+
+To verify a disposable Argento II snapshot after a Debug build, run
+`python3 Scripts/Parity/cad_link_mcp.py /path/to/Argento.cadlink /tmp/new-review-directory`.
+The probe chooses the first fixed part and the first region permitting a 1.5 mm
+offset. With `--accepted /path/to/approved.cadlink` it also checks that accepting
+that exact review leaves no edits behind.

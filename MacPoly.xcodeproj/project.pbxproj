@@ -348,6 +348,7 @@
 		2FE1277317FB444C4A80006F /* ImageIO.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3DA1AD2D4A5F4A1CA018B0D1 /* ImageIO.framework */; };
 		303B1BA3493707372DB48957 /* pg_sculpt_options.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F86FB494E8D7EE857C8173A6 /* pg_sculpt_options.cpp */; };
 		3099895B6F6F4E55E5ECF6BD /* DocumentEditorState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47BBE27CFBB4B492A8D9D23E /* DocumentEditorState.swift */; };
+		31397708CFF10B90087B79C4 /* CADLinkToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC7D7B4E12D53AB1D2B94296 /* CADLinkToolTests.swift */; };
 		313DBABC8788603B288E8929 /* ShutterCameraTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C09D8B776A862898399C9D2 /* ShutterCameraTests.swift */; };
 		31667CACF6DE81A7CB21C012 /* GeometryBuildingStarter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F416CA442C0CC21A319BA0 /* GeometryBuildingStarter.swift */; };
 		3183E00A8297BE90C773832A /* GeometryInstances.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3921E41DE69273E4092259D2 /* GeometryInstances.swift */; };
@@ -465,6 +466,7 @@
 		419496C44CECFC9B9FDDBC17 /* StripCanvasNSView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD21689B3E3F8131DEBCD293 /* StripCanvasNSView.swift */; };
 		41B1834768EFD6E7CD8928BE /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CA22EA921FC4D4EFF5C6A7F9 /* MetalKit.framework */; };
 		41D6DBC86EE2A88ABAAB7CE5 /* GeometryGroupEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24B86904A3CF9D10CE51C8E5 /* GeometryGroupEditing.swift */; };
+		41FCE06992ABB73404A50390 /* MCPCADLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B491B549C1527F2E5076F93C /* MCPCADLink.swift */; };
 		42345096291C995188B5DDC8 /* StudioGuideBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43C665A578DBD91896C408F6 /* StudioGuideBar.swift */; };
 		4237C1F803D88E32D18571AA /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 48030D2D07E8019C7A15E5D0 /* Metal.framework */; };
 		431E79B8BED922D779963598 /* EditableCurve.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13BE680AB7FA58BB2AF98FDE /* EditableCurve.swift */; };
@@ -3676,6 +3678,7 @@
 		B407CAAF6D0777D1D20AD7EF /* MaterialNodeProgram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialNodeProgram.swift; sourceTree = "<group>"; };
 		B4704BA70200E799B19F2421 /* MeshSlide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshSlide.swift; sourceTree = "<group>"; };
 		B48D195FFDC6C0C47BEF2550 /* PlanarTracking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanarTracking.swift; sourceTree = "<group>"; };
+		B491B549C1527F2E5076F93C /* MCPCADLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPCADLink.swift; sourceTree = "<group>"; };
 		B49CD7152A9D3F743BECB033 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		B4A154999253DFCDD85E167B /* KeyEditSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyEditSession.swift; sourceTree = "<group>"; };
 		B4A574916778CFBA0AC68BD4 /* MaterialProgramEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialProgramEditor.swift; sourceTree = "<group>"; };
@@ -4129,6 +4132,7 @@
 		FBCEDBCC603BDDA86F4DB41F /* PaintCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintCompositor.swift; sourceTree = "<group>"; };
 		FBD77805CFE63CAE6F455DF8 /* CADLinkMotionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CADLinkMotionTests.swift; sourceTree = "<group>"; };
 		FBDBC8CB481F1EA8FFD5F8F5 /* MaterialNodeExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialNodeExport.swift; sourceTree = "<group>"; };
+		FC7D7B4E12D53AB1D2B94296 /* CADLinkToolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CADLinkToolTests.swift; sourceTree = "<group>"; };
 		FCF75F017A77E24FE40CE685 /* GoldenAgeAtelierGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoldenAgeAtelierGenerators.swift; sourceTree = "<group>"; };
 		FD40B1EAD6B544E62FCDF8B7 /* VolumeShaderSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeShaderSource.swift; sourceTree = "<group>"; };
 		FD5A9ECD5E00D0A6AE49850C /* PaintTimingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintTimingTests.swift; sourceTree = "<group>"; };
@@ -4424,6 +4428,7 @@
 				7A3FA47B370AF6ABFD46106C /* MCPBoneAttachment.swift */,
 				699FAFD685034B7294B47178 /* MCPBuilding.swift */,
 				137CD8307F71BFA73EE706B6 /* MCPBuildSteps.swift */,
+				B491B549C1527F2E5076F93C /* MCPCADLink.swift */,
 				290433903F104E4426EA82CE /* MCPCameraTool.swift */,
 				2AAF3DB5CABA676541336E3B /* MCPCharacter.swift */,
 				DC8837391467F34173DE7EF2 /* MCPCollectionExport.swift */,
@@ -6238,6 +6243,7 @@
 				3F99FAD1FF2CFACB91D1FF03 /* BoneExtrusionToolTests.swift */,
 				E5E501B7C984AB8646AB258B /* BrushOperatorToolTests.swift */,
 				018D1D1E0A8957F93D1B350E /* BuildStepsTests.swift */,
+				FC7D7B4E12D53AB1D2B94296 /* CADLinkToolTests.swift */,
 				3A8A1072867D5A4EAB465A96 /* CameraMarkerMCPTests.swift */,
 				137AC80CA0F33819CB93E0F3 /* CameraPictureTests.swift */,
 				23FB2AF4BDD20D5995E83917 /* CameraToolTests.swift */,
@@ -7343,6 +7349,7 @@
 				DD121C683CFDF5EFE8DE485C /* BoneExtrusionToolTests.swift in Sources */,
 				1A8A96FF30E4ADF6ED826238 /* BrushOperatorToolTests.swift in Sources */,
 				D64FD54DE91CEB42C2E46B02 /* BuildStepsTests.swift in Sources */,
+				31397708CFF10B90087B79C4 /* CADLinkToolTests.swift in Sources */,
 				73E188D1F334074D01D6282A /* CameraMarkerMCPTests.swift in Sources */,
 				CF182C92631BE58647668BF9 /* CameraPictureTests.swift in Sources */,
 				69A484F39A1E473AD093F97D /* CameraToolTests.swift in Sources */,
@@ -8978,6 +8985,7 @@
 				0B2779382FFDD074A78DC9B2 /* MCPBoneAttachment.swift in Sources */,
 				35552692ADD0D49153916D62 /* MCPBuildSteps.swift in Sources */,
 				D677254F155AF32FDB7D9E40 /* MCPBuilding.swift in Sources */,
+				41FCE06992ABB73404A50390 /* MCPCADLink.swift in Sources */,
 				4C6B23DC8922B96F2FC22A26 /* MCPCameraTool.swift in Sources */,
 				ECFCFEDEC714F7ECB11FFED9 /* MCPCharacter.swift in Sources */,
 				9C9F664F46AC5D91E654202F /* MCPCollectionExport.swift in Sources */,
