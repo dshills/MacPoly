@@ -80,7 +80,8 @@ public enum TextureMapSlot: String, CaseIterable, Codable, Sendable, Hashable {
     case emissive
 }
 
-public enum DocumentCommand: Sendable {
+/// Stored by reference. Some commands hold more than 1 KB, and debug builds keep every command that a function makes on its stack.
+public indirect enum DocumentCommand: Sendable {
     // Object / Scene
     case addGeometry(object: SceneObject, source: GeometrySource)
     case reviseGeometry(objectID: ObjectID, source: GeometrySource)
@@ -112,7 +113,7 @@ public enum DocumentCommand: Sendable {
     case setSceneLayout(SceneLayout?)
     // Two snapshots inline would enlarge every command, including unrelated
     // edits on the constrained stack of a cooperative worker.
-    indirect case applyLibrary(LibraryTransition)
+    case applyLibrary(LibraryTransition)
     case setTextBlocks([TextBlock])
     case setReferencePictures([ReferencePicture])
     case setDrawing(DrawingProject?)
@@ -138,7 +139,7 @@ public enum DocumentCommand: Sendable {
     case addImage(image: ImageResource)
     case relinkImage(imageID: ImageID, newImage: ImageResource)
     case paintTiles(objectID: ObjectID, patches: [TilePaintPatch])
-    indirect case setPaintLayers(PaintLayersChange)
+    case setPaintLayers(PaintLayersChange)
     case applyMaterialTexture(
         objectID: ObjectID,
         slotIndex: Int = 0,
@@ -343,9 +344,19 @@ public enum DocumentCommand: Sendable {
 
 // MARK: - Inverse Patch & Transaction Outcome
 
+/// A scene kept by reference. A scene takes more than 1.5 KB, and debug builds keep the result of every commit in a function on its stack.
+private indirect enum KeptScene: Sendable {
+    case scene(DocumentSnapshot)
+
+    var value: DocumentSnapshot {
+        switch self { case .scene(let scene): return scene }
+    }
+}
+
 public struct InversePatch: Sendable {
     public let label: String
-    public let previousSnapshot: DocumentSnapshot
+    public var previousSnapshot: DocumentSnapshot { previous.value }
+    private let previous: KeptScene
     public let previousSelection: SelectionState
     public let affectedObjectIDs: [ObjectID]
 
@@ -356,7 +367,7 @@ public struct InversePatch: Sendable {
         affectedObjectIDs: [ObjectID]
     ) {
         self.label = label
-        self.previousSnapshot = previousSnapshot
+        self.previous = .scene(previousSnapshot)
         self.previousSelection = previousSelection
         self.affectedObjectIDs = affectedObjectIDs
     }
@@ -364,7 +375,8 @@ public struct InversePatch: Sendable {
 
 public struct TransactionOutcome: Sendable {
     public let changes: DocumentChangeSet
-    public let snapshot: DocumentSnapshot
+    public var snapshot: DocumentSnapshot { kept.value }
+    private let kept: KeptScene
     public let selection: SelectionState
     public let inversePatch: InversePatch
     public let label: String
@@ -381,7 +393,7 @@ public struct TransactionOutcome: Sendable {
         diagnostics: [DiagnosticItem] = [],
         createdObjectIDs: [ObjectID] = []
     ) {
-        self.snapshot = snapshot
+        self.kept = .scene(snapshot)
         self.selection = selection
         self.changes = DocumentChangeSet(from: inversePatch.previousSnapshot, to: snapshot, bytes: estimatedDeltaBytes)
         self.inversePatch = inversePatch

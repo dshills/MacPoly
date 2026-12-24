@@ -1,11 +1,29 @@
 import PolyCore
 import XCTest
 
+/// Debug builds keep every copy that a function makes on its stack, and background threads have only 544 KB.
+/// Building the windmill once needed 515 KB. With these sizes it needs about 270 KB.
+/// Put larger settings behind a reference, as `surfaceWear` and `physics` are, instead of raising a limit.
 final class ObjectSizeTests: XCTestCase {
-    /// Edits copy whole objects many times. At 928 bytes, building the windmill overflowed the 544 KB stack of a background thread
-    /// in debug builds. Put larger settings behind a reference instead of raising this limit.
-    func testCamerasDoNotMakeEveryObjectLarger() {
-        XCTAssertLessThanOrEqual(MemoryLayout<ObjectKind>.stride, max(MemoryLayout<MeshObjectData>.stride, MemoryLayout<LightData>.stride))
-        XCTAssertLessThanOrEqual(MemoryLayout<SceneObject>.stride, 896)
+    func testValuesThatEditsCopyStaySmall() {
+        XCTAssertLessThanOrEqual(MemoryLayout<ObjectKind>.size, max(MemoryLayout<MeshObjectData>.size, MemoryLayout<LightData>.size) + 1)
+        XCTAssertLessThanOrEqual(MemoryLayout<SceneObject>.stride, 512)
+        XCTAssertLessThanOrEqual(MemoryLayout<DocumentCommand>.stride, 16)
+        XCTAssertLessThanOrEqual(MemoryLayout<TransactionOutcome>.stride, 640)
+    }
+
+    func testWearAndPhysicsAreWrittenOnlyWhenPresent() throws {
+        var object = SceneObject(name: "Crate", collectionID: CollectionID(), kind: .empty)
+        var keys = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(object)) as? [String: Any]).keys
+        XCTAssertFalse(keys.contains("physics") || keys.contains("surfaceWear") || keys.contains("parentID"))
+        object.parentID = ObjectID()
+        object.gameAsset = GameAssetSpec()
+        object.physics = ObjectPhysics()
+        object.surfaceWear = SurfaceWear(recipe: .init(), slots: [], slotCount: 0, uvLayerID: 0, source: "")
+        let data = try JSONEncoder().encode(object)
+        keys = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
+        // A new property of SceneObject needs a line in its `encode(to:)`.
+        XCTAssertEqual(keys.count, Mirror(reflecting: object).children.count)
+        XCTAssertEqual(try JSONDecoder().decode(SceneObject.self, from: data), object)
     }
 }

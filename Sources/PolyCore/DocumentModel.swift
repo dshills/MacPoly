@@ -112,6 +112,19 @@ public enum ObjectKind: Sendable, Hashable, Codable {
     }
 }
 
+/// A value that few objects have, kept by reference. Every object is copied often, and debug builds hold many copies on the stack.
+private indirect enum Apart<Value: Sendable & Hashable>: Sendable, Hashable {
+    case none
+    case some(Value)
+
+    init(_ value: Value?) { self = value.map(Apart.some) ?? .none }
+
+    var value: Value? {
+        if case .some(let value) = self { return value }
+        return nil
+    }
+}
+
 public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public let id: ObjectID
     public var name: String
@@ -127,9 +140,17 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     /// Detail levels and collision for game engines. Nil on ordinary objects.
     public var gameAsset: GameAssetSpec?
     /// Editable wear and dirt. The slots hold the generated materials, this holds the originals.
-    public var surfaceWear: SurfaceWear?
+    public var surfaceWear: SurfaceWear? {
+        get { wearApart.value }
+        set { wearApart = Apart(newValue) }
+    }
+    private var wearApart: Apart<SurfaceWear>
     /// How the object takes part in physics. Nil on ordinary objects.
-    public var physics: ObjectPhysics?
+    public var physics: ObjectPhysics? {
+        get { physicsApart.value }
+        set { physicsApart = Apart(newValue) }
+    }
+    private var physicsApart: Apart<ObjectPhysics>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -159,8 +180,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.kind = kind
         self.constraints = constraints
         self.gameAsset = gameAsset
-        self.surfaceWear = surfaceWear
-        self.physics = physics
+        self.wearApart = Apart(surfaceWear)
+        self.physicsApart = Apart(physics)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -182,8 +203,26 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.kind = try c.decode(ObjectKind.self, forKey: .kind)
         self.constraints = try c.decodeIfPresent([ObjectConstraint].self, forKey: .constraints) ?? []
         self.gameAsset = try c.decodeIfPresent(GameAssetSpec.self, forKey: .gameAsset)
-        self.surfaceWear = try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear)
-        self.physics = try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics)
+        wearApart = Apart(try c.decodeIfPresent(SurfaceWear.self, forKey: .surfaceWear))
+        physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(collectionID, forKey: .collectionID)
+        try c.encodeIfPresent(parentID, forKey: .parentID)
+        try c.encode(childOrder, forKey: .childOrder)
+        try c.encode(transform, forKey: .transform)
+        try c.encode(viewportVisible, forKey: .viewportVisible)
+        try c.encode(renderVisible, forKey: .renderVisible)
+        try c.encode(locked, forKey: .locked)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(constraints, forKey: .constraints)
+        try c.encodeIfPresent(gameAsset, forKey: .gameAsset)
+        try c.encodeIfPresent(surfaceWear, forKey: .surfaceWear)
+        try c.encodeIfPresent(physics, forKey: .physics)
     }
 }
 
