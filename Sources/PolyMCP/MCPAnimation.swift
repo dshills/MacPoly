@@ -14,10 +14,10 @@ extension MCPToolRegistry {
                     "object": S.string("Only curves of this object, skeleton or material (name or UUID)."),
                     "keys": S.boolean("List every key. Default true. At most 5000 keys are listed.")
                 ])),
-            MCPToolSchema(name: "animation_edit", description: "Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time.",
+            MCPToolSchema(name: "animation_edit", description: "Edit keys and curves as one undo step. Choose keys with keys, or with any of object, curves, fromFrame and toFrame. move shifts time and value, scaleTime stretches time about pivotFrame, handle turns one curve handle, interpolation sets step, linear or cubicHermite, ease shapes the segments that start at the keys, delete removes keys. copy places the keys at toTimeFrame, also on another object or clip. duplicate shifts copies by frames. cut is copy and removes the originals. modifiers and extrapolation set one curve as a whole. Moved and pasted keys replace other keys at the same time. editableCopy makes and activates a copy of the whole clip, for clips that animation_curves reports as readOnly because physics made them. Their markers can be edited and are shared with sourceClip.",
                 inputSchema: S.object(properties: [
                     "clip": clip,
-                    "operation": S.string("Operation", enumValues: ["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation"]),
+                    "operation": S.string("Operation", enumValues: ["move", "scaleTime", "handle", "interpolation", "ease", "delete", "copy", "duplicate", "cut", "modifiers", "extrapolation", "editableCopy"]),
                     "keys": S.array(items: strings, description: "Key UUIDs from animation_curves."),
                     "curves": S.array(items: strings, description: "Curve UUIDs, or labels such as Position."),
                     "object": S.string("Choose keys of this object, skeleton or material (name or UUID)."),
@@ -109,6 +109,7 @@ extension MCPToolRegistry {
         var report: [String: JSONValue] = ["clip": .string(clip.id.uuidString), "clipName": .string(clip.name), "fps": .double(clip.preciseFPS), "curves": .array(rows)]
         if omitted > 0 { report["keysNotListed"] = .int(Int64(omitted)) }
         if let reason = snapshot.keyEditRefusal(clipID: clip.id) { report["readOnly"] = .string(reason) }
+        if let source = snapshot.sourceClip(ofSolved: clip.id) { report["sourceClip"] = .string(source.id.uuidString) }
         return .object(report)
     }
 
@@ -129,6 +130,14 @@ extension MCPToolRegistry {
         let snapshot = await host.readSnapshot()
         let clip = try resolveClip(args["clip"]?.stringValue, in: snapshot)
         let operation = try requireString("operation", in: args)
+        if operation == "editableCopy" {
+            let copy = try snapshot.editableCopyCommand(of: clip.id)
+            let next = try await host.applyCommand(copy.command, label: nil).snapshot
+            guard case .object(var report) = try curveReport(next.clips[copy.clip.id] ?? copy.clip, args: ["keys": .bool(false)], in: next) else { return .json(.null) }
+            report["operation"] = .string(operation)
+            report["note"] = snapshot.editableCopyNote(of: clip.id).map { .string($0) }
+            return .json(.object(report))
+        }
         let all = snapshot.animationCurves(clipID: clip.id)
         let curves = try chosenCurves(args, from: all, in: snapshot)
         var target = clip, edits = [(ClipID, KeyCurveEdit)](), notes = [String]()

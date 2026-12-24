@@ -13,8 +13,16 @@ public extension DocumentSnapshot {
         return found?.camera ?? renderSettings.activeCameraID
     }
 
-    /// The clips a marker edit changes together. A physics result will add the clip it was solved from.
-    func clipsSharingMarkers(with clipID: ClipID) -> [ClipID] { [clipID] }
+    /// The clips a marker edit changes together. A physics result carries the markers of the clip it was solved from, and a
+    /// new run copies them again, so both always hold the same ones.
+    func clipsSharingMarkers(with clipID: ClipID) -> [ClipID] {
+        guard let result = physics?.result, let source = result.sourceClipID, clips[source] != nil, clips[result.clipID] != nil,
+              clipID == source || clipID == result.clipID else { return [clipID] }
+        return [clipID, clipID == source ? result.clipID : source]
+    }
+
+    /// Why the markers cannot be edited, or nil. Those of a solved clip can, because its source gets the same ones.
+    var markerEditRefusal: String? { isReadOnly ? PolyCoreError.readOnlyDocument.localizedDescription : nil }
 
     /// Replaces every marker of a clip.
     func settingMarkers(_ markers: [ActionMarker], clipID: ClipID) throws -> DocumentSnapshot {

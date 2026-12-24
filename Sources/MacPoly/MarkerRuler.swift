@@ -29,7 +29,7 @@ struct MarkerRuler: View {
 enum MarkerEdit {
     @discardableResult
     static func set(_ markers: [ActionMarker], clip: AnimationClip, editor: DocumentEditorState) -> Bool {
-        if let refusal = editor.snapshot.keyEditRefusal(clipID: clip.id) { editor.reportTransientError(refusal); return false }
+        if let refusal = editor.snapshot.markerEditRefusal { editor.reportTransientError(refusal); return false }
         do {
             _ = try editor.snapshot.settingMarkers(markers, clipID: clip.id)
             return editor.commit(.setMarkers(clipID: clip.id, markers: markers))
@@ -202,7 +202,7 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
         let p = position(event)
         if !now.moved {
             guard abs(p.x - now.from.x) > 3 else { return }
-            if let refusal = editor.snapshot.keyEditRefusal(clipID: clip.id) { press = nil; return editor.reportTransientError(refusal) }
+            if let refusal = editor.snapshot.markerEditRefusal { press = nil; return editor.reportTransientError(refusal) }
             guard !editor.hasActivePreview, case .success = editor.history.beginPreview(label: "Move Marker") else { press = nil; return }
             editor.stopPlayback()
             now.moved = true
@@ -284,6 +284,11 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
         return menu
     }
 
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { popover?.close(); popover = nil; edited = nil }
+    }
+
     /// The visible part of a flag, or the end of the lane nearest to a flag that is out of sight.
     private func anchor(_ id: UUID) -> CGRect? {
         guard let flag = rect(of: id) else { return nil }
@@ -291,8 +296,9 @@ final class MarkerLaneNSView: NSView, NSPopoverDelegate {
         return shown.width >= 1 ? shown : CGRect(x: flag.midX < bounds.midX ? 0 : max(0, bounds.maxX - 1), y: flag.minY, width: 1, height: flag.height)
     }
 
-    private func edit(_ id: UUID) {
-        guard let place = anchor(id) else { return }
+    /// AppKit stops the app when a popover opens from a view without a window. A menu can still call this after the timeline is gone.
+    func edit(_ id: UUID) {
+        guard window?.isVisible == true, let place = anchor(id) else { return }
         popover?.close()
         let next = NSPopover()
         next.behavior = .transient

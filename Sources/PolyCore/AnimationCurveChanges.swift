@@ -24,9 +24,13 @@ public extension DocumentSnapshot {
         }
     }
 
-    /// Why the keys of a clip cannot be edited, or nil. Clips solved by physics will refuse here, because a new run replaces them.
+    /// Why the keys of a clip cannot be edited, or nil. Clips solved by physics refuse, because a new run replaces them.
+    /// Their markers stay editable, see `clipsSharingMarkers`.
     func keyEditRefusal(clipID: ClipID) -> String? {
-        isReadOnly ? PolyCoreError.readOnlyDocument.localizedDescription : nil
+        if isReadOnly { return PolyCoreError.readOnlyDocument.localizedDescription }
+        guard isSolvedClip(clipID) else { return nil }
+        let source = sourceClip(ofSolved: clipID).map { "Edit its source ‘\($0.name)’, or make an editable copy." } ?? "Make an editable copy to change it."
+        return "Physics made ‘\(clips[clipID]?.name ?? "this animation")’, and a new run replaces it. \(source)"
     }
 
     /// The document after an edit. Everything the edit cannot do is refused with the reason, and nothing changes.

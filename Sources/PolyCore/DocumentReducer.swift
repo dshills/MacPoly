@@ -1085,6 +1085,7 @@ public enum DocumentReducer {
                     next.compositeGraph = graph
 
                 case .setPropertyAnimation(let animation):
+                    try next.refuseSolvedCurves(in: animation)
                     next.propertyAnimation = animation?.isEmpty == true ? nil : animation?.droppingSettings(ofKeysRemovedFrom: next.propertyAnimation)
                     affectedObjectIDs = next.objectOrder
 
@@ -1622,8 +1623,7 @@ public enum DocumentReducer {
                     }
 
                 case .setAction(let clipID, let settings):
-                    guard next.clips[clipID] != nil else { throw PolyCoreError.clipNotFound(clipID) }
-                    next.clips[clipID]?.action = settings
+                    next = try next.settingAction(settings, clipID: clipID)
 
                 case .editCurves(let clipID, let edit):
                     next = try next.applying(edit, clipID: clipID)

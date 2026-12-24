@@ -53,6 +53,32 @@ extension InterfacePicture {
         return (state, Shot(clip: main.id, walk: walk, wave: wave, wide: wide, close: close.id))
     }
 
+    /// ANIM-09. The shot after a physics run, with the reason and both ways to go on. Tries the actions behind the buttons too.
+    private static func solved(_ controller: StudioWindowController) async throws {
+        let (state, shot) = try mixed(controller)
+        state.undoManager = nil
+        var clip = AnimationClip(name: "Physics", fps: 24, startFrame: 0, endFrame: 96, action: state.snapshot.clips[shot.clip]?.action)
+        let own = ActionStrip(clip: clip)
+        clip.action?.layers.append(ActionLayer(name: "Physics", strips: [own]))
+        try check(state.commit(.setPhysicsResult(PhysicsBake(clip: clip, sourceClipID: shot.clip, inputs: "x"))), "a physics result")
+        try await pause(200)
+        try check(state.activeClip?.id == clip.id, "the result plays")
+        let strip = clip.action!.layers[0].strips[0].id
+        try check(!StripTool().perform(.delete([strip]), editor: state), "strips of a result are read-only")
+        try check(MarkerEdit.set([], clip: clip, editor: state) && state.snapshot.clips[shot.clip]?.action?.markers.isEmpty == true, "a marker edit reaches the source")
+        state.performUndo()
+        state.makeEditableCopy(of: clip.id)
+        try check(state.activeClip?.name == "Physics Copy" && state.snapshot.keyEditRefusal(clipID: state.activeClip!.id) == nil, "the copy is open and editable")
+        state.performUndo()
+        state.editSourceAnimation(of: clip.id)
+        try check(state.activeClip?.id == shot.clip, "the source is open")
+        play(clip.id, state)
+        state.statusBannerMessage = nil
+        try await pause(200)
+        let read = readable(["Edit Source Animation", "Make Editable Copy"]) {}
+        try check(read.found.count == 2, "both buttons can be read")
+    }
+
     /// The same shot for the checks of all tabs together: the state, the shot and the clip of its second layer.
     static func mixedForTimeline(_ controller: StudioWindowController) throws -> (DocumentEditorState, ClipID, ClipID) {
         let (state, shot) = try mixed(controller)
@@ -91,14 +117,18 @@ extension InterfacePicture {
             var value: CFTypeRef?
             return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
         }
+        func name(_ element: AXUIElement) -> String {
+            [kAXDescriptionAttribute, kAXTitleAttribute].compactMap { value(element, $0) as? String }.joined(separator: " ")
+        }
         var found = [String: AXUIElement](), open = [AXUIElementCreateApplication(getpid())], seen = 0
         while let element = open.popLast(), seen < 20_000, found.count < words.count {
             seen += 1
-            if let label = value(element, kAXDescriptionAttribute) as? String, let word = words.first(where: { label.contains($0) }), found[word] == nil { found[word] = element }
+            let label = name(element)
+            if let word = words.first(where: { label.contains($0) }), found[word] == nil { found[word] = element }
             open += value(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
         }
         change()
-        return (Set(found.keys), Set(found.filter { (value($0.value, kAXDescriptionAttribute) as? String)?.contains($0.key) == true }.keys))
+        return (Set(found.keys), Set(found.filter { name($0.value).contains($0.key) }.keys))
     }
 
     private static func drive(_ controller: StudioWindowController) async throws {
@@ -215,6 +245,10 @@ extension InterfacePicture {
         try await pause(600)
         try check(try isAtFlag(), "the popover follows its marker")
         lane.popover?.close()
+        let loose = MarkerLaneNSView(editor: state, source: lane.source)
+        loose.frame = lane.frame
+        loose.edit(second.id)
+        try check(loose.popover == nil, "no popover opens from a view without a window")
         try await pause()
         state.performUndo()
         try await pause()
@@ -251,6 +285,7 @@ extension InterfacePicture {
                     let (state, shot) = try mixed(controller)
                     play(shot.walk.id, state)
                 },
+                picture("strips-solved") { controller in try await solved(controller) },
                 picture("strips-marker") { controller in
                     let (state, _) = try mixed(controller)
                     try await pause(400)

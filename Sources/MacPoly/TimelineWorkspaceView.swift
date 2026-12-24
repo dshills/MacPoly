@@ -55,10 +55,8 @@ public struct TimelineWorkspaceView: View {
             }
 
             StripBanner(editor: editorState)
-            if editorState.timeline.tab != .strips {
-                refusal
-                keyBar
-            }
+            KeyRefusalBanner(editor: editorState)
+            if editorState.timeline.tab != .strips { keyBar }
             rulerRow
             Divider()
             if editorState.timeline.tab == .strips { StripsTab(editor: editorState) } else { canvas }
@@ -287,15 +285,6 @@ public struct TimelineWorkspaceView: View {
     // MARK: - Keys and curves
 
     private var keys: KeyEditSession { editorState.keys }
-
-    @ViewBuilder private var refusal: some View {
-        if let reason = keys.refusal {
-            Label(reason, systemImage: "lock.fill")
-                .font(.system(size: 12)).padding(.horizontal, 12).padding(.vertical, 5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.14))
-        }
-    }
 
     private var keyBar: some View {
         @Bindable var keys = editorState.keys

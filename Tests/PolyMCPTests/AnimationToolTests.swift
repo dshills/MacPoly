@@ -47,6 +47,30 @@ final class AnimationToolTests: XCTestCase {
         return doc.animationCurves(clipID: clip).first { $0.label == label && doc.objects[ObjectID(rawValue: $0.owner)]?.name == owner }
     }
 
+    func testASolvedClipIsReadOnlyAndCanBeCopied() async throws {
+        let before = await host.readSnapshot()
+        let solved = AnimationClip(name: "Physics", tracks: before.clips[clip]!.tracks)
+        _ = try await host.applyCommand(.setPhysicsResult(PhysicsBake(clip: solved, sourceClipID: clip, inputs: "x")), label: nil)
+        let list = try await call("animation_curves", [:])
+        XCTAssertEqual(list["clipName"]?.stringValue, "Physics")
+        XCTAssertTrue(list["readOnly"]?.stringValue?.contains("‘Shot’") == true)
+        XCTAssertEqual(list["sourceClip"]?.stringValue, clip.uuidString)
+        _ = try await call("animation_edit", ["operation": .string("move"), "frames": .int(3)], fails: true)
+        _ = try await call("keyframe_insert", ["object": .string("Crate"), "channel": .string("translation"), "frame": .int(3), "value": .array([.int(1), .int(1), .int(1)])], fails: true)
+        _ = try await call("clip_action", ["operation": .string("clear")])
+        _ = try await call("clip_action", ["operation": .string("migrate")], fails: true)
+        _ = try await call("animation_markers", ["operation": .string("add"), "name": .string("Cut"), "frame": .int(6)])
+        var doc = await host.readSnapshot()
+        XCTAssertEqual(doc.clips[clip]?.action?.markers.map(\.name), ["Cut"])
+        XCTAssertEqual(doc.clips[solved.id]?.action?.markers, doc.clips[clip]?.action?.markers)
+        let copy = try await call("animation_edit", ["operation": .string("editableCopy")])
+        XCTAssertNil(copy["readOnly"])
+        XCTAssertNil(copy["note"])
+        doc = await host.readSnapshot()
+        XCTAssertEqual(doc.renderSettings.activeClipID?.uuidString, copy["clip"]?.stringValue)
+        _ = try await call("animation_edit", ["operation": .string("move"), "frames": .int(3)])
+    }
+
     func testInspectAndEveryEdit() async throws {
         let list = try await call("animation_curves", ["object": .string("Crate")])
         let rows = try XCTUnwrap(list["curves"]?.arrayValue)
