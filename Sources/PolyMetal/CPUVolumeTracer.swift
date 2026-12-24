@@ -179,28 +179,36 @@ struct CPUVolumeTracer: Sendable {
     }
 
     /// Bent and turned away from the sides of the box, as in `smokeTongues`.
-    private static func tongues(_ place: SIMD3<Float>) -> Float {
+    private static func tongues(_ place: SIMD3<Float>) -> SIMD2<Float> {
         var p = place
         let bend = 2.0985 * p.y
         p.x += 0.35 * sin(bend + p.z)
         p.z += 0.35 * sin(bend + 1.7)
         let a = SIMD3(0.8253 * p.x - 0.5646 * p.z, p.y, 0.5646 * p.x + 0.8253 * p.z), b = SIMD3(0.3624 * p.x + 0.9320 * p.z, p.y, 0.3624 * p.z - 0.9320 * p.x)
-        return 0.5 + 0.3 * (wave(a) * 2 + wave(b * 2 + 17))
+        let fine = wave(b * 2 + 17)
+        return SIMD2(smoothstep(0.25, 0.75, 0.5 + 0.4743 * (wave(a) + fine)), smoothstep(0.25, 0.75, 0.5 + 0.9 * fine))
     }
 
     private func glow(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool) -> SIMD4<Float> {
-        let cells = simd_clamp(sample(volume, q, smooth), .zero, .one)
-        var now = SIMD2(cells.y, cells.z)
-        now.y *= Self.rim(volume.medium, q)
-        guard now.y > 0 else { return .zero }
-        let v = volume.medium
-        var warm = now.x
+        let cells = simd_max(sample(volume, q, smooth), .zero), v = volume.medium
+        guard cells.z > 0 else { return .zero }
+        var flame = cells.z * Self.rim(v, q), warm = min(cells.y / max(cells.z, 1e-4), 1)
+        guard flame > 0 else { return .zero }
         if v.noiseScale.w > 0 {
             let p = q * v.noiseScale.xyz + v.noiseShift.xyz
-            warm *= 1 - v.noiseScale.w * Self.smoothstep(0, 0.2, q.y) * Self.smoothstep(0.25, 0.75, Self.tongues(p))
+            let gap = Self.tongues(p), drop = v.noiseScale.w * (0.105 + 0.595 * gap.y) / v.noiseScale.y
+            warm *= 1 - v.noiseScale.w * Self.smoothstep(0, 0.2, q.y) * gap.x
+            func below(_ drop: Float) -> Float {
+                func read(_ cells: Cells) -> Float { Self.line(smooth ? cells.sharp : cells.plain, volume.size, q - SIMD3(0, drop, 0)).z }
+                var found = read(volume.first)
+                if !volume.second.plain.isEmpty { found += (read(volume.second) - found) * v.cool.w }
+                return min(max(found / min(max(cells.z, 1e-3), 1), 0), 1)
+            }
+            flame *= below(drop)
+            warm *= 0.6 + 0.4 * below(2.5 * drop)
         }
         let fade = v.cool.xyz * (1 / (0.45 + 0.55 * warm) - 1)
-        return SIMD4(v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z)), v.noiseShift.w) * now.y
+        return SIMD4(v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z)), v.noiseShift.w) * flame
     }
 
     // MARK: - Rays

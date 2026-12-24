@@ -139,30 +139,45 @@ enum VolumeShaderSource {
     // Noise changes most along its own grid. Both layers are turned around the vertical, each by its own angle, or that grid would show as
     // straight walls through a fire whenever someone looks along the box. A wave that rises with the flames bends what is left of it. It
     // repeats after 1,024 patches, as the noise does.
-    inline float smokeTongues(float3 p) {
+    // x tells how cool it is between tongues, and y how far their lower ends stand apart, which follows the finer layer alone.
+    inline float2 smokeTongues(float3 p) {
         float bend = 2.0985f * p.y;
         p.x += 0.35f * sin(bend + p.z);
         p.z += 0.35f * sin(bend + 1.7f);
         float3 a = float3(0.8253f * p.x - 0.5646f * p.z, p.y, 0.5646f * p.x + 0.8253f * p.z);
         float3 b = float3(0.3624f * p.x + 0.9320f * p.z, p.y, 0.3624f * p.z - 0.9320f * p.x);
-        return 0.5f + 0.3f * (smokeWave(a) * 2.0f + smokeWave(b * 2.0f + 17.0f));
+        float fine = smokeWave(b * 2.0f + 17.0f);
+        return smoothstep(0.25f, 0.75f, 0.5f + float2(0.4743f * (smokeWave(a) + fine), 0.9f * fine));
     }
 
     // Light given off per metre, and in w how much of the light of flames behind it a flame takes away per metre.
     inline float4 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat, bool smooth_) {
         float2 now = smokeCells(heat[index * 2u], q, smooth_);
         if (v.cool.w > 0.0f) now = mix(now, smokeCells(heat[index * 2u + 1u], q, smooth_), v.cool.w);
+        // Cells hold their temperature times their flames, so that cold gas beside a flame does not cool it, however the cells are read.
         // Sharpened cells can lie a little outside.
-        now = saturate(now);
+        now = max(now, 0.0f);
+        float warm = saturate(now.x / max(now.y, 1e-4f)), flame = clamp(now.y, 1e-3f, 1.0f);
         now.y *= smokeRim(v, q);
         if (!(now.y > 0.0f)) return 0.0f;
         // Tongues finer than the cells of a bake rise through the flames. Between them it is cooler.
-        float warm = now.x;
         if (v.noiseScale.w > 0.0f) {
             float3 p = q * v.noiseScale.xyz + v.noiseShift.xyz;
-            float n = smokeTongues(p);
+            float2 gap = smokeTongues(p);
             // They grow out of a foot that is hot all through.
-            warm *= 1.0f - v.noiseScale.w * smoothstep(0.0f, 0.2f, q.y) * smoothstep(0.25f, 0.75f, n);
+            warm *= 1.0f - v.noiseScale.w * smoothstep(0.0f, 0.2f, q.y) * gap.x;
+            // A flame burns only where there is one a little below it, and between tongues further below. That frays the lower edge, which
+            // would show the shape of the source otherwise, and makes it more orange.
+            float drop = v.noiseScale.w * (0.105f + 0.595f * gap.y) / v.noiseScale.y;
+            float3 a = q - float3(0.0f, drop, 0.0f), b = q - float3(0.0f, 2.5f * drop, 0.0f);
+            float2 below = float2(heat[index * 2u].sample(smokeSampler, a, level(0)).g, heat[index * 2u].sample(smokeSampler, b, level(0)).g);
+            if (v.cool.w > 0.0f) {
+                float2 next = float2(heat[index * 2u + 1u].sample(smokeSampler, a, level(0)).g, heat[index * 2u + 1u].sample(smokeSampler, b, level(0)).g);
+                below = mix(below, next, v.cool.w);
+            }
+            below = saturate(below / flame);
+            now.y *= below.x;
+            warm *= 0.6f + 0.4f * below.y;
         }
         warm = 0.45f + 0.55f * warm;
         // Wien's law: light fades steeply with temperature, and blue and green faster than red.

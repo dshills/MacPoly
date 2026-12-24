@@ -83,12 +83,14 @@ final class VolumeTextures: Sendable {
                            heat: try texture(.rg16Float, cells.map { SIMD2(Float16($0.y), Float16($0.z)) }, "MacPoly.Smoke.Heat.Sharp", size: size, cache: cache))
     }
 
-    /// Density, temperature and flames of each cell.
+    /// Density, temperature times flames, and flames of each cell. Straight lines and curves between cells then agree on how hot a flame is,
+    /// also at its edge, where the gas beside it is cold.
     static func values(of bake: VolumeBake, frame: Int) throws -> [SIMD4<Float>] {
         try cells(of: bake, frame: frame).map { packed in
             let cell = UInt32(littleEndian: packed), density = Float(Float16(bitPattern: UInt16(truncatingIfNeeded: cell)))
             // A damaged bake can hold infinity or NaN.
-            return SIMD4(density > 0 ? min(density, 65_504) : 0, Float(cell >> 16 & 255) / 255, Float(cell >> 24) / 255, 0)
+            let flame = Float(cell >> 24) / 255
+            return SIMD4(density > 0 ? min(density, 65_504) : 0, Float(cell >> 16 & 255) / 255 * flame, flame, 0)
         }
     }
 
@@ -149,7 +151,10 @@ final class VolumeTextures: Sendable {
             used = count
         }
         let heats = [UInt16](unsafeUninitializedCapacity: count) { out, used in
-            cells.withUnsafeBufferPointer { cells in for i in 0..<count { out[i] = UInt16(truncatingIfNeeded: UInt32(littleEndian: cells[i]) >> 16) } }
+            cells.withUnsafeBufferPointer { cells in for i in 0..<count {
+                let cell = UInt32(littleEndian: cells[i]), flame = cell >> 24
+                out[i] = UInt16(((cell >> 16 & 255) * flame + 127) / 255 | flame << 8)
+            } }
             used = count
         }
         return VolumeFrame(density: try texture(.r16Float, densities, "MacPoly.Smoke.Density", size: size, cache: cache), heat: try texture(.rg8Unorm, heats, "MacPoly.Smoke.Heat", size: size, cache: cache))

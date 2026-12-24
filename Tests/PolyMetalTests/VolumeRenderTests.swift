@@ -238,7 +238,7 @@ final class VolumeRenderTests: XCTestCase {
     /// Sharpening moves smoke between neighbours but adds none, and leaves even smoke alone.
     func testSharpenedCellsHoldAsMuchSmoke() throws {
         let even = VolumeTextures.sharp(try VolumeTextures.values(of: .synthetic(dimensions: [8, 8, 8]) { _, _ in (3, 0.4, 0.8) }, frame: 0), size: [8, 8, 8])
-        XCTAssertTrue(even.allSatisfy { abs($0.x - 3) < 1e-4 && abs($0.y - 0.4) < 0.01 && abs($0.z - 0.8) < 0.01 })
+        XCTAssertTrue(even.allSatisfy { abs($0.x - 3) < 1e-4 && abs($0.y - 0.32) < 0.01 && abs($0.z - 0.8) < 0.01 })
         let bake = try VolumeBake.synthetic(dimensions: [8, 9, 10]) { _, q in (simd_length(q - 0.5) < 0.3 ? 5 : 0, q.x > 0.5 ? 1 : 0, 0) }
         let stored = try VolumeTextures.values(of: bake, frame: 0), sharp = VolumeTextures.sharp(stored, size: bake.dimensions)
         XCTAssertEqual(sharp.reduce(0) { $0 + $1.x }, stored.reduce(0) { $0 + $1.x }, accuracy: 0.01)
@@ -429,10 +429,10 @@ final class VolumeRenderTests: XCTestCase {
         func tongues(_ place: SIMD3<Double>) -> Double {
             let p = place + 0.35 * SIMD3(sin(2.0985 * place.y + place.z), 0, sin(2.0985 * place.y + 1.7))
             func turned(_ angle: Double) -> SIMD3<Double> { [cos(angle) * p.x - sin(angle) * p.z, p.y, sin(angle) * p.x + cos(angle) * p.z] }
-            return 0.5 + 0.9 * (noise(turned(0.6)) * 2 + noise(turned(-1.2) * 2 + 17)) / 3
+            return 0.5 + 0.9 * 5.0.squareRoot() / 3 * (noise(turned(0.6)) + noise(turned(-1.2) * 2 + 17)) / 2.0.squareRoot()
         }
         let hot = SIMD3<Double>(EvaluatedVolume.fireColor(kelvin: kelvin)) * glow, fade = SIMD3<Double>(EvaluatedVolume.fireFade(kelvin: kelvin))
-        let wide = size.max() / 36, scale = size / SIMD3(wide, wide * 5.4, wide), slices = 200, rays = 12
+        let wide = size.max() / 44, scale = size / SIMD3(wide, wide * 6.6, wide), slices = 200, rays = 12
         var sum = SIMD3<Double>.zero
         for ray in 0..<rays * rays {
             let at = SIMD2((Double(ray % rays) + 0.5) / Double(rays) - 0.5, (Double(ray / rays) + 0.5) / Double(rays) - 0.5) * across
@@ -447,12 +447,46 @@ final class VolumeRenderTests: XCTestCase {
         return sum
     }
 
-    /// Tongues are drawn into the flames that a bake holds. They must not put out one side of a fire, from wherever someone looks at it.
-    func testNoSideOfAFireGoesDark() throws {
-        // A round foot, equally hot all around.
+    /// The lower edge of a fire shows no trace of the shape of its source: it is ragged, and more orange than the flames above it.
+    func testFlamesDoNotShowTheShapeOfTheirSource() throws {
         let bake = try VolumeBake.synthetic(dimensions: [36, 52, 36], frameCount: 97) { _, q in
             let x = (q.x - 0.5) * 1.8, z = (q.z - 0.5) * 1.8
-            return x * x + z * z < 0.09 ? (0, 1, 1) : (0, 0, 0)
+            return x * x + z * z < 0.09 && q.y > 0.06 ? (0, 1, 1) : (0, 0, 0)
+        }
+        let side = 96
+        for seconds in [1.0, 2, 4] {
+            var spread: [Double] = [], orange: [Double] = []
+            for detail in [0, 0.55] {
+                var stage = Stage(), fire = SceneVolume(kind: .fire, size: [1.8, 2.6, 1.8])
+                fire.look.flameDetail = detail
+                stage.volume(fire, at: [0, 1.3, 0], bake: bake)
+                (stage.width, stage.target, stage.eye) = (0.7, [0, 0.35, 0], [0, 0.35, 5])
+                let pixels = try OffscreenRenderer().renderDiagnosticLinear(packet: stage.packet(tick: Int64(seconds * Double(TimeClock.ticksPerSecond))), width: side, height: side, mode: .none)
+                let bright = Double(pixels.map(\.x).max() ?? 0) * 0.3
+                XCTAssertGreaterThan(bright, 0)
+                // The lowest bright pixel of each column through the middle of the flame, and the color just above it.
+                var ends: [Double] = [], light = SIMD3<Double>.zero
+                for x in side * 3 / 8..<side * 5 / 8 {
+                    let end = try XCTUnwrap((0..<side).last { Double(pixels[$0 * side + x].x) > bright })
+                    ends.append(Double(end))
+                    for y in max(0, end - 1)...end { let p = pixels[y * side + x]; light += SIMD3(Double(p.x), Double(p.y), Double(p.z)) }
+                }
+                let mean = ends.reduce(0, +) / Double(ends.count)
+                spread.append((ends.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(ends.count)).squareRoot())
+                orange.append(light.y / light.x)
+            }
+            print(String(format: "EDGE %.0f s, spread %.2f and %.2f pixels, green to red %.3f and %.3f", seconds, spread[0], spread[1], orange[0], orange[1]))
+            XCTAssertGreaterThan(spread[1], spread[0] + 0.75, "\(seconds) s")
+            XCTAssertLessThan(orange[1], orange[0] * 0.95, "\(seconds) s")
+        }
+    }
+
+    /// Tongues are drawn into the flames that a bake holds. They must not put out one side of a fire, from wherever someone looks at it.
+    func testNoSideOfAFireGoesDark() throws {
+        // A round foot, equally hot all around, a little above the floor.
+        let bake = try VolumeBake.synthetic(dimensions: [36, 52, 36], frameCount: 97) { _, q in
+            let x = (q.x - 0.5) * 1.8, z = (q.z - 0.5) * 1.8
+            return x * x + z * z < 0.09 && q.y > 0.06 ? (0, 1, 1) : (0, 0, 0)
         }
         let offscreen = try OffscreenRenderer(), side = 48
         var worst = 1.0

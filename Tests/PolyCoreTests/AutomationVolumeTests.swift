@@ -49,7 +49,7 @@ final class AutomationVolumeTests: XCTestCase {
     /// Scripts make the same smoke and fire as the app.
     func testNewVolumesHaveTheDefaultsOfTheApp() throws {
         for kind in ["smoke", "fire"] {
-            let made = try run([["op": "volume.add", "id": id.uuidString, "kind": kind]]).currentSnapshot.objects[id]?.volume?.simulation
+            let made = try run([["op": "volume.add", "id": id.uuidString, "name": "New", "kind": kind]]).currentSnapshot.objects[id]?.volume?.simulation
             let usual = GasSettings(for: kind == "fire" ? .fire : .smoke)
             XCTAssertEqual([made?.swirl, made?.turbulence], [usual.swirl, usual.turbulence], kind)
         }
