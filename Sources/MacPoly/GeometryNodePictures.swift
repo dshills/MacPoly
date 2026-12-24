@@ -54,6 +54,18 @@ extension InterfacePicture {
         }
     }
 
+    /// What an artist sees right after choosing Building with nothing selected.
+    static let firstBuilding: [InterfacePicture] = [false, true].flatMap { light in
+        [false, true].map { small in
+            InterfacePicture("building-first" + (small ? "-small" : "") + (light ? "-light" : ""), size: small ? NSSize(width: 1024, height: 700) : NSSize(width: 1728, height: 1080),
+                             appearance: light ? .light : .dark, settle: 3000) { controller in
+                let state = controller.macPolyDocument.editorState
+                _ = state.commit(.selectObjects(ids: []))
+                state.applyGeometryStarter(.building)
+            }
+        }
+    }
+
     /// The choice of parts on a group, on its card and in its list.
     static let parts: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
         [alone("parts-card", NSSize(width: 250, height: 330), light: false || light, starter: .building) { state, object in

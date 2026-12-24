@@ -107,7 +107,7 @@ enum GeometryBuildingStarter {
         f = Formula()
         do {
             // The middle cell of the front. With an even number of cells, the one right of the middle.
-            let width = f.socket("width", "Width", .float(12)), count = f.socket("cells", "Windows in Front", .int(5))
+            let width = f.socket("width", "Width", .float(12)), count = f.socket("cells", "Front Windows", .int(5))
             let x = f.position(.x), share = f.op(.divide, ["a": x, "b": width]), place = f.times(share, count)
             let low = f.number(-0.25), high = f.number(0.75), right = f.below(low, place), left = f.below(place, high), middle = f.both(right, left)
             let out = f.op(.normal), ahead = f.op(.z, ["vector": out]), some = f.number(0.5), facing = f.below(some, ahead)
@@ -180,8 +180,8 @@ enum GeometryBuildingStarter {
         build.offer("depth", "Depth", .float(8), 2...200, fields("depth", [front, side, roof]))
         build.offer("floors", "Floors", .int(5), 1...64, [T(frontCells, key: "segZ"), T(sideCells, key: "segZ")] + fields("floors", [front, side, roof]))
         build.offer("height", "Floor Height", .float(3.2), 2.4...20, fields("height", [front, side, floor, roof]))
-        build.offer("front", "Windows in Front", .int(5), 1...64, [T(frontCells, key: "segX")] + fields("cells", [door]))
-        build.offer("side", "Windows on the Side", .int(3), 1...64, [T(sideCells, key: "segX")])
+        build.offer("front", "Front Windows", .int(5), 1...64, [T(frontCells, key: "segX")] + fields("cells", [door]))
+        build.offer("side", "Side Windows", .int(3), 1...64, [T(sideCells, key: "segX")])
         build.offer("windowWidth", "Window Width", .float(1.2), 0.3...10, [T(windows, key: "windowWidth")])
         build.offer("windowHeight", "Window Height", .float(1.7), 0.3...10, [T(windows, key: "windowHeight")])
         build.offer("panesAcross", "Panes Across", .int(2), 1...8, [T(windows, key: "panesAcross")])

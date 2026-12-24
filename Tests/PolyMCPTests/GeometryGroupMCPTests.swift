@@ -147,7 +147,7 @@ final class GeometryGroupMCPTests: XCTestCase {
         let scene = await host.readSnapshot(), object = try XCTUnwrap(scene.objects.values.first { $0.name == "Town Hall" })
         XCTAssertEqual(object.transform.translation, SIMD3(20, 0, -5))
         XCTAssertEqual(object.kind.meshData?.materialSlots.compactMap { $0.flatMap { scene.materials[$0]?.baseColorFactor } }, [.one], "White keeps the colors as they are")
-        for (bad, word) in [(["floors": .int(0)], "1 to 64"), (["windows": .int(3)], "no “windows”")] as [([String: JSONValue], String)] {
+        for (bad, word) in [(["floors": .int(0)], "1 to 64"), (["windows": .int(3)], "UNKNOWN_SETTING")] as [([String: JSONValue], String)] {
             let answer = await tools.callTool(name: "building_add", arguments: bad)
             XCTAssertTrue(answer.isError && "\(answer)".contains(word), "\(answer)")
         }

@@ -144,7 +144,7 @@ public extension GeometryNodeGraph {
     mutating func ungroup(_ id: NodeID, keeping: Set<String> = []) throws -> [NodeID] {
         guard let i = nodes.firstIndex(where: { $0.id == id }), let group = group(of: nodes[i]) else { throw groupFailure("Choose a group to take apart.") }
         guard !nodes[i].muted else { throw groupFailure("Turn “\(nodes[i].name)” on before taking it apart.") }
-        guard nodes[i].each == nil else { throw groupFailure("“\(nodes[i].name)” runs once for each part. Set Run Once For to Everything before taking it apart.") }
+        guard nodes[i].each == nil else { throw groupFailure("“\(nodes[i].name)” runs once for each part. Set Run Once For to Everything Together before taking it apart.") }
         var next = self
         let body = group.body(with: groups)
         func outside(_ input: GeometryGraphInput) -> [GeometryGraphInput.Target] { input.targets.map { .init($0.nodeID.inside(id), $0.place, key: $0.key) } }
