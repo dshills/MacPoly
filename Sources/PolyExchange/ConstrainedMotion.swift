@@ -514,7 +514,7 @@ private struct GraphSourceChanges {
     /// instead, which is the same only when they leave every point in place.
     func nodesMissPose(_ id: ObjectID, _ mesh: MeshObjectData) -> Bool {
         guard let graph = mesh.geometryGraph, mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty,
-              !graph.applyingInputs().keepsPosedPoints else { return false }
+              !graph.unfolded().keepsPosedPoints else { return false }
         return bends(id, mesh) || !mesh.shapeKeys.isEmpty && morphed.contains(id) || holdsPose(id)
     }
 
@@ -528,7 +528,7 @@ private struct GraphSourceChanges {
             if case .particleEmitter = modifier.kind { return true }
             if modifier.kind.shaping?.isTimed == true { return true }
             return modifier.targetObjectIDs.contains { $0 != id && moves(id, against: $0) }
-        } || mesh.geometryGraph?.nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
+        } || mesh.geometryGraph?.unfolded().nodes.contains { !$0.muted && $0.fields?.usesSimulation == true } == true
     }
 
     /// Whether something here follows a surface that bones, shape keys or a simulation change.

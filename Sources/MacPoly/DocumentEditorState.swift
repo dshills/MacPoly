@@ -276,6 +276,8 @@ public final class DocumentEditorState {
     var toolPointer: CGPoint?
     @ObservationIgnored var hoverPoint: CGPoint?
     @ObservationIgnored var ripSides: [RipSide] = []
+    /// The side a rip was on when typing began.
+    @ObservationIgnored var typingSide = 1.0
     public var sculptSettings: SculptBrushSettings = SculptBrushSettings()
     public var uvOptions: UVOverlayOptions = UVOverlayOptions()
     @ObservationIgnored private var shadingBeforeMaterials: ShadingMode?
@@ -991,6 +993,7 @@ public final class DocumentEditorState {
         context.sketch = quadDraw.overlay(editor: self) ?? knife.overlay(editor: self) ?? sculptTool.overlay(editor: self)
             ?? rig.overlay(editor: self) ?? curve.overlay(editor: self) ?? lattice.overlay(editor: self) ?? references.marks(in: self) ?? volumeOverlay()
         context.hidesEditCage = curve.owns(self)
+        context.hidesFaceDots = modalSession != nil
         rig.trails.add(to: &context.sketch, editor: self)
         context.weights = colorPaint.surface(in: self) ?? rig.weights.surface(in: self) ?? areas.surface(in: self)
         context.references = references.overlays(in: self) + cameraView.overlays(in: self)
@@ -4070,7 +4073,7 @@ public final class DocumentEditorState {
             return false
         }
         guard !graphs.isEmpty else { return false }
-        let lost = snapshot.geometryKeysLost(to: graphs)
+        let lost = snapshot.geometryKeysLost(to: snapshot.followingGroupEdits(graphs))
         if let lost, !confirmRemovingKeys(lost.names) { return false }
         return commit(snapshot.settingGeometryGraphs(graphs, label: label, removingKeys: lost != nil))
     }
