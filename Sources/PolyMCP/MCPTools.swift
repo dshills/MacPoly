@@ -5806,10 +5806,16 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot = await host.readSnapshot()
         let obj = try resolveObject(try requireString("object", in: args), in: snapshot)
         let keepChildren = args["keepChildren"]?.boolValue ?? false
+        let links = snapshot.linksLost(deleting: keepChildren ? [obj.id] : snapshot.objectSubtrees(rootedAt: [obj.id]))
         let (nextSnap, _, _) = try await host.applyCommand(.deleteObjects(objectIDs: [obj.id], keepChildren: keepChildren), label: nil)
         return .json(.object([
             "deletedObjectID": .string(obj.id.uuidString),
             "deletedName": .string(obj.name),
+            "notes": .array(DocumentSnapshot.sentences(about: links).map { .string($0) }),
+            "changedLinks": .array(links.map { link in
+                .object(["kind": .string(link.kind.rawValue), "name": .string(link.name), "owner": .string(link.ownerName), "ownerID": .string(link.owner.uuidString),
+                         "deletedName": .string(link.targetName), "removed": .bool(link.isRemoved)])
+            }),
             "remainingObjectCount": .int(Int64(nextSnap.objects.count))
         ]))
     }

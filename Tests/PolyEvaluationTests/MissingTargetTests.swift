@@ -25,15 +25,91 @@ final class MissingTargetTests: XCTestCase {
          .orbitAround(targetObjectID: target, radius: 1, speedDegreesPerSecond: 10, axis: .y, phaseDegrees: 0)]
     }
 
+    /// The links stay, as in a project from before deleting cleaned them up.
+    private func losingCrate(_ doc: DocumentSnapshot) -> DocumentSnapshot {
+        var lost = doc
+        lost.objects[box] = nil
+        lost.objectOrder.removeAll { $0 == box }
+        for id in Array(lost.collections.keys) { lost.collections[id]?.objectIDs.removeAll { $0 == box } }
+        return lost
+    }
+
     private func deletingCrate(_ doc: DocumentSnapshot) throws -> DocumentSnapshot {
         try DocumentReducer.apply(command: .deleteObjects(objectIDs: [box], keepChildren: false), to: doc, selection: .init()).get().snapshot
+    }
+
+    /// Deleting cleans up, and nobody sees a difference in the picture.
+    func testAfterDeletingThePictureIsTheOneWithTheLostLink() throws {
+        let after = ModifierKind.subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true)
+        var scenes = try constraints(on: box).map { kind in
+            var scene = try modified(doc, [after])
+            scene.objects[follower]?.constraints = [.init(kind: kind)]
+            return (kind.displayName, scene)
+        }
+        for kind in [ModifierKind.boolean(operation: .difference, targetObjectID: box), .surface(.shrinkwrap(.init(target: box))),
+                     .surface(.transfer(.init(target: box))), .shape(.follow(.init(target: box))), .shape(.span(.init(from: box, to: nil))),
+                     .shape(.waves(.init(shape: .rings, center: box)))] {
+            scenes.append((ModifierSpec(kind: kind).name, try modified(doc, [kind, after])))
+        }
+        var nodes = try modified(doc, [after])
+        var data = try XCTUnwrap(nodes.objects[follower]?.kind.meshData)
+        data.geometryGraph = GraphSketch(nodes: [("Read", .objectInfo, ["object": .string(box.uuidString)], nil), ("Out", .groupOutput, [:], nil)],
+                                         links: ["Read.Geometry > Out.Geometry"]).graph()
+        nodes.objects[follower]?.kind = .mesh(data)
+        scenes.append(("Nodes", nodes))
+        for (name, scene) in scenes {
+            let lost = look(losingCrate(scene)), cleaned = look(try deletingCrate(scene))
+            XCTAssertEqual(cleaned.instances.map(\.objectID), [follower], name)
+            XCTAssertNotNil(mesh(cleaned), name)
+            XCTAssertEqual(mesh(cleaned), mesh(lost), name)
+            XCTAssertEqual(cleaned.worldMatrices, lost.worldMatrices, name)
+            XCTAssertEqual(lost.missingTargetWarnings.count, 1, name)
+            XCTAssertFalse(cleaned.hasBlockingErrors, name)
+            // Only the empty field of a node still asks for an object.
+            XCTAssertEqual(cleaned.missingTargetWarnings.count, name == "Nodes" ? 1 : 0, name)
+        }
+    }
+
+    func testTheDeleteSheetTellsWhatChanges() throws {
+        var scene = doc
+        scene.objects[follower]?.constraints = [.init(kind: constraints(on: box)[1])]
+        let stamp = TransactionHistory(initialSnapshot: scene).request
+        let review = ObjectDeletion(scene: scene, stamp: stamp, ids: [box])
+        XCTAssertTrue(review.needsReview)
+        XCTAssertEqual(review.consequences(includeDescendants: false), ["‘Follower’ no longer follows ‘Crate’."])
+        XCTAssertNil(review.blocker(in: scene, includeDescendants: false))
+        XCTAssertFalse(ObjectDeletion(scene: scene, stamp: stamp, ids: [follower]).needsReview)
+
+        // Keys on a setting count as animation. A child that they place cannot stay behind, but it can go too.
+        let clip = AnimationClip(name: "Take", endFrame: 24)
+        scene.clips[clip.id] = clip
+        scene.objects[follower]?.constraints = []
+        scene.objects[follower]?.parentID = box
+        scene.propertyAnimation = .init(curves: [.init(clipID: clip.id, target: .init(follower.rawValue, .locationX), keys: [.init(tick: 0, value: .scalar(1))])])
+        let family = ObjectDeletion(scene: scene, stamp: stamp, ids: [box])
+        XCTAssertEqual(family.tracked, [follower])
+        XCTAssertTrue(family.blocker(in: scene, includeDescendants: false)?.contains("‘Follower’") == true)
+        XCTAssertNil(family.blocker(in: scene, includeDescendants: true))
+    }
+
+    func testThePanelsNameWhatIsGone() throws {
+        let gone = ObjectID()
+        for kind in constraints(on: gone) {
+            XCTAssertTrue(FollowTarget.problem(ObjectConstraint(kind: kind), in: doc)?.hasPrefix("The object it follows was deleted.") == true)
+        }
+        XCTAssertNil(FollowTarget.problem(ObjectConstraint(kind: constraints(on: box)[0]), in: doc))
+        XCTAssertNil(FollowTarget.problem(ObjectConstraint(kind: constraints(on: nil)[0]), in: doc))
+        XCTAssertNotNil(FollowTarget.problem(ModifierSpec(kind: .surface(.shrinkwrap(.init(target: gone)))), in: doc))
+        XCTAssertNil(FollowTarget.problem(ModifierSpec(kind: .surface(.shrinkwrap(.init(target: box)))), in: doc))
+        let near = ModifierSpec(kind: .smooth(factor: 1, iterations: 1), reach: ModifierReach(.near(.init(object: gone))))
+        XCTAssertTrue(FollowTarget.problem(near, in: doc)?.contains("area") == true)
     }
 
     func testDeletingWhatAnObjectFollowsLeavesTheRestOfThePicture() throws {
         for kind in constraints(on: box) {
             var scene = doc
             scene.objects[follower]?.constraints = [.init(kind: kind)]
-            let packet = SceneEvaluator().evaluate(snapshot: try deletingCrate(scene), frame: 0)
+            let packet = SceneEvaluator().evaluate(snapshot: losingCrate(scene), frame: 0)
             XCTAssertEqual(packet.instances.count, 1, kind.displayName)
             XCTAssertFalse(packet.lights.isEmpty, kind.displayName)
         }
@@ -309,7 +385,7 @@ final class MissingTargetTests: XCTestCase {
             arm.ikConstraints = [IKConstraint(name: "Reach", endEffectorJointID: tip, targetObjectID: asPole ? nil : box, targetWorldPosition: [1, 0, 0],
                                               poleTargetPosition: [0, 1, 0], poleObjectID: asPole ? box : nil)]
             doc.skeletons = [arm.id: arm]
-            let packet = look(try deletingCrate(doc))
+            let packet = look(losingCrate(doc))
             XCTAssertEqual(packet.instances.map(\.objectID), [follower])
             expectReport(packet, "Reach", on: arm.id.uuidString)
             let solved = try XCTUnwrap(packet.skeletons.first)

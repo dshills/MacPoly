@@ -4516,6 +4516,16 @@ public final class DocumentEditorState {
             frameSelection()
             return
         }
+        // A bone goal is reported on its rig. Show the first object that the rig moves.
+        if let rig = SkeletonID(uuidString: target), snapshot.skeletons[rig] != nil,
+           let oid = snapshot.objectOrder.first(where: { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }) {
+            updateSelection { sel in
+                sel.mode = .object
+                sel.selectSingleObject(oid)
+            }
+            showInspector = true
+            return
+        }
         if let modID = ModifierID(uuidString: target) {
             for obj in snapshot.objects.values {
                 if case .mesh(let mData) = obj.kind, mData.modifiers.contains(where: { $0.id == modID }) {

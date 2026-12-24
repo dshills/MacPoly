@@ -70,9 +70,11 @@ public extension DocumentSnapshot {
         for obj in objects.values {
             for c in obj.constraints {
                 guard case .childOf(let target, _) = c.kind else { continue }
-                guard target != obj.id, objects[target] != nil, (0...1).contains(c.influence) else {
-                    throw PolyCoreError.invalidOperation("Check Child Of on ‘\(obj.name)’. Choose another target before deleting it and keep influence between 0 and 1.")
+                guard objects[target] != nil else {
+                    throw PolyCoreError.invalidOperation("The object that carries ‘\(obj.name)’ through ‘\(c.name)’ is gone. Choose another object there, or remove ‘\(c.name)’.")
                 }
+                guard target != obj.id else { throw PolyCoreError.invalidOperation("‘\(obj.name)’ cannot carry itself. Choose another object for ‘\(c.name)’.") }
+                guard (0...1).contains(c.influence) else { throw PolyCoreError.invalidOperation("Set the influence of ‘\(c.name)’ on ‘\(obj.name)’ between 0 and 1.") }
                 roots.append(obj.id)
             }
         }

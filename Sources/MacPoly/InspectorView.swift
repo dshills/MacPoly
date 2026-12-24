@@ -372,6 +372,20 @@ public struct InspectorView: View {
 
     // MARK: - Object Header & Transform (SCN-01 / SCN-03 / SCN-04)
 
+    private func targetPicker(_ target: ObjectID?, of constraint: ObjectConstraint, on obj: SceneObject, among choices: [SceneObject],
+                              kind: @escaping (ObjectID?) -> ObjectConstraintKind) -> some View {
+        Picker("Target", selection: Binding<ObjectID?>(get: { target }, set: { chosen in
+            var updated = constraint
+            updated.kind = kind(chosen)
+            _ = editorState.commit(.updateConstraint(objectID: obj.id, constraint: updated))
+        })) {
+            Text("None").tag(ObjectID?.none)
+            DeletedObjectChoice(id: target, scene: editorState.snapshot)
+            ForEach(choices, id: \.id) { Text($0.name).tag(ObjectID?.some($0.id)) }
+        }
+        .controlSize(.mini)
+    }
+
     // MARK: - V9.2 Object Constraints Card
 
     private func objectConstraintsSection(_ obj: SceneObject) -> some View {
@@ -481,6 +495,7 @@ public struct InspectorView: View {
                             }
                         )) {
                             Text("None").tag(ObjectID?.none)
+                            DeletedObjectChoice(id: tid, scene: editorState.snapshot)
                             ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
                         }
                         .controlSize(.mini)
@@ -495,9 +510,16 @@ public struct InspectorView: View {
                             }
                         )) {
                             Text("None").tag(ObjectID?.none)
+                            DeletedObjectChoice(id: tid, scene: editorState.snapshot)
                             ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
                         }
                         .controlSize(.mini)
+
+                    case .copyRotation(let tid, let ux, let uy, let uz):
+                        targetPicker(tid, of: c, on: obj, among: otherObjects) { .copyRotation(targetObjectID: $0, useX: ux, useY: uy, useZ: uz) }
+
+                    case .copyScale(let tid, let ux, let uy, let uz):
+                        targetPicker(tid, of: c, on: obj, among: otherObjects) { .copyScale(targetObjectID: $0, useX: ux, useY: uy, useZ: uz) }
 
                     case .followCurve(let id, let speed, let phase, let align):
                         FollowCurveControls(name: editorState.snapshot.objects[id]?.name ?? "Missing curve",
@@ -518,6 +540,7 @@ public struct InspectorView: View {
                             }
                         )) {
                             Text("World Origin").tag(ObjectID?.none)
+                            DeletedObjectChoice(id: tid, scene: editorState.snapshot)
                             ForEach(otherObjects, id: \.id) { o in Text(o.name).tag(ObjectID?.some(o.id)) }
                         }
                         .controlSize(.mini)
@@ -537,6 +560,7 @@ public struct InspectorView: View {
                         EmptyView()
                     }
                     if let invitation = FollowTarget.invitation(c) { StudioHint(invitation) }
+                    if let problem = FollowTarget.problem(c, in: editorState.snapshot) { MissingLinkNote(problem) }
 
                     HStack(spacing: 6) {
                         Text("Influence").font(.caption2).foregroundStyle(.secondary)
@@ -943,6 +967,7 @@ public struct InspectorView: View {
 
             modifierParametersBody(obj: obj, modifier: modifier)
             ModifierAreaControls(editor: editorState, object: obj, modifier: modifier)
+            if !FollowTarget.namesItsProblem(modifier.kind), let problem = FollowTarget.problem(modifier, in: editorState.snapshot) { MissingLinkNote(problem) }
 
             HStack {
                 if editorState.selection.selectedObjectIDs.count > 1 {
@@ -1267,6 +1292,7 @@ public struct InspectorView: View {
                 }
             )) {
                 Text("None").tag(Optional<ObjectID>.none)
+                DeletedObjectChoice(id: targetObjectID, scene: editorState.snapshot)
                 ForEach(candidates, id: \.id) { c in
                     Text(c.name).tag(Optional(c.id))
                 }
@@ -2215,6 +2241,7 @@ public struct InspectorView: View {
                 .help("Remove IK Constraint")
             }
 
+            if let problem = FollowTarget.problem(constraint, in: editorState.snapshot) { MissingLinkNote(problem) }
             ikAxisSliderRow(axis: "X", color: .red, value: target.x) { nx in
                 var copy = constraint
                 copy.targetWorldPosition = SIMD3<Double>(nx, target.y, target.z)

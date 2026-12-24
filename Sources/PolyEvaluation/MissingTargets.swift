@@ -60,27 +60,17 @@ extension ObjectConstraint {
 }
 
 extension ModifierSpec {
-    private func isGone(_ id: ObjectID, _ snapshot: DocumentSnapshot) -> Bool { snapshot.objects[id] == nil }
-
-    /// Ripples without their center spread from the middle of the object instead.
-    private var worksWithoutTarget: Bool {
-        if case .waves? = kind.shaping { return true }
-        return false
-    }
-
     /// Whether the modifier cannot work, because an object it uses or that marks its area is gone.
     func isMissingTarget(in snapshot: DocumentSnapshot) -> Bool {
-        guard enabled else { return false }
-        if case .near(let area)? = reach?.source, isGone(area.object, snapshot) { return true }
-        return !worksWithoutTarget && kind.targetObjectIDs.contains { isGone($0, snapshot) }
+        enabled && isUseless { snapshot.objects[$0] == nil }
     }
 
     func missingTargetNote(on object: SceneObject, in snapshot: DocumentSnapshot) -> DiagnosticItem? {
-        guard enabled, targetObjectIDs.contains(where: { isGone($0, snapshot) }) else { return nil }
+        guard enabled, targetObjectIDs.contains(where: { snapshot.objects[$0] == nil }) else { return nil }
         let what: String
         if !isMissingTarget(in: snapshot) {
             what = "spreads from the middle of the object, because the object at its center was deleted."
-        } else if kind.targetObjectIDs.contains(where: { isGone($0, snapshot) }) {
+        } else if kind.targetObjectIDs.contains(where: { snapshot.objects[$0] == nil }) {
             what = "has no effect, because the object it uses was deleted."
         } else {
             what = "has no effect, because the object that marks its area was deleted."
@@ -110,6 +100,15 @@ extension GeometryNodeGraph {
             case .geometry(let id), .curve(let id): snapshot.objects[id] == nil
             case .collection(let id): snapshot.collections[id] == nil
             }
+        }
+    }
+
+    /// Whether a node still waits for its object, as after that object was deleted. A curve node without one reads its own object.
+    var awaitsSource: Bool {
+        unfolded().nodes.contains { node in
+            guard !node.muted else { return false }
+            if node.kind == .objectInfo, node.setting("object").stringValue.flatMap(ObjectID.init(uuidString:)) == nil { return true }
+            return (node.fields.map { $0.nodes + $0.groups.flatMap(\.nodes) } ?? []).contains { $0.op.looksUpObject && $0.key == nil }
         }
     }
 }

@@ -223,7 +223,7 @@ final class DeletedAnimationTests: XCTestCase {
         try scene.validateActions()
         for id in [box, other] {
             XCTAssertThrowsError(try delete([id])) {
-                XCTAssertTrue($0.localizedDescription.contains("Missing slot object in 'Base'"), $0.localizedDescription)
+                XCTAssertTrue($0.localizedDescription.contains("A strip in ‘Base’ of ‘Shot’ plays the motion of"), $0.localizedDescription)
             }
         }
         scene.clips[clip]?.action?.layers = []
