@@ -314,7 +314,8 @@ extension MCPToolRegistry {
             case "mirror": change = try rig.pasting(rig.copiedPose(chosen, current: current, goals: goals), mirrored: true); label = "Mirror Pose"
             case "blend":
                 let wanted = try requireString("pose", in: args)
-                guard let saved = rig.rigAuthoring?.poses.first(where: { $0.id.uuidString == wanted || $0.name == wanted }) else {
+                let poses = rig.rigAuthoring?.poses ?? []
+                guard let saved = try poses.first(where: { $0.id == UUID(uuidString: wanted) }) ?? oneNamed(wanted, "saved poses", in: poses, name: \.name, id: \.id.uuidString) else {
                     throw MCPToolError(code: "POSE_NOT_FOUND", message: "No saved pose is named ‘\(wanted)’.")
                 }
                 change = try rig.blending(toward: saved.id, amount: amount, current: current, goals: goals, bones: chosen)

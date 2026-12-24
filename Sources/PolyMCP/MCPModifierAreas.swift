@@ -102,7 +102,7 @@ extension MCPToolRegistry {
     }
 
     private func group(_ text: String, in data: MeshObjectData) throws -> VertexGroup {
-        if let found = data.vertexGroups.first(where: { $0.id.uuidString == text.uppercased() || $0.name == text }) { return found }
+        if let found = try data.vertexGroups.first(where: { $0.id == VertexGroupID(uuidString: text) }) ?? oneNamed(text, "vertex groups", in: data.vertexGroups, name: \.name, id: \.id.uuidString) { return found }
         throw wrong("There is no vertex group '\(text)'.", data.vertexGroups.isEmpty ? "Make one with group_edit." : "The groups are \(data.vertexGroups.map(\.name).joined(separator: ", ")).")
     }
 
@@ -178,7 +178,8 @@ extension MCPToolRegistry {
             case "group": next.reach = .init(.group(try group(try requireString("group", in: args), in: data).id))
             case "bone":
                 let text = try requireString("bone", in: args), rig = data.skinBinding.flatMap { snapshot.skeletons[$0.skeletonID] }
-                guard let bone = rig?.joints.first(where: { $0.name == text || $0.id.uuidString == text.uppercased() }) else { throw wrong("No bone '\(text)' moves '\(object.name)'.") }
+                let bones = rig?.joints ?? []
+                guard let bone = try bones.first(where: { $0.id == JointID(uuidString: text) }) ?? oneNamed(text, "bones", in: bones, name: \.name, id: \.id.uuidString) else { throw wrong("No bone '\(text)' moves '\(object.name)'.") }
                 next.reach = .init(.bone(bone.id))
             case "mask": next.reach = .init(.mask)
             case let area?: next.reach = .init(try measured(area, args, snapshot))
