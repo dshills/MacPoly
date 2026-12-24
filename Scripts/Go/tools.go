@@ -904,6 +904,7 @@ type ObjectsEditCamera struct {
 	SensorWidth  *float64 `json:"sensorWidth,omitempty"`
 	ShiftRight   *float64 `json:"shiftRight,omitempty"`
 	ShiftUp      *float64 `json:"shiftUp,omitempty"`
+	Squeeze      *float64 `json:"squeeze,omitempty"`
 }
 
 // ObjectsEditLight is one part of ObjectsEditLight.
@@ -1431,12 +1432,20 @@ func (t Tools) MotionTrails(settings MotionTrailsTool) (*ToolReply, error) {
 
 // CharacterAddColors is one part of CharacterAddColors.
 type CharacterAddColors struct {
+	// Color of the belt, such as #c98a5e. Not for lowPoly.
+	Belt *string `json:"belt,omitempty"`
 	// Color of the bottom, such as #c98a5e.
 	Bottom *string `json:"bottom,omitempty"`
+	// Color of the eye whites, such as #c98a5e. Not for lowPoly.
+	EyeWhites *string `json:"eyeWhites,omitempty"`
 	// Color of the eyes, such as #c98a5e.
 	Eyes *string `json:"eyes,omitempty"`
 	// Color of the hair, such as #c98a5e.
 	Hair *string `json:"hair,omitempty"`
+	// Color of the lips, such as #c98a5e. Not for lowPoly.
+	Lips *string `json:"lips,omitempty"`
+	// Color of the pupils, such as #c98a5e. Not for lowPoly.
+	Pupils *string `json:"pupils,omitempty"`
 	// Color of the shoes, such as #c98a5e.
 	Shoes *string `json:"shoes,omitempty"`
 	// Color of the skin, such as #c98a5e.
@@ -1452,6 +1461,8 @@ type CharacterAddTool struct {
 	// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
 	Build  *string             `json:"build,omitempty"`
 	Colors *CharacterAddColors `json:"colors,omitempty"`
+	// lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest.
+	Detail *string `json:"detail,omitempty"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1460,7 +1471,7 @@ type CharacterAddTool struct {
 	Height *float64 `json:"height,omitempty"`
 	// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
 	Legs *float64 `json:"legs,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
 	Moves []string `json:"moves,omitempty"`
 	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
 	Speed *float64 `json:"speed,omitempty"`
@@ -1474,7 +1485,7 @@ type CharacterAddTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// CharacterAdd: Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
 func (t Tools) CharacterAdd(settings CharacterAddTool) (*ToolReply, error) {
 	return t.scene.Tool("character_add", settings)
 }
@@ -1485,7 +1496,7 @@ type CharacterMovesTool struct {
 	Skeleton string `json:"skeleton"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands.
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart.
 	Moves []string `json:"moves,omitempty"`
 	// First word of the clip names. Default the name of the character.
 	Name *string `json:"name,omitempty"`
@@ -2072,6 +2083,8 @@ type CameraEditTool struct {
 	ShiftRight *float64 `json:"shiftRight,omitempty"`
 	// Lens shift upward. Keeps tall buildings upright. -10 to 10.
 	ShiftUp *float64 `json:"shiftUp,omitempty"`
+	// Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens.
+	Squeeze *float64 `json:"squeeze,omitempty"`
 }
 
 // CameraEdit: Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes.
@@ -2910,7 +2923,7 @@ type ObjectDuplicateTool struct {
 	Offset *Vector `json:"offset,omitempty"`
 }
 
-// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting).
+// ObjectDuplicate: Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own.
 func (t Tools) ObjectDuplicate(settings ObjectDuplicateTool) (*ToolReply, error) {
 	return t.scene.Tool("object_duplicate", settings)
 }

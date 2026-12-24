@@ -177,6 +177,7 @@ enum AutomationSharing {
         next.optics.sensorHeightMM = try s.number("sensorHeight", camera.optics.sensorHeightMM, in: CameraOptics.sensorRange)
         next.optics.shiftX = try s.number("shiftRight", camera.optics.shiftX, in: CameraOptics.shiftRange)
         next.optics.shiftY = try s.number("shiftUp", camera.optics.shiftY, in: CameraOptics.shiftRange)
+        next.optics.squeeze = try s.number("squeeze", camera.optics.squeeze, in: CameraOptics.squeezeRange)
         let blur = try s.flag("blur", camera.optics.focus?.isEnabled ?? false), stop = try s.optionalNumber("fStop", in: CameraFocus.fStopRange)
         if stop != nil || blur != (camera.optics.focus?.isEnabled ?? false) {
             var focus = camera.optics.focus ?? CameraFocus()

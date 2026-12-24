@@ -1258,23 +1258,25 @@ typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
+    const char *detail; /* lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
     mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
     const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
     mp_vector translation; /* Where the soles stand, in meters. Default [0, 0, 0]. */
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a low-poly game character that is ready to move: one closed mesh of about 750 triangles with bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);
+    mp_set_text(&w, "detail", settings.detail);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
@@ -1291,7 +1293,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
 typedef struct {
     const char *skeleton; /* Required. Name or UUID of the armature, or of the mesh that follows it. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
     const char *name; /* First word of the clip names. Default the name of the character. */
     mp_flag replace; /* Make clips anew that already have these names. Default false. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
@@ -1800,6 +1802,7 @@ typedef struct {
     mp_number sensor_width; /* Sensor width in millimeters, 1 to 1000. Full frame is 36. */
     mp_number shift_right; /* Lens shift, as a part of the side that the sensor spans. -10 to 10. */
     mp_number shift_up; /* Lens shift upward. Keeps tall buildings upright. -10 to 10. */
+    mp_number squeeze; /* Squeeze of a wide-screen (anamorphic) lens, 0.1 to 10. 2 shows twice the width of the sensor. 1 is an ordinary lens. */
 } mp_tool_camera_edit_settings;
 /* Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
 static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_edit_settings settings) {
@@ -1819,6 +1822,7 @@ static inline mp_tool_reply mp_tool_camera_edit(mp_scene *scene, mp_tool_camera_
     mp_set_number(&w, "sensorWidth", settings.sensor_width);
     mp_set_number(&w, "shiftRight", settings.shift_right);
     mp_set_number(&w, "shiftUp", settings.shift_up);
+    mp_set_number(&w, "squeeze", settings.squeeze);
     return mp_tool(scene, "camera_edit", mp_end(&w));
 }
 
@@ -2553,7 +2557,7 @@ typedef struct {
     const char *new_name; /* Optional name for the duplicated object. */
     mp_vector offset; /* Translation offset [dx,dy,dz] applied to the duplicate. */
 } mp_tool_object_duplicate_settings;
-/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). */
+/* Duplicate an object (optionally sharing base mesh via linked=true, renaming, and offsetting). A character gets bones and moves of its own. */
 static inline mp_tool_reply mp_tool_object_duplicate(mp_scene *scene, mp_tool_object_duplicate_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

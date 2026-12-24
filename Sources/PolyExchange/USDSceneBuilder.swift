@@ -315,6 +315,7 @@ struct USDSceneBuilder {
         if let fit = word(node, "macpoly:sensorFit").flatMap(SensorFit.init(rawValue:)),
            let range = node.property("macpoly:sensor").flatMap(current), case let sensor = layer.numbers(range, limit: 2), sensor.count == 2 {
             (optics.fit, optics.sensorWidthMM, optics.sensorHeightMM) = (fit, sensor[0], sensor[1])
+            optics.squeeze = number(node, "macpoly:squeeze") ?? 1
         }
         // An unusual sensor size keeps its field of view on a 36 mm wide frame.
         return (try? optics.validate()) == nil ? (.standard, CameraMath.horizontalSensorMM) : (optics, width)
@@ -341,7 +342,7 @@ struct USDSceneBuilder {
             data.optics = film(node).optics
             data.projection = .perspective(focalLengthMM: focalLength(node))
         }
-        lens(node, width: aperture ?? 20.955, title: title, into: &data)
+        lens(node, title: title, into: &data)
         if let range = node.property("clippingRange").flatMap(current), case let clip = layer.numbers(range, limit: 2), clip.count == 2, clip[0] > 0, clip[1] > clip[0], clip[1].isFinite {
             data.nearClip = max(1e-4, clip[0] * unit)
             data.farClip = max(data.nearClip * 2, clip[1] * unit)
@@ -350,12 +351,18 @@ struct USDSceneBuilder {
     }
 
     /// Lens shift and depth of field. An f-stop of zero means everything is sharp.
-    private mutating func lens(_ node: Node, width: Double, title: String, into data: inout CameraData) {
+    /// Lens shift as a part of the side that the sensor fits.
+    func shift(_ node: Node, _ side: String, of camera: CameraData, at time: Double? = nil) -> Double {
+        let film = aperture(node, at: time), offset = (number(node, side + "ApertureOffset", at: time) ?? 0) / film
+        guard case .perspective = camera.projection, camera.optics.sensorWidthMM != CameraMath.horizontalSensorMM || camera.optics.fit != .horizontal else { return offset }
+        return offset * aperture(node) / camera.optics.fittedSideMM
+    }
+
+    func focusDistance(_ node: Node, at time: Double? = nil) -> Double? { number(node, "focusDistance", at: time).map { $0 * unit } }
+
+    private mutating func lens(_ node: Node, title: String, into data: inout CameraData) {
         var optics = data.optics
-        let side = optics.fit == .vertical ? optics.sensorHeightMM : optics.sensorWidthMM
-        let fitted: Double = if case .perspective = data.projection, optics != .standard { side } else { width }
-        optics.shiftX = (number(node, "horizontalApertureOffset") ?? 0) / fitted
-        optics.shiftY = (number(node, "verticalApertureOffset") ?? 0) / fitted
+        (optics.shiftX, optics.shiftY) = (shift(node, "horizontal", of: data), shift(node, "vertical", of: data))
         if let fStop = number(node, "fStop"), fStop > 0, let distance = number(node, "focusDistance"), distance > 0 {
             optics.focus = CameraFocus(distance: max(CameraFocus.distanceRange.lowerBound, distance * unit), fStop: fStop)
         }

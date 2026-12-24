@@ -59,6 +59,12 @@ final class CameraFocusTests: XCTestCase {
         var tall = sensor
         tall.fit = .vertical
         XCTAssertEqual(tall.horizontalSpanMM(aspectRatio: 2), 20)
+        // A wide-screen lens fits twice the width on the same film. Where the height leads, nothing changes.
+        let scope = CameraOptics(sensorWidthMM: 21.95, sensorHeightMM: 18.6, squeeze: 2)
+        XCTAssertEqual(scope.horizontalSpanMM(aspectRatio: 2.39), 43.9, accuracy: 1e-12)
+        XCTAssertEqual(scope.viewfinder(pictureAspect: 2.39, viewAspect: 1).optics.squeeze, 1)
+        tall.squeeze = 2
+        XCTAssertEqual(tall.horizontalSpanMM(aspectRatio: 2), 20)
         // A shift of half the picture width moves the straight-ahead point to the left edge.
         let shifted = CameraOptics(shiftX: 0.5, shiftY: 0.25)
         for ortho in [false, true] {
