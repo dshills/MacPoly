@@ -299,7 +299,7 @@ struct HairLayerGrowth {
             }
             // The lines of the picture begin and end where the strand dives below the others.
             let count = Double(HairLinePicture.strips)
-            mesh.strip = (min(Double(k), count - Double(layer.lines)) / count, Double(layer.lines) / count)
+            mesh.strip = (Double(k) / count, 1 / count)
             strand(line, outs: outs, sizes: sizes, fronts: fronts, phase: Double(k) * 2 / 3, layer)
         }
         let (end, side, out) = frame(1), way = curve.way(1), thin = size(1)
@@ -335,22 +335,29 @@ struct HairLayerGrowth {
         let last = line.count - 1
         /// Light is widest where the strand lies on top, and run out in points on both sides.
         func open(_ front: Double, _ from: Double) -> Double { max(0, (front - from) / (1 - from)).squareRoot() }
+        /// More lines come from the same picture, folded to and fro across the strand, so that its dark edge never runs down the middle.
+        func across(_ angle: Double) -> Double {
+            let place = (angle + 105) / 210
+            guard layer.lines > 1, place > 0, place < 1 else { return place }
+            let fold = (place * Double(layer.lines)).truncatingRemainder(dividingBy: 2)
+            return min(0.92, max(0.08, fold > 1 ? 2 - fold : fold))
+        }
         var before: [(Int, SIMD3<Double>, SIMD2<Float>)] = [], prior = -1.0
         for i in 0...last {
             let way = simd_normalize(line[min(i + 1, last)] - line[max(i - 1, 0)]), out = simd_normalize(outs[i] - way * simd_dot(outs[i], way)), side = simd_cross(way, out)
             let glow = 0.6 + 15 * layer.shine * open(fronts[i], 0.72)
             // Both edges are narrow and dark, which draws a line between the strands.
-            let angles = layer.shine > 0 ? [-105, -56, -8 - glow, -8 + glow, 56, 105, 180] : [-105, -56, -24, 14, 56, 105, 180]
+            let angles = layer.shine > 0 ? [-105, -56, -8 - glow, -8 + glow, 56, 105, 180] : [-105, -52, 0, 52, 105, 180]
             let row = angles.map { angle -> (Int, SIMD3<Double>, SIMD2<Float>) in
                 let a = angle * .pi / 180
-                return (mesh.put(line[i] + side * (sizes[i].x * sin(a)) + out * (sizes[i].y * cos(a)), at: Double(i) / Double(last)), simd_normalize(side * (sin(a) / sizes[i].x) + out * (cos(a) / sizes[i].y)), mesh.mark((angle + 105) / 210, Double(i) / Double(last) * layer.plaits * 2 + phase))
+                return (mesh.put(line[i] + side * (sizes[i].x * sin(a)) + out * (sizes[i].y * cos(a)), at: Double(i) / Double(last)), simd_normalize(side * (sin(a) / sizes[i].x) + out * (cos(a) / sizes[i].y)), mesh.mark(across(angle), Double(i) / Double(last) * layer.plaits * 2 + phase))
             }
             if i > 0 {
                 let front = max(fronts[i], prior)
                 for j in angles.indices {
                     let n = (j + 1) % angles.count, isLit = layer.shine > 0 && j == 2 && front > 0.72
                     // Edges are dark where the strand lies on top, in front or behind, and what faces into the braid is dark too.
-                    let isDark = j == 0 || j == 4 ? abs(front) > 0.6 : j > 4 ? front > 0 : front < -0.3
+                    let edge = angles.count - 3, isDark = j == 0 || j == edge ? abs(front) > 0.6 : j > edge ? front > 0 : front < -0.3
                     mesh.quad([before[j], before[n], row[n], row[j]], isDark && layer.depth > 0 ? HairLayerMesh.shade : isLit ? HairLayerMesh.shine : HairLayerMesh.hair)
                 }
             } else { mesh.quad(row.reversed(), HairLayerMesh.shade) }

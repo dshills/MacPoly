@@ -48,7 +48,7 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
     }
 
     private var lineBands: Int?
-    /// How many bands of drawn lines lie side by side on each strand of a braid.
+    /// How densely drawn lines lie on each strand of a braid.
     public var lines: Int {
         get { lineBands ?? 1 }
         set { lineBands = newValue == 1 ? nil : newValue }

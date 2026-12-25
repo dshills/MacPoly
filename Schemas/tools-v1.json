@@ -4614,6 +4614,10 @@
                   "description" : "For a new layer: the layer it starts as.",
                   "type" : "string"
                 },
+                "lines" : {
+                  "description" : "How many bands of drawn lines lie side by side on each strand of a braid. 1 to 4.",
+                  "type" : "integer"
+                },
                 "locks" : {
                   "description" : "How many locks follow each guide. 1 to 24.",
                   "type" : "integer"
