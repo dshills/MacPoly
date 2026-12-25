@@ -1459,7 +1459,7 @@ public enum PackageCodec {
     private static let sceneKnownKeys: Set<String> = [
         "textBlocks", "referencePictures", "palettes", "nodeGroups", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes", "shatterGroups",
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting", "realisticSurfaces",
+        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "cadBinding", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting", "realisticSurfaces",
         "environment", "resources", "geometrySources", "sculpts"
     ]
 
@@ -1835,6 +1835,11 @@ public enum PackageCodec {
                 return .object(["hostID": .string(host.uuidString), "data": .string(groom.encoded().base64EncodedString())])
             })
         }
+        if let binding = snapshot.cadBinding {
+            try snapshot.validateCADBinding()
+            sceneObj["cadBinding"] = .object(try CanonicalJSONParser.parseObject(
+                data: binding.encoded(), memberName: member, limits: limits))
+        }
         if !snapshot.libraryLinks.isEmpty {
             try snapshot.validateLibraryLinks()
             sceneObj["libraryLinks"] = .array(try snapshot.libraryLinks.map { link in
@@ -1868,6 +1873,7 @@ public enum PackageCodec {
         let nodeGroups: [GeometryNodeGroup]
         let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
+        let cadBinding: CADBinding?
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
         let shaderAOVs: [ShaderAOV]
@@ -2659,6 +2665,21 @@ public enum PackageCodec {
                 libraryLinks.append(link)
             }
         }
+        let cadBinding: CADBinding?
+        if let value = dict["cadBinding"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(value, memberName: member, limits: limits)
+                let binding = try JSONDecoder().decode(CADBinding.self, from: bytes)
+                try binding.validate()
+                let known = try CanonicalJSONParser.parseObject(data: binding.encoded(), memberName: member, limits: limits)
+                if try CanonicalJSONEncoder.encode(.object(known), memberName: member, limits: limits) != bytes {
+                    lossless = false
+                }
+                cadBinding = binding
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid MacCad link. \(error.localizedDescription)")
+            }
+        } else { cadBinding = nil }
         let layout: SceneLayout?
         if let value = dict["sceneLayout"] {
             do {
@@ -2729,6 +2750,7 @@ public enum PackageCodec {
             nodeGroups: nodeGroups,
             assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,
+            cadBinding: cadBinding,
             drawing: drawing,
             filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
             realisticSurfaces: dict["realisticSurfaces"]?.boolValue ?? false,

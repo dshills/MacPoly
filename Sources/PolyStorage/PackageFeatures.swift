@@ -14,6 +14,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case bakeRecords = "bake-records.v1"
     case sculptTools = "sculpt-tools.v1"
     case assetLibraries = "asset-libraries.v1"
+    case cadLink = "cad-link.v1"
     case textBlocks = "text-blocks.v1"
     case referencePictures = "reference-pictures.v1"
     case drawing = "drawing.v1"
@@ -88,7 +89,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .haze, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .cadLink, .haze, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -168,6 +169,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .bakedLight: return "Keep light and shadow baked for games."
         case .bakeRecords: return "Notice when a model changed after its textures or light were baked."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
+        case .cadLink: return "Keep MacCad part identities, fixed geometry and local edits."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
         case .referencePictures: return "Keep reference pictures, their placement and their size."
@@ -258,6 +260,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             try snapshot.validateVolumes()
             features.append(.volumes)
         }
+        if snapshot.cadBinding != nil { features.append(.cadLink) }
         if !snapshot.libraryLinks.isEmpty {
             for link in snapshot.libraryLinks { try link.validate() }
             features.append(.assetLibraries)

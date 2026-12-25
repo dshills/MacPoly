@@ -1797,6 +1797,60 @@ class Tools:
         """
         return self._run('mesh_budget', {"object": object, "triangles": triangles, "onlyTell": only_tell, "protect": protect, "protection": protection, "symmetric": symmetric})
 
+    def cad_link_load(self, *, path: str) -> Any:
+        """Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+
+        path: Local .cadlink file from MacCad.
+        """
+        return self._run('cad_link_load', {"path": path})
+
+    def cad_link_refresh(self, *, path: str) -> Any:
+        """Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+
+        path: Local .cadlink file from MacCad.
+        """
+        return self._run('cad_link_refresh', {"path": path})
+
+    def cad_link_status(self) -> Any:
+        """Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+
+        """
+        return self._run('cad_link_status', {})
+
+    def cad_link_finish(self, *, id: str, color: Vector | None = None, metallic: float | None = None, opacity: float | None = None, roughness: float | None = None) -> Any:
+        """Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+
+        id: MacCad part UUID from cad_link_status.
+        color: sRGB [red, green, blue], each from 0 to 1.
+        metallic: Metallic factor from 0 to 1.
+        opacity: Opacity from 0 to 1.
+        roughness: Roughness from 0 to 1.
+        """
+        return self._run('cad_link_finish', {"id": id, "color": color, "metallic": metallic, "opacity": opacity, "roughness": roughness})
+
+    def cad_link_studio(self, *, view: Literal["hero", "square", "profile"] | None = None) -> Any:
+        """Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+
+        view: Composition. Defaults to hero.
+        """
+        return self._run('cad_link_studio', {"view": view})
+
+    def cad_link_sculpt(self, *, id: str, amount_mm: float | None = None, controls_mm: Sequence[float] | None = None) -> Any:
+        """Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+
+        id: MacCad part UUID from cad_link_status.
+        amount_mm: Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
+        controls_mm: Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
+        """
+        return self._run('cad_link_sculpt', {"id": id, "amountMM": amount_mm, "controlsMM": controls_mm})
+
+    def cad_link_return(self, *, path: str) -> Any:
+        """Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+
+        path: New local file ending in .cadreturn. Existing files are protected.
+        """
+        return self._run('cad_link_return', {"path": path})
+
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
 

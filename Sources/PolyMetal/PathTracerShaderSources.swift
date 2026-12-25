@@ -3963,7 +3963,14 @@ kernel void pathtrace_rows_kernel(
         float3 p0w = (inst.modelMatrix * float4(v0.positionAndU.xyz, 1.0f)).xyz;
         float3 p1w = (inst.modelMatrix * float4(v1.positionAndU.xyz, 1.0f)).xyz;
         float3 p2w = (inst.modelMatrix * float4(v2.positionAndU.xyz, 1.0f)).xyz;
-        float3 geomN = ptSafeNormalize(cross(p1w - p0w, p2w - p0w), float3(0.0f, 1.0f, 0.0f));
+        // A triangle cross product is measured in square meters. The unit-vector
+        // cutoff in ptSafeNormalize would turn every triangle below 0.5 mm²
+        // upward. Subtract locally to retain precision, then normalize at unit scale.
+        float3 edgeA = (inst.modelMatrix * float4(v1.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        float3 edgeB = (inst.modelMatrix * float4(v2.positionAndU.xyz - v0.positionAndU.xyz, 0.0f)).xyz;
+        float3 face = cross(edgeA, edgeB);
+        float major = max(max(abs(face.x), abs(face.y)), abs(face.z));
+        float3 geomN = ptSafeNormalize(face / max(major, 1e-30f), float3(0.0f, 1.0f, 0.0f));
         if ((inst.flags & kPTInstFlagNegativeScale) != 0u) {
             geomN = -geomN;
         }

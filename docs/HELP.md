@@ -45,6 +45,22 @@ Switching workspaces keeps your model, selection, and undo history intact:
 
 > **While a tool is at work**, such as Extrude, Inset or Bevel, press **Return** to keep the change or **Escape** to drop it. Saving and rendering leave an unfinished change out.
 
+### Bring a MacCad assembly into MacPoly
+
+1. Choose **File > MacCad Live Link…** and select the `.cadlink` snapshot from MacCad. Choose **Play Motion** to see moving parts, then pause to edit.
+2. Choose a part in the panel. The viewfinder button frames it. Adjust color, metallic, roughness or opacity. Watch the preview in the viewport, then choose **Apply Finish** to keep it or **Reset** to cancel. **Restore CAD Finish** removes your local finish changes.
+3. For parts with a sculpt region, set the offset in millimeters and click **Apply Sculpt**. For a shaped grip, choose **Four corners** when available and set each corner separately. **Uniform** starts at their average. Only the weighted area moves. **Zero** followed by **Apply Sculpt** restores the original shape.
+4. Choose **Save Return for Review…** to write a `.cadreturn` for MacCad. The source assembly stays untouched.
+5. Use **Refresh** for the next revision, or enable **Watch for new revisions** while the panel is open. Apply or reset unfinished edits first. A confirmed review becomes the new base. If there is a conflict, save your MacPoly project before reconciling the changes.
+
+**Studio Preview** sets up a photograph of the linked assembly. Choose **Landscape**, **Square** or **Side View**. MacPoly adds a camera, soft lights, a dark tabletop and fine surface detail, then opens Render Preview. Try the finish sliders with that window open. To remove the setup or switch to another composition immediately, choose **Edit > Undo**. A project saved with the studio already set up shows **Render Preview** instead.
+
+If you already added lights, choose **Preview Existing Lighting** to keep them as they are. Studio Preview adds its lights alongside yours, which can overexpose the image. Start with a fresh link to use the preset alone.
+
+The studio changes the local presentation, including lighting and render settings. Your return still includes only finish and sculpt edits. New links have smooth reflections on curved parts. Older projects get the same shading when you set up the studio.
+
+Saving the MacPoly project keeps the assembly and local edits. After reopening, use **Choose Snapshot…** to reconnect to the local file. See [MacCad Live Link over MCP](MCP.md#maccad-live-link) for automation.
+
 ---
 
 ## 2. Trackpad, Mouse & Keyboard-Only Controls

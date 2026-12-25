@@ -8972,6 +8972,155 @@
       "summary" : "Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot."
     },
     {
+      "changes" : true,
+      "name" : "cad_link_load",
+      "settings" : {
+        "properties" : {
+          "path" : {
+            "description" : "Local .cadlink file from MacCad.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "path"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link."
+    },
+    {
+      "changes" : true,
+      "name" : "cad_link_refresh",
+      "settings" : {
+        "properties" : {
+          "path" : {
+            "description" : "Local .cadlink file from MacCad.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "path"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work."
+    },
+    {
+      "changes" : false,
+      "name" : "cad_link_status",
+      "settings" : {
+        "properties" : {
+
+        },
+        "type" : "object"
+      },
+      "summary" : "Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters."
+    },
+    {
+      "changes" : true,
+      "name" : "cad_link_finish",
+      "settings" : {
+        "properties" : {
+          "color" : {
+            "description" : "sRGB [red, green, blue], each from 0 to 1.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "id" : {
+            "description" : "MacCad part UUID from cad_link_status.",
+            "type" : "string"
+          },
+          "metallic" : {
+            "description" : "Metallic factor from 0 to 1.",
+            "type" : "number"
+          },
+          "opacity" : {
+            "description" : "Opacity from 0 to 1.",
+            "type" : "number"
+          },
+          "roughness" : {
+            "description" : "Roughness from 0 to 1.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged."
+    },
+    {
+      "changes" : true,
+      "name" : "cad_link_studio",
+      "settings" : {
+        "properties" : {
+          "view" : {
+            "description" : "Composition. Defaults to hero.",
+            "enum" : [
+              "hero",
+              "square",
+              "profile"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values."
+    },
+    {
+      "changes" : true,
+      "name" : "cad_link_sculpt",
+      "settings" : {
+        "properties" : {
+          "amountMM" : {
+            "description" : "Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.",
+            "type" : "number"
+          },
+          "controlsMM" : {
+            "description" : "Lower left, lower right, upper left, upper right in mm, each within ±limitMM.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 4,
+            "minItems" : 4,
+            "type" : "array"
+          },
+          "id" : {
+            "description" : "MacCad part UUID from cad_link_status.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "id"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped."
+    },
+    {
+      "changes" : false,
+      "name" : "cad_link_return",
+      "settings" : {
+        "properties" : {
+          "path" : {
+            "description" : "New local file ending in .cadreturn. Existing files are protected.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "path"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged."
+    },
+    {
       "changes" : false,
       "name" : "collection_export_all",
       "settings" : {
