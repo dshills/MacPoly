@@ -4504,6 +4504,14 @@ inline bool brightNear(texture2d<float> tiles, int2 coord, int2 reach, int2 size
     return false;
 }
 
+// Pictures for the screen keep 8 bits a channel, which shows as steps in soft backdrops. Shifting every pixel by less than
+// half a level hides them. The shift depends only on the place in the whole picture, so it is the same every time and in every
+// tile, and colors that already are a whole level stay exact. FineDither.swift does the same on the CPU.
+inline float fineDither(uint2 pixel) {
+    uint place = (pixel.x * 118u + pixel.y * 81u) & 255u;
+    return ((float(place) + 0.5f) / 256.0f - 0.5f) / 255.0f;
+}
+
 fragment float4 resolve_linear_to_srgb_fragment(
     FullscreenVaryings in [[stage_in]],
     constant ResolveUniforms& resolve [[buffer(0)]],
@@ -4664,6 +4672,7 @@ fragment float4 resolve_linear_to_srgb_fragment(
     }
 
     float3 finalRGB = encodeSRGB ? linearToSRGB(mapped) : mapped;
+    if (encodeSRGB && (resolve.pad0 & 0x200u) != 0u) finalRGB = saturate(finalRGB + fineDither(coord));
 
     return float4(finalRGB, alpha);
 }
@@ -5428,9 +5437,10 @@ kernel void post_bloom_blur_kernel(
     constexpr sampler between(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 pixel = 1.0f / float2(float(bw), float(bh));
     float2 uv = (float2(gid) + 0.5f) * pixel;
-    float reach = max(length(pp.params1.zw), 1e-3f);
-    float2 step = pp.params1.zw / reach * pixel;
-    float fall = -0.5f / max(reach * reach * 12.917448f, 0.05f);
+    // A wide glow takes several rounds. The later ones reach farther, over a picture that the earlier ones made smooth.
+    float reach = max(length(pp.params1.zw), 1e-3f), apart = max(reach, 1.0f), narrow = min(reach, 1.0f);
+    float2 step = pp.params1.zw / reach * apart * pixel;
+    float fall = -0.5f / max(narrow * narrow * 12.917448f, 0.05f);
     float3 sum = bloomIn.sample(between, uv, level(0.0f)).rgb;
     float total = 1.0f;
     for (int k = 1; k < 8; k += 2) {
