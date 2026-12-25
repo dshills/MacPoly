@@ -755,6 +755,13 @@ def png(path, w, h, pixel, alpha=False):
             for k in range(3): row.append(curve[max(0, min(1023, int(c[k] * 1023)))])
             if alpha: row.append(max(0, min(255, int(c[3] * 255))))
         rows.append(bytes(row))
+    wide = 4 if alpha else 3
+    best, above = [], bytes(1 + w * wide)
+    for row in rows:
+        tries = [row, b"\2" + bytes((a - b) & 255 for a, b in zip(row[1:], above[1:])), b"\1" + row[1:1 + wide] + bytes((a - b) & 255 for a, b in zip(row[1 + wide:], row[1:]))]
+        best.append(min(tries, key=lambda q: sum(min(c, 256 - c) for c in q[1:])))
+        above = row
+    rows = best
     part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
     Path(path).write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6 if alpha else 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(b"".join(rows), 9)) + part(b"IEND", b""))
 
@@ -865,23 +872,16 @@ def heavens(s, eye):
         warm = mix(warm, (1.0, .46, .10), .55 * low)
         c = mul(warm, clamp(t))
         return (*c, smoothstep(1.0, .992, rr))
-    picture(s, "Moon Face", N, N, moon, True)
-    glowing(s, "Golden Moon", "Moon Face", (1.45, 1.22, .92), True)
-    pts, uvs, faces = [center], [(.5, .5)], []
-    for i in range(96):
-        a = tau * i / 96
-        pts.append(add(center, add(mul(u, r * cos(a)), mul(v, r * sin(a))))); uvs.append((.5 + .5 * cos(a), .5 - .5 * sin(a)))
-        faces.append((0, 1 + i, 1 + (i + 1) % 96))
-    add_mesh(s, "Golden Moon", pts, faces, uvs, "Golden Moon")
     # Stars as tiny bright cards, away from the moon.
     pts, uvs, faces = [], [], []
     while len(faces) < 100:
         d = unit((rng.uniform(-1, 1), rng.uniform(.10, 1), rng.uniform(-1, 1)))
         if acos(clamp(dot(d, MOON), -1, 1)) < .33: continue
-        a, b = frame(d); q = add(eye, mul(d, 340)); k = .10 + .30 * rng.random() ** 5
+        a, b = frame(d); q = add(eye, mul(d, 280)); k = .08 + .30 * rng.random() ** 5
         o = len(pts); pts += [add(q, mul(a, k)), add(q, mul(b, k)), sub(q, mul(a, k)), sub(q, mul(b, k))]; uvs += [(0, 0)] * 4; faces.append((o, o + 1, o + 2, o + 3))
     s.material("Starlight", (0, 0, 0), 1, emissive=[1.3, 1.6, 1.7], doubleSided=True)
     add_mesh(s, "Stars", pts, faces, uvs, "Starlight", smooth=False)
+    bands = []
     # Cloud bands, torn at their edges and lit gold where they cross the moon.
     for n, (seed, thin) in enumerate(((3, 1.0), (8, .8), (15, 1.0))):
         W, Hh = 512, 128
@@ -896,13 +896,33 @@ def heavens(s, eye):
             light = (1.0, .56, .17) if n < 2 else (.10, .34, .36)
             c = mix((.012, .070, .084), light, clamp(.03 + 1.1 * rim * (.35 + .65 * top)))
             return (*c, clamp(a * .92 * thin))
-        picture(s, f"Cloud Band {n + 1}", W, Hh, cloud, True)
-        glowing(s, f"Cloud {n + 1}", f"Cloud Band {n + 1}", (1, 1, 1), True)
-    for n, (kind, x, y, w, h) in enumerate(((1, -.07, .120, .24, .017), (2, .13, .196, .20, .013), (3, -.33, .205, .24, .018), (3, .36, .135, .24, .016), (3, -.40, .10, .28, .014), (2, .06, .040, .26, .013), (3, -.62, .25, .34, .03), (3, .70, .27, .36, .03))):
-        d = unit((x, y, -1))
-        q = add(eye, mul(d, 262 - 5 * n))
-        a = unit(cross(d, (0, 1, 0)))
-        card(s, f"Cloud {n + 1}", f"Cloud {kind}", q, mul(a, 262 * w * (1 if n % 2 else -1)), mul(cross(a, d), 262 * h))
+        bands.append([[cloud(i, j) for i in range(W)] for j in range(Hh)])
+    clouds = ((1, -.07, .120, .24, .017), (2, .13, .196, .20, .013), (3, -.33, .205, .24, .018), (3, .36, .135, .24, .016), (3, -.40, .10, .28, .014), (2, .06, .040, .26, .013), (3, -.62, .25, .34, .03), (3, .70, .27, .36, .03))
+    # Everything behind the mountains is one solid painting, so no see-through layers pile up.
+    x0, x1, y0, y1, per = -.56, .56, -.12, .43, 1200
+    PW, PH = round((x1 - x0) * per), round((y1 - y0) * per)
+    mx, my, power = MOON[0] / -MOON[2], MOON[1] / -MOON[2], (1.45, 1.22, .92)
+    def read(band, a, b):
+        a, b = clamp(a) * 511, clamp(b) * 127
+        i, j = min(int(a), 510), min(int(b), 126)
+        return mix(mix(band[j][i], band[j][i + 1], a - i), mix(band[j + 1][i], band[j + 1][i + 1], a - i), b - j)
+    def painting(i, j):
+        x, y = lerp(x0, x1, (i + .5) / PW), lerp(y1, y0, (j + .5) / PH)
+        c = sky_color(unit((x, y, -1)))
+        q = hypot(x - mx, y - my) / .176
+        if q < 1.0:
+            m = moon(((x - mx) / .176 + 1) / 2 * N - .5, ((my - y) / .176 + 1) / 2 * N - .5)
+            c = mix(c, (m[0] * power[0], m[1] * power[1], m[2] * power[2]), smoothstep(1.0, .992, q))
+        fade = smoothstep(x1, x1 - .08, abs(x))
+        for n, (kind, cx, cy, w, h) in enumerate(clouds):
+            a, b = (x - cx) / w * (1 if n % 2 else -1), (cy - y) / h
+            if abs(a) < 1 and abs(b) < 1:
+                p = read(bands[kind - 1], (a + 1) / 2, (b + 1) / 2)
+                c = mix(c, p[:3], p[3] * fade)
+        return tuple(k / z for k, z in zip(c, power))
+    picture(s, "Moonrise Painting", PW, PH, painting)
+    glowing(s, "Moonrise", "Moonrise Painting", power)
+    card(s, "Moonrise Sky", "Moonrise", add(eye, (0, (y0 + y1) / 2 * 290, -290)), ((x1 - x0) / 2 * 290, 0, 0), (0, (y1 - y0) / 2 * 290, 0))
     # Mountain layers with valleys full of mist.
     layers = [(-235, 24, 3, .030, (.105, .215, .215), (.42, .36, .20)), (-190, 20, 9, .036, (.060, .145, .152), (.27, .30, .22)), (-145, 15, 14, .045, (.032, .092, .102), (.155, .235, .215)), (-100, 9.5, 21, .06, (.016, .054, .064), (.085, .175, .175)), (-62, 5.0, 33, .09, (.0075, .028, .036), (.045, .115, .122))]
     for n, (z, tall, seed, f, dark, mist) in enumerate(layers):
@@ -930,18 +950,6 @@ def heavens(s, eye):
         add_mesh(s, f"Mountains {n + 1}", pts, faces, uvs, f"Mountain Haze {n + 1}")
 
 
-    # Mist lying in the grass, thin enough to see through.
-    def low(i, j):
-        x, y = i / 256, 2 * (j + .5) / 64 - 1
-        f = fbm(x * 5, y * 1.2, 0, 5, 77)
-        a = smoothstep(-.35, .55, f + .25) * smoothstep(0, .25, x) * smoothstep(1, .75, x) * smoothstep(1, .1, abs(y))
-        return (*mix((.05, .17, .18), (.34, .33, .20), clamp(.35 - .5 * y)), clamp(a * .8))
-    picture(s, "Mist Veil", 256, 64, low, True)
-    glowing(s, "Ridge Mist", "Mist Veil", (1, 1, 1), True)
-    for n, (x, y, z, w, h) in enumerate(((-1.6, .30, -2.6, 3.8, .55), (2.0, .25, -3.6, 4.2, .60), (-.4, .10, -5.4, 7.0, .95), (.9, .12, 1.5, 2.6, .20))):
-        card(s, f"Ridge Mist {n + 1}", "Ridge Mist", (x, y, z), (w * (1 if n % 2 else -1), 0, 0), (0, h, 0))
-
-
 # ---- The ridge --------------------------------------------------------------------
 def ground(x, z):
     flat = smoothstep(2.6, 1.2, hypot(x * .75, z * 1.4))
@@ -958,6 +966,7 @@ def ridge():
 
 def blades(m, rng, count, radius, tall, lean, segs=4, width=.007, col=None):
     for _ in range(count):
+        shade = rng.random()
         a, r = rng.uniform(0, tau), radius * sqrt(rng.random())
         x, z = r * cos(a), r * sin(a)
         h, w = tall * rng.uniform(.55, 1.1), width * rng.uniform(.7, 1.3)
@@ -973,7 +982,7 @@ def blades(m, rng, count, radius, tall, lean, segs=4, width=.007, col=None):
         rows = [((p[0] + k * sin(tw), p[1], p[2] + k * cos(tw)), (p[0] - k * sin(tw), p[1], p[2] - k * cos(tw))) for p, k in pts]
         ids = []
         for i, (l, rr) in enumerate(rows):
-            if col: m.now = col(i / segs, rng)
+            if col: m.now = col(i / segs, shade)
             ids.append((m.point(l), m.point(rr)))
         for (l, rr), (l2, r2) in zip(ids, ids[1:]): m.face((l, rr, r2, l2), 0, True)
 
@@ -994,11 +1003,18 @@ def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), uv=
     s.place(name, at, rot, scale)
 
 
+def grass_tone(t, shade):
+    """Deep blue-green at the root, a different green for each blade, and a pale moonlit tip."""
+    green = mix((.014, .058, .066), (.052, .098, .058), shade ** 1.5)
+    c = mix((.004, .015, .018), mul(green, .65 + .7 * (shade * 7 % 1)), smoothstep(0, .7, t))
+    return mix(c, (.34, .38, .27), .75 * smoothstep(.72, 1, t) * (shade * 13 % 1))
+
+
 def silver_grass(seed, plumes=7):
     """A clump of susuki: arching leaves and feathery heads that the wind lays toward +X. Slots: 0 leaf, 1 plume."""
     rng = random.Random(seed)
     m = Tint()
-    leaf = lambda t, r: mix((.012, .036, .034), (.115, .185, .165), t)
+    leaf = grass_tone
     blades(m, rng, 34, .16, .80, 1.55, 4, .0070, leaf)
     for _ in range(plumes):
         a, r = rng.uniform(0, tau), .10 * sqrt(rng.random())
@@ -1037,7 +1053,7 @@ def silver_grass(seed, plumes=7):
 def short_grass(seed):
     rng = random.Random(seed)
     m = Tint()
-    blades(m, rng, 170, .36, .27, 1.35, 3, .0060, lambda t, r: mix((.008, .026, .025), (.095, .160, .140), t))
+    blades(m, rng, 170, .36, .27, 1.35, 3, .0060, grass_tone)
     return m
 
 
@@ -1122,7 +1138,7 @@ def pine_pad(seed):
             e = unit(add(mul(d, rng.uniform(.3, 1.1)), add(mul(u, cos(b)), mul(v, sin(b)))))
             side = unit(cross(e, (rng.uniform(-1, 1), .3, rng.uniform(-1, 1))))
             m.now = (.010, .036, .026); a_, b_ = m.point(add(p, mul(side, .0055))), m.point(sub(p, mul(side, .0055)))
-            m.now = (.050, .125, .070); c_ = m.point(add(p, mul(e, rng.uniform(.10, .16))))
+            m.now = (.060, .150, .095); c_ = m.point(add(p, mul(e, rng.uniform(.10, .16))))
             m.face((a_, b_, c_), 1, False)
     return m
 

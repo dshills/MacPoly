@@ -142,10 +142,10 @@ def materials(s):
     m("Tongue", (1, 1, 1), .22, clearcoat=.6, clearcoatRoughness=.12, subsurface=.3, subsurfaceColor=[1, .2, .1])
     m("Dragon Eye", (1, 1, 1), .10, emissive=[1.5, .52, .06], clearcoat=1, clearcoatRoughness=.02)
     m("Slit Pupil", (.002, .002, .002), .1, clearcoat=1, clearcoatRoughness=.02)
-    m("Wing Skin", (1, 1, 1), 1, doubleSided=True, subsurface=.35, subsurfaceColor=[1, .26, .07])
+    m("Wing Skin", (1, 1, 1), 1, doubleSided=True, emissive=[.16, .12, .09])
     m("Tower Stone", (1, 1, 1), .86)
     m("Mortar", (.050, .046, .042), .95)
-    m("Banner Cloth", (1, 1, 1), .82, doubleSided=True, subsurface=.4, subsurfaceColor=[1, .16, .08])
+    m("Banner Cloth", (1, 1, 1), .82, doubleSided=True, emissive=[.05, .035, .03])
     m("Old Wood", (.075, .046, .028), .75)
     m("Black Iron", (.022, .021, .022), .45, .85)
     m("Valley Fields", (1, 1, 1), .95, emissive=[.004, .007, .009])
@@ -163,6 +163,7 @@ def materials(s):
     s.tool("build_steps", label="Pictures", steps=[
         texture("Evening Sky", "emissive", "Evening Sky", "clampToEdge"), texture("Wing Skin", "baseColor", "Wing Veins", "clampToEdge"),
         texture("Wing Skin", "metallicRoughness", "Wing Gloss", "clampToEdge"), texture("Banner Cloth", "baseColor", "Banner", "clampToEdge"),
+        texture("Wing Skin", "emissive", "Wing Veins", "clampToEdge"), texture("Banner Cloth", "emissive", "Banner", "clampToEdge"),
         texture("Dragon Hide", "baseColor", "Scale Color"), texture("Dragon Hide", "normal", "Scale Bumps"), texture("Horn", "normal", "Horn Rings")])
 
 
@@ -275,7 +276,13 @@ def fire(s, temp, picture):
     s.tool("build_steps", label="Dragon Flame", steps=steps)
     out = unit(cross(WAY, (0, 1, 0)))
     turn = euler(WAY, cross(out, WAY), out)
-    for k, (name, m) in enumerate(fire_layers().items()):
+    up, ahead = cross(out, WAY), unit(sub(AIM, CAMERA))
+    right = unit(cross(ahead, (0, 1, 0)))
+    above = cross(right, ahead)
+    def project(p):
+        d = sub(add(MOUTH, add(add(mul(WAY, p[0]), mul(up, p[1])), mul(out, p[2]))), CAMERA)
+        return dot(d, right) / dot(d, ahead), dot(d, above) / dot(d, ahead)
+    for k, (name, m) in enumerate(fire_layers(picture, project).items()):
         shift = .04 * (k - 3)                      # see-through objects are drawn from the farthest to the nearest
         m.points = [(x, y, z - shift) for x, y, z in m.points]
         put(s, name, m, "Dragon Flame", add(MOUTH, mul(out, shift)), turn)

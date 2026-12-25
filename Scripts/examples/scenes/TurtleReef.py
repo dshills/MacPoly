@@ -91,12 +91,12 @@ def materials(s):
     for name, tint, more in (("Sea Floor", (2, 2, 2), {}), ("Reef Rock", (2, 2, 2), {}),
                              ("Pink Coral", (2.0, .40, .62), {}), ("Orange Coral", (2.0, .66, .16), {}), ("Violet Coral", (.80, .42, 1.75), {}), ("Golden Coral", (1.9, 1.15, .30), {}),
                              ("Coral", (2, 2, 2), {}), ("Sea Fan", (2, 2, 2), {}), ("Crimson Fan", (2.0, .6, .25), {}), ("Clam Shell", (2, 2, 2), {})):
-        s.material(name, mul(tint, .5), .78, subsurface=0 if name in ("Sea Floor", "Reef Rock") else .22, subsurfaceColor=[min(1, .3 + .35 * c) for c in tint], doubleSided=name in ("Coral", "Golden Coral"))
+        s.material(name, mul(tint, .5), .78, subsurface=0 if name in ("Sea Floor", "Reef Rock", "Coral", "Golden Coral") else .22, subsurfaceColor=[min(1, .3 + .35 * c) for c in tint], doubleSided=name in ("Coral", "Golden Coral"))
         texture(s, name, "baseColor", "Sunlight Pattern")
         texture(s, name, "normal", "Reef Relief"); s.tint[name] = (2, 2, 2)
     for name, tint in (("Brain Coral", white), ("Green Brain Coral", (.35, .95, .40))):
         s.material(name, tint, .62, subsurface=.1, subsurfaceColor=[.8, .8, .3]); texture(s, name, "baseColor", "Brain Coral Colors"); texture(s, name, "normal", "Brain Coral Relief"); s.tint[name] = white
-    s.material("Clam Mantle", white, .62, subsurface=.25, subsurfaceColor=[.3, .6, .55], doubleSided=True)
+    s.material("Clam Mantle", white, .62, doubleSided=True)
     s.material("Fish Scales", white, .32, metallic=0, clearcoat=.3) if False else s.material("Fish Scales", white, .32, .15, clearcoat=.3)
     for name in PANES:
         s.material(name, (0, 0, 0), 1.0, emissive=[GLOW] * 3); texture(s, name, "emissive", name)

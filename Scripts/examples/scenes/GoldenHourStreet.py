@@ -5,7 +5,7 @@ from scenes.parts_goldenhourstreet import *
 SLOPE = .06          # the street climbs toward -Z
 TILT = 180 / pi * atan2(SLOPE, 1)
 EDGE = 3.2           # house fronts stand this far from the middle
-AZIMUTH, HEIGHT = 9.5, 9.5   # the sun, degrees to the right of the street and above the horizon
+AZIMUTH, HEIGHT = 10.0, 12.7   # the sun, degrees to the right of the street and above the horizon
 
 PAINTS = {"teal": "Shutters Teal", "sea": "Shutters Sea", "olive": "Shutters Olive", "brown": "Shutters Brown"}
 
@@ -106,11 +106,11 @@ def materials(s):
     s.material("Clay", (1, 1, 1), .72)
     s.material("Rafter Wood", (.11, .065, .038), .8)
     s.material("Terracotta Pot", (.44, .17, .085), .8)
-    s.material("Leaves", (.08, .175, .03), .5, doubleSided=True, subsurface=.28, subsurfaceColor=[.30, .48, .08])
-    s.material("Red Petals", (.62, .018, .02), .55, doubleSided=True, subsurface=.4, subsurfaceColor=[1, .12, .08])
-    s.material("Pink Petals", (.70, .10, .17), .55, doubleSided=True, subsurface=.4, subsurfaceColor=[1, .25, .3])
-    s.material("White Petals", (.72, .66, .55), .55, doubleSided=True, subsurface=.4, subsurfaceColor=[1, .9, .6])
-    s.material("Bougainvillea Petals", (.62, .035, .22), .6, doubleSided=True, subsurface=.4, subsurfaceColor=[1, .1, .35])
+    s.material("Leaves", (0.12, 0.24, 0.045), .5, doubleSided=True, emissive=[0.03, 0.045, 0.004])
+    s.material("Red Petals", (0.74, 0.035, 0.025), .55, doubleSided=True, emissive=[0.16, 0.012, 0.006])
+    s.material("Pink Petals", (0.8, 0.17, 0.24), .55, doubleSided=True, emissive=[0.17, 0.035, 0.035])
+    s.material("White Petals", (0.82, 0.76, 0.63), .55, doubleSided=True, emissive=[0.16, 0.125, 0.07])
+    s.material("Bougainvillea Petals", (0.74, 0.06, 0.3), .6, doubleSided=True, emissive=[0.17, 0.012, 0.055])
     s.material("Bark", (.13, .09, .06), .85)
     for i, c in enumerate(((.19, .165, .135), (.145, .132, .118), (.24, .205, .16), (.11, .102, .094), (.25, .14, .09))):
         s.material(f"Wet Granite {i + 1}", c, .34, clearcoat=.9, clearcoatRoughness=.16)
@@ -132,10 +132,10 @@ def materials(s):
     s.material("Board Wood", (.24, .12, .055), .6)
     s.material("Slate Board", (.022, .026, .025), .75)
     s.material("Chalk", (.75, .73, .66), .95)
-    s.material("Washing White", (.62, .59, .53), .9, doubleSided=True, subsurface=.35, subsurfaceColor=[1, .82, .55])
-    s.material("Washing Blue", (.16, .30, .42), .9, doubleSided=True, subsurface=.35, subsurfaceColor=[.4, .65, .9])
-    s.material("Washing Rose", (.60, .24, .17), .9, doubleSided=True, subsurface=.35, subsurfaceColor=[1, .4, .25])
-    s.material("Washing Ochre", (.62, .38, .10), .9, doubleSided=True, subsurface=.35, subsurfaceColor=[1, .62, .15])
+    s.material("Washing White", (0.74, 0.7, 0.62), .9, doubleSided=True, emissive=[0.36, 0.25, 0.13])
+    s.material("Washing Blue", (0.24, 0.42, 0.56), .9, doubleSided=True, emissive=[0.09, 0.12, 0.13])
+    s.material("Washing Rose", (0.72, 0.33, 0.23), .9, doubleSided=True, emissive=[0.26, 0.09, 0.045])
+    s.material("Washing Ochre", (0.76, 0.48, 0.13), .9, doubleSided=True, emissive=[0.33, 0.17, 0.03])
     s.material("Rope", (.35, .29, .21), .9)
     s.material("Lamp Flame", (1, .8, .5), .4, emissive=[8, 4.2, 1.4])
     s.material("Copper", (.24, .115, .065), .45, .7)
@@ -391,13 +391,13 @@ def build(s):
     # ---- Light, air and camera.
     e, a = rad(HEIGHT), rad(AZIMUTH)
     sun = (sin(a) * cos(e), sin(e), -cos(a) * cos(e))
-    s.tool("environment_set", preset="andeanCloudSea", hdriRotationDegrees=33.7 - 38, ambientIntensity=.75, exposureStops=-.5, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
-    s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(sun, 60)), target=[0, 0, 0], color=[1, .58, .24], intensity=52, castsShadows=True)
+    s.tool("environment_set", preset="andeanCloudSea", hdriRotationDegrees=33.7 - AZIMUTH, ambientIntensity=.8, exposureStops=-.8, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
+    s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(sun, 60)), target=[0, 0, 0], color=[1, .58, .24], intensity=60, castsShadows=True)
     s.tool("object_add_light", name="Sky Fill", kind="directional", position=[-6, 14, 16], target=[0, 0, -8], color=[.52, .62, 1], intensity=2.0, castsShadows=False)
     s.tool("object_add_light", name="Cafe Glow", kind="point", position=list(add(cafe.world(4.2, 2.5, .7), (0, .3, 0))), color=[1, .62, .28], intensity=6, castsShadows=False)
     for i, z in enumerate((-6.5, -17.5)):
         s.tool("object_add_light", name=f"Bounced Gold {i + 1}", kind="point", position=[-.4, ground(z) + 6.4, z], color=[1, .60, .27], intensity=110, castsShadows=False)
-    s.tool("configure_atmosphere", fogDensity=.022, fogColor=[2.6, .84, .10], fogHeightFalloff=.2, fogBaseHeight=1, fogStartDistance=7, fogMaxOpacity=.72)
+    s.tool("configure_atmosphere", fogDensity=.022, fogColor=[3.1, 1.0, .12], fogHeightFalloff=.2, fogBaseHeight=1, fogStartDistance=7, fogMaxOpacity=.72)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="goldenHour", filmGrain=.01, bloomIntensity=.16, bloomThreshold=1.6, vignetteIntensity=.2, ssaoIntensity=.7, ssaoRadius=.4)
     s.tool("object_add_camera", name="Street View", position=[.5, 1.62 + ground(7.2), 7.2], target=[.42, 1.62 + ground(7.2) + .55, -9], focalLengthMM=35, setActive=True)
     s.camera, s.fstop, s.focus = "Street View", 5.6, 10.0

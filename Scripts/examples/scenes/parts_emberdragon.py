@@ -962,7 +962,7 @@ def vein_picture(size=512, seed=4):
         u, w = x / size, y / size
         blotch = .80 + .32 * fbm(u * 6, w * 6, 0, 4, 3) + .10 * noise(u * 50, w * 50, 0, 5)
         crease = .92 + .10 * sin(w * 60 + 6 * noise(u * 4, w * 3, 0, 9)) * noise(u * 9, w * 6, 0, 2)
-        skin = mul(mix((.095, .014, .013), (.27, .055, .020), smoothstep(.05, .75, w) * (.6 + .4 * sin(pi * u))), blotch * crease)
+        skin = mul(mix((.13, .020, .016), (.38, .080, .028), smoothstep(.05, .75, w) * (.6 + .4 * sin(pi * u))), blotch * crease)
         return mix(skin, (.040, .006, .007), v * .88)
     def rough(x, y): return clamp(.50 + .16 * fbm(x * 9 / size, y * 9 / size, 0, 4, 8) - .20 * ink[y][x])
     return color, rough
@@ -1270,7 +1270,19 @@ def jet_axis(t):
 def jet_wide(t): return .07 + 1.95 * max(t, 0) ** 1.05
 
 
-def tongue(m, rng, kind, t0, reach, q, angle, spin, peel=0.0, fat=1.0, steps=14, fade=1.0):
+def outlines(picture, steps=28):
+    """For each strip and place along it, how far the paint reaches to both sides (-1 to 1)."""
+    high, out = FLAME_H // STRIPS, []
+    for k in range(STRIPS):
+        rows, reach = picture[k * high:(k + 1) * high], []
+        for i in range(steps):
+            inked = [j for j in range(high) if max(rows[j][int(i * FLAME_W / steps) * 4 + 3:int((i + 1) * FLAME_W / steps) * 4:4]) > 5]
+            reach.append((2 * inked[0] / high - 1 - .02, 2 * (inked[-1] + 1) / high - 1 + .02) if inked else (-.02, .02))
+        out.append(reach)
+    return out
+
+
+def tongue(m, shape, rng, kind, t0, reach, q, angle, spin, peel=0.0, fat=1.0, steps=14, fade=1.0):
     """One ribbon of flame that is swept along the jet at a share q of its radius, winds around it and may peel off."""
     rows, tilt, twist = [], rng.uniform(-.55, .55), rng.uniform(-.8, .8)
     line = []
@@ -1287,32 +1299,45 @@ def tongue(m, rng, kind, t0, reach, q, angle, spin, peel=0.0, fat=1.0, steps=14,
         face = unit((0, sin(tilt + twist * k), cos(tilt + twist * k)))      # mostly toward the camera
         across = unit(cross(face, d))
         half = fat * (.10 + .78 * jet_wide(t0 + reach * k * .75))
-        rows.append([m.point(add(p, add(mul(across, v * half), mul(face, -.22 * half * v * v))), (1, 1, 1, fade), (.004 + .992 * k, (kind + .5 - v * .485) / STRIPS)) for v in (-1, 0, 1)])
+        near = [shape[kind][int(clamp(k * len(shape[kind]) + o, 0, len(shape[kind]) - 1))] for o in (-2, -1, 0, 1)]
+        low, top = max(-1, min(q[0] for q in near)), min(1, max(q[1] for q in near))
+        rows.append([m.point(add(p, add(mul(across, -v * half), mul(face, -.22 * half * v * v))), (1, 1, 1, fade), (.004 + .992 * k, (kind + .5 + v * .485) / STRIPS)) for v in (low, (low + top) / 2, top)])
     for a, b in zip(rows, rows[1:]):
-        for j in range(2): m.face((a[j], b[j], b[j + 1], a[j + 1]), 0, True)
+        for j in range(2): m.face((a[j], a[j + 1], b[j + 1], b[j]), 0, True)
 
 
-def fire_layers(seed=3):
-    """The jet as sheets of painted flame, from the back to the front."""
-    rng, names = random.Random(seed), {}
-    def layer(name): names[name] = Skin(); return names[name]
+def fire_layers(picture, project, seed=3, most=6, cell=.004):
+    """The jet as sheets of painted flame, from the back to the front. `project` takes a point of the jet to the picture of the
+    camera. A realistic picture follows a line of sight through no more than eight sheets, so a tongue joins only where
+    fewer than `most` lie on every line through it."""
+    rng, shape, deep = random.Random(seed), outlines(picture), {}
+    names = {n: Skin() for n in ("Fire Halo", "Fire Smoke", "Fire Back", "Fire Middle", "Fire Core", "Fire Front")}
     u = rng.uniform
-    m = layer("Fire Halo")
-    for k in range(2): tongue(m, rng, 5, .0, 1.0, .0, 0, 0, fat=1.75 - .4 * k)
-    m = layer("Fire Smoke")
-    for k in range(9): tongue(m, rng, 4, u(.46, .68), u(.36, .5), u(1.0, 1.45), u(.7, 2.3), u(-.5, .5), u(.7, 2.1), u(.45, .75), 8, .95)
-    m = layer("Fire Back")
-    for k in range(12): tongue(m, rng, 3, u(.05, .55), u(.34, .55), u(.65, 1.0), tau * k / 12 + u(-.2, .2), u(-1.3, 1.3), u(-.1, .6), u(.55, .85))
-    for k in range(5): tongue(m, rng, 2, u(.10, .5), u(.35, .5), u(.5, .8), u(0, tau), u(-1, 1), u(0, .5), u(.55, .8))
-    m = layer("Fire Middle")
-    for k in range(13): tongue(m, rng, 1 + k % 2 if k < 6 else 2 + k % 2, .012 + .052 * k + u(0, .02), u(.34, .52), u(.25, .62), 2.4 * k, u(-1.6, 1.6), u(-.1, .3), u(.50, .78))
-    m = layer("Fire Core")
-    for k in range(8): tongue(m, rng, 0, .036 * k, u(.30, .42), u(.05, .26), 2.4 * k, u(-1.2, 1.2), 0, u(.42, .62) + (.35 if k == 0 else 0))
-    m = layer("Fire Front")
-    for k in range(9):                              # along the rims, so that the core stays in sight
+    def add_(name, *args, room=0, **more):
+        one = Skin(); tongue(one, shape, rng, *args, **more)
+        flat, cells = [project(p) for p in one.points], set()
+        for f in one.faces:
+            q = [flat[i] for i in f]
+            for x in range(floor(min(a[0] for a in q) / cell), floor(max(a[0] for a in q) / cell) + 2):
+                for y in range(floor(min(a[1] for a in q) / cell), floor(max(a[1] for a in q) / cell) + 2):
+                    s = [(b[0] - a[0]) * (y * cell - a[1]) - (b[1] - a[1]) * (x * cell - a[0]) for a, b in zip(q, q[1:] + q[:1])]
+                    if all(v >= 0 for v in s) or all(v <= 0 for v in s): cells.add((x, y))
+        if any(deep.get(c, 0) >= most - room for c in cells): return False
+        for c in cells: deep[c] = deep.get(c, 0) + 1
+        names[name].join(one); return True
+    add_("Fire Halo", 5, .0, 1.0, .0, 0, 0, fat=1.5)
+    for k in range(6): add_("Fire Core", 0, .055 * k, u(.30, .42), u(.05, .26), 2.4 * k, u(-1.2, 1.2), 0, u(.42, .62) + (.35 if k == 0 else 0), room=2)
+    for k in range(60): add_("Fire Middle", 1 + k % 2, u(.02, .66), u(.34, .52), u(.2, .7), 2.4 * k, u(-1.6, 1.6), u(-.1, .3), u(.48, .78), room=2)
+    for k in range(60):                             # along the rims, so that the core stays in sight
         up = k % 3 != 2
-        tongue(m, rng, 1 + k % 3 if up else 3, u(.26, .66), u(.22, .38), u(.72, 1.0), (pi / 2 if up else -pi / 2) + u(-.7, .7), u(-.7, .7), u(.2, 1.0) if up else u(-.3, .1), u(.26, .46))
-    for k in range(9): tongue(m, rng, 1 + k % 3, .27 + .072 * k, u(.13, .24), u(.8, 1.1), pi / 2 + u(-.6, .6), u(-.5, .5), u(.7, 1.9), u(.20, .36), 10)
+        add_("Fire Front", 1 + k % 3 if up else 3, u(.24, .70), u(.18, .34), u(.72, 1.0), (pi / 2 if up else -pi / 2) + u(-.6, .6), u(-.7, .7), u(.2, .9) if up else u(-.3, .1), u(.26, .46), room=1)
+    n = 0
+    for k in range(40):
+        if n < 10: n += add_("Fire Front", 1 + k % 3, .27 + .067 * (k % 10), u(.13, .24), u(.8, 1.1), pi / 2 + u(-.6, .6), u(-.5, .5), u(.7, 1.7), u(.20, .36), steps=10)
+    for k in range(80): add_("Fire Back", 3 if k % 4 else 2, u(.05, .62), u(.32, .55), u(.65, 1.0), 2.4 * k, u(-1.3, 1.3), u(-.1, .6), u(.55, .85))
+    n = 0
+    for k in range(40):
+        if n < 6: n += add_("Fire Smoke", 4, u(.46, .68), u(.36, .5), u(1.0, 1.45), u(.7, 2.3), u(-.5, .5), u(.7, 2.1), u(.45, .75), steps=8, fade=.95)
     return names
 
 

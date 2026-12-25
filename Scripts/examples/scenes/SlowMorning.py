@@ -38,10 +38,10 @@ def build(s):
     mat("Fig Skin", rough=.48, image=C, clearcoat=.15, clearcoatRoughness=.35)
     mat("Fig Flesh", rough=.24, image=C, clearcoat=.9, clearcoatRoughness=.10, subsurface=.15, subsurfaceColor=[1, .6, .5])
     mat("Blueberry Skin", rough=.55, image=C)
-    mat("Petals", rough=.62, image=C, subsurface=.40, subsurfaceColor=[1, .98, .92], doubleSided=True)
+    mat("Petals", rough=.62, image=C, emissive=[.060, .056, .046], doubleSided=True)
     mat("Yellow Petals", (.85, .62, .04), .42, doubleSided=True)
-    mat("Blue Petals", rough=.62, image=C, subsurface=.2, subsurfaceColor=[.7, .75, 1], doubleSided=True)
-    mat("Stems and Leaves", rough=.5, image=C, subsurface=.25, subsurfaceColor=[.8, .95, .5], doubleSided=True)
+    mat("Blue Petals", rough=.62, image=C, emissive=[.010, .014, .050], doubleSided=True)
+    mat("Stems and Leaves", rough=.5, image=C, emissive=[.008, .014, .003], doubleSided=True)
     mat("Dry Grass", rough=.6, image=C, subsurface=.15, subsurfaceColor=[1, .95, .8])
     mat("Beech Wood", rough=.55, image=C)
     mat("Butter", rough=.36, image=C, emissive=[.10, .085, .035])
@@ -60,7 +60,7 @@ def build(s):
     mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
     mat("Horn Handle", (.10, .055, .03), .3, clearcoat=.4, clearcoatRoughness=.2)
     mat("Painted Window", (.78, .70, .56), .5)
-    mat("Sheer Curtain", (.95, .93, .88, .50), .9, doubleSided=True, subsurface=.7, subsurfaceColor=[1, .96, .86], extra={"alphaMode": "blend"})
+    mat("Sheer Curtain", (.98, .96, .91, .50), .9, doubleSided=True, emissive=[.050, .046, .038], extra={"alphaMode": "blend"})
     mat("Garden", (0, 0, 0), 1.0, emissive=[2.6, 2.5, 2.2])
     steps({"op": "material.texture", "materialID": "Garden", "channel": "emissive", "imageID": "Garden Light"})
     mat("Steam", rough=1.0, image="Steam", emissive=[.10, .10, .10], doubleSided=True, extra={"alphaMode": "blend"})
@@ -165,7 +165,7 @@ def build(s):
     put("Half Fig", half, ["Fig Skin", "Fig Flesh"], fig1, turn1)
     put("Fig", fig(), "Fig Skin", fig3, (4, 40, -7), smooth=1)
     s.instance("Half Fig", "Second Half Fig", fig2, turn2, size2)
-    berries = [(-.78, 1.52), (-.98, 1.62), (-.86, 1.72), (-.62, 1.66), (-1.16, 1.86), (-.40, 1.88), (-1.02, .98), (2.36, 1.42), (2.50, 1.30), (2.12, 1.62), (1.18, 1.86)]
+    berries = [(-.78, 1.52), (-.98, 1.62), (-.86, 1.72), (-.62, 1.66), (-1.16, 1.86), (-.40, 1.88), (-1.02, .98), (2.36, 1.42), (2.50, 1.30), (2.23, 1.66), (1.18, 1.86)]
     put("Blueberry", blueberry(), "Blueberry Skin", smooth=1)
     for k, (x, z_) in enumerate(berries):
         size, turn = rng.uniform(.90, 1.22), (rng.uniform(-75, 75), rng.uniform(0, 360), rng.uniform(-40, 40))

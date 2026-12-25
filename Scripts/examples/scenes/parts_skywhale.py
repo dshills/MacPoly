@@ -486,7 +486,7 @@ def _skin_rows(job):
     return [[skin_color((x + .5) / width, (y + .5) / height) for x in range(width)] for y in range(first, last)]
 
 
-def skin_pictures(folder, width=1120):
+def skin_pictures(folder, width=1024):
     """Color, bumps, and roughness. Worked out on several processor cores."""
     from multiprocessing import get_context
     from scenes.parts_snowfox import srgb, write_png
@@ -562,7 +562,7 @@ def ground(x, z):
     return t + lift(x, z)
 
 
-def land(nx=74, nz=33):
+def land(nx=64, nz=29):
     """The land as a skin over the back. Its UVs look straight down."""
     m = Flesh()
     x0, x1, z1 = LAND[0] - LAND[1] * 1.13, LAND[0] + LAND[1] * 1.13, LAND[2] * 1.16
@@ -752,7 +752,9 @@ def leafy(s, name, shape, leaves, seed, at, rot=(0, 0, 0), scale=1.0, size=.05, 
     s.tool("geo_nodes_edit_fields", object=name, node="Leaf", programJSON=pick_slot(1))
     s.tool("geo_nodes_edit_fields", object=name, node="Places", programJSON=program({
         "seed": ("constant", {}, seed), "luck": ("random", {"seed": "seed"}), "a": ("constant", {}, (*tones[0], 1)), "b": ("constant", {}, (*tones[1], 1)),
-        "all": ("mixColor", {"a": "a", "b": "b", "factor": "luck"})}, color="all"))
+        "eight": ("constant", {}, 8.0), "seven": ("constant", {}, 7.0), "wide": ("multiply", {"a": "luck", "b": "eight"}), "whole": ("floor", {"value": "wide"}),
+        "shade": ("divide", {"a": "whole", "b": "seven"}),          # eight shades, so that the scene can be exported
+        "all": ("mixColor", {"a": "a", "b": "b", "factor": "shade"})}, color="all"))
     return name
 
 
@@ -834,8 +836,8 @@ def eye():
     """Calm and half open, looking a little forward and down. Slots: 0 lid, 1 eye, 2 iris, 3 light in the eye."""
     m = Mesh()
     r = .225
-    m.join(sphere(r, 18, 10, 1), (0, -.10, 0))
-    m.join(sphere(r * .62, 16, 7, 2), (.045, -.10 + r * .45, .02), scale=(1, .92, 1))
+    m.join(sphere(r, 14, 8, 1), (0, -.10, 0))
+    m.join(sphere(r * .62, 14, 6, 2), (.045, -.10 + r * .45, .02), scale=(1, .92, 1))
     m.join(sphere(r * .36, 14, 8, 1), (.052, -.10 + r * .81, .024), scale=(1, .72, 1))
     m.join(sphere(r * .10, 8, 6, 3), (.10, -.10 + r * 1.055, -.055))
     for k, (rise, wide, deep, thick) in enumerate(((.115, .36, .02, .060), (.215, .47, -.03, .055), (.31, .54, -.10, .045), (-.135, .34, .0, .050), (-.215, .43, -.05, .040))):
@@ -843,7 +845,7 @@ def eye():
         for i in range(13):
             q = -1 + i / 6
             path.append((q * wide, deep + (.165 if k in (0, 3) else .12) * (1 - q * q) ** .7 - .05, -rise * (1 - q * q) + .03 * q))
-        m.join(tube(path, [thick * (.25 + .75 * (1 - abs(-1 + i / 6) ** 3)) for i in range(13)], 8, 0))
+        m.join(tube(path, [thick * (.25 + .75 * (1 - abs(-1 + i / 6) ** 3)) for i in range(13)], 6, 0))
     return m
 
 

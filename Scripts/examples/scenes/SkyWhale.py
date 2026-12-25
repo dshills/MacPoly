@@ -29,7 +29,7 @@ def cloud_sea(s):
     s.mesh("Cloud Sea Shape", layer(150, 150, top, 6, 44, 44), "Cloud", (0, -21, -34))
     s.modifier("Cloud Sea Shape", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Cloud Sea Shape", "displace", strength=1.5, noiseScale=.35, octaves=4, seed=4)
-    smoke(s, "Cloud Sea", ["Cloud Sea Shape"], [0, -19, -34], [100, 17.4, 100], 1.5, 166)
+    smoke(s, "Cloud Sea", ["Cloud Sea Shape"], [0, -19, -34], [100, 17.4, 100], 1.5, 150)
 
 
 def cube_puffs(spots):
@@ -53,7 +53,7 @@ def towers(s):
         at, rot, size = (x, -33, z - 190), (0, turn, 0), (wide, tall, wide)
         if i: s.instance("Cloud Tower 1", names[-1], at, rot, size)
         else: s.place(names[0], at, rot, size)
-    smoke(s, "Cloud Towers", names, [0, 0, -190], [100, 26, 44], 3, 240, density=.16, color=[1, .92, .90])
+    smoke(s, "Cloud Towers", names, [0, 0, -190], [100, 26, 44], 3, 216, density=.30, color=[1, .92, .90])
 
 
 # ---- The whale ------------------------------------------------------------------
@@ -127,9 +127,9 @@ def village(s, folder):
     s.material("Warm Window", (1, .72, .34), .4, emissive=[2.6, 1.25, .38])
     s.material("Lighthouse Lamp", (1, .85, .5), .3, emissive=[9, 5.6, 2.2])
     s.material("Leaf Shade", (.030, .070, .020), .9)
-    s.material("Leaves", (1, 1, 1), .6, subsurface=.35, subsurfaceColor=[.75, .85, .25], doubleSided=True)
+    s.material("Leaves", (1, 1, 1), .6, emissive=[.018, .024, .005], doubleSided=True)
     s.material("Blossom Shade", (.40, .16, .15), .9)
-    s.material("Blossoms", (1, 1, 1), .6, subsurface=.4, subsurfaceColor=[1, .65, .5], doubleSided=True)
+    s.material("Blossoms", (1, 1, 1), .6, emissive=[.06, .032, .026], doubleSided=True)
     ride(s, s.mesh("Village Land", land(), "Village Land"))
     s.modifier("Village Land", "subdivide", levels=1, viewportLevels=1)
     walls, roofs = ("Plaster", "Rose Plaster", "Blue Plaster"), ("Terracotta", "Slate Blue Roof", "Ochre Roof")
@@ -183,7 +183,7 @@ def upright(points):
 
 
 def water_(s):
-    s.material("Falling Water", (.86, .92, .97), .35, emissive=[.05, .05, .055], subsurface=.5, subsurfaceColor=[1, .85, .7], doubleSided=True)
+    s.material("Falling Water", (.93, .95, .97), .35, emissive=[.09, .08, .08], doubleSided=True)
     s.material("Stream", (.10, .24, .30), .06, clearcoat=1, clearcoatRoughness=.03)
     m = Mesh()
     rows = []
@@ -202,11 +202,11 @@ def water_(s):
 
 def visitors(s):
     s.drifting = [("Balloon", (-10.5, 8.0, 4), .35, 1.0)]
-    for name, color, em in (("Coral Silk", (.80, .20, .12), 0), ("Cream Silk", (.90, .78, .58), 0), ("Gold Silk", (.88, .50, .10), 0)):
-        s.material(name, color, .55, subsurface=.5, subsurfaceColor=[1, .62, .35], doubleSided=True)
+    for name, color, em in (("Coral Silk", (.86, .24, .15), (.07, .016, .008)), ("Cream Silk", (.93, .83, .66), (.07, .055, .036)), ("Gold Silk", (.92, .56, .14), (.07, .038, .008))):
+        s.material(name, color, .55, emissive=list(em), doubleSided=True)
     s.material("Wicker", (.36, .20, .09), .85)
     s.material("Balloon Flame", (1, .7, .3), .5, emissive=[14, 6.5, 1.8])
-    s.material("Feathers", (.90, .90, .90), .6, subsurface=.3, subsurfaceColor=[1, .8, .6], doubleSided=True)
+    s.material("Feathers", (.94, .93, .92), .6, emissive=[.05, .042, .035], doubleSided=True)
     s.material("Gray Feathers", (.20, .23, .27), .6, doubleSided=True)
     s.mesh("Balloon", balloon(), ["Coral Silk", "Cream Silk", "Gold Silk", "Wicker", "Rope", "Balloon Flame", "Timber"], (-10.5, 8.0, 4), (0, 10, 3), 1.05)
     for i, (x, y, z, turn, bank, k, kind) in enumerate(((13.5, 10.5, 6, -14, 10, .42, 0), (14.9, 11.4, 5, -10, -6, .36, 1), (12.3, 11.7, 4, -20, 4, .34, 0), (16.2, 10.6, 3, -8, 8, .32, 1), (11.0, 10.4, 7, -16, -8, .30, 0),
