@@ -593,7 +593,7 @@ typedef struct {
     mp_number contact; /* Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0. */
     mp_number contact_size; /* How far the soft shade reaches, in meters. From 0.001 to 10.0. */
     mp_number fade; /* Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
-    mp_texts figures; /* Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings. */
+    mp_texts figures; /* Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings. */
     mp_number fold_shade; /* Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
     mp_number fold_size; /* How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
     mp_number folds; /* How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
@@ -607,7 +607,7 @@ typedef struct {
     mp_number line; /* Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
     mp_texts materials; /* The materials to change or look at. */
     mp_number paper; /* A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
-    const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat. */
+    const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat. */
     mp_number received_shadow; /* How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
     mp_number rim; /* A bright edge on the side away from the main light. From 0.0 to 1.0. */
     mp_number rim_width; /* How far the rim light reaches in. From 0.0 to 1.0. */

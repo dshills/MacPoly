@@ -1528,7 +1528,7 @@
             "type" : "number"
           },
           "figures" : {
-            "description" : "Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.",
+            "description" : "Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.",
             "items" : {
               "description" : "Object name or UUID.",
               "type" : "string"
@@ -1596,7 +1596,7 @@
             "type" : "number"
           },
           "preset" : {
-            "description" : "Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights.",
+            "description" : "Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights.",
             "enum" : [
               "cloth",
               "skin",

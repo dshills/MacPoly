@@ -89,4 +89,21 @@ final class AnimeFigureTests: XCTestCase {
         XCTAssertEqual(fits("Chair"), .cloth)
         XCTAssertEqual(fits("Chair", 1), .metal)
     }
+
+    /// Every setting has its place in one group of the panel, a short name and an explanation.
+    func testEverySettingHasOnePlaceAndPlainWords() {
+        let words = AnimeLook.settings.map { ($0.key, $0.title, $0.help) } + AnimeLook.tints.map { ($0.key, $0.title, $0.help) } + AnimeLook.switches.map { ($0.key, $0.title, $0.help) }
+        XCTAssertEqual(AnimeLook.groups.flatMap(\.keys).sorted(), words.map(\.0).sorted())
+        for (key, title, help) in words {
+            XCTAssertFalse(title.isEmpty, key)
+            XCTAssertTrue(help.count > 20 && help.hasSuffix("."), key)
+        }
+        for setting in AnimeLook.settings { XCTAssertLessThanOrEqual(setting.title.count, 15, "\(setting.key) has to fit beside its slider") }
+        XCTAssertEqual(AnimeLook.settings.filter(\.meters).map(\.key).sorted(), ["contactSize", "fade", "foldSize", "speckleSize", "wearSize"])
+        var look = AnimeLook(.leather)
+        XCTAssertTrue(look.uses("wearSize"))
+        look.wear = 0
+        XCTAssertFalse(look.uses("wearSize"))
+        for preset in AnimeLook.Preset.allCases { XCTAssertNoThrow(try AnimeLook(preset).validate(), preset.rawValue) }
+    }
 }
