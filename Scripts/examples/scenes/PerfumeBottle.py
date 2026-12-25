@@ -7,6 +7,11 @@ WATER = -.035
 GROUND = (-7.0, -7.0, 14.0)       # the square of stone that the pictures cover: x, z and size
 
 
+def shore(x, z):
+    """Grows from the middle of the stone to its edge."""
+    return hypot((x - .6) / 5.1, (z - .3) / 3.9) + .22 * fbm(x * .5, z * .5, 3, 4, 9)
+
+
 def stone(x, z):
     """Dark rock with hollows that hold water. It is level under the bottle."""
     r = hypot(x * .92, z * 1.05)
@@ -14,8 +19,8 @@ def stone(x, z):
     crack = ridged(x * .5 + 8, z * .62, 0, 3, 21)
     y = big - .07 * smoothstep(.80, .97, crack) - .012
     y = min(y, .006 + .25 * y)
-    edge = hypot((x - .6) / 5.1, (z - .3) / 3.9) + .22 * fbm(x * .5, z * .5, 3, 4, 9)
-    y -= 1.7 * smoothstep(.74, 1.04, edge)
+    y -= 1.7 * smoothstep(.74, 1.04, shore(x, z))
+    y = lerp(y, max(y, .006), smoothstep(.5, .25, hypot(x + 1.26, z - 1.37)))     # no pinhole of water here
     return lerp(y, 0.0, smoothstep(1.75, 1.05, r))
 
 
@@ -47,17 +52,25 @@ def build(s):
     ox, oz, span = -1.4, -1.9, 6.0
     light_map = soften(light_pattern(SUN, TURN, size, (ox, oz), span, 330000), size)
     top = 9.0
-    rows = []
+    # It lies in a larger black picture, the size of the pictures of slate, so that all of them share their coordinates.
+    whole, left, above = 1344, 416, 448
+    wide = whole * span / size
+    sx, sz = ox - left * span / size, oz - above * span / size
+    rows = [bytes(3 * whole)] * above
     for j in range(size):
-        row = bytearray()
+        row = bytearray(3 * left)
         for i in range(size):
             fade = min(1, i / 40, j / 40, (size - 1 - i) / 40, (size - 1 - j) / 40)
             # Light that bounces about inside the bottle and leaks out round its foot
             x, z = ox + (i + .5) / size * span, oz + (j + .5) / size * span
             leak = .20 * exp(-((x - .15) / 1.15) ** 2 - ((z + .35) / .85) ** 2)
             for c, tint in zip(light_map, (1, .56, .17)): row.append(srgb((c[j * size + i] + leak * tint) / top * fade))
-        rows.append(row)
-    s.tool("image_add", name="Light Through Glass", path=png(temp / "Light Through Glass.png", size, size, rows))
+        rows.append(row + bytes(3 * (whole - left - size)))
+    rows += [bytes(3 * whole)] * (whole - above - size)
+    s.tool("image_add", name="Light Through Glass", path=png(temp / "Light Through Glass.png", whole, whole, rows))
+    for name, path in zip(("Slate", "Slate Relief", "Slate Shine"), slate(temp, whole, (sx, sz), wide, lambda x, z: stone(x, z) - WATER, shore)):
+        s.tool("image_add", name=name, path=path)
+
     rows = []
     n = 384
     for j in range(n):
@@ -131,8 +144,8 @@ def build(s):
     s.material("Polished Gold", (.95, .70, .43), .07, 1.0)
     s.material("Ornament Gold", (.98, .72, .42), .22, 1.0, emissive=[.30, .17, .065])
     s.material("Dip Tube", (.86, .84, .78), .15, transmission=.3, ior=1.45, clearcoat=.6, clearcoatRoughness=.05)
-    s.material("Wet Stone", (.076, .086, .088), .56, clearcoat=0, clearcoatRoughness=.34, emissive=[1, 1, 1])
-    s.material("Dark Rock", (.038, .048, .045), .76)
+    s.material("Wet Stone", (1, 1, 1), 1.0, emissive=[1, 1, 1])
+    s.material("Dark Rock", (.62, .66, .64), .74)
     s.material("Pond Bed", (.030, .060, .048), .9)
     s.material("Water", (.13, .30, .235, .90), .03, transmission=1.0, ior=1.33)
     s.material("Rose Petal", (1, 1, 1), .55)
@@ -202,15 +215,23 @@ def build(s):
         """Grid lines from -1 to 1, closer together near the middle."""
         return [(abs(2 * i / n - 1) ** power) * (1 if 2 * i > n else -1) for i in range(n + 1)]
     # The realistic view repeats pictures past their border, so all coordinates stay on the picture, whose rim is black.
-    ground = Mapped(lambda p: (clamp((p[0] - ox) / span), clamp((p[2] - oz) / span)))
+    ground = Mapped(lambda p: (clamp((p[0] - sx) / wide), clamp((p[2] - sz) / wide)))
     ground.grid([[(.6 + 7 * a, 0, .8 + 6 * b) for a in spread(72, 1.35)] for b in spread(58, 1.35)], flip=True)
     ground.points = [(x, stone(x, z), z) for x, _, z in ground.points]
+    # Only what rises above the bed of the pond, and one row more, is worth keeping.
+    seen = {c for f in ground.faces if max(ground.points[c][1] for c in f) > -.95 for c in f}
+    kept = [k for k, f in enumerate(ground.faces) if any(c in seen for c in f)]
+    ground.faces, ground.slots, ground.smooth = ([line[k] for k in kept] for line in (ground.faces, ground.slots, ground.smooth))
     s.mesh("Wet Stone", ground, "Wet Stone")
     s.modifier("Wet Stone", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Wet Stone", "displace", strength=.016, noiseScale=5.5, octaves=5, seed=8)
     k = .33
     look(s, "Wet Stone", emissive=[k * top * 1.0, k * top * .80, k * top * .52])
     picture(s, "Light Through Glass", "Wet Stone", "emissive")
+    for material, depth in (("Wet Stone", 1.0), ("Dark Rock", .45)):
+        for name, channel in (("Slate", "baseColor"), ("Slate Relief", "normal"), ("Slate Shine", "metallicRoughness")):
+            if material == "Wet Stone" or channel != "metallicRoughness": picture(s, name, material, channel)      # far stones stay matte
+        s.tool("build_steps", label=f"Relief of {material}", steps=[{"op": "material.set", "materialID": material, "settings": {"normalScale": depth}}])
     bed = Mesh()
     # It rises toward the back, so that the lit wall does not show between the bed and the water.
     bed.grid([[(6 * a, lerp(-.95, -.13, smoothstep(-5, -12.5, 1.25 * b - 5)), 1.25 * b - 5) for a in range(-4, 5)] for b in range(-10, 13)], flip=True)
@@ -257,7 +278,7 @@ def build(s):
     # Dark rocks that stand in the water behind
     for i, (x, z, r, squash, turned_by) in enumerate(((-5.6, -5.4, 1.5, .42, 20), (6.4, -6.2, 1.9, .40, 130), (-1.6, -8.2, 1.3, .30, 70), (3.4, -4.6, .6, .5, 200), (-3.7, -3.4, .55, .45, 310))):
         if i < 2:
-            s.mesh(f"Rock {i + 1}", rock(1, 4 + i * 5, 16, .55, .8), "Dark Rock", (x, WATER - .1, z), (0, turned_by, 0), (r, r * squash, r * .8))
+            s.mesh(f"Rock {i + 1}", far_rock(4 + i * 5), "Dark Rock", (x, WATER - .1, z), (0, turned_by, 0), (r, r * squash, r * .8))
             s.modifier(f"Rock {i + 1}", "subdivide", levels=1, viewportLevels=1)
             s.modifier(f"Rock {i + 1}", "displace", strength=.09, noiseScale=3.2, octaves=6, seed=5 + i)
         else: s.instance(f"Rock {i % 2 + 1}", f"Rock {i + 1}", (x, WATER - .1, z), (0, turned_by, 0), (r, r * squash, r * .8))
@@ -310,7 +331,8 @@ def build(s):
     # Corners are where their shadow falls: its edge hides in the shadow of the ribbon, and the bottle stays in the sun.
     flags = Mesh()
     for outline in ([(-7, -1.4), (-4.7, -1.4), (-3.8, -1.06), (-.78, .99), (.6, 1.7), (.95, 2.7), (3.1, 5.8), (-7, 5.8)],
-                    [(1.4, -1.4), (1.5, .3), (2.3, 1.5), (5.4, 5.8), (16, 5.8), (16, -1.4)]):
+                    [(1.1, -1.4), (1.15, .2), (1.5, .7), (1.9, 1.25), (2.3, 1.7), (2.9, 2.5), (3.0, 3.3), (4.4, 5.8), (16, 5.8), (16, -1.4)],
+                    [(-3.5, -.3), (-.78, -.3), (-.64, .25), (-.5, .5), (-.3, .9), (-3.5, .9)]):
         ring = [flags.point((x + SUN[0] / SUN[1] * 12.5, 12.5, z + SUN[2] / SUN[1] * 12.5)) for x, z in outline]
         middle = flags.point((sum(flags.points[k][0] for k in ring) / len(ring), 12.5, sum(flags.points[k][2] for k in ring) / len(ring)))
         for a, b in zip(ring, ring[1:] + ring[:1]): flags.face((a, b, middle))
@@ -323,6 +345,7 @@ def build(s):
     s.tool("configure_atmosphere", fogColor=[.050, .108, .080], fogDensity=.26, fogStartDistance=28, fogHeightFalloff=1.0, fogMaxOpacity=.80)
     s.tool("object_add_light", kind="directional", name="Sun", position=list(mul(SUN, -20)), target=[0, 0, 0], color=[1, .86, .66], intensity=5.5, castsShadows=True)
     light(s, "Rose Fill", (4, 7, 11), (.5, .5, 0), (9, 6), (1, .66, .60), 2.5, False)
+    light(s, "Low Side", (-7.6, 1.4, -.4), (.6, 0, .8), (3, .8), (1, .95, .88), 14)      # skims the stone, so that its layers show
     light(s, "Soft Key", (-7.5, 8.5, 9), (.4, .3, .3), (7, 5), (1, .95, .89), 11)
 
     eye, target = (1.2, 8.6, 27.0), (.45, 2.28, 0)

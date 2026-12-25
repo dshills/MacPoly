@@ -1,5 +1,6 @@
 """Cut glass, light focused through it, roses, silk and wet stone for the PerfumeBottle scene."""
 import struct
+import subprocess
 import zlib
 from scenes.parts_product import *
 
@@ -387,6 +388,116 @@ def soften(cells, size):
         a, b = smoothstep(.18, .7, level), smoothstep(.04, .30, level)
         for k in range(3): out[k][i] = lerp(lerp(wide[k][i], middle[k][i], b), fine[k][i], a)
     return out
+
+
+# ---- Slate ---------------------------------------------------------------
+def jpeg(path, size, rows, quality):
+    """A picture as JPEG, made by the picture tool of the Mac: much smaller than PNG for grainy stone."""
+    flat = path.with_suffix(".png")
+    png(flat, size, size, rows)
+    subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), str(flat), "--out", str(path)], check=True, capture_output=True)
+    flat.unlink()
+    return str(path)
+
+
+def enlarge(grid, size, soft=True):
+    """Rows of a small table of numbers, blown up to size by size."""
+    high, wide = len(grid) - 1, len(grid[0]) - 1
+    def places(cells):
+        out = []
+        for i in range(size):
+            p = (i + .5) / size * cells
+            k = min(int(p), cells - 1)
+            f = p - k
+            out.append((k, f * f * (3 - 2 * f) if soft else f))
+        return out
+    across = places(wide)
+    for k, f in places(high):
+        line = [a + (b - a) * f for a, b in zip(grid[k], grid[k + 1])]
+        yield [line[i] + (line[i + 1] - line[i]) * g for i, g in across]
+
+
+def grain(size, across, down, seed):
+    rng = random.Random(seed)
+    return enlarge([[rng.uniform(-1, 1) for _ in range(across + 1)] for _ in range(down + 1)], size)
+
+
+def slate(folder, size, origin, span, above, shore):
+    """Split slate seen from above: color, relief and roughness pictures. above(x, z) is the height over the water and
+    shore(x, z) grows from the middle of the stone to its edge."""
+    n = 210
+    spots = [[(origin[0] + i / n * span, origin[1] + j / n * span) for i in range(n + 1)] for j in range(n + 1)]
+    table = lambda f: enlarge([[f(x, z) for x, z in line] for line in spots], size, False)
+    ca, sa = cos(.42), sin(.42)                          # the way the slate was laid down
+    beds = table(lambda x, z: 3.1 * fbm((x * ca + z * sa) * .32, (z * ca - x * sa) * .85, 2, 4, 61) - 4.6 * shore(x, z) + 20)
+    damp = [[clamp(above(x, z), -.06, .06) for x, z in line] for line in spots]
+    for _ in range(9):                                   # water creeps into stone, so its border is soft
+        damp = [[(line[max(0, i - 1)] + line[min(n, i + 1)] + up[i] + low[i]) / 4 for i in range(n + 1)]
+                for up, line, low in zip(damp[:1] + damp[:-1], damp, damp[1:] + damp[-1:])]
+    high = enlarge(damp, size, False)
+    patch = table(lambda x, z: fbm(x * .7, z * 1.0, 7, 4, 63))
+    hue = table(lambda x, z: fbm(x * .45, z * .6, 9, 3, 64))
+    lines = []
+    for k, (angle, away, wide) in enumerate(((.62, -.9, .011), (.74, 1.15, .007), (-.95, 2.3, .008), (.50, 2.5, .013), (-.70, -2.4, .007), (1.25, -2.9, .009))):
+        a, b = sin(angle), cos(angle)
+        lines.append((table(lambda x, z: x * a + z * b - away + .34 * fbm(x * .8, z * .8, k, 5, 70 + k)), table(lambda x, z: smoothstep(-.12, .22, noise(x * .9, z * .9, k, 80 + k))), wide))
+    veins = zip(*(v for line in lines for v in line[:2]))
+    rng = random.Random(9)
+    specks = {}
+    for _ in range(9000):
+        at, bright = rng.randrange(size * size), rng.random()
+        value = .10 + .22 * rng.random() ** 3 if bright < .55 else -.7
+        for step in ((0,), (0, 1), (0, size), (0, 1, size, size + 1))[min(3, int(4 * rng.random() ** 2))]: specks[at + step] = value
+    tone = [random.Random(500 + k).uniform(.66, 1.28) for k in range(64)]
+    heights, colors, shines = [], [], []
+    table_srgb = [srgb(i / 2047 * .5) for i in range(2048)]
+    layers = zip(beds, high, patch, hue, veins, grain(size, 95, 120, 1), grain(size, 330, 380, 2), grain(size, 44, 420, 3), grain(size, size // 2, size // 2, 4))
+    for j, (bed, tall, spot, cast, vein, jag, chip, split, fine) in enumerate(layers):
+        relief, color, shine = [], bytearray(), []
+        for i in range(size):
+            q = bed[i] + .20 * jag[i] + .07 * chip[i]
+            k = int(q); t = q - k
+            step = min(1.0, t / .12)
+            wet = 1.02 - (tall[i] - .010) / .046 + .95 * spot[i] - .14 * (t - .5) + .13 * jag[i] + .09 * chip[i]
+            wet = 0.0 if wet < 0 else 1.0 if wet > 1 else wet * wet * (3 - 2 * wet)
+            rough = split[i] * .6 + chip[i] * .4
+            shade = tone[k & 63] * (1 + .13 * rough + .16 * fine[i] + .10 * jag[i])
+            if t > .80: shade *= 1 - .74 * ((t - .80) / .20) ** 1.5     # the dark foot of the next layer
+            elif t < .26: shade *= 1 + .42 * (1 - t / .26) * step
+            warm = cast[i] * .22
+            c = [(.082 - .050 * wet) * shade * (1 + warm), (.090 - .053 * wet) * shade, (.090 - .051 * wet) * shade * (1 - .8 * warm)]
+            line = 0.0
+            for m, (_, _, wide) in enumerate(lines):
+                d = abs(vein[2 * m][i]) / wide
+                if d < 1: line = max(line, (1 - d * d) * vein[2 * m + 1][i])
+            if line: c = [a + (b - a) * line * .62 for a, b in zip(c, (.30, .31, .29))]
+            mark = specks.get(j * size + i)
+            if mark: c = [a + mark * (1 - .4 * wet) for a in c] if mark > 0 else [a * (1 + mark) for a in c]
+            for a in c: color.append(table_srgb[0 if a < 0 else 2047 if a > .5 else int(a * 4094)])
+            relief.append(.085 * (k + step) + (.0042 * rough + .0016 * fine[i]) * (1 - .45 * wet) + .003 * line)
+            shine.append(int(255 * clamp(.70 - .40 * wet + .07 * rough + .05 * fine[i], .22, .9)))
+        heights.append(relief); colors.append(color); shines.append(shine)
+    # Green points down the picture, as MacPoly reads relief
+    slope, bumps = size / span / 2, []
+    for j in range(size):
+        up, here, low, row = heights[max(0, j - 1)], heights[j], heights[min(size - 1, j + 1)], bytearray()
+        for i in range(size):
+            a, b = (here[max(0, i - 1)] - here[min(size - 1, i + 1)]) * slope, (up[i] - low[i]) * slope
+            k = 127.5 / sqrt(a * a + b * b + 1)
+            row += bytes((int(127.5 + a * k), int(127.5 + b * k), int(127.5 + k)))
+        bumps.append(row)
+    small = [bytes(v for p in line[::2] for v in (255, p, 0)) for line in shines[::2]]
+    return jpeg(folder / "Slate.jpg", size, colors, 62), jpeg(folder / "Slate Relief.jpg", size, bumps, 42), jpeg(folder / "Slate Shine.jpg", size // 2, small, 62)
+
+
+def far_rock(seed):
+    """A boulder that has split into flat layers, wearing the pictures of the slate."""
+    m = Mapped(lambda p: (clamp(.5 + .30 * p[0], .02, .98), clamp(.5 + .30 * p[2], .02, .98)))
+    m.join(rock(1, seed, 16, .55, .8))
+    def split(x, y, z):
+        q = y / .15 + .5 * fbm(x * 1.3, z * 1.3, 0, 3, seed)
+        return x, lerp(y, .15 * (floor(q) + smoothstep(.5, 1, q - floor(q))), .7), z
+    return m.bend(split)
 
 
 # ---- Rose and silk -------------------------------------------------------
