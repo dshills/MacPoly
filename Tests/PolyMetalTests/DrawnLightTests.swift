@@ -106,7 +106,7 @@ final class DrawnLightTests: XCTestCase {
         XCTAssertEqual(try bends(.cube(size: .one), up: true).max(), 0)
         // A crate with a bevel of 4 cm all around its top.
         let o = 0.5, i = 0.46, p: [SIMD3<Double>] = [[-o, 0, -o], [-o, 0, o], [o, 0, o], [o, 0, -o], [-o, i, -o], [-o, i, o], [o, i, o], [o, i, -o], [-i, o, -i], [-i, o, i], [i, o, i], [i, o, -i]]
-        let sides: [UInt32] = (0..<4).flatMap { k -> [UInt32] in let n = (k + 1) % 4; return [k, n, n + 4, k + 4, k + 4, n + 4, n + 8, k + 8] }
+        let sides: [UInt32] = (UInt32(0)..<4).flatMap { k -> [UInt32] in let n = (k + 1) % 4; return [k, n, n + 4, k + 4, k + 4, n + 4, n + 8, k + 8] }
         let crate = try MeshHandle.buildFromRaw(positions: p, faceCornerCounts: Array(repeating: 4, count: 10), faceVertexIndices: sides + [8, 9, 10, 11, 3, 2, 1, 0]).get().mesh
         XCTAssertEqual(try bends(crate, up: true).max(), 0, "The top stays flat")
         XCTAssertEqual(try bends(crate, up: false).max(), 1, "Its bevel is round")
