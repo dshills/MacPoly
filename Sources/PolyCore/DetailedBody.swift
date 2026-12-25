@@ -354,7 +354,7 @@ extension DetailedBody {
         for end in [0, steps * 6] { piece.faces.append([end, end + 1, end + 2, end + 3]); piece.faces.append([end, end + 3, end + 4, end + 5]) }
         piece.parts = piece.faces.map { _ in .brows }
         // Drawn brows are a cooler brown than hair of the same kind.
-        if isAnime { for i in piece.points.indices { piece.tones[i] = [1, 0.66, 1] } }
+        if isAnime { for i in piece.points.indices { piece.tones[i] = [1, 0.70, 0.80] } }
         return piece
     }
 }

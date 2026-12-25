@@ -94,7 +94,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
         public var face: FaceShape {
             switch self {
             case .classic: FaceShape(.anime)
-            case .fighter: FaceShape(.anime, [.faceLength: 0.15, .faceWidth: -0.45, .jaw: -0.55, .cheeks: -0.6, .chin: 0.45, .blush: -0.3, .eyeTilt: 0.9, .eyeWidth: 0.7, .upperLid: 1, .lashes: 0.5, .lashTips: 0.9, .lowerLashes: -0.4, .iris: 0.3, .browTilt: 0.85, .browArch: 0.6, .browThickness: 0.6, .browHeight: 0.1, .noseSize: -0.2, .noseLevel: 0.05, .noseShade: -0.4, .mouthWidth: 0.45, .mouthLevel: 0.05, .lips: 0.5, .lipColor: 1])
+            case .fighter: FaceShape(.anime, [.faceLength: 0.15, .faceWidth: -0.45, .jaw: -0.55, .cheeks: -0.6, .chin: 0.45, .blush: -0.3, .eyeTilt: 0.9, .eyeWidth: 0.7, .upperLid: 1, .lashes: 0.5, .lashTips: 0.9, .lowerLashes: -0.4, .iris: 0.3, .browTilt: 0.85, .browArch: 0.6, .browThickness: 0.2, .browHeight: 0.1, .noseSize: -0.2, .noseLevel: 0.05, .noseShade: -0.4, .mouthWidth: 0.45, .mouthLevel: 0.05, .lips: 0.5, .lipColor: 1])
             case .gentle: FaceShape(.anime, [.eyeTilt: -0.5, .eyeHeight: 0.55, .upperLid: -0.4, .iris: 0.45, .highlight: 0.5, .browTilt: -0.35, .browThickness: -0.35, .browHeight: 0.35, .jaw: -0.35, .noseSize: -0.4, .mouthWidth: -0.2])
             }
         }
@@ -174,8 +174,11 @@ extension DetailedBody {
 
             /// A point on the lids. `around` is a direction seen from the middle of the eye, and `ring` leads from the skin (0) over the edge (1, 2) to behind it (3).
             func lid(_ around: SIMD2<Double>, _ ring: Double) -> V {
-                let n = simd_normalize(around), away = ring < 1 ? mixd(0.020, 0.0045, ring) : ring < 2 ? mixd(0.0045, 0, ring - 1) : mixd(0, 0.006, ring - 2)
-                let grow = ring < 1 ? mixd(1.075, 1.050, ring) : ring < 2 ? mixd(1.050, 1.028, ring - 1) : mixd(1.028, 0.97, ring - 2)
+                let n = simd_normalize(around)
+                // At a pointed corner the lid rises to the skin of the nose and ends close to the lash line, or a small fold would show there.
+                let flat = corner > 0 ? ease(0.2, 0.7, -n.x) : 0, edge = mixd(0.0045, 0.0008, flat)
+                let away = ring < 1 ? mixd(0.020, edge, ring) : ring < 2 ? mixd(edge, 0, ring - 1) : mixd(0, 0.006, ring - 2)
+                let rim = mixd(1.050, 1.058, flat), grow = ring < 1 ? mixd(mixd(1.075, 1.080, flat), rim, ring) : ring < 2 ? mixd(rim, 1.028, ring - 1) : mixd(1.028, 0.97, ring - 2)
                 return onBall(n.x * (wide + away), (n.y >= 0 ? top(n.x) : bottom(n.x)) + n.y * away, grow)
             }
         }
@@ -404,7 +407,7 @@ extension DetailedBody {
         let above = (0...steps * 2).map { i -> (low: V, high: V) in
             let s = mixd(-0.99, 1.22 + 0.14 * sweep, Double(i) / Double(steps * 2)), on = min(s, 1), out = max(0, s - 1)
             let base = SIMD2(s * e.wide, e.top(on) + out * e.wide * (0.50 + 0.12 * f.lash + 0.25 * sweep))
-            let thick = f.lash * (mixd(0.0055, 0.0200, ease(-0.80, 0.70, s)) * ease(-1.10, -0.72, s) * (1 - ease(0.78, 1.24 + 0.14 * sweep, s)) + 0.0002)
+            let thick = f.lash * (mixd(0.0055, 0.0200, ease(-0.80, 0.70, s)) * ease(-1.10, -0.72, s) * (1 - ease(0.78, 1.24 + 0.14 * sweep, s)) + 0.0002) + min(1, f.lash) * 0.0036 * exp(-pow((s + 0.85) / 0.07, 2))
             return (skin(base.x, base.y - 0.0012, 1.056), skin(base.x + thick * 0.25 * ease(0.2, 1, s), base.y + thick, mixd(1.061, 1.090, ease(-0.98, -0.60, s))))
         }
         ribbon(&parts.upperLash, above, .lashes, from: middle, thick: u * 0.004)
