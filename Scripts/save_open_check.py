@@ -1,6 +1,6 @@
-"""saveopen.py macpoly  Saves a project, opens it in a new helper and compares the finished shape."""
+"""save_open_check.py macpoly  Saves a project, opens it in a new helper and compares the finished shape."""
 import sys, tempfile, pathlib, json
-sys.path.insert(0, "/Volumes/T9/MacPoly/.claude/worktrees/pick-by-meaning/Scripts/first_try")
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "first_try"))
 import first_try, measure, references
 with tempfile.TemporaryDirectory() as f:
     f = pathlib.Path(f)
