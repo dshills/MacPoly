@@ -24,7 +24,7 @@ def write_png(path, width, height, pixel):
     return str(path)
 
 
-def jpeg(path, quality=82):
+def jpeg(path, quality=70):
     """A painted picture as JPEG, with macOS's own converter: a quarter of the size."""
     out = str(path)[:-4] + ".jpg"
     subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), str(path), "--out", out], check=True, capture_output=True)
@@ -531,11 +531,11 @@ def cat_head_look(p, n):
     return lay(flow, n, lift + 5 * brow), size, white, dark * .95, (1.0 if kind == 0 else lerp(4.6, 2.6, back) * (1 + .5 * brow)), kind
 
 
-EAR_TALL = .047
+EAR_TALL = .058
 
 
 def cat_ear_point(a, t, side, out=0.0):
-    w = .0255 * (1 - t ** 1.75) ** .82
+    w = .0290 * (1 - t ** 1.75) ** .82
     cup = .0125 * (1 - t * .6)
     q = (-(1 - a * a) * cup + out - .006 * t * t, t * EAR_TALL, a * w)
     q = rotate(q, (side * 20, 0, 0))
@@ -568,9 +568,9 @@ def cat_ear_look(side, inside):
             if (edge > .010 and t > .3) or edge < .0035 or t > .82: return None
             flow = add(mul(up, .8), mul(unit(sub(cat_ear_point(0, t, side), near)), .7))
             size = lerp(.34, .12, smoothstep(.05, .75, t))
-            return lay(flow, n, 24), size, .80, 0, 1.5, 1
+            return lay(flow, n, 24), size, .55, 0, .9, 1
         if edge < .0022: return None
-        return lay(up, n, 10), lerp(.20, .10, t), 0, .55 * smoothstep(.45, .85, t), 2.6, 1
+        return lay(up, n, 10), lerp(.20, .10, t), 0, .30 + .60 * smoothstep(.25, .80, t), 2.6, 1
     return look
 
 
@@ -667,7 +667,7 @@ def cat(s, folder, at, yaw=0.0, size=1.0):
     s.tool("image_add", name="Hair Shade", path=write_png(folder / "hair.png", 8, 32, lambda x, y: srgb([
         (lerp(.52, 1.0, (y / 31) ** .8) * (.86 + .14 * ((x * 5) % 8) / 7)) * k for k in (1, lerp(.88, 1, y / 31), lerp(.78, 1, y / 31))])))
     def skin(x, y):
-        if x == 15: return srgb((.80, .34, .27))
+        if x == 15: return srgb((.74, .25, .19))
         return srgb(mul(mix(RUST, mix(mix(COAT, COAT2, .5), CREAM, min(1, x / 13)), y / 15), .74))
     s.tool("image_add", name="Cat Colors", path=write_png(folder / "skin.png", 16, 16, skin))
     s.material("Cat Fur", (1, 1, 1), .56, subsurface=.14, subsurfaceColor=[1, .50, .20])
@@ -681,11 +681,11 @@ def cat(s, folder, at, yaw=0.0, size=1.0):
     turn = (0, yaw, 0)
     def place(p): return add(at, rotate(mul(p, size), turn))
     f = cat_body_field()
-    points, faces = polygonize(f, (-.29, -.01, -.21), (.27, .22, .22), .0215)
-    furred(s, "Sleeping Cat", [(points, faces, f, cat_body_look, 1, .020)], 1450, 1, at, turn, size, (5.7, 5.7))
+    points, faces = polygonize(f, (-.29, -.01, -.21), (.27, .22, .22), .0268)
+    furred(s, "Sleeping Cat", [(points, faces, f, cat_body_look, 1, .020)], 1250, 1, at, turn, size, (6.6, 6.6))
     f = cat_tail_field()
-    points, faces = polygonize(f, (-.27, -.01, -.04), (.13, .09, .25), .0135)
-    furred(s, "Cat Tail", [(points, faces, f, cat_tail_look, 1, .018)], 620, 2, at, turn, size, (3.9, 2))
+    points, faces = polygonize(f, (-.27, -.01, -.04), (.13, .09, .25), .0147)
+    furred(s, "Cat Tail", [(points, faces, f, cat_tail_look, 1, .018)], 520, 2, at, turn, size, (4.65, 2))
     f = cat_head_field()
     points, faces = polygonize(f, (-.115, -.085, -.065), (.075, .055, .065), .0104)
     parts = [(points, faces, f, cat_head_look, .80, .0085)]
@@ -713,8 +713,8 @@ def wood_picture(path, light, dark, seed=1, W=512, H=1024, bumps=None):
             fiber = noise(u * 170, v * 5, 0, seed + 2)
             fine = noise(u * 75, v * 2.4, 0, seed + 4)
             pore = smoothstep(.34, .74, noise(u * 210, v * 24, 0, seed + 3)) * (.45 + .55 * (1 - late))
-            t = clamp(.62 - .40 * late + .16 * fine + .12 * fiber + .16 * noise(u * 2, v * 2, 4, seed))
-            row.append(mul(mix(dark, light, t), 1 - .52 * pore))
+            t = clamp(.56 - .20 * late + .08 * fine + .06 * fiber + .16 * noise(u * 2, v * 2, 4, seed))
+            row.append(mul(mix(dark, light, t), 1 - .26 * pore))
             relief[y][x] = .22 * fiber + .12 * fine - .95 * pore - .20 * late
         colors.append(row)
     if bumps:
@@ -879,12 +879,12 @@ def steam_picture(path, W=128, H=256):
         v = 1 - y / H
         for x in range(W):
             u, a = x / W * 2 - 1, 0.0
-            for k, (at, wide, power) in enumerate(((-.12, .10, .75), (.12, .12, .65), (.0, .24, .35))):
+            for k, (at, wide, power) in enumerate(((-.10, .20, .60), (.12, .24, .50))):
                 c = at * (1 + .5 * v) + (.10 + .62 * v) * noise(v * 2.4 + k * 3, k * 5.3, 1) + .10 * v * noise(v * 5.5, k * 9.1, 2)
                 d = (u - c) / (wide * (.55 + 1.3 * v))
                 a += power * exp(-d * d * (1.1 if d > 0 else 2.6)) * (.65 + .5 * noise(u * 3 + k, v * 5, 7))
             a *= smoothstep(0, .16, v) * smoothstep(.95, .25, v) * smoothstep(1, .6, abs(u))
-            raw += bytes((255, 255, 255, int(clamp(a) * 125)))
+            raw += bytes((255, 255, 255, int(clamp(a) * 52)))
     def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     with open(path, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + chunk(b"IEND", b""))
@@ -902,13 +902,13 @@ class Wood(SkinMesh):
         return self.solid(box(w, h, d, bevel, steps), at, rot, max(range(3), key=lambda k: (w, h, d)[k]), slot)
 
     def solid(self, m, at=(0, 0, 0), rot=(0, 0, 0), long_=1, slot=0):
-        u0, v0 = self.rng.random() * 3, self.rng.random() * 3
+        u0, v0, wide, tall = self.rng.random() * 3, self.rng.random() * 3, .34 * self.rng.uniform(.75, 1.7), .80 * self.rng.uniform(.8, 1.9)
         uvs = []
         for f in m.faces:
             n = m.normal(f)
             across = [k for k in range(3) if k != long_]
             k = across[0] if abs(n[across[0]]) < abs(n[across[1]]) else across[1]
-            uvs.append([(u0 + m.points[i][k] / .34 + (.37 if k == across[0] else 0), v0 + m.points[i][long_] / .80) for i in f])
+            uvs.append([(u0 + m.points[i][k] / wide + (.37 if k == across[0] else 0), v0 + m.points[i][long_] / tall) for i in f])
         points = [add(rotate(p, rot) if any(rot) else p, at) for p in m.points]
         return self.add(points, m.faces, uvs, slot)
 
@@ -1021,31 +1021,129 @@ def knitted(place, across, rows, gauge, skip=None):
     return m
 
 
-def pillow(size, thick, seed, n=14):
-    """A plump square pillow that stands on its edge, face toward +Z: full rounded sides, pointed corners and soft creases."""
-    m = SkinMesh()
-    def at(a, b, side):
-        tip = 1 + .075 * (a * b) ** 6
-        x = a * size / 2 * tip * (1 + .035 * (1 - b * b))
-        y = b * size / 2 * tip * (1 + .085 * (1 - a * a))
-        full = ((1 - a * a) * (1 - b * b)) ** .54
-        u, v = 1 - abs(a), 1 - abs(b)
-        r, turn = hypot(u, v), atan2(v, u + 1e-6)
-        crease = .24 * sin(turn * 8 + seed + (a > 0) * 2 + (b > 0) * 3) * exp(-(r / .60) ** 2) * smoothstep(.02, .20, r)
-        crease += .13 * noise(a * 1.9 + seed, b * 1.9, side * 2, seed)
-        return (x, y + size / 2, side * (thick / 2) * full * (1 + crease))
+def stuffed(size, at, rot, blocks, fill=.135, n=20, steps=260, seed=1, leftovers=()):
+    """A square pillow as cloth: two sheets sewn along the edge, filled, then left to sag against its neighbors.
+    blocks(p) gives (depth, direction out) where p is inside something. Returns the points in place, the faces and the seam."""
+    rng = random.Random(seed)
+    ids, points, seam = {}, [], []
     for side in (1, -1):
-        rows = [[at(2 * i / n - 1, 2 * j / n - 1, side) for i in range(n + 1)] for j in range(n + 1)]
-        points = [p for r in rows for p in r]
-        faces, uvs = [], []
+        for j in range(n + 1):
+            for i in range(n + 1):
+                edge = i in (0, n) or j in (0, n)
+                if side < 0 and edge: ids[(side, i, j)] = ids[(1, i, j)]; continue
+                a, b = 2 * i / n - 1, 2 * j / n - 1
+                bulge = 0 if edge else size * .16 * ((1 - a * a) * (1 - b * b)) ** .5
+                ids[(side, i, j)] = len(points)
+                points.append(add(at, rotate((a * size / 2, (b + 1) * size / 2, side * bulge + rng.uniform(-.0006, .0006)), rot)))
+    seam = [ids[(1, i, 0)] for i in range(n)] + [ids[(1, n, j)] for j in range(n)] + [ids[(1, i, n)] for i in range(n, 0, -1)] + [ids[(1, 0, j)] for j in range(n, 0, -1)]
+    faces, links, cell = [], {}, size / n
+    for side in (1, -1):
+        g = lambda i, j: ids[(side, i, j)]
         for j in range(n):
             for i in range(n):
-                q = (j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i)
+                q = (g(i, j), g(i + 1, j), g(i + 1, j + 1), g(i, j + 1))
                 faces.append(q if side > 0 else q[::-1])
-                uvs.append([(points[k][0] / .2, points[k][1] / .2) for k in faces[-1]])
-        m.add(points, faces, uvs, 0)
-    edge = [at(cos_, sin_, 1) for cos_, sin_ in [(lerp(-1, 1, i / 12), -1) for i in range(12)] + [(1, lerp(-1, 1, i / 12)) for i in range(12)] + [(lerp(1, -1, i / 12), 1) for i in range(12)] + [(-1, lerp(1, -1, i / 12)) for i in range(12)]]
-    m.plain(tube(edge, .0045, 4, closed=True), 1)
+                for a, b in ((q[0], q[2]), (q[1], q[3])): links[(min(a, b), max(a, b))] = (cell * sqrt(2), .16)
+        for j in range(n + 1):
+            for i in range(n + 1):
+                for di, dj in ((1, 0), (0, 1)):
+                    if i + di <= n and j + dj <= n:
+                        a, b = g(i, j), g(i + di, j + dj)
+                        links[(min(a, b), max(a, b))] = (cell, .5)
+                    if i + 2 * di <= n and j + 2 * dj <= n:
+                        a, b = g(i, j), g(i + 2 * di, j + 2 * dj)
+                        links.setdefault((min(a, b), max(a, b)), (cell * 2, .018))
+    links = [(a, b, l, k) for (a, b), (l, k) in links.items()]
+    P, Q, home, want = [list(p) for p in points], [list(p) for p in points], points, fill * size ** 3
+    for step in range(steps):
+        calm = step / steps
+        volume, push = 0.0, [[0.0, 0.0, 0.0] for _ in P]
+        for a, b, c, d in faces:
+            pa, pb, pc, pd = P[a], P[b], P[c], P[d]
+            ux, uy, uz, vx, vy, vz = pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2], pd[0] - pb[0], pd[1] - pb[1], pd[2] - pb[2]
+            nx, ny, nz = (uy * vz - uz * vy) * .5, (uz * vx - ux * vz) * .5, (ux * vy - uy * vx) * .5
+            volume += ((pa[0] + pc[0]) * .5 - at[0]) * nx + ((pa[1] + pc[1]) * .5 - at[1]) * ny + ((pa[2] + pc[2]) * .5 - at[2]) * nz
+            for k in (a, b, c, d): push[k][0] += nx; push[k][1] += ny; push[k][2] += nz
+        press = max(0.0, min(2.5, 1.0 + 5.0 * (1 - volume / 3 / want))) * .0011 / (cell * cell)
+        for k, (p, q) in enumerate(zip(P, Q)):
+            for z in range(3):
+                v = (p[z] - q[z]) * (.90 - .12 * calm)
+                q[z] = p[z]
+                p[z] += v + push[k][z] * press * .5 + (home[k][z] - p[z]) * .0035
+            p[1] -= .00016
+        for _ in range(3):
+            for a, b, l, k in links:
+                p, q = P[a], P[b]
+                x, y, z = q[0] - p[0], q[1] - p[1], q[2] - p[2]
+                d = sqrt(x * x + y * y + z * z) or 1e-9
+                f = (d - l) / d * k * .5
+                if d < l and k > .1: f *= .16                          # cloth folds more easily than it stretches
+                x *= f; y *= f; z *= f
+                p[0] += x; p[1] += y; p[2] += z; q[0] -= x; q[1] -= y; q[2] -= z
+        for p, q in zip(P, Q):
+            for deep, out in blocks(p):
+                for z in range(3):
+                    p[z] += out[z] * deep
+                    q[z] += (p[z] - q[z]) * .5                          # rubs instead of sliding
+    return [tuple(p) for p in P], faces, seam
+
+
+def corner_folds(a, b, waves, seed):
+    """Folds that fan out of the corners of a pillow, -1 to 1. a and b run from 0 to 1."""
+    total = 0.0
+    for k, (u, v) in enumerate(((a, b), (1 - a, b), (a, 1 - b), (1 - a, 1 - b))):
+        r, turn = hypot(u, v), atan2(v, u + 1e-6)
+        total += sin(turn * waves + seed + k * 1.9 + 1.2 * noise(r * 5, k * 3, 0, seed)) * exp(-(r / .30) ** 2) * smoothstep(.02, .12, r) * smoothstep(0, .10, min(u, v))
+    return total
+
+
+def cloth_pictures(color, bumps, size=448):
+    """Gray cloth, to be tinted by each material: threads, folds from the corners and puckers along the seam."""
+    high = []
+    for y in range(size):
+        b, row = y / (size - 1), []
+        for x in range(size):
+            a = x / (size - 1)
+            edge = min(a, b, 1 - a, 1 - b)
+            t = a if min(b, 1 - b) < min(a, 1 - a) else b
+            pucker = sin(t * 95 + 5 * noise(t * 9, b > .5, a > .5, 3)) * exp(-edge / .030) * (.6 + .5 * noise(t * 14, 2, 0, 4))
+            row.append((corner_folds(a, b, 13, 4) + .5 * fbm(a * 4, b * 4, 0, 3, 5), pucker,
+                        abs(sin(pi * x / 4)) if (x // 4 + y // 4) % 2 else abs(sin(pi * y / 4)), noise(x * .5, y * .06, 0, 6) + noise(x * .06, y * .5, 0, 7)))
+        high.append(row)
+    def height(x, y):
+        fold, pucker, thread, slub = high[min(size - 1, max(0, y))][min(size - 1, max(0, x))]
+        return fold * 7.5 + pucker * 2.0 + thread * .42 + slub * .16
+    def slope(x, y): return tuple(k * .5 + .5 for k in unit(((height(x - 1, y) - height(x + 1, y)) * .75, (height(x, y + 1) - height(x, y - 1)) * .75, 1)))
+    def tone(x, y):
+        fold, pucker, thread, slub = high[y][x]
+        return srgb([clamp(.60 + .22 * thread + .07 * slub + .12 * fold + .08 * pucker)] * 3)
+    return write_png(color, size, size, tone), write_png(bumps, size, size, slope)
+
+
+def pillow_mesh(points, faces, seam, size, n=20, seed=2):
+    """Slots: 0 cloth, 1 piping. The picture of the cloth covers each side once."""
+    m = SkinMesh()
+    normals, place = [(0, 0, 0)] * len(points), {}
+    for k, f in enumerate(faces):
+        q = cross(sub(points[f[2]], points[f[0]]), sub(points[f[3]], points[f[1]]))
+        for i in f: normals[i] = add(normals[i], q)
+        i, j, back = k % n, k // n % n, k >= n * n
+        c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+        for v, (a, b) in zip(f, c[::-1] if back else c): place[v] = (a / n, b / n)
+    points = [add(p, mul(unit(normals[i]), .046 * size * corner_folds(*place[i], 7, seed))) for i, p in enumerate(points)]
+    for k in range(len(faces)):
+        i, j, back = k % n, k // n % n, k >= n * n
+        c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+    # Crumpled quads become triangles. At a corner both sheets share two sewn edges, so the cut runs through the corner.
+    whole, corners = [], {seam[0], seam[n], seam[2 * n], seam[3 * n]}
+    for f in faces:
+        at = next((z for z in range(4) if f[z] in corners), None)
+        if at is None: whole += halves(points, f)
+        else:
+            a, b, c, d = f[at:] + f[:at]
+            whole += [(a, b, c), (a, c, d)]
+    m.add(points, whole, [[place[i] for i in f] for f in whole], 0)
+    m.plain(tube([points[k] for k in seam[::2]], .0052, 5, closed=True), 1)
     return m
 
 

@@ -15,6 +15,39 @@ WARM = [1, .60, .27]
 def roof(x): return RIDGE - SLOPE * abs(x)
 
 
+def pillows():
+    """The mustard pillow leans on the window, the plum one on it and on the side of the niche."""
+    def room(p):
+        x, y, z = p
+        floor = SEAT + (.026 if z > -.30 and abs(x + .445) < .23 else .003)
+        if y < floor: yield floor - y, (0, 1, 0)
+        if x < -HALF + .020: yield -HALF + .020 - x, (1, 0, 0)
+        if z < WALL + .034: yield WALL + .034 - z, (0, 0, 1)
+        if z < WALL + .140 and .605 < y < .647 and x > -.665:      # the window sill
+            up, out = .647 - y, WALL + .140 - z
+            yield (up, (0, 1, 0)) if up < out else (out, (0, 0, 1))
+        u, v = (x + .10) / .352, (z + .24) / .267                   # the cat's cushion
+        r = (abs(u) ** 2.6 + abs(v) ** 2.6) ** (1 / 2.6)
+        if r < 1 and y < SEAT + .080:
+            rim = (1 - r) * .30
+            top = SEAT + .080 - y
+            yield (top, (0, 1, 0)) if top < rim else (rim, unit((u, 0, v)))
+    first = stuffed(.40, (-.475, SEAT + .004, -.455), (-15, 13, 4), room, .168, seed=2, steps=320)
+    near = {}
+    for p in first[0]: near.setdefault(tuple(floor(c / .03) for c in p), []).append(p)
+    def both(p):
+        yield from room(p)
+        a, b, c = (floor(v / .03) for v in p)
+        for i in (a - 1, a, a + 1):
+            for j in (b - 1, b, b + 1):
+                for k in (c - 1, c, c + 1):
+                    for q in near.get((i, j, k), ()):
+                        d = sub(p, q); l = length(d)
+                        if l < .020: yield (.020 - l) * .6, (mul(d, 1 / l) if l > 1e-6 else (0, 0, 1))
+    second = stuffed(.31, (-.555, SEAT + .026, -.245), (-17, 27, -8), both, .205, seed=5, steps=320)
+    return (*first, .40), (*second, .31)
+
+
 def build(s):
     folder = s._temp
     s.tool("scene_new", template="empty", name="Rainy Library")
@@ -35,12 +68,15 @@ def build(s):
     picture("Book Spines", spine_picture(folder / "spines.png"))
     picture("Printed Page", page_picture(folder / "page.png"))
     picture("Striped Linen", linen_picture(folder / "linen.png", (.40, .31, .21), (.10, .14, .18)))
+    cloth_pictures(folder / "cloth.png", folder / "folds.png")
+    s.tool("image_add", name="Pillow Cloth", path=jpeg(folder / "cloth.png", 60))
+    s.tool("image_add", name="Pillow Folds", path=jpeg(folder / "folds.png", 72))
     picture("Old Rug", rug_picture(folder / "rug.png"))
     path, top = city_picture(folder / "city.png")
     picture("City in the Rain", path)
     picture("Steam", steam_picture(folder / "steam.png"), False)
     picture("Rain", rain_picture(folder / "rain.png"), False)
-    mat("Walnut", rough=.80, image="Walnut Grain", wrap="mirroredRepeat", extra={"normalScale": .9})
+    mat("Walnut", rough=.92, image="Walnut Grain", wrap="mirroredRepeat", extra={"normalScale": .45})
     steps({"op": "material.texture", "materialID": "Walnut", "channel": "normal", "imageID": "Walnut Relief", "settings": {"wrap": "mirroredRepeat"}})
     mat("Floor Boards", rough=.72, image="Floor Grain", wrap="mirroredRepeat")
     mat("Books", rough=.55, image="Book Spines", wrap="clampToEdge")
@@ -48,7 +84,7 @@ def build(s):
     mat("Page Edges", (.62, .50, .34), .85)
     mat("Striped Linen", rough=.9, image="Striped Linen")
     mat("Old Rug", rough=.95, image="Old Rug", wrap="clampToEdge")
-    mat("Green Wall", (.055, .098, .072), .7)
+    mat("Green Wall", (.055, .098, .072), .95)
     mat("Plaster", (.34, .27, .19), .9)
     mat("City in the Rain", (0, 0, 0), 1, emissive=[top * .80] * 3, glow="City in the Rain", wrap="clampToEdge")
     mat("Rain", (.15, .15, .15), .5, image="Rain", glow="Rain", wrap="clampToEdge", emissive=[.85] * 3, extra={"alphaMode": "blend"})
@@ -56,6 +92,9 @@ def build(s):
     mat("Teal Velvet", (.008, .070, .090), .88, extra=velvet((.03, .11, .13)))
     mat("Mustard Velvet", (.42, .20, .022), .88, extra=velvet((.12, .07, .02)))
     mat("Plum Velvet", (.105, .014, .035), .88, extra=velvet((.07, .02, .03)))
+    for name, tint in (("Mustard Cloth", (.62, .30, .040)), ("Plum Cloth", (.27, .036, .080))):
+        mat(name, tint, .92, image="Pillow Cloth", wrap="clampToEdge", extra={"normalScale": 1})
+        steps({"op": "material.texture", "materialID": name, "channel": "normal", "imageID": "Pillow Folds", "settings": {"wrap": "clampToEdge"}})
     mat("Cream Wool", (.66, .55, .41), .92, extra={"sheenColor": [.20, .17, .13], "sheenRoughness": .6}, subsurface=.10, subsurfaceColor=[1, .78, .5])
     mat("Brass", (.78, .50, .18), .24, 1.0)
     mat("Lamp Glow", (1, .85, .6), .6, emissive=[9, 5.2, 2.2])
@@ -157,7 +196,7 @@ def build(s):
             row(f"Books {n}", (side * 1.01, LEVELS[level], front - .012), seed=10 + n, height=min(heights[level], .262) if level < 5 else .24, gap=GAPS.get((side, level)))
     for i in range(4):
         n += 1
-        row(f"Books Under the Seat {i + 1}", (-HALF + 2 * HALF * (i + .5) / 4, .07, -.06), seed=50 + i, width=.31, height=.29)
+        row(f"Books Under the Seat {i + 1}", (-HALF + 2 * HALF * (i + .5) / 4, .07, -.06), seed=50 + max(i, 1), width=.31, height=.29)
     # Low shelves along both sides of the room share the same rows.
     m = Wood(6)
     for side in (-1, 1):
@@ -201,9 +240,9 @@ def build(s):
     s.mesh("Seat Mattress", m, ["Striped Linen", "Blue Glaze"], (0, .440, -.310))
     s.mesh("Cat Cushion", nest(.70, .53, .085), ["Teal Velvet", "Brass"], (CAT[0], SEAT - .002, CAT[2] + .01))
     s.modifier("Cat Cushion", "subdivide", levels=1, viewportLevels=1)
-    for name, size, thick, cloth, at, rot, seed in (("Mustard Pillow", .38, .25, "Mustard Velvet", (-.475, SEAT - .012, -.505), (-17, 24, 3), 2),
-                                                    ("Plum Pillow", .30, .21, "Plum Velvet", (-.545, SEAT - .010, -.330), (-20, 52, -6), 5)):
-        s.mesh(name, pillow(size, thick, seed), [cloth, cloth], at, rot)
+    for name, cloth, piping, (points, faces, seam, size) in zip(("Mustard Pillow", "Plum Pillow"), ("Mustard Cloth", "Plum Cloth"), ("Mustard Velvet", "Plum Velvet"), pillows()):
+        middle = mul((sum(p[0] for p in points), sum(p[1] for p in points), sum(p[2] for p in points)), 1 / len(points))
+        s.mesh(name, pillow_mesh([sub(p, middle) for p in points], faces, seam, size, seed=3 if size > .35 else 6), [cloth, piping], middle)
         s.modifier(name, "subdivide", levels=1, viewportLevels=1)
 
     # The blanket lies on the mattress, turns over its edge and hangs in soft folds.
@@ -385,7 +424,7 @@ def build(s):
     # ---- Light, camera, picture --------------------------------------------------
     s.tool("environment_set", preset="studio", backgroundColor=[.012, .016, .030], exposureStops=0, ambientIntensity=.055, hdriVisibleInBackground=False)
     s.tool("add_area_light", name="Lamp Light", position=list(add(SHADE, rotate((0, -.046, 0), (-36, 0, -12)))), target=[.12, .56, -.09], width=.15, height=.15, color=WARM, intensity=210, castsShadows=True)
-    s.tool("add_area_light", name="Dusk Through the Window", position=[-.05, 1.30, WALL - .42], target=[-.10, .62, -.1], width=1.2, height=.9, color=[.28, .50, 1], intensity=3.4, castsShadows=True)
+    s.tool("add_area_light", name="Dusk Through the Window", position=[-.05, 1.30, WALL - .42], target=[-.10, .62, -.1], width=1.2, height=.9, color=[.28, .50, 1], intensity=1.0, castsShadows=True)
     s.tool("add_area_light", name="Room Glow", position=[-.9, 1.75, 2.0], target=[-.1, .7, -.3], width=1.4, height=1.0, color=[1, .66, .36], intensity=.75, castsShadows=False)
     s.tool("object_add_light", name="Candle Light", kind="point", position=[STOOL[0] - .02, .70, STOOL[2] + .03], color=[1, .45, .13], intensity=1.6, range=3, castsShadows=False)
     for i, (x, y) in enumerate(((-.60, 1.20), (0, 1.60), (.60, 1.20))):
@@ -409,7 +448,3 @@ def build(s):
     for i in range(17):
         s.tool("keyframe_insert", object="Candle Light", channel="lightIntensity", frame=i * 6, value=1.6 * (1 + (.16 * sin(i * 2.4) + .10 * sin(i * 5.1) if i % 16 else 0)), interpolation="cubicHermite")
     s.spp, s.bounces = 300, 6
-    sizes = {}
-    for tool, args in s.calls:
-        if tool == "automation_run": sizes[json.loads(args["request"])["label"]] = len(args["request"]) / 1e3
-    if __import__("os").environ.get("SIZES"): print(sorted(((round(v), k) for k, v in sizes.items()), reverse=True)[:22])
