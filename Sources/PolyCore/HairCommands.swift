@@ -45,12 +45,48 @@ public extension DocumentSnapshot {
            rise: { vertex in raising.reduce(0) { $0 + max(0, simd_dot($1.vertexDeltas[vertex] ?? .zero, up)) } }, side: axis(bones.side), up: up, forward: axis(bones.forward))
     }
 
+    /// The head of a figure with the clothes it has on, for hair that lies on them.
+    func dressedHead(of id: ObjectID) throws -> HairHead {
+        var head = try hairHead(of: id)
+        guard let rig = objects[id]?.kind.meshData?.skinBinding.flatMap({ skeletons[$0.skeletonID] }) else { return head }
+        let back = matrix(of: id, asSeenBy: rig).inverse
+        head.hasHat = garments(on: id).contains { objects[$0]?.garment?.kind == .hat }
+        head.clothes = try garments(on: id).filter { objects[$0]?.garment?.kind != .hat }.compactMap { piece in
+            try objects[piece]?.kind.meshData.flatMap { meshes[$0.meshID] }?.makeSurfaceIndex(targetToSource: back * matrix(of: piece, asSeenBy: rig)).get()
+        }
+        return head
+    }
+
+    /// Lays hair that reaches the shoulders out again, after what its wearer has on has changed. Hair that was shaped by hand stays as it is.
+    func layingHair(_ id: ObjectID, from before: HairHead, to after: HairHead) throws -> [DocumentCommand] {
+        guard let object = objects[id], let style = object.hair, let data = object.kind.meshData, let old = meshes[data.meshID], let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else { return [] }
+        guard style.reachesShoulders, try style.make(on: before, meshID: data.meshID).mesh.contentHashHex == old.contentHashHex else { return [] }
+        let made = try style.make(on: after, meshID: data.meshID)
+        guard made.mesh.contentHashHex != old.contentHashHex || made.groom != nil else { return [] }
+        var commands: [DocumentCommand] = grooms[id] != nil ? [.setGroom(objectID: id, groom: nil)] : []
+        commands += [.replaceMesh(meshID: data.meshID, newMesh: made.mesh, label: "Lay Hair"),
+                     .bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: try Self.hairPulls(made, on: rig, [], []), useDualQuaternion: binding.useDualQuaternion))]
+        if let groom = made.groom { commands.append(.setGroom(objectID: id, groom: groom)) }
+        return commands
+    }
+
     /// Hair mirrors less light than most things, or dark hair would look gray.
     private static let hairShine = 1.2
 
-    /// Gives a figure hair, or changes the hair it has, in one undo step. Its color follows the palette until another one is chosen.
+    /// Gives a figure hair, or changes the hair it has, in one undo step. Its color follows the palette until another one is chosen. What is inside a hat is left out.
     func hairCommand(_ wanted: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
-        let head = try hairHead(of: wearer)
+        let made = try openHairCommand(wanted, on: wearer, replacing: old, objectID: objectID)
+        guard garments(on: wearer).contains(where: { objects[$0]?.garment?.kind == .hat }) else { return made }
+        var scene = try DocumentReducer.apply(command: made.command, to: self, selection: .init()).get().snapshot
+        scene.revision = revision
+        let tuck = try scene.tucking(made.objectID, on: wearer), label = old == nil ? "Add Hair" : "Edit Hair"
+        guard !tuck.isEmpty else { return made }
+        return (.batch(commands: [made.command] + tuck, label: label), made.objectID, made.triangles)
+    }
+
+    /// Hair as if no hat were in the way of seeing it.
+    private func openHairCommand(_ wanted: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
+        let head = try dressedHead(of: wearer)
         guard let figure = objects[wearer], let body = figure.kind.meshData, let binding = body.skinBinding, let known = skeletons[binding.skeletonID] else { throw PolyCoreError.objectNotFound(wearer) }
         let before = old.flatMap { objects[$0] }, id = old ?? objectID
         if let old, before?.hair == nil || before?.kind.meshData == nil { throw PolyCoreError.invalidOperation("“\(objects[old]?.name ?? "This object")” is not hair with settings.") }
@@ -61,7 +97,7 @@ public extension DocumentSnapshot {
         if let paint = follows.flatMap({ palette?.paint(slot: $0) }) { style.color = paint.color }
         let made = try style.make(on: head, meshID: before?.kind.meshData?.meshID ?? MeshID())
         // Braids and long locks have bones of their own, so that they can swing.
-        let (start, chains) = try layingHairBones(for: style, instead: before?.hair, hair: id, on: known, place: matrix(of: wearer, asSeenBy: known) * made.place)
+        let (start, chains) = try layingHairBones(for: style, instead: before?.hair, hair: id, on: known, place: matrix(of: wearer, asSeenBy: known) * made.place, lying: head)
         let rig = start.skeletons[known.id] ?? known, pulls = try Self.hairPulls(made, on: rig, chains, style.layers ?? [])
         var commands: [DocumentCommand] = [], slots = before?.kind.meshData?.materialSlots ?? []
         let tint = SIMD4(style.color.x, style.color.y, style.color.z, 1)

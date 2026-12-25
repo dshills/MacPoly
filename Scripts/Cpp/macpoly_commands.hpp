@@ -140,6 +140,10 @@ public:
     void rig_remove(mp_rig_remove_fields fields) const { mp_cmd_rig_remove(raw, fields); check(raw); }
     /// Protects the weights of a bone from changes, or frees them.
     void rig_lock_bone(mp_rig_lock_bone_fields fields) const { mp_cmd_rig_lock_bone(raw, fields); check(raw); }
+    /// Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.
+    mp_rig_get_weights_result rig_get_weights(mp_rig_get_weights_fields fields) const { auto result = mp_cmd_rig_get_weights(raw, fields); check(raw); return result; }
+    /// Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
+    mp_rig_set_weights_result rig_set_weights(mp_rig_set_weights_fields fields) const { auto result = mp_cmd_rig_set_weights(raw, fields); check(raw); return result; }
     /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
     void rig_parent_bone(mp_rig_parent_bone_fields fields) const { mp_cmd_rig_parent_bone(raw, fields); check(raw); }
     /// Copies a bone and those below it to the other side.

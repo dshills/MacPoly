@@ -50,7 +50,8 @@ extension MCPToolRegistry {
             let limit = args["triangles"]?.intValue
             if let limit, limit < 4 { throw refused("triangles must be 4 or more.") }
             let made = try scene.dressCommand(request.wardrobe(from: scene.wardrobe(on: wearer)), on: wearer, triangles: limit)
-            let done = try await applyRigging(made.command, from: scene, label: made.command.undoLabel)
+            let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.map { try HairMotion.adding(to: made.command, of: $0.skeletonID, in: scene) } ?? made.command
+            let done = try await applyRigging(command, from: scene, label: made.command.undoLabel)
             var reply: [String: JSONValue] = [
                 "character": .string(done.objects[wearer]?.name ?? ""), "triangles": .int(Int64(made.pieces.reduce(0) { $0 + $1.triangles })),
                 "pieces": .array(made.pieces.map { .object(["piece": .string($0.kind.rawValue), "object": .string(done.objects[$0.id]?.name ?? ""), "objectID": .string($0.id.uuidString), "triangles": .int(Int64($0.triangles))]) })

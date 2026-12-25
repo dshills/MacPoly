@@ -1,0 +1,98 @@
+import Foundation
+import PolyCore
+
+/// Weights of single points, read and set exactly.
+extension MCPToolRegistry {
+    static let exactWeightSchemas: [MCPToolSchema] = {
+        typealias S = MCPSchemaBuilder
+        let ids = { (text: String) in S.array(items: .object(["type": .string("integer")]), description: text) }
+        return [
+            MCPToolSchema(name: "rig_get_weights", description: "Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.",
+                inputSchema: S.object(properties: [
+                    "object": S.string("Bound mesh name or UUID."), "vertexIDs": ids("Only these. Default all."), "bone": S.string("Only points that this bone moves. Name or UUID."),
+                    "after": S.integer("Go on behind this vertex ID, for long lists."), "limit": S.integer("1 to 5000 points, default 500.")
+                ], required: ["object"])),
+            MCPToolSchema(name: "rig_set_weights", description: "Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.",
+                inputSchema: S.object(properties: [
+                    "object": S.string("Mesh name or UUID."), "skeleton": S.string("Armature name or UUID. Default: the one the mesh follows."),
+                    "weights": S.array(items: S.object(properties: [
+                        "vertexIDs": ids("Points that get these weights. IDs start at 1. Leave out for all points."),
+                        "bones": .object(["type": .string("object"), "additionalProperties": .object(["type": .string("number")]),
+                                          "description": .string("One to four bone names or UUIDs with their shares, such as {\"Hand.L\": 0.7, \"Forearm.L\": 0.3}. They are brought to a sum of 1.")])
+                    ], required: ["bones"]), description: "Groups of points. A later group wins.")
+                ], required: ["object", "weights"]))
+        ]
+    }()
+
+    func handleExactWeights(_ tool: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        func refused(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_WEIGHTS", message: message + (tool == "rig_set_weights" ? " Nothing was changed." : "")) }
+        if let schema = Self.exactWeightSchemas.first(where: { $0.name == tool })?.inputSchema, let problem = Self.mistyped(.object(args), schema, "arguments") {
+            throw MCPToolError(code: "INVALID_TYPE", message: problem + " Nothing was changed.")
+        }
+        let scene = await host.readSnapshot(), (object, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: scene), old = object.kind.meshData?.skinBinding
+        let numbers = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+        func points(_ value: JSONValue) throws -> [UInt64] {
+            try (value.arrayValue ?? []).map {
+                guard let raw = $0.intValue, let id = UInt64(exactly: raw), numbers[id] != nil else {
+                    throw refused("‘\(object.name)’ has no vertex \($0.intValue.map(String.init) ?? "with this ID"). IDs start at 1, and it has \(mesh.vertexCount) points.")
+                }
+                return id
+            }
+        }
+        if tool == "rig_get_weights" {
+            guard let binding = old, let rig = scene.skeletons[binding.skeletonID] else {
+                throw MCPToolError(code: "NOT_BOUND", message: "‘\(object.name)’ is not bound to an armature.", suggestedAction: "Bind it with rig_shape_weights first.")
+            }
+            let limit = args["limit"]?.intValue ?? 500, after = args["after"]?.intValue ?? 0
+            guard (1...5000).contains(limit), after >= 0 else { throw refused("limit goes from 1 to 5000, and after from 0.") }
+            let bone = try args["bone"]?.stringValue.map { name in try resolveJoint(name, in: rig).id }, only = bone.flatMap { id in rig.joints.firstIndex { $0.id == id } }
+            let wanted = try (args["vertexIDs"].map(points) ?? mesh.vertices.map(\.id)).filter { id in
+                guard id > UInt64(after) else { return false }
+                guard let only else { return true }
+                return binding.vertexWeights[id].map { one in (0..<4).contains { Int(one.jointIndices[$0]) == only && one.weights[$0] > 0 } } ?? false
+            }.sorted()
+            var reply: [String: JSONValue] = [
+                "object": .string(object.name), "skeleton": .string(rig.name), "matching": .int(Int64(wanted.count)),
+                "points": .array(wanted.prefix(Int(limit)).map { id in
+                    var bones = [String: JSONValue]()
+                    if let one = binding.vertexWeights[id] { for j in 0..<4 where one.weights[j] > 0 { bones[Self.boneName(Int(one.jointIndices[j]), in: rig)] = .double((Double(one.weights[j]) * 1e5).rounded() / 1e5) } }
+                    return .object(["vertexID": .int(Int64(id)), "bones": .object(bones)])
+                })
+            ]
+            if wanted.count > Int(limit) { reply["continueAfter"] = .int(Int64(wanted[Int(limit) - 1])) }
+            return .json(.object(reply))
+        }
+        let rig: SkeletonResource
+        if let name = args["skeleton"]?.stringValue { rig = try resolveSkeleton(name, in: scene) } else {
+            guard let own = old.flatMap({ scene.skeletons[$0.skeletonID] }) else { throw refused("‘\(object.name)’ follows no armature yet. Name the skeleton.") }
+            rig = own
+        }
+        var given = [Int: VertexSkinInfluence]()
+        for group in args["weights"]?.arrayValue ?? [] {
+            guard case .object(let fields) = group, case .object(let bones)? = fields["bones"], (1...4).contains(bones.count) else { throw refused("A point follows one to four bones.") }
+            // A new entry gives everything to the first bone, so it is emptied first.
+            var one = VertexSkinInfluence()
+            one.weights = .zero
+            for (j, (name, share)) in bones.sorted(by: { $0.key < $1.key }).enumerated() {
+                let bone = try resolveJoint(name, in: rig).id
+                guard let number = rig.joints.firstIndex(where: { $0.id == bone }).flatMap({ UInt16(exactly: $0) }), let share = share.doubleValue, share.isFinite, share >= 0 else { throw refused("The share of ‘\(name)’ must be 0 or more.") }
+                one.jointIndices[j] = number
+                one.weights[j] = Float(share)
+            }
+            for id in try fields["vertexIDs"].map(points) ?? mesh.vertices.map(\.id) { given[numbers[id]!] = one }
+        }
+        let order = given.keys.sorted()
+        do {
+            let made = try scene.exactWeightsCommand(order.map { given[$0]! }, points: order, on: object.id, rig: rig.id)
+            if made.changed > 0 || old?.skeletonID != rig.id { _ = try await applyRigging(made.command, from: scene, label: made.command.undoLabel) }
+            return .json(.object(["object": .string(object.name), "skeleton": .string(rig.name), "points": .int(Int64(order.count)), "changedVertexCount": .int(Int64(made.changed))]))
+        } catch let error as PolyCoreError { throw refused(error.localizedDescription) }
+    }
+
+    /// Bones that share their name are told apart by their ID.
+    private static func boneName(_ index: Int, in rig: SkeletonResource) -> String {
+        guard rig.joints.indices.contains(index) else { return "\(index)" }
+        let bone = rig.joints[index]
+        return rig.joints.filter { $0.name == bone.name }.count == 1 ? bone.name : bone.id.uuidString
+    }
+}

@@ -119,7 +119,7 @@ public:
     mp_tool_reply light_bake(mp_tool_light_bake_settings settings) const { auto reply = mp_tool_light_bake(raw, settings); check(raw); return reply; }
     /// List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
     mp_tool_reply scene_reference_picture(mp_tool_scene_reference_picture_settings settings) const { auto reply = mp_tool_scene_reference_picture(raw, settings); check(raw); return reply; }
-    /// Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+    /// Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.
     mp_tool_reply rig_shape_weights(mp_tool_rig_shape_weights_settings settings) const { auto reply = mp_tool_rig_shape_weights(raw, settings); check(raw); return reply; }
     /// Edit the weights of a bound mesh in one step. mirror copies one side to the other by bone name and position. Locked bones keep their weights.
     mp_tool_reply rig_weight_tool(mp_tool_rig_weight_tool_settings settings) const { auto reply = mp_tool_rig_weight_tool(raw, settings); check(raw); return reply; }
@@ -133,6 +133,10 @@ public:
     mp_tool_reply rig_add_human(mp_tool_rig_add_human_settings settings) const { auto reply = mp_tool_rig_add_human(raw, settings); check(raw); return reply; }
     /// Report the path of objects and bones through a clip with key positions. Nothing is added to the document.
     mp_tool_reply motion_trails(mp_tool_motion_trails_settings settings = {}) const { auto reply = mp_tool_motion_trails(raw, settings); check(raw); return reply; }
+    /// Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.
+    mp_tool_reply rig_get_weights(mp_tool_rig_get_weights_settings settings) const { auto reply = mp_tool_rig_get_weights(raw, settings); check(raw); return reply; }
+    /// Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
+    mp_tool_reply rig_set_weights(mp_tool_rig_set_weights_settings settings) const { auto reply = mp_tool_rig_set_weights(raw, settings); check(raw); return reply; }
     /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
     mp_tool_reply character_add(mp_tool_character_add_settings settings) const { auto reply = mp_tool_character_add(raw, settings); check(raw); return reply; }
     /// Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.

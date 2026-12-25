@@ -12,6 +12,7 @@ extension HairStyle {
             layer.seed = layer.seed &+ (seed &- 1) &* 7919
             growth.grow(layer, number: number)
         }
+        if head.hasHat { growth.mesh.points = growth.mesh.points.map(head.underHat) }
         let locks = growth.mesh, first = cap.points.count
         guard cap.faces.count + locks.faces.count <= 400_000 else { throw PolyCoreError.invalidOperation("This hair would have more than 400,000 faces. Use fewer locks, or shorter guides.") }
         func facing(_ way: SIMD3<Double>) -> SIMD3<Float> { SIMD3<Float>(simd_normalize(head.place.transformDirection(way))) }

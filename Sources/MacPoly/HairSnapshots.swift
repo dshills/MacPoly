@@ -54,7 +54,7 @@ extension InterfacePicture {
     }
 
     /// The styles that are drawn in layers, on figures with an anime face.
-    private static func drawn(_ cuts: [LayeredCut], turn: Double, color: SIMD3<Double>? = nil) -> @MainActor () -> DocumentSnapshot {
+    private static func drawn(_ cuts: [LayeredCut], turn: Double, color: SIMD3<Double>? = nil, wearing pieces: [Garment.Kind] = []) -> @MainActor () -> DocumentSnapshot {
         {
             var scene = DocumentSnapshot.makeEmpty(name: "Drawn Hair")
             func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
@@ -65,6 +65,7 @@ extension InterfacePicture {
                     var style = try scene.drawnStyle(cut, on: id)
                     if let color { style.color = color }
                     try run(scene.hairCommand(style, on: id).command)
+                    if !pieces.isEmpty { try run(scene.dressCommand(pieces.map { Garment($0) }, on: id).command) }
                 } catch { print("failed: \(cut.rawValue) \(error)") }
             }
             return scene
@@ -75,6 +76,10 @@ extension InterfacePicture {
         LayeredCut.allCases.flatMap { cut in
             [("", 20.0), ("-side", 80), ("-back", 200)].map { view in
                 picture("hair-drawn-\(cut.rawValue)\(view.0)", drawn([cut], turn: view.1)) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) }
+            }
+        } + LayeredCut.allCases.flatMap { cut in
+            [("", 20.0), ("-side", 80), ("-back", 200)].map { view in
+                picture("hair-worn-\(cut.rawValue)\(view.0)", drawn([cut], turn: view.1, wearing: [.shirt, .jacket, .hat])) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) }
             }
         } + [picture("hair-drawn-black", drawn([.twinBraids], turn: 20, color: [0.012, 0.010, 0.012])) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) },
              picture("hair-draw-check", drawn([.layered], turn: 0), size: NSSize(width: 1280, height: 900)) { try await drawCheck($0) },

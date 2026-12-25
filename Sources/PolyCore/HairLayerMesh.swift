@@ -204,7 +204,7 @@ struct HairLayerGrowth {
             random = (layer.seed &+ (flip < 0 ? 911 : 0)) &* 0x9E37_79B9_7F4A_7C15 | 1
             for (i, guide) in layer.laid.enumerated() where guide.count > 1 {
                 mesh.span = (number, i, flip < 0, 0, 1)
-                let line = guide.map { SIMD3($0.x * flip, $0.y, $0.z) }
+                let line = head.laying(guide.map { SIMD3($0.x * flip, $0.y, $0.z) }, layer)
                 switch layer.kind {
                 case .locks: bundle(line, layer)
                 case .braid: braid(line, layer)
@@ -342,8 +342,8 @@ struct HairLayerGrowth {
             for (i, turn) in HairLayerMesh.looseTurns.enumerated() {
                 mesh.looseEnd = i
                 let off = side * sin(turn) + out * cos(turn), long = layer.tuft * (1 - 0.12 * Double(i)), sway = side * (aside * long)
-                bundle([end - way * 0.03 + off * wide * 0.15, end + way * long * 0.3 + off * wide * 0.55 - sway * 0.03, end + way * long * 0.65 + off * wide * 0.60 + sway * 0.06, end + way * long * 0.90 + off * wide * 0.25 + sway * (0.20 + 0.05 * Double(i)),
-                        end + way * long + sway * (0.32 + 0.07 * Double(i))], loose, isFree: true)
+                bundle(head.laying([end - way * 0.03 + off * wide * 0.15, end + way * long * 0.3 + off * wide * 0.55 - sway * 0.03, end + way * long * 0.65 + off * wide * 0.60 + sway * 0.06, end + way * long * 0.90 + off * wide * 0.25 + sway * (0.20 + 0.05 * Double(i)),
+                        end + way * long + sway * (0.32 + 0.07 * Double(i))], loose), loose, isFree: true)
             }
         }
         guard layer.hasRibbon else { return }

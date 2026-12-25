@@ -9,7 +9,7 @@ public extension HairStyle {
 extension DocumentSnapshot {
     /// Gives the armature the bones of this hair and takes away those that only the hair before it had, with their keys.
     /// Bones of the same name stay the same ones. A second piece of drawn hair on a figure follows the head instead, because its bones would have the names of the first.
-    func layingHairBones(for style: HairStyle, instead old: HairStyle?, hair: ObjectID, on rig: SkeletonResource, place: simd_double4x4) throws -> (scene: DocumentSnapshot, chains: [HairSwing.Chain]) {
+    func layingHairBones(for style: HairStyle, instead old: HairStyle?, hair: ObjectID, on rig: SkeletonResource, place: simd_double4x4, lying skull: HairHead? = nil) throws -> (scene: DocumentSnapshot, chains: [HairSwing.Chain]) {
         let body = try HumanBones(rig)
         func names(_ style: HairStyle) -> Set<String> { Set(HairSwing.chains(for: style.layers ?? [], place: place, head: body.head, in: rig).flatMap { $0.bones.map(\.name) }) }
         /// The bones that a piece of hair has now, which are those of its layers that its skin follows.
@@ -20,7 +20,7 @@ extension DocumentSnapshot {
             return used.contains { rig.joints.indices.contains($0) && mine.contains(rig.joints[$0].name) } ? Set(rig.joints.filter { mine.contains($0.name) }.map(\.id)) : []
         }
         let isTaken = objects.values.contains { $0.id != hair && !bones(of: $0.id, $0.hair).isEmpty }
-        let chains = style.moving == nil || isTaken ? [] : HairSwing.chains(for: style.layers ?? [], place: place, head: body.head, in: rig)
+        let chains = style.moving == nil || isTaken ? [] : HairSwing.chains(for: style.layers ?? [], place: place, head: body.head, in: rig, lying: skull)
         let fresh = chains.flatMap(\.bones), gone = bones(of: hair, old).subtracting(fresh.map(\.id))
         guard !gone.isEmpty || fresh.contains(where: { bone in !rig.joints.contains(bone) }) else { return (self, chains) }
 
