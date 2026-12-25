@@ -32,7 +32,7 @@ public enum HandPosing {
             let side: HandRequest.Side = hand.isLeft ? .left : .right, link = BoneLink(skeletonID: rig.id, jointID: hand.hand, characterID: scene.character(of: rig.id))
             let fitted = request.gripID == nil ? hand : hand.measured(rig, in: scene)
             // A thing that a hand carries lies the same way in every frame, so most grips are worked out once.
-            var known = [(place: simd_double4x4, pose: HandPose, touch: Int)]()
+            var known = [(place: simd_double4x4, pose: HandPose, touch: Int)](), felt: (obstacle: HandObstacle, place: simd_double4x4, pose: HandPose)?
             func pose(_ clip: ClipID?, _ tick: Int64) throws -> (HandPose, Int) {
                 guard let grip = request.gripID else { return (request.plain, 0) }
                 let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: tick)
@@ -40,12 +40,20 @@ public enum HandPosing {
                 guard abs(simd_determinant(bone)) > 1e-18 else { throw PolyCoreError.invalidOperation("The hand has no size here.") }
                 let place = rest * bone.inverse * (try shown.world(grip))
                 if let same = known.first(where: { near($0.place, place, hand.unit) }) { return (same.pose, same.touch) }
-                let obstacle = HandObstacle(triangles: mesh.map { t in (fitted.inward(place.transformPoint(t.0)), fitted.inward(place.transformPoint(t.1)), fitted.inward(place.transformPoint(t.2))) })
+                // Where the thing was when it was felt all around. While it moves little, that still holds, seen from where it is now.
+                let isClose = felt.map { [SIMD3<Double>(0, 0, 0), [3, 0, 0], [1.5, -1, 1], [1.5, -1, -1]].allSatisfy { p in
+                    simd_distance(p, fitted.inward((felt!.place * place.inverse).transformPoint(fitted.outward(p)))) < 0.6
+                } } ?? false
+                if !isClose {
+                    felt = (HandObstacle(triangles: mesh.map { t in (fitted.inward(place.transformPoint(t.0)), fitted.inward(place.transformPoint(t.1)), fitted.inward(place.transformPoint(t.2))) }), place, request.plain)
+                }
+                let obstacle = felt!.obstacle, back = felt!.place * place.inverse, isFirst = !isClose
                 var found = (request.plain, 0)
                 if !obstacle.isEmpty {
                     let start = request.pose == .relaxed || request.pose == .rest ? HandPose.Ready.hold.pose.adjusted(curl: request.curl, spread: request.spread, thumb: request.thumb) : request.plain
-                    let closed = HandGrip(fitted.model, distance: { obstacle.distance($0) }), done = closed.closed(from: start), touch = closed.touching(done)
-                    if touch > 0 { found = (done, touch) }
+                    let closed = HandGrip(fitted.model, distance: { p in isFirst ? obstacle.distance(p) : obstacle.distance(fitted.inward(back.transformPoint(fitted.outward(p)))) })
+                    let done = closed.closed(from: start, last: isFirst || felt!.pose == request.plain ? nil : felt!.pose), touch = closed.touching(done)
+                    if touch > 0 { found = (done, touch); felt!.pose = done }
                 }
                 known.append((place, found.0, found.1))
                 return found
@@ -55,7 +63,9 @@ public enum HandPosing {
                     var keys = [(frame: Int, pose: HandPose)]()
                     if let frame = request.frame { keys = [(frame, try pose(id, clip.tick(atFrame: frame)).0)] } else {
                         let last = request.gripID == nil ? clip.startFrame : max(clip.startFrame, clip.endFrame)
-                        for frame in stride(from: clip.startFrame, through: last, by: 1) {
+                        // Eight or more times a second is enough: between its keys a hand turns evenly along with the thing.
+                        let step = max(1, clip.fps / 10)
+                        for frame in Array(stride(from: clip.startFrame, to: last, by: step)) + [last] {
                             let (now, touch) = try pose(id, clip.tick(atFrame: frame))
                             touching[side] = max(touching[side] ?? 0, touch)
                             keys.append((frame, now))
@@ -114,7 +124,7 @@ public enum HandPosing {
     }
 
     private static func near(_ a: simd_double4x4, _ b: simd_double4x4, _ unit: Double) -> Bool {
-        (0..<3).allSatisfy { simd_distance(a[$0], b[$0]) < 2e-3 } && simd_distance(a[3], b[3]) < unit * 0.01
+        (0..<3).allSatisfy { simd_distance(a[$0], b[$0]) < 6e-3 } && simd_distance(a[3], b[3]) < unit * 0.03
     }
 
     /// Leaves out the keys that lie on the way between others.

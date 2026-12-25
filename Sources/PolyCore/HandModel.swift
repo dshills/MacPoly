@@ -126,25 +126,28 @@ public struct HandPose: Sendable, Equatable, Codable {
     }
 
     /// What each joint turns by, in the space of the resting hand and measured from the part above it.
-    public func turns(_ hand: HandModel) -> [[simd_quatd]] {
+    public func turns(_ hand: HandModel) -> [[simd_quatd]] { HandModel.Finger.allCases.map { turns(hand, $0) } }
+
+    func turns(_ hand: HandModel, _ finger: HandModel.Finger) -> [simd_quatd] {
         func turn(_ degrees: Double, _ axis: SIMD3<Double>) -> simd_quatd { simd_quatd(angle: degrees * .pi / 180, axis: axis) }
-        return HandModel.Finger.allCases.map { finger in
-            let chain = hand[finger], axes = (0..<3).map { -chain.frame($0).columns.2 }
-            if finger == .thumb {
-                // Around the hand's own length into opposition, then flat across the palm.
-                return [turn(thumb.x, [1, 0, 0]) * turn(thumb.y, axes[0]), turn(thumb.z, axes[1]), turn(thumb.w, axes[2])]
-            }
-            let f = fingers[finger.rawValue - 1]
-            return [turn(-f.w, chain.frame(0).columns.1) * turn(f.x, axes[0]), turn(f.y, axes[1]), turn(f.z, axes[2])]
+        let chain = hand[finger], axes = (0..<3).map { -chain.frame($0).columns.2 }
+        if finger == .thumb {
+            // Around the hand's own length into opposition, then flat across the palm.
+            return [turn(thumb.x, [1, 0, 0]) * turn(thumb.y, axes[0]), turn(thumb.z, axes[1]), turn(thumb.w, axes[2])]
         }
+        let f = fingers[finger.rawValue - 1]
+        return [turn(-f.w, chain.frame(0).columns.1) * turn(f.x, axes[0]), turn(f.y, axes[1]), turn(f.z, axes[2])]
     }
 
     /// Where every joint and tip ends up, and how each joint is turned from rest.
     public func placed(_ hand: HandModel) -> [(points: [SIMD3<Double>], turns: [simd_quatd])] {
-        zip(hand.chains, turns(hand)).map { chain, local in
-            var at = [chain.points[0]], whole = [simd_quatd](), above = simd_quatd(angle: 0, axis: [1, 0, 0])
-            for k in 0..<3 { above = above * local[k]; whole.append(above); at.append(at[k] + above.act(chain.points[k + 1] - chain.points[k])) }
-            return (at, whole)
-        }
+        HandModel.Finger.allCases.map { placed(hand, $0) }
+    }
+
+    func placed(_ hand: HandModel, _ finger: HandModel.Finger) -> (points: [SIMD3<Double>], turns: [simd_quatd]) {
+        let chain = hand[finger], local = turns(hand, finger)
+        var at = [chain.points[0]], whole = [simd_quatd](), above = simd_quatd(angle: 0, axis: [1, 0, 0])
+        for k in 0..<3 { above = above * local[k]; whole.append(above); at.append(at[k] + above.act(chain.points[k + 1] - chain.points[k])) }
+        return (at, whole)
     }
 }

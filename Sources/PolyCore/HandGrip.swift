@@ -12,12 +12,12 @@ public struct HandGrip: Sendable {
     private static let fingerLimits: [ClosedRange<Double>] = [-10...95, 0...110, 0...75, -12...12]
     private static let thumbLimits: [ClosedRange<Double>] = [0...100, -35...30, -10...60, -10...75]
 
-    /// The pose closest to `start` in which the fingers touch. `reach` is how far from the surface a finger may be and still go for it.
-    public func closed(from start: HandPose = HandPose.Ready.hold.pose) -> HandPose {
-        var pose = start
+    /// The pose closest to `start` in which the fingers touch. `last` is the pose of a moment before, when the thing has hardly moved since.
+    public func closed(from start: HandPose = HandPose.Ready.hold.pose, last: HandPose? = nil) -> HandPose {
+        var pose = last ?? start
         let s = hand.look.size
         func cost(_ f: Int, _ pose: HandPose, _ way: (V) -> Double) -> Double {
-            let at = pose.placed(hand)[f].points, r = hand.chains[f].radii
+            let at = pose.placed(hand, HandModel.Finger.allCases[f]).points, r = hand.chains[f].radii
             var sum = 0.0
             for k in (f == 0 ? 1 : 0)..<3 {
                 for i in 1...4 {
@@ -38,10 +38,10 @@ public struct HandGrip: Sendable {
             var best = f == 0 ? pose.thumb : pose.fingers[f - 1], least = cost(f, with(best), way)
             // From several places, because a finger that starts on the wrong side of the thing stays there.
             let first = best
-            for from in f == 0 ? [first, [60, -20, 10, 20], [90, -20, 10, 20], [90, 0, 20, 40], [40, 0, 10, 10]] : [0.15, 0.6, 1.2].map({ SIMD4(first.x * $0, first.y * $0, first.z * $0, first.w) }) {
+            for from in last != nil ? [first] : f == 0 ? [first, [60, -20, 10, 20], [90, -20, 10, 20], [90, 0, 20, 40], [40, 0, 10, 10]] : [0.15, 0.6, 1.2].map({ SIMD4(first.x * $0, first.y * $0, first.z * $0, first.w) }) {
                 var now = from
                 for j in 0..<4 { now[j] = min(max(now[j], limits[j].lowerBound), limits[j].upperBound) }
-                var value = cost(f, with(now), way), step = 16.0
+                var value = cost(f, with(now), way), step = last == nil ? 16.0 : 2.0
                 while step > 0.2 {
                     var moved = false
                     for j in 0..<4 { for sign in [step, -step] {
