@@ -10,8 +10,11 @@ public struct LightBakePoint: Sendable {
     public var normal, face: SIMD3<Float>
     /// Meters between two image points.
     public var spacing: Float
+    /// The object it lies on. Some lamps leave objects out.
+    public var object: ObjectID?
 
-    public init(position: SIMD3<Float>, normal: SIMD3<Float>, face: SIMD3<Float>, spacing: Float) {
+    public init(position: SIMD3<Float>, normal: SIMD3<Float>, face: SIMD3<Float>, spacing: Float, object: ObjectID? = nil) {
+        self.object = object
         self.position = position
         self.normal = normal
         self.face = face
@@ -53,7 +56,7 @@ public enum LightBaker {
             guard mesh.uvLayers.contains(where: { $0.id == part.newLayer }) else {
                 throw PolyCoreError.invalidOperation("The modifiers of ‘\(part.name)’ do not keep UV maps. Apply them first.")
             }
-            try sheet.add(SurfaceShape(mesh), layer: part.newLayer, world: snapshot.worldMatrix(objectID: id), number: number, name: part.name,
+            try sheet.add(SurfaceShape(mesh), layer: part.newLayer, world: snapshot.worldMatrix(objectID: id), number: number, object: id, name: part.name,
                           modified: snapshot.objects[id]?.kind.meshData?.modifiers.contains(where: \.enabled) == true)
         }
         progress(0.15)
@@ -71,13 +74,27 @@ public enum LightBaker {
         progress(0.95)
 
         let made = try commands(layout.parts, image: image, strength: strength, in: snapshot)
-        let command = DocumentCommand.batch(commands: made.commands, label: "Bake Light")
-        _ = try DocumentReducer.apply(command: command, to: snapshot, selection: SelectionState()).get()
+        let after = try DocumentReducer.apply(command: .batch(commands: made.commands, label: "Bake Light"), to: snapshot, selection: SelectionState()).get().snapshot
+        let command = DocumentCommand.batch(commands: made.commands + record(layout.parts, made.materials, settings: settings, in: after, evaluator: evaluator), label: "Bake Light")
         if made.copied { notes.append("Objects with the same mesh got meshes of their own, because the light differs from place to place.") }
         if light.allSatisfy({ $0.x + $0.y + $0.z <= 0 }) { notes.append("No light reaches these objects. Add a lamp, or raise the light of the sky.") }
         progress(1)
         return LightBakeResult(command: command, imageID: image.id, objectIDs: parts.flatMap(\.ids), materialIDs: made.materials, width: settings.size, height: rows,
                                coverage: Double(sheet.points.count) / Double(settings.size * rows), pointsPerMeter: layout.density, notes: notes)
+    }
+
+    /// Lets the lit materials remember what they were lit for.
+    private static func record(_ parts: [TextureSetPart], _ materials: [MaterialID], settings: LightBakeSettings, in after: DocumentSnapshot,
+                               evaluator: SceneEvaluator) -> [DocumentCommand] {
+        var marks = BakeMarks(after, evaluator: evaluator)
+        let made = parts.flatMap { part in part.ids.compactMap { marks.light($0, layer: part.newLayer) } }.map { BakeRecord.Part(low: $0) }
+        guard made.count == parts.reduce(0, { $0 + $1.ids.count }) else { return [] }
+        let record = BakeRecord(parts: made, lamps: after.lampMark, recipe: .light(settings))
+        return materials.compactMap { id in
+            guard var material = after.materials[id] else { return nil }
+            material.bakedLight?.record = record
+            return .updateMaterial(material: material)
+        }
     }
 
     /// Takes the light and its UV map off again.
@@ -225,7 +242,7 @@ private struct Sheet {
         index = [Int32](repeating: 0, count: size * size)
     }
 
-    mutating func add(_ shape: SurfaceShape, layer: UInt32, world: simd_double4x4, number: Int, name: String, modified: Bool) throws {
+    mutating func add(_ shape: SurfaceShape, layer: UInt32, world: simd_double4x4, number: Int, object: ObjectID, name: String, modified: Bool) throws {
         let areas = try shape.areas(slot: nil, layer: layer, world: world)
         guard areas.map > 0 else { throw PolyCoreError.invalidOperation("‘\(name)’ has no surface to light.") }
         let spacing = Float((areas.surface / areas.map).squareRoot() / Double(size))
@@ -250,7 +267,7 @@ private struct Sheet {
                 let normal = surfaceUnit(turn * shape.normal(p), or: SIMD3(0, 1, 0))
                 var face = surfaceUnit(turn * simd_cross(b - a, c - a), or: normal)
                 if simd_dot(face, normal) < 0 { face = -face }
-                points.append(LightBakePoint(position: SIMD3<Float>(SIMD3(place.x, place.y, place.z)), normal: SIMD3<Float>(normal), face: SIMD3<Float>(face), spacing: spacing))
+                points.append(LightBakePoint(position: SIMD3<Float>(SIMD3(place.x, place.y, place.z)), normal: SIMD3<Float>(normal), face: SIMD3<Float>(face), spacing: spacing, object: object))
                 pixels.append(Int32(pixel))
                 owners.append(UInt16(number))
                 index[pixel] = Int32(points.count)

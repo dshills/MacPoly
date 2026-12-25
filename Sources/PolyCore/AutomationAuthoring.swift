@@ -384,9 +384,16 @@ extension AutomationAuthoring {
             }
         }
         if cancelled() { throw CancellationError() }
-        let mesh = try MeshHandle.buildFromRaw(id: id, positions: points, faceCornerCounts: counts, faceVertexIndices: indices,
-            cornerUVs: uvs.map { v in stride(from: 0, to: v.count, by: 2).map { SIMD2(v[$0], v[$0 + 1]) } },
-            faceMaterialSlots: slots).get().mesh
+        let mesh: MeshHandle
+        do {
+            mesh = try MeshHandle.buildFromRaw(id: id, positions: points, faceCornerCounts: counts, faceVertexIndices: indices,
+                cornerUVs: uvs.map { v in stride(from: 0, to: v.count, by: 2).map { SIMD2(v[$0], v[$0 + 1]) } },
+                faceMaterialSlots: slots).get().mesh
+        } catch let error as PolyCoreError {
+            guard case .geometryFailure(_, _, let diagnostics) = error,
+                  let words = RawMeshProblems.explain(diagnostics, positions: points, counts: counts, indices: indices) else { throw error }
+            throw AutomationError("\(a.op): \(words)")
+        }
         guard let colors else { return mesh }
         return try mesh.addingColorLayer(name: "Color", colors: stride(from: 0, to: colors.count, by: 4).map {
             SIMD4(colors[$0], colors[$0 + 1], colors[$0 + 2], colors[$0 + 3])
@@ -688,6 +695,7 @@ extension AutomationAuthoring {
         m.sheenRoughness = try s.number("sheenRoughness", m.sheenRoughness, in: unit)
         m.transmissionFactor = try s.number("transmission", m.transmissionFactor, in: unit)
         m.ior = try s.number("ior", m.ior, in: 1...5)
+        m.tintDepth = try s.number("tintDepth", m.tintDepth, in: 0...1e6)
         m.dispersion = try s.number("dispersion", m.dispersion, in: unit)
         m.iridescenceFactor = try s.number("iridescence", m.iridescenceFactor, in: unit)
         m.iridescenceThicknessNM = try s.number("iridescenceThicknessNM", m.iridescenceThicknessNM, in: 100...1200)
@@ -729,7 +737,7 @@ extension AutomationAuthoring {
             "normalScale": .number(m.normalScale), "occlusionStrength": .number(m.occlusionStrength), "emissive": .vector(m.emissiveFactor),
             "doubleSided": .flag(m.doubleSided), "clearcoat": .number(m.clearcoatFactor), "clearcoatRoughness": .number(m.clearcoatRoughness),
             "sheenColor": .vector(m.sheenColor), "sheenRoughness": .number(m.sheenRoughness), "transmission": .number(m.transmissionFactor),
-            "ior": .number(m.ior), "dispersion": .number(m.dispersion), "iridescence": .number(m.iridescenceFactor),
+            "ior": .number(m.ior), "tintDepth": .number(m.tintDepth), "dispersion": .number(m.dispersion), "iridescence": .number(m.iridescenceFactor),
             "iridescenceThicknessNM": .number(m.iridescenceThicknessNM), "surfacePattern": .text(m.surfacePattern.rawValue),
             "patternScale": .number(m.patternScale), "subsurface": .number(m.subsurfaceFactor), "subsurfaceColor": .vector(m.subsurfaceColor),
             "alphaMode": .text(alphaName(m.alphaMode))

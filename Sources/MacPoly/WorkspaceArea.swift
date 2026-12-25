@@ -29,8 +29,8 @@ struct WorkspaceArea: View {
                         }
                         Button("Smaller") { resize(-40) }
                         Button("Larger") { resize(40) }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Area options")
+                    } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("Area options") }
+                    .menuStyle(.borderlessButton).fixedSize()
                     Button("Join Area", systemImage: "xmark", action: join)
                         .labelStyle(.iconOnly).help("Join Area and return to the viewport")
                         .accessibilityIdentifier("macpoly.area.join")

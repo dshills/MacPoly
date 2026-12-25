@@ -9,7 +9,7 @@ extension MCPToolRegistry {
         let names = { (text: String) in S.array(items: .object(["type": .string("string")]), description: text) }
         let numbers = { (text: String) in S.array(items: S.vec3("World position."), description: text) }
         return [
-            MCPToolSchema(name: "rig_shape_weights", description: "Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.",
+            MCPToolSchema(name: "rig_shape_weights", description: "Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.",
                 inputSchema: S.object(properties: [
                     "object": S.string("Mesh object name or UUID."), "skeleton": S.string("Armature name or UUID."),
                     "useDualQuaternion": S.boolean("Keep volume in twists. Default: as the present binding, else false.")
@@ -23,7 +23,7 @@ extension MCPToolRegistry {
                     "from": S.string("mirror: the side to copy from. Default: the left side of the armature.", enumValues: ["+X", "-X"]),
                     "bone": S.string("gradient: bone name or UUID."), "start": S.vec3("gradient: world position with full weight."),
                     "end": S.vec3("gradient: world position without weight."), "radial": S.boolean("gradient: around start instead of along the line."),
-                    "vertexIDs": S.array(items: .object(["type": .string("integer")]), description: "Only these vertices. Default all.")
+                    "vertexIDs": S.array(items: .object(["type": .string("integer")]), description: "Only these vertices. IDs start at 1. Default all.")
                 ], required: ["object", "tool"])),
             MCPToolSchema(name: "rig_weight_stroke", description: "Paint the weight of one bone along a path of world positions on the resting mesh, as one undo step.",
                 inputSchema: S.object(properties: [

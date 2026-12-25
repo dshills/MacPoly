@@ -78,6 +78,48 @@ final class SharedEditTests: XCTestCase {
         XCTAssertFalse(mixed.contains("castsShadows"))
     }
 
+    /// The settings of a light are not stored while they are standard, and still go over one by one.
+    func testNewLightSettingsGoOverOneByOne() throws {
+        let plain = LightData(kind: .spot(innerConeDegrees: 20, outerConeDegrees: 40), intensity: 9)
+        var soft = plain, first = LightProfile.builtIn[0], second = LightProfile.builtIn[1]
+        let box = add("Box", .empty)
+        soft.shaping = LightShaping(sourceRadius: 0.4, reach: .except([box]), group: "Lamps", pattern: .profile(first))
+        let a = add("Plain", .light(plain)), b = add("Soft", .light(soft))
+        XCTAssertTrue(scene.mixed(.settings, in: [a, b]).contains("shaping.sourceRadius"))
+        XCTAssertFalse(scene.mixed(.settings, in: [a, b]).contains("shaping.exposureStops"))
+
+        var next = plain
+        next.shaping.temperatureKelvin = 2700
+        soft.shaping.temperatureKelvin = 2700
+        XCTAssertEqual(try light(b, in: share(.updateLight(objectID: a, light: next), [a, b]).scene), soft, "only the warmth changes")
+        soft.shaping.temperatureKelvin = nil
+
+        // Back to a standard light on one keeps what the other has.
+        next = soft
+        next.shaping = .standard
+        scene.objects[a]?.kind = .light({ var light = plain; light.shaping.exposureStops = 2; return light }())
+        scene.objects[b]?.kind = .light({ var light = soft; light.shaping.exposureStops = 1; return light }())
+        XCTAssertEqual(try light(b, in: share(.updateLight(objectID: a, light: plain), [a, b]).scene), soft)
+
+        // A pattern and what the light falls on go over whole, also onto a light with another kind of them.
+        swap(&first, &second)
+        scene.objects[a]?.kind = .light({ var light = plain; light.shaping.pattern = .profile(second); return light }())
+        scene.objects[b]?.kind = .light({ var light = soft; light.shaping.pattern = .picture(ImageID()); return light }())
+        next = plain
+        next.shaping.pattern = .profile(first)
+        next.shaping.reach = .only([box])
+        let after = try light(b, in: share(.updateLight(objectID: a, light: next), [a, b]).scene)
+        XCTAssertEqual(after.shaping.pattern, .profile(first))
+        XCTAssertEqual(after.shaping.reach, .only([box]))
+        XCTAssertEqual(after.shaping.sourceRadius, 0.4)
+        XCTAssertEqual(after.shaping.group, "Lamps")
+
+        guard let edit = try scene.matching("shaping.sourceRadius", of: .settings, with: [b, a]) else { return XCTFail("nothing to match") }
+        let matched = try light(a, in: DocumentReducer.apply(command: edit.command, to: scene, selection: SelectionState()).get().snapshot)
+        XCTAssertEqual(matched.shaping.sourceRadius, 0.4)
+        XCTAssertNil(matched.shaping.group)
+    }
+
     func testMatchingGivesTheOthersOneValue() throws {
         let spot = LightData(kind: .spot(innerConeDegrees: 20, outerConeDegrees: 40), intensity: 9, range: 4)
         let a = add("Spot", .light(spot)), b = add("Sun", .light(.init(kind: .directional, intensity: 3))), c = add("Lamp", .light(.init(kind: .spot(innerConeDegrees: 5, outerConeDegrees: 60), intensity: 9)))

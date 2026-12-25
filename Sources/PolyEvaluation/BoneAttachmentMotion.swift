@@ -344,7 +344,7 @@ public enum BoneAttachmentMotion {
     /// Copies objects, also to other projects. What is attached to a character that is not copied has nothing to hold it there,
     /// so the copy also knows how it stands free, in the place where it is now.
     public static func copy(_ ids: [ObjectID], in scene: DocumentSnapshot, at moment: Moment) throws -> ObjectClip {
-        let (lost, characters) = scene.leftBehind(by: ids)
+        let ids = scene.withCompanions(ids), (lost, characters) = scene.leftBehind(by: ids)
         guard !characters.isEmpty else { return try scene.copyObjects(ids) }
         var stage = scene
         stage.isReadOnly = false
