@@ -7835,6 +7835,10 @@
           "overwrite" : {
             "description" : "Replace files that are already there. Default false.",
             "type" : "boolean"
+          },
+          "unlit" : {
+            "description" : "Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false.",
+            "type" : "boolean"
           }
         },
         "required" : [

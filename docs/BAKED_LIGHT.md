@@ -49,7 +49,7 @@ An object that only casts a shadow, a changed color and motion in a clip are not
 
 * **GLB and glTF** write the light map as the second UV map and the image as `MOZ_lightmap`. MacPoly reads both back. That extension is not part of core glTF, so many engines need a plug-in for it, or the image set by hand.
 * **FBX** writes the second UV map too. FBX has no place for a light image, so it lies in a folder beside the file. The export notes name the image and its strength.
-* **Light in the points** is multiplied into the first vertex color layer of GLB and FBX files. Show such objects with an unlit material, because lamps in the engine would light them twice. Light above 1 is scaled down for the whole project, and the export notes name the factor. Reading the file back gives painted colors with the light in them.
+* **Light in the points** is multiplied into the first vertex color layer of GLB and FBX files. Show such objects with an unlit material, because lamps in the engine would light them twice. For GLB and glTF, turn on **Keep the baked light as it is** in the export window, and the file brings unlit materials along (`KHR_materials_unlit`). Glowing and glass materials stay as they are, because an unlit material can be neither. For FBX, choose an unlit material in the engine. Light above 1 is scaled down for the whole project, and the export notes name the factor. Reading the file back gives painted colors with the light in them.
 * **OBJ, USD and Blender files** leave the light out and say so.
 * Detail levels that MacPoly reduces by itself have one UV map and no colors in their points, so they go without light. Choose **Make Editable** for a level and bake it as well.
 

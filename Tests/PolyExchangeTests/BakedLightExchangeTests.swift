@@ -86,6 +86,62 @@ final class BakedLightExchangeTests: XCTestCase {
         XCTAssertNotNil(result.snapshot.objects[made.object]?.kind.meshData?.materialSlots.first?.flatMap { result.snapshot.materials[$0] }?.bakedLight)
     }
 
+    /// Lamps in the engine leave an unlit material alone. The same material on an object without baked light stays as it was.
+    func testObjectsWithLightInPointsCanBeUnlit() throws {
+        var made = try scene()
+        let data = try XCTUnwrap(made.doc.objects[made.object]?.kind.meshData), wall = try XCTUnwrap(data.materialSlots[0])
+        made.doc.materials[wall]?.bakedLight = nil
+        made.doc.materials[wall]?.metallicFactor = 1
+        made.doc.materials[wall]?.clearcoatFactor = 1
+        var lamp = MaterialResource(name: "Lamp", baseColorFactor: [1, 1, 1, 1])
+        lamp.emissiveFactor = [1, 1, 1]
+        made.doc.materials[lamp.id] = lamp
+        let cube = MeshHandle.cube(), lit = try cube.settingPointLight([SIMD3<Float>](repeating: [0.5, 0.5, 0.5], count: cube.cornerCount))
+        made.doc.meshes[lit.meshID] = lit
+        func add(_ name: String, _ mesh: MeshHandle, _ slots: [MaterialID?]) {
+            let object = SceneObject(name: name, collectionID: made.doc.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: slots)))
+            made.doc.objects[object.id] = object
+            made.doc.objectOrder.append(object.id)
+            made.doc.collections[made.doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        add("Lit", lit, [wall])
+        add("Bare", lit, [])
+        add("Bulb", lit, [lamp.id])
+
+        func materials(_ unlit: Bool) throws -> (byObject: [String: [String: Any]], used: [String], notes: [String]) {
+            var options = GLBExportOptions(approvedLosses: all)
+            options.unlit = unlit
+            let (data, report) = try GLBExporter.exportGLB(snapshot: made.doc, options: options)
+            let length = Int(data[12]) | Int(data[13]) << 8 | Int(data[14]) << 16
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data.subdata(in: 20..<20 + length)) as? [String: Any])
+            let list = json["materials"] as? [[String: Any]] ?? [], meshes = json["meshes"] as? [[String: Any]] ?? []
+            var found = [String: [String: Any]]()
+            for node in json["nodes"] as? [[String: Any]] ?? [] {
+                guard let index = node["mesh"] as? Int, let name = node["name"] as? String else { continue }
+                found[name] = ((meshes[index]["primitives"] as? [[String: Any]])?.first?["material"] as? Int).map { list[$0] } ?? [:]
+            }
+            XCTAssertNil(json["extensionsRequired"])
+            return (found, json["extensionsUsed"] as? [String] ?? [], report.informationalNotes)
+        }
+        func isUnlit(_ material: [String: Any]?) -> Bool { (material?["extensions"] as? [String: Any])?["KHR_materials_unlit"] != nil }
+
+        let plain = try materials(false)
+        XCTAssertFalse(plain.byObject.values.contains(where: isUnlit))
+        XCTAssertFalse(plain.used.contains("KHR_materials_unlit"))
+        let unlit = try materials(true)
+        XCTAssertEqual(Set(unlit.byObject.filter { isUnlit($0.value) }.keys), ["Lit", "Bare"])
+        XCTAssertTrue(unlit.used.contains("KHR_materials_unlit"))
+        let paint = try XCTUnwrap(unlit.byObject["Lit"]), surface = try XCTUnwrap(paint["pbrMetallicRoughness"] as? [String: Any])
+        XCTAssertEqual((paint["extensions"] as? [String: Any])?.count, 1)
+        XCTAssertEqual(surface["metallicFactor"] as? Double, 0)
+        XCTAssertEqual(try XCTUnwrap(surface["baseColorFactor"] as? [Double])[0], 0.5, accuracy: 1e-6)
+        XCTAssertEqual((unlit.byObject["Crate"]?["pbrMetallicRoughness"] as? [String: Any])?["metallicFactor"] as? Double, 1)
+        XCTAssertTrue(unlit.notes.contains { $0.contains("KHR_materials_unlit") && $0.contains("Lamp") }, "\(unlit.notes)")
+
+        XCTAssertTrue(ExchangeRegistry.preflight(.fbx, snapshot: made.doc, unlit: true).isBlocked)
+        XCTAssertFalse(ExchangeRegistry.preflight(.gltf, snapshot: made.doc, unlit: true).isBlocked)
+    }
+
     /// Light in points is part of the first vertex colors. Everything shares one scale, so that files fit together.
     func testLightInPointsGoesIntoTheVertexColors() throws {
         var made = try scene()

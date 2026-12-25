@@ -3066,6 +3066,8 @@ type GameAssetExportTool struct {
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Replace files that are already there. Default false.
 	Overwrite *bool `json:"overwrite,omitempty"`
+	// Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false.
+	Unlit *bool `json:"unlit,omitempty"`
 }
 
 // GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.

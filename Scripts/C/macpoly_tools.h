@@ -2694,6 +2694,7 @@ typedef struct {
     const char *output_directory; /* Folder for one file per object. Made when it is not there. */
     const char *output_path; /* One file for all objects, ending in the format's own extension. */
     mp_flag overwrite; /* Replace files that are already there. Default false. */
+    mp_flag unlit; /* Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false. */
 } mp_tool_game_asset_export_settings;
 /* Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
 static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_game_asset_export_settings settings) {
@@ -2711,6 +2712,7 @@ static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_g
     mp_set_text(&w, "outputDirectory", settings.output_directory);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_flag(&w, "overwrite", settings.overwrite);
+    mp_set_flag(&w, "unlit", settings.unlit);
     return mp_tool(scene, "game_asset_export", mp_end(&w));
 }
 

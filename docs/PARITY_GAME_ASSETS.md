@@ -111,7 +111,7 @@ A game draws an object once for every material on it. A low-poly figure with nin
 - A picture holds 256 colors. More colors get another picture and material.
 - Swatches are as large as the number of colors allows and every corner points to the middle of one. GLB and glTF ask for nearest sampling without smaller copies. In an engine that makes them anyway, colors stay pure down to 4 pixels for up to 16 colors, and 16 pixels for 256.
 
-From the command line, add `--join-colors` to `exchange preflight` or `exchange export`. Agents and scripts pass `joinColors` to `game_asset_export`, and `game_asset_check` with an engine or format tells the saving. To share one material inside the project itself, use `game_asset_palette` or [shared textures](TEXTURE_SETS.md).
+From the command line, add `--join-colors` to `exchange preflight` or `exchange export`. There, `--unlit` gives objects with [light in their points](BAKED_LIGHT.md) unlit materials in GLB and glTF files, as `unlit` does for `game_asset_export`. Agents and scripts pass `joinColors` to `game_asset_export`, and `game_asset_check` with an engine or format tells the saving. To share one material inside the project itself, use `game_asset_palette` or [shared textures](TEXTURE_SETS.md).
 
 ## Lights in GLB
 

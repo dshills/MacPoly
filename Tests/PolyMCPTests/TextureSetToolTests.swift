@@ -1,5 +1,6 @@
 import PolyCore
 import PolyEvaluation
+import PolyExchange
 @testable import PolyMCP
 import XCTest
 
@@ -132,6 +133,16 @@ final class TextureSetToolTests: XCTestCase {
         XCTAssertTrue(lit)
         let again = await call(["objects": names(["Crate_low"]), "again": .bool(true)])
         XCTAssertFalse(again.isError, "\(again)")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for unlit in [false, true] {
+            let sent = await registry.callTool(name: "game_asset_export", arguments: [
+                "objects": names(["Crate_low"]), "engine": .string("godot"), "outputPath": .string(folder.appendingPathComponent("\(unlit).glb").path), "unlit": .bool(unlit),
+                "allowLoss": .array(ExchangeLossCode.allCases.map { .string($0.rawValue) })])
+            XCTAssertFalse(sent.isError, "\(sent)")
+            let notes = report(sent)?["notes"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            XCTAssertTrue(notes.contains { $0.contains("vertex colors") && $0.contains("KHR_materials_unlit") == unlit }, "\(notes)")
+        }
         for bad in [["into": .string("air")], ["into": .string("points"), "size": .int(64)]] as [[String: JSONValue]] {
             let refused = await call(bad.merging(["objects": names(["Crate_low"])]) { a, _ in a })
             XCTAssertTrue(refused.isError, "\(bad)")

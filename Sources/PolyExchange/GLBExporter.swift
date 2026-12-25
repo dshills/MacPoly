@@ -819,7 +819,7 @@ public enum GLBExporter {
         if checkedMaterialIDs.contains(where: { source.materials[$0]?.bakedLight != nil }) {
             informationalNotes.append("Baked light is the second UV map, and its image is in \(bakedLightExtension). Engines without that extension need the image set by hand.")
         }
-        if let note = snapshot.pointLightNote(scopeIDs) { informationalNotes.append(note) }
+        if let note = snapshot.pointLightNote(scopeIDs, unlit: options.unlit) { informationalNotes.append(note) }
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",
@@ -2287,6 +2287,7 @@ public enum GLBExporter {
             let id: MaterialID?
             let maps: [UInt32]
             let tint: SIMD4<Float>
+            var unlit = false
         }
         var materialIndexByID: [MaterialKey: Int] = [:]
         var materialNameAllocator = UniqueNameAllocator()
@@ -2353,14 +2354,22 @@ public enum GLBExporter {
             return texIdx
         }
 
-        func ensureMaterial(_ matID: MaterialID?, maps: [UInt32]) throws -> Int? {
-            guard let matID, let mat = plan.snapshot.materials[matID] else { return nil }
-            let key = MaterialKey(id: matID, maps: maps, tint: .one)
+        func ensureMaterial(_ matID: MaterialID?, maps: [UInt32], unlit asked: Bool = false) throws -> Int? {
+            let own = matID.flatMap { plan.snapshot.materials[$0] }
+            guard var mat = own ?? (asked ? MaterialResource(name: "Unlit", baseColorFactor: [1, 1, 1, 1]) : nil) else { return nil }
+            let unlit = asked && !mat.needsEngineLight
+            let key = MaterialKey(id: own == nil ? nil : matID, maps: maps, tint: .one, unlit: unlit)
             if let existing = materialIndexByID[key] { return existing }
             func info(_ index: Int, _ binding: TextureBinding?) -> [String: Any] {
                 var result: [String: Any] = ["index": index]
                 if let id = binding?.uvLayerID, let set = maps.firstIndex(of: id) { result["texCoord"] = set }
                 return result
+            }
+
+            if unlit {
+                // Only the color counts. The roughness is for readers that do not know the extension.
+                (mat.metallicFactor, mat.roughnessFactor, mat.clearcoatFactor, mat.ior) = (0, 0.9, 0, 1.5)
+                (mat.metallicRoughnessTexture, mat.normalTexture, mat.occlusionTexture, mat.emissiveTexture, mat.bakedLight) = (nil, nil, nil, nil, nil)
             }
 
             let matName = materialNameAllocator.allocate(mat.name, fallback: "Material")
@@ -2480,6 +2489,10 @@ public enum GLBExporter {
                 matExtensions[Self.bakedLightExtension] = lightInfo
                 extensionsUsed.insert(Self.bakedLightExtension)
             }
+            if unlit {
+                matExtensions["KHR_materials_unlit"] = [String: Any]()
+                extensionsUsed.insert("KHR_materials_unlit")
+            }
             if !matExtensions.isEmpty {
                 matObj["extensions"] = matExtensions
             }
@@ -2548,7 +2561,9 @@ public enum GLBExporter {
             if let contentKey = nodePlan.meshContentKey,
                let evalMesh = plan.packet.meshes[contentKey] {
                 let maps = mapOrder(evalMesh.meshHandle, lights: lightMaps)
-                let resolvedSlotMaterials: [Int?] = try nodePlan.materialSlots.map { try ensureMaterial($0, maps: maps) }
+                let unlit = plan.options.unlit && evalMesh.meshHandle.hasPointLight
+                let slotIDs = unlit && nodePlan.materialSlots.isEmpty ? [nil] : nodePlan.materialSlots
+                let resolvedSlotMaterials: [Int?] = try slotIDs.map { try ensureMaterial($0, maps: maps, unlit: unlit) }
                 let hasSkinOrMorph = (nodePlan.skinBinding != nil) || !nodePlan.shapeKeys.isEmpty
                 let shareKey = MeshShareKey(
                     contentKey: contentKey,
@@ -2681,10 +2696,10 @@ public enum GLBExporter {
         // A glTF mesh owns its primitive materials. Keep one set of vertex/index
         // accessors per prototype and vary only the lightweight mesh declarations.
         var tintMaterials: [MaterialKey: Int] = [:]
-        func tintedMaterial(_ id: MaterialID?, color: SIMD4<Float>, maps: [UInt32]) throws -> Int? {
-            let key = MaterialKey(id: id, maps: maps, tint: color)
+        func tintedMaterial(_ id: MaterialID?, color: SIMD4<Float>, maps: [UInt32], unlit: Bool) throws -> Int? {
+            let key = MaterialKey(id: id, maps: maps, tint: color, unlit: unlit)
             if let cached = tintMaterials[key] { return cached }
-            let original = try ensureMaterial(id, maps: maps)
+            let original = try ensureMaterial(id, maps: maps, unlit: unlit)
             if color == .one { return original }
             var mat = original.map { materialsJSON[$0] } ?? [:]
             var pbr = mat["pbrMetallicRoughness"] as? [String: Any] ?? [
@@ -2728,7 +2743,7 @@ public enum GLBExporter {
                     var parts = primitives
                     for i in slots.indices {
                         let material = PlacementExport.material(host, slot: slots[i])
-                        if let index = try tintedMaterial(material, color: p.color, maps: maps) {
+                        if let index = try tintedMaterial(material, color: p.color, maps: maps, unlit: plan.options.unlit && mesh.meshHandle.hasPointLight) {
                             parts[i]["material"] = index
                         }
                     }

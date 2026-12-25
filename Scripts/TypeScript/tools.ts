@@ -2210,6 +2210,8 @@ export interface GameAssetExportTool {
   readonly outputPath?: string;
   /** Replace files that are already there. Default false. */
   readonly overwrite?: boolean;
+  /** Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false. */
+  readonly unlit?: boolean;
 }
 
 export interface GameAssetFarPictureTool {

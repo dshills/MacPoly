@@ -60,6 +60,7 @@ extension MCPToolRegistry {
                     "clips": clips,
                     "frame": S.integer("Freeze this frame instead of including the clips."),
                     "joinColors": S.boolean("Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false."),
+                    "unlit": S.boolean("Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false."),
                     "blinking": S.boolean("Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true."),
                     "allowLoss": S.array(items: S.string("Code.", enumValues: ExchangeLossCode.allCases.map(\.rawValue)),
                                          description: "Losses you accept, by the codes that game_asset_check reports."),
@@ -327,7 +328,7 @@ extension MCPToolRegistry {
             guard let known = code.stringValue.flatMap(ExchangeLossCode.init(rawValue:)) else { throw Self.invalid("Unknown code in 'allowLoss'. Use \(ExchangeLossCode.allCases.map(\.rawValue).joined(separator: ", ")).") }
             return known
         })
-        let frame = args["frame"]?.intValue, overwrite = args["overwrite"]?.boolValue ?? false, atOrigin = args["atOrigin"]?.boolValue ?? false, joins = args["joinColors"]?.boolValue ?? false
+        let frame = args["frame"]?.intValue, overwrite = args["overwrite"]?.boolValue ?? false, atOrigin = args["atOrigin"]?.boolValue ?? false, joins = args["joinColors"]?.boolValue ?? false, unlit = args["unlit"]?.boolValue ?? false
 
         var jobs = [(url: URL, scene: DocumentSnapshot, ids: [ObjectID])](), refused = [ExportRefusal]()
         func refuse(_ ids: [ObjectID], _ error: MCPToolError, codes: Set<String> = []) {
@@ -359,7 +360,7 @@ extension MCPToolRegistry {
                 refuse(job.ids, MCPToolError(code: "FILE_EXISTS", message: "\(job.url.path) is already there.", suggestedAction: "Pass overwrite, or choose another place."))
                 continue
             }
-            let report = ExchangeRegistry.preflight(format, snapshot: job.scene, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame, gameAssets: engine, joinsColors: joins)
+            let report = ExchangeRegistry.preflight(format, snapshot: job.scene, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame, gameAssets: engine, joinsColors: joins, unlit: unlit)
             if report.isBlocked {
                 refuse(job.ids, MCPToolError(code: "EXPORT_BLOCKED", message: "\(job.url.lastPathComponent): " + report.errors.map(Self.sentence).joined(separator: " ")))
                 continue
@@ -381,9 +382,10 @@ extension MCPToolRegistry {
             do {
                 try FileManager.default.createDirectory(at: job.url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let report = try ExchangeRegistry.write(format, snapshot: job.scene, to: job.url, selection: SelectionState(selectedObjectIDs: job.ids), frame: frame,
-                                               approved: sampled ? approved.union([.animation]) : approved, overwrite: overwrite, gameAssets: engine, joinsColors: joins)
+                                               approved: sampled ? approved.union([.animation]) : approved, overwrite: overwrite, gameAssets: engine, joinsColors: joins, unlit: unlit)
                 if joins { join = report.materialJoin }
                 beside = report.filesBeside ?? []
+                if let light = job.scene.pointLightNote(job.scene.objectSubtrees(rootedAt: Set(job.ids)), unlit: unlit), !notes.contains(light) { notes.append(light) }
                 if let step = report.engineStep, !notes.contains(step) { notes.append(step) }
             } catch {
                 // A full disk or a closed folder stops the other files, too.

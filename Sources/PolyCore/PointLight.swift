@@ -88,6 +88,11 @@ private extension SIMD4<Float> {
     var lowThree: SIMD3<Float> { SIMD3(x, y, z) }
 }
 
+public extension MaterialResource {
+    /// Glow and glass are lost in an unlit material.
+    var needsEngineLight: Bool { emissiveFactor.max() > 0 || transmissionFactor > 0 }
+}
+
 public extension DocumentSnapshot {
     var hasPointLight: Bool { meshes.values.contains(where: \.hasPointLight) }
 
@@ -101,10 +106,16 @@ public extension DocumentSnapshot {
     }
 
     /// What to know about light in the colors of a file with these objects, or with all of them. Nil when they have none.
-    func pointLightNote(_ ids: Set<ObjectID>? = nil) -> String? {
-        let lit = objects.contains { ids?.contains($0.key) ?? true && $0.value.kind.meshData.flatMap { meshes[$0.meshID] }?.hasPointLight == true }
-        guard lit else { return nil }
+    /// With `unlit`, the file gives them materials that no lamp of the engine changes.
+    func pointLightNote(_ ids: Set<ObjectID>? = nil, unlit: Bool = false) -> String? {
+        let data = objects.filter { ids?.contains($0.key) ?? true }.compactMap { $0.value.kind.meshData }.filter { meshes[$0.meshID]?.hasPointLight == true }
+        guard !data.isEmpty else { return unlit ? "Nothing here has light in its points, so no material became unlit." : nil }
         let peak = pointLightPeak, more = peak > 1.0005 ? " Multiply by \(peak.formatted(.number.precision(.significantDigits(3)).locale(Locale(identifier: "en_US_POSIX")))) for its full strength." : ""
+        if unlit {
+            let kept = Set(data.flatMap { $0.materialSlots.compactMap { $0 } }).compactMap { materials[$0] }.filter(\.needsEngineLight).map(\.name).sorted()
+            return "Light in the points is part of the vertex colors, and unlit materials (KHR_materials_unlit) keep lamps in the engine away from it.\(more)"
+                + (kept.isEmpty ? "" : " An unlit material cannot glow or be glass, so these stay as they are: \(kept.joined(separator: ", ")).")
+        }
         return "Light in the points is part of the vertex colors. Show these objects with an unlit material, or lamps in the engine light them twice.\(more)"
     }
 }
