@@ -105,9 +105,9 @@ final class ReliefDirectionTests: XCTestCase {
         }
         // Earlier versions kept the picture and turned it with a negative scale. Other programs do that too.
         let text = try USDExporter.exportUSDA(snapshot: scene(), options: .init(approvedLosses: every))
-        XCTAssertTrue(text.usda.contains("float4 inputs:scale = (1, 1, 2, 1)"), "The common form, at half strength")
-        let old = text.usda.replacingOccurrences(of: "scale = (1, 1, 2, 1)", with: "scale = (1, -1, 2, 1)").replacingOccurrences(of: "bias = (-0.5, -0.5, -1, 0)", with: "bias = (-0.5, 0.5, -1, 0)")
-        XCTAssertNotEqual(old, text.usda)
+        XCTAssertTrue(text.usdaString.contains("float4 inputs:scale = (1, 1, 2, 1)"), "The common form, at half strength")
+        let old = text.usdaString.replacingOccurrences(of: "scale = (1, 1, 2, 1)", with: "scale = (1, -1, 2, 1)").replacingOccurrences(of: "bias = (-0.5, -0.5, -1, 0)", with: "bias = (-0.5, 0.5, -1, 0)")
+        XCTAssertNotEqual(old, text.usdaString)
         let place = root.appendingPathComponent("old"), file = place.appendingPathComponent("Old.usda")
         for path in text.textures.keys {
             let target = place.appendingPathComponent(path)
