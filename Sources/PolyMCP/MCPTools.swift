@@ -5172,7 +5172,7 @@ internal struct MCPToolRegistry: Sendable {
         let path = try requireString("path", in: args)
         let url = resolvePathURL(path)
         let loaded = try PackageReader().read(at: url)
-        try await host.replaceDocument(snapshot: loaded.snapshot, selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
+        try await host.replaceDocument(snapshot: loaded.snapshot.carryingFigures(), selection: loaded.snapshot.defaultInitialSelection, fileURL: url)
         // A project that was already open may hold edits that are not in the file.
         let current = await host.readSnapshot()
         return .json(.object([

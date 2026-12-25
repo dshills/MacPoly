@@ -164,11 +164,18 @@ public extension DocumentSnapshot {
             .union(rigs.filter { if case .held = $0.verdict { true } else { false } }.flatMap(\.members))
         for id in result.matched where !stuck.contains(id) {
             guard var object = after.objects[id], let part = known.pairs[id].flatMap({ file.objects[$0] }), let source = part.importSource else { continue }
-            if let old = object.importSource, old.part == source.part, !effectiveLocked(objectID: id), !animated.contains(id) {
+            // In the file this piece now hangs below the body. Its place there says nothing about one that hangs elsewhere here.
+            let isElsewhere = part.parentID.map { up in file.skeletons.values.contains { $0.carrier?.objectID == up } && object.parentID.flatMap { known.pairs[$0] } != up } ?? false
+            if let old = object.importSource, old.part == source.part, !effectiveLocked(objectID: id), !animated.contains(id), !isElsewhere {
                 let next = object.transform.following(from: old.transform, to: source.transform)
                 if next != object.transform {
                     object.transform = next
                     result.moved.append(id)
+                }
+                // The skeleton is measured from the place that the body has in the new file.
+                for rig in rigs where rig.verdict == .take || rig.verdict == .same {
+                    guard after.skeletons[rig.mine.id]?.carrier?.objectID == id, let theirs = file.skeletons[rig.theirs.id]?.carrier, theirs.objectID == part.id else { continue }
+                    after.skeletons[rig.mine.id]?.carrier?.inverse = theirs.inverse
                 }
             }
             // A figure knows its moves already, without those that were not wanted.
@@ -321,7 +328,7 @@ public extension DocumentSnapshot {
             data.materialSlots = data.materialSlots.map { slot in slot.flatMap { before.materials[$0] == nil ? nil : $0 } }
             objects[id]?.kind = .mesh(data)
         }
-        let plan = try LibraryService.prepare(.append, source: part, path: file.name, destination: self), ns = plan.namespace
+        let plan = try LibraryService.prepare(.append, source: part, path: file.name, destination: self, isFile: true), ns = plan.namespace
         self = plan.transition.after
         environment = before.environment
         renderSettings = before.renderSettings
