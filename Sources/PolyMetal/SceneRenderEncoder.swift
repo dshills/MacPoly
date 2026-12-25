@@ -950,7 +950,6 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
         draw(visibleInstances, .solid)
         if let glass {
-            let forward = packet.activeCamera.forward
             var frosted = !packet.instanceBatches.isEmpty
             let clear = visibleInstances.filter { instance in
                 guard let mesh = passMesh(instance.contentKey, object: instance.objectID, packet: packet, table: table, known: &meshes) else { return false }
@@ -960,17 +959,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     if surface.part(glassApart: true) == .clear { found = true; frosted = frosted || surface.isFrosted }
                 }
                 return found
-            }.sorted { simd_dot($0.worldBounds.center, forward) > simd_dot($1.worldBounds.center, forward) }
+            }
             var behind = ClearScene()
             if let stage { behind.ground = SIMD4(stage.uniforms.ground.w, 1, 1, 0) } else if backdrop != nil && !transparentBg && !forRender { behind.ground.z = 1 }
             behind.ground.w = frosted ? 1 : 0
-            let order = LiveGlass.order(clear, packet: packet), steps = (order.max() ?? 0) + 1
             // Placed copies are not sorted, so they are drawn first and show only solid things.
             let hasBatches = !packet.instanceBatches.isEmpty
-            for step in 0..<steps where !clear.isEmpty || hasBatches {
-                let group = zip(clear, order).filter { $0.1 == step }.map(\.0)
+            var rounds = LiveGlass.rounds(clear, packet: packet)
+            if rounds.isEmpty, hasBatches { rounds = [.init()] }
+            for (step, round) in rounds.enumerated() {
+                let group = round.instances
                 encoder.endEncoding()
-                let copied = glass.kind.copy(colorTarget, depthTarget, to: glass.pictures, blurred: frosted, on: commandBuffer)
+                let copied = glass.kind.copy(colorTarget, depthTarget, to: glass.pictures, after: step == 0 || (step == 1 && hasBatches) ? nil : rounds[step - 1],
+                                             blurred: frosted, on: commandBuffer)
                 let exits = MTLRenderPassDescriptor()
                 exits.colorAttachments[0].texture = glass.pictures.exitNormal
                 exits.colorAttachments[0].loadAction = .clear
