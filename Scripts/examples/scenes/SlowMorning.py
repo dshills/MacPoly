@@ -26,7 +26,7 @@ def build(s):
     steam(folder / "steam.png"); picture("Steam", "steam.png")
     half = half_fig(1)
     wood_maps(folder, "boards", TABLE); crust(folder); fig_skin(folder); fig_flesh(folder, half.ring); berry_skin(folder); petals(folder)
-    honey_look = honey_maps(folder, "honey"); label(folder / "label.png"); picture("Honey Label", "label.png")
+    honey_look = honey_maps(folder, "honey", cloudiness=.22); label(folder / "label.png"); picture("Honey Label", "label.png")
     worn(folder / "plate-shine.png", 640, 5, .34, 130, 26); worn(folder / "cup-shine.png", 512, 6, .30, 50, 18)
     for name, file, kinds in (("Table Boards", "boards", "cbs"), ("Baked Dough", "crust", "cbs"), ("Fig Skin", "figskin", "cbs"), ("Fig Threads", "figflesh", "cbs"),
                               ("Berry Bloom", "berry", "cs"), ("Swirled Honey", "honey", "cbs"), ("Petal Veins", "petals", "cb"), ("Plate Wear", "plate", "s"), ("Cup Wear", "cup", "s")):
@@ -60,7 +60,7 @@ def build(s):
     painted("Honeyed Wood", "Table Boards", (.66, .36, .12), .8, clearcoat=.7, clearcoatRoughness=.10)
     mat("Table Dust", (.050, .036, .025), 1.0)
 
-    mat("Butter", rough=.36, image=C, emissive=[.065, .050, .018])
+    mat("Butter", rough=.36, image=C, emissive=[.16, .095, .018])
     mat("Linen", (.93, .93, .92), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True,
         extra={"normalScale": 1.3, "sheenColor": [.10, .095, .085], "sheenRoughness": .6})
     mat("Linen Stripe", (.17, .25, .36), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True, extra={"normalScale": 1.3})
@@ -71,7 +71,7 @@ def build(s):
     mat("Clear Glass", (.97, .985, .98), .01, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
     mat("Water", (.80, .93, .88, .24), .01, transmission=1.0, ior=1.33, extra=glass)
     mat("Water Surface", (.92, .98, .96, .50), .01, transmission=1.0, ior=1.33, extra=glass)
-    mat("Honey", (1, 1, 1, .95), image="Swirled Honey", bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .5}, **honey_look)
+    mat("Honey", (.80, .47, .20, .95), image="Swirled Honey", bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .5}, **honey_look)
     mat("Paper Label", rough=.82, image="Honey Label", doubleSided=True)
     mat("Twine", (.50, .34, .17), .9)
     mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
@@ -79,7 +79,7 @@ def build(s):
     mat("Sheer Curtain", (.98, .96, .91, .50), .9, doubleSided=True, emissive=[.050, .046, .038], extra={"alphaMode": "blend"})
     mat("Garden", (0, 0, 0), 1.0, emissive=[2.6, 2.5, 2.2])
     steps({"op": "material.texture", "materialID": "Garden", "channel": "emissive", "imageID": "Garden Light"})
-    mat("Steam", rough=1.0, image="Steam", emissive=[.09, .085, .075], doubleSided=True, extra={"alphaMode": "blend"})
+    mat("Steam", (.5, .5, .5), 1.0, image="Steam", emissive=[.26, .245, .22], doubleSided=True, extra={"alphaMode": "blend"})
 
     def put(name, mesh, mats, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), smooth=0):
         s.mesh(name, mesh, mats, at, rot, scale)
@@ -124,8 +124,8 @@ def build(s):
     hx, hz = 2.11, -.25
     press(cloth, hx, hz, .47)
     turn1, turn2, size2 = (-62, 24, 0), (-64, -46, 0), (-.96, .96, .96)
-    fig1, fig2 = nestle(cloth, half, 2.16, 1.10, turn1), nestle(cloth, half, 1.66, 1.86, turn2, size2)
-    fig3 = nestle(cloth, fig(), 2.78, .52, (4, 40, -7), sink=.03)
+    fig1, fig2 = nestle(cloth, half, 2.52, 1.24, turn1), nestle(cloth, half, 1.66, 1.86, turn2, size2)
+    fig3 = nestle(cloth, fig(), 2.84, .36, (4, 40, -7), sink=.03)
     put("Crumpled Linen", linen(cloth), ["Linen", "Linen Stripe"], smooth=1)
     put("Loose Threads", loose_threads(cloth), "Linen")
     def on_cloth(x, z, r): return rest_height(cloth, x, z, r)
@@ -202,7 +202,7 @@ def build(s):
     dipper.slots = [1 if max(dipper.points[i][1] for i in f) < .47 else 0 for f in dipper.faces]
     put("Honey Dipper", dipper, ["Beech Wood", "Honeyed Wood"], add(start, (hx, hy, hz)), lean)
     # Honey clings to the head, sags below it and leaves in a thread.
-    coat = [(0, -.020), (.075, -.014), (.122, .022)] + [(.128 + .040 * sin(pi * (k + .5) / 13) + .0035 * cos(k * 2.0), .06 + .029 * k) for k in range(13)] + [(.075, .445), (.044, .475), (.0, .478)]
+    coat = [(0, -.020), (.075, -.014), (.122, .022)] + [(.108 + .042 * sin(pi * (k + .8) / 13.4) + .0085 * cos(tau * (.012 + .0278 * k) / .062), .057 + .0278 * k) for k in range(14)] + [(.075, .445), (.044, .475), (.0, .478)]
     cling = turned(coat, 24, lambda i, j, p: (j / 24, .2 + .5 * i / len(coat)))
     done = []
     for p in cling.points:
@@ -217,7 +217,7 @@ def build(s):
     run = curve([(-way[0] * q + .012 * sin(y * 30), y, -way[2] * q) for q, y in ((.392, .775), (.410, .735), (.398, .695), (.386, .655), (.396, .610), (.436, .545), (.466, .440), (.470, .33), (.465, .235))], 4)
     put("Honey Drip", pipe(run, lambda t: .015 + .010 * smoothstep(.2, 0, t) + .004 * sin(t * 11) + .014 * smoothstep(.82, .97, t), 9, lambda t, k: (k, .15 + .5 * t)), "Honey", (hx, hy, hz), smooth=1)
     paper = Sheet()
-    paper.rows([[((.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * sin(-.10 + .60 * u), .145 + .285 * v / 5 + .010 * u, (.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * cos(-.10 + .60 * u)) for u in [i / 8 - 1 for i in range(17)]] for v in range(6)],
+    paper.rows([[((.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * sin(-.24 + .56 * u), .165 + .275 * v / 5 + .010 * u, (.4635 + .012 * (abs(u) > .95) * (v in (0, 5))) * cos(-.24 + .56 * u)) for u in [i / 8 - 1 for i in range(17)]] for v in range(6)],
                lambda i, j, p: (j / 16, 1 - i / 5))
     put("Honey Label", paper, "Paper Label", (hx, hy, hz), smooth=1)
     cord = [((.368 + .006 * sin(5 * a)) * sin(a), .650 + .011 * (a / tau) + .004 * sin(3 * a), (.368 + .006 * sin(5 * a)) * cos(a)) for a in (.35 + tau * 2.02 * i / 36 for i in range(37))]
@@ -238,7 +238,7 @@ def build(s):
     put("Half Fig", half, ["Fig Skin", "Fig Flesh"], fig1, turn1)
     put("Fig", fig(), "Fig Skin", fig3, (4, 40, -7), smooth=1)
     s.instance("Half Fig", "Second Half Fig", fig2, turn2, size2)
-    berries = [(-.78, 1.52), (-.98, 1.62), (-.86, 1.72), (-.62, 1.66), (-1.16, 1.86), (-.40, 1.88), (-1.02, .98), (2.46, 1.56), (2.62, 1.42), (2.30, 1.76), (1.18, 1.86)]
+    berries = [(-.78, 1.52), (-.98, 1.62), (-.86, 1.72), (-.62, 1.66), (-1.16, 1.86), (-.40, 1.88), (-1.02, .98), (2.10, 1.42), (2.26, 1.56), (2.44, 1.84), (1.18, 1.86)]
     berry = blueberry()
     put("Blueberry", berry, "Blueberry Skin", smooth=1)
     for k, (x, z_) in enumerate(berries):

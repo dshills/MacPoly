@@ -36,7 +36,7 @@ def hexes(text): return [tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in 
 TONES = {
     "leaf": hexes("2c4820 476c2d 698d3e 95af5a c0cc86"),
     "beech": hexes("8a5a30 b17c46 cda066 dfba84"),
-    "butter": hexes("efc458 f7d878 fbe69a fdefb8"),
+    "butter": hexes("f3b650 fbcb74 ffdb98 ffecc2"),
     "straw": hexes("8f7440 b99a5c d8bf84 ead9ab"),
     "clay": hexes("7a4a30 9c6644 b9815a cf9d76"),
 }
@@ -296,7 +296,7 @@ def wood_maps(folder, name, boards, wide=3072, deep=288, seed=31):
                 for x in range(int(cx - rx * 1.2), int(cx + rx * 1.2)):
                     a, q = atan2((y - cy) / ry, (x - cx) / rx), hypot((x - cx) / rx, (y - cy) / ry)
                     wave = .014 * noise(cos(a) * 3, sin(a) * 3, n)
-                    there = smoothstep(-.45, .25, noise(cos(a) * 1.7 + 4, sin(a) * 1.7, n) + .25 * noise(a * 9, n, 3) + .15)
+                    there = .15 + .85 * smoothstep(-.45, .25, noise(cos(a + 2.6) * 1.7 + 4, sin(a + 2.6) * 1.7, n) + .25 * noise(a * 9, n, 3) + .15)
                     line = exp(-((q - 1 - wave) / .030) ** 2) + .40 * exp(-((q - .93 - wave) / .05) ** 2) + .5 * exp(-((q - .84 - 2 * wave) / .018) ** 2) * (noise(a * 2, n) > 0)
                     dark[y * width + x % width] *= 1 - .62 * min(1, line) * there * (.85 + .3 * noise(x * .11, y * .3)) - .05 * (q < .93)
                     dull[y * width + x % width] -= .10 * min(1, line) * there
@@ -396,7 +396,7 @@ BOARD_LONG = 7.2  # units along the picture of the boards
 TABLE = [board((92, 58, 36), (150, 108, 72), .42, 20, .060, .080, knots=((.38, .34, 15),), stains=.6),
          board((62, 39, 25), (112, 77, 50), 1.7, 60, .030, .110, stains=1.0),
          board((102, 66, 40), (166, 122, 82), .56, 8, .085, .070, knots=((.74, .66, 20), (.2, .2, 7)), split=430, stains=.4),
-         board((76, 53, 38), (128, 96, 70), -.8, 90, .020, .140, stains=.7, cups=((.5, .5, 134, 80),)),
+         board((76, 53, 38), (128, 96, 70), -.8, 90, .020, .140, stains=.7, cups=((.5, .63, 134, 80),)),
          board((70, 42, 26), (126, 84, 54), .64, 34, .070, .100, knots=((.56, .3, 12),), stains=.8),
          board((166, 116, 70), (204, 156, 104), 2.0, 160, .010, .040, pores=.45, wear=.15, stains=0)]
 
@@ -449,7 +449,7 @@ def honey_maps(folder, name, thin=(255, 206, 104), deep=(236, 160, 58), cloudine
     jpeg(folder / f"{name}.png", 82)
     bumps(folder / f"{name}-bumps.png", wide, high, h, .05, .05, 74)
     shine(folder / f"{name}-shine.png", wide, high, rough, 70)
-    return dict(transmission=1 - .55 * cloudiness, ior=1.49, subsurface=.5, subsurfaceColor=[1, .60, .16])
+    return dict(transmission=1 - .55 * cloudiness, ior=1.49)
 
 
 def label(path, width=360, height=230):
@@ -871,7 +871,7 @@ def croissant(seed=3):
         up = .062 * puffs[k, side] * (1 - .20 * k / 4) * (1 + .22 * noise(a * 1.3, k * 5 + side, 3))
         if k == 0: return up * (1 - .22 * (1 - q) ** 2) - .010 * smoothstep(.86, 1, q)
         up = -.040 * (1 - smoothstep(0, .3, q)) + up * smoothstep(-.05, .72, q) - .010 * smoothstep(.86, 1, q)
-        return up * (1 - .8 * smoothstep(.6, 1, q)) if k == 4 else up
+        return up * (1 - .95 * smoothstep(.45, .97, q)) if k == 4 else up
     def band(k, side):
         """k = 0 is the middle turn, which has a lip on both sides."""
         low, high = (-.30 * pi, 1.30 * pi) if k < 4 else (-.5 * pi, 1.5 * pi)
@@ -897,7 +897,9 @@ def croissant(seed=3):
             vs.append(clamp(v + (.0 if not under else (-.03 if v > .5 else .03))))
         if k == 4:
             tip = mul((sum(p[0] for p in rows[-1]), sum(p[1] for p in rows[-1]), sum(p[2] for p in rows[-1])), 1 / (around + 1))
-            rows += [[mix(p, tip, .35) for p in rows[-1]], [tip] * (around + 1)]
+            back = rows[-3]
+            tip = add(tip, mul(unit(sub(tip, mul((sum(p[0] for p in back), sum(p[1] for p in back), sum(p[2] for p in back)), 1 / (around + 1)))), .045))
+            rows += [[mix(p, tip, .45) for p in rows[-1]], [tip] * (around + 1)]
             vs += [.99, 1.0]
         m.rows(rows, lambda i, j, p: crust_uv(strip, j / around, vs[i]), flip=(side > 0 if k else True))
     for k in range(4, 0, -1):
@@ -1174,12 +1176,12 @@ def steam(path, width=256, height=512):
             cx = (x + side * t * 2 + wave) * width
             cy = (1 - t - .025 * sin(2 * speed * t + start) * t * 3) * height
             wide = thin * (4.5 + 20 * t)
-            k = power * smoothstep(0, .06, t) * smoothstep(top, top * .35, t) * (.6 + .4 * sin(9 * t + start * 3)) * .055 * (5 / wide) ** .5
+            k = power * smoothstep(0, .06, t) * smoothstep(top * .8, top * .12, t) * (.6 + .4 * sin(9 * t + start * 3)) * .055 * (5 / wide) ** .5
             for yy in range(max(0, int(cy - wide * 1.6)), min(height, int(cy + wide * 1.6) + 1)):
                 for xx in range(max(0, int(cx - wide * 2.4)), min(width, int(cx + wide * 2.4) + 1)):
                     d = (xx - cx) / wide * (1.5 if xx < cx else .8)  # sharp on one side, soft on the other
                     h[yy * width + xx] += k * exp(-d * d - ((yy - cy) / wide) ** 2)
-    def pixel(x, y): return (255, 250, 242, 255 * (1 - exp(-h[y * width + x])) * .55 * smoothstep(0, .12, min(x, width - 1 - x) / width))
+    def pixel(x, y): return (255, 250, 242, 255 * (1 - exp(-h[y * width + x])) * .42 * smoothstep(0, .12, min(x, width - 1 - x) / width))
     png(path, width, height, pixel)
 
 
