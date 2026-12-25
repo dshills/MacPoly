@@ -4891,10 +4891,25 @@ kernel void ink_lines_kernel(
     uint owned = inkLook(guide.read(uint2(clamp(near, int2(0), size - 1))).w);
     if (closed > 0.0f && owned != 0u) {
         AnimeLook a = animeLook(owned, tiles);
-        float deep = closed / (looked * 255.0f);
-        color.rgb *= mix(float3(1.0f), a.shadow, deep);
-        // Above 1 the deepest places go on to the accent, as the dark gaps between strands of hair.
-        if (a.contact > 1.0f) color.rgb *= mix(float3(1.0f), a.accent, (a.contact - 1.0f) * smoothstep(0.30f, 0.75f, deep));
+        float deep = closed / (looked * 255.0f), narrow = 0.0f, dark = max(a.contact - 1.0f, 0.0f);
+        // Above 1 the shade gathers in narrow grooves, as between strands of hair, and goes on to the accent there. A broad hollow, as
+        // under a layer of hair, is as deep all around and gets quieter instead.
+        if (dark > 0.0f && deep > 0.02f) {
+            InkPlace here = inkPlace(guide, clamp(near, int2(0), size - 1), ink);
+            float pixels = min(a.contactSize * ink.view.y * 0.5f * float(ink.size.y) / (ink.more.z > 0.5f ? max(here.away, 1e-4f) : 1.0f), 160.0f), around = 0.0f;
+            // The shade comes in a pattern of 4 by 4 pixels. Each of its places is read once here, so that none of it shows.
+            float inside = 0.0f;
+            for (uint k = 0u; k < 16u; ++k) {
+                int2 place = int2(int(k & 3u), int(k >> 2u)) - 2;
+                float angle = (float((k * 7u) & 15u) + 0.5f) * 0.3926991f;
+                int2 ring = int2(round(float2(cos(angle), sin(angle)) * pixels * ((k & 1u) != 0u ? 0.55f : 0.38f) * 0.25f)) * 4;
+                inside += float(edges.read(uint2(clamp(near + place, int2(0), size - 1))).x >> 24) / 4080.0f;
+                around += float(edges.read(uint2(clamp(near + place + ring, int2(0), size - 1))).x >> 24) / 4080.0f;
+            }
+            narrow = smoothstep(0.02f, 0.30f, inside - around);
+        }
+        color.rgb *= mix(float3(1.0f), a.shadow, deep * (1.0f - 0.7f * min(dark * 1.4f, 1.0f) * (1.0f - narrow)));
+        color.rgb *= mix(float3(1.0f), a.accent, dark * smoothstep(0.30f, 0.75f, deep) * narrow);
     }
     float valley = 0.0f;
     uint own = 0u, other = 0u;

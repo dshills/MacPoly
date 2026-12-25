@@ -310,6 +310,31 @@ final class AnimeLookTests: XCTestCase {
         XCTAssertEqual(Double(long), Double(short), accuracy: Double(short) * 0.15)
     }
 
+    /// Dark gaps belong into narrow grooves. A hollow that is wide compared with the reach of the shade gets no darker.
+    func testDarkGapsAreNarrow() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device), size = 240
+        /// How much darker the middle between two bars gets when the shade goes from 1 to 2.
+        func darker(_ gap: Double) throws -> Int {
+            func red(_ contact: Double) throws -> Int {
+                let part = drawn("Part", [0.8, 0.5, 0.2], .hair) {
+                    ($0.tones, $0.shine, $0.paper, $0.folds, $0.line, $0.gradient, $0.rim, $0.receivedShadow, $0.bounce) = (2, .none, 0, 0, 0, 0, 0, 0, 0)
+                    ($0.shadowEdge, $0.contact, $0.contactSize) = (-1, contact, 0.5)
+                }
+                let side = 1 + gap / 2
+                let made = scene([(.cube(size: [6, 6, 0.1]), .identity, part), (.cube(size: [2, 6, 0.5]), Transform(translation: [-side, 0, 0.25]), part),
+                                  (.cube(size: [2, 6, 0.5]), Transform(translation: [side, 0, 0.25]), part)], sun: [0, 1, 6])
+                let bytes = try live.renderFrame(packet: packet(made, from: [0, 0, 9], to: .zero, lens: 90, aspect: 1), settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+                return Int(bytes[(size / 2 * size + size / 2) * 4])
+            }
+            return try red(1) - red(2)
+        }
+        let narrow = try darker(0.16), wide = try darker(0.9)
+        print("ANIME gaps: \(narrow) darker in a narrow groove, \(wide) in a wide one")
+        XCTAssertGreaterThan(narrow, 20)
+        XCTAssertLessThan(wide, 6)
+    }
+
     /// The edges of a box wear off in both views, its faces and a round ball do not.
     func testWornEdges() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }

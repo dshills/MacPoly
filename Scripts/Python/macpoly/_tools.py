@@ -402,7 +402,7 @@ class Tools:
         borders: Draw a line where this material meets another one on the same object. Both materials have to allow it.
         bounce: Warm light from the ground on the shadow side. From 0.0 to 1.0.
         calm: Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
-        contact: Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 the deepest grooves go on to the accent color, as between strands of hair. From 0.0 to 2.0.
+        contact: Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.
         contact_size: How far the soft shade reaches, in meters. From 0.001 to 10.0.
         fade: Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
         figures: Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
