@@ -9,7 +9,9 @@ struct StrapMesh {
     /// What a face is made of. Only those in use become materials.
     enum Stuff: UInt32, CaseIterable { case leather, edge, metal, thread, glass, dial, clear }
 
-    private(set) var points: [V] = [], pulls: [VertexSkinInfluence] = [], faces: [[Int]] = [], uvs: [[SIMD2<Float>]] = [], stuffs: [Stuff] = [], isSoft: [Bool] = []
+    private(set) var points: [V] = []
+    var pulls: [VertexSkinInfluence] = []
+    private(set) var faces: [[Int]] = [], uvs: [[SIMD2<Float>]] = [], stuffs: [Stuff] = [], isSoft: [Bool] = []
 
     /// A place to build at: x goes along, y across and z out.
     struct Frame {
@@ -23,7 +25,7 @@ struct StrapMesh {
     struct Hook {
         var kind: Strap.Fitting.Kind
         /// Where it hangs, and its lower end.
-        var place: V, end: V
+        var place: V, end: V, out: V
         var points: Range<Int>
         /// What moves the strap at the hook.
         var pull: VertexSkinInfluence
@@ -340,7 +342,7 @@ struct StrapMesh {
         defer {
             // A long strap lies on the cloth and moves with it. Everything else gets a bone at its hook.
             if kind == .tail { drape(first..<points.count, from: base, along: flat, side: x, long: long, w: w, s.pull, surface) } else {
-                hooks.append(Hook(kind: kind, place: base, end: f.at([0, -long, 0]), points: first..<points.count, pull: s.pull))
+                hooks.append(Hook(kind: kind, place: base, end: f.at([0, -long, 0]), out: s.out, points: first..<points.count, pull: s.pull))
             }
         }
         func ring(_ middle: V, _ size: SIMD2<Double>, _ r: Double, _ stuff: Stuff = .metal) { bar(Self.round(turns).map { middle + V($0.x * size.x, $0.y * size.y, 0) }, r, f, stuff, sides: 4, closed: true) }

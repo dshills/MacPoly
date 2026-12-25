@@ -184,6 +184,40 @@ final class StrapTests: XCTestCase {
         XCTAssertEqual(again.straps(on: id).count, strapped.straps(on: id).count)
     }
 
+    func testABeltLiesOnASkirtInAnyOrder() throws {
+        let (bare, id) = try figure()
+        var beltFirst = try apply(bare.strapSetCommand(.belt, on: id).command, bare), skirtFirst = try apply(bare.ruffleCommand(Ruffle(.waist), on: id).command, bare)
+        let plain = try mesh(XCTUnwrap(beltFirst.straps(on: id).first), beltFirst).vertices
+        beltFirst = try apply(beltFirst.ruffleCommand(Ruffle(.waist), on: id).command, beltFirst)
+        skirtFirst = try apply(skirtFirst.strapSetCommand(.belt, on: id).command, skirtFirst)
+        let belt = try XCTUnwrap(beltFirst.straps(on: id).first)
+        let one = try mesh(belt, beltFirst).vertices, two = try mesh(XCTUnwrap(skirtFirst.straps(on: id).first), skirtFirst).vertices
+        XCTAssertEqual(one.count, two.count)
+        XCTAssertLessThan(zip(one, two).map { simd_distance(SIMD3(pgVec3d: $0.position), SIMD3(pgVec3d: $1.position)) }.max() ?? 0, 1e-6)
+        XCTAssertGreaterThan(zip(one, plain).map { simd_distance(SIMD3(pgVec3d: $0.position), SIMD3(pgVec3d: $1.position)) }.max() ?? 0, 0.002)
+        // What hangs on it goes partly with the legs, as the skirt behind it does, and each piece keeps the bone at its hook.
+        let skin = try XCTUnwrap(beltFirst.objects[belt]?.kind.meshData?.skinBinding), rig = try XCTUnwrap(beltFirst.skeletons[skin.skeletonID])
+        let hooks = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix("Hook ") }), legs = try beltFirst.strapSurface(of: id).body.legSides.reduce(Set<Int>()) { $0.union($1) }
+        XCTAssertGreaterThan(hooks.count, 3)
+        for hook in hooks {
+            let own = skin.vertexWeights.values.filter { pull in (0..<4).contains { pull.weights[$0] > 0 && Int(pull.jointIndices[$0]) == hook } }
+            XCTAssertFalse(own.isEmpty, rig.joints[hook].name)
+            XCTAssertTrue(own.contains { pull in (0..<4).contains { pull.weights[$0] > 0.02 && legs.contains(Int(pull.jointIndices[$0])) } }, rig.joints[hook].name)
+        }
+    }
+
+    func testStrapsCountTheirHeightAlongTheCorset() throws {
+        let (bare, id) = try figure()
+        func level(_ height: Double, corset at: Double) throws -> Double {
+            let scene = try apply(bare.strapCommand(Strap.usual(.corset, .init(around: .waist, height: at)), on: id).command, bare)
+            let spots = try scene.strapSurface(of: id, over: [.corset]).around(.init(around: .corset, height: height), part: .corset, width: 0.02, count: 24)
+            return spots.map(\.place.y).reduce(0, +) / Double(spots.count)
+        }
+        XCTAssertEqual(try level(1, corset: 0.6) - level(0, corset: 0.6), 0.22, accuracy: 0.03)
+        XCTAssertGreaterThan(try level(0.5, corset: 1), try level(0.5, corset: 0.5))
+        XCTAssertThrowsError(try bare.strapCommand(Strap(route: .init(around: .corset)), on: id)) { XCTAssertTrue($0.localizedDescription.contains("corset")) }
+    }
+
     func testClothesPushAStrapOutward() throws {
         func girth(_ clothes: [Garment]) throws -> Double {
             let (scene, id) = try figure(wearing: clothes), spots = try scene.strapSurface(of: id).around(.init(around: .waist), part: .waist, width: 0.04, count: 40)

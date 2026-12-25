@@ -17,6 +17,8 @@ struct StrapSurface {
     var layers: [Layer]
     /// From meters to the space of the body.
     let meter: Double
+    /// The corset that the figure wears, for straps that count their height along it.
+    var corset: Strap?
 
     /// One place of a strap: on the surface, with the way along the strap, across it and out of the surface.
     struct Spot {
@@ -44,6 +46,11 @@ struct StrapSurface {
         case .hips: return trunk(0.02, 0.32)
         case .waist: return trunk(0.28, 0.58)
         case .chest: return trunk(0.55, 0.86)
+        case .corset:
+            guard let corset, let part = corset.route.part, part != .corset else { return trunk(0.28, 0.58) }
+            var made = limb(part, corset.route.height)
+            made.middle += up * (height - 0.5) * corset.width * meter
+            return made
         // These two have ways of their own.
         case .leftShoulder, .rightShoulder, .leftFoot, .rightFoot: return trunk(0, 1)
         case .neck: return (body.neck + up * body.height * (0.01 + 0.035 * height), up, body.height * 0.08, { _, arm in arm < 0.3 })
@@ -87,6 +94,7 @@ struct StrapSurface {
     }
 
     func slicer(_ route: Strap.Route, part: Strap.Part) throws -> Slicer {
+        if part == .corset, corset == nil { throw PolyCoreError.invalidOperation("The figure wears no corset. Put one on first, or choose the waist.") }
         let limb = limb(part, route.height)
         func turned(_ v: V, _ degrees: Double, _ axis: V) -> V { simd_quatd(angle: degrees * .pi / 180, axis: axis).act(v) }
         let ahead = (body.forward - limb.up * simd_dot(body.forward, limb.up)).normalized() ?? body.across, side = simd_normalize(simd_cross(limb.up, ahead))

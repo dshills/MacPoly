@@ -2232,7 +2232,7 @@ type CharacterStrapTool struct {
 	Overlap *float64 `json:"overlap,omitempty"`
 	// For a corset: 4 to 32.
 	Panels *int `json:"panels,omitempty"`
-	// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
+	// The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin.
 	Part *string `json:"part,omitempty"`
 	// Instead of a part: places on the surface that it runs along, in the space of the character.
 	Points [][]float64 `json:"points,omitempty"`

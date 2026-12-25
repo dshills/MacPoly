@@ -2,9 +2,35 @@ import Foundation
 import simd
 
 extension StrapMesh {
-    /// Lets every hanging piece follow the bone at its own hook.
-    mutating func hang(on bones: [Int]) {
-        for (hook, bone) in zip(hooks, bones) { follow(hook.points, bone: bone) }
+    /// Lets every hanging piece follow the bone at its own hook. As far as legs move the cloth or the skin behind a piece, they move the piece as well,
+    /// so that it stays on top of a skirt in a wide stance.
+    mutating func hang(on bones: [Int], over surface: StrapSurface) {
+        for (hook, bone) in zip(hooks, bones) {
+            follow(hook.points, bone: bone)
+            let down = hook.end - hook.place, long = simd_length(down), up = surface.body.up
+            guard long > 1e-9, let out = (hook.out - up * simd_dot(hook.out, up)).normalized() else { continue }
+            var legs = [Int: Double]()
+            for share in [0.5, 0.9] {
+                let p = hook.place + down * share
+                guard let away = surface.outward(from: p, along: out, within: long) else { continue }
+                let behind = surface.pull(near: p + out * away)
+                for k in 0..<4 where behind.weights[k] > 0 && surface.body.legSides.contains(where: { $0.contains(Int(behind.jointIndices[k])) }) {
+                    legs[Int(behind.jointIndices[k]), default: 0] += Double(behind.weights[k]) / 2
+                }
+            }
+            // A point follows four bones at most.
+            let most = legs.sorted { $0.value > $1.value }.prefix(3), all = most.reduce(0) { $0 + $1.value }
+            guard all > 0.01 else { continue }
+            let least = min(1, 0.85 / all)
+            for i in hook.points {
+                // The hook itself stays at the strap, and the piece below it moves as a whole.
+                let t = max(0, min(1, simd_dot(points[i] - hook.place, down) / (long * long) / 0.35)), s = t * t * (3 - 2 * t) * least
+                var pull = DetailedBody.Pull()
+                pull.add(.init(bones: [bone], shares: [1 - all * s]), 1)
+                for (leg, share) in most where s > 0 { pull.add(.init(bones: [leg], shares: [share * s]), 1) }
+                pulls[i] = pull.influence
+            }
+        }
     }
 }
 

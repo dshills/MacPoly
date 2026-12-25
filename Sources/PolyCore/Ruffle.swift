@@ -607,6 +607,8 @@ public extension DocumentSnapshot {
         let pulls = Dictionary(uniqueKeysWithValues: zip(cloth.vertices.map(\.id), made.garment.pulls))
         commands.append(.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)))
         commands.append(.setRuffle(objectID: id, ruffle))
+        // A belt lies on top of a skirt, also when the skirt comes later.
+        if ruffle.place == .waist { commands += try layingStraps(on: wearer, after: commands, onlyHips: true) }
         return (.batch(commands: commands, label: before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"), id, made.garment.triangleCount)
     }
 }

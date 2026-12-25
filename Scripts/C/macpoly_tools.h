@@ -1874,7 +1874,7 @@ typedef struct {
     const char *name; /* Name of a new strap. */
     mp_number overlap; /* How far the end goes on beyond the buckle, in meters. */
     mp_integer panels; /* For a corset: 4 to 32. */
-    const char *part; /* The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. */
+    const char *part; /* The part of the body it goes around, or up along with span. One of: neck, chest, waist, hips, corset, left_upper_arm, right_upper_arm, left_forearm, right_forearm, left_shoulder, right_shoulder, left_foot, right_foot, left_thigh, right_thigh, left_shin, right_shin. */
     const char *points; /* JSON. Instead of a part: places on the surface that it runs along, in the space of the character. */
     mp_flag remove; /* True takes off the named strap, or all of them when none is named. */
     const char *set; /* A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. One of: corset, shoulders, belt, thigh, cuffs, boots. */

@@ -40,12 +40,13 @@ public extension DocumentSnapshot {
                                 pulls: Dictionary(uniqueKeysWithValues: corners.compactMap { corner in weights[corner.vertexID].map { (corner.id, $0) } })))
         }
         let size = simd_length(world.transformDirection(body.up))
-        return StrapSurface(body: body, layers: layers, meter: size > 0 ? 1 / size : 1)
+        return StrapSurface(body: body, layers: layers, meter: size > 0 ? 1 / size : 1, corset: straps(on: wearer).lazy.compactMap { objects[$0]?.strap }.first { $0.form == .corset })
     }
 
     /// Lays the straps of a figure again on what it wears after these commands. Lacing and a corset come first, because straps go over them.
-    internal func layingStraps(on wearer: ObjectID, after commands: [DocumentCommand]) throws -> [DocumentCommand] {
-        let worn = straps(on: wearer)
+    /// With `onlyHips`, only those that lie on a skirt.
+    internal func layingStraps(on wearer: ObjectID, after commands: [DocumentCommand], onlyHips: Bool = false) throws -> [DocumentCommand] {
+        let worn = straps(on: wearer).filter { !onlyHips || objects[$0]?.strap?.route.part == .hips && objects[$0]?.strap?.form == .strap }
         guard !worn.isEmpty else { return [] }
         var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: "Dress"), to: self, selection: .init()).get().snapshot, laid = [DocumentCommand]()
         for form in [Strap.Form.corset, .lacing, .sole, .strap] {
@@ -100,7 +101,7 @@ public extension DocumentSnapshot {
         if let old, before?.strap == nil || before?.kind.meshData == nil { throw PolyCoreError.invalidOperation("“\(objects[old]?.name ?? "This object")” is not a strap with settings.") }
         let owner = before?.name ?? name ?? figure.name, hung = hookBones(made.hooks, of: before, title: owner, on: wearer, in: rig)
         var strapMesh = made
-        strapMesh.hang(on: hung.indices)
+        strapMesh.hang(on: hung.indices, over: surface)
         let (mesh, pulls) = try strapMesh.mesh(id: before?.kind.meshData?.meshID ?? MeshID())
         var commands = [DocumentCommand](), slots = [MaterialID](), taken = Set(materials.values.map { $0.name.lowercased() })
         // Each name is there once, so that a material can be found by it.

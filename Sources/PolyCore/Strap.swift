@@ -19,6 +19,8 @@ public struct Strap: Sendable, Hashable, Codable {
     /// What a strap can go around.
     public enum Part: String, Sendable, CaseIterable, Codable, Identifiable {
         case neck, chest, waist, hips
+        /// Around the corset that the figure wears, from its lower edge to its upper edge.
+        case corset
         case leftUpperArm = "left_upper_arm", rightUpperArm = "right_upper_arm", leftForearm = "left_forearm", rightForearm = "right_forearm"
         /// Over the shoulder, from the front to the back.
         case leftShoulder = "left_shoulder", rightShoulder = "right_shoulder"
@@ -108,7 +110,7 @@ public struct Strap: Sendable, Hashable, Codable {
     public var detail: Double
 
     public init(_ form: Form = .strap, route: Route, width: Double = 0.04, thickness: Double = 0.004, edge: Double = 0.5, overlap: Double = 0.10, holes: Int = 4, isStitched: Bool = true,
-                eyelets: Int = 7, hasBow: Bool = true, panels: Int = 12, dip: Double = 0.03, fittings: [Fitting]? = nil, leather: SIMD3<Double> = [0.042, 0.020, 0.013], metal: SIMD3<Double> = [0.72, 0.47, 0.16],
+                eyelets: Int = 7, hasBow: Bool = true, panels: Int = 12, dip: Double = 0.03, fittings: [Fitting]? = nil, leather: SIMD3<Double> = [0.042, 0.020, 0.013], metal: SIMD3<Double> = [0.60, 0.34, 0.095],
                 thread: SIMD3<Double> = [0.42, 0.27, 0.13], detail: Double = 1) {
         (self.form, self.route, self.width, self.thickness, self.edge, self.overlap, self.holes, self.isStitched) = (form, route, width, thickness, edge, overlap, holes, isStitched)
         (self.eyelets, self.hasBow, self.leather, self.metal, self.thread, self.detail) = (eyelets, hasBow, leather, metal, thread, detail)
@@ -143,6 +145,7 @@ public struct Strap: Sendable, Hashable, Codable {
             guard onFoot == (form == .sole) else { return onFoot ? "Only a sole goes on a foot." : "A sole goes on left_foot or right_foot." }
             guard !onShoulder || form == .strap && route.span > 0 else { return "Over a shoulder goes a strap with a span, such as 0.6 for how far down it reaches." }
             if form == .corset { guard [.waist, .chest, .hips].contains(route.part), route.isClosed else { return "A corset goes all the way around the waist, the chest or the hips." } }
+            guard route.part != .corset || form == .strap && route.span == 0 else { return "Around a corset goes a strap, without a span." }
             guard form != .lacing || route.span > 0 else { return "A lacing goes up a part and not around it. Give it a span, such as 0.7." }
         }
         guard fittings.count <= 40 else { return "A strap holds up to 40 kinds of pieces." }
