@@ -1,0 +1,36 @@
+import Foundation
+import simd
+
+/// One layer of drawn hair, such as a fringe, the sides, loose strands or a braid. Locks follow its guide curves.
+public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
+    public enum Kind: String, Sendable, CaseIterable, Codable { case locks, braid }
+
+    public var id = UUID()
+    public var name: String
+    public var kind = Kind.locks
+    /// Curves from root to tip in the measure of the head: 1 is its height, x goes to its left, y up from its middle and z to the face.
+    public var guides: [[SIMD3<Double>]]
+    /// Also grows on the other side of the head.
+    public var isMirrored = false
+    /// How many locks follow each guide.
+    public var locks = 3
+    /// Half the width of a lock, and its thickness, in shares of the head's height.
+    public var width = 0.05, thickness = 0.03
+    /// 0 stays wide and closes in a short point, 1 narrows all the way.
+    public var taper = 0.5
+    /// 0 is straight, 1 winds in ringlets.
+    public var curl = 0.0
+    /// How far the locks of a guide lie apart at the root, and how far they come together at the tip.
+    public var spread = 0.05, bunch = 0.5
+    /// How far the locks differ in length and place.
+    public var mess = 0.3
+    /// How tall the band of light is that runs across the locks. 0 leaves it out.
+    public var shine = 0.5
+    /// How often the strands of a braid cross, the length of its loose end in shares of the head, and whether a ribbon ties it.
+    public var plaits = 7.0, tuft = 0.45, hasRibbon = true
+    public var seed: UInt64 = 1
+
+    public init(_ name: String, kind: Kind = .locks, guides: [[SIMD3<Double>]]) {
+        (self.name, self.kind, self.guides) = (name, kind, guides)
+    }
+}
