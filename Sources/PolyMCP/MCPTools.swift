@@ -12794,51 +12794,17 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleSceneApplyStudioLook(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
-        let look = try requireString("look", in: args)
-        var env = snapshot.environment
-        var pp = env.postProcess
-        var atm = env.atmosphere
-        pp.toneMapper = .agx
-        pp.ssaoEnabled = true
-        pp.bloomEnabled = true
-        pp.fxaaEnabled = true
-
-        switch look {
-        case "mediterraneanSunset":
-            env.preset = .sunset; env.exposureStops = -0.25; env.ambientIntensity = 0.36; env.hdriVisibleInBackground = true
-            pp.colorLook = .goldenHour; pp.filmGrain = 0.10; pp.anamorphicGlare = 0.44; pp.chromaticAberration = 0.08; pp.vignetteIntensity = 0.22
-            atm = AtmosphereSettings(fogDensity: 0.008, fogColor: SIMD3(0.86, 0.56, 0.34), fogHeightFalloff: 0.09, fogBaseHeight: 2.0, fogStartDistance: 12.0, fogMaxOpacity: 0.46)
-        case "cyberNoir":
-            env.preset = .cosmicNebula; env.exposureStops = -0.50; env.ambientIntensity = 0.08; env.hdriVisibleInBackground = true
-            pp.colorLook = .cyberNoir; pp.filmGrain = 0.14; pp.anamorphicGlare = 0.52; pp.chromaticAberration = 0.14; pp.vignetteIntensity = 0.30
-            atm = AtmosphereSettings(fogDensity: 0.014, fogColor: SIMD3(0.05, 0.09, 0.18), fogHeightFalloff: 0.10, fogBaseHeight: 1.8, fogStartDistance: 8.0, fogMaxOpacity: 0.58)
-        case "nordicForest":
-            env.preset = .emeraldForest; env.exposureStops = -0.28; env.ambientIntensity = 0.36; env.hdriVisibleInBackground = true
-            pp.colorLook = .fujiVelvia; pp.filmGrain = 0.10; pp.anamorphicGlare = 0.34; pp.chromaticAberration = 0.08; pp.vignetteIntensity = 0.22
-            atm = AtmosphereSettings(fogDensity: 0.010, fogColor: SIMD3(0.30, 0.42, 0.38), fogHeightFalloff: 0.09, fogBaseHeight: 2.2, fogStartDistance: 12.0, fogMaxOpacity: 0.48)
-        case "marsFrontier":
-            env.preset = .marsDustSky; env.exposureStops = -0.45; env.ambientIntensity = 0.30; env.hdriVisibleInBackground = true
-            pp.colorLook = .kodak2383; pp.filmGrain = 0.12; pp.anamorphicGlare = 0.38; pp.chromaticAberration = 0.10; pp.vignetteIntensity = 0.26
-            atm = AtmosphereSettings(fogDensity: 0.011, fogColor: SIMD3(0.58, 0.24, 0.11), fogHeightFalloff: 0.08, fogBaseHeight: 2.4, fogStartDistance: 9.5, fogMaxOpacity: 0.54)
-        case "palaceCandlelight":
-            env.preset = .studio; env.exposureStops = -0.22; env.ambientIntensity = 0.10; env.hdriVisibleInBackground = false
-            pp.colorLook = .kodak2383; pp.filmGrain = 0.12; pp.anamorphicGlare = 0.48; pp.chromaticAberration = 0.10; pp.vignetteIntensity = 0.28
-            atm = AtmosphereSettings()
-        case "studioClean":
-            env.preset = .studio; env.exposureStops = 0.0; env.ambientIntensity = 0.45; env.hdriVisibleInBackground = false
-            pp.toneMapper = .neutral; pp.colorLook = .neutral; pp.filmGrain = 0.0; pp.anamorphicGlare = 0.0; pp.chromaticAberration = 0.0; pp.vignetteIntensity = 0.12
-            atm = AtmosphereSettings()
-        default:
-            throw MCPToolError(code: "INVALID_STUDIO_LOOK", message: "Unknown studio look '\(look)'.", suggestedAction: "Use mediterraneanSunset, cyberNoir, nordicForest, marsFrontier, palaceCandlelight, or studioClean.")
+        let name = try requireString("look", in: args)
+        guard let look = StudioLook(rawValue: name) else {
+            throw MCPToolError(code: "INVALID_STUDIO_LOOK", message: "Unknown studio look '\(name)'.", suggestedAction: "Use mediterraneanSunset, cyberNoir, nordicForest, marsFrontier, palaceCandlelight, or studioClean.")
         }
-        env.postProcess = pp
-        env.atmosphere = atm
-        let (updated, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Apply Studio Look (\(look))")
+        let env = snapshot.environment.with(look)
+        let (updated, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Apply Studio Look (\(name))")
         return .json(.object([
-            "look": .string(look),
+            "look": .string(name),
             "preset": .string(env.preset.rawValue),
-            "toneMapper": .string(pp.toneMapper.rawValue),
-            "colorLook": .string(pp.colorLook.rawValue),
+            "toneMapper": .string(env.postProcess.toneMapper.rawValue),
+            "colorLook": .string(env.postProcess.colorLook.rawValue),
             "revision": .int(Int64(updated.revision))
         ]))
     }
