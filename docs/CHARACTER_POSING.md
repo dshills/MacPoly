@@ -63,7 +63,7 @@ Ghosts show nearby poses. Long ranges are drawn with fewer points. Renders and e
 
 ## Files
 
-- GLB and FBX store the finished motion as keys. USD stores a single pose, and names the bones it cannot animate without baking.
+- GLB, FBX and USD store the finished motion as keys. Held feet, goals and bones that follow others arrive as plain motion of the bones. See [Characters in USD](OPEN_MORE_FILES.md#characters-in-usd).
 - `.blend` files name each bone constraint they cannot store.
 - Projects with the new constraints, keyed bone scale or saved poses with IK goals need MacPoly 1.14 or newer. Other projects do not change.
 
