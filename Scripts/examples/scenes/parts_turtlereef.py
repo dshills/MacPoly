@@ -1133,7 +1133,9 @@ def water_color(d, spread=None):
     s = unit((SUN[0], SUN[1], SUN[2]))
     u, v = frame(s)
     a = atan2(dot(d, u), dot(d, v))
-    beam = max(0, .5 + .9 * noise(a * 7.5, 0, 0, 41) + .5 * noise(a * 19, 0, 0, 42))
+    def shaft(a): return max(0, .5 + .9 * noise(a * 7.5, 0, 0, 41) + .5 * noise(a * 19, 0, 0, 42))
+    beam = shaft(a); meet = smoothstep(pi - .10, pi, abs(a)) / 2          # both ends of the turn around the sun come together
+    if meet > 0: beam = lerp(beam, shaft(a - tau if a > 0 else a + tau), meet)
     c = add(c, mul((.030, .150, .150), beam * warm * smoothstep(-.42, .15, e) * smoothstep(.62, .28, e) * .75))
     return c
 
@@ -1147,31 +1149,67 @@ def clear_haze(c, solid=1.0):
     return tuple(clamp((x - f * h) / (1 - f) / GLOW, 0, 1) for x, h in zip(c, FOG))
 
 
-PANES = {"Open Water": (-62, 62, -40, 37, 2304, 1440), "Water Behind": (62, 298, -40, 37, 640, 384), "Sunlit Surface": (-180, 180, 37, 90, 1024, 384)}
+PANES = {"Open Water": (-62, 62, -40, 37, 2304, 1440), "Water Behind": (62, 298, -40, 37, 1152, 512), "Sunlit Surface": (-180, 180, 37, 90, 640, 640)}
+ACROSS, ALONG = {"Open Water": 14, "Water Behind": 28}, 7
+EDGE = 16                                # dots painted beyond the border of a pane: MacPoly repeats pictures, so a border without them mixes with the opposite one
+DISC = 55.0                              # the surface overhead is a round picture, straight up in its middle, that reaches this many degrees down
 def pane_way(name, u, v):
+    """The direction at a place on a pane, 0 to 1 from border to border. The panes meet in exactly the same points."""
+    if name == "Sunlit Surface":
+        x, y = (u - .5) * 2 * DISC, (v - .5) * 2 * DISC; r = hypot(x, y); e = (90 - r) * pi / 180
+        return (cos(e) * x / r, sin(e), cos(e) * y / r) if r > 1e-9 else (0.0, 1.0, 0.0)
     a0, a1, e0, e1, _, _ = PANES[name]
-    a, e = lerp(a0, a1, u) * pi / 180, lerp(e1, e0, v) * pi / 180
+    a, e = lerp(a0, a1, u), lerp(e1, e0, v) * pi / 180
+    a = (a - 360 if a > 180 else a) * pi / 180
     return (cos(e) * sin(a), sin(e), -cos(e) * cos(a))
-def pane_color(name):
+def pane_size(name):
     w, h = PANES[name][4:]
+    return (w, h) if name == "Sunlit Surface" else (w + 2 * EDGE, h + 2 * EDGE)
+def pane_color(name):
+    w, h = PANES[name][4:]; W, H = pane_size(name); round_ = name == "Sunlit Surface"
     dots = [(x / w, y / h) for x, y in ((-.42, -.14), (-.14, .42), (.14, -.42), (.42, .14), (-.28, .14), (.28, -.14))]
-    return lambda u, v: clear_haze(water_color(pane_way(name, u, v), [pane_way(name, u + x, v + y) for x, y in dots] if v < .55 or PANES[name][2] > 0 else None))
-def opening(u, v):
-    """The surface is open along the sun's path to the reef, high above the picture. A see-through surface would still
+    dim = mul(FOG, (1 - CLEAR) * exp(-HAZE * (FAR - .5)))        # what the half clear surface shows of the water behind it
+    def color(u, v):
+        if not round_: u, v = (u * W - EDGE) / w, (v * H - EDGE) / h
+        d = pane_way(name, u, v)
+        c = water_color(d, [pane_way(name, u + x, v + y) for x, y in dots] if v < .55 or round_ else None)
+        if round_: return clear_haze(sub(mix(FOG, c, smoothstep(.5, 8, from_opening(d))), dim))
+        # Above the picture the water fades to what shows through the opening in the surface.
+        rise = smoothstep(31, 37, asin(d[1]) * 180 / pi)
+        if rise > 0: near = from_opening(d); c = mix(c, FOG, rise * (1 - smoothstep(.5, 2.2, near) * smoothstep(.5, 8, near)))
+        return clear_haze(c)
+    return color
+def from_opening(d):
+    """Metres from the opening in the surface, along the sun's path to the reef, high above the picture. A see-through surface would still
     throw a full shadow in the live view, while the realistic view lets part of the sun pass."""
-    q = add(EYEPOINT, mul(pane_way("Sunlit Surface", u, v), FAR)); near = 9.0
+    q = add(EYEPOINT, mul(d, FAR)); near = 9.0
     for i in range(7):
         t = (q[1] - lerp(-.4, 2.8, i / 6)) / SUN[1]; x, z = q[0] - t * SUN[0], q[2] - t * SUN[2]
         near = min(near, hypot(max(0, abs(x) - 7), max(0, -9 - z, z - 5)))
-    return (1, 1, 1, smoothstep(.5, 2.2, near))
+    return near
+def opening(u, v): return (1, 1, 1, smoothstep(.5, 2.2, from_opening(pane_way("Sunlit Surface", u, v))))
 
 
-def pane_mesh(name, across=14, along=7):
+def pane_mesh(name):
     m = Shape(); rows, uvs = [], []
-    for j in range(along + 1):
-        v = j / along
-        rows.append([add(EYEPOINT, mul(pane_way(name, i / across, v), FAR)) for i in range(across + 1)]); uvs.append([(i / across, v) for i in range(across + 1)])
-    m.grid(rows, [[(1, 1, 1)] * (across + 1)] * (along + 1), uvs, 0, False, True)
+    if name == "Sunlit Surface":
+        # The lowest ring has the same points as the upper border of the panes below it.
+        ring = [pane_way(n, i / ACROSS[n], 0) for n in ACROSS for i in range(ACROSS[n])]
+        for j in range(ALONG):
+            e = lerp(90, 37, (j + 1) / ALONG); flat = [unit((x, 0, z)) for x, _, z in ring]
+            ways = ring if j == ALONG - 1 else [(x * cos(e * pi / 180), sin(e * pi / 180), z * cos(e * pi / 180)) for x, _, z in flat]
+            r = (90 - e) / DISC / 2
+            rows.append([m.point(add(EYEPOINT, mul(d, FAR)), (1, 1, 1), (.5 + r * f[0], .5 + r * f[2])) for d, f in zip(ways, flat)])
+        top = m.point(add(EYEPOINT, (0, FAR, 0)), (1, 1, 1), (.5, .5)); n = len(ring)
+        for i in range(n):
+            k = (i + 1) % n; m.face((rows[0][k], top, rows[0][i]))
+            for a, b in zip(rows, rows[1:]): m.face((b[k], a[k], a[i], b[i]))
+        return m
+    across, (w, h), (W, H) = ACROSS[name], PANES[name][4:], pane_size(name)
+    for j in range(ALONG + 1):
+        v = j / ALONG
+        rows.append([add(EYEPOINT, mul(pane_way(name, i / across, v), FAR)) for i in range(across + 1)]); uvs.append([((EDGE + i / across * w) / W, (EDGE + v * h) / H) for i in range(across + 1)])
+    m.grid(rows, [[(1, 1, 1)] * (across + 1)] * (ALONG + 1), uvs, 0, False, True)
     return m
 
 

@@ -70,8 +70,8 @@ def pictures(s):
     here = folder(head, light, folds)
     jobs += [("Brain Coral Colors", here, lambda p: paint(p, 1024, 320, brain_color, quality=80)), ("Brain Coral Relief", here, lambda p: paint(p, 1024, 320, bumps(brain_height, 1.9, .64), plain=True, quality=80))]
     here = folder(head, light[:light.index("# ---- Sunlight")], source[c:])
-    jobs += [(name, here, lambda p, name=name: paint(p, PANES[name][4], PANES[name][5], pane_color(name), quality=86)) for name in PANES]
-    jobs += [("Sunbeam", here, lambda p: paint(p, 256, 384, beam_alpha, 4)), ("Surface Opening", here, lambda p: paint(p, 512, 128, opening, 4))]
+    jobs += [(name, here, lambda p, name=name: paint(p, *pane_size(name), pane_color(name), quality=86)) for name in PANES]
+    jobs += [("Sunbeam", here, lambda p: paint(p, 256, 384, beam_alpha, 4)), ("Surface Opening", here, lambda p: paint(p, 320, 320, opening, 4))]
     for name, where, make in jobs:
         path = where / (name.replace(" ", "") + (".png" if name in ("Sunbeam", "Surface Opening") else ".jpg"))
         if not path.exists(): make(path)
@@ -339,7 +339,7 @@ def build(s):
     pictures(s); materials(s)
     water(s); reef(s); schools(s); turtle(s); swim(s)
 
-    s.tool("environment_set", preset="tropicalLagoon", backgroundColor=[.10, .55, .62], exposureStops=0, ambientIntensity=.40, hdriRotationDegrees=0, hdriVisibleInBackground=False)
+    s.tool("environment_set", preset="tropicalLagoon", backgroundColor=list(FOG), exposureStops=0, ambientIntensity=.40, hdriRotationDegrees=0, hdriVisibleInBackground=False)
     s.tool("object_add_light", name="Sun", kind="directional", position=list(mul(SUN, 12)), target=[0, 0, 0], color=[1, .97, .84], intensity=3.5, castsShadows=True)
     s.tool("object_add_light", name="Camera Strobe", kind="area", position=[-1.3, 1.9, 3.4], target=[.1, 1.2, -.4], color=[1, .92, .82], intensity=6, width=1.4, height=1.0, castsShadows=False)
     s.tool("configure_atmosphere", fogColor=list(FOG), fogDensity=HAZE, fogHeightFalloff=0, fogBaseHeight=0, fogStartDistance=.5, fogMaxOpacity=.88)
