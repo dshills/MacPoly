@@ -488,6 +488,9 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     /// How clearly ripples draw lines of sunlight on what lies under water, from 0 to 1. New scenes start with 1.
     /// Projects from before this existed have 0 and look as they did.
     public var waterLight: Double
+    /// Final pictures get all the light of a sun in the sky, with less grain. New scenes have it. Projects from before lost
+    /// a part of that light and keep their look.
+    public var fullSkyLight: Bool
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -503,11 +506,13 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         atmosphere: AtmosphereSettings = AtmosphereSettings(),
         sunSky: SunSky? = nil,
         softAurora: Bool = false,
-        waterLight: Double = 0
+        waterLight: Double = 0,
+        fullSkyLight: Bool = false
     ) {
         self.waterLight = waterLight
         self.sunSky = sunSky
         self.softAurora = softAurora
+        self.fullSkyLight = fullSkyLight
         self.preset = preset
         self.backgroundColor = backgroundColor
         self.exposureStops = exposureStops
@@ -524,7 +529,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere, sunSky, softAurora, waterLight
+        case postProcess, atmosphere, sunSky, softAurora, waterLight, fullSkyLight
     }
 
     public init(from decoder: any Decoder) throws {
@@ -543,6 +548,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         sunSky = try c.decodeIfPresent(SunSky.self, forKey: .sunSky)
         softAurora = try c.decodeIfPresent(Bool.self, forKey: .softAurora) ?? false
         waterLight = try c.decodeIfPresent(Double.self, forKey: .waterLight) ?? 0
+        fullSkyLight = try c.decodeIfPresent(Bool.self, forKey: .fullSkyLight) ?? false
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -565,6 +571,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         try c.encodeIfPresent(sunSky, forKey: .sunSky)
         if softAurora { try c.encode(true, forKey: .softAurora) }
         if waterLight != 0 { try c.encode(waterLight, forKey: .waterLight) }
+        if fullSkyLight { try c.encode(true, forKey: .fullSkyLight) }
     }
 }
 

@@ -238,6 +238,9 @@ internal struct PTResolveUniforms: Sendable {
 /// Edge-Avoiding À-Trous Wavelet Denoiser, and Linear HDR / AOV pass export.
 public final class MetalPathTracer: @unchecked Sendable {
     public let device: any MTLDevice
+    /// Tests turn this off to compare. It must not change how bright a picture is.
+    var aimsAtSky = true
+    private let lastSky = OSAllocatedUnfairLock<(texture: any MTLTexture, aim: SkyAim?)?>(uncheckedState: nil)
     public let commandQueue: any MTLCommandQueue
     /// Seconds of tracing that a reset may cost at most, about.
     var checkpointInterval: TimeInterval = 2
@@ -307,6 +310,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         /// Some surfaces lie in the same place.
         let hasOverlaps: Bool
         let hdriTexture: any MTLTexture
+        /// Nil when no part of the sky stands out. The kernel then leaves it to chance.
+        var skyAim: SkyAim?
         let maps: SurfaceMaps
         let baseColorSampler: any MTLSamplerState
         /// Nil when every light is plain and there are few. The unchanged kernel then runs.
@@ -574,7 +579,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v2")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -1659,11 +1664,22 @@ public final class MetalPathTracer: @unchecked Sendable {
             maps: maps,
             baseColorSampler: baseColorSampler
         )
+        if aimsAtSky, packet.environment.fullSkyLight, packet.environment.ambientIntensity > 0 { scene.skyAim = skyAim(of: hdriTex) }
         if let shapeWords { scene.lightShapes = try makeSharedBuffer(array: shapeWords, label: "MacPoly.PT.LightShapes") }
         if !packet.volumes.isEmpty {
             scene.volumes = VolumeBinding(packet: packet, forRender: forRender, cache: resourceCache) { lightMasks[$0] ?? everyLight }
         }
         return scene
+    }
+
+    /// Worked out once for each sky picture.
+    private func skyAim(of texture: any MTLTexture) -> SkyAim? {
+        lastSky.withLockUnchecked { last in
+            if let last, last.texture === texture { return last.aim }
+            let aim = SkyAim(texture, device: device)
+            last = (texture, aim)
+            return aim
+        }
     }
 
     private static func packMaterial(
@@ -1983,6 +1999,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         var needs: TracingKernel.Needs = prepared.hasOverlaps ? .settlingTies : []
         if prepared.lightShapes != nil { needs.insert(.shapedLights) }
         if !(passes?.groups?.names.isEmpty ?? true) { needs.insert(.lightGroups) }
+        if prepared.skyAim != nil { needs.insert(.aimedSky) }
         let pipeline = try rows.pipeline(for: needs)
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw PolyMetalError.commandExecutionFailed("Could not create a path trace sample encoder.")
@@ -2004,6 +2021,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setBuffer(prepared.instanceBuffer, offset: 0, index: 5)
         encoder.setBuffer(prepared.materialBuffer, offset: 0, index: 6)
         encoder.setBuffer(prepared.lightBuffer, offset: 0, index: 7)
+        if let sky = prepared.skyAim { encoder.setBuffer(sky.buffer, offset: 0, index: 16) }
         encoder.setBuffer(prepared.lightShapes ?? dummyPasses.buffer, offset: 0, index: 15)
         encoder.setBuffer(passes?.program ?? dummyPasses.buffer, offset: 0, index: 14)
         encoder.setBuffer((passes ?? dummyPasses).buffer, offset: 0, index: 25)

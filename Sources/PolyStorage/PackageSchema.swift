@@ -1522,7 +1522,7 @@ public enum PackageCodec {
         "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
-        "postProcess", "atmosphere", "sunSky", "softAurora", "waterLight"
+        "postProcess", "atmosphere", "sunSky", "softAurora", "waterLight", "fullSkyLight"
     ]
 
     public static func encodeScene(
@@ -1765,6 +1765,7 @@ public enum PackageCodec {
         if let sky = snapshot.environment.sunSky { envObj["sunSky"] = encodeSunSky(sky) }
         if snapshot.environment.softAurora { envObj["softAurora"] = .bool(true) }
         if snapshot.environment.waterLight != 0 { envObj["waterLight"] = .double(snapshot.environment.waterLight) }
+        if snapshot.environment.fullSkyLight { envObj["fullSkyLight"] = .bool(true) }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
         // Resource index sorted deterministically by ID / (sha256, id)
@@ -2556,6 +2557,13 @@ public enum PackageCodec {
             }
             waterLight = value
         }
+        var fullSkyLight = false
+        if let stored = envObj["fullSkyLight"], !stored.isNull {
+            guard let value = stored.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'environment.fullSkyLight'.")
+            }
+            fullSkyLight = value
+        }
         let environment = EnvironmentSettings(
             preset: preset,
             backgroundColor: bgColor,
@@ -2570,7 +2578,8 @@ public enum PackageCodec {
             atmosphere: try decodeHaze(envObj["atmosphere"], member: member),
             sunSky: try decodeSunSky(envObj["sunSky"], member: member),
             softAurora: softAurora,
-            waterLight: waterLight
+            waterLight: waterLight,
+            fullSkyLight: fullSkyLight
         )
 
         // Resources index

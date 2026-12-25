@@ -4588,6 +4588,7 @@ typedef struct {
     mp_number ambient_intensity; /* Ambient/IBL intensity (>= 0). */
     mp_vector background_color; /* Linear RGB background color [r,g,b]. */
     mp_number exposure_stops; /* Exposure compensation in EV stops. */
+    mp_flag full_sky_light; /* Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures. */
     mp_number hdri_background_blur; /* HDRI skybox blur factor in [0, 1]. */
     mp_number hdri_rotation_degrees; /* HDRI dome azimuth rotation in degrees. */
     mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
@@ -4601,6 +4602,7 @@ static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_env
     mp_set_number(&w, "ambientIntensity", settings.ambient_intensity);
     mp_set_vector(&w, "backgroundColor", settings.background_color);
     mp_set_number(&w, "exposureStops", settings.exposure_stops);
+    mp_set_flag(&w, "fullSkyLight", settings.full_sky_light);
     mp_set_number(&w, "hdriBackgroundBlur", settings.hdri_background_blur);
     mp_set_number(&w, "hdriRotationDegrees", settings.hdri_rotation_degrees);
     mp_set_flag(&w, "hdriVisibleInBackground", settings.hdri_visible_in_background);

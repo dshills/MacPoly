@@ -6368,6 +6368,8 @@ pub struct EnvironmentSetTool<'a> {
     pub background_color: Option<Vector>,
     /// Exposure compensation in EV stops.
     pub exposure_stops: Option<f64>,
+    /// Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures.
+    pub full_sky_light: Option<bool>,
     /// HDRI skybox blur factor in \[0, 1\].
     pub hdri_background_blur: Option<f64>,
     /// HDRI dome azimuth rotation in degrees.
@@ -6386,6 +6388,7 @@ impl Fields for EnvironmentSetTool<'_> {
         out.optional("ambientIntensity", &self.ambient_intensity);
         out.optional("backgroundColor", &self.background_color);
         out.optional("exposureStops", &self.exposure_stops);
+        out.optional("fullSkyLight", &self.full_sky_light);
         out.optional("hdriBackgroundBlur", &self.hdri_background_blur);
         out.optional("hdriRotationDegrees", &self.hdri_rotation_degrees);
         out.optional("hdriVisibleInBackground", &self.hdri_visible_in_background);

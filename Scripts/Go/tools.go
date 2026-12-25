@@ -5316,6 +5316,8 @@ type EnvironmentSetTool struct {
 	BackgroundColor *Vector `json:"backgroundColor,omitempty"`
 	// Exposure compensation in EV stops.
 	ExposureStops *float64 `json:"exposureStops,omitempty"`
+	// Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures.
+	FullSkyLight *bool `json:"fullSkyLight,omitempty"`
 	// HDRI skybox blur factor in [0, 1].
 	HdriBackgroundBlur *float64 `json:"hdriBackgroundBlur,omitempty"`
 	// HDRI dome azimuth rotation in degrees.

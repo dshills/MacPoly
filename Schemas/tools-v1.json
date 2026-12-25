@@ -13105,6 +13105,10 @@
             "description" : "Exposure compensation in EV stops.",
             "type" : "number"
           },
+          "fullSkyLight" : {
+            "description" : "Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures.",
+            "type" : "boolean"
+          },
           "hdriBackgroundBlur" : {
             "description" : "HDRI skybox blur factor in [0, 1].",
             "type" : "number"

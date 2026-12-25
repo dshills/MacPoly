@@ -3764,6 +3764,8 @@ export interface EnvironmentSetTool {
   readonly backgroundColor?: Vector;
   /** Exposure compensation in EV stops. */
   readonly exposureStops?: number;
+  /** Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures. */
+  readonly fullSkyLight?: boolean;
   /** HDRI skybox blur factor in [0, 1]. */
   readonly hdriBackgroundBlur?: number;
   /** HDRI dome azimuth rotation in degrees. */
