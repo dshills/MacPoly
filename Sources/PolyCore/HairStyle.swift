@@ -34,6 +34,10 @@ public struct HairStyle: Sendable, Hashable, Codable {
     /// How many locks: 1 is as drawn.
     public var density: Double
     public var seed: UInt64
+    /// Hair drawn in layers of locks and braids along guides. Without them the cut and its settings decide.
+    public var layers: [HairLayer]?
+    /// The drawn style that the layers started from.
+    public var drawn: LayeredCut?
 
     public init(_ cut: Cut = .short, finish: Finish = .locks, length: Double = 1, volume: Double = 1, part: Double? = nil, curl: Double? = nil, mess: Double? = nil,
                 color: SIMD3<Double> = [0.13, 0.055, 0.03], density: Double = 1, seed: UInt64 = 1) {
@@ -57,6 +61,10 @@ public struct HairStyle: Sendable, Hashable, Codable {
         guard (0...1).contains(curl), (0...1).contains(mess) else { return "Curl and mess go from 0 to 1." }
         guard (0.3...4).contains(density) else { return "The density goes from 0.3 to 4, where 1 is usual." }
         guard color.isFinite, color.min() >= 0, color.max() <= 1 else { return "Color values go from 0 to 1." }
+        if let layers {
+            guard finish == .locks else { return "Drawn hair is made of locks. Choose another style for cards or strands." }
+            return Self.problem(of: layers)
+        }
         return nil
     }
 }
