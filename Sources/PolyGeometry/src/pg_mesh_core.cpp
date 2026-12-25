@@ -111,27 +111,11 @@ void PGMeshOpaque::rebuildTopology() {
     validated = false;
     replicaPlan.reset();
     sharedTopo->prototype.reset();
-    vertIndex.clear();
-    edgeIndex.clear();
-    faceIndex.clear();
-    cornerIndex.clear();
-
-    vertIndex.reserve(vertices.size());
-    edgeIndex.reserve(edges.size());
-    faceIndex.reserve(faces.size());
-    cornerIndex.reserve(corners.size());
-
-    for (uint32_t i = 0; i < vertices.size(); ++i) vertIndex[vertices[i].id] = i;
+    vertIndex.index(vertices);
+    edgeIndex.index(edges);
+    faceIndex.index(faces);
+    cornerIndex.index(corners);
     refreshBounds();
-    for (uint32_t i = 0; i < edges.size(); ++i) {
-        edgeIndex[edges[i].id] = i;
-    }
-    for (uint32_t i = 0; i < faces.size(); ++i) {
-        faceIndex[faces[i].id] = i;
-    }
-    for (uint32_t i = 0; i < corners.size(); ++i) {
-        cornerIndex[corners[i].id] = i;
-    }
 
     cornerVert.assign(corners.size(), kInvalidIdx);
     cornerFace.assign(corners.size(), kInvalidIdx);
@@ -774,12 +758,12 @@ PGMeshOpaque* buildMeshFromSpecs(
         m->vertices.push_back(vr);
     }
 
-    std::unordered_map<EdgeKey, uint64_t, EdgeKeyHash> edgeMap;
-    edgeMap.reserve(cornerCount / 2 + 1);
+    EdgeFinder known(cornerCount);
     auto getOrCreateEdge = [&](uint64_t u, uint64_t v) -> uint64_t {
         EdgeKey key(u, v);
-        auto it = edgeMap.find(key);
-        if (it != edgeMap.end()) return it->second;
+        uint32_t* slot = known.find(key.a, key.b, m->edges);
+        if (*slot != UINT32_MAX) return m->edges[*slot].id;
+        *slot = static_cast<uint32_t>(m->edges.size());
 
         PGEdgeRecord er{};
         er.v0 = key.a;
@@ -794,7 +778,6 @@ PGMeshOpaque* buildMeshFromSpecs(
         if (er.id == 0) er.id = m->allocID();
         else bumpID(er.id);
         m->edges.push_back(er);
-        edgeMap.emplace(key, er.id);
         return er.id;
     };
 
@@ -2575,46 +2558,59 @@ PGStatus pg_mesh_build_from_raw(
             }
         }
 
-        std::vector<PGVertexRecord> verts(vertexCount);
-        uint64_t nextID = 1;
+        // Written straight into the records, in the order and with the IDs that buildMeshFromSpecs gives.
+        auto built = std::make_unique<PGMeshOpaque>();
+        auto& m = *built;
+        if (uuid) std::memcpy(m.uuid, uuid, 16);
+        m.vertices.resize(vertexCount);
         for (size_t i = 0; i < vertexCount; ++i) {
-            verts[i].id = nextID++;
-            verts[i].position = positions[i];
-            verts[i].mask = 0.0f;
+            m.vertices[i] = PGVertexRecord{};
+            m.vertices[i].id = i + 1;
+            m.vertices[i].position = positions[i];
         }
-
-        std::vector<FaceSpec> faces;
-        faces.reserve(faceCount);
-        size_t offset = 0;
+        m.faces.resize(faceCount);
+        m.corners.resize(sumCorners);
+        m.edges.reserve(sumCorners / 2 + 1);
+        m.nextID = 1 + vertexCount + faceCount;
+        EdgeFinder known(sumCorners);
+        size_t ci = 0;
         for (size_t fi = 0; fi < faceCount; ++fi) {
-            uint32_t cnt = faceCornerCounts[fi];
-            FaceSpec fs;
-            fs.id = nextID++;
-            fs.materialSlot = faceMaterialSlots ? faceMaterialSlots[fi] : 0;
-            fs.flags = 0;
-            for (uint32_t k = 0; k < cnt; ++k) {
-                uint32_t vi = faceVertexIndices[offset + k];
-                fs.vertexIDs.push_back(verts[vi].id);
+            const uint32_t count = faceCornerCounts[fi];
+            const size_t start = ci;
+            auto& face = m.faces[fi] = PGFaceRecord{};
+            face.id = 1 + vertexCount + fi;
+            face.cornerStart = static_cast<uint32_t>(start);
+            face.cornerCount = count;
+            face.materialSlot = faceMaterialSlots ? faceMaterialSlots[fi] : 0;
+            for (uint32_t k = 0; k < count; ++k, ++ci) {
+                const uint64_t v0 = faceVertexIndices[ci] + 1ULL, v1 = faceVertexIndices[start + (k + 1) % count] + 1ULL;
+                const uint64_t a = std::min(v0, v1), b = std::max(v0, v1);
+                uint32_t* slot = known.find(a, b, m.edges);
+                if (*slot == UINT32_MAX) {
+                    *slot = static_cast<uint32_t>(m.edges.size());
+                    PGEdgeRecord edge{};
+                    edge.id = m.allocID();
+                    edge.v0 = a;
+                    edge.v1 = b;
+                    m.edges.push_back(edge);
+                }
+                auto& corner = m.corners[ci] = PGCornerRecord{};
+                corner.edgeID = m.edges[*slot].id;
+                corner.id = m.allocID();
+                corner.vertexID = v0;
+                corner.flags = PG_CORNER_UNMAPPED_UV;
                 if (cornerUVs) {
-                    fs.uvs.push_back(cornerUVs[offset + k]);
-                } else {
-                    fs.uvs.push_back({0.0f, 0.0f});
+                    corner.uv = cornerUVs[ci];
+                    corner.flags = PG_CORNER_NONE;
                 }
-                uint32_t cFlags = cornerUVs ? PG_CORNER_NONE : PG_CORNER_UNMAPPED_UV;
-                if (cornerNormals && isFinite(cornerNormals[offset + k]) &&
-                    length(toVec3d(cornerNormals[offset + k])) > 1e-6) {
-                    fs.splitNormals.push_back(cornerNormals[offset + k]);
-                    cFlags |= PG_CORNER_HAS_SPLIT_NORMAL;
-                } else {
-                    fs.splitNormals.push_back({0.0f, 0.0f, 0.0f});
+                if (cornerNormals && isFinite(cornerNormals[ci]) && length(toVec3d(cornerNormals[ci])) > 1e-6) {
+                    corner.splitNormal = cornerNormals[ci];
+                    corner.flags |= PG_CORNER_HAS_SPLIT_NORMAL;
                 }
-                fs.cornerFlags.push_back(cFlags);
             }
-            offset += cnt;
-            faces.push_back(std::move(fs));
         }
-
-        auto* candidate = buildMeshFromSpecs(uuid, nextID, verts, faces, nullptr, false);
+        m.rebuildTopology();
+        auto* candidate = built.release();
         PGStatus st = pg_mesh_validate(candidate, outDiagnostics);
         if (st == PG_OK) {
             *outMesh = candidate;

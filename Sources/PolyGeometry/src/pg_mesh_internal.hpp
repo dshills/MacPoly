@@ -92,8 +92,34 @@ public:
         generated_ = false;
         base_ = nullptr;
         table_.clear();
+        list_.clear();
         mask_ = 0;
         count_ = 0;
+    }
+
+    // Index for records[i].id == ids. New meshes number their records in order, so most need no table, or a plain list with
+    // few gaps. A table is left for sparse IDs and for repeated ones, which the validator reports by the smaller size.
+    template<class Records>
+    void index(const Records& records) {
+        clear();
+        const size_t n = records.size();
+        if (!n) return;
+        const uint64_t low = records.front().id, high = records.back().id;
+        bool ascending = high != kEmptyKey, run = ascending;
+        for (size_t i = 1; ascending && i < n; ++i) {
+            ascending = records[i].id > records[i - 1].id;
+            run = run && records[i].id == low + i;
+        }
+        if (ascending && run) return generated(low, n);
+        if (ascending && high - low < 4 * static_cast<uint64_t>(n)) {
+            first_ = low;
+            count_ = n;
+            list_.assign(high - low + 1, UINT32_MAX);
+            for (size_t i = 0; i < n; ++i) list_[records[i].id - low] = static_cast<uint32_t>(i);
+            return;
+        }
+        reserve(n);
+        for (size_t i = 0; i < n; ++i) (*this)[records[i].id] = static_cast<uint32_t>(i);
     }
 
     void reserve(size_t n) {
@@ -134,6 +160,11 @@ public:
                 return Lookup{{key, static_cast<uint32_t>((block + 1) * width + offset)}};
             }
             map = map->base_;
+        }
+        if (!map->list_.empty()) {
+            const auto offset = key - map->first_; // wraps to a large number below the first ID
+            if (offset >= map->list_.size() || map->list_[offset] == UINT32_MAX) return end();
+            return Lookup{{key, map->list_[offset]}};
         }
         if (map->table_.empty()) return end();
         size_t idx = hash64(key) & map->mask_;
@@ -200,6 +231,7 @@ private:
     const PGFlatIDMap* base_{nullptr};
     uint64_t first_{0}, stride_{0};
     std::vector<Entry> table_;
+    std::vector<uint32_t> list_;
     size_t mask_{0};
     size_t count_{0};
 };
@@ -575,6 +607,26 @@ struct EdgeKeyHash {
         h ^= k.b + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
         return static_cast<size_t>(h);
     }
+};
+
+// Finds the edge between two vertices while a mesh is built. It holds positions in the mesh's own edge list, four bytes each.
+class EdgeFinder {
+public:
+    explicit EdgeFinder(size_t most) : slots_(std::bit_ceil(most + most / 2 + 16), UINT32_MAX) {}
+
+    // The edge's slot, or a free one (UINT32_MAX) for its position.
+    template<class Edges>
+    uint32_t* find(uint64_t a, uint64_t b, const Edges& edges) {
+        uint64_t h = (a * 0x9e3779b97f4a7c15ULL) ^ (b * 0xbf58476d1ce4e5b9ULL);
+        h ^= h >> 32;
+        for (size_t i = h & (slots_.size() - 1);; i = (i + 1) & (slots_.size() - 1)) {
+            const uint32_t e = slots_[i];
+            if (e == UINT32_MAX || (edges[e].v0 == a && edges[e].v1 == b)) return &slots_[i];
+        }
+    }
+
+private:
+    std::vector<uint32_t> slots_;
 };
 
 // Triangulation of a single polygon face into local corner indices (0..n-1)
