@@ -4963,6 +4963,10 @@
                   "description" : "For a new layer: the layer it starts as.",
                   "type" : "string"
                 },
+                "lines" : {
+                  "description" : "How densely fine drawn lines run along each strand of a braid. They add no triangles. 1 to 4.",
+                  "type" : "integer"
+                },
                 "locks" : {
                   "description" : "How many locks follow each guide. 1 to 24.",
                   "type" : "integer"
@@ -5045,7 +5049,7 @@
                   "type" : "number"
                 },
                 "twist" : {
-                  "description" : "How often a lock turns around itself, to one side or the other. -3 to 3.",
+                  "description" : "How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. -3 to 3.",
                   "type" : "number"
                 },
                 "width" : {

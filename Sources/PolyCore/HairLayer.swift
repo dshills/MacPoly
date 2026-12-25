@@ -47,6 +47,13 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
         set { lengthShare = newValue == 1 ? nil : newValue }
     }
 
+    private var lineBands: Int?
+    /// How densely drawn lines lie on each strand of a braid.
+    public var lines: Int {
+        get { lineBands ?? 1 }
+        set { lineBands = newValue == 1 ? nil : newValue }
+    }
+
     /// The guides as long as the hair is. The swing reads them too, so that bones reach as far as the hair.
     var laid: [[SIMD3<Double>]] {
         guard let lengthShare else { return guides }

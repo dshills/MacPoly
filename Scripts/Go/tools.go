@@ -1961,6 +1961,8 @@ type CharacterHairLayers struct {
 	Length *float64 `json:"length,omitempty"`
 	// For a new layer: the layer it starts as.
 	Like *string `json:"like,omitempty"`
+	// How densely fine drawn lines run along each strand of a braid. They add no triangles. 1 to 4.
+	Lines *int `json:"lines,omitempty"`
 	// How many locks follow each guide. 1 to 24.
 	Locks *int `json:"locks,omitempty"`
 	// How far the locks differ in length and place. 0 to 1.
@@ -1993,7 +1995,7 @@ type CharacterHairLayers struct {
 	Traced [][][]float64 `json:"traced,omitempty"`
 	// How long the loose end of a braid is. 1 is the height of the head. 0 to 2.
 	Tuft *float64 `json:"tuft,omitempty"`
-	// How often a lock turns around itself, to one side or the other. -3 to 3.
+	// How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. -3 to 3.
 	Twist *float64 `json:"twist,omitempty"`
 	// Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.
 	Width *float64 `json:"width,omitempty"`
