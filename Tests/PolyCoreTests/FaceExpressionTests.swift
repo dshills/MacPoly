@@ -21,7 +21,7 @@ final class FaceExpressionTests: XCTestCase {
         for build in CharacterBody.Build.allCases {
             for detail in [CharacterBody.Detail.lowPoly, .medium] {
                 let body = CharacterBody(build, detail: detail), made = try body.make(name: "Test"), u = body.height * body.head
-                XCTAssertEqual(made.expressions.map(\.expression), FaceExpression.allCases)
+                XCTAssertEqual(made.expressions.map(\.expression), FaceExpression.basic)
                 let known = Set(made.mesh.vertices.map(\.id)), hair = points(made, .hair)
                 for (expression, deltas) in made.expressions {
                     let note = "\(build) \(detail) \(expression)"
@@ -127,7 +127,7 @@ final class FaceExpressionTests: XCTestCase {
         let made = try scene.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [.walk]))
         let done = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
         let data = try XCTUnwrap(done.objects[id]?.kind.meshData)
-        XCTAssertEqual(data.shapeKeys.map(\.name), FaceExpression.allCases.map(\.rawValue))
+        XCTAssertEqual(data.shapeKeys.map(\.name), FaceExpression.basic.map(\.rawValue))
         XCTAssertTrue(data.shapeKeys.allSatisfy { $0.weight == 0 && !$0.usesShapeTools })
         XCTAssertEqual(data.faceControls.map(\.name), ["Brows", "Blink", "Smile", "Open Mouth"])
         XCTAssertNoThrow(try data.validateFaceControls())
