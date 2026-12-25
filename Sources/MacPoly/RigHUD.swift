@@ -17,6 +17,7 @@ struct RigHUD: View {
         ViewThatFits(in: .horizontal) {
             content(narrow: false)
             if tool.stage == .pose, hiddenGroups > 0 { content(narrow: false, short: true) }
+            if tool.stage == .pose { content(narrow: false, split: true) }
             content(narrow: true)
             if tool.stage == .pose {
                 if hiddenGroups > 0 { content(narrow: true, short: true) }
@@ -44,7 +45,7 @@ struct RigHUD: View {
 
     private var hiddenGroups: Int { tool.rig(editor)?.hiddenGroupCount ?? 0 }
 
-    /// `short` says with a symbol and a number how many groups are hidden, `split` gives the last buttons their own row.
+    /// `short` says with a symbol and a number how many groups are hidden, `split` gives the last buttons, or the switches of the wide bar, their own row.
     private func content(narrow: Bool, short: Bool = false, split: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             if let job = tool.job { running(job) }
@@ -118,7 +119,10 @@ struct RigHUD: View {
                 if split { HStack(spacing: 8) { morePanels(short) } }
             } else {
                 HStack(spacing: 8) { heading; clipboard(chosen); done }
-                HStack(spacing: 8) { switches; panels; morePanels(short) }
+                if split {
+                    HStack(spacing: 8) { switches }
+                    HStack(spacing: 8) { panels; morePanels(short) }
+                } else { HStack(spacing: 8) { switches; panels; morePanels(short) } }
             }
         }
     }

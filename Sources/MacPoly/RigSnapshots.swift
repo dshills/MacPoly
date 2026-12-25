@@ -800,9 +800,8 @@ extension InterfacePicture {
         return window
     }
 
-    /// A popover of the HUD in a window of its own.
     /// Three poses of one bone, with the playhead on the middle one.
-    private static func keyedPose(_ state: DocumentEditorState) throws {
+    private static func keyedPose(_ state: DocumentEditorState) async throws {
         guard let rig = state.rig.rig(state), let bone = rig.joints.last else { throw CheckFailure(description: "No armature") }
         let clip = AnimationClip(name: "Wave", endFrame: 36), rest = bone.restLocalTransform.rotation
         let keys: [DocumentCommand] = [(0, 0.0), (12, 40), (24, 10)].map { frame, angle in
@@ -810,6 +809,8 @@ extension InterfacePicture {
                             replaceExisting: true)
         }
         try expect(state.commit(.batch(commands: [.createClip(clip: clip)] + keys, label: "Key Pose")), "three poses")
+        // What happens in one event is one undo step, so the poses and the drag need one each.
+        try await nextEvent()
         state.currentFrame = 12
         state.reevaluateScene()
 
@@ -824,6 +825,7 @@ extension InterfacePicture {
         try expect(shown() == pushed, "every step starts from the pose at the start of the drag")
         state.rig.endLive(editor: state)
         try expect(state.committedSnapshot.semanticHash() != revision, "the end of the drag is stored")
+        try await nextEvent()
         state.performUndo()
         try expect(state.committedSnapshot.semanticHash() == revision, "one undo step for the whole drag")
         state.rig.shape(0.5, editor: state)
@@ -832,10 +834,10 @@ extension InterfacePicture {
         try expect(state.committedSnapshot.semanticHash() == revision && !state.hasActivePreview, "the middle changes nothing")
     }
 
-    private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
+    private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) async throws -> Void) -> InterfacePicture {
         InterfacePicture("rig-panel-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
             let (state, _) = try await rigged(controller)
-            try prepare(state)
+            try await prepare(state)
             show(kind, state, light: light, at: NSPoint(x: 30, y: 20))
         }
     }
