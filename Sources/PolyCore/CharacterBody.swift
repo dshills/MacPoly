@@ -44,7 +44,7 @@ public struct CharacterBody: Sendable, Equatable {
     ]
 
     public init(_ build: Build = .hero, height: Double? = nil, head: Double? = nil, legs: Double? = nil, width: Double? = nil, detail: Detail = .lowPoly, face: FaceShape = .init(), colors: [Part: SIMD3<Double>] = [:]) {
-        let usual: (Double, Double, Double, Double)
+        var usual: (Double, Double, Double, Double)
         switch build {
         case .hero: usual = (1.5, 0.215, 0.455, 1)
         case .tall: usual = (1.95, 0.165, 0.505, 0.95)
@@ -52,6 +52,8 @@ public struct CharacterBody: Sendable, Equatable {
         case .stocky: usual = (1.4, 0.215, 0.395, 1.38)
         case .realistic: usual = (1.75, 0.135, 0.50, 0.92)
         }
+        // A drawn face belongs on a grown-up body: the hero then stands a good seven heads tall.
+        if face.style == .anime, build == .hero { usual = (1.7, 0.135, 0.54, 0.70) }
         self.height = height ?? usual.0
         self.head = head ?? usual.1
         self.legs = legs ?? usual.2
@@ -84,6 +86,7 @@ public struct CharacterBody: Sendable, Equatable {
         guard (0.25...0.60).contains(legs) else { return "The legs take 0.25 to 0.60 of the height." }
         guard head + legs <= 0.78 else { return "Head and legs together take more than 0.78 of the height, which leaves no room for a chest." }
         guard (0.6...1.8).contains(width) else { return "The width goes from 0.6 to 1.8." }
+        if face.style == .anime, detail == .lowPoly { return "An anime face needs the detail medium, high or highest." }
         if let problem = face.problem { return problem }
         guard colors.values.allSatisfy({ $0.isFinite && $0.min() >= 0 && $0.max() <= 1 }) else { return "Color values go from 0 to 1." }
         return nil

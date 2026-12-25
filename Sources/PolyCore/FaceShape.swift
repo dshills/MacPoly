@@ -17,6 +17,76 @@ public struct FaceShape: Sendable, Hashable, Codable {
         case noseSize, noseLevel
         case mouthWidth, mouthLevel, lips
         public var id: String { rawValue }
+
+        public var title: String {
+            switch self {
+            case .faceLength: "Length"
+            case .faceWidth: "Width"
+            case .eyeWidth: "Width"
+            case .eyeHeight: "Opening"
+            case .eyeTilt: "Tilt"
+            case .eyeSpacing: "Spacing"
+            case .eyeLevel, .noseLevel, .mouthLevel, .browHeight: "Height"
+            case .upperLid: "Heavy Lid"
+            case .iris: "Iris"
+            case .highlight: "Highlights"
+            case .browTilt: "Tilt"
+            case .browThickness: "Thickness"
+            case .noseSize: "Size"
+            case .mouthWidth: "Width"
+            default: rawValue.prefix(1).uppercased() + rawValue.dropFirst()
+            }
+        }
+
+        /// What the two ends do.
+        public var help: String {
+            switch self {
+            case .faceLength: "Shorter and younger, or longer and more grown-up"
+            case .faceWidth: "Narrower or wider at the cheekbones"
+            case .jaw: "A slim jaw, or a broad, strong one"
+            case .chin: "A chin that steps back, or one that comes forward"
+            case .cheeks: "Flatter or fuller cheeks"
+            case .eyeWidth: "Narrower or wider eyes"
+            case .eyeHeight: "Eyes nearly closed, or wide open"
+            case .eyeTilt: "Outer corners lower and gentle, or higher and sharp"
+            case .eyeSpacing: "Eyes closer together, or farther apart"
+            case .eyeLevel: "Eyes lower or higher in the face"
+            case .upperLid: "A light, round upper lid, or a heavy, flat one"
+            case .lashes: "No lashes, or long and thick ones"
+            case .iris: "A smaller or larger iris"
+            case .highlight: "No lights in the eyes, or large ones"
+            case .browHeight: "Brows closer to the eyes, or higher"
+            case .browTilt: "Inner ends up and worried, or down and stern"
+            case .browThickness: "Thinner or stronger brows"
+            case .noseSize: "A smaller or larger nose"
+            case .noseLevel: "The nose lower or higher"
+            case .mouthWidth: "A smaller or wider mouth"
+            case .mouthLevel: "The mouth lower or higher"
+            case .lips: "A thin line, or full lips"
+            }
+        }
+    }
+
+    /// The settings as somebody looks for them.
+    public static let groups: [(title: String, settings: [Setting])] = [
+        ("Face", [.faceLength, .faceWidth, .jaw, .chin, .cheeks]),
+        ("Eyes", [.eyeHeight, .eyeWidth, .eyeTilt, .eyeSpacing, .eyeLevel, .upperLid, .lashes, .iris, .highlight]),
+        ("Brows", [.browHeight, .browTilt, .browThickness]), ("Nose", [.noseSize, .noseLevel]), ("Mouth", [.mouthWidth, .mouthLevel, .lips])
+    ]
+
+    private enum CodingKeys: String, CodingKey { case style, settings }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self), named = try c.decode([String: Double].self, forKey: .settings)
+        self.init(try c.decode(Style.self, forKey: .style))
+        for (name, value) in named {
+            guard let setting = Setting(rawValue: name) else { throw DecodingError.dataCorruptedError(forKey: .settings, in: c, debugDescription: "Unknown face setting \(name).") }
+            self[setting] = value
+        }
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(style, forKey: .style)
+        try c.encode(Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, $0.value) }), forKey: .settings)
     }
 
     public var style: Style

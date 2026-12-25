@@ -12,10 +12,10 @@ enum AutomationRigging {
         "rig.mirrorBone": ["skeletonID", "boneID"], "rig.removePose": ["skeletonID", "poseID"],
         "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],
         "rig.driveShape": ["skeletonID", "boneID", "id", "shapeKeyID", "rotation", "falloffDegrees", "value", "enabled"],
-        "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
+        "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "faceStyle", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
                           "translation", "turnDegrees", "moves", "style", "speed", "fps"],
         "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color"],
-        "character.blink": ["id", "enabled"],
+        "character.blink": ["id", "enabled"], "character.face": ["id", "settings", "look", "amount", "reset"],
         "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "color", "trim", "triangles", "replace"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "character.gun": ["skeletonID", "ids", "gun", "moves", "style", "speed", "fps", "replace"],
         "motion.check": ["skeletonID", "clipID", "speed"],
@@ -71,6 +71,7 @@ enum AutomationRigging {
             outcome.output = ["id": id.uuidString, "enabled": on]
             return outcome
         }
+        if a.op == "character.face" { return try AutomationFace.perform(a, scene: scene) }
         if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
         if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene) }
         if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
