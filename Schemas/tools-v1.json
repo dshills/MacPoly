@@ -8661,7 +8661,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step."
+      "summary" : "Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step."
     },
     {
       "changes" : true,
@@ -10386,6 +10386,10 @@
             ],
             "type" : "string"
           },
+          "apertureFStop" : {
+            "description" : "Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.",
+            "type" : "number"
+          },
           "bounces" : {
             "description" : "Path tracer maximum bounces for render (1-16, default 6).",
             "type" : "integer"
@@ -10421,6 +10425,10 @@
               "pathtracer"
             ],
             "type" : "string"
+          },
+          "focusDistance" : {
+            "description" : "Focus distance in meters. Defaults to the camera's own, then the project's.",
+            "type" : "number"
           },
           "frame" : {
             "description" : "For render, pick and look. Default 0.",
@@ -10568,6 +10576,15 @@
             "description" : "For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.",
             "type" : "string"
           },
+          "quality" : {
+            "description" : "Path tracer quality. spp, bounces and denoise still win.",
+            "enum" : [
+              "draft",
+              "good",
+              "final"
+            ],
+            "type" : "string"
+          },
           "region" : {
             "description" : "Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.",
             "items" : {
@@ -10597,6 +10614,10 @@
           "shutter" : {
             "description" : "Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.",
             "type" : "number"
+          },
+          "spp" : {
+            "description" : "For the pathtracer, the same as samples, which wins.",
+            "type" : "integer"
           },
           "transparent" : {
             "description" : "For render: see-through background. Default false.",

@@ -50,6 +50,8 @@ extension MCPToolRegistry {
                     "frame": S.integer("For render, pick and look. Default 0."),
                     "samples": S.integer("For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4."),
                     "engine": S.string("For render: raster is Quick, pathtracer is Realistic. Default pathtracer.", enumValues: ["raster", "pathtracer"]),
+                    "spp": S.integer("For the pathtracer, the same as samples, which wins."),
+                    "quality": tracingProperties["quality"]!, "apertureFStop": tracingProperties["apertureFStop"]!, "focusDistance": tracingProperties["focusDistance"]!,
                     "bounces": S.integer("Path tracer maximum bounces for render (1-16, default 6)."),
                     "denoise": S.boolean("Remove path tracer noise for render (default true)."),
                     "sceneGlow": S.boolean("Path tracer: the scene's glow. Default from the project, or true."),
@@ -392,7 +394,7 @@ extension MCPToolRegistry {
         guard limits.contains(height) else { throw compositeError("Pictures can be \(limits.lowerBound) to \(limits.upperBound) pixels high here.") }
         let engine = try renderEngineKind(args, or: .pathTracer), isTraced = engine == .pathTracer
         try refuseMotionBlur(args, on: engine)
-        let samples = args["samples"]?.intValue.flatMap { Int(exactly: $0) } ?? (isTraced ? 32 : 4)
+        let samples = (args["samples"] ?? (isTraced ? args["spp"] : nil))?.intValue.flatMap { Int(exactly: $0) } ?? (isTraced ? 32 : 4)
         guard isTraced ? (1...1024).contains(samples) : samples == 1 || samples == 4 else { throw compositeError(isTraced ? "samples goes from 1 to 1024." : "samples is 1 or 4 for raster.") }
         var node = graph.outputs[0].node
         if let text = args["node"]?.stringValue {

@@ -4963,6 +4963,8 @@ impl Fields for GroupEditTool<'_> {
 pub struct CompositeGraphTool<'a> {
     /// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
     pub action: &'a str,
+    /// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+    pub aperture_f_stop: Option<f64>,
     /// Path tracer maximum bounces for render (1-16, default 6).
     pub bounces: Option<i64>,
     /// For source: camera object name or UUID.
@@ -4977,6 +4979,8 @@ pub struct CompositeGraphTool<'a> {
     pub draft: Option<bool>,
     /// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
     pub engine: Option<&'a str>,
+    /// Focus distance in meters. Defaults to the camera's own, then the project's.
+    pub focus_distance: Option<f64>,
     /// For render, pick and look. Default 0.
     pub frame: Option<i64>,
     /// Node whose result goes in, for connect. For insert: connect only this node to the new one.
@@ -5012,6 +5016,8 @@ pub struct CompositeGraphTool<'a> {
     pub path: Option<&'a str>,
     /// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
     pub picture: Option<&'a str>,
+    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+    pub quality: Option<&'a str>,
     /// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
     pub region: Option<&'a [f64]>,
     /// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
@@ -5023,6 +5029,8 @@ pub struct CompositeGraphTool<'a> {
     pub settings: Option<&'a Json>,
     /// Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
     pub shutter: Option<f64>,
+    /// For the pathtracer, the same as samples, which wins.
+    pub spp: Option<i64>,
     /// For render: see-through background. Default false.
     pub transparent: Option<bool>,
     /// For render. Default is the render width of the project.
@@ -5035,6 +5043,7 @@ pub struct CompositeGraphTool<'a> {
 impl Fields for CompositeGraphTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
+        out.optional("apertureFStop", &self.aperture_f_stop);
         out.optional("bounces", &self.bounces);
         out.optional("camera", &self.camera);
         out.optional("colors", &self.colors);
@@ -5042,6 +5051,7 @@ impl Fields for CompositeGraphTool<'_> {
         out.optional("distance", &self.distance);
         out.optional("draft", &self.draft);
         out.optional("engine", &self.engine);
+        out.optional("focusDistance", &self.focus_distance);
         out.optional("frame", &self.frame);
         out.optional("from", &self.from_);
         out.optional("height", &self.height);
@@ -5060,12 +5070,14 @@ impl Fields for CompositeGraphTool<'_> {
         out.optional("operation", &self.operation);
         out.optional("path", &self.path);
         out.optional("picture", &self.picture);
+        out.optional("quality", &self.quality);
         out.optional("region", &self.region);
         out.optional("samples", &self.samples);
         out.optional("scene", &self.scene);
         out.optional("sceneGlow", &self.scene_glow);
         out.optional("settings", &self.settings);
         out.optional("shutter", &self.shutter);
+        out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
         out.optional("width", &self.width);
         out.optional("x", &self.x);
@@ -14628,7 +14640,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+    /// Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }

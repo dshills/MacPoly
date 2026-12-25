@@ -3441,7 +3441,7 @@ type AssetLibraryTool struct {
 	World *bool `json:"world,omitempty"`
 }
 
-// AssetLibrary: Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.
+// AssetLibrary: Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }
@@ -4199,6 +4199,8 @@ type CompositeGraphNodes struct {
 type CompositeGraphTool struct {
 	// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
 	Action string `json:"action"`
+	// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
 	// Path tracer maximum bounces for render (1-16, default 6).
 	Bounces *int `json:"bounces,omitempty"`
 	// For source: camera object name or UUID.
@@ -4213,6 +4215,8 @@ type CompositeGraphTool struct {
 	Draft *bool `json:"draft,omitempty"`
 	// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
+	// Focus distance in meters. Defaults to the camera's own, then the project's.
+	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// For render, pick and look. Default 0.
 	Frame *int `json:"frame,omitempty"`
 	// Node whose result goes in, for connect. For insert: connect only this node to the new one.
@@ -4248,6 +4252,8 @@ type CompositeGraphTool struct {
 	Path *string `json:"path,omitempty"`
 	// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
 	Picture *string `json:"picture,omitempty"`
+	// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+	Quality *string `json:"quality,omitempty"`
 	// Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
 	Region []float64 `json:"region,omitempty"`
 	// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
@@ -4259,6 +4265,8 @@ type CompositeGraphTool struct {
 	Settings  map[string]any `json:"settings,omitempty"`
 	// Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
 	Shutter *float64 `json:"shutter,omitempty"`
+	// For the pathtracer, the same as samples, which wins.
+	Spp *int `json:"spp,omitempty"`
 	// For render: see-through background. Default false.
 	Transparent *bool `json:"transparent,omitempty"`
 	// For render. Default is the render width of the project.

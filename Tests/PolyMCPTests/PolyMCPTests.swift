@@ -115,7 +115,7 @@ final class PolyMCPTests: XCTestCase {
             return try XCTUnwrap(tool.inputSchema["properties"])
         }
         let empty = try properties("object_add_empty")
-        XCTAssertEqual(empty["scale"]?["description"], .string("Scale [sx,sy,sz] or uniform scalar."))
+        XCTAssertEqual(empty["scale"]?["description"], .string("[sx,sy,sz] or one number."))
         for name in ["object_add_gear", "object_add_helix", "object_add_spiral_staircase", "object_add_procedural_tree"] {
             let p = try properties(name)
             XCTAssertEqual(p["translation"], MCPSchemaBuilder.vec3("World translation [x, y, z] in meters."), name)

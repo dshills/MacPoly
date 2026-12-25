@@ -2926,6 +2926,8 @@ export interface GroupEditTool {
 export interface CompositeGraphTool {
   /** What to do */
   readonly action: "operations" | "inspect" | "look" | "build" | "add" | "insert" | "set" | "pick" | "connect" | "disconnect" | "remove" | "duplicate" | "mute" | "output" | "source" | "tidy" | "activate" | "render" | "clear";
+  /** Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+  readonly apertureFStop?: number;
   /** Path tracer maximum bounces for render (1-16, default 6). */
   readonly bounces?: number;
   /** For source: camera object name or UUID. */
@@ -2940,6 +2942,8 @@ export interface CompositeGraphTool {
   readonly draft?: boolean;
   /** For render: raster is Quick, pathtracer is Realistic. Default pathtracer. */
   readonly engine?: "raster" | "pathtracer";
+  /** Focus distance in meters. Defaults to the camera's own, then the project's. */
+  readonly focusDistance?: number;
   /** For render, pick and look. Default 0. */
   readonly frame?: number;
   /** Node whose result goes in, for connect. For insert: connect only this node to the new one. */
@@ -2975,6 +2979,8 @@ export interface CompositeGraphTool {
   readonly path?: string;
   /** For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it. */
   readonly picture?: string;
+  /** Path tracer quality. spp, bounces and denoise still win. */
+  readonly quality?: "draft" | "good" | "final";
   /** Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
   readonly region?: readonly number[];
   /** For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
@@ -2986,6 +2992,8 @@ export interface CompositeGraphTool {
   readonly settings?: Json;
   /** Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
+  /** For the pathtracer, the same as samples, which wins. */
+  readonly spp?: number;
   /** For render: see-through background. Default false. */
   readonly transparent?: boolean;
   /** For render. Default is the render width of the project. */
@@ -8726,7 +8734,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+  /** Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }

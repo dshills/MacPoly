@@ -27,6 +27,9 @@ internal struct MCPToolRegistry: Sendable {
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
     let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
+    /// Whether this agent has seen the map of all tools. Copies of the registry share it.
+    let mapShown = OSAllocatedUnfairLock(initialState: false)
+
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine, kept: KeptWork = KeptWork()) {
         self.kept = kept
         self.host = host
@@ -148,8 +151,8 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_undo",
-            description: "Undo the last change.",
-            inputSchema: MCPSchemaBuilder.object(properties: [:])
+            description: "Take back the last step, or the last few.",
+            inputSchema: MCPSchemaBuilder.object(properties: ["steps": MCPSchemaBuilder.integer("How many, such as all of one wish (default 1).")])
         ),
         MCPToolSchema(
             name: "scene_redo",
@@ -4543,7 +4546,8 @@ internal struct MCPToolRegistry: Sendable {
         return count.summary(of: "this").map { result.adding(note: $0) } ?? result
     }
 
-    private func runTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
+    private func runTool(name: String, arguments given: [String: JSONValue]) async -> MCPToolCallResult {
+        let arguments = Self.inOwnWords(name, given)
         do {
             try Self.checkSettings(of: name, in: arguments)
             switch name {
@@ -4555,7 +4559,7 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_save": return try await handleSceneSave(arguments)
             case "script_run", "script_wait", "script_guide": return try await handleScript(name, arguments)
             case "session_status", "session_say", "session_wait": return try await handleSession(name, arguments)
-            case "tools_find": return try MCPToolGuide.find(arguments)
+            case "tools_find": return try MCPToolGuide.find(arguments, showsMap: !mapShown.withLock { seen in defer { seen = true }; return seen })
             case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_reshape", "mesh_open", "mesh_simplify": return try await handleMeshTools(name, arguments)
             case "edge_set_values": return try await handleEdgeValues(arguments)
@@ -4567,7 +4571,7 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_inspect": return await handleSceneInspect(arguments)
             case "scene_validate": return await handleSceneValidate()
             case "scene_diff": return await handleSceneDiff(arguments)
-            case "scene_undo": return try await handleSceneUndo()
+            case "scene_undo": return try await handleSceneUndo(arguments)
             case "scene_redo": return try await handleSceneRedo()
             case "scene_history": return await handleSceneHistory()
 
@@ -5583,10 +5587,25 @@ internal struct MCPToolRegistry: Sendable {
         return .json(.object(result))
     }
 
-    private func handleSceneUndo() async throws -> MCPToolCallResult {
-        let (snapshot, _) = try await host.undo()
-        let summary = await host.readHistorySummary()
+    /// Several steps go together or not at all. In the app they only cross the agent's own steps.
+    private func handleSceneUndo(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let before = await host.readHistorySteps().undo
+        var count = 1
+        if let raw = args["steps"], !raw.isNull {
+            guard let value = raw.doubleValue, let whole = Int(exactly: value), whole > 0 else { throw MCPToolError(code: "INVALID_SETTING", message: "steps must be a whole number from 1.") }
+            count = whole
+        }
+        if count > 1 {
+            guard count <= before.count else {
+                throw MCPToolError(code: "TOO_MANY_STEPS", message: "There are only \(before.count) steps to take back. Nothing was changed.",
+                                   suggestedAction: "The last ones: \(before.suffix(10).reversed().joined(separator: ", ")).")
+            }
+            try await host.goToHistory(step: before.count - count)
+        } else { _ = try await host.undo() }
+        let snapshot = await host.readSnapshot(), summary = await host.readHistorySummary()
         return .json(.object([
+            "takenBack": .array(before.suffix(count).reversed().map { .string($0) }),
+            "stepsBefore": .array(before.dropLast(count).suffix(5).reversed().map { .string($0) }),
             "revision": .int(Int64(snapshot.revision)),
             "semanticHash": .string(snapshot.semanticHash()),
             "history": historySummaryJSON(summary)
@@ -7239,7 +7258,7 @@ internal struct MCPToolRegistry: Sendable {
         var result: [String: JSONValue] = [
             "outputPath": .string(outURL.path),
             "bytes": .int(fileSize),
-            "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
+            "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }), "lost": Self.lost(report),
             "notes": .array(report.informationalNotes.map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
         ]
@@ -7284,7 +7303,7 @@ internal struct MCPToolRegistry: Sendable {
         return .json(.object([
             "outputPath": .string(outURL.path),
             "bytes": .int(fileSize),
-            "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
+            "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }), "lost": Self.lost(report),
             "notes": .array((report.informationalNotes + (below > 0 ? ["The file also holds the shown meshes among the \(below) below this object. children: false writes it alone."] : [])).map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
         ]))
@@ -7315,7 +7334,7 @@ internal struct MCPToolRegistry: Sendable {
             "outputPath": .string(outURL.path),
             "bytes": .int(Int64(data.count)),
             "format": .string("usdz"),
-            "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
+            "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }), "lost": Self.lost(report),
             "notes": .array(report.informationalNotes.map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
         ]))
@@ -9269,6 +9288,12 @@ internal struct MCPToolRegistry: Sendable {
         return mode
     }
 
+    /// What the file leaves behind, in sentences.
+    private static func lost(_ report: ExchangeConversionReport) -> JSONValue {
+        var seen = Set<String>()
+        return .array(report.losses.map(\.message).filter { seen.insert($0).inserted }.prefix(12).map { .string($0) })
+    }
+
     private func parseLossCodes(_ value: JSONValue?) -> Set<ExchangeLossCode> {
         guard let arr = value?.arrayValue else { return [] }
         var result = Set<ExchangeLossCode>()
@@ -10624,7 +10649,7 @@ internal struct MCPToolRegistry: Sendable {
             "triangleCount": .int(Int64(result.triangleCount)),
             "byteCount": .int(Int64(result.byteCount)),
             "isASCII": .bool(result.isASCII),
-            "approvedLosses": .array(result.report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
+            "approvedLosses": .array(result.report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }), "lost": Self.lost(result.report),
             "notes": .array(result.report.informationalNotes.map { .string($0) }),
             "warnings": .array(result.report.warnings.map(JSONValue.from)),
             "unitScale": .double(result.unitScale)

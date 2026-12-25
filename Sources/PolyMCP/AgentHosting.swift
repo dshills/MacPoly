@@ -89,7 +89,8 @@ extension MCPToolRegistry {
     func serve(_ name: String, _ settings: [String: JSONValue]) async -> MCPToolCallResult {
         let call: (tool: String, settings: [String: JSONValue])
         do {
-            call = try MCPToolGuide.unwrap(name, settings)
+            let given = try MCPToolGuide.unwrap(name, settings)
+            call = (given.tool, Self.inOwnWords(given.tool, given.settings))
             guard MCPToolGuide.byName[call.tool] != nil else { throw MCPToolGuide.unknownTool(call.tool) }
             try Self.checkSettings(of: call.tool, in: call.settings)
         } catch { return Self.refusal(error) }
