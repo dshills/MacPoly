@@ -15,7 +15,24 @@ extension MacPolyDocumentController {
                 return
             }
         }
-        guard let file = CADLinkDesk.pickSource() else { return }
+        guard !CADLinkDesk.opening, let url = CADLinkDesk.pickSource() else { return }
+        // Read first: a file that isn't a snapshot must not leave an empty window behind.
+        CADLinkDesk.opening = true
+        Task {
+            defer { CADLinkDesk.opening = false }
+            do {
+                showCADLink(try await Task.detached(priority: .userInitiated) { try CADLinkDesk.File(url) }.value)
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "This file can’t be linked"
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
+        }
+    }
+
+    private func showCADLink(_ file: CADLinkDesk.File) {
+        let current = currentDocument as? MacPolyDocument
         let doc: MacPolyDocument
         if let current, current.editorState.committedSnapshot.objects.isEmpty,
            !current.editorState.committedSnapshot.isReadOnly, !current.editorState.hasActivePreview {
@@ -28,7 +45,7 @@ extension MacPolyDocumentController {
         guard let owner = doc.windowControllers.first as? StudioWindowController else { return }
         let window = CADLinkWindow(owner: owner)
         owner.cadLinkWindow = window
-        window.desk.load(file)
+        window.desk.load(file.url, opened: file)
     }
 }
 
@@ -109,7 +126,7 @@ final class CADLinkDesk {
 
     // Check file identity as well as time to detect atomic replacements. The
     // URL comes only from an open panel and is never followed from a document.
-    private struct Stamp: Equatable {
+    struct Stamp: Equatable, Sendable {
         let date: Date?
         let size: Int?
         let inode: UInt64?
@@ -124,6 +141,21 @@ final class CADLinkDesk {
         }
     }
     private var accepted: Stamp?
+
+    /// A snapshot that has been read, with the state of its file at that moment.
+    struct File: Sendable {
+        let url: URL, link: CADLink, stamp: Stamp
+        init(_ url: URL) throws {
+            stamp = try Stamp(url)
+            link = try CADLink.read(from: url)
+            self.url = url
+            guard stamp == (try Stamp(url)) else {
+                throw PolyCoreError.invalidOperation("The file changed while it was being read. Try again.")
+            }
+        }
+    }
+    /// True while the first snapshot of a document is being read.
+    static var opening = false
 
     init(editor: DocumentEditorState) { self.editor = editor }
 
@@ -161,7 +193,7 @@ final class CADLinkDesk {
         failed = failure
     }
 
-    func load(_ url: URL, automatic: Bool = false) {
+    func load(_ url: URL, automatic: Bool = false, opened: File? = nil) {
         guard ready, !previewing else { return }
         let base = editor.committedSnapshot
         let token = editor.history.request
@@ -171,18 +203,15 @@ final class CADLinkDesk {
             defer { busy = false; loading = nil }
             do {
                 let (command, stamp) = try await Task.detached(priority: .userInitiated) { () throws -> (DocumentCommand?, Stamp) in
-                    let before = try Stamp(url)
-                    let latest = try CADLink.read(from: url)
-                    guard before == (try Stamp(url)) else {
-                        throw PolyCoreError.invalidOperation("The file changed while reading. Refresh again.")
-                    }
+                    let file = try opened ?? File(url)
+                    let latest = file.link
                     if let old = base.cadLink, old.linkID == latest.linkID, old.revision == latest.revision {
                         guard old == latest else {
                             throw PolyCoreError.invalidOperation("The file changed without a new revision. Export a new snapshot in MacCad.")
                         }
-                        return (nil, before)
+                        return (nil, file.stamp)
                     }
-                    return (try base.cadLinkCommand(latest), before)
+                    return (try base.cadLinkCommand(latest), file.stamp)
                 }.value
                 guard !Task.isCancelled, !automatic || watching else { return }
                 guard editor.history.accepts(token), !editor.hasActivePreview, !editor.isPlaying else {
