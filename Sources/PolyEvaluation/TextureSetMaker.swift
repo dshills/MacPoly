@@ -186,7 +186,14 @@ public enum TextureSetMaker {
             notes.append("\(count) of \(part.drawn.faceCount) faces of ‘\(part.name)’ lie on each other in its UV map, so they show the same part of the images. "
                 + (settings.packs ? "Mark cuts and unfold it if that is not wanted." : "If that is not wanted, bake again with a new shared UV map (pack)."))
         }
-        var result = try put([drawn], keepsMaps: set.keepsMaps, label: "Bake Detail", notes: notes, in: snapshot)
+        var result = try put([drawn], keepsMaps: set.keepsMaps, label: "Bake Detail", notes: notes, in: snapshot) { after in
+            guard var material = after.materials[drawn.made.materialID] else { return [] }
+            var marks = BakeMarks(after, evaluator: evaluator)
+            let made = pairs.compactMap { marks.detail($0.low, high: $0.high, material: material) }
+            guard made.count == pairs.count else { return [] }
+            material.detailBake = BakeRecord(parts: made, recipe: .detail(settings))
+            return [.updateMaterial(material: material)]
+        }
         result.overlapping = overlapping
         progress(1)
         return result
@@ -258,6 +265,8 @@ public enum TextureSetMaker {
             material.hairRoughness = model.hairRoughness
         }
         material.shaderGraph = nil
+        // A bake writes its own afterwards.
+        material.detailBake = nil
         material.surfacePattern = .none
         material.doubleSided = present.contains(where: \.doubleSided)
         if material.doubleSided, present.contains(where: { !$0.doubleSided }) { notes.append("The shared material shows both sides of every face, because one of the materials did.") }
@@ -314,12 +323,14 @@ public enum TextureSetMaker {
     }
 
     /// Everything as one undo step.
-    private static func put(_ sets: [DrawnSet], keepsMaps: Bool, label: String, notes: [String], in snapshot: DocumentSnapshot) throws -> TextureSetResult {
+    private static func put(_ sets: [DrawnSet], keepsMaps: Bool, label: String, notes: [String], in snapshot: DocumentSnapshot,
+                            then: (DocumentSnapshot) throws -> [DocumentCommand] = { _ in [] }) throws -> TextureSetResult {
         // A mesh can go to one set and its copy to another, so copies are made while the mesh is still the old one.
         // Old materials may name a map that goes away, so they leave first.
         let replace = sets.flatMap(\.replace), assign = sets.flatMap(\.assign)
-        let command = DocumentCommand.batch(commands: sets.flatMap(\.resources) + sets.flatMap(\.copies) + (keepsMaps ? replace + assign : assign + replace), label: label)
-        _ = try DocumentReducer.apply(command: command, to: snapshot, selection: SelectionState()).get()
+        let commands = sets.flatMap(\.resources) + sets.flatMap(\.copies) + (keepsMaps ? replace + assign : assign + replace)
+        let after = try DocumentReducer.apply(command: .batch(commands: commands, label: label), to: snapshot, selection: SelectionState()).get().snapshot
+        let command = DocumentCommand.batch(commands: commands + (try then(after)), label: label)
 
         var notes = notes, seen = Set(notes)
         for note in sets.flatMap(\.notes) where seen.insert(note).inserted { notes.append(note) }

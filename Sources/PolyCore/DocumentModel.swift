@@ -1372,6 +1372,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTexture(light.texture)
                 feedDouble(light.strength)
             }
+            for case let record? in [mat.bakedLight?.record, mat.detailBake] {
+                feedTag("bakeRecord")
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+                if let data = try? encoder.encode(record) { feedJSON(data) }
+            }
             if mat.anisotropy != 0 || mat.volumeDensity != 0 || mat.hairRoughness != 0 {
                 feedTag("closure")
                 feedDouble(mat.anisotropy)

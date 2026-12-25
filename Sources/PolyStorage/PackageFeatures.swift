@@ -11,6 +11,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case gameAssets = "game-assets.v1"
     case surfaceWear = "surface-wear.v1"
     case bakedLight = "baked-light.v1"
+    case bakeRecords = "bake-records.v1"
     case sculptTools = "sculpt-tools.v1"
     case assetLibraries = "asset-libraries.v1"
     case textBlocks = "text-blocks.v1"
@@ -83,7 +84,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
+        case .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -157,6 +158,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
         case .bakedLight: return "Keep light and shadow baked for games."
+        case .bakeRecords: return "Notice when a model changed after its textures or light were baked."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
@@ -367,6 +369,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if layers { features.append(.surfaceLayers) }
         if snapshot.materials.values.contains(where: { $0.bakedLight != nil }) { features.append(.bakedLight) }
+        if snapshot.materials.values.contains(where: { $0.detailBake != nil || $0.bakedLight?.record != nil }) { features.append(.bakeRecords) }
         for object in snapshot.objects.values { try object.kind.cameraData?.optics.validate() }
         if snapshot.usesCameraOptics {
             for id in snapshot.cameraBackdropImageIDs where snapshot.images[id] == nil { throw PolyCoreError.imageNotFound(id) }

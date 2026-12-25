@@ -178,7 +178,7 @@ public extension TextureSetSettings {
     }
 }
 
-public struct DetailBakeSettings: Sendable, Equatable {
+public struct DetailBakeSettings: Sendable, Hashable {
     public var name = "Baked Textures"
     public var maps: Set<DetailMap> = [.color, .roughness, .metal, .glow, .normal, .occlusion]
     public var size = 2048

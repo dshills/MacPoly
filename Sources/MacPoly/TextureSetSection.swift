@@ -141,6 +141,7 @@ struct TextureSetSection: View {
                       identifier: "macpoly.materials.textureSet.detail")
             ], selection: mode, fill: true) { mode = $0 }
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            OldBakeCard(editor: editor, light: false, ids: chosen)
             Group {
                 switch mode {
                 case .combine: combine

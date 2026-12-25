@@ -543,6 +543,89 @@ final class TextureSetTests: XCTestCase {
         XCTAssertFalse(apart.notes.contains { $0.contains("lie on each other") }, "\(apart.notes)")
     }
 
+    /// A bake remembers its models. Changing one of them marks it, moving both together does not.
+    func testABakeKnowsWhenItsModelChanged() throws {
+        var scene = Scene()
+        let red = MaterialResource(name: "Red", baseColorFactor: [0.8, 0.1, 0.1, 1]), away = Transform(translation: [2, 0, 0.3])
+        let high = scene.add("Box_high", try fresh(cube()), [red], at: away), low = scene.add("Box_low", try fresh(cube()), [nil], at: away)
+        let other = scene.add("Other", try fresh(cube()), [red])
+        var bake = DetailBakeSettings()
+        (bake.size, bake.maps) = (64, [.color])
+        let made = try TextureSetMaker.bake([DetailPair(low: low, high: [high])], settings: bake, in: scene.doc)
+        let baked = try apply(made.command, scene.doc)
+        XCTAssertEqual(baked.materials[made.materialID]?.detailBake?.parts.map(\.low.object), [low])
+        XCTAssertTrue(OldBake.find(in: baked).isEmpty)
+        XCTAssertEqual(OldBake.find([low], current: true, in: baked).first?.again, .detail([DetailPair(low: low, high: [high])], bake))
+
+        func change(_ id: ObjectID, _ make: (MeshHandle) throws -> MeshHandle) throws -> DocumentSnapshot {
+            let key = try XCTUnwrap(baked.objects[id]?.kind.meshData?.meshID)
+            return try apply(.replaceMesh(meshID: key, newMesh: make(XCTUnwrap(baked.meshes[key])), label: "Change"), baked)
+        }
+        let taller: (MeshHandle) throws -> MeshHandle = { try $0.applyTransform(Transform(scale: [1, 1.2, 1]).matrix).get().mesh }
+        let shape = try change(low, taller), detail = try change(high, taller)
+        XCTAssertEqual(OldBake.find(in: shape).map(\.reasons), [[.shape]])
+        XCTAssertEqual(OldBake.find(in: detail).map(\.reasons), [[.detail]])
+        XCTAssertEqual(OldBake.find([low], light: false, in: shape).first?.objectIDs, [low])
+        XCTAssertTrue(OldBake.find([other], in: shape).isEmpty)
+        XCTAssertTrue(OldBake.find([low], light: true, in: shape).isEmpty)
+        let map = try change(low) { mesh in try mesh.replacingActiveUVs(XCTUnwrap(mesh.uvCoordinates()).map { $0 * 0.5 }) }
+        XCTAssertEqual(OldBake.find(in: map).map(\.reasons), [[.shape]], "The images no longer lie where the map says.")
+
+        let turned = Transform(translation: [-1, 4, 0.7], rotation: Quatd(axis: [0, 1, 0], angleDegrees: 33), scale: [2, 2, 2])
+        let both = try apply(.transformObjects(transforms: [low: turned, high: turned], label: "Move"), baked)
+        XCTAssertTrue(OldBake.find(in: both).isEmpty)
+        let one = try apply(.setTransform(objectID: high, transform: turned), baked)
+        XCTAssertEqual(OldBake.find(in: one).map(\.reasons), [[.detail]])
+
+        // Without its detailed model a bake still fits, but it cannot be made again.
+        let alone = try apply(.deleteObjects(objectIDs: [high], keepChildren: false), baked)
+        XCTAssertTrue(OldBake.find(in: alone).isEmpty)
+        let gone = try apply(.deleteObjects(objectIDs: [high], keepChildren: false), shape), stuck = try XCTUnwrap(OldBake.find(in: gone).first)
+        XCTAssertNil(stuck.again)
+        XCTAssertTrue(stuck.message.contains("no longer in the project"), stuck.message)
+        XCTAssertTrue(OldBake.find(in: try apply(OldBake.keeping(stuck, in: gone), gone)).isEmpty)
+
+        // Made again under a new name, it is the same material.
+        var renamed = shape
+        renamed.materials[made.materialID]?.name = "Crate Look"
+        guard case .detail(let pairs, let settings)? = OldBake.find(in: renamed).first?.again else { return XCTFail("Cannot be made again.") }
+        let again = try apply(try TextureSetMaker.bake(pairs, settings: settings, in: renamed).command, renamed)
+        XCTAssertEqual(again.objects[low]?.kind.meshData?.materialSlots.first, made.materialID)
+        XCTAssertTrue(OldBake.find(in: again).isEmpty)
+
+        // Projects from before this have no record.
+        var earlier = shape
+        earlier.materials[made.materialID]?.detailBake = nil
+        XCTAssertTrue(OldBake.find(in: earlier).isEmpty)
+    }
+
+    func testBakedLightKnowsWhenItsSceneChanged() throws {
+        var scene = Scene()
+        let floor = scene.add("Floor", try fresh(cube()), [MaterialResource(name: "Gray")], at: Transform(scale: [4, 0.1, 4]))
+        let box = scene.add("Box", try fresh(cube()), [MaterialResource(name: "Gray")], at: Transform(translation: [0, 0.6, 0]))
+        let lamp = SceneObject(name: "Lamp", collectionID: scene.doc.rootCollectionID, transform: Transform(translation: [0, 3, 0]), kind: .light(LightData(kind: .point, intensity: 10)))
+        scene.doc = try apply(.addObject(object: lamp, mesh: nil), scene.doc)
+        let settings = LightBakeSettings(size: 64, samples: 1, bounces: 0, padding: 2)
+        func bake(_ ids: [ObjectID], _ settings: LightBakeSettings, _ doc: DocumentSnapshot) throws -> DocumentSnapshot {
+            try apply(LightBaker.bake(ids, settings: settings, in: doc) { points, _ in points.map { _ in SIMD4(0.5, 0.5, 0.5, 1) } }.command, doc)
+        }
+        let baked = try bake([floor, box], settings, scene.doc)
+        XCTAssertTrue(OldBake.find(in: baked).isEmpty)
+
+        let moved = try apply(.setTransform(objectID: box, transform: Transform(translation: [1, 0.6, 0])), baked), old = try XCTUnwrap(OldBake.find(in: moved).first)
+        XCTAssertEqual(old.objectIDs, [box])
+        XCTAssertEqual(old.reasons, [.place])
+        XCTAssertEqual(old.again, .light([floor, box], settings), "Both share one image, so both are traced again.")
+        XCTAssertTrue(OldBake.find([floor], in: moved).isEmpty)
+        let dark = try apply(.setTransform(objectID: lamp.id, transform: Transform(translation: [0, 5, 0])), baked)
+        XCTAssertEqual(OldBake.find(in: dark).map(\.reasons), [[.lamps]])
+        XCTAssertEqual(Set(OldBake.find(in: dark).flatMap(\.objectIDs)), [floor, box])
+        var renamed = baked
+        renamed.objects[lamp.id]?.name = "Sun"
+        XCTAssertTrue(OldBake.find(in: renamed).isEmpty)
+        XCTAssertTrue(OldBake.find(in: try bake([floor, box], settings, moved)).isEmpty)
+    }
+
     func testPatternsAreBakedFromDetail() throws {
         var scene = Scene()
         let place = Transform(scale: [1.5, 0.8, 1])

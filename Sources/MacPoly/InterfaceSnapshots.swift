@@ -715,6 +715,14 @@ struct InterfacePicture {
         try expect(state.textureSets.result?.overlapping == [ids[1]], "The bake does not name the folded model.")
     }
 
+    /// The light model grew after its textures were drawn.
+    private static func changeAfterBake(_ state: DocumentEditorState) async throws {
+        try await bakeFolded(state)
+        guard let low = state.textureSets.result?.objectIDs.first, let data = state.snapshot.objects[low]?.kind.meshData, let mesh = state.snapshot.meshes[data.meshID] else { return }
+        _ = state.commit(.replaceMesh(meshID: data.meshID, newMesh: try mesh.applyTransform(Transform(scale: [1.1, 1.2, 1.1]).matrix).get().mesh, label: "Set Up Picture"))
+        try expect(OldBake.find([low], in: state.snapshot).count == 1, "The bake is not out of date.")
+    }
+
     /// A red cube that is not metal, baked onto a copy of itself. It has to look the same afterwards, though its Metal slider is at 100%.
     private static func redCube(_ state: DocumentEditorState, baked: Bool) async throws {
         var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
@@ -992,6 +1000,7 @@ struct InterfacePicture {
         textureSet("misfits", .combine, mixCoats), textureSet("misfits-light", .combine, light: true, mixCoats),
         textureSet("sets", .combine) { try await mixCoats($0, combined: true) }, textureSet("sets-light", .combine, light: true) { try await mixCoats($0, combined: true) },
         textureSet("folded", .detail, bakeFolded), textureSet("folded-light", .detail, light: true, bakeFolded),
+        textureSet("old", .detail, changeAfterBake), textureSet("old-light", .detail, light: true, changeAfterBake),
         textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
         InterfacePicture("texture-set-baked-before", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: false) },
         InterfacePicture("texture-set-baked-after", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },

@@ -39,9 +39,9 @@ extension MCPToolRegistry {
                     "collision": S.array(items: shape, description: "Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.")
                 ], required: ["objects"])),
             MCPToolSchema(name: "game_asset_check",
-                description: "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.",
+                description: "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), and with an engine or format how many materials joinColors would save. Changes and writes nothing.",
                 inputSchema: S.object(properties: [
-                    "objects": names("Objects to check, each with everything below it. By default all objects with detail levels or collision."),
+                    "objects": names("Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked."),
                     "engine": engine, "format": format, "clips": clips
                 ])),
             MCPToolSchema(name: "game_asset_export",
@@ -163,9 +163,9 @@ extension MCPToolRegistry {
 
     func handleGameAssetCheck(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let scene = await host.readSnapshot()
-        let ids = try assetObjects(args, in: scene) ?? scene.objectOrder.filter { scene.objects[$0]?.gameAsset != nil }
+        let ids = try assetObjects(args, in: scene) ?? scene.objectOrder.filter { scene.objects[$0]?.gameAsset != nil || Self.isBaked($0, in: scene) }
         guard !ids.isEmpty else {
-            throw Self.invalid("No object has detail levels or collision yet.", "Set them up with game_asset_set, or name the objects to check.")
+            throw Self.invalid("No object has detail levels, collision or a bake yet.", "Set them up with game_asset_set, or name the objects to check.")
         }
         let owners = ids.flatMap { Self.family(of: $0, in: scene) }.filter { scene.objects[$0]?.kind.meshData != nil }
         let found = try assetReport(owners, in: scene)
@@ -200,7 +200,7 @@ extension MCPToolRegistry {
     }
 
     private func assetReport(_ ids: [ObjectID], in scene: DocumentSnapshot) throws -> (assets: [JSONValue], warnings: [String], errors: [String]) {
-        let made = GameAssetRealization(scene, owners: Set(ids))
+        let made = GameAssetRealization(scene, owners: Set(ids)), old = OldBake.find(ids, in: scene, evaluator: renderEngine.evaluator)
         func triangles(_ id: ObjectID) -> JSONValue {
             guard let mesh = made.snapshot.objects[id]?.kind.meshData.flatMap({ made.snapshot.meshes[$0.meshID] }) else { return .null }
             return .int(Int64(mesh.cornerCount - 2 * mesh.faceCount))
@@ -224,11 +224,26 @@ extension MCPToolRegistry {
                 })
             ]
             item["triangles"] = triangles(id)
-            if made.outdated.contains(id) { item["outOfDate"] = .array([.string("collision")]) }
+            let bakes = old.filter { $0.objectIDs.contains(id) }
+            let late = (made.outdated.contains(id) ? ["collision"] : []) + (bakes.contains { !$0.isLight } ? ["textures"] : []) + (bakes.contains(where: \.isLight) ? ["light"] : [])
+            if !late.isEmpty { item["outOfDate"] = .array(late.map { .string($0) }) }
             if spec.cullCoverage > 0 { item["hideBelow"] = .double(spec.cullCoverage) }
             return .object(item)
         }
-        return (assets, made.warnings.map(Self.sentence), made.errors.map(Self.sentence))
+        let bakes = old.map { bake -> String in
+            let names = bake.objectIDs.prefix(8).map { "‘\(scene.objects[$0]?.name ?? "")’" }.joined(separator: ", ") + (bake.objectIDs.count > 8 ? " and \(bake.objectIDs.count - 8) more" : "")
+            guard bake.again != nil, let first = bake.objectIDs.first, let name = scene.objects[first]?.name else { return "\(names): \(bake.message)" }
+            return "\(names): \(bake.message) Bake again with \(bake.isLight ? "light_bake, objects [\"\(name)\"] and again true" : "detail_bake and again \"\(name)\""), which uses the same settings."
+        }
+        return (assets, made.warnings.map(Self.sentence) + bakes, made.errors.map(Self.sentence))
+    }
+
+    private static func isBaked(_ id: ObjectID, in scene: DocumentSnapshot) -> Bool {
+        scene.objects[id]?.kind.meshData?.materialSlots.contains { slot in
+            slot.flatMap { scene.materials[$0] }.map { material in
+                [material.detailBake, material.bakedLight?.record].contains { $0?.parts.contains { $0.low.object == id } == true }
+            } == true
+        } == true
     }
 
     private static func describe(_ shape: CollisionShape, in scene: DocumentSnapshot) -> JSONValue {

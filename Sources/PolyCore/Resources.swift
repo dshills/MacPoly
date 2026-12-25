@@ -580,6 +580,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     public var emissiveTexture: TextureBinding?
     /// Light and shadow for games. Only the view of baked light and exports use it.
     public var bakedLight: BakedLight?
+    /// What the images were drawn from, when they came from detailed models.
+    public var detailBake: BakeRecord?
 
     /// Extended PBR 2.0 properties (optional/backward-compatible with MacPoly 1.0 schema)
     public var clearcoatFactor: Double
@@ -690,7 +692,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, baseColorFactor, metallicFactor, roughnessFactor
         case normalScale, occlusionStrength, emissiveFactor, doubleSided, alphaMode
-        case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight
+        case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight, detailBake
         case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, dispersion
         case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
         case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, colorLink
@@ -714,6 +716,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         occlusionTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .occlusionTexture)
         emissiveTexture = try c.decodeIfPresent(TextureBinding.self, forKey: .emissiveTexture)
         bakedLight = try c.decodeIfPresent(BakedLight.self, forKey: .bakedLight)
+        detailBake = try c.decodeIfPresent(BakeRecord.self, forKey: .detailBake)
         clearcoatFactor = try c.decodeIfPresent(Double.self, forKey: .clearcoatFactor) ?? 0.0
         clearcoatRoughness = try c.decodeIfPresent(Double.self, forKey: .clearcoatRoughness) ?? 0.0
         sheenColor = try c.decodeIfPresent(SIMD3<Double>.self, forKey: .sheenColor) ?? .zero

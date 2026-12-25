@@ -135,6 +135,47 @@ final class TextureSetToolTests: XCTestCase {
         }
     }
 
+    /// The check tells an agent that a bake is old and which call renews it, and that call needs no other settings.
+    func testTheCheckNamesOldBakesAndTheCallThatRenewsThem() async throws {
+        let (scene, ids) = try scene(), host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func call(_ name: String, _ arguments: [String: JSONValue], line: UInt = #line) async -> [String: JSONValue] {
+            let result = await registry.callTool(name: name, arguments: arguments)
+            XCTAssertFalse(result.isError, "\(name): \(result)", line: line)
+            return report(result) ?? [:]
+        }
+        func late(_ check: [String: JSONValue]) -> [String] {
+            (check["assets"]?.arrayValue ?? []).flatMap { $0.objectValue?["outOfDate"]?.arrayValue ?? [] }.compactMap(\.stringValue)
+        }
+        _ = await call("detail_bake", ["matchNames": names(["Crate_low"]), "size": .int(64), "padding": .int(2), "maps": names(["color"])])
+        _ = await call("light_bake", ["objects": names(["Crate_low"]), "size": .int(64), "samples": .int(1), "padding": .int(2)])
+        let fresh = await call("game_asset_check", [:])
+        XCTAssertEqual(fresh["ready"]?.boolValue, true, "\(fresh)")
+        XCTAssertEqual(late(fresh), [])
+
+        let before = await host.readSnapshot(), key = try XCTUnwrap(before.objects[ids[0]]?.kind.meshData?.meshID)
+        let taller = try XCTUnwrap(before.meshes[key]).applyTransform(Transform(scale: [1, 1.1, 1]).matrix).get().mesh
+        _ = try await host.applyCommand(.replaceMesh(meshID: key, newMesh: taller, label: "Taller"), label: "Taller")
+        let old = await call("game_asset_check", [:])
+        XCTAssertEqual(old["ready"]?.boolValue, false)
+        XCTAssertEqual(late(old), ["textures", "light"])
+        let warnings = (old["warnings"]?.arrayValue ?? []).compactMap(\.stringValue)
+        XCTAssertTrue(warnings.contains { $0.contains("detail_bake and again \"Crate_low\"") }, "\(warnings)")
+        XCTAssertTrue(warnings.contains { $0.contains("light_bake, objects [\"Crate_low\"] and again true") }, "\(warnings)")
+
+        let made = await call("detail_bake", ["again": .string("Crate_low")])
+        XCTAssertEqual(made["width"]?.intValue, 64)
+        XCTAssertEqual(made["images"]?.objectValue?.keys.sorted(), ["color"])
+        _ = await call("light_bake", ["objects": names(["Crate_low"]), "again": .bool(true)])
+        let done = await call("game_asset_check", [:])
+        XCTAssertEqual(done["ready"]?.boolValue, true, "\(done)")
+        for bad in [("detail_bake", ["again": .string("Crate_high")]), ("detail_bake", ["again": .string("Crate_low"), "size": .int(64)]),
+                    ("light_bake", ["objects": names(["Crate_high"]), "again": .bool(true)])] as [(String, [String: JSONValue])] {
+            let refused = await registry.callTool(name: bad.0, arguments: bad.1)
+            XCTAssertTrue(refused.isError, "\(bad)")
+        }
+    }
+
     /// They are data for other tools. The tool used to replace the color with them.
     func testCurvatureAndHeightLeaveTheColorAlone() async throws {
         let (scene, ids) = try scene()
