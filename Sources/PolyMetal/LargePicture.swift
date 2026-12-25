@@ -117,6 +117,19 @@ extension MetalPathTracer {
                                aovs: bundle, renderTimeMilliseconds: Date().timeIntervalSince(start) * 1000, usedHardwareRayTracing: true)
     }
 
+    /// Brightness and distance of a picture in tiles, from a small version of it.
+    func filmScale(packet: RenderPacket, prepared: PreparedScene, settings: PathTracerSettings, plan: PathTraceTilePlan,
+                   nextCameraViewProjMatrix: simd_float4x4?, recovery: TraceRecovery, isCancelled: @escaping @Sendable () -> Bool) throws -> FilmScale {
+        var tracer = HalfTracer(tracer: self, packet: packet, prepared: prepared, settings: settings,
+                                transparent: plan.transparentBackground || packet.environment.preset == .transparent,
+                                nextCamera: nextCameraViewProjMatrix, recovery: recovery)
+        tracer.tiles = plan
+        let width = min(plan.width, 256), height = min(max(1, plan.height * width / plan.width), 1024)
+        let small = try tracer.trace(film: SIMD2(width, height), left: 0, top: 0, width: width, height: height,
+                                     samples: min(8, max(2, settings.samplesPerPixel)), isCancelled: isCancelled)
+        return FilmScale(small.0, small.1)
+    }
+
     /// Two halves need a sample each.
     private static func halfSamples(_ settings: PathTracerSettings) -> Int { max(2, min(4096, settings.samplesPerPixel)) }
 
@@ -234,6 +247,8 @@ private struct HalfTracer {
     let transparent: Bool
     let nextCamera: simd_float4x4?
     let recovery: TraceRecovery
+    /// The camera and light limit of a picture in tiles.
+    var tiles: PathTraceTilePlan?
 
     func trace(film: SIMD2<Int>, left: Int, top: Int, width: Int, height: Int, samples: Int,
                isCancelled: @escaping @Sendable () -> Bool) throws -> (FilmHalf, FilmHalf) {
@@ -253,6 +268,13 @@ private struct HalfTracer {
             transparentBackground: transparent, seed: 0x9E37_79B9, motionBlurShutter: settings.motionBlurShutter,
             nextCameraViewProjMatrix: nextCamera)
         uniforms.tileInfo = SIMD4(UInt32(left), UInt32(top), UInt32(film.x), UInt32(film.y))
+        if let tiles {
+            uniforms.passInfo.w = PTTransportPasses.light(units: packet.calibratedLighting || tiles.calibrated, surfaces: packet.realisticSurfaces)
+            uniforms.cameraWorld.w = tiles.indirectClamp ?? 0
+            uniforms.shutterParams.y = tiles.transport.panoramic ? 1 : 0
+            uniforms.shutterParams.z = Float(tiles.transport.eyeOffset)
+            uniforms.shutterParams.w = Float(tiles.transport.convergenceDistance)
+        }
         let dense = packet.instanceBatches.contains { (packet.meshes[$0.prototype.contentKey]?.triangleCount ?? 0) >= 100_000 }
         let base = dense ? 64 * 64 : packet.calibratedLighting ? 192 * 192 : 384 * 384
         // Smoke takes many more steps per ray, so each command covers fewer pixels.

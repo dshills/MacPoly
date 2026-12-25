@@ -21,6 +21,16 @@ public struct FilmHalf: Sendable {
         self.depth = depth
     }
 
+    /// Turns the average of all samples into the average of the others, when `first` had this share of them.
+    mutating func subtract(_ first: FilmHalf, share: Float) {
+        let gain = 1 / (1 - share)
+        func rest(_ all: [SIMD4<Float>], _ part: [SIMD4<Float>]) -> [SIMD4<Float>] { zip(all, part).map { $1 + ($0 - $1) * gain } }
+        color = rest(color, first.color)
+        albedo = rest(albedo, first.albedo)
+        normal = rest(normal, first.normal)
+        depth = zip(depth, first.depth).map { $1 + ($0 - $1) * gain }
+    }
+
     /// Reads the layers that `render-tiles --passes --no-denoise` writes.
     public init(film: LinearFilm, layer: String = "ViewLayer") throws {
         func plane(_ name: String) throws -> [Float] {
