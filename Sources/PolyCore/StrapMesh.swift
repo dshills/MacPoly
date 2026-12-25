@@ -179,6 +179,15 @@ struct StrapMesh {
     // MARK: The whole strap
 
     init(_ strap: Strap, on surface: StrapSurface) throws {
+        try self.init(laying: strap, on: surface)
+        if let part = strap.route.part, let side = surface.legSide(part) {
+            lazy var faces = surface.legFaces(side)
+            for i in points.indices { pulls[i] = surface.own(pulls[i], side: side, near: points[i], among: faces) }
+            for i in hooks.indices { hooks[i].pull = surface.own(hooks[i].pull, side: side, near: hooks[i].place, among: faces) }
+        }
+    }
+
+    private init(laying strap: Strap, on surface: StrapSurface) throws {
         if let problem = strap.problem { throw PolyCoreError.invalidOperation(problem) }
         isLight = strap.detail < 0.75
         let m = surface.meter, width = strap.width * m, t = strap.thickness * m, isClosed = strap.route.isClosed

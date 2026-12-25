@@ -56,7 +56,7 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
             return pair("Boot Sole") { left in Strap.usual(.sole, .init(around: left ? .leftFoot : .rightFoot)) } + pair("Boot Lacing") { left in
                 Strap(.lacing, route: .init(up: left ? .leftShin : .rightShin, from: -0.24, span: 0.84), width: 0.042, thickness: 0.0045, eyelets: 12, thread: [0.16, 0.075, 0.035])
             } + pair("Boot Strap") { left in
-                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.70, turn: left ? 28 : -28), width: 0.030, thickness: 0.004, overlap: 0.07, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.09)])
+                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.66, turn: left ? 28 : -28), width: 0.030, thickness: 0.004, overlap: 0.07, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.09)])
             } + pair("Ankle Strap") { left in
                 Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.20, turn: left ? 28 : -28), width: 0.028, thickness: 0.004, overlap: 0.06, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.10)])
             }

@@ -300,6 +300,39 @@ struct StrapSurface {
         return pull.influence
     }
 
+    /// Which leg a part belongs to, left before right.
+    func legSide(_ part: Strap.Part) -> Int? {
+        switch part {
+        case .leftThigh, .leftShin, .leftFoot: 0
+        case .rightThigh, .rightShin, .rightFoot: 1
+        default: nil
+        }
+    }
+
+    /// The same pull without the bones of the other leg, which may touch this one at rest and walk away from it later.
+    func own(_ pull: VertexSkinInfluence, side: Int, near p: V, among faces: @autoclosure () -> [Int]) -> VertexSkinInfluence {
+        let other = body.legSides[1 - side]
+        func without(_ pull: VertexSkinInfluence) -> VertexSkinInfluence? {
+            var kept = DetailedBody.Pull(), share = 0.0
+            for k in 0..<4 where pull.weights[k] > 0 && !other.contains(Int(pull.jointIndices[k])) {
+                kept.add(.init(bones: [Int(pull.jointIndices[k])], shares: [Double(pull.weights[k])]), 1)
+                share += Double(pull.weights[k])
+            }
+            return share > 0.5 ? kept.influence : nil
+        }
+        guard (0..<4).contains(where: { pull.weights[$0] > 0 && other.contains(Int(pull.jointIndices[$0])) }) else { return pull }
+        if let kept = without(pull) { return kept }
+        return body.pull(near: p, among: faces()) ?? pull
+    }
+
+    /// The faces of the body that only this leg moves.
+    func legFaces(_ side: Int) -> [Int] {
+        let other = body.legSides[1 - side], isOwn = body.pulls.indices.map { i in
+            body.leg[i] > 0.5 && (0..<4).allSatisfy { body.pulls[i].weights[$0] <= 0 || !other.contains(Int(body.pulls[i].jointIndices[$0])) }
+        }
+        return body.faces.indices.filter { body.faces[$0].allSatisfy { isOwn[$0] } }
+    }
+
     func pull(near p: V) -> VertexSkinInfluence { layerPull(near: p) ?? body.pull(near: p, among: Array(body.faces.indices)) ?? body.pulls[0] }
 
     private func spots(_ line: [V], low: [V], high: [V], isClosed: Bool) -> [Spot] {

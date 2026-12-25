@@ -14,6 +14,8 @@ struct FittingBody {
     /// How much of each point follows an arm, a leg or the head.
     let arm: [Double], leg: [Double], head: [Double]
     private let armBones: Set<Int>, legBones: Set<Int>
+    /// The bones of each leg, left before right.
+    let legSides: [Set<Int>]
     /// Shoulder, elbow and wrist, then hip, knee and ankle, left before right.
     let arms: [[V]], legs: [[V]]
     let neck: V, up: V, forward: V, across: V
@@ -60,6 +62,7 @@ struct FittingBody {
         func share(_ set: Set<Int>) -> [Double] { known.map { pull in (0..<4).reduce(0) { set.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } }
         armBones = below([bones.left.upperArm, bones.right.upperArm])
         legBones = below([bones.left.thigh, bones.right.thigh])
+        legSides = [below([bones.left.thigh]), below([bones.right.thigh])]
         arm = share(armBones)
         leg = share(legBones)
         head = share(below([bones.head]))

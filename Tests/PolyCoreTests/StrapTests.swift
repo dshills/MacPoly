@@ -148,6 +148,22 @@ final class StrapTests: XCTestCase {
         }
     }
 
+    func testLegGearFollowsItsOwnLeg() throws {
+        for build in CharacterBody.Build.allCases { for detail in CharacterBody.Detail.allCases.prefix(build == .hero ? 2 : 1) { for clothes in [[], [Garment(.trousers), Garment(.boots)]] {
+            let start = DocumentSnapshot.makeEmpty(name: "Gear"), id = ObjectID()
+            var scene = try apply(start.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id, at: .zero, turn: 0, moves: .init(moves: [])).command, start)
+            if !clothes.isEmpty { scene = try apply(scene.dressCommand(clothes, on: id).command, scene) }
+            let surface = try scene.strapSurface(of: id)
+            for set in [StrapSet.thigh, .boots] { for (name, strap) in set.pieces {
+                let side = try XCTUnwrap(strap.route.part.flatMap { surface.legSide($0) }), other = surface.body.legSides[1 - side]
+                let made = try StrapMesh(strap, on: surface)
+                let wrong = made.pulls.filter { pull in (0..<4).contains { pull.weights[$0] > 0 && other.contains(Int(pull.jointIndices[$0])) } }
+                XCTAssertTrue(wrong.isEmpty, "\(build) \(detail) \(name): \(wrong.count) of \(made.pulls.count)")
+                XCTAssertTrue(made.pulls.allSatisfy { abs($0.weights.sum() - 1) < 1e-4 }, "\(name)")
+            } }
+        } } }
+    }
+
     func testClothesPushAStrapOutward() throws {
         func girth(_ clothes: [Garment]) throws -> Double {
             let (scene, id) = try figure(wearing: clothes), spots = try scene.strapSurface(of: id).around(.init(around: .waist), part: .waist, width: 0.04, count: 40)
