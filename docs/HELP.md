@@ -47,7 +47,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 
 ### Bring a MacCad assembly into MacPoly
 
-1. Choose **File > MacCad Live Link…** and select the `.cadlink` snapshot from MacCad. Choose **Play Motion** to see moving parts, then pause to edit.
+1. Choose **File > MacCad Live Link…** and select the `.cadlink` snapshot from MacCad. Choose **Play Motion** to see moving parts, then pause to edit. If the file isn’t a MacCad snapshot, or it is damaged, MacPoly says so and opens nothing.
 2. Choose a part in the panel. The viewfinder button frames it. Adjust color, metallic, roughness or opacity. Watch the preview in the viewport, then choose **Apply Finish** to keep it or **Reset** to cancel. **Restore CAD Finish** removes your local finish changes.
 3. For parts with a sculpt region, set the offset in millimeters and click **Apply Sculpt**. For a shaped grip, choose **Four corners** when available and set each corner separately. **Uniform** starts at their average. Only the weighted area moves. **Zero** followed by **Apply Sculpt** restores the original shape.
 4. Choose **Save Return for Review…** to write a `.cadreturn` for MacCad. The source assembly stays untouched.
