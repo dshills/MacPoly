@@ -1002,20 +1002,20 @@ inline float3 clearShadow(texture2d_array<float> light, texture2d_array<float> d
 
 // Seven ripples that cross each other on calm water: direction, 2 pi / length in meters, and share of the bending.
 constant float4 kRipples[7] = {
-    float4(0.93937f, 0.34290f, 7.5701f, 1.00f),
-    float4(0.12050f, 0.99271f, 10.3003f, 0.90f),
-    float4(-0.86703f, 0.49826f, 8.8496f, 0.95f),
-    float4(-0.72593f, -0.68777f, 13.3685f, 0.75f),
-    float4(0.37798f, -0.92581f, 16.1107f, 0.65f),
-    float4(0.58168f, 0.81342f, 20.2683f, 0.50f),
-    float4(-0.30733f, -0.95160f, 23.2711f, 0.40f)
+    float4(0.93937f, 0.34290f, 12.8692f, 1.00f),
+    float4(0.12050f, 0.99271f, 17.5105f, 0.90f),
+    float4(-0.86703f, 0.49826f, 15.0443f, 0.95f),
+    float4(-0.72593f, -0.68777f, 22.7264f, 0.75f),
+    float4(0.37798f, -0.92581f, 27.3882f, 0.65f),
+    float4(0.58168f, 0.81342f, 34.4561f, 0.50f),
+    float4(-0.30733f, -0.95160f, 39.5609f, 0.40f)
 };
 
 // How ripples gather sunlight below the water: 1 where it falls evenly, more on the bright lines, less between them. `entry` is where
 // the light went into the water, in meters of the world, and `depth` its way through the water. The two shaders share this rule.
 inline float rippleLight(float2 entry, float depth, float seconds) {
     // Right below the surface the light has not come together yet.
-    float focus = 0.5f * (1.0f - exp(-max(depth, 0.0f) / 0.35f));
+    float focus = 0.56f * (1.0f - exp(-max(depth, 0.0f) / 0.12f));
     float2 from = entry;
     for (uint turn = 0u; turn < 3u; ++turn) {
         float2 slope = float2(0.0f);
@@ -1032,7 +1032,7 @@ inline float rippleLight(float2 entry, float depth, float seconds) {
     }
     float spread = (1.0f + focus * bend.x) * (1.0f + focus * bend.z) - focus * focus * bend.y * bend.y;
     // The last factor keeps the average, so that the ground gets neither more nor less light.
-    return (1.0f + 0.14f * focus) / sqrt(spread * spread + 0.03f);
+    return (1.0f + 0.05f * focus) / sqrt(spread * spread + 0.03f);
 }
 
 inline bool isWater(float transmission, float ior) { return transmission > 0.05f && ior > 1.299f && ior < 1.361f; }
