@@ -46,13 +46,16 @@ final class FinalGlowTests: XCTestCase {
     func testTheLookDoesNotDependOnTheSize() throws {
         for spread in [0, 0.1] {
             let scene = try scene(spread: spread)
-            let small = try picture(scene, 160, 120).rgba8SRGBBytes, large = try picture(scene, 320, 240).rgba8SRGBBytes
-            var sum = 0.0
-            for y in 0..<120 { for x in 0..<160 { for c in 0..<3 {
-                let four = [(0, 0), (1, 0), (0, 1), (1, 1)].reduce(0) { $0 + Int(large[((y * 2 + $1.1) * 320 + x * 2 + $1.0) * 4 + c]) }
-                sum += abs(Double(small[(y * 160 + x) * 4 + c]) - Double(four) / 4)
-            } } }
-            XCTAssertLessThan(sum / Double(120 * 160 * 3), 1, "Reach \(spread)")
+            func difference(glow: Bool) throws -> Double {
+                let small = try picture(scene, 160, 120, glow: glow).rgba8SRGBBytes, large = try picture(scene, 320, 240, glow: glow).rgba8SRGBBytes
+                var sum = 0.0
+                for y in 0..<120 { for x in 0..<160 { for c in 0..<3 {
+                    let four = [(0, 0), (1, 0), (0, 1), (1, 1)].reduce(0) { $0 + Int(large[((y * 2 + $1.1) * 320 + x * 2 + $1.0) * 4 + c]) }
+                    sum += abs(Double(small[(y * 160 + x) * 4 + c]) - Double(four) / 4)
+                } } }
+                return sum / Double(120 * 160 * 3)
+            }
+            XCTAssertLessThan(try difference(glow: true), 1, "Reach \(spread), without glow \(try difference(glow: false))")
         }
     }
 
@@ -88,6 +91,8 @@ final class FinalGlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: file) }
         let handle = try FileHandle(forWritingTo: file)
         XCTAssertTrue(GlowRows.reserve(handle.fileDescriptor, 1 << 16))
+        // More than any disk here holds, and more than a file can hold.
+        XCTAssertFalse(GlowRows.reserve(handle.fileDescriptor, 1 << 50))
         XCTAssertFalse(GlowRows.reserve(handle.fileDescriptor, 1 << 58))
     }
 

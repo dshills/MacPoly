@@ -10509,6 +10509,10 @@
             "description" : "For source: scene name or UUID.",
             "type" : "string"
           },
+          "sceneGlow" : {
+            "description" : "Path tracer: show the glow of the scene's look. Default from the project, or true.",
+            "type" : "boolean"
+          },
           "settings" : {
             "properties" : {
 
@@ -10624,6 +10628,10 @@
           "samples" : {
             "description" : "Raster samples: 1 or 4.",
             "type" : "integer"
+          },
+          "sceneGlow" : {
+            "description" : "Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.",
+            "type" : "boolean"
           },
           "shots" : {
             "description" : "For create.",
@@ -13661,6 +13669,10 @@
             "description" : "For raster: 1 or 4 (default 1).",
             "type" : "integer"
           },
+          "sceneGlow" : {
+            "description" : "Path tracer: show the glow of the scene's look. Default from the project, or true.",
+            "type" : "boolean"
+          },
           "shadingMode" : {
             "description" : "Default sceneLit.",
             "enum" : [
@@ -13838,6 +13850,10 @@
           "samples" : {
             "description" : "Samples per pixel: 1 or 4 (default 1).",
             "type" : "integer"
+          },
+          "sceneGlow" : {
+            "description" : "Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.",
+            "type" : "boolean"
           },
           "shadingMode" : {
             "description" : "Shading mode (default sceneLit).",

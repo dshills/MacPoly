@@ -44,7 +44,7 @@ final class GlowRows {
     static func reserve(_ file: Int32, _ bytes: Int64) -> Bool {
         var store = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: bytes, fst_bytesalloc: 0)
         // Some disks cannot reserve room. There a full disk shows when the rows are written.
-        return fcntl(file, F_PREALLOCATE, &store) != -1 || errno != ENOSPC
+        return fcntl(file, F_PREALLOCATE, &store) != -1 || (errno != ENOSPC && errno != EFBIG)
     }
 
     static let noRoom = PolyMetalError.commandExecutionFailed(
