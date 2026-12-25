@@ -3154,6 +3154,132 @@ constant bool kAlphaCutout [[function_constant(0)]];
 constant bool kPlain [[function_constant(4)]];
 constant bool kPlainSurface = is_function_constant_defined(kPlain) && kPlain;
 
+// Set while glass and water are drawn, after everything solid. They then show what lies behind them. See LiveGlass.
+constant bool kClear [[function_constant(6)]];
+constant bool kSeesThrough = is_function_constant_defined(kClear) && kClear;
+
+struct ClearScene {
+    float4 ground; // x = height of the stage's ground relative to the camera, y = 1 when there is one, z = 1 when the background may show
+};
+
+// Which object a place belongs to. Small enough for half precision.
+inline float clearOwner(thread const InstanceUniforms& inst) { return float((inst.pickID & 1023u) + 1u); }
+
+fragment float4 glass_exit_fragment(MeshVaryings in [[stage_in]],
+                                    constant InstanceUniforms* instances [[buffer(2)]],
+                                    device const Placement* placements [[buffer(5)]]) {
+    InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
+    return float4(safeNormalize(in.worldNormal, float3(0.0f, 1.0f, 0.0f)), clearOwner(inst));
+}
+
+inline float3 clearToScreen(constant FrameUniforms& frame, float4 clip) {
+    float3 p = clip.xyz / max(clip.w, 1e-6f);
+    return float3((p.xy + frame.viewportParams.zw) * float2(0.5f, -0.5f) + 0.5f, p.z);
+}
+
+inline float3 clearToWorld(constant FrameUniforms& frame, float2 uv, float z) {
+    float2 ndc = (uv - 0.5f) * float2(2.0f, -2.0f) - frame.viewportParams.zw;
+    float4 p = frame.invViewProjMatrix * float4(ndc, z, 1.0f);
+    return p.xyz / p.w;
+}
+
+inline bool clearOnScreen(float2 uv) { return all(uv > 0.0f) && all(uv < 1.0f); }
+
+// Where a line first passes behind something solid in the picture, between `before` and `t`. Negative when it doesn't.
+inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, float3 from, float3 along, float before, float t, float slack, thread bool& gone) {
+    float4 clip = frame.viewProjMatrix * float4(from + along * t, 1.0f);
+    gone = clip.w <= 1e-5f;
+    if (gone) return -1.0f;
+    float3 s = clearToScreen(frame, clip);
+    gone = !clearOnScreen(s.xy) || s.z >= 1.0f;
+    if (gone) return -1.0f;
+    float z = depth.sample(point, s.xy);
+    if (z >= 1.0f || s.z < z || distance(clearToWorld(frame, s.xy, z), from + along * t) >= 2.0f * (t - before) + slack) return -1.0f;
+    float near = before, far = t;
+    for (uint k = 0u; k < 6u; ++k) {
+        float middle = 0.5f * (near + far);
+        float3 m = clearToScreen(frame, frame.viewProjMatrix * float4(from + along * middle, 1.0f));
+        if (m.z >= depth.sample(point, m.xy)) far = middle; else near = middle;
+    }
+    return far;
+}
+
+// Follows the view through a clear object: it bends where it enters, and again where it leaves. Returns the light from there in rgb.
+// w is 0 when the picture doesn't show that place. `leave` is then the direction to look up in the sky.
+inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearScene& scene, texture2d<float> behind, depth2d<float> behindDepth,
+                                texture2d<float> exitNormal, depth2d<float> exitDepth, float3 P, float4 place, float3 V, float3 N,
+                                bool front, float owner, float ior, float roughness, thread float3& leave) {
+    constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    constexpr sampler point(filter::nearest, address::clamp_to_edge);
+    const float2 size = frame.viewportParams.xy;
+    float3 from = P;
+    leave = -V;
+    float2 here = place.xy / size;
+    float zOut = exitDepth.sample(point, here);
+    const float unit = 0.01f * max(length(P), 1e-3f);
+    float reach = -1.0f;
+    bool gone = false;
+    // A single sheet has no far side, and light goes straight on.
+    if (front && zOut < 1.0f && zOut > place.z && abs(exitNormal.sample(point, here).w - owner) < 0.5f) {
+        float3 inside = refract(-V, N, 1.0f / ior);
+        float thick = distance(clearToWorld(frame, here, zOut), P);
+        from = P + inside * thick;
+        float3 out = exitNormal.sample(point, here).xyz;
+        float2 uv = clearToScreen(frame, frame.viewProjMatrix * float4(from, 1.0f)).xy;
+        float z = clearOnScreen(uv) ? exitDepth.sample(point, uv) : 1.0f;
+        if (z < 1.0f) {
+            // The bent line leaves near this place. Meet the surface there.
+            float4 there = exitNormal.sample(point, uv);
+            float down = dot(inside, there.xyz), t = dot(clearToWorld(frame, uv, z) - P, there.xyz) / max(down, 1e-3f);
+            if (abs(there.w - owner) < 0.5f && down > 0.05f && t > 0.0f && t < 4.0f * thick) {
+                from = P + inside * t;
+                thick = t;
+                out = there.xyz;
+            }
+        }
+        // Things may stand inside, like the floor of a pool.
+        for (uint i = 0u; i < 8u && reach < 0.0f && !gone; ++i) {
+            reach = clearMeet(frame, behindDepth, point, P, inside, thick * float(i) / 8.0f, thick * float(i + 1u) / 8.0f, 0.0f, gone);
+        }
+        gone = false;
+        out = safeNormalize(out, inside);
+        if (dot(out, inside) <= 0.0f) out = inside;
+        leave = refract(inside, -out, ior);
+        if (dot(leave, leave) < 1e-6f) leave = reflect(inside, out); // Mirrored inside
+        leave = safeNormalize(leave, -V);
+        if (reach >= 0.0f) {
+            from = P;
+            leave = inside;
+        }
+    }
+
+    // Walk on from there in growing steps until the way passes behind something in the picture.
+    float before = 0.0f;
+    for (uint i = 1u; i <= 28u && reach < 0.0f && !gone; ++i) {
+        float t = unit * (pow(1.35f, float(i)) - 1.0f);
+        reach = clearMeet(frame, behindDepth, point, from, leave, before, t, unit, gone);
+        before = t;
+    }
+    if (reach < 0.0f && scene.ground.y > 0.5f && leave.y < -1e-3f) {
+        // The stage's ground has no depth.
+        float t = (scene.ground.x - from.y) / leave.y;
+        if (t > 0.0f) reach = t;
+    }
+    float4 clip = reach >= 0.0f ? frame.viewProjMatrix * float4(from + leave * reach, 1.0f) : frame.viewProjMatrix * float4(leave, 0.0f);
+    if (clip.w <= 1e-5f) return float4(0.0f);
+    float2 at = clearToScreen(frame, clip).xy;
+    if (!clearOnScreen(at)) return float4(0.0f);
+    if (reach < 0.0f) {
+        // Nothing solid that way. The background has no depth, and anything else there stands in front of it.
+        if (scene.ground.z < 0.5f || behindDepth.sample(point, at) < 1.0f) return float4(0.0f);
+    }
+    // Frosted glass blurs what is far behind it more than what touches it.
+    float spread = 0.6f * roughness * roughness * max(reach, 0.0f);
+    float3 up = float3(frame.viewProjMatrix[0].y, frame.viewProjMatrix[1].y, frame.viewProjMatrix[2].y);
+    float pixels = reach >= 0.0f ? spread * length(up) * 0.5f * size.y / clip.w : 0.6f * roughness * roughness * length(up) * 0.5f * size.y;
+    return float4(behind.sample(smooth, at, level(log2(max(2.0f * pixels, 1.0f)))).rgb, 1.0f);
+}
+
 fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
     bool isFrontFacing [[front_facing]],
@@ -3173,6 +3299,11 @@ fragment float4 pbr_fragment_instanced(
     texture2d<float> hdriTex [[texture(6)]],
     texture2d_array<float> skyLightTex [[texture(8)]],
     texture2d_array<float> bakedLightTex [[texture(9)]],
+    constant ClearScene& clearScene [[buffer(18), function_constant(kSeesThrough)]],
+    texture2d<float> behindTex [[texture(10), function_constant(kSeesThrough)]],
+    depth2d<float> behindDepthTex [[texture(11), function_constant(kSeesThrough)]],
+    texture2d<float> glassExitTex [[texture(12), function_constant(kSeesThrough)]],
+    depth2d<float> glassExitDepthTex [[texture(13), function_constant(kSeesThrough)]],
 #if MACPOLY_VOLUMES
     constant SmokeLight& smokeLight [[buffer(8)]],
     texture3d<float> smokeMap [[texture(7)]],
@@ -3525,7 +3656,7 @@ fragment float4 pbr_fragment_instanced(
     float rotRad = frame.hdriParams.x;
     bool skyboxVisible = (frame.hdriParams.z > 0.5f);
 
-    if (ambientIntensity > 0.0f || (!baked && transmissionFactor > 1e-5f && skyboxVisible)) {
+    if (ambientIntensity > 0.0f || (!baked && transmissionFactor > 1e-5f && (skyboxVisible || kSeesThrough))) {
         float4 share = skyShare(NdotV, clampedRoughness, F0, baseColor.rgb, metallic, ior, film);
         float3 kDenv = (1.0f - (film ? share.rgb : share.www)) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
@@ -3553,11 +3684,17 @@ fragment float4 pbr_fragment_instanced(
                 // Total internal reflection fallback
                 refrDir = R;
             }
+            float4 seen = float4(0.0f);
+            if (kSeesThrough) {
+                seen = lightThroughGlass(frame, clearScene, behindTex, behindDepthTex, glassExitTex, glassExitDepthTex,
+                                         in.worldPos, in.position, V, N, isFrontFacing, clearOwner(inst), ior, clampedRoughness, refrDir);
+            }
             // Light bends less than it bounces, so it spreads less. The factor is the one closest to the ray tracer.
             float3 refrEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, refrDir, clampedRoughness * 0.45f, rotRad);
             float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
             float transScale = skyboxVisible && (frame.flags & 8u) == 0u ? max(ambientIntensity, 1.0f) : ambientIntensity;
-            float3 transmitted = refrEnv * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor * transScale;
+            float3 through = mix(refrEnv * transScale, seen.rgb, seen.w);
+            float3 transmitted = through * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor;
             // Ensure specular reflection on glass stays bright at grazing angles
             float3 glassRefl = envSpec * Ftrans * (1.0f - metallic) * transmissionFactor * max(transScale - ambientIntensity, 0.0f);
             iblBase += transmitted + glassRefl;

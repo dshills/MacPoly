@@ -62,6 +62,7 @@ final class SurfaceMaps: @unchecked Sendable {
     let textures: [any MTLTexture]
     let warnings: [String]
     let hasBlend: Bool
+    let hasClear: Bool
     let supportsStudioLighting: Bool
     /// Where the corner colors of each mesh start. See `PointColors`.
     let pointColors: [String: UInt32]
@@ -86,7 +87,7 @@ final class SurfaceMaps: @unchecked Sendable {
         var slices = Array(repeating: [String: UInt32](), count: MapRole.allCases.count)
         var records: [MaterialID: SurfaceMapUniforms] = [:]
         var tiles: [SIMD2<UInt32>] = []
-        var blend = false
+        var blend = false, clear = false
         var sized = false
         var studio = true
         for id in Set(used.keys.map(\.material)).sorted() {
@@ -98,6 +99,7 @@ final class SurfaceMaps: @unchecked Sendable {
                 for message in ir.approximations { warnings.insert("\(mat.name): \(message)") }
             }
             if case .blend = mat.alphaMode { blend = true }
+            if SurfaceBinding.isClear(mat) { clear = true }
             if mat.alphaMode != .opaque || mat.normalTexture != nil || mat.surfacePattern.shaderCode != 0 {
                 studio = false
             }
@@ -203,6 +205,7 @@ final class SurfaceMaps: @unchecked Sendable {
         self.materials = resolved
         self.warnings = warnings.sorted()
         hasBlend = blend
+        hasClear = clear
         supportsStudioLighting = studio
         coordinates = try cache.makeMapBuffer(packed, label: "MacPoly.CornerUV")
         tileTable = try cache.makeMapBuffer(tiles, label: "MacPoly.UDIM")

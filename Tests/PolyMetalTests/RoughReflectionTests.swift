@@ -207,6 +207,72 @@ final class RoughReflectionTests: XCTestCase {
         } }
     }
 
+    /// Colored stripes behind a pane, a thick block, a ball and a frosted pane. The live view has to show the stripes where the ray tracer does.
+    @MainActor
+    func testGlassShowsWhatIsBehindItInTheLiveView() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        var doc = DocumentSnapshot.makeEmpty(name: "Glass")
+        let light = sky { _ in SIMD3(repeating: 0.8) }
+        doc.images[light.id] = light
+        doc.environment.hdriImageID = light.id
+        doc.environment.hdriVisibleInBackground = true
+        doc.environment.ambientIntensity = 1
+        doc.environment.postProcess = PostProcessSettings()
+        func add(_ name: String, _ mesh: (MeshID) -> MeshHandle, _ place: SIMD3<Double>, _ size: SIMD3<Double>, _ change: (inout MaterialResource) -> Void) {
+            var material = MaterialResource(name: name)
+            material.metallicFactor = 0
+            material.roughnessFactor = 0.9
+            change(&material)
+            doc.materials[material.id] = material
+            let id = MeshID()
+            doc.meshes[id] = mesh(id)
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID, transform: Transform(translation: place, rotation: .identity, scale: size),
+                                     kind: .mesh(.init(meshID: id, materialSlots: [material.id])))
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        for i in 0..<12 {
+            add("Stripe \(i)", { .cube(id: $0, size: .one) }, [Double(i) * 0.4 - 2.2, 0, -1.5], [0.4, 3, 0.1]) {
+                $0.baseColorFactor = i % 2 == 0 ? [0.8, 0.1, 0.05, 1] : [0.05, 0.15, 0.7, 1]
+            }
+        }
+        func clear(_ roughness: Double) -> (inout MaterialResource) -> Void {
+            { $0.baseColorFactor = [1, 1, 1, 1]; $0.roughnessFactor = roughness; $0.transmissionFactor = 1; $0.ior = 1.5 }
+        }
+        add("Pane", { .cube(id: $0, size: .one) }, [-0.6, 0.6, 0], [0.9, 0.9, 0.05], clear(0))
+        add("Block", { .cube(id: $0, size: .one) }, [0.6, 0.6, 0], [0.9, 0.9, 0.9], clear(0))
+        add("Ball", { .uvSphere(id: $0, radius: 0.45, segments: 96, rings: 48) }, [-0.6, -0.6, 0], .one, clear(0))
+        add("Frosted", { .cube(id: $0, size: .one) }, [0.6, -0.6, 0], [0.9, 0.9, 0.05], clear(0.45))
+        let shot = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
+            .lookAt(eye: [0.3, 0.2, 9], target: .zero, projection: .perspective(focalLengthMM: 100), aspectRatio: 2))
+        let tracer = try MetalPathTracer(device: device), w = 480, h = 240
+        let real = try tracer.renderFrame(packet: shot, width: w, height: h,
+                                          settings: PathTracerSettings(samplesPerPixel: 256, maxBounces: 8, enableDenoiser: false)).rgba8SRGBBytes
+        let seen = try live(shot, device, w, h)
+        if let folder = ProcessInfo.processInfo.environment["MACPOLY_ROUGH_PICTURES"] {
+            for (name, bytes) in [("see-through-live", seen), ("see-through-traced", real)] {
+                try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: bytes, width: w, height: h, transparentBackground: false)
+                    .write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
+            }
+        }
+        // Red minus blue follows the stripes, whatever the brightness.
+        func stripes(_ bytes: [UInt8], _ x: Double, _ y: Double) -> [Double] {
+            let project = shot.activeCamera.cameraRelativeViewProjMatrix, origin = shot.cameraPositionWorld
+            return stride(from: -0.3, through: 0.3, by: 0.02).map { step in
+                let p = project * SIMD4<Float>(SIMD3<Float>(SIMD3<Double>(x + step, y, 0) - origin), 1)
+                let i = (Int((0.5 - p.y / p.w * 0.5) * Float(h)) * w + Int((p.x / p.w * 0.5 + 0.5) * Float(w))) * 4
+                return Double(bytes[i]) - Double(bytes[i + 2])
+            }
+        }
+        for (name, x, y, most) in [("pane", -0.6, 0.6, 35.0), ("block", 0.6, 0.6, 50), ("ball", -0.6, -0.6, 60), ("frosted", 0.6, -0.6, 45)] {
+            let a = stripes(seen, x, y), b = stripes(real, x, y)
+            let off = zip(a, b).map { abs($0 - $1) }.reduce(0, +) / Double(a.count)
+            print("ROUGH through the \(name): off by \(Int(off)), live \(a.map { Int($0) }), traced \(b.map { Int($0) })")
+            XCTAssertLessThan(off, most, name)
+        }
+    }
+
     /// Skin glows softly past the edge of the light. No dark line may stay between the lit side and the glow.
     @MainActor
     func testSkinHasNoDarkLineAtTheEdgeOfTheLight() throws {

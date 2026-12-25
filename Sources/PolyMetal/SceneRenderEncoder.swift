@@ -571,7 +571,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         _ pass: BatchPass, _ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, table: ViewportDrawTable?,
         forRender: Bool = false, includeSelectionTint: Bool = false, xRay: Bool = false,
         skipLocked: Bool = false, only: ObjectID? = nil, outlinesOnly: Bool = false,
-        blendOnly: Bool = false, binder: MaterialBinder? = nil
+        part: SurfacePart = .solid, glassApart: Bool = false, exits: Bool = false, binder: MaterialBinder? = nil
     ) -> PassMetrics {
         guard !packet.instanceBatches.isEmpty else { return PassMetrics() }
         let wire = pass == .wire || pass == .overlay
@@ -623,9 +623,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.setFrontFacing(host.hasNegativeScale != mirrored ? .clockwise : .counterClockwise)
                 for range in gpu.submeshes where range.indexCount > 0 {
                     let surface = binder.surface(host, slot: range.materialSlot, hash: mesh.renderCacheKey)
-                    if pass == .shaded && surface.isBlend != blendOnly { continue }
+                    if pass == .shaded && surface.part(glassApart: glassApart) != part { continue }
                     binder.bind(surface)
-                    encoder.setCullMode(surface.doubleSided || xRay ? .none : .back)
+                    encoder.setCullMode(exits ? .front : surface.doubleSided || xRay ? .none : .back)
                     encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.indexCount, indexType: .uint32,
                                                   indexBuffer: indexBuffer,
                                                   indexBufferOffset: range.indexOffset * MemoryLayout<UInt32>.stride,
@@ -766,7 +766,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let hdriTex = stage?.panorama ?? cache.hdriTexture(for: packet.environment, images: packet.images)
         let light = preparesSkyLight ? skyLight.texture(for: hdriTex, queue: commandBuffer.commandQueue, pipelines: pipelines, cache: cache) : nil
 
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else {
+        guard var encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else {
             return metrics
         }
         encoder.label = "MacPoly.MainSceneHDR"
@@ -854,24 +854,27 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                                               cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
             : smoke?.pipelines.stage ?? pipelines.stagePipelines
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
-        if let smoke { self.volumes.bindShade(smoke, encoder: encoder) }
-        Self.bindOrdinary(encoder, fragment: true)
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
-
-        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-        encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
-        encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
-        encoder.setFragmentTexture(light ?? fallbackSkyLight, index: ShaderTextureIndex.skyLight)
-        encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
-        lights.withUnsafeBytes { raw in
-            if let base = raw.baseAddress {
-                encoder.setFragmentBytes(base, length: raw.count, index: ShaderBufferIndex.lights)
+        func bindScene() -> MaterialBinder {
+            if let smoke { self.volumes.bindShade(smoke, encoder: encoder) }
+            Self.bindOrdinary(encoder, fragment: true)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+            encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
+            encoder.setFragmentTexture(light ?? fallbackSkyLight, index: ShaderTextureIndex.skyLight)
+            encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
+            lights.withUnsafeBytes { raw in
+                if let base = raw.baseAddress {
+                    encoder.setFragmentBytes(base, length: raw.count, index: ShaderBufferIndex.lights)
+                }
             }
-        }
 
-        let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache,
-                                    shadow: (texture: boundShadow, sampler: pipelines.shadowCompareSampler))
-        binder.finish = stage.map { ($0.finish, packet.instances.count) }
+            let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache,
+                                        shadow: (texture: boundShadow, sampler: pipelines.shadowCompareSampler))
+            binder.finish = stage.map { ($0.finish, packet.instances.count) }
+            return binder
+        }
+        var binder = bindScene()
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
         let painted = maps.pointColors.isEmpty ? nil
             : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil)
@@ -882,8 +885,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             binder.pipelines = (surface.blended, surface.blended, surface.blended)
             binder.painted = (painted.blended, painted.blended, painted.blended)
         }
+        // Glass and water wait until everything they may show is drawn.
+        let glass = maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
+            && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
+            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil) : nil
         var meshes: [String: PassMesh] = [:]
-        func draw(_ list: [RenderInstance], blendOnly: Bool) {
+        func draw(_ list: [RenderInstance], _ part: SurfacePart, exits: Bool = false, batches: Bool = true) {
             var cursor = 0
             while cursor < list.count {
                 let index = cursor
@@ -896,9 +903,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 let gpuMesh = mesh.gpu
 
                 encoder.setVertexBuffer(gpuMesh.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
-                let count = blendOnly || binder.isFinished(instance) ? 1 : prepared?.runLength(from: index, mesh: gpuMesh, wire: false) ?? 1
+                let count = part != .solid || binder.isFinished(instance) ? 1 : prepared?.runLength(from: index, mesh: gpuMesh, wire: false) ?? 1
                 cursor += count - 1
-                if blendOnly || prepared?.bind(index, encoder: encoder, fragment: true) != true {
+                if part != .solid || prepared?.bind(index, encoder: encoder, fragment: true) != true {
                     var inst = Self.makeInstanceUniforms(
                         instance: instance,
                         includeSelectionTint: includeSelectionTint && stage == nil,
@@ -912,9 +919,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
                 for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
                     let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
-                    if surface.isBlend != blendOnly { continue }
+                    if surface.part(glassApart: glass != nil) != part { continue }
                     if !studio { binder.bind(surface) }
-                    encoder.setCullMode((surface.doubleSided || xRay) ? .none : .back)
+                    encoder.setCullMode(exits ? .front : (surface.doubleSided || xRay) ? .none : .back)
 
                     encoder.drawIndexedPrimitives(
                         type: .triangle,
@@ -929,12 +936,65 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 }
             }
 
+            guard batches else { return }
             let extra = drawBatches(.shaded, encoder, packet: packet, table: table, forRender: forRender,
-                                    includeSelectionTint: includeSelectionTint, xRay: xRay, blendOnly: blendOnly, binder: binder)
+                                    includeSelectionTint: includeSelectionTint, xRay: xRay, part: part, glassApart: glass != nil,
+                                    exits: exits, binder: binder)
             metrics.drawCalls += extra.drawCalls
             metrics.triangleCount += extra.triangleCount
         }
-        draw(visibleInstances, blendOnly: false)
+        draw(visibleInstances, .solid)
+        if let glass {
+            let forward = packet.activeCamera.forward
+            let clear = visibleInstances.filter { instance in
+                guard let mesh = passMesh(instance.contentKey, object: instance.objectID, packet: packet, table: table, known: &meshes) else { return false }
+                return mesh.gpu.submeshes.contains {
+                    $0.indexCount > 0 && binder.surface(instance, slot: $0.materialSlot, hash: mesh.hash).part(glassApart: true) == .clear
+                }
+            }.sorted { simd_dot($0.worldBounds.center, forward) > simd_dot($1.worldBounds.center, forward) }
+            var behind = ClearScene()
+            if let stage { behind.ground = SIMD4(stage.uniforms.ground.w, 1, 1, 0) } else if backdrop != nil && !transparentBg && !forRender { behind.ground.z = 1 }
+            let steps = max(1, min(LiveGlass.steps, clear.count))
+            // Placed copies are not sorted, so they are drawn first and show only solid things.
+            let hasBatches = !packet.instanceBatches.isEmpty
+            for step in 0..<steps where !clear.isEmpty || hasBatches {
+                let group = Array(clear[(clear.count * step / steps)..<(clear.count * (step + 1) / steps)])
+                encoder.endEncoding()
+                let copied = glass.kind.copy(colorTarget, depthTarget, to: glass.pictures, on: commandBuffer)
+                let exits = MTLRenderPassDescriptor()
+                exits.colorAttachments[0].texture = glass.pictures.exitNormal
+                exits.colorAttachments[0].loadAction = .clear
+                exits.colorAttachments[0].storeAction = .store
+                exits.depthAttachment.texture = glass.pictures.exitDepth
+                exits.depthAttachment.loadAction = .clear
+                exits.depthAttachment.storeAction = .store
+                exits.depthAttachment.clearDepth = 1
+                if copied, let back = commandBuffer.makeRenderCommandEncoder(descriptor: exits) {
+                    back.label = "MacPoly.GlassExit"
+                    encoder = back
+                    encoder.setDepthStencilState(pipelines.depthLessWrite)
+                    binder = bindScene()
+                    binder.pipelines = (glass.exit, glass.exit, glass.exit)
+                    draw(group, .clear, exits: true, batches: step == 0)
+                    encoder.endEncoding()
+                }
+                passDesc.colorAttachments[0].loadAction = .load
+                passDesc.depthAttachment.loadAction = .load
+                guard let front = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return metrics }
+                front.label = "MacPoly.Glass"
+                encoder = front
+                encoder.setDepthStencilState(pipelines.depthLessWrite)
+                binder = bindScene()
+                binder.pipelines = copied ? (glass.surface, glass.surface, glass.surface) : (surface.opaque, surface.plain, surface.cutout)
+                if copied {
+                    binder.painted = glass.painted.map { ($0, $0, $0) }
+                    glass.kind.bind(glass.pictures, scene: behind, to: encoder)
+                } else {
+                    binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
+                }
+                draw(group, .clear, batches: step == 0)
+            }
+        }
         if maps.hasBlend {
             // Premultiplied source-over after opaque depth, with ordinary
             // objects sorted back to front. Placement batches stay compact.
@@ -946,7 +1006,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             let forward = packet.activeCamera.forward
             draw(visibleInstances.sorted {
                 simd_dot($0.worldBounds.center, forward) > simd_dot($1.worldBounds.center, forward)
-            }, blendOnly: true)
+            }, .blended)
         }
         encoder.endEncoding()
         if volumes == nil, let smoke {
