@@ -52,6 +52,8 @@ struct FigureSection: View {
                         .popover(isPresented: $showsMoves, arrowEdge: .leading) { RigPanel(kind: .moves, editor: editor) }
                     Button { editor.rig.startPosing(rig, editor: editor) } label: { Label("Pose Bones", systemImage: "figure.arms.open").frame(maxWidth: .infinity) }
                         .help("Click and turn bones in the canvas").accessibilityIdentifier("macpoly.inspector.character.pose")
+                    Button { NSApp.sendAction(#selector(StudioWindowController.fewerBonesAction(_:)), to: nil, from: nil) } label: { Label("Fewer Bones for a Game…", systemImage: "gamecontroller").frame(maxWidth: .infinity) }
+                        .help("Take away bones that nobody will miss, and see how far the surface moves").accessibilityIdentifier("macpoly.inspector.character.fewerBones")
                 }
             }
         }
