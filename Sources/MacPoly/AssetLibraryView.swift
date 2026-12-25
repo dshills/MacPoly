@@ -348,6 +348,7 @@ struct AssetLibraryView: View {
             }
         }
         let preferredOrder = [
+            "Hummingbird", "LanternExplorer", "PirateCoveGameSet", "VillageGameSet", "RainyLibrary", "BlacksmithForge", "SlowMorning", "PerfumeBottle", "MarbleRun",
             "BoraBoraCoralAtollBungalows", "NeuschwansteinWinterFairytale", "KyotoSakuraTeahouseKoiBridge", "PetraRoseCityTreasuryCanyon", "MachuPicchuAndeanCondorTemple", "VenetianCarnivalGondolaPiazza", "CyberRainStormSkyline", "DutchWindmillTulipCanals", "TajMahalAlpenglowPalace", "SwissAlpineChaletMotorcycle", "AtlantisBioluminescentTemple", "SantoriniSunsetVilla", "EmeraldForestVikingFjord", "RedPlanetColonyOutpost", "NeoTokyoCyberAlley", "GatsbyJazzLounge", "AlhambraZelligeCourtyard", "NotreDamePipeOrgan", "ArcticAirshipGalleon", "VictorianClocktowerFog", "LunarCraterOutpost", "SamuraiDojoArmory", "DeepSeaBathysphere", "VersaillesCrystalBallroom", "CappadociaSunriseBalloons", "SaharaOasisTwilight", "AlpineExpressViaduct", "ArtDecoStarportNoir", "MediterraneanSailingSunset", "StradivariusLuthierAtelier", "HighlandCastleKeep", "HypercarStudioReveal", "JadeTeaCeremony", "KyotoAutumnTemple", "BotanicalConservatory", "CoastalLighthouseStorm", "ConcertGrandPiano", "GrandChessAtelier", "MidCenturyLounge", "VenetianCanalBridge", "MistyLanternGarden", "CinematicWatchMacro", "SciFiSpacecraft", 
             "LowPolyIsland", "AlpineLandscape", "ArticulatedRobot", "SculptedVaseStudio",
             "PhysicsDominoDrop", "Windmill", "StarterProp"
