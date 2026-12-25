@@ -4231,7 +4231,7 @@ type CompositeGraphTool struct {
 	Samples *int `json:"samples,omitempty"`
 	// For source: scene name or UUID.
 	Scene *string `json:"scene,omitempty"`
-	// Path tracer: show the glow of the scene's look. Default from the project, or true.
+	// Path tracer: the scene's glow. Default from the project, or true.
 	SceneGlow *bool          `json:"sceneGlow,omitempty"`
 	Settings  map[string]any `json:"settings,omitempty"`
 	// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
@@ -4321,7 +4321,7 @@ type DeliverShotsTool struct {
 	Resume *bool `json:"resume,omitempty"`
 	// Raster samples: 1 or 4.
 	Samples *int `json:"samples,omitempty"`
-	// Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.
+	// Path tracer: the scene's glow, as in the live view. Default from the project, or true.
 	SceneGlow *bool `json:"sceneGlow,omitempty"`
 	// For create.
 	Shots []DeliverShotsShots `json:"shots,omitempty"`
@@ -4750,7 +4750,7 @@ type ObjectAddLightTool struct {
 	Height *float64 `json:"height,omitempty"`
 	// Spot: inner cone in degrees (default 20).
 	InnerConeDegrees *float64 `json:"innerConeDegrees,omitempty"`
-	// Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
+	// Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene.
 	Intensity *float64 `json:"intensity,omitempty"`
 	// Light kind. One of: directional, point, spot, area.
 	Kind *string `json:"kind,omitempty"`
@@ -5059,7 +5059,7 @@ type ModifierAddTool struct {
 	Object string `json:"object"`
 	// Bevel: smallest angle in degrees (default 30).
 	AngleDegrees *float64 `json:"angleDegrees,omitempty"`
-	// Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x). One of: x, y, z.
+	// Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x). One of: x, y, z.
 	Axis *string `json:"axis,omitempty"`
 	// Try both projection directions (default true).
 	Bidirectional *bool `json:"bidirectional,omitempty"`
@@ -5123,7 +5123,7 @@ type ModifierAddTool struct {
 	Operation *string `json:"operation,omitempty"`
 	// Subdivide: hold corner vertices on open boundaries.
 	PinBoundaryCorners *bool `json:"pinBoundaryCorners,omitempty"`
-	// Bevel: cut the corners where edges meet instead of the edges (default false).
+	// Bevel: cut corners instead of edges (default false).
 	Points *bool `json:"points,omitempty"`
 	// Subdivide: keep open boundaries sharp (default true).
 	PreserveBoundaries *bool `json:"preserveBoundaries,omitempty"`
@@ -5147,7 +5147,7 @@ type ModifierAddTool struct {
 	Segments *int `json:"segments,omitempty"`
 	// Solidify: offset in [-1, 1] (default 0).
 	SolidifyOffset *float64 `json:"solidifyOffset,omitempty"`
-	// curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. One of: count, distance, fit.
+	// curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve. One of: count, distance, fit.
 	Spacing *string `json:"spacing,omitempty"`
 	// Spin (screw): steps, 3 to 128 (default 24).
 	Steps *int `json:"steps,omitempty"`
@@ -5177,7 +5177,7 @@ type ModifierAddTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// ModifierAdd: Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
+// ModifierAdd: Add a non-destructive modifier to a mesh object. See kind.
 func (t Tools) ModifierAdd(settings ModifierAddTool) (*ToolReply, error) {
 	return t.scene.Tool("modifier_add", settings)
 }
@@ -5250,9 +5250,9 @@ func (t Tools) UVUnwrapAndPack(settings UVUnwrapAndPackTool) (*ToolReply, error)
 type MaterialCreateTool struct {
 	// Linear RGBA [r,g,b,a] or RGB [r,g,b].
 	BaseColor []float64 `json:"baseColor,omitempty"`
-	// Clearcoat factor in [0, 1].
+	// Clearcoat, 0 to 1.
 	Clearcoat *float64 `json:"clearcoat,omitempty"`
-	// Clearcoat roughness in [0, 1].
+	// Clearcoat roughness, 0 to 1.
 	ClearcoatRoughness *float64 `json:"clearcoatRoughness,omitempty"`
 	// Rainbow fire, as in a diamond, 0 to 1 (default 0).
 	Dispersion *float64 `json:"dispersion,omitempty"`
@@ -5264,9 +5264,9 @@ type MaterialCreateTool struct {
 	Ior *float64 `json:"ior,omitempty"`
 	// Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
 	Iridescence *float64 `json:"iridescence,omitempty"`
-	// Thin-film thickness in nanometers [100..1200] (default 420.0).
+	// Film thickness in nanometers, 100 to 1200 (default 420).
 	IridescenceThicknessNm *float64 `json:"iridescenceThicknessNM,omitempty"`
-	// Metallic factor in [0, 1].
+	// Metallic, 0 to 1.
 	Metallic *float64 `json:"metallic,omitempty"`
 	// Material name.
 	Name *string `json:"name,omitempty"`
@@ -5274,13 +5274,13 @@ type MaterialCreateTool struct {
 	PatternScale *float64 `json:"patternScale,omitempty"`
 	// Material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
 	Preset *string `json:"preset,omitempty"`
-	// Roughness factor in [0, 1].
+	// Roughness, 0 to 1.
 	Roughness *float64 `json:"roughness,omitempty"`
 	// Light through skin, wax or leaves, 0 to 1 (default 0).
 	Subsurface *float64 `json:"subsurface,omitempty"`
 	// Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
 	SubsurfaceColor *Vector `json:"subsurfaceColor,omitempty"`
-	// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
+	// Pattern that needs no texture (default none). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
 	SurfacePattern *string `json:"surfacePattern,omitempty"`
 	// How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).
 	TintDepth *float64 `json:"tintDepth,omitempty"`
@@ -5312,23 +5312,23 @@ func (t Tools) MaterialAssign(settings MaterialAssignTool) (*ToolReply, error) {
 type EnvironmentSetTool struct {
 	// Ambient/IBL intensity (>= 0).
 	AmbientIntensity *float64 `json:"ambientIntensity,omitempty"`
-	// Linear RGB background color [r,g,b].
+	// Background, linear [r,g,b].
 	BackgroundColor *Vector `json:"backgroundColor,omitempty"`
-	// Exposure compensation in EV stops.
+	// Exposure in EV stops.
 	ExposureStops *float64 `json:"exposureStops,omitempty"`
-	// Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures.
+	// Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies.
 	FullSkyLight *bool `json:"fullSkyLight,omitempty"`
-	// HDRI skybox blur factor in [0, 1].
+	// HDRI blur, 0 to 1.
 	HdriBackgroundBlur *float64 `json:"hdriBackgroundBlur,omitempty"`
-	// HDRI dome azimuth rotation in degrees.
+	// HDRI turn in degrees.
 	HdriRotationDegrees *float64 `json:"hdriRotationDegrees,omitempty"`
-	// Display HDRI dome in the background.
+	// Show the HDRI in the background.
 	HdriVisibleInBackground *bool `json:"hdriVisibleInBackground,omitempty"`
-	// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
+	// Lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
 	Preset *string `json:"preset,omitempty"`
 	// Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
 	SoftAurora *bool `json:"softAurora,omitempty"`
-	// Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.
+	// Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33.
 	WaterLight *float64 `json:"waterLight,omitempty"`
 }
 
@@ -5624,7 +5624,7 @@ type RenderFrameTool struct {
 	Region []float64 `json:"region,omitempty"`
 	// For raster: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
-	// Path tracer: show the glow of the scene's look. Default from the project, or true.
+	// Path tracer: the scene's glow. Default from the project, or true.
 	SceneGlow *bool `json:"sceneGlow,omitempty"`
 	// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
@@ -5651,13 +5651,13 @@ func (t Tools) RenderFrame(settings RenderFrameTool) (*ToolReply, error) {
 type RenderMultiviewContactSheetTool struct {
 	// Clip name or UUID.
 	Clip *string `json:"clip,omitempty"`
-	// Animation frame to render (default 0).
+	// Default 0.
 	Frame *int `json:"frame,omitempty"`
 	// Whole height in pixels (default 1024).
 	Height *int `json:"height,omitempty"`
 	// Return the picture itself (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
-	// Optional file path to save the contact sheet PNG.
+	// File path for the PNG.
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Samples per pixel: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
@@ -5702,7 +5702,7 @@ type RenderMovieTool struct {
 	Quality *string `json:"quality,omitempty"`
 	// Samples per pixel: 1 or 4 (default 1).
 	Samples *int `json:"samples,omitempty"`
-	// Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.
+	// Path tracer: the scene's glow, as in the live view. Default from the project, or true.
 	SceneGlow *bool `json:"sceneGlow,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
 	ShadingMode *string `json:"shadingMode,omitempty"`
@@ -5725,9 +5725,9 @@ func (t Tools) RenderMovie(settings RenderMovieTool) (*ToolReply, error) {
 type ExportGlbTool struct {
 	// Destination .glb file path.
 	OutputPath string `json:"outputPath"`
-	// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+	// Approved losses: lighting, optics, materials, animation, hierarchy or all.
 	AllowLoss []string `json:"allowLoss,omitempty"`
-	// Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
+	// Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
 	Blinking *bool `json:"blinking,omitempty"`
 	// Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
 	MotionPivots *bool `json:"motionPivots,omitempty"`
@@ -5746,7 +5746,7 @@ func (t Tools) ExportGlb(settings ExportGlbTool) (*ToolReply, error) {
 type ExportObjTool struct {
 	// Destination .obj file path.
 	OutputPath string `json:"outputPath"`
-	// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+	// Approved losses: lighting, optics, materials, animation, hierarchy or all.
 	AllowLoss []string `json:"allowLoss,omitempty"`
 	// false writes the named object alone. Default true.
 	Children *bool `json:"children,omitempty"`
@@ -5773,7 +5773,7 @@ type ExportUsdzTool struct {
 	Overwrite *bool `json:"overwrite,omitempty"`
 }
 
-// ExportUsdz: Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+// ExportUsdz: Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
 func (t Tools) ExportUsdz(settings ExportUsdzTool) (*ToolReply, error) {
 	return t.scene.Tool("export_usdz", settings)
 }
@@ -6886,7 +6886,7 @@ type CameraFrameSubjectTool struct {
 	AzimuthDegrees *float64 `json:"azimuthDegrees,omitempty"`
 	// Camera to change, by name or UUID. Without it a new one is made.
 	Camera *string `json:"camera,omitempty"`
-	// Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
+	// Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
 	DistanceScale *float64 `json:"distanceScale,omitempty"`
 	// Angle above the ground in degrees (-60 to 85, default 24).
 	ElevationDegrees *float64 `json:"elevationDegrees,omitempty"`

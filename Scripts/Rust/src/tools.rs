@@ -4989,7 +4989,7 @@ pub struct CompositeGraphTool<'a> {
     pub samples: Option<i64>,
     /// For source: scene name or UUID.
     pub scene: Option<&'a str>,
-    /// Path tracer: show the glow of the scene's look. Default from the project, or true.
+    /// Path tracer: the scene's glow. Default from the project, or true.
     pub scene_glow: Option<bool>,
     pub settings: Option<&'a Json>,
     /// Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
@@ -5078,7 +5078,7 @@ pub struct DeliverShotsTool<'a> {
     pub resume: Option<bool>,
     /// Raster samples: 1 or 4.
     pub samples: Option<i64>,
-    /// Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.
+    /// Path tracer: the scene's glow, as in the live view. Default from the project, or true.
     pub scene_glow: Option<bool>,
     /// For create.
     pub shots: Option<&'a Json>,
@@ -5617,7 +5617,7 @@ pub struct ObjectAddLightTool<'a> {
     pub height: Option<f64>,
     /// Spot: inner cone in degrees (default 20).
     pub inner_cone_degrees: Option<f64>,
-    /// Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
+    /// Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene.
     pub intensity: Option<f64>,
     /// Light kind. One of: directional, point, spot, area.
     pub kind: Option<&'a str>,
@@ -6014,7 +6014,7 @@ pub struct ModifierAddTool<'a> {
     pub object: &'a str,
     /// Bevel: smallest angle in degrees (default 30).
     pub angle_degrees: Option<f64>,
-    /// Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x). One of: x, y, z.
+    /// Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x). One of: x, y, z.
     pub axis: Option<&'a str>,
     /// Try both projection directions (default true).
     pub bidirectional: Option<bool>,
@@ -6078,7 +6078,7 @@ pub struct ModifierAddTool<'a> {
     pub operation: Option<&'a str>,
     /// Subdivide: hold corner vertices on open boundaries.
     pub pin_boundary_corners: Option<bool>,
-    /// Bevel: cut the corners where edges meet instead of the edges (default false).
+    /// Bevel: cut corners instead of edges (default false).
     pub points: Option<bool>,
     /// Subdivide: keep open boundaries sharp (default true).
     pub preserve_boundaries: Option<bool>,
@@ -6102,7 +6102,7 @@ pub struct ModifierAddTool<'a> {
     pub segments: Option<i64>,
     /// Solidify: offset in \[-1, 1\] (default 0).
     pub solidify_offset: Option<f64>,
-    /// curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. One of: count, distance, fit.
+    /// curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve. One of: count, distance, fit.
     pub spacing: Option<&'a str>,
     /// Spin (screw): steps, 3 to 128 (default 24).
     pub steps: Option<i64>,
@@ -6280,9 +6280,9 @@ impl Fields for UVUnwrapAndPackTool<'_> {
 pub struct MaterialCreateTool<'a> {
     /// Linear RGBA \[r,g,b,a\] or RGB \[r,g,b\].
     pub base_color: Option<&'a [f64]>,
-    /// Clearcoat factor in \[0, 1\].
+    /// Clearcoat, 0 to 1.
     pub clearcoat: Option<f64>,
-    /// Clearcoat roughness in \[0, 1\].
+    /// Clearcoat roughness, 0 to 1.
     pub clearcoat_roughness: Option<f64>,
     /// Rainbow fire, as in a diamond, 0 to 1 (default 0).
     pub dispersion: Option<f64>,
@@ -6294,9 +6294,9 @@ pub struct MaterialCreateTool<'a> {
     pub ior: Option<f64>,
     /// Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
     pub iridescence: Option<f64>,
-    /// Thin-film thickness in nanometers \[100..1200\] (default 420.0).
+    /// Film thickness in nanometers, 100 to 1200 (default 420).
     pub iridescence_thickness_nm: Option<f64>,
-    /// Metallic factor in \[0, 1\].
+    /// Metallic, 0 to 1.
     pub metallic: Option<f64>,
     /// Material name.
     pub name: Option<&'a str>,
@@ -6304,13 +6304,13 @@ pub struct MaterialCreateTool<'a> {
     pub pattern_scale: Option<f64>,
     /// Material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome.
     pub preset: Option<&'a str>,
-    /// Roughness factor in \[0, 1\].
+    /// Roughness, 0 to 1.
     pub roughness: Option<f64>,
     /// Light through skin, wax or leaves, 0 to 1 (default 0).
     pub subsurface: Option<f64>,
     /// Subsurface tint, linear \[r,g,b\] (default \[1, 0.42, 0.22\]).
     pub subsurface_color: Option<Vector>,
-    /// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
+    /// Pattern that needs no texture (default none). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
     pub surface_pattern: Option<&'a str>,
     /// How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).
     pub tint_depth: Option<f64>,
@@ -6364,23 +6364,23 @@ impl Fields for MaterialAssignTool<'_> {
 pub struct EnvironmentSetTool<'a> {
     /// Ambient/IBL intensity (>= 0).
     pub ambient_intensity: Option<f64>,
-    /// Linear RGB background color \[r,g,b\].
+    /// Background, linear \[r,g,b\].
     pub background_color: Option<Vector>,
-    /// Exposure compensation in EV stops.
+    /// Exposure in EV stops.
     pub exposure_stops: Option<f64>,
-    /// Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures.
+    /// Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies.
     pub full_sky_light: Option<bool>,
-    /// HDRI skybox blur factor in \[0, 1\].
+    /// HDRI blur, 0 to 1.
     pub hdri_background_blur: Option<f64>,
-    /// HDRI dome azimuth rotation in degrees.
+    /// HDRI turn in degrees.
     pub hdri_rotation_degrees: Option<f64>,
-    /// Display HDRI dome in the background.
+    /// Show the HDRI in the background.
     pub hdri_visible_in_background: Option<bool>,
-    /// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
+    /// Lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
     pub preset: Option<&'a str>,
     /// Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
     pub soft_aurora: Option<bool>,
-    /// Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.
+    /// Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33.
     pub water_light: Option<f64>,
 }
 impl Fields for EnvironmentSetTool<'_> {
@@ -6519,7 +6519,7 @@ pub struct RenderFrameTool<'a> {
     pub region: Option<&'a [f64]>,
     /// For raster: 1 or 4 (default 1).
     pub samples: Option<i64>,
-    /// Path tracer: show the glow of the scene's look. Default from the project, or true.
+    /// Path tracer: the scene's glow. Default from the project, or true.
     pub scene_glow: Option<bool>,
     /// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
@@ -6570,13 +6570,13 @@ impl Fields for RenderFrameTool<'_> {
 pub struct RenderMultiviewContactSheetTool<'a> {
     /// Clip name or UUID.
     pub clip: Option<&'a str>,
-    /// Animation frame to render (default 0).
+    /// Default 0.
     pub frame: Option<i64>,
     /// Whole height in pixels (default 1024).
     pub height: Option<i64>,
     /// Return the picture itself (default true).
     pub include_base64_image: Option<bool>,
-    /// Optional file path to save the contact sheet PNG.
+    /// File path for the PNG.
     pub output_path: Option<&'a str>,
     /// Samples per pixel: 1 or 4 (default 1).
     pub samples: Option<i64>,
@@ -6629,7 +6629,7 @@ pub struct RenderMovieTool<'a> {
     pub quality: Option<&'a str>,
     /// Samples per pixel: 1 or 4 (default 1).
     pub samples: Option<i64>,
-    /// Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true.
+    /// Path tracer: the scene's glow, as in the live view. Default from the project, or true.
     pub scene_glow: Option<bool>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit.
     pub shading_mode: Option<&'a str>,
@@ -6672,9 +6672,9 @@ impl Fields for RenderMovieTool<'_> {
 pub struct ExportGlbTool<'a> {
     /// Destination .glb file path.
     pub output_path: &'a str,
-    /// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+    /// Approved losses: lighting, optics, materials, animation, hierarchy or all.
     pub allow_loss: Option<&'a [&'a str]>,
-    /// Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
+    /// Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
     pub blinking: Option<bool>,
     /// Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
     pub motion_pivots: Option<bool>,
@@ -6699,7 +6699,7 @@ impl Fields for ExportGlbTool<'_> {
 pub struct ExportObjTool<'a> {
     /// Destination .obj file path.
     pub output_path: &'a str,
-    /// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+    /// Approved losses: lighting, optics, materials, animation, hierarchy or all.
     pub allow_loss: Option<&'a [&'a str]>,
     /// false writes the named object alone. Default true.
     pub children: Option<bool>,
@@ -8095,7 +8095,7 @@ pub struct CameraFrameSubjectTool<'a> {
     pub azimuth_degrees: Option<f64>,
     /// Camera to change, by name or UUID. Without it a new one is made.
     pub camera: Option<&'a str>,
-    /// Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
+    /// Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
     pub distance_scale: Option<f64>,
     /// Angle above the ground in degrees (-60 to 85, default 24).
     pub elevation_degrees: Option<f64>,
@@ -14831,7 +14831,7 @@ impl Tools<'_> {
         self.0.tool("mesh_inspect", &settings)
     }
 
-    /// Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
+    /// Add a non-destructive modifier to a mesh object. See kind.
     pub fn modifier_add(&self, settings: ModifierAddTool) -> Result<ToolReply> {
         self.0.tool("modifier_add", &settings)
     }
@@ -14916,7 +14916,7 @@ impl Tools<'_> {
         self.0.tool("export_obj", &settings)
     }
 
-    /// Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+    /// Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
     pub fn export_usdz(&self, settings: ExportUsdzTool) -> Result<ToolReply> {
         self.0.tool("export_usdz", &settings)
     }
