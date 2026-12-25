@@ -52,6 +52,18 @@ final class LiveShadowTests: XCTestCase {
         }
     }
 
+    /// The place on the ground in the middle of the pixel that `light` reads for a point.
+    private func ground(_ packet: RenderPacket, at point: SIMD3<Double>, side: Int) -> SIMD3<Double> {
+        let view = packet.activeCamera.viewProjMatrix, clip = view * SIMD4(point, 1), size = Double(side)
+        let x = ((clip.x / clip.w * 0.5 + 0.5) * size).rounded(.down) + 0.5, y = ((0.5 - clip.y / clip.w * 0.5) * size).rounded(.down) + 0.5
+        func place(_ depth: Double) -> SIMD3<Double> {
+            let p = view.inverse * SIMD4(x / size * 2 - 1, 1 - y / size * 2, depth, 1)
+            return SIMD3(p.x, p.y, p.z) / p.w
+        }
+        let near = place(0.1), far = place(0.9)
+        return near + (far - near) * (near.y / (near.y - far.y))
+    }
+
     /// The sunlit side away from the light, so the shadow starts at the foot of the post and runs that way.
     private func away(_ packet: RenderPacket) throws -> Double {
         let sun = try XCTUnwrap(packet.lights.first { $0.castsShadows })
@@ -115,15 +127,20 @@ final class LiveShadowTests: XCTestCase {
         let across = [0, 0.03, 0.05, 0.07, 0.1]
         for (width, angle) in [(4.0, 10.0), (4, 3), (60, 10)] {
             let packet = try packet(width: width, eye: [0, 1.2, 1.6], sun: angle), side = try away(packet)
+            let open = Double(try light(packet, at: [[-0.4 * side, 0, 0]], side: 512)[0].y)
             for x in [0.3, 0.6] {
                 let spread = x / cos(25 * .pi / 180) * tan(angle * .pi / 360)
-                var points = [SIMD3<Double>]()
-                for z in across { for step in -4...4 { points.append([side * (x + Double(step) * 0.01), 0, z]) } }
-                let seen = try light(packet, at: points, side: 512), open = try light(packet, at: [[-0.4 * side, 0, 0]], side: 512)[0].y
-                for (index, z) in across.enumerated() {
-                    let mean = seen[index * 9..<index * 9 + 9].reduce(0) { $0 + Double($1.y) } / 9 / Double(open)
-                    let covered = part((0.05 - z) / spread) - part((-0.05 - z) / spread)
-                    XCTAssertEqual(mean, 1 - covered, accuracy: 0.13, "sun \(angle), snow \(width) m, \(x) m behind the post, \(z) m aside")
+                for way in [-1.0, 1.0] {
+                    for z in across {
+                        let points = (-4...4).map { [side * (x + Double($0) * 0.01), 0, way * z] as SIMD3<Double> }
+                        let mean = try light(packet, at: points, side: 512).reduce(0) { $0 + Double($1.y) } / 9 / open
+                        // A pixel looks up to 2 mm past the place that was asked for, and this edge is only 17 mm wide.
+                        let wanted = points.map { point -> Double in
+                            let seen = abs(ground(packet, at: point, side: 512).z)
+                            return 1 - part((0.05 - seen) / spread) + part((-0.05 - seen) / spread)
+                        }.reduce(0, +) / 9
+                        XCTAssertEqual(mean, wanted, accuracy: 0.13, "sun \(angle), snow \(width) m, \(x) m behind the post, \(way * z) m aside")
+                    }
                 }
             }
         }
