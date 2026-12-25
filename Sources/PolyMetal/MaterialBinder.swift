@@ -19,6 +19,8 @@ final class SurfaceBinding: @unchecked Sendable {
     let isPlain: Bool
     /// Glass and water, which the live view draws after everything solid. See `LiveGlass`.
     let isClear: Bool
+    /// Clear, but not perfectly smooth.
+    let isFrosted: Bool
 
     static let defaultMaterial = MaterialResource(name: "Default")
 
@@ -32,6 +34,7 @@ final class SurfaceBinding: @unchecked Sendable {
         isPlain = layout.closure.w <= 0 && layout.closure.x <= 0 && material.surfacePattern.shaderCode == 0 && material.clearcoatFactor <= 0
             && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil
         isClear = Self.isClear(material)
+        isFrosted = isClear && (material.roughnessFactor > 0.02 || material.realSize != nil || material.surfacePattern != .none)
         baseColorUniforms = Self.uniforms(material, layout: layout, roles: [.base])
     }
 

@@ -3154,7 +3154,7 @@ constant bool kClear [[function_constant(6)]];
 constant bool kSeesThrough = is_function_constant_defined(kClear) && kClear;
 
 struct ClearScene {
-    float4 ground; // x = height of the stage's ground relative to the camera, y = 1 when there is one, z = 1 when the background may show
+    float4 ground; // x = height of the stage's ground relative to the camera, y = 1 when there is one, z = 1 when the background may show, w = 1 when there are smaller copies for blur
 };
 
 // Which object a place belongs to. Small enough for half precision.
@@ -3182,16 +3182,22 @@ inline float3 clearToWorld(constant FrameUniforms& frame, float2 uv, float z) {
 
 inline bool clearOnScreen(float2 uv) { return all(uv > 0.0f) && all(uv < 1.0f); }
 
+struct ClearLine { float3 from, along; float4 clip, clipStep; };
+
+inline ClearLine clearLine(constant FrameUniforms& frame, float3 from, float3 along) {
+    return { from, along, frame.viewProjMatrix * float4(from, 1.0f), frame.viewProjMatrix * float4(along, 0.0f) };
+}
+
 // Where a line first passes behind something solid in the picture, between `before` and `t`. Negative when it doesn't.
-inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, float3 from, float3 along, float before, float t, float slack, thread bool& gone) {
-    float4 clip = frame.viewProjMatrix * float4(from + along * t, 1.0f);
+inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float before, float t, float slack, thread bool& gone) {
+    float4 clip = line.clip + line.clipStep * t;
     gone = clip.w <= 1e-5f;
     if (gone) return -1.0f;
     float3 s = clearToScreen(frame, clip);
     gone = !clearOnScreen(s.xy) || s.z >= 1.0f;
     if (gone) {
         // A wall or floor usually goes on past the edge of the picture. Show its last visible part instead of the sky.
-        float4 last = frame.viewProjMatrix * float4(from + along * before, 1.0f);
+        float4 last = line.clip + line.clipStep * before;
         if (s.z >= 1.0f || last.w <= 1e-5f) return -1.0f;
         float2 a = clearToScreen(frame, last).xy, way = s.xy - a;
         float2 room = select((select(float2(0.0f), float2(1.0f), way > 0.0f) - a) / way, float2(1.0f), abs(way) < 1e-6f);
@@ -3199,11 +3205,11 @@ inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, samp
         return clearOnScreen(a) && depth.sample(point, edge) < 1.0f ? t : -1.0f;
     }
     float z = depth.sample(point, s.xy);
-    if (z >= 1.0f || s.z < z || distance(clearToWorld(frame, s.xy, z), from + along * t) >= 2.0f * (t - before) + slack) return -1.0f;
+    if (z >= 1.0f || s.z < z || distance(clearToWorld(frame, s.xy, z), line.from + line.along * t) >= 2.0f * (t - before) + slack) return -1.0f;
     float near = before, far = t;
     for (uint k = 0u; k < 6u; ++k) {
         float middle = 0.5f * (near + far);
-        float3 m = clearToScreen(frame, frame.viewProjMatrix * float4(from + along * middle, 1.0f));
+        float3 m = clearToScreen(frame, line.clip + line.clipStep * middle);
         if (m.z >= depth.sample(point, m.xy)) far = middle; else near = middle;
     }
     return far;
@@ -3244,10 +3250,11 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
             out = there.xyz;
         }
         // Things may stand inside, like the floor of a pool.
+        const ClearLine through = clearLine(frame, P, inside);
         for (uint i = 0u; i < 8u && reach < 0.0f && !gone; ++i) {
             // Stop just before the far side, so that glass standing on a floor always ends at the glass.
             const float part = 0.97f * thick / 8.0f;
-            reach = clearMeet(frame, behindDepth, point, P, inside, part * float(i), part * float(i + 1u), 4.0f * thick, gone);
+            reach = clearMeet(frame, behindDepth, point, through, part * float(i), part * float(i + 1u), 4.0f * thick, gone);
         }
         gone = false;
         out = safeNormalize(out, inside);
@@ -3262,10 +3269,11 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     }
 
     // Walk on from there in growing steps until the way passes behind something in the picture.
+    const ClearLine onward = clearLine(frame, from, leave);
     float before = 0.0f;
-    for (uint i = 1u; i <= 28u && reach < 0.0f && !gone; ++i) {
-        float t = unit * (pow(1.35f, float(i)) - 1.0f);
-        reach = clearMeet(frame, behindDepth, point, from, leave, before, t, unit, gone);
+    for (uint i = 1u; i <= 18u && reach < 0.0f && !gone; ++i) {
+        float t = unit * (pow(1.55f, float(i)) - 1.0f);
+        reach = clearMeet(frame, behindDepth, point, onward, before, t, unit, gone);
         before = t;
     }
     if (reach < 0.0f && scene.ground.y > 0.5f && leave.y < -1e-3f) {
@@ -3289,7 +3297,7 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     float spread = kGlassBlur * roughness * roughness * max(reach, 0.0f);
     float3 up = float3(frame.viewProjMatrix[0].y, frame.viewProjMatrix[1].y, frame.viewProjMatrix[2].y);
     float pixels = reach >= 0.0f ? spread * length(up) * 0.5f * size.y / clip.w : kGlassBlur * roughness * roughness * length(up) * 0.5f * size.y;
-    return float4(behind.sample(smooth, at, level(log2(max(2.0f * pixels, 1.0f)))).rgb, sure);
+    return float4(behind.sample(smooth, at, level(scene.ground.w * log2(max(2.0f * pixels, 1.0f)))).rgb, sure);
 }
 
 fragment float4 pbr_fragment_instanced(
