@@ -133,10 +133,11 @@ public final class ViewportMTKView: MTKView {
         let light = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
         let backdrop = editorState.preferences.appearance.palette(scheme: light ? .light : .dark).backdrop
         overlays.backdrop = ViewportBackdrop(top: backdrop.top, bottom: backdrop.bottom)
-        overlays.physics = editorState.effectsCanvas.overlay(over: editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop),
-                                                             in: editorState, backdrop: overlays.backdrop)
         BeautifulView.shared.dress(renderer, overlays: &overlays, packet: editorState.currentPacket, isDark: !light,
                                    showsSkeletons: editorState.worksOnSkeleton)
+        // Its colors depend on the canvas that is really shown.
+        overlays.physics = editorState.effectsCanvas.overlay(over: editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop),
+                                                             in: editorState, backdrop: overlays.backdrop)
         if editorState.hidesSkeletons { overlays.showsSkeletons = false }
         renderer.overlayContext = overlays
         renderer.paintStroke = editorState.activePaintStroke
@@ -1637,7 +1638,7 @@ public final class ViewportMTKView: MTKView {
             case "a":
                 editorState.closePieMenu()
                 let defaultMat = editorState.snapshot.materials.keys.sorted().first
-                _ = editorState.commit(.addPrimitive(kind: .cube(), materialID: defaultMat))
+                _ = editorState.commit(.addPrimitive(kind: editorState.fitting(.cube()), materialID: defaultMat))
                 return true
             case "f": editorState.closePieMenu(); editorState.frameSelection(); return true
             case "t": editorState.closePieMenu(); editorState.toggleTurntable(); return true

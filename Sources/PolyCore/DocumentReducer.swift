@@ -29,6 +29,23 @@ public enum PrimitiveKind: Sendable, Hashable, Codable {
         }
     }
 
+    /// The same shape in another size, with the same segments.
+    public func scaled(by factor: Double) -> PrimitiveKind {
+        switch self {
+        case .cube(let size): .cube(size: size * factor)
+        case .plane(let width, let depth, let x, let z): .plane(width: width * factor, depth: depth * factor, segX: x, segZ: z)
+        case .uvSphere(let radius, let segments, let rings): .uvSphere(radius: radius * factor, segments: segments, rings: rings)
+        case .cylinder(let radius, let height, let segments, let caps):
+            .cylinder(radius: radius * factor, height: height * factor, segments: segments, capEnds: caps)
+        case .cone(let bottom, let top, let height, let segments, let caps):
+            .cone(radiusBottom: bottom * factor, radiusTop: top * factor, height: height * factor, segments: segments, capEnds: caps)
+        case .torus(let major, let minor, let majorSegments, let minorSegments):
+            .torus(majorRadius: major * factor, minorRadius: minor * factor, majorSegments: majorSegments, minorSegments: minorSegments)
+        case .circle(let radius, let segments, let fan): .circle(radius: radius * factor, segments: segments, fan: fan)
+        case .geoSphere(let radius, let divisions): .geoSphere(radius: radius * factor, divisions: divisions)
+        }
+    }
+
     /// The triangles this primitive would produce, as a Double so that huge segment counts cannot overflow.
     private var estimatedTriangles: Double {
         switch self {

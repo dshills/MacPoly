@@ -13,6 +13,8 @@ public struct ViewSwitch: Sendable, Equatable {
 
         /// Lines, plain surfaces and X-ray are for working. Everything else shows materials.
         public var isWorking: Bool { xRay || shading == .solid || shading == .wireframe }
+        /// Materials without the stage and without the scene's own light, which is neither one view nor the other.
+        public func missesItsLight(staged: Bool) -> Bool { !staged && shading == .materialPreview }
     }
 
     private var working = View(shading: .solid)
@@ -23,9 +25,10 @@ public struct ViewSwitch: Sendable, Equatable {
 
     /// - Parameter staged: Whether the scene stands on the stage. One with its own light is shown in that light.
     public mutating func turn(_ current: View, staged: Bool) -> View {
-        if current.isWorking {
+        if current.isWorking || current.missesItsLight(staged: staged) {
             working = current
-            return beautiful ?? Self.first(staged: staged)
+            let next = beautiful ?? Self.first(staged: staged)
+            return next.missesItsLight(staged: staged) ? Self.first(staged: staged) : next
         }
         beautiful = current
         return working
