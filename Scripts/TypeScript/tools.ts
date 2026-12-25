@@ -1299,6 +1299,47 @@ export interface CharacterDressTool {
   readonly trim?: string;
 }
 
+export interface CharacterRuffleTool {
+  /** add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. */
+  readonly action: "add" | "change" | "remove" | "list";
+  /** Name or UUID of the character, its armature or something it wears. */
+  readonly character: string;
+  /** The cloth, such as #f0e6d2. */
+  readonly color?: string;
+  /** How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
+  readonly depth?: number;
+  /** plain, a folded hem, or lace with holes. */
+  readonly edge?: "plain" | "folded" | "lace";
+  /** 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
+  readonly evenness?: number;
+  /** 0 falls straight, 1 stands far out. 0.0 to 1.0. */
+  readonly flare?: number;
+  /** How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
+  readonly fullness?: number;
+  /** Tiers above each other, 1 to 8. */
+  readonly layers?: number;
+  /** How long it is, where 1 is usual for the place. 0.3 to 2.0. */
+  readonly length?: number;
+  /** How much of the way around stays open in front, for an overskirt. 0.0 to 0.7. */
+  readonly opening?: number;
+  /** For add: a skirt at the waist, a collar at the neck, or cuffs at both wrists. */
+  readonly place?: "waist" | "neck" | "wrists";
+  /** How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
+  readonly points?: number;
+  /** How much shorter it is in front than behind. 0.0 to 0.8. */
+  readonly rise?: number;
+  /** Name or UUID of the ruffle to change or remove. */
+  readonly ruffle?: string;
+  /** Another number gives other folds, 0 to 1000000. */
+  readonly seed?: number;
+  /** A line of stitches above the edge. */
+  readonly stitches?: boolean;
+  /** The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
+  readonly triangles?: number;
+  /** Lace and stitches, such as #fff8e8. */
+  readonly trim?: string;
+}
+
 export interface MoveTransferTool {
   /** Name or UUID of the armature that gets the move, or of the mesh that follows it. */
   readonly to: string;
@@ -7689,6 +7730,11 @@ export class Tools {
   /** Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step. */
   characterDress(settings: CharacterDressTool): Promise<ToolReply> {
     return this.session.tool("character_dress", settings);
+  }
+
+  /** Gather cloth into folds on a character: layered skirts, overskirts, frilled collars and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
+  characterRuffle(settings: CharacterRuffleTool): Promise<ToolReply> {
+    return this.session.tool("character_ruffle", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */

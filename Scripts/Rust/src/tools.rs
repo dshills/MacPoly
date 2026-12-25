@@ -2242,6 +2242,72 @@ impl Fields for CharacterDressTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_ruffle`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterRuffleTool<'a> {
+    /// add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list.
+    pub action: &'a str,
+    /// Name or UUID of the character, its armature or something it wears.
+    pub character: &'a str,
+    /// The cloth, such as #f0e6d2.
+    pub color: Option<&'a str>,
+    /// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+    pub depth: Option<f64>,
+    /// plain, a folded hem, or lace with holes. One of: plain, folded, lace.
+    pub edge: Option<&'a str>,
+    /// 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+    pub evenness: Option<f64>,
+    /// 0 falls straight, 1 stands far out. 0.0 to 1.0.
+    pub flare: Option<f64>,
+    /// How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+    pub fullness: Option<f64>,
+    /// Tiers above each other, 1 to 8.
+    pub layers: Option<i64>,
+    /// How long it is, where 1 is usual for the place. 0.3 to 2.0.
+    pub length: Option<f64>,
+    /// How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.
+    pub opening: Option<f64>,
+    /// For add: a skirt at the waist, a collar at the neck, or cuffs at both wrists. One of: waist, neck, wrists.
+    pub place: Option<&'a str>,
+    /// How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+    pub points: Option<f64>,
+    /// How much shorter it is in front than behind. 0.0 to 0.8.
+    pub rise: Option<f64>,
+    /// Name or UUID of the ruffle to change or remove.
+    pub ruffle: Option<&'a str>,
+    /// Another number gives other folds, 0 to 1000000.
+    pub seed: Option<i64>,
+    /// A line of stitches above the edge.
+    pub stitches: Option<bool>,
+    /// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+    pub triangles: Option<i64>,
+    /// Lace and stitches, such as #fff8e8.
+    pub trim: Option<&'a str>,
+}
+impl Fields for CharacterRuffleTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("character", &self.character);
+        out.optional("color", &self.color);
+        out.optional("depth", &self.depth);
+        out.optional("edge", &self.edge);
+        out.optional("evenness", &self.evenness);
+        out.optional("flare", &self.flare);
+        out.optional("fullness", &self.fullness);
+        out.optional("layers", &self.layers);
+        out.optional("length", &self.length);
+        out.optional("opening", &self.opening);
+        out.optional("place", &self.place);
+        out.optional("points", &self.points);
+        out.optional("rise", &self.rise);
+        out.optional("ruffle", &self.ruffle);
+        out.optional("seed", &self.seed);
+        out.optional("stitches", &self.stitches);
+        out.optional("triangles", &self.triangles);
+        out.optional("trim", &self.trim);
+    }
+}
+
 /// The settings of `Tools::move_transfer`.
 #[derive(Clone, Copy, Default)]
 pub struct MoveTransferTool<'a> {
@@ -13057,6 +13123,11 @@ impl Tools<'_> {
     /// Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
     pub fn character_dress(&self, settings: CharacterDressTool) -> Result<ToolReply> {
         self.0.tool("character_dress", &settings)
+    }
+
+    /// Gather cloth into folds on a character: layered skirts, overskirts, frilled collars and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+    pub fn character_ruffle(&self, settings: CharacterRuffleTool) -> Result<ToolReply> {
+        self.0.tool("character_ruffle", &settings)
     }
 
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.

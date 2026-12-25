@@ -1861,6 +1861,53 @@ func (t Tools) CharacterDress(settings CharacterDressTool) (*ToolReply, error) {
 	return t.scene.Tool("character_dress", settings)
 }
 
+// CharacterRuffleTool holds the settings of Tools.CharacterRuffle.
+type CharacterRuffleTool struct {
+	// add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list.
+	Action string `json:"action"`
+	// Name or UUID of the character, its armature or something it wears.
+	Character string `json:"character"`
+	// The cloth, such as #f0e6d2.
+	Color *string `json:"color,omitempty"`
+	// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+	Depth *float64 `json:"depth,omitempty"`
+	// plain, a folded hem, or lace with holes. One of: plain, folded, lace.
+	Edge *string `json:"edge,omitempty"`
+	// 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+	Evenness *float64 `json:"evenness,omitempty"`
+	// 0 falls straight, 1 stands far out. 0.0 to 1.0.
+	Flare *float64 `json:"flare,omitempty"`
+	// How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+	Fullness *float64 `json:"fullness,omitempty"`
+	// Tiers above each other, 1 to 8.
+	Layers *int `json:"layers,omitempty"`
+	// How long it is, where 1 is usual for the place. 0.3 to 2.0.
+	Length *float64 `json:"length,omitempty"`
+	// How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.
+	Opening *float64 `json:"opening,omitempty"`
+	// For add: a skirt at the waist, a collar at the neck, or cuffs at both wrists. One of: waist, neck, wrists.
+	Place *string `json:"place,omitempty"`
+	// How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+	Points *float64 `json:"points,omitempty"`
+	// How much shorter it is in front than behind. 0.0 to 0.8.
+	Rise *float64 `json:"rise,omitempty"`
+	// Name or UUID of the ruffle to change or remove.
+	Ruffle *string `json:"ruffle,omitempty"`
+	// Another number gives other folds, 0 to 1000000.
+	Seed *int `json:"seed,omitempty"`
+	// A line of stitches above the edge.
+	Stitches *bool `json:"stitches,omitempty"`
+	// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+	Triangles *int `json:"triangles,omitempty"`
+	// Lace and stitches, such as #fff8e8.
+	Trim *string `json:"trim,omitempty"`
+}
+
+// CharacterRuffle: Gather cloth into folds on a character: layered skirts, overskirts, frilled collars and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+func (t Tools) CharacterRuffle(settings CharacterRuffleTool) (*ToolReply, error) {
+	return t.scene.Tool("character_ruffle", settings)
+}
+
 // MoveTransferMatches is one part of MoveTransferMatches.
 type MoveTransferMatches struct {
 	// Bone of the armature that gets the move.

@@ -317,7 +317,7 @@ class Commands:
         return self.command('character.blink', **{"id": id, "enabled": enabled})
 
     def character_ruffle(self, *, id: str, skeleton_id: str, place: Literal["waist", "neck", "wrists"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones."""
+        """Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.7), points (0 to 1), edge (plain, folded, lace), stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away."""
         return self.command('character.ruffle', **{"id": id, "skeletonID": skeleton_id, "place": place, "settings": settings})
 
     def character_dress(self, *, skeleton_id: str, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[str] | None = None, take_off: Sequence[str] | None = None, looseness: float | None = None, length: float | None = None, sleeves: float | None = None, color: Color | None = None, trim: Color | None = None, triangles: int | None = None, replace: bool | None = None) -> dict:

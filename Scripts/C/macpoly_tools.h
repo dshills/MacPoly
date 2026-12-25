@@ -1637,6 +1637,52 @@ static inline mp_tool_reply mp_tool_character_dress(mp_scene *scene, mp_tool_cha
 }
 
 typedef struct {
+    const char *action; /* Required. add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list. */
+    const char *character; /* Required. Name or UUID of the character, its armature or something it wears. */
+    const char *color; /* The cloth, such as #f0e6d2. */
+    mp_number depth; /* How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
+    const char *edge; /* plain, a folded hem, or lace with holes. One of: plain, folded, lace. */
+    mp_number evenness; /* 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
+    mp_number flare; /* 0 falls straight, 1 stands far out. 0.0 to 1.0. */
+    mp_number fullness; /* How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
+    mp_integer layers; /* Tiers above each other, 1 to 8. */
+    mp_number length; /* How long it is, where 1 is usual for the place. 0.3 to 2.0. */
+    mp_number opening; /* How much of the way around stays open in front, for an overskirt. 0.0 to 0.7. */
+    const char *place; /* For add: a skirt at the waist, a collar at the neck, or cuffs at both wrists. One of: waist, neck, wrists. */
+    mp_number points; /* How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
+    mp_number rise; /* How much shorter it is in front than behind. 0.0 to 0.8. */
+    const char *ruffle; /* Name or UUID of the ruffle to change or remove. */
+    mp_integer seed; /* Another number gives other folds, 0 to 1000000. */
+    mp_flag stitches; /* A line of stitches above the edge. */
+    mp_integer triangles; /* The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
+    const char *trim; /* Lace and stitches, such as #fff8e8. */
+} mp_tool_character_ruffle_settings;
+/* Gather cloth into folds on a character: layered skirts, overskirts, frilled collars and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
+static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_character_ruffle_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_text(&w, "color", settings.color);
+    mp_set_number(&w, "depth", settings.depth);
+    mp_set_text(&w, "edge", settings.edge);
+    mp_set_number(&w, "evenness", settings.evenness);
+    mp_set_number(&w, "flare", settings.flare);
+    mp_set_number(&w, "fullness", settings.fullness);
+    mp_set_integer(&w, "layers", settings.layers);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "opening", settings.opening);
+    mp_set_text(&w, "place", settings.place);
+    mp_set_number(&w, "points", settings.points);
+    mp_set_number(&w, "rise", settings.rise);
+    mp_set_text(&w, "ruffle", settings.ruffle);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_flag(&w, "stitches", settings.stitches);
+    mp_set_integer(&w, "triangles", settings.triangles);
+    mp_set_text(&w, "trim", settings.trim);
+    return mp_tool(scene, "character_ruffle", mp_end(&w));
+}
+
+typedef struct {
     const char *to; /* Required. Name or UUID of the armature that gets the move, or of the mesh that follows it. */
     const char *clip; /* Name or UUID of the move. Needed when the source has more than one. */
     mp_flag dry_run; /* Only tell how the bones match and what the result would be. Default false. */

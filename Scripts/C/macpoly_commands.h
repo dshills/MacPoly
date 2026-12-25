@@ -1430,7 +1430,7 @@ typedef struct {
     const char *id;
     long triangles;
 } mp_character_ruffle_result;
-/* Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. */
+/* Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.7), points (0 to 1), edge (plain, folded, lace), stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away. */
 mp_character_ruffle_result mp_cmd_character_ruffle(mp_scene *scene, mp_character_ruffle_fields fields);
 
 typedef struct {

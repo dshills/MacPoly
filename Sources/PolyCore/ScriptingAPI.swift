@@ -246,7 +246,9 @@ public enum ScriptingAPI {
               returns: "id:id! triangles:integer!"),
         .init("character.blink", .edit, "Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.",
               "id:id! enabled:flag", returns: "id:id! enabled:flag!"),
-        .init("character.ruffle", .edit, "Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones.",
+        .init("character.ruffle", .edit, "Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. "
+                  + "Settings: layers (1 to 8), \(Ruffle.numbers.map { "\($0.key) (\($0.range.lowerBound.formatted()) to \($0.range.upperBound.formatted()))" }.joined(separator: ", ")), edge (\(Ruffle.Edge.allCases.map(\.rawValue).joined(separator: ", "))), "
+                  + "stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.",
               "id:id! skeletonID:id! place:" + choice(Ruffle.Place.self) + " settings:settings", returns: "id:id! triangles:integer!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
                   + "What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.",

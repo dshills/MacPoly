@@ -956,6 +956,31 @@ class Tools:
         """
         return self._run('character_dress', {"character": character, "color": color, "length": length, "looseness": looseness, "outfit": outfit, "pieces": pieces, "replace": replace, "sleeves": sleeves, "takeOff": take_off, "triangles": triangles, "trim": trim})
 
+    def character_ruffle(self, *, action: Literal["add", "change", "remove", "list"], character: str, color: str | None = None, depth: float | None = None, edge: Literal["plain", "folded", "lace"] | None = None, evenness: float | None = None, flare: float | None = None, fullness: float | None = None, layers: int | None = None, length: float | None = None, opening: float | None = None, place: Literal["waist", "neck", "wrists"] | None = None, points: float | None = None, rise: float | None = None, ruffle: str | None = None, seed: int | None = None, stitches: bool | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
+        """Gather cloth into folds on a character: layered skirts, overskirts, frilled collars and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+
+        action: add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings.
+        character: Name or UUID of the character, its armature or something it wears.
+        color: The cloth, such as #f0e6d2.
+        depth: How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+        edge: plain, a folded hem, or lace with holes.
+        evenness: 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+        flare: 0 falls straight, 1 stands far out. 0.0 to 1.0.
+        fullness: How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+        layers: Tiers above each other, 1 to 8.
+        length: How long it is, where 1 is usual for the place. 0.3 to 2.0.
+        opening: How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.
+        place: For add: a skirt at the waist, a collar at the neck, or cuffs at both wrists.
+        points: How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+        rise: How much shorter it is in front than behind. 0.0 to 0.8.
+        ruffle: Name or UUID of the ruffle to change or remove.
+        seed: Another number gives other folds, 0 to 1000000.
+        stitches: A line of stitches above the edge.
+        triangles: The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+        trim: Lace and stitches, such as #fff8e8.
+        """
+        return self._run('character_ruffle', {"action": action, "character": character, "color": color, "depth": depth, "edge": edge, "evenness": evenness, "flare": flare, "fullness": fullness, "layers": layers, "length": length, "opening": opening, "place": place, "points": points, "rise": rise, "ruffle": ruffle, "seed": seed, "stitches": stitches, "triangles": triangles, "trim": trim})
+
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
         """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
 
