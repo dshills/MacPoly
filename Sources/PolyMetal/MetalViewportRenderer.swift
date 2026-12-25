@@ -418,6 +418,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         didSet { if adaptsToMotion != oldValue { requestRedraw() } }
     }
     var motion = MotionDetail()
+    private(set) var traceLook = TraceLook()
     /// Off only to compare with a sky that is read for every pixel.
     var preparesSkyLight = true
     private var motionTimes = MotionTimes()
@@ -808,11 +809,17 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         motion.hasSoftEffects = !usePathTracing && (shown != nil || packet.environment.postProcess.ssaoEnabled)
         for time in motionTimes.take() { motion.record(milliseconds: time.milliseconds, step: time.step) }
         let moves = adaptsToMotion && !isShotPreview && paintStroke == nil && diagnosticMode == .none && motion.moves(at: drawTime)
-        let small = moves && motion.scale < 1 ? smallTargets(width: drawableW, height: drawableH, cache: encoder.cache) : nil
+        // A change in a ray traced view shows at half size first. The full picture follows once nothing changes any more.
+        if usePathTracing {
+            traceLook.show(.init(packet: packet.packetIdentity, generation: renderGeneration, width: drawableW, height: drawableH), at: drawTime)
+        }
+        let looks = usePathTracing && adaptsToMotion && !isShotPreview && !(moves && motion.scale < 1) && traceLook.isWanted(at: drawTime)
+        let scale = looks ? TraceLook.scale : moves ? motion.scale : 1
+        let small = scale < 1 ? smallTargets(width: drawableW, height: drawableH, scale: scale, cache: encoder.cache) : nil
         // Less detail than at rest. The view needs a last frame in full.
-        let isReduced = moves && motion.step > 0 && (small != nil || motion.scale == 1)
+        let isReduced = small != nil || moves && motion.step > 0 && motion.scale == 1
         let motionStep = isReduced ? motion.step : 0
-        let fewerSamples = isReduced && motion.fewerSamples
+        let fewerSamples = isReduced && moves && motion.fewerSamples
         drewFewerSamples = fewerSamples
         let sceneW = small?.width ?? drawableW, sceneH = small?.height ?? drawableH
         let sceneColor = small?.color ?? hdrTex, sceneDepth = small?.depth ?? depthTex
@@ -1079,7 +1086,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         if let shadowUpdate { drawnShadow = shadowUpdate }
         // Uploads and a new shadow map say nothing about the next frame of the same move.
-        if moves, shadowUpdate == nil {
+        // The bands of a traced frame have command buffers of their own, so its pass adds up the time.
+        if moves, shadowUpdate == nil, pass == nil {
             cmdBuf.addCompletedHandler { [motionTimes] buffer in
                 guard buffer.status == .completed else { return }
                 motionTimes.add(milliseconds: (buffer.gpuEndTime - buffer.gpuStartTime) * 1000, step: motionStep)
@@ -1090,10 +1098,17 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         if let pass {
             // A lost frame may show anything, so a traced one goes to the screen after its work is known to be good.
             let view = TracedView(packet: packet.packetIdentity, generation: renderGeneration, width: sceneW, height: sceneH)
+            let share = lastSceneScale * lastSceneScale
             nonisolated(unsafe) let drawable = drawable
-            pass.track(frame: cmdBuf) { [weak self] outcome in
+            pass.track(frame: cmdBuf) { [weak self, motionTimes] outcome in
                 if outcome.isGood { drawable.present() }
-                Task { @MainActor [weak self] in self?.finished(pass, outcome, showing: view) }
+                if outcome.isGood, moves {
+                    motionTimes.add(milliseconds: outcome.duration * 1000 / (looks ? share : 1), step: motionStep)
+                }
+                Task { @MainActor [weak self] in
+                    if outcome.isGood { self?.traceLook.record(seconds: outcome.duration / share) }
+                    self?.finished(pass, outcome, showing: view)
+                }
             }
         } else {
             shownTrace = nil
@@ -1129,8 +1144,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     /// The smaller pictures for the size the last frames asked for.
-    private func smallTargets(width: Int, height: Int, cache: GPUResourceCache) -> MotionTargets? {
-        let w = max(1, Int((Double(width) * motion.scale).rounded())), h = max(1, Int((Double(height) * motion.scale).rounded()))
+    private func smallTargets(width: Int, height: Int, scale: Double, cache: GPUResourceCache) -> MotionTargets? {
+        let w = max(1, Int((Double(width) * scale).rounded())), h = max(1, Int((Double(height) * scale).rounded()))
         if let kept = motionTargets, kept.cache === cache, kept.width == w, kept.height == h { return kept }
         let old = motionTargets.flatMap { $0.cache === cache ? $0 : nil }
         motionTargets = nil
@@ -1143,7 +1158,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         guard !awaitsRest else { return }
         awaitsRest = true
         Task { @MainActor [weak self] in
-            while let left = self.map({ $0.motion.untilRest(at: CACurrentMediaTime()) }), left > 0 {
+            while let left = self.map({ max($0.motion.untilRest(at: CACurrentMediaTime()), $0.traceLook.untilRest(at: CACurrentMediaTime())) }), left > 0 {
                 try? await Task.sleep(for: .seconds(left + 0.002))
             }
             self?.awaitsRest = false
