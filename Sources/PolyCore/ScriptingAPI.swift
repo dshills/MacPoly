@@ -228,6 +228,9 @@ public enum ScriptingAPI {
               returns: "skeletonID:id! bones:ids! joints:u32! weights:f32x4!"),
         .init("rig.setWeights", .edit, "Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.",
               "id:id! skeletonID:id! bones:ids! joints:u32! weights:f32x4! indices:u32", returns: "changed:integer!"),
+        .init("rig.reduceBones", .edit, "Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. "
+                  + "shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused.",
+              "skeletonID:id! bones:ids! count:integer", returns: "before:integer! after:integer! points:integer! removed:records! shift:record notes:texts! summary:text!"),
         .init("rig.parentBone", .edit, "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.",
               "skeletonID:id! boneID:id! parentBoneID:id"),
         .init("rig.mirrorBone", .edit, "Copies a bone and those below it to the other side.", "skeletonID:id! boneID:id!", returns: "bones:records!"),

@@ -104,16 +104,26 @@ public enum HairMotion {
             // A clip that only comes near its first pose gets a frame more there, so that is no round of these frames.
             let motion = frames.count > 1 ? try SkeletonMotion(own, of: id, in: still) : nil
             let loops = motion.map { $0.loops && $0.poses.count == frames.count } ?? false
+            var laid = Set<TrackTarget>(), swung = Set<JointID>()
             for hanging in parts {
                 for chain in hanging.chains {
                     let moved = hanging.swing.motion(of: chain, head: hanging.head, frames: frames, fps: clip.preciseFPS, loops: loops, rest: rest, obstacles: hanging.obstacles, legs: hanging.legs)
                     guard moved.turns.count == frames.count else { continue }
+                    swung.formUnion(chain.bones.map(\.id))
                     for track in HairSwing.tracks(moved, of: chain, skeleton: id, clip: clip) {
                         // A track that was there keeps its place and identity, so that the same swing again is no change.
                         if let at = after.clips[clip.id]?.tracks.firstIndex(where: { $0.target == track.target }), let old = after.clips[clip.id]?.tracks[at] {
                             after.clips[clip.id]?.tracks[at] = AnimationTrack(id: old.id, target: track.target, keyframes: track.keyframes, extrapolation: old.extrapolation).markedAsSwing()
                         } else { after.clips[clip.id]?.tracks.append(track.markedAsSwing()) }
+                        laid.insert(track.target)
                     }
+                }
+            }
+            // Bones that lost the one above them had keys for their place too. Now they sit at its tip again.
+            after.clips[clip.id]?.tracks.removeAll { track in
+                switch track.target {
+                case .jointTranslation(id, let bone), .jointScale(id, let bone): swung.contains(bone) && !laid.contains(track.target)
+                default: false
                 }
             }
         }

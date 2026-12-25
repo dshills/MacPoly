@@ -89,6 +89,7 @@ final class HairDrawTool {
             let command = try HairMotion.adding(to: made.command, of: rig, in: scene)
             let chosen = editor.selection.activeObjectID ?? wearer
             _ = editor.commit(.batch(commands: [command, .selectObjects(ids: [chosen])], label: "Draw Lock"))
+            if let message = made.newBones.message { editor.reportTransientError(message) }
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 

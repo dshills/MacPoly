@@ -1088,6 +1088,31 @@ func (s *Scene) RigSetWeights(fields RigSetWeightsFields) (RigSetWeightsResult, 
 	return result, err
 }
 
+// RigReduceBonesFields are the fields of rig.reduceBones.
+type RigReduceBonesFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Bones      []string `json:"bones"`
+	Count      *int     `json:"count,omitempty"`
+}
+
+// RigReduceBonesResult is what rig.reduceBones returns.
+type RigReduceBonesResult struct {
+	Before  int              `json:"before"`
+	After   int              `json:"after"`
+	Points  int              `json:"points"`
+	Removed []map[string]any `json:"removed"`
+	Shift   map[string]any   `json:"shift,omitempty"`
+	Notes   []string         `json:"notes"`
+	Summary string           `json:"summary"`
+}
+
+// RigReduceBones: Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused.
+func (s *Scene) RigReduceBones(fields RigReduceBonesFields) (RigReduceBonesResult, error) {
+	var result RigReduceBonesResult
+	err := s.Command("rig.reduceBones", fields, &result)
+	return result, err
+}
+
 // RigParentBoneFields are the fields of rig.parentBone.
 type RigParentBoneFields struct {
 	SkeletonID   string  `json:"skeletonID"`

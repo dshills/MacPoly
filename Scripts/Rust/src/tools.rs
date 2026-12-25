@@ -6,6 +6,27 @@ use crate::*;
 /// Objects are named by their ID or their name.
 pub struct Tools<'s>(pub(crate) &'s Scene);
 
+/// The settings of `Tools::rig_reduce_bones`.
+#[derive(Clone, Copy, Default)]
+pub struct RigReduceBonesTool<'a> {
+    /// Armature name or UUID.
+    pub skeleton: &'a str,
+    /// MacPoly picks the bones that show the least until each group is small enough.
+    pub limits: Option<&'a Json>,
+    /// Only say what would happen. Default false.
+    pub preview: Option<bool>,
+    /// Exactly these bones go.
+    pub remove: Option<&'a [&'a str]>,
+}
+impl Fields for RigReduceBonesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeleton", &self.skeleton);
+        out.optional("limits", &self.limits);
+        out.optional("preview", &self.preview);
+        out.optional("remove", &self.remove);
+    }
+}
+
 /// The settings of `Tools::cad_link_load`.
 #[derive(Clone, Copy, Default)]
 pub struct CadLinkLoadTool<'a> {
@@ -13650,6 +13671,11 @@ impl Fields for GeonodesAddV95PresetTool<'_> {
 }
 
 impl Tools<'_> {
+    /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+    pub fn rig_reduce_bones(&self, settings: RigReduceBonesTool) -> Result<ToolReply> {
+        self.0.tool("rig_reduce_bones", &settings)
+    }
+
     /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
     pub fn cad_link_load(&self, settings: CadLinkLoadTool) -> Result<ToolReply> {
         self.0.tool("cad_link_load", &settings)

@@ -1678,6 +1678,48 @@ impl FromJson for RigSetWeightsResult {
     }
 }
 
+/// The fields of rig.reduceBones.
+#[derive(Clone, Copy, Default)]
+pub struct RigReduceBonesFields<'a> {
+    pub skeleton_id: &'a str,
+    pub bones: &'a [&'a str],
+    pub count: Option<i64>,
+}
+
+impl Fields for RigReduceBonesFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("bones", &self.bones);
+        out.optional("count", &self.count);
+    }
+}
+
+/// What rig.reduceBones returns.
+#[derive(Clone, Debug)]
+pub struct RigReduceBonesResult {
+    pub before: i64,
+    pub after: i64,
+    pub points: i64,
+    pub removed: Vec<Json>,
+    pub shift: Option<Json>,
+    pub notes: Vec<String>,
+    pub summary: String,
+}
+
+impl FromJson for RigReduceBonesResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigReduceBonesResult {
+            before: needed(json, "before")?,
+            after: needed(json, "after")?,
+            points: needed(json, "points")?,
+            removed: needed(json, "removed")?,
+            shift: maybe(json, "shift")?,
+            notes: needed(json, "notes")?,
+            summary: needed(json, "summary")?,
+        })
+    }
+}
+
 /// The fields of rig.parentBone.
 #[derive(Clone, Copy, Default)]
 pub struct RigParentBoneFields<'a> {
@@ -3683,6 +3725,11 @@ impl Scene {
     /// Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
     pub fn rig_set_weights(&self, fields: RigSetWeightsFields) -> Result<RigSetWeightsResult> {
         self.command("rig.setWeights", &fields)
+    }
+
+    /// Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused.
+    pub fn rig_reduce_bones(&self, fields: RigReduceBonesFields) -> Result<RigReduceBonesResult> {
+        self.command("rig.reduceBones", &fields)
     }
 
     /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.

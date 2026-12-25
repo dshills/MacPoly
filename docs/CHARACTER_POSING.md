@@ -96,6 +96,20 @@ A bone in two groups takes the color of the first one, and is hidden as soon as 
 **Trails** shows the path of the selected bones or objects. Yellow dots are keys. Red is before the playhead, green after it.
 Ghosts show nearby poses. Long ranges are drawn with fewer points. Renders and exports never show trails or ghosts.
 
+## Fewer bones for a game
+
+A game has to move every bone of every figure in every frame. **Fewer Bones for a Game…** in the Character card, or in Rigging, takes bones away and keeps the look:
+
+1. Say how many bones the whole figure may keep, or set the number for one part, such as the skirt. MacPoly picks the bones that show the least. Or click bones in the drawing: those go, whatever it looks like.
+2. MacPoly works out new weights for every point that followed them, from the bones that move most alike in your clips.
+3. It then plays every frame of every clip and says how far the surface moves at most, in millimeters, with the clip and the frame. Look at that frame before you decide.
+
+**Use Fewer Bones** is one undo step. The bones that stay move exactly as before. Where a bone lost the one above it, its keys are written anew.
+
+Drawn hair stays as light as you made it. A new color or another swing leaves its bones and weights alone, and after a change of its form the bones that are left follow the new form. Only braids and locks that are new bring bones of their own, and MacPoly tells you how many. To get all bones back, set the swing of the hair to 0 and then up again.
+
+Some bones always stay, and MacPoly says why: those that hold an object, belong to a goal or a bone constraint, drive something, have locked weights, or make up the body that ready moves and weapon grips look for. Without a clip there is nothing to compare, so add the moves first.
+
 ## Files
 
 - GLB and FBX store the finished motion as keys. USD stores a single pose, and names the bones it cannot animate without baking.
@@ -106,4 +120,4 @@ Ghosts show nearby poses. Long ranges are drawn with fewer points. Renders and e
 
 ## Connected tools
 
-`rig_shape_weights`, `rig_weight_tool`, `rig_weight_stroke`, `rig_pose_edit`, `rig_bone_relation`, `rig_add_human` and `motion_trails` do the same work. See [MCP.md](MCP.md).
+`rig_shape_weights`, `rig_weight_tool`, `rig_weight_stroke`, `rig_pose_edit`, `rig_reduce_bones`, `rig_bone_relation`, `rig_add_human` and `motion_trails` do the same work. See [MCP.md](MCP.md).

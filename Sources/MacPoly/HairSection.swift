@@ -160,7 +160,8 @@ struct HairSection: View {
             let made = try editor.committedSnapshot.hairCommand(style, on: pair.wearer, replacing: pair.hair)
             let rig = editor.committedSnapshot.objects[pair.wearer]?.kind.meshData?.skinBinding?.skeletonID
             let command = try isDragging ? made.command : rig.map { try HairMotion.adding(to: made.command, of: $0, in: editor.committedSnapshot) } ?? made.command
-            _ = editor.sharing.run(.batch(commands: [command, .selectObjects(ids: [object.id])], label: made.command.undoLabel), in: editor)
+            let isDone = editor.sharing.run(.batch(commands: [command, .selectObjects(ids: [object.id])], label: made.command.undoLabel), in: editor)
+            if isDone, !isDragging, let message = made.newBones.message { editor.reportTransientError(message) }
         } catch { editor.reportTransientError(error.localizedDescription) }
     }
 }

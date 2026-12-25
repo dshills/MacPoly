@@ -9,7 +9,7 @@ public extension HairStyle {
 extension DocumentSnapshot {
     /// Gives the armature the bones of this hair and takes away those that only the hair before it had, with their keys.
     /// Bones of the same name stay the same ones. A second piece of drawn hair on a figure follows the head instead, because its bones would have the names of the first.
-    func layingHairBones(for style: HairStyle, instead old: HairStyle?, hair: ObjectID, on rig: SkeletonResource, place: simd_double4x4, lying skull: HairHead? = nil) throws -> (scene: DocumentSnapshot, chains: [HairSwing.Chain]) {
+    func layingHairBones(for style: HairStyle, instead old: HairStyle?, hair: ObjectID, on rig: SkeletonResource, place: simd_double4x4, lying skull: HairHead? = nil) throws -> (scene: DocumentSnapshot, chains: [HairSwing.Chain], new: NewHairBones) {
         let body = try HumanBones.found(in: rig)
         func names(_ style: HairStyle) -> Set<String> { Set(HairSwing.chains(for: style.layers ?? [], place: place, head: body.head, in: rig).flatMap { $0.bones.map(\.name) }) }
         /// The bones that a piece of hair has now, which are those of its layers that its skin follows.
@@ -20,9 +20,14 @@ extension DocumentSnapshot {
             return used.contains { rig.joints.indices.contains($0) && mine.contains(rig.joints[$0].name) } ? Set(rig.joints.filter { mine.contains($0.name) }.map(\.id)) : []
         }
         let isTaken = objects.values.contains { $0.id != hair && !bones(of: $0.id, $0.hair).isEmpty }
-        let chains = style.moving == nil || isTaken ? [] : HairSwing.chains(for: style.layers ?? [], place: place, head: body.head, in: rig, lying: skull)
-        let fresh = chains.flatMap(\.bones), gone = bones(of: hair, old).subtracting(fresh.map(\.id))
-        return (try laying(fresh, insteadOf: gone, under: body.head, for: hair, on: rig), chains)
+        // Bones that someone took away for a game stay away. Braids and locks that are new get theirs.
+        let mine = bones(of: hair, old)
+        let missing = old?.moving == nil || isTaken ? [:] : HairSwing.KeptBones.places(in: HairSwing.chains(for: old?.layers ?? [], place: place, head: body.head, in: rig), of: rig)
+        let lighter = mine.isEmpty ? [:] : missing
+        let chains = style.moving == nil || isTaken ? [] : HairSwing.chains(for: style.layers ?? [], place: place, head: body.head, in: rig, lying: skull, lighter: lighter)
+        let fresh = chains.flatMap(\.bones), gone = mine.subtracting(fresh.map(\.id))
+        let come = fresh.count { bone in !rig.joints.contains { $0.id == bone.id } } - gone.count
+        return (try laying(fresh, insteadOf: gone, under: body.head, for: hair, on: rig), chains, NewHairBones(count: old?.moving == nil ? 0 : max(0, come), wasLighter: !missing.isEmpty))
     }
 
     /// Gives an armature new bones that hang from `parent`, and takes others away with their keys. The skin of `owner` is made anew by the caller.

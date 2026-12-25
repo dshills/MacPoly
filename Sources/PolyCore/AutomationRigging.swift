@@ -12,7 +12,7 @@ enum AutomationRigging {
         "rig.getWeights": ["id"], "rig.setWeights": ["id", "skeletonID", "bones", "joints", "weights", "indices"],
         "rig.mirrorBone": ["skeletonID", "boneID"], "rig.removePose": ["skeletonID", "poseID"],
         "rig.group": ["skeletonID", "operation", "groupID", "name", "bones", "groupColor", "visible"],
-        "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],
+        "rig.reduceBones": ["skeletonID", "bones", "count"], "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],
         "rig.driveShape": ["skeletonID", "boneID", "id", "shapeKeyID", "rotation", "falloffDegrees", "value", "enabled"],
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "faceStyle", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
                           "translation", "turnDegrees", "moves", "style", "speed", "fps",
@@ -82,6 +82,16 @@ enum AutomationRigging {
             var outcome = Outcome(command: try scene.blinkingCommand(on, for: id))
             outcome.output = ["id": id.uuidString, "enabled": on]
             return outcome
+        }
+        if a.op == "rig.reduceBones" {
+            guard let reduce = services.reduceBones else { throw AutomationError("\(a.op) is not available here.") }
+            guard let id = a.skeletonID, let rig = scene.skeletons[id] else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
+            guard let bones = a.bones.map(Set.init), !bones.isEmpty, bones.isSubset(of: Set(rig.joints.map(\.id))) else { throw AutomationError("\(a.op): 'bones' must name bones of this armature. rig.get lists them.") }
+            guard a.count ?? 0 >= 0 else { throw AutomationError("\(a.op): 'count' says how many of the bones may stay, from 0.") }
+            do {
+                let made = try reduce(id, a.count.map { BoneReduction(limits: [.init(bones, atMost: $0)]) } ?? BoneReduction(remove: bones), scene)
+                return Outcome(output: made.output, command: made.command)
+            } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
         }
         if a.op == "character.face" { return try AutomationFace.perform(a, scene: scene) }
         if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
