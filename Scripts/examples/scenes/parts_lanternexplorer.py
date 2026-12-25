@@ -98,7 +98,7 @@ def relief(s, name, kind, size=256, depth=1.0, low=.6):
             q = int(255 * lerp(low, 1, h[j][i]) ** (1 / 2.2))
             a.append(q)
             dx, dy = (h[j][(i + 1) % size] - h[j][i - 1]) * depth * 4, (h[(j + 1) % size][i] - h[j - 1][i]) * depth * 4
-            n = unit((-dx, dy, 1))
+            n = unit((-dx, -dy, 1))  # green points down the picture
             b += bytes(int(round(127.5 + 127.5 * k)) for k in n)
         gray.append(bytes(a)); bumps.append(bytes(b))
     def png(path, rows, color):

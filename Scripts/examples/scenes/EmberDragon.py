@@ -125,7 +125,7 @@ def horn_bumps(size=128):
         line = bytearray()
         for x in range(size):
             def h(i, j): return abs(sin(8 * pi * j / size + .5 * noise(i * 6 / size, 0, 0, 2))) ** .6 + .25 * noise(i * 24 / size, j * 4 / size, 0, 3)
-            n = unit(((h(x, y) - h(x + 1, y)) * 1.6, (h(x, y + 1) - h(x, y)) * 1.6, 1))
+            n = unit(((h(x, y) - h(x + 1, y)) * 1.6, (h(x, y) - h(x, y + 1)) * 1.6, 1))
             line += bytes(int(round(127.5 + 127.5 * v)) for v in n)
         rows.append(bytes(line))
     return rows

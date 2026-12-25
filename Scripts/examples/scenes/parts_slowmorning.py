@@ -36,7 +36,7 @@ def hexes(text): return [tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in 
 TONES = {
     "leaf": hexes("2c4820 476c2d 698d3e 95af5a c0cc86"),
     "beech": hexes("8a5a30 b17c46 cda066 dfba84"),
-    "butter": hexes("f3b650 fbcb74 ffdb98 ffecc2"),
+    "butter": hexes("f4a83e fcbd5e ffd084 ffe2a8"),
     "straw": hexes("8f7440 b99a5c d8bf84 ead9ab"),
     "clay": hexes("7a4a30 9c6644 b9815a cf9d76"),
 }
@@ -223,13 +223,14 @@ def rows_png(path, width, height, rows):
 
 
 def bumps(path, width, height, h, across, down, quality=82):
-    """A normal map from heights. across and down turn a height step between neighbors into a slope."""
+    """A normal map from heights. across and down turn a height step between neighbors into a slope.
+    Green points down the picture, as MacPoly reads it."""
     def rows():
         for y in range(height):
             here, up, low = h[y * width:(y + 1) * width], h[(y - 1) % height * width:((y - 1) % height + 1) * width], h[(y + 1) % height * width:((y + 1) % height + 1) * width]
             out = bytearray(width * 3)
             out[0::3] = bytes([max(0, min(255, int(127.5 - 127.5 * (b - a) * across))) for a, b in zip(here[-1:] + here[:-1], here[1:] + here[:1])])
-            out[1::3] = bytes([max(0, min(255, int(127.5 + 127.5 * (b - a) * down))) for a, b in zip(up, low)])
+            out[1::3] = bytes([max(0, min(255, int(127.5 - 127.5 * (b - a) * down))) for a, b in zip(up, low)])
             out[2::3] = bytes([max(128, int(127.5 + 127.5 * sqrt(max(0.0, 1 - ((x - 127.5) ** 2 + (z - 127.5) ** 2) / 16256)))) for x, z in zip(out[0::3], out[1::3])])
             yield out
     rows_png(path, width, height, rows())
@@ -834,7 +835,7 @@ def weave(folder):
     def normal(x, y):
         dx = table[y][(x + 1) % size][0] - table[y][x - 1][0]
         dy = table[(y + 1) % size][x][0] - table[y - 1][x][0]
-        nx, ny, nz = unit((-dx * 1.3, dy * 1.3, 1))
+        nx, ny, nz = unit((-dx * 1.3, -dy * 1.3, 1))
         return (127.5 + 127.5 * nx, 127.5 + 127.5 * ny, 127.5 + 127.5 * nz)
     png(folder / "weave.png", size, size, color)
     png(folder / "weave-bumps.png", size, size, normal)
@@ -1083,6 +1084,38 @@ def cup_glaze(path, width=640, height=320, seed=8):
         c = mix(c, (96, 56, 30), .45 * sip)
         return mix(c, (64, 48, 40), specks.get((x, y), 0) * .7)
     png(path, width, height, pixel)
+
+
+def vase_glass(tint, glints, width=256, height=256):
+    """The vase and its water as one picture: the darker green edge, the thick foot and the water line in `tint`,
+    the light that they catch in `glints`. U runs round, with .75 toward the camera. V is the height, 1.24 at the lip."""
+    line = lambda y, at, wide: exp(-((y - at) / wide) ** 2)
+    def place(x, y): return ((x + .5) / width - .75 + .5) % 1 - .5, (y + .5) / height * 1.24
+    def body(x, y):
+        a, h = place(x, y)
+        edge = line(abs(a), .245, .034)
+        foot = smoothstep(.135, .10, h)
+        k = .06 + .66 * edge + .34 * foot + .40 * line(h, .118, .012) + .50 * line(h, .832, .013) + .50 * line(h, 1.200, .012) + (.06 if h < .85 else 0)
+        return (118, 150, 128, 255 * clamp(max(k, 1.15 * light(x, y)[0] / 255), 0, .92))  # a glint fades with the glass, so the glass is denser there
+    def light(x, y):
+        a, h = place(x, y)
+        wall = smoothstep(.17, .22, h) * smoothstep(1.17, 1.12, h)
+        pane = smoothstep(-.182, -.174, a) * smoothstep(-.128, -.136, a) * (1 - .8 * line(h, .66, .012))
+        thin = smoothstep(.166, .172, a) * smoothstep(.188, .182, a)
+        rim = .62 * line(h, 1.232, .012) * (.65 + .35 * cos(tau * (a + .12)))
+        water = .42 * line(h, .850, .009) * (.6 + .4 * cos(tau * (a + .15)))
+        foot = (.34 * line(h, .092, .010) + .20 * line(h, .03, .014)) * (.55 + .45 * cos(tau * (a - .12)))
+        k = clamp(.50 * pane * wall + .36 * thin * wall + 1.35 * rim + 1.6 * water + 1.5 * foot + .16 * line(abs(a), .222, .006) * wall)
+        return (255 * k, 252 * k, 238 * k)
+    png(tint, width, height, body)
+    png(glints, width, height, light)
+
+
+def behind_jar(p, x, z, eye=(.3, 4.3, 14)):
+    """Does the camera see this point of the cloth only through the honey?"""
+    t = [(at - e) / (q - e) for at, q, e in ((z, p[2], eye[2]),)][0]
+    side, high = eye[0] + (p[0] - eye[0]) * t - x, eye[1] + (p[1] - eye[1]) * t
+    return p[2] < z + .47 and abs(side) < .43 and high < .56
 
 
 def sheen(path, width=256, height=128):

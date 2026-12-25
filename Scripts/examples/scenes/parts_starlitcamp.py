@@ -446,7 +446,7 @@ def _bump_row(y):
     h = [grit(*earth_at(x, y)) for x in range(EARTH + 1)]
     low = [grit(*earth_at(x, y + 1)) for x in range(EARTH)]
     for x in range(EARTH):
-        n = unit(((h[x] - h[x + 1]) * 1.5, (low[x] - h[x]) * 1.5, 1))
+        n = unit(((h[x] - h[x + 1]) * 1.5, (h[x] - low[x]) * 1.5, 1))
         row += [int((v * .5 + .5) * 255 + .5) for v in n]
     return row
 
@@ -1392,7 +1392,7 @@ def _bark_bump_row(j):
     N, row = 512, []
     v = (j + .5) / N
     top, low = [bark((i + .5) / N, v) for i in range(N + 1)], [bark((i + .5) / N, (v + 1 / N) % 1) for i in range(N)]
-    for i in range(N): row += [int((q * .5 + .5) * 255 + .5) for q in unit(((top[i] - top[i + 1]) * 2.4, (low[i] - top[i]) * 2.4, 1))]
+    for i in range(N): row += [int((q * .5 + .5) * 255 + .5) for q in unit(((top[i] - top[i + 1]) * 2.4, (top[i] - low[i]) * 2.4, 1))]
     return row
 
 

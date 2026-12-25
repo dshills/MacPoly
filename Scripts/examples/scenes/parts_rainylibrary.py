@@ -721,7 +721,7 @@ def wood_picture(path, light, dark, seed=1, W=512, H=1024, bumps=None):
         def slope(x, y):
             gx = relief[y][min(W - 1, x + 1)] - relief[y][max(0, x - 1)]
             gy = relief[min(H - 1, y + 1)][x] - relief[max(0, y - 1)][x]
-            return tuple(k * .5 + .5 for k in unit((-gx * .55, gy * .55, 1)))
+            return tuple(k * .5 + .5 for k in unit((-gx * .55, -gy * .55, 1)))
         write_png(bumps, W, H, slope)
     return write_png(path, W, H, lambda x, y: srgb(colors[y][x]))
 
@@ -1113,7 +1113,7 @@ def cloth_pictures(color, bumps, size=448):
     def height(x, y):
         fold, pucker, thread, slub = high[min(size - 1, max(0, y))][min(size - 1, max(0, x))]
         return fold * 7.5 + pucker * 2.0 + thread * .42 + slub * .16
-    def slope(x, y): return tuple(k * .5 + .5 for k in unit(((height(x - 1, y) - height(x + 1, y)) * .75, (height(x, y + 1) - height(x, y - 1)) * .75, 1)))
+    def slope(x, y): return tuple(k * .5 + .5 for k in unit(((height(x - 1, y) - height(x + 1, y)) * .75, (height(x, y - 1) - height(x, y + 1)) * .75, 1)))
     def tone(x, y):
         fold, pucker, thread, slub = high[y][x]
         return srgb([clamp(.60 + .22 * thread + .07 * slub + .12 * fold + .08 * pucker)] * 3)

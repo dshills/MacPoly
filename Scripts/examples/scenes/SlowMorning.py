@@ -15,7 +15,7 @@ def build(s):
 
     # ---- Pictures -------------------------------------------------------
     def picture(name, file): s.tool("image_add", name=name, path=str(jpeg(folder / file, 86) if file in solid else folder / file))
-    solid = ("label.png", "plate.png", "cup.png", "crema.png", "garden.png", "weave.png")
+    solid = ("label.png", "plate.png", "cup.png", "crema.png", "garden.png", "weave.png", "vase-glow.png")
     tones(folder / "colors.png"); picture("Breakfast Colors", "colors.png")
     weave(folder); picture("Linen Weave", "weave.png"); picture("Linen Threads", "weave-bumps.png")
     stoneware(folder / "plate.png", 640, 3, (233, 224, 205), (150, 104, 66)); picture("Speckled Glaze", "plate.png")
@@ -23,6 +23,7 @@ def build(s):
     crema(folder / "crema.png"); picture("Crema", "crema.png")
     garden(folder / "garden.png"); picture("Garden Light", "garden.png")
     sheen(folder / "sheen.png"); picture("Window in Glass", "sheen.png")
+    vase_glass(folder / "vase.png", folder / "vase-glow.png"); picture("Vase Tint", "vase.png"); picture("Vase Glints", "vase-glow.png")
     steam(folder / "steam.png"); picture("Steam", "steam.png")
     half = half_fig(1)
     wood_maps(folder, "boards", TABLE); crust(folder); fig_skin(folder); fig_flesh(folder, half.ring); berry_skin(folder); petals(folder)
@@ -60,16 +61,19 @@ def build(s):
     painted("Honeyed Wood", "Table Boards", (.66, .36, .12), .8, clearcoat=.7, clearcoatRoughness=.10)
     mat("Table Dust", (.050, .036, .025), 1.0)
 
-    mat("Butter", rough=.36, image=C, emissive=[.16, .095, .018])
+    mat("Butter", rough=.36, image=C, emissive=[.27, .135, .012])
     mat("Linen", (.93, .93, .92), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True,
         extra={"normalScale": 1.3, "sheenColor": [.10, .095, .085], "sheenRoughness": .6})
+    mat("Linen behind Honey", (.74, .70, .62), .9, doubleSided=True)
     mat("Linen Stripe", (.17, .25, .36), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True, extra={"normalScale": 1.3})
     mat("Speckled Stoneware", image="Speckled Glaze", shine="Plate Wear Shine", clearcoat=.12, clearcoatRoughness=.25)
     mat("Poured Glaze", image="Poured Glaze", shine="Cup Wear Shine", clearcoat=.18, clearcoatRoughness=.18)
     mat("Coffee", rough=.22, image="Crema", clearcoat=.5, clearcoatRoughness=.06)
     glass = {"alphaMode": "blend"}
     mat("Clear Glass", (.97, .985, .98), .01, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
-    mat("Water", (.80, .93, .88, .24), .01, transmission=1.0, ior=1.33, extra=glass)
+    mat("Vase Glass", rough=.01, image="Vase Tint", transmission=1.0, ior=1.5, emissive=[1, 1, 1], extra=glass)
+    mat("Water", rough=.01, image="Vase Tint", transmission=1.0, ior=1.33, emissive=[1, 1, 1], extra=glass)
+    steps(*({"op": "material.texture", "materialID": name, "channel": "emissive", "imageID": "Vase Glints"} for name in ("Vase Glass", "Water")))
     mat("Water Surface", (.92, .98, .96, .50), .01, transmission=1.0, ior=1.33, extra=glass)
     mat("Honey", (.80, .47, .20, .95), image="Swirled Honey", bumps="Swirled Honey Relief", shine="Swirled Honey Shine", extra={"alphaMode": "blend", "normalScale": .5}, **honey_look)
     mat("Paper Label", rough=.82, image="Honey Label", doubleSided=True)
@@ -123,10 +127,17 @@ def build(s):
     cloth = linen_points()
     hx, hz = 2.11, -.25
     press(cloth, hx, hz, .47)
+    bx, bz = 1.24, -1.02
+    press(cloth, bx, bz, .27)
+    for k, p in enumerate(cloth):  # no high fold behind the honey
+        if p[2] < -.55: cloth[k] = (p[0], min(p[1], .10 + .4 * max(0.0, abs(p[0] - hx) - .6)), p[2])
     turn1, turn2, size2 = (-62, 24, 0), (-64, -46, 0), (-.96, .96, .96)
     fig1, fig2 = nestle(cloth, half, 2.52, 1.24, turn1), nestle(cloth, half, 1.66, 1.86, turn2, size2)
     fig3 = nestle(cloth, fig(), 2.84, .36, (4, 40, -7), sink=.03)
-    put("Crumpled Linen", linen(cloth), ["Linen", "Linen Stripe"], smooth=1)
+    sheet = linen(cloth)
+    for k, f in enumerate(sheet.faces):  # honey blurs what lies behind it: no weave there, or it shows as a crosshatch
+        if all(behind_jar(sheet.points[i], hx, hz) for i in f): sheet.slots[k] = 2
+    put("Crumpled Linen", sheet, ["Linen", "Linen Stripe", "Linen behind Honey"], smooth=1)
     put("Loose Threads", loose_threads(cloth), "Linen")
     def on_cloth(x, z, r): return rest_height(cloth, x, z, r)
 
@@ -229,10 +240,10 @@ def build(s):
     put("Twine", twine, "Twine", (hx, hy, hz))
 
     # ---- Butter -----------------------------------------------------------
-    bx, bz = 1.10, -1.38
-    dish = [(0, 0), (.33, 0), (.35, .02), (.40, .035), (.50, .085), (.525, .12), (.515, .135), (.49, .125), (.40, .075), (.30, .058), (0, .055)]
-    put("Butter Dish", turned(dish, 40, lambda i, j, p: (.5 + p[0] / 1.07, .5 + p[2] / 1.07), pot_wobble(.02, 6)), "Speckled Stoneware", (bx, .003, bz), smooth=1)
-    put("Butter", butter(), "Butter", (bx, .062, bz), (0, 24, 0), smooth=1)
+    # A low foot lifts the dish, so that the butter shows above the croissant.
+    dish = [(0, 0), (.21, 0), (.225, .012), (.20, .035), (.125, .09), (.105, .17), (.13, .235), (.26, .262), (.37, .285), (.425, .325), (.418, .338), (.36, .305), (.26, .290), (0, .286)]
+    put("Butter Dish", turned(dish, 36, lambda i, j, p: (.5 + p[0] / 1.07, .5 + p[2] / 1.07), pot_wobble(.012, 6)), "Speckled Stoneware", (bx, .020, bz), smooth=1)
+    put("Butter", butter(), "Butter", (bx - .03, .308, bz), (0, 16, 0))
 
     # ---- Figs and blueberries --------------------------------------------------
     put("Half Fig", half, ["Fig Skin", "Fig Flesh"], fig1, turn1)
@@ -295,24 +306,35 @@ def build(s):
 
 
 def butter():
-    """A block with one end sliced off and a curl left on top."""
+    """A block with clean cut edges. Two pats are sliced off: one leans on the block, one lies in front."""
     m = Sheet()
-    outline = [(-.5, 0), (-.5, .06), (-.5, .5), (-.5, .94), (-.5, 1), (-.44, 1), (0, 1), (.44, 1), (.5, 1), (.5, .94), (.5, .5), (.5, .06), (.5, 0), (0, 0)]
-    xs = [-.27, -.262, -.24, -.12, 0, .12, .22, .245, .25]
-    rows = [[(-.27, .1, 0)] * len(outline)]
-    for i, x in enumerate(xs):
-        k = .93 if i in (0, len(xs) - 1) else 1
-        rows.append([(x + .03 * (a * .6) * (x > .1), .20 * lerp(.5, h, k) + .006 * noise(i * .9, a * 4), a * k * .29 + .006 * noise(i * .7, h * 4, 3)) for a, h in outline])
-    rows.append([(.25, .1, 0)] * len(outline))
-    m.rows(rows, lambda i, j, p: tone("butter", .45 + .25 * noise(i * .7, j * .9) + .2 * (i > 8)), True, flip=True)
-    curl = []
-    for i in range(20):
-        a = i / 19 * 2.6 * pi
-        r = .036 + .0105 * a
-        curl.append([(r * cos(a) - .05, r * sin(a) + .305, w * (1 + .1 * sin(i)) ) for w in (-.15, -.07, 0, .07, .15)])
-    m.rows(curl, lambda i, j, p: tone("butter", .5 + .35 * (j % 2) + .1 * noise(i * .5, j)), flip=True)
-    back = [[add(p, (0.009 * cos(i / 19 * 2.6 * pi), .009 * sin(i / 19 * 2.6 * pi), 0)) for p in r] for i, r in enumerate(curl)]
-    m.rows(back, lambda i, j, p: tone("butter", .6 + .3 * (j % 2)))
+    def cut(size, at, rot, k, soft=.010):
+        half = [q / 2 for q in size]
+        def corner(signs, axis): return add(rotate(tuple(g * (h - (0 if c == axis else soft)) for c, (g, h) in enumerate(zip(signs, half))), rot), at)
+        def face(corners, out, shade):
+            ids = [m.point(p) for p in corners]
+            if dot(m.normal(ids), rotate(out, rot)) < 0: ids.reverse()
+            m.poly(ids, [tone("butter", shade)] * len(ids), smooth=False)
+        def axes(c, g): return tuple(g if q == c else 0 for q in range(3))
+        for c in range(3):
+            u, v = [q for q in range(3) if q != c]
+            for g in (-1, 1):
+                ring = []
+                for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                    s = [0, 0, 0]; s[c], s[u], s[v] = g, a, b
+                    ring.append(corner(s, c))
+                face(ring, axes(c, g), k + (.18 if c == 1 else 0))
+                for h in (-1, 1):  # the edge along c, between the sides u and v
+                    ends = []
+                    for e, ax in ((-1, u), (-1, v), (1, v), (1, u)):
+                        s = [0, 0, 0]; s[c], s[u], s[v] = e, g, h
+                        ends.append(corner(s, ax))
+                    face(ends, add(axes(u, g), axes(v, h)), k + .35)
+        for s in ((a, b, c) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)):
+            face([corner(s, c) for c in range(3)], s, k + .35)
+    cut((.40, .215, .25), (-.07, .1075, -.02), (0, 0, 0), .42)
+    cut((.050, .205, .245), (.205, .100, -.015), (0, 3, 17), .55)
+    cut((.050, .205, .245), (.285, .092, .000), (0, -5, 32), .50)
     return m
 
 
@@ -347,9 +369,9 @@ def flowers(s, put, steps, at):
     rng = random.Random(21)
     # As with the honey: the water reaches the outer wall, and the glass goes on above it.
     rim = [(.366, .858), (.380, .862), (.375, 1.05), (.385, 1.20), (.392, 1.225), (.388, 1.24), (.372, 1.236), (.360, 1.20), (.350, 1.05), (.352, .862), (.366, .858)]
-    put("Glass Vase", turned(rim, 32, lambda i, j, p: (j / 32, 1 - p[1] / 1.24), pot_wobble(.010, 3)), "Clear Glass", (x0, 0, z0), smooth=1)
-    water = [(0, 0), (.34, 0), (.375, .015), (.385, .05), (.388, .20), (.384, .70), (.380, .852), (.370, .846), (.32, .842), (0, .842)]
-    body = turned(water, 32, lambda i, j, p: (j / 32, p[1]), pot_wobble(.010, 3))
+    put("Glass Vase", turned(rim, 32, lambda i, j, p: (j / 32, p[1] / 1.24), pot_wobble(.010, 3)), "Vase Glass", (x0, 0, z0), smooth=1)
+    water = [(0, 0), (.36, 0), (.392, .015), (.402, .045), (.400, .09), (.388, .14), (.386, .24), (.384, .70), (.380, .852), (.370, .846), (.32, .842), (0, .842)]
+    body = turned(water, 32, lambda i, j, p: (j / 32, p[1] / 1.24), pot_wobble(.010, 3))
     body.slots = [1 if all(body.points[i][1] > .83 for i in f) else 0 for f in body.faces]
     put("Water", body, ["Water", "Water Surface"], (x0, .003, z0), smooth=1)
 

@@ -488,7 +488,7 @@ def scale_pictures(size=384):
             b += bytes((code(tone_ * lerp(.9, 1.15, luck)), code(tone_), code(tone_ * .92)))
             dx = (sample[j][(i + 1) % size][0] - sample[j][i - 1][0]) * 3.4
             dy = (sample[(j + 1) % size][i][0] - sample[j - 1][i][0]) * 3.4
-            n = unit((-dx, dy, 1))
+            n = unit((-dx, -dy, 1))  # green points down the picture
             c += bytes(int(round(127.5 + 127.5 * v)) for v in n)
         height.append(bytes(a)); color.append(bytes(b)); bumps.append(bytes(c))
     return height, color, bumps
