@@ -191,6 +191,78 @@ final class RuffleMotionTests: XCTestCase {
         }
     }
 
+    /// Hardly anything of a tiered skirt comes through the overskirt on top of it, at rest and in a lunge.
+    func testAnOverskirtStaysOnTop() throws {
+        let cream = Ruffle(.waist, layers: 5, length: 1, fullness: 3, depth: 0.5, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6).swinging(0.7, 0.35)
+        var short = RuffleStyle.heavyCloth.ruffle
+        (short.length, short.lift) = (0.8, 0.5)
+        for (name, red) in [("cascade", RuffleStyle.overskirt.ruffle), ("heavy", RuffleStyle.heavyCloth.ruffle), ("short", short)] {
+            let id = ObjectID()
+            var scene = DocumentSnapshot.makeEmpty()
+            func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+            try run(scene.characterCommand(CharacterBody(.tall, detail: .medium), name: "Hero", objectID: id).command)
+            let rigID = try XCTUnwrap(scene.skeletons.keys.first), below = try scene.ruffleCommand(cream, on: id)
+            try run(HairMotion.adding(to: below.command, of: rigID, in: scene))
+            let above = try scene.ruffleCommand(red, on: id)
+            try run(HairMotion.adding(to: above.command, of: rigID, in: scene))
+            scene.skeletons[rigID]?.ikConstraints = []
+            for (pose, legs) in [("rest", [(0.0, 0.0, 0.0), (0, 0, 0)]), ("lunge", [(72, 55, 0), (-32, 20, 0)]), ("wide", [(35, 40, 40), (10, 40, 40)])] {
+                var next = scene
+                let bare = try XCTUnwrap(scene.skeletons[rigID]), body = try HumanBones(bare), rest = bare.restWorldMatrices(), front = simd_normalize(body.forward), up = simd_normalize(body.up), side = simd_cross(up, front)
+                var commands = [DocumentCommand]()
+                for (leg, (ahead, knee, wide)) in zip([body.left, body.right], legs) where ahead != 0 {
+                    for (bone, turn) in [(leg.thigh, -ahead), (leg.shin, knee)] {
+                        let joint = try XCTUnwrap(bare.joints.first { $0.id == bone }), out = simd_dot(rest[leg.thigh]!.transformPoint(.zero) - rest[body.hips]!.transformPoint(.zero), side) > 0 ? 1.0 : -1
+                        var place = joint.restLocalTransform
+                        func axis(_ way: SIMD3<Double>, _ degrees: Double) -> Quatd { Quatd(axis: simd_normalize(rest[bone]!.inverse.transformDirection(way)), angleRadians: degrees * .pi / 180) }
+                        place.rotation = place.rotation * axis(front, bone == leg.thigh ? wide * out : 0) * axis(side, turn)
+                        commands.append(.poseJoint(skeletonID: rigID, jointID: bone, transform: place))
+                    }
+                }
+                if !commands.isEmpty { next = try DocumentReducer.apply(command: HairMotion.settling(.batch(commands: commands, label: "Pose"), in: scene), to: scene, selection: .init()).get().snapshot }
+                let rig = try XCTUnwrap(next.skeletons[rigID]), still = AnimationEvaluator.evaluateWithDiagnostics(snapshot: next, clipID: nil, tick: 0).pose
+                let worlds = SkinningEvaluator.evaluateSkeleton(rig, pose: still, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: next, pose: still), curves: next.rigCurves, inOwnSpace: true).jointWorldMatrices
+                let skin = rig.joints.map { worlds[$0.id]! * rest[$0.id]!.inverse }
+                func cloth(_ object: ObjectID) throws -> [[SIMD3<Double>]] {
+                    let data = try XCTUnwrap(next.objects[object]?.kind.meshData), mesh = try XCTUnwrap(next.meshes[data.meshID]), pulls = try XCTUnwrap(data.skinBinding).vertexWeights, world = next.matrix(of: object, asSeenBy: rig), corners = mesh.corners
+                    let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map { vertex in
+                        let p = world.transformPoint(SIMD3<Double>(pgVec3d: vertex.position)), pull = pulls[vertex.id]!
+                        return (vertex.id, (0..<4).reduce(SIMD3<Double>.zero) { $0 + skin[Int(pull.jointIndices[$1])].transformPoint(p) * Double(pull.weights[$1]) })
+                    })
+                    return mesh.faces.flatMap { f in let p = (0..<Int(f.cornerCount)).map { points[corners[Int(f.cornerStart) + $0].vertexID]! }; return (1..<(p.count - 1)).map { [p[0], p[$0], p[$0 + 1]] } }
+                }
+                let lower = try cloth(below.id), upper = try cloth(above.id), step = 0.005
+                var through = 0, seen = 0, places = [String]()
+                for degrees in [110.0, 145, 180, 215, 250] {
+                    let a = degrees * .pi / 180, flat = front * cos(a) + side * sin(a), look = simd_normalize(flat + up * 0.12), wide = simd_normalize(simd_cross(up, look)), high = simd_cross(look, wide)
+                    func seenBy(_ triangles: [[SIMD3<Double>]]) -> [SIMD2<Int>: Double] {
+                        var near = [SIMD2<Int>: Double]()
+                        for t in triangles {
+                            let q = t.map { SIMD2(simd_dot($0, wide), simd_dot($0, high)) / step }, z = t.map { simd_dot($0, look) }, area = (q[1].x - q[0].x) * (q[2].y - q[0].y) - (q[2].x - q[0].x) * (q[1].y - q[0].y)
+                            guard abs(area) > 1e-9 else { continue }
+                            let x0 = Int(q.map(\.x).min()!.rounded(.up)), x1 = Int(q.map(\.x).max()!.rounded(.down)), y0 = Int(q.map(\.y).min()!.rounded(.up)), y1 = Int(q.map(\.y).max()!.rounded(.down))
+                            guard x0 <= x1, y0 <= y1 else { continue }
+                            for x in x0...x1 { for y in y0...y1 {
+                                let p = SIMD2(Double(x), Double(y)), u = ((p.x - q[0].x) * (q[2].y - q[0].y) - (q[2].x - q[0].x) * (p.y - q[0].y)) / area, v = ((q[1].x - q[0].x) * (p.y - q[0].y) - (p.x - q[0].x) * (q[1].y - q[0].y)) / area
+                                guard u >= 0, v >= 0, u + v <= 1 else { continue }
+                                near[[x, y]] = max(near[[x, y]] ?? -.infinity, z[0] + (z[1] - z[0]) * u + (z[2] - z[0]) * v)
+                            } }
+                        }
+                        return near
+                    }
+                    let red = seenBy(upper), white = seenBy(lower)
+                    seen += red.count
+                    let bad = red.filter { place, far in white[place].map { $0 > far && $0 < far + 0.12 } ?? false }
+                    through += bad.count
+                    places.append("\(Int(degrees)): \(bad.count), \(Int((bad.map { white[$0.key]! - $0.value }.max() ?? 0) * 1000)) mm")
+                }
+                XCTAssertGreaterThan(seen, 10_000)
+                XCTAssertLessThan(Double(through), Double(seen) * 0.015, "\(name) \(pose)")
+                print("OVER", name, pose, through, "of", seen, places.joined(separator: "; "))
+            }
+        }
+    }
+
     private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false, byGoals: Bool = false, dressed: Bool = false, isCovered: Bool = false, inTurn: Bool = false, moves: [HumanMove] = [], wide: Double = 0, keyedUntil: Int? = nil) throws {
         let alice = Ruffle(.waist, layers: 5, length: 1, fullness: 3, depth: 0.5, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6).swinging(0.7, 0.35)
         var shown = 0

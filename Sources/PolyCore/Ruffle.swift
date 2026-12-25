@@ -298,23 +298,39 @@ extension Ruffle {
                 let along = x * Double(ripples), i = Int(along) % reaches.count, far = t * long / max(1e-9, min(long, drop * 0.5) * reaches[i] * (0.75 + 0.5 * ripple))
                 return (ripple * ease(t * long / (drop * 0.03)) * pow(max(0, 1 - far), 0.55), (along - along.rounded(.down)) * 2 * .pi)
             }
+            /// Cloth that flies lies almost flat, and its folds stand up from it wherever it goes. Pushed outward as on cloth that hangs, they would run along it and cut its edge into teeth.
             func spot(_ k: Int, _ t: Double, lift rise: Double = 0, more: Double = 0) -> (V, Double, Double) {
-                let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), wave = (x - Double(i)) * 2 * .pi, t0 = min(t, 1)
+                let place = laid(k, t, lift: rise, more: more)
+                guard lift > 0 || swirl != 0 || waves > 0, !isPuff else { return place }
+                let line = laid(k, t, more: more, isSmooth: true).0, before = laid(k, t - 0.03, more: more, isSmooth: true).0, way = line - before
+                let x = Double(k) / Double(sides), t0 = min(t, 1), out = simd_normalize(line - ring.center - ring.way * simd_dot(line - ring.center, ring.way)), along = SIMD2(simd_dot(way, out), simd_dot(way, ring.way)), long = simd_length(along)
+                guard long > 1e-9 else { return place }
+                let fold = folded(k, t), fine = gather(min(x, Double(folds) - 1e-9), t0), tall = fold.size * (1 - cos(fold.wave)) + rise + fine.size * height * 0.0055 * (1 - cos(fine.wave)), dip = fold.size * 0.40 * cos(fold.wave) * scale(place.1)
+                let normal = SIMD2(along.y, -along.x) / long, move = normal * tall - along / long * dip
+                return (line + out * move.x + ring.way * move.y, place.1, place.2)
+            }
+            func folded(_ k: Int, _ t: Double) -> (size: Double, wave: Double, grown: Double) {
+                let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), wave = (x - Double(i)) * 2 * .pi, t0 = max(0, min(t, 1)), at = isOpen ? min(x, Double(folds) - 1e-9) : x
+                let soft = layer == 0 && place == .waist ? 0.34 : 0.06
+                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0
+                return (half * between(sizes, at) * grown, wave, grown)
+            }
+            func laid(_ k: Int, _ t: Double, lift rise: Double = 0, more: Double = 0, isSmooth: Bool = false) -> (V, Double, Double) {
+                let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), t0 = max(0, min(t, 1))
                 let plain = from + (starts[i] + (starts[i + 1] - starts[i]) * (x - Double(i))) * reach + turn, at = isOpen ? min(x, Double(folds) - 1e-9) : x
                 // A narrow opening is closed at the top and widens on its way down, so that the hips stay covered.
                 let middle = facing + .pi, depth0 = (layer == 0 ? long * t0 : end - step * 0.5) / drop, apart = max(ease((depth0 - slit) / 0.35), min(1, (opening - 0.15) / 0.15))
                 let base = isOpen ? middle + (plain - middle) * (1 - opening * apart) / (1 - opening) : plain
                 // They run out toward the seam. On the first layer soft folds go all the way up.
-                let soft = layer == 0 && place == .waist ? 0.34 : 0.06
-                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0, size = half * between(sizes, at) * grown
+                let (size, wave, grown) = folded(k, t), push = isSmooth ? 0 : size
                 // The corners at an opening are round.
                 let end = isOpen ? max(0, 1 - min(x, Double(folds) - x) / 1.1) : 0
                 // The top of a layer rises along below the one above, but never past the seam.
                 let raised = isOverskirt ? 0 : step * 0.55 * end * end
-                let far = scale(base), down = (start + long * t - raised * t - min(raised, start) * (1 - t) + between(lows, at) * ruffled * 0.09 * t0 - size * 0.40 * cos(wave)) * far + more
+                let far = scale(base), down = (start + long * t - raised * t - min(raised, start) * (1 - t) + between(lows, at) * ruffled * 0.09 * t0 - push * 0.40 * cos(wave)) * far + more
                 // Upper strips lie on lower ones, and the inside of a fold rests on what is below it.
                 let fine = gather(min(x, Double(folds) - 1e-9), t0)
-                let flat = ring.radius(base, max(0, down)) + height * 0.003 + size * (1 - cos(wave)) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise + fine.size * height * 0.0055 * (1 - cos(fine.wave))
+                let flat = ring.radius(base, max(0, down)) + height * 0.003 + push * (1 - cos(wave)) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise + (isSmooth ? 0 : fine.size * height * 0.0055 * (1 - cos(fine.wave)))
                 // Open ends curl outward and back.
                 let curl = end * end * t0 * t0 * half * 0.5, back = (x < Double(folds) / 2 ? 1.0 : -1) * curl * 0.4
                 let out = flat + curl
