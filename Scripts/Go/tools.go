@@ -1971,6 +1971,8 @@ type CharacterRuffleTool struct {
 	Ruffle *string `json:"ruffle,omitempty"`
 	// Another number gives other folds, 0 to 1000000.
 	Seed *int `json:"seed,omitempty"`
+	// Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
+	Slit *float64 `json:"slit,omitempty"`
 	// How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
 	Spread *float64 `json:"spread,omitempty"`
 	// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0.

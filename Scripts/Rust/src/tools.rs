@@ -2295,6 +2295,8 @@ pub struct CharacterRuffleTool<'a> {
     pub ruffle: Option<&'a str>,
     /// Another number gives other folds, 0 to 1000000.
     pub seed: Option<i64>,
+    /// Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
+    pub slit: Option<f64>,
     /// How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
     pub spread: Option<f64>,
     /// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0.
@@ -2331,6 +2333,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("rise", &self.rise);
         out.optional("ruffle", &self.ruffle);
         out.optional("seed", &self.seed);
+        out.optional("slit", &self.slit);
         out.optional("spread", &self.spread);
         out.optional("start", &self.start);
         out.optional("stitches", &self.stitches);

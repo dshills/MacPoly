@@ -4983,6 +4983,10 @@
             "description" : "Another number gives other folds, 0 to 1000000.",
             "type" : "integer"
           },
+          "slit" : {
+            "description" : "Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.",
+            "type" : "number"
+          },
           "spread" : {
             "description" : "How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.",
             "type" : "number"

@@ -1664,6 +1664,7 @@ typedef struct {
     mp_number rise; /* How much shorter it is in front than behind. 0.0 to 0.8. */
     const char *ruffle; /* Name or UUID of the ruffle to change or remove. */
     mp_integer seed; /* Another number gives other folds, 0 to 1000000. */
+    mp_number slit; /* Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9. */
     mp_number spread; /* How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
     mp_number start; /* How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0. */
     mp_flag stitches; /* A line of stitches above the edge. */
@@ -1694,6 +1695,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "rise", settings.rise);
     mp_set_text(&w, "ruffle", settings.ruffle);
     mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "slit", settings.slit);
     mp_set_number(&w, "spread", settings.spread);
     mp_set_number(&w, "start", settings.start);
     mp_set_flag(&w, "stitches", settings.stitches);

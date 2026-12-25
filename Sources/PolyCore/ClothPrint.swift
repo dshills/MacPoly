@@ -21,7 +21,13 @@ public enum ClothPrint: String, Sendable, CaseIterable, Codable, Identifiable {
     static let shape = 2.0
     static let width = 2048, height = 2048
     /// How far down the layer the figures are.
-    static let figures = 0.64
+    static let figures = 0.60
+    /// The figures end here, and the trim begins.
+    static let zone = 0.82
+    var hasFigures: Bool { self == .cardSuits }
+    /// How wide the place of one figure is, in lengths of the layer, and how many different ones there are.
+    static func cell(isTop: Bool) -> Double { isTop ? 0.5 : 1 }
+    static func kinds(isTop: Bool) -> Int { isTop ? 1 : 2 }
     /// Where a place on a layer lies in the picture. It keeps off the line between the bands.
     static func down(_ t: Double, isTop: Bool) -> Double { (isTop ? 0 : 0.5) + 0.5 * max(0.004, min(0.996, t)) }
 
@@ -80,18 +86,18 @@ public enum ClothPrint: String, Sendable, CaseIterable, Codable, Identifiable {
                     /// A curling vine with a line below it, along the hem.
                     func vine() {
                         let wave = (u * 4).truncatingRemainder(dividingBy: 1), side = wave < 0.5 ? 1.0 : -1, x = (wave * 2).truncatingRemainder(dividingBy: 1) - 0.5
-                        ink(abs(v - 0.945) - 0.0022, gold, 0.85)
-                        ink(abs(v - 0.880 - 0.018 * cos(wave * 2 * .pi)) - 0.0026, gold, 0.85)
-                        let cx = x * 0.125, cy = v - 0.880 - side * 0.006, far = hypot(cx, cy), turn = atan2(cy * side, cx)
-                        ink(max(abs(far - 0.010 - 0.0022 * (turn + .pi)) - 0.0022, far - 0.026), gold, 0.85)
+                        ink(abs(v - 0.955) - 0.0045, gold, 0.85)
+                        ink(abs(v - 0.895 - 0.022 * cos(wave * 2 * .pi)) - 0.0055, gold, 0.85)
+                        let cx = x * 0.125, cy = v - 0.895 - side * 0.006, far = hypot(cx, cy), turn = atan2(cy * side, cx)
+                        ink(max(abs(far - 0.011 - 0.0026 * (turn + .pi)) - 0.0045, far - 0.030), gold, 0.85)
                     }
                     switch self {
                     case .none: break
                     case .cardSuits:
                         vine()
                         // Hearts on the first layer, and now and then a club, a diamond or a spade on the others.
-                        let wide = isTop ? 0.5 : 2.0 / 3, at = u / wide, n = Int(at), kind = isTop ? 0 : n + 1, x = (at - at.rounded(.down) - 0.5) * wide, size = isTop ? 0.12 : 0.15
-                        ink(Self.suit(kind, x / size, (Self.figures + (n % 2 == 0 ? 0.03 : -0.03) - v) / size) * size, kind % 2 == 0 ? red : black)
+                        let wide = Self.cell(isTop: isTop), at = u / wide, n = Int(at), kind = isTop ? 0 : n + 1, x = (at - at.rounded(.down) - 0.5) * wide, size = isTop ? 0.15 : 0.19
+                        ink(Self.suit(kind, x / size, (Self.figures - v) / size) * size, kind % 2 == 0 ? red : black)
                     case .trim: vine()
                     case .dots:
                         let row = (v * 8).rounded(.down), x = (u * 8 + (Int(row) % 2 == 0 ? 0 : 0.5)).truncatingRemainder(dividingBy: 1) - 0.5, y = v * 8 - row - 0.5

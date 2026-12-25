@@ -1346,6 +1346,8 @@ export interface CharacterRuffleTool {
   readonly ruffle?: string;
   /** Another number gives other folds, 0 to 1000000. */
   readonly seed?: number;
+  /** Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9. */
+  readonly slit?: number;
   /** How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
   readonly spread?: number;
   /** How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0. */
