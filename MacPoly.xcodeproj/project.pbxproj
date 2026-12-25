@@ -412,6 +412,7 @@
 		349192FECF05F26B8495DAAB /* ParticleSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EE807076DD99972791181E9 /* ParticleSurface.swift */; };
 		34F5EB62EBBF68774D669D2C /* ExtensionManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B5B2CA31073789DDF2EE244 /* ExtensionManagerView.swift */; };
 		3533838B30EA9FD30F398649 /* PhysicsWakingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CF0E588EDC4B04067DC3923 /* PhysicsWakingTests.swift */; };
+		35379D0CAFA1C42E47138FA4 /* CADLinkUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F063624E47F904402EB6F64 /* CADLinkUITests.swift */; };
 		3549B48EEA57EE0B058D59C3 /* pg_synth.hpp in CopyFiles */ = {isa = PBXBuildFile; fileRef = 7201DDDA9BC275197FA6FE3F /* pg_synth.hpp */; };
 		35552692ADD0D49153916D62 /* MCPBuildSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 137CD8307F71BFA73EE706B6 /* MCPBuildSteps.swift */; };
 		3585AA09344F7AC7EC50525D /* ReferencePictureMCPTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CC86F69365CF4821009A4A5 /* ReferencePictureMCPTests.swift */; };
@@ -3842,6 +3843,7 @@
 		9ECA8B35BAD434555F3214D6 /* AssetCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetCatalog.swift; sourceTree = "<group>"; };
 		9EF662F8DBF7112917A98B55 /* PaintSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaintSurface.swift; sourceTree = "<group>"; };
 		9EF73B91C88BF2D84959378E /* MaterialNodeSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialNodeSession.swift; sourceTree = "<group>"; };
+		9F063624E47F904402EB6F64 /* CADLinkUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CADLinkUITests.swift; sourceTree = "<group>"; };
 		9F0E206CC2A199FD4AE5C98F /* MaterialsCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialsCommand.swift; sourceTree = "<group>"; };
 		9F4966C4F1C81067E03C26B2 /* VolumeGuideTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeGuideTests.swift; sourceTree = "<group>"; };
 		9F680EF92F029752F987EF82 /* ColorPaintTool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorPaintTool.swift; sourceTree = "<group>"; };
@@ -5223,6 +5225,7 @@
 			children = (
 				71A5DB26A87AB7DB7BE7BE6F /* AutomationConsoleUITests.swift */,
 				82C9B536937971220F8B1F7F /* BoneAttachUITests.swift */,
+				9F063624E47F904402EB6F64 /* CADLinkUITests.swift */,
 				A73A5B8599173CEDE0A7F234 /* CurveUITests.swift */,
 				C0DD135A898E920F8F9D2BDC /* EditManyUITests.swift */,
 				A567454BBB04204D9E6C9F1C /* EffectsUITests.swift */,
@@ -9030,6 +9033,7 @@
 			files = (
 				C07D53F060703BD95A618DC9 /* AutomationConsoleUITests.swift in Sources */,
 				41441E79765E7E8863F039AD /* BoneAttachUITests.swift in Sources */,
+				35379D0CAFA1C42E47138FA4 /* CADLinkUITests.swift in Sources */,
 				AC6423276F984785CCC49F62 /* CurveUITests.swift in Sources */,
 				37380FCF5973C841D83C11F9 /* EditManyUITests.swift in Sources */,
 				C93A3A01A795CE55B0DE04A3 /* EffectsUITests.swift in Sources */,
