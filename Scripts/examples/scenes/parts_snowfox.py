@@ -607,6 +607,63 @@ def paint_forest(sun, W=1400, H=360, seed=7):
 SHADE, SUNLIT = (.50, .55, .68), (1.62, 1.24, 1.04)      # light from the snow in the forest's shade and in the sun
 
 
+def far_snow(W, sun, seed=11):
+    """Low drifts at the forest's foot, for the sky picture: a function (column, elevation, light behind) -> light.
+    Three rows of drifts lie behind each other, with blurred bushes, grass and trunk feet between them."""
+    rng = random.Random(seed)
+    angle = [atan2(cos(p), -sin(p)) for p in (((x + .5) / W - .5) * tau for x in range(W))]
+    def around(x, size, k, octaves=2):
+        """Uneven values along the horizon that close to a ring."""
+        return fbm(cos(angle[x]) / size, sin(angle[x]) / size, k * 7.3, octaves, seed + k)
+    layers = []
+    for k, (middle, swing, size, soft, haze) in enumerate(((-.0225, .0085, .060, .0030, .42), (-.0278, .0075, .042, .0025, .18), (-.0335, .0060, .050, .0022, 0))):
+        columns = []
+        for x in range(W):
+            near_sun = exp(-(((angle[x] - sun + pi) % tau - pi) / .42) ** 2)
+            columns.append((middle + swing * around(x, size, k), smoothstep(-.18, .28, around(x, size * .8, k + 5)) * (.12 + .88 * near_sun), .5 + .5 * around(x, size * .6, k + 9)))
+        layers.append((columns, soft, haze))
+    # What stands on the first two rows: (column, half width, foot, height, darkness, kind)
+    things = [{}, {}]
+    def put(row, a, half, tall, dark, kind):
+        x0 = (atan2(-cos(a), sin(a)) / tau + .5) * W
+        foot = max(columns[int(x0) % W][0] for columns, _, _ in layers[row:]) - .0015      # not hidden by a nearer drift
+        warm = exp(-(((a - sun + pi) % tau - pi) / .30) ** 2)
+        color = mix((.17, .19, .26), (.36, .20, .13), warm)
+        reach = half * W / tau * 2.4
+        for x in range(int(x0 - reach), int(x0 + reach) + 1):
+            things[row].setdefault(x % W, []).append(((x + .5 - x0) / (half * W / tau), foot, tall, dark, kind, color))
+    for i in range(120):
+        a, row, kind = (i + rng.random()) / 120 * tau - pi, rng.randrange(2), rng.choice("bbgt")
+        if kind == "b":                                  # a bush: a few round heads close together
+            for _ in range(3): put(row, a + rng.gauss(0, .005), rng.uniform(.0035, .0070), rng.uniform(.005, .011), rng.uniform(.20, .34), kind)
+        elif kind == "g":                                # a tuft of grass
+            for _ in range(4): put(row, a + rng.gauss(0, .003), rng.uniform(.0014, .0022), rng.uniform(.006, .013), rng.uniform(.22, .36), kind)
+        else: put(row, a, rng.uniform(.0026, .0046), rng.uniform(.030, .045), rng.uniform(.28, .42), kind)
+    # In front of the camera a few are placed by hand, in the gaps beside the fox and the birches.
+    for row, a, half, tall, dark, kind in ((0, -.249, .0062, .0100, .42, "b"), (0, -.243, .0048, .0075, .38, "b"), (1, -.219, .0018, .0105, .40, "g"), (1, -.215, .0016, .0085, .36, "g"),
+                                           (0, -.082, .0070, .0105, .42, "b"), (0, -.074, .0052, .0080, .40, "b"), (1, -.060, .0017, .0110, .42, "g"), (1, -.056, .0016, .0090, .38, "g"), (1, -.063, .0015, .0080, .36, "g"),
+                                           (0, -.046, .0036, .0380, .34, "t"), (0, -.018, .0040, .0420, .36, "t"), (0, -.006, .0060, .0090, .42, "b"), (0, .001, .0050, .0070, .36, "b")):
+        put(row, a, half, tall, dark, kind)
+    def light(x, e, c):
+        for row, (columns, soft, haze) in enumerate(layers):
+            edge, sunny, tone = columns[x]
+            cover = smoothstep(edge + soft, edge - soft, e)
+            if cover > 0:
+                deep = edge - e
+                snow = mix((.60, .625, .72), (.42, .475, .635), smoothstep(-.001, .0085, deep) * (.55 + .45 * tone))
+                snow = mix(snow, (.98, .76, .62), .85 * sunny * exp(-((deep - .0022) / .0040) ** 2))
+                c = mix(c, mix(snow, c, haze * (1 - smoothstep(0, .010, deep))), cover)
+            if row < 2:
+                for q, foot, tall, dark, kind, color in things[row].get(x, ()):
+                    up = (e - foot) / (tall if kind == "t" else tall * 1.4)
+                    if kind == "b": a = exp(-q * q - max(0, up) ** 2 * 2.2)
+                    elif kind == "g": a = exp(-q * q) * smoothstep(1.1, .2, up)
+                    else: a = exp(-abs(q) ** 3) * smoothstep(1, .25, up)
+                    c = mix(c, color, (dark if kind == "t" else dark * 1.45) * a * smoothstep(-.0030, .0010, e - foot))
+        return c
+    return light
+
+
 def panorama(eye, forest, trees, bark, W=3584):
     """The whole view around `eye`, as rows of light from the zenith down. Trees: (mesh, position, turn, scale)."""
     H, high, wide = W // 2, len(forest), len(forest[0])
@@ -636,11 +693,11 @@ def panorama(eye, forest, trees, bark, W=3584):
         far = -b + sqrt(b * b - ox * ox - oz * oz + radius * radius)
         columns.append((dx, dz, far, place(turns, atan2(ox + far * dx, -(oz + far * dz)), True)))
     lamps = [(unit((.12, .94, .32)), (1.7, 1.67, 1.6)), (unit((.72, .62, .50)), (1.3, 1.15, .95)), (unit((-.72, .62, -.44)), (.70, .85, 1.05))]
-    rows = []
+    rows, drifts = [], far_snow(W, -.27)
     for y in range(H):
         e = pi / 2 - (y + .5) / H * pi
         step = 1 if -.07 < e < .16 else 16
-        above, below, lit = smoothstep(.10, .24, e), smoothstep(-.0245, -.0300, e), smoothstep(-.046, -.066, e)
+        above, below, lit = smoothstep(.10, .24, e), smoothstep(-.0390, -.0460, e), smoothstep(-.046, -.066, e)
         row = []
         for x in range(0, W, step):
             dx, dz, far, px = columns[min(W - 1, x + step // 2)]
@@ -655,6 +712,7 @@ def panorama(eye, forest, trees, bark, W=3584):
                 top = mix((.095, .10, .11), (.06, .065, .075), smoothstep(.2, .8, d[1]))
                 for way, light in lamps: top = add(top, mul(light, max(0, dot(way, d)) ** 12))
                 c = mix(c, top, above)
+            if step == 1 and e < .03 and below < 1: c = drifts(x, e, c)
             if below > 0: c = mix(c, mix(SHADE, SUNLIT, lit), below)
             row += [c] * step
         rows.append(row[:W])
