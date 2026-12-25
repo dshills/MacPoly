@@ -7017,10 +7017,11 @@
             "type" : "string"
           },
           "place" : {
-            "description" : "attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.",
+            "description" : "attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep.",
             "enum" : [
               "keep",
-              "bone"
+              "bone",
+              "hand"
             ],
             "type" : "string"
           }

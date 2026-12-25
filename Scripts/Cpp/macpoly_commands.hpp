@@ -126,7 +126,7 @@ public:
     mp_shatter_restore_result shatter_restore(mp_shatter_restore_fields fields) const { auto result = mp_cmd_shatter_restore(raw, fields); check(raw); return result; }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
-    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand.
     mp_object_attach_to_bone_result object_attach_to_bone(mp_object_attach_to_bone_fields fields) const { auto result = mp_cmd_object_attach_to_bone(raw, fields); check(raw); return result; }
     /// Lets a bone take objects from a frame on.
     mp_object_pick_up_result object_pick_up(mp_object_pick_up_fields fields) const { auto result = mp_cmd_object_pick_up(raw, fields); check(raw); return result; }

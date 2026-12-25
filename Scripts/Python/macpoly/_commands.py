@@ -242,11 +242,11 @@ class Commands:
         """Lists the armatures in the project."""
         return self.command('rigs.list', **{})
 
-    def object_attach_to_bone(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
-        """Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone."""
+    def object_attach_to_bone(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone", "hand"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
+        """Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand."""
         return self.command('object.attachToBone', **{"ids": ids, "skeletonID": skeleton_id, "boneID": bone_id, "place": place, "clipID": clip_id, "frame": frame})
 
-    def object_pick_up(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
+    def object_pick_up(self, *, ids: Sequence[str], skeleton_id: str, bone_id: str, place: Literal["keep", "bone", "hand"] | None = None, clip_id: str | None = None, frame: int | None = None) -> dict:
         """Lets a bone take objects from a frame on."""
         return self.command('object.pickUp', **{"ids": ids, "skeletonID": skeleton_id, "boneID": bone_id, "place": place, "clipID": clip_id, "frame": frame})
 

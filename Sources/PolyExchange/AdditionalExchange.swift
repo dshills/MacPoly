@@ -130,9 +130,7 @@ public enum AdditionalExchange {
                 return result
             }
             var included = Set(selection?.selectedObjectIDs ?? snapshot.objectOrder)
-            if let selection {
-                for id in selection.selectedObjectIDs { included.formUnion(snapshot.descendantObjectIDs(of: id)) }
-            }
+            if let selection { included = snapshot.exportScope(Set(selection.selectedObjectIDs)) }
             var materialNames = [String]()
             var flatten = format == .svg || format == .vdb
             var meshNames = [String](), cameras = [String](), lights = [String]()

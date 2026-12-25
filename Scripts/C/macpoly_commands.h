@@ -1193,21 +1193,21 @@ typedef struct {
     mp_texts ids;
     const char *skeleton_id;
     const char *bone_id;
-    const char *place; /* keep, bone, optional */
+    const char *place; /* keep, bone, hand, optional */
     const char *clip_id; /* optional */
     mp_integer frame; /* optional */
 } mp_object_attach_to_bone_fields;
 typedef struct {
     mp_texts notes;
 } mp_object_attach_to_bone_result;
-/* Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone. */
+/* Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand. */
 mp_object_attach_to_bone_result mp_cmd_object_attach_to_bone(mp_scene *scene, mp_object_attach_to_bone_fields fields);
 
 typedef struct {
     mp_texts ids;
     const char *skeleton_id;
     const char *bone_id;
-    const char *place; /* keep, bone, optional */
+    const char *place; /* keep, bone, hand, optional */
     const char *clip_id; /* optional */
     mp_integer frame; /* optional */
 } mp_object_pick_up_fields;

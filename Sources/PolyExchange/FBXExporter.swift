@@ -82,7 +82,7 @@ struct FBXExporter {
 
     private mutating func build(_ source: DocumentSnapshot) throws {
         var scope = options.selection ?? Set(source.objectOrder)
-        if options.expandSelection { for id in options.selection ?? [] { scope.formUnion(source.descendantObjectIDs(of: id)) } }
+        if options.expandSelection, let selected = options.selection { scope = source.exportScope(selected) }
         func exportable(_ id: ObjectID, _ scene: DocumentSnapshot) -> Bool {
             guard let object = scene.objects[id] else { return false }
             return scope.contains(id) && scene.effectiveRenderVisible(objectID: id) && !object.name.hasPrefix(StudioStageBuilder.objectNamePrefix)

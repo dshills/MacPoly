@@ -174,11 +174,13 @@ extension MCPToolRegistry {
             var losses = [ExchangeLossItem](), notes = levelNotes, materials = [JSONValue]()
             // As single files, the way that engines like it.
             for id in ids {
+                let scene = Self.prop(id, in: scene, notes: &notes)
                 let report = ExchangeRegistry.preflight(format, snapshot: scene, selection: SelectionState(selectedObjectIDs: [id]), gameAssets: engine)
                 warnings += report.warnings.map(Self.sentence)
                 errors += report.errors.map(Self.sentence)
                 if let join = report.materialJoin { materials.append(Self.describe(join, name: scene.objects[id]?.name ?? "")) }
                 losses += report.losses.filter { !$0.isSampledMotion }
+                notes += Self.held(report)
                 if report.losses.contains(where: \.isSampledMotion) { notes.append(Self.sampledNote) }
                 if let object = scene.objects[id], object.parentID == nil, simd_length(object.transform.translation) > 1e-6 {
                     warnings.append("‘\(object.name)’ stands away from the origin and arrives off center. Export with outputDirectory and atOrigin to center it.")
@@ -266,6 +268,7 @@ extension MCPToolRegistry {
                 throw Self.invalid("Several objects would become \(Self.fileName(scene.objects[twice.value[0]]?.name ?? "")).\(format.rawValue).", "Give each object its own name first.")
             }
             for id in ids {
+                let scene = Self.prop(id, in: scene, notes: &notes)
                 let url = folder.appendingPathComponent(Self.fileName(scene.objects[id]?.name ?? "") + "." + format.rawValue)
                 do { jobs.append((url, atOrigin ? try Self.centering(id, in: scene) : scene, [id])) } catch let error as MCPToolError { refuse([id], error) }
             }
@@ -296,6 +299,7 @@ extension MCPToolRegistry {
                     message: Self.unique(losses.map { "[\($0.code.rawValue)] \($0.message)" }).prefix(12).joined(separator: " "), suggestedAction: Self.allowing(codes)), codes: codes)
                 continue
             }
+            notes += Self.held(report)
             ready.append((job, report.warnings.map(Self.sentence), report.losses.contains(where: \.isSampledMotion)))
         }
         if ready.isEmpty || args["allOrNothing"]?.boolValue == true, !refused.isEmpty { throw Self.nothingExported(refused) }
@@ -328,7 +332,7 @@ extension MCPToolRegistry {
         }
         if !refused.isEmpty { notes.insert("\(refused.count) of \(ids.count) objects were not exported. See 'refused'.", at: 0) }
         // Every other loss of motion was refused above, so this is the only one left.
-        return .json(.object(["files": .array(files), "refused": .array(refused.map(\.jsonValue)), "notes": .array((notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "loopingClips": .array(loops.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
+        return .json(.object(["files": .array(files), "refused": .array(refused.map(\.jsonValue)), "notes": .array(Self.unique(notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "loopingClips": .array(loops.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
                               "warnings": .array(Self.unique(warnings).map { .string($0) })]))
     }
 
@@ -411,6 +415,16 @@ extension MCPToolRegistry {
         if !names.isEmpty { notes.append("Godot makes its own detail levels on import, so the generated ones were left out. Keep Generate LODs on in its import settings.") }
         return result
     }
+
+    /// A held object that gets a file of its own is written as a prop, because its character is not in that file.
+    private static func prop(_ id: ObjectID, in scene: DocumentSnapshot, notes: inout [String]) -> DocumentSnapshot {
+        guard let object = scene.objects[id], let holder = scene.holderName(of: id) else { return scene }
+        notes.append("“\(object.name)” is held by “\(holder)”. A file of its own shows it as a prop, still and upright at the origin. To get it in the hand, with every move, export “\(holder)”, which takes it along.")
+        return scene.asProp(id)
+    }
+
+    /// What came along in the hands of a character.
+    private static func held(_ report: ExchangeConversionReport) -> [String] { report.informationalNotes.filter { $0.contains(" along, because a character ") } }
 
     private static let sampledNote = "IK, constraints and drivers are written frame by frame as bone motion, which is what a game engine plays. The project keeps the controls."
 

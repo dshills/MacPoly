@@ -122,10 +122,10 @@ extension MCPToolRegistry {
         guard made.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.gun == nil && $0.motion.move.isBow == isBow }), let grip = try scene.weaponGrip(skeletonID: skeletonID, isBow: isBow) else { return nil }
         if isBow {
             return .object(["bone": .string(grip.bone), "position": .from(grip.position), "direction": .from(grip.direction), "arrow": .from(grip.fingers),
-                            "note": .string("World space at rest. Put the middle of the bow at position, with its upper limb along direction and its string on the side away from arrow, the way the arrow flies. An object that follows this bone from there stays in the fist. The arrow leaves at hitFrame.")])
+                            "note": .string("To hold a bow whose origin is the middle of its grip, call object_attach_to_bone with this bone and place hand: that works in any pose. These numbers are for the pose at rest, not for a frame of a move: upper limb along direction, string on the side away from arrow, the way the arrow flies. The arrow leaves at hitFrame.")])
         }
         return .object(["bone": .string(grip.bone), "position": .from(grip.position), "direction": .from(grip.direction), "palm": .from(grip.palm),
-                        "note": .string("World space at rest. Put the middle of the handle at position, with the blade along direction. An object that follows this bone from there stays in the fist.")])
+                        "note": .string("To hold a weapon whose origin is the middle of its handle, call object_attach_to_bone with this bone and place hand: that works in any pose. These numbers are for the pose at rest, not for a frame of a move: handle at position, blade along direction.")])
     }
 
     /// Where a gun goes, how large it has to be, and where the left hand reaches for its parts.

@@ -3367,7 +3367,7 @@ pub struct ObjectAttachToBoneTool<'a> {
     pub frame: Option<i64>,
     /// Name or ID of the object to attach. Required except for list.
     pub object: Option<&'a str>,
-    /// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. One of: keep, bone.
+    /// attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. One of: keep, bone, hand.
     pub place: Option<&'a str>,
 }
 impl Fields for ObjectAttachToBoneTool<'_> {

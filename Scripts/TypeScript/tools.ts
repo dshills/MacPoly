@@ -1989,8 +1989,8 @@ export interface ObjectAttachToBoneTool {
   readonly frame?: number;
   /** Name or ID of the object to attach. Required except for list. */
   readonly object?: string;
-  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. */
-  readonly place?: "keep" | "bone";
+  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. */
+  readonly place?: "keep" | "bone" | "hand";
 }
 
 export interface GameAssetSetTool {

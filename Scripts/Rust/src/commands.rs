@@ -1418,7 +1418,7 @@ pub struct ObjectAttachToBoneFields<'a> {
     pub ids: &'a [&'a str],
     pub skeleton_id: &'a str,
     pub bone_id: &'a str,
-    /// keep, bone
+    /// keep, bone, hand
     pub place: Option<&'a str>,
     pub clip_id: Option<&'a str>,
     pub frame: Option<i64>,
@@ -1455,7 +1455,7 @@ pub struct ObjectPickUpFields<'a> {
     pub ids: &'a [&'a str],
     pub skeleton_id: &'a str,
     pub bone_id: &'a str,
-    /// keep, bone
+    /// keep, bone, hand
     pub place: Option<&'a str>,
     pub clip_id: Option<&'a str>,
     pub frame: Option<i64>,
@@ -3212,7 +3212,7 @@ impl Scene {
         self.command("rigs.list", &NoFields)
     }
 
-    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
+    /// Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand.
     pub fn object_attach_to_bone(&self, fields: ObjectAttachToBoneFields) -> Result<ObjectAttachToBoneResult> {
         self.command("object.attachToBone", &fields)
     }
