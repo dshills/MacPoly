@@ -12,6 +12,9 @@ extension InterfacePicture {
         print("CHECKED \(what)")
     }
 
+    /// The window of the picture before, which would stay in front.
+    private static var last: NSWindow?
+
     private static func show(_ model: FootageMatchModel, light: Bool) {
         let host = NSHostingController(rootView: FootageMatchView(model: model) {}), window = NSWindow(contentViewController: host)
         window.styleMask = [.borderless]
@@ -19,12 +22,14 @@ extension InterfacePicture {
         let size = host.sizeThatFits(in: NSSize(width: 760, height: 900))
         window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 10, width: size.width, height: size.height), display: true)
         window.isReleasedWhenClosed = false
-        window.orderFront(nil)
+        window.orderFrontRegardless()
+        last = window
     }
 
     private static func footage(_ name: String, light: Bool, _ prepare: @escaping @MainActor (FootageMatchModel, DocumentEditorState) async throws -> Bool) -> InterfacePicture {
         InterfacePicture("footage-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 1200) { controller in
             let state = controller.macPolyDocument.editorState, model = FootageMatchModel(state)
+            last?.orderOut(nil)
             if try await prepare(model, state) { show(model, light: light) }
         }
     }
@@ -37,6 +42,12 @@ extension InterfacePicture {
         for _ in 0..<20 where model.watching != nil { try? await wait("the match") { model.watching == nil } }
         try expect(model.match != nil && model.placed != nil, "a clip with a floor: \(model.problem ?? "")")
         try await wait("a picture of the clip") { model.picture != nil }
+        // Moving quickly through the clip ends with the picture that was asked for last.
+        let first = model.picture
+        for frame in model.frames.prefix(12) { model.frame = frame }
+        try await wait("a newer picture") { model.picture !== first }
+        model.frame = model.frames.lowerBound + model.frames.count / 2
+        try await wait("the middle picture") { !model.isShowingOlder }
         return true
     }
 
@@ -69,12 +80,14 @@ extension InterfacePicture {
         ]
     } + [
         InterfacePicture("footage-sheet", size: NSSize(width: 1024, height: 700), appearance: .dark, settle: 900) { controller in
+            last?.orderOut(nil)
             controller.matchVideoAction(nil)
             try await wait("the sheet") { controller.window?.attachedSheet != nil }
         },
         // The scene after one click, with a box that stands on the floor of the video.
         InterfacePicture("footage-scene", size: NSSize(width: 1440, height: 900), appearance: .dark, settle: 2500) { controller in
             let state = controller.macPolyDocument.editorState, model = FootageMatchModel(state)
+            last?.orderOut(nil)
             guard try await matched(model) else { return }
             try expect(model.setUp(), "a scene: \(model.problem ?? "")")
         }

@@ -1972,6 +1972,30 @@ static inline mp_tool_reply mp_tool_move_transfer(mp_scene *scene, mp_tool_move_
 }
 
 typedef struct {
+    const char *path; /* Required. The video: .mp4, .mov or .m4v, up to 1800 pictures. */
+    mp_flag dry_run; /* Only measure and change nothing. Default false. */
+    mp_doubles floor; /* A place on the ground, which becomes the middle of the scene. [x, y] in pixels of the video, from its top left. */
+    mp_integer floor_frame; /* Picture in which 'floor' was chosen, from 0. Default the middle one. */
+    mp_number from_; /* First second of the video to use. Default its start. */
+    const char *known; /* JSON. */
+    mp_number lens; /* Focal length in millimeters for a 36 mm wide picture, when you know it. Otherwise it is found. */
+    mp_number to; /* Last second to use. Default its end. */
+} mp_tool_match_video_settings;
+/* Find out how the camera of a video moved, so that 3D objects stand firmly in it. In one call and one undo step it adds a camera that moves as in the video, shows the video behind the scene, and puts the floor of the video at height 0 with the middle of the scene on it. Works for a clip where nothing moves but the camera, filmed while walking a step or two. Look at 'quality' in the reply: good, fair or poor, with advice for a better clip. If the floor is wrong, pass 'floor'. The size is a guess until you pass 'known'. Set 'dryRun' to only measure. Takes about as long as the video lasts. */
+static inline mp_tool_reply mp_tool_match_video(mp_scene *scene, mp_tool_match_video_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "dryRun", settings.dry_run);
+    mp_set_numbers(&w, "floor", settings.floor);
+    mp_set_integer(&w, "floorFrame", settings.floor_frame);
+    mp_set_number(&w, "from", settings.from_);
+    mp_set_json(&w, "known", settings.known);
+    mp_set_number(&w, "lens", settings.lens);
+    mp_set_number(&w, "to", settings.to);
+    return mp_tool(scene, "match_video", mp_end(&w));
+}
+
+typedef struct {
     const char *clip; /* Required. Clip name, such as Walk. */
     const char *keys; /* Required. JSON. The poses, 1 to 200. */
     const char *skeleton; /* Required. Armature name or UUID. */

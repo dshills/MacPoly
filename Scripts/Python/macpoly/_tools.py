@@ -1149,6 +1149,19 @@ class Tools:
         """
         return self._run('move_transfer', {"to": to, "clip": clip, "dryRun": dry_run, "endFrame": end_frame, "facesForward": faces_forward, "fps": fps, "from": from_, "loops": loops, "matches": matches, "name": name, "path": path, "plantFeet": plant_feet, "replace": replace, "startFrame": start_frame, "tempo": tempo, "travel": travel})
 
+    def match_video(self, *, path: str, dry_run: bool | None = None, floor: Sequence[float] | None = None, floor_frame: int | None = None, from_: float | None = None, known: Mapping[str, Any] | None = None, lens: float | None = None, to: float | None = None) -> Any:
+        """Find out how the camera of a video moved, so that 3D objects stand firmly in it. In one call and one undo step it adds a camera that moves as in the video, shows the video behind the scene, and puts the floor of the video at height 0 with the middle of the scene on it. Works for a clip where nothing moves but the camera, filmed while walking a step or two. Look at 'quality' in the reply: good, fair or poor, with advice for a better clip. If the floor is wrong, pass 'floor'. The size is a guess until you pass 'known'. Set 'dryRun' to only measure. Takes about as long as the video lasts.
+
+        path: The video: .mp4, .mov or .m4v, up to 1800 pictures.
+        dry_run: Only measure and change nothing. Default false.
+        floor: A place on the ground, which becomes the middle of the scene. [x, y] in pixels of the video, from its top left.
+        floor_frame: Picture in which 'floor' was chosen, from 0. Default the middle one.
+        from_: First second of the video to use. Default its start.
+        lens: Focal length in millimeters for a 36 mm wide picture, when you know it. Otherwise it is found.
+        to: Last second to use. Default its end.
+        """
+        return self._run('match_video', {"path": path, "dryRun": dry_run, "floor": floor, "floorFrame": floor_frame, "from": from_, "known": known, "lens": lens, "to": to})
+
     def rig_animate(self, *, clip: str, keys: Sequence[Mapping[str, Any]], skeleton: str, fps: int | None = None, loop_frame: int | None = None, smooth: bool | None = None) -> Any:
         """Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24.
 

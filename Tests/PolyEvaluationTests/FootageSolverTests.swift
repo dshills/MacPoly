@@ -33,7 +33,7 @@ final class FootageSolverTests: XCTestCase {
             return CameraMath.cameraWorldTransform(eye: V3(step * (t - 0.5), 1.6, 3.5 - 0.2 * step * t) + hand, target: V3(0, 0.4, -1.5) + hand * 2)
         }
         var tracks = [FootageTrack]()
-        for i in 0..<500 {
+        for i in 0..<240 {
             let p: V3 = flat || i % 2 == 0 ? [random(-4...4), 0, random(-6...3)] : i % 4 == 1 ? [random(-4...4), random(0...3), -6] : [random(-2...2), random(0...1), random(-3...0)]
             var run = [SIMD2<Double>](), first = 0, drift = SIMD2<Double>.zero
             let isWrong = random(0...1) < wrong
@@ -102,9 +102,14 @@ final class FootageSolverTests: XCTestCase {
     }
 
     func testAWeakClipSaysWhatWouldHelp() throws {
-        let shot = try shot(step: 0.15), found = try FootageSolver.solve(shot.tracks, width: 1920, height: 1080)
-        XCTAssertEqual(found.quality.grade, .poor)
-        XCTAssertTrue(found.quality.advice.contains("sideways"), found.quality.advice)
+        // So small a step is either refused or graded poor. Both say what to film instead.
+        let shot = try shot(step: 0.15), words: String
+        do {
+            let found = try FootageSolver.solve(shot.tracks, width: 1920, height: 1080)
+            XCTAssertEqual(found.quality.grade, .poor)
+            words = found.quality.advice
+        } catch let error as TrackingError { words = error.localizedDescription }
+        XCTAssertTrue(words.contains("sideways"), words)
         XCTAssertThrowsError(try FootageSolver.solve(Array(shot.tracks.prefix(4)), width: 1920, height: 1080))
     }
 

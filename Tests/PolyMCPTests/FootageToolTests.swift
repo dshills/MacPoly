@@ -35,7 +35,7 @@ final class FootageToolTests: XCTestCase {
 
     func testMeasuringChangesNothingAndAKnownLengthGivesTheSize() async throws {
         let before = await host.readSnapshot()
-        let made = try await match(#"{"path":"\#(walk)","dryRun":true,"floor":[240,190],"known":{"start":[150,200],"end":[330,200],"meters":3}}"#)
+        let made = try await match(#"{"path":"\#(walk)","to":0.8,"dryRun":true,"floor":[240,190],"known":{"start":[150,200],"end":[330,200],"meters":3}}"#)
         XCTAssertEqual(made["changed"]?.boolValue, false)
         XCTAssertEqual(made["sizeIsGuessed"]?.boolValue, false)
         XCTAssertNil(made["cameraID"])

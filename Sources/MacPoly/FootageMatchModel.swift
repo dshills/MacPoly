@@ -50,6 +50,8 @@ final class FootageMatchModel {
     static func canRead(_ url: URL) -> Bool { formats.contains(url.pathExtension.lowercased()) }
     var frames: ClosedRange<Int> { match.map { $0.solution.firstFrame...($0.solution.firstFrame + max(1, $0.solution.poses.count) - 1) } ?? 0...0 }
     var isMeasured: Bool { scale != nil }
+    /// The picture on its way is not here yet.
+    var isShowingOlder: Bool { showing != nil }
 
     // MARK: Matching
 
@@ -102,7 +104,7 @@ final class FootageMatchModel {
     func stop() {
         turn = UUID()
         work?.cancel()
-        showing?.cancel()
+        showing = nil
         pause()
         watching = nil
     }
@@ -174,7 +176,6 @@ final class FootageMatchModel {
 
     private func shown(_ image: CGImage?, _ next: Int) {
         // The picture and the grid over it change together.
-        showing?.cancel()
         isShowing = true
         frame = next
         isShowing = false
@@ -182,14 +183,18 @@ final class FootageMatchModel {
     }
     @ObservationIgnored private var isShowing = false
 
+    /// One picture is read at a time, and then the newest wanted one. Stopping a read would also stop every other read of the clip.
     private func showPicture() {
-        guard !isShowing, let pictures else { return }
-        let wanted = frame
-        showing?.cancel()
+        guard !isShowing, showing == nil, let pictures else { return }
+        let turn = turn
         showing = Task { [weak self] in
-            let image = await pictures.image(at: wanted)
-            guard !Task.isCancelled, let self, self.frame == wanted, let image else { return }
-            self.picture = image
+            var done: Int?
+            while let wanted = self?.frame, wanted != done, self?.turn == turn, self?.isPlaying == false {
+                let image = await pictures.image(at: wanted)
+                done = wanted
+                if let self, self.turn == turn, !self.isPlaying, let image { self.picture = image }
+            }
+            if self?.turn == turn { self?.showing = nil }
         }
     }
 

@@ -5736,6 +5736,85 @@
     },
     {
       "changes" : true,
+      "name" : "match_video",
+      "settings" : {
+        "properties" : {
+          "dryRun" : {
+            "description" : "Only measure and change nothing. Default false.",
+            "type" : "boolean"
+          },
+          "floor" : {
+            "description" : "A place on the ground, which becomes the middle of the scene. [x, y] in pixels of the video, from its top left.",
+            "items" : {
+              "description" : "Pixel",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "floorFrame" : {
+            "description" : "Picture in which 'floor' was chosen, from 0. Default the middle one.",
+            "type" : "integer"
+          },
+          "from" : {
+            "description" : "First second of the video to use. Default its start.",
+            "type" : "number"
+          },
+          "known" : {
+            "properties" : {
+              "end" : {
+                "description" : "The other end. [x, y] in pixels of the video, from its top left.",
+                "items" : {
+                  "description" : "Pixel",
+                  "type" : "number"
+                },
+                "type" : "array"
+              },
+              "frame" : {
+                "description" : "Picture in which both were chosen. Default the middle one.",
+                "type" : "integer"
+              },
+              "meters" : {
+                "description" : "The true length.",
+                "type" : "number"
+              },
+              "start" : {
+                "description" : "One end. [x, y] in pixels of the video, from its top left.",
+                "items" : {
+                  "description" : "Pixel",
+                  "type" : "number"
+                },
+                "type" : "array"
+              }
+            },
+            "required" : [
+              "start",
+              "end",
+              "meters"
+            ],
+            "type" : "object"
+          },
+          "lens" : {
+            "description" : "Focal length in millimeters for a 36 mm wide picture, when you know it. Otherwise it is found.",
+            "type" : "number"
+          },
+          "path" : {
+            "description" : "The video: .mp4, .mov or .m4v, up to 1800 pictures.",
+            "type" : "string"
+          },
+          "to" : {
+            "description" : "Last second to use. Default its end.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "path"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Find out how the camera of a video moved, so that 3D objects stand firmly in it. In one call and one undo step it adds a camera that moves as in the video, shows the video behind the scene, and puts the floor of the video at height 0 with the middle of the scene on it. Works for a clip where nothing moves but the camera, filmed while walking a step or two. Look at 'quality' in the reply: good, fair or poor, with advice for a better clip. If the floor is wrong, pass 'floor'. The size is a guess until you pass 'known'. Set 'dryRun' to only measure. Takes about as long as the video lasts."
+    },
+    {
+      "changes" : true,
       "name" : "rig_animate",
       "settings" : {
         "properties" : {

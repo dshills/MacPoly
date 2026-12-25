@@ -1567,6 +1567,24 @@ export interface MoveTransferTool {
   readonly travel?: "keep" | "onTheSpot" | "overGround";
 }
 
+export interface MatchVideoTool {
+  /** The video: .mp4, .mov or .m4v, up to 1800 pictures. */
+  readonly path: string;
+  /** Only measure and change nothing. Default false. */
+  readonly dryRun?: boolean;
+  /** A place on the ground, which becomes the middle of the scene. [x, y] in pixels of the video, from its top left. */
+  readonly floor?: readonly number[];
+  /** Picture in which 'floor' was chosen, from 0. Default the middle one. */
+  readonly floorFrame?: number;
+  /** First second of the video to use. Default its start. */
+  readonly from?: number;
+  readonly known?: { readonly end: readonly number[]; readonly meters: number; readonly start: readonly number[]; readonly frame?: number; };
+  /** Focal length in millimeters for a 36 mm wide picture, when you know it. Otherwise it is found. */
+  readonly lens?: number;
+  /** Last second to use. Default its end. */
+  readonly to?: number;
+}
+
 export interface RigAnimateTool {
   /** Clip name, such as Walk. */
   readonly clip: string;
@@ -8559,6 +8577,11 @@ export class Tools {
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
   moveTransfer(settings: MoveTransferTool): Promise<ToolReply> {
     return this.session.tool("move_transfer", settings);
+  }
+
+  /** Find out how the camera of a video moved, so that 3D objects stand firmly in it. In one call and one undo step it adds a camera that moves as in the video, shows the video behind the scene, and puts the floor of the video at height 0 with the middle of the scene on it. Works for a clip where nothing moves but the camera, filmed while walking a step or two. Look at 'quality' in the reply: good, fair or poor, with advice for a better clip. If the floor is wrong, pass 'floor'. The size is a guess until you pass 'known'. Set 'dryRun' to only measure. Takes about as long as the video lasts. */
+  matchVideo(settings: MatchVideoTool): Promise<ToolReply> {
+    return this.session.tool("match_video", settings);
   }
 
   /** Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */
