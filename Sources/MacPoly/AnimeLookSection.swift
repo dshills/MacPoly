@@ -96,17 +96,47 @@ struct AnimeLookSection: View {
     }
 
     private func slider(_ setting: AnimeLook.Setting, _ look: AnimeLook) -> some View {
-        let value = look[keyPath: setting.path], far = setting.key == "fade"
-        // Folds are centimeters wide, flecks and worn edges millimeters. A larger size from a script still fits.
-        let most = far ? 100 : setting.key.hasPrefix("speckle") || setting.key.hasPrefix("wear") ? 0.05 : 0.2
-        let range = !setting.meters ? setting.range : (far ? 0 : 0.001)...max(most, value)
-        return StudioSlider(title: setting.title, value: value, range: range, format: { shown in
-            if !setting.meters { return "\(Int((shown * 100).rounded()))%" }
-            if far { return shown > 0 ? String(format: "%.0f m", shown) : "Never" }
-            return shown < 1 ? String(format: "%.1f cm", shown * 100) : String(format: "%.1f m", shown)
-        }) { value in update { $0[keyPath: setting.path] = value } }
+        AnimeSettingRow(setting: setting, value: look[keyPath: setting.path]) { value in update { $0[keyPath: setting.path] = value } }
             .help(setting.help)
-            .accessibilityIdentifier("macpoly.materials.anime.\(setting.key)")
+    }
+}
+
+/// A slider with its number beside it. The number can be typed too.
+private struct AnimeSettingRow: View {
+    let setting: AnimeLook.Setting
+    let value: Double
+    let change: @MainActor (Double) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(setting.title).font(.system(size: 12)).frame(width: 84, alignment: .leading).lineLimit(1)
+            Slider(value: Binding(get: { setting.position(value) }, set: { change(setting.value(at: $0)) }), in: 0...1)
+                .controlSize(.small)
+                .accessibilityLabel(setting.title)
+                .accessibilityValue(setting.shown(value))
+                .accessibilityIdentifier("macpoly.materials.anime.\(setting.key)")
+            TextField(setting.title, text: $text)
+                .textFieldStyle(.plain).labelsHidden().multilineTextAlignment(.trailing)
+                .font(.system(size: 11.5).monospacedDigit())
+                .padding(.horizontal, 5).padding(.vertical, 2)
+                .background(.primary.opacity(focused ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .frame(width: 60)
+                .focused($focused)
+                .onSubmit(send)
+                .accessibilityLabel("\(setting.title), number")
+                .accessibilityIdentifier("macpoly.materials.anime.\(setting.key).number")
+        }
+        .onAppear { text = setting.shown(value) }
+        .onChange(of: value) { text = setting.shown(value) }
+        .onChange(of: focused) { if !focused { send() } }
+    }
+
+    private func send() {
+        if text != setting.shown(value), let typed = setting.typed(text), typed != value { change(typed) }
+        // What cannot be read goes back to the present value. A new value writes itself when it arrives.
+        else { text = setting.shown(value) }
     }
 }
 

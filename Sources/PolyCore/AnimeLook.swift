@@ -141,6 +141,50 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         public let help: String
         /// Meters instead of a share.
         public var meters = false
+
+        /// A distance across the scene instead of a small size.
+        private var far: Bool { range.lowerBound == 0 }
+
+        /// The value as the app writes it.
+        public func shown(_ value: Double) -> String {
+            func number(_ value: Double, _ digits: Int) -> String {
+                value.formatted(.number.precision(.fractionLength(0...digits)).grouping(.never).locale(Locale(identifier: "en_US")))
+            }
+            if !meters { return number(value * 100, 0) + "%" }
+            if far { return value > 0 ? number(value, 1) + " m" : "Never" }
+            return value < 1 ? number(value * 100, 2) + " cm" : number(value, 2) + " m"
+        }
+
+        /// Reads what someone typed. Without a unit, sizes are centimeters, distances meters and everything else percent.
+        /// Nil when it is no number. Values out of range go to the nearest one that fits.
+        public func typed(_ text: String) -> Double? {
+            var text = text.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: ",", with: ".")
+            if meters, far, text == "never" { return 0 }
+            var scale = !meters ? 0.01 : far ? 1 : 0.01
+            for (unit, size) in meters ? [("mm", 0.001), ("cm", 0.01), ("m", 1)] : [("%", 0.01)] where text.hasSuffix(unit) {
+                text = text.dropLast(unit.count).trimmingCharacters(in: .whitespaces)
+                scale = size
+                break
+            }
+            guard let number = Double(text), number.isFinite else { return nil }
+            return min(max(number * scale, range.lowerBound), range.upperBound)
+        }
+
+        /// Where a value lies on a slider from 0 to 1. Small sizes get as much room as large ones.
+        public func position(_ value: Double) -> Double {
+            if !meters { return (value - range.lowerBound) / (range.upperBound - range.lowerBound) }
+            return min(max(far ? (value / reach).squareRoot() : log(max(value, least) / least) / log(reach / least), 0), 1)
+        }
+
+        public func value(at position: Double) -> Double {
+            if !meters { return range.lowerBound + position * (range.upperBound - range.lowerBound) }
+            return far ? position * position * reach : least * pow(reach / least, position)
+        }
+
+        private var least: Double { max(0.0005, range.lowerBound) }
+
+        /// The largest value on the slider. Larger ones can be typed.
+        private var reach: Double { far ? 100 : key.hasPrefix("speckle") || key.hasPrefix("wear") ? 0.05 : 0.2 }
     }
 
     /// Settings that came later, with the value a project without them has.

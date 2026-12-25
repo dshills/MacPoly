@@ -106,4 +106,29 @@ final class AnimeFigureTests: XCTestCase {
         XCTAssertFalse(look.uses("wearSize"))
         for preset in AnimeLook.Preset.allCases { XCTAssertNoThrow(try AnimeLook(preset).validate(), preset.rawValue) }
     }
+
+    func testSettingsCanBeTyped() throws {
+        func setting(_ key: String) throws -> AnimeLook.Setting { try XCTUnwrap(AnimeLook.settings.first { $0.key == key }) }
+        let wear = try setting("wearSize"), fade = try setting("fade"), edge = try setting("shadowEdge")
+        for (text, meters) in [("0.3", 0.003), ("0,3 cm", 0.003), (" 3 mm ", 0.003), ("3mm", 0.003), ("0.5 m", 0.5), ("2 M", 2), ("0", 0.0001)] {
+            XCTAssertEqual(try XCTUnwrap(wear.typed(text), text), meters, accuracy: 1e-12, text)
+        }
+        XCTAssertEqual(wear.shown(0.003), "0.3 cm")
+        XCTAssertEqual(try XCTUnwrap(edge.typed("-52%")), -0.52, accuracy: 1e-12)
+        XCTAssertEqual(try XCTUnwrap(edge.typed("8")), 0.08, accuracy: 1e-12)
+        XCTAssertEqual(edge.typed("300"), 1)
+        XCTAssertEqual([fade.typed("12"), fade.typed("Never"), fade.typed("0")], [12, 0, 0])
+        XCTAssertEqual([fade.shown(0), fade.shown(12)], ["Never", "12 m"])
+        for text in ["", "abc", "nan", "3 kg", "never"] { XCTAssertNil(wear.typed(text), text) }
+        for setting in AnimeLook.settings {
+            for place in stride(from: 0.0, through: 1, by: 0.125) {
+                let value = setting.value(at: place)
+                XCTAssertTrue(setting.range.contains(value), "\(setting.key) \(value)")
+                XCTAssertEqual(setting.position(value), place, accuracy: 1e-9, setting.key)
+                let typed = try XCTUnwrap(setting.typed(setting.shown(value)), setting.key)
+                XCTAssertEqual(typed, value, accuracy: setting.key == "fade" ? 0.051 : setting.meters ? 0.000051 : 0.0051, "\(setting.key) reads what it shows")
+            }
+        }
+        XCTAssertGreaterThan(wear.position(0.003), 0.3, "Small sizes have room on the slider")
+    }
 }
