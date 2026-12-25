@@ -257,6 +257,34 @@ final class AnimeLookTests: XCTestCase {
         }
     }
 
+    /// A drawn ball keeps its outline behind a pane of glass and in a mirror.
+    func testLinesBehindGlassAndInMirrors() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let tracer = try MetalPathTracer(device: device), size = 160
+        let ball = (MeshHandle.uvSphere(radius: 0.8, segments: 96, rings: 48), Transform.identity, drawn("Ball", [0.9, 0.75, 0.3], .cloth) { ($0.line, $0.tones) = (3, 1) })
+        let wall = (MeshHandle.cube(size: [8, 8, 0.1]), Transform(translation: [0, 0, -1.5]), drawn("Wall", [0.7, 0.8, 0.9], .flat))
+        /// The darkest place on the way across the edge of the ball.
+        func darkest(_ parts: [(MeshHandle, Transform, MaterialResource)], from eye: SIMD3<Double>, to target: SIMD3<Double>, _ name: String) throws -> Int {
+            let made = scene(parts, sun: [0, 2, 6])
+            let picture = try tracer.renderFrame(packet: packet(made, from: eye, to: target, lens: 70, aspect: 1), width: size, height: size,
+                                                 settings: .init(samplesPerPixel: 48, maxBounces: 8, enableDenoiser: false))
+            if let folder = ProcessInfo.processInfo.environment["MACPOLY_ANIME_PICTURES"] { try picture.pngData.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png")) }
+            let bytes = picture.rgba8SRGBBytes
+            return (0..<size / 2).map { x in Int(bytes[(size / 2 * size + x) * 4]) }.min()!
+        }
+        let pane = MaterialResource(name: "Pane", baseColorFactor: .one, roughnessFactor: 0.04, transmissionFactor: 1)
+        let mirror = MaterialResource(name: "Mirror", baseColorFactor: .one, metallicFactor: 1, roughnessFactor: 0.01)
+        let direct = try darkest([ball, wall], from: [0, 0, 7], to: .zero, "line-direct")
+        let behind = try darkest([ball, wall, (.cube(size: [6, 6, 0.05]), Transform(translation: [0, 0, 1.6]), pane)], from: [0, 0, 7], to: .zero, "line-glass")
+        // The camera looks away from the ball, into a mirror that shows it.
+        let mirrored = try darkest([ball, wall, (.cube(size: [9, 9, 0.1]), Transform(translation: [0, 0, 6]), mirror)], from: [0, 0, 2.5], to: [0, 0, 6], "line-mirror")
+        print("ANIME line: direct \(direct), behind glass \(behind), in a mirror \(mirrored)")
+        XCTAssertLessThan(direct, 110)
+        XCTAssertLessThan(behind, 130)
+        // No mirror of the tracer is perfectly sharp, so a thin line six meters away gets softer. Without lines this is above 200.
+        XCTAssertLessThan(mirrored, 175)
+    }
+
     /// Glow makes a pane brighter than its paint, in both views alike.
     func testGlow() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }

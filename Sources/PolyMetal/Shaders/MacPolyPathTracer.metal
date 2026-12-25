@@ -4119,6 +4119,45 @@ kernel void pathtrace_rows_kernel(
             }
             float3 color = emissive + animeSurface(look, baseColor, n, N, V, worldP, localPos * scale,
                 (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, lights, params.lightCount, key, sm.lightMask, cast, paintedShade);
+            // Behind glass and in a mirror the lines are found here, because the picture that the others come from is flat. A few rays
+            // around this one tell whether an edge is closer than the width of a line, which lies on the surface in front.
+            if (bounce > 0u && clearView && look.line > 0.0f && hit.distance > 1e-4f) {
+                float pixels = 2.0f * look.line * max(0.95f * float(params.tileInfo.w) / 1080.0f, 0.55f);
+                float wide = pixels * ptPixelStep(params) * (isOrtho ? 1.0f : travelled), most = 0.0f;
+                float3 side, up;
+                ptMakeOrthoBasis(rayDir, side, up);
+                // One ring at the full width finds outlines, a smaller one the thinner lines inside. All samples of a pixel agree that way.
+                const float turn = rngNextFloat(rng), thin = max(look.inner, 0.05f);
+                for (uint k = 0u; k < 12u && wide > 0.0f && most < 0.999f; ++k) {
+                    const bool outer = k < 8u;
+                    float around = (float(k) + turn) * (outer ? 0.7853982f : 1.5707963f), far = outer ? 1.0f : thin;
+                    ray probe;
+                    probe.origin = rayOrigin;
+                    probe.direction = normalize(worldP + (side * cos(around) + up * sin(around)) * far * wide - rayOrigin);
+                    probe.min_distance = nearRay;
+                    probe.max_distance = 1e6f;
+                    intersector<triangle_data, instancing>::result_type near = inter.intersect(probe, tlas, 0xFFu);
+                    float weight = 1.0f;
+                    if (near.type == intersection_type::triangle) {
+                        PTInstanceMeta other = instances[near.instance_id];
+                        PTSubmeshMeta part = submeshes[other.submeshBaseIndex + min(near.geometry_id, max(other.submeshCount, 1u) - 1u)];
+                        // Where this surface would go on if it were flat.
+                        float slope = dot(probe.direction, Ng);
+                        float flat = abs(slope) > 0.08f ? dot(worldP - rayOrigin, Ng) / slope : near.distance;
+                        float gap = abs(near.distance - flat) / max(isOrtho ? hit.distance : travelled, 1e-4f);
+                        const uint its = materials[part.materialIndex].maps.pointColor.z;
+                        if (near.distance < min(flat, hit.distance) && (its == 0u || gap > 0.004f)) continue;
+                        weight = mix(look.inner * smoothstep(0.0007f, 0.004f, gap), 1.0f, smoothstep(0.012f, 0.045f, gap));
+                        if (part.materialIndex != sm.materialIndex) {
+                            const bool agreed = look.borders && (its == 0u || animeLook(its, tiles).borders);
+                            if (its != 0u && gap < 0.004f && animeLook(its, tiles).line <= 0.0f) weight = 0.0f;
+                            else if (agreed) weight = max(weight, look.inner * 0.85f);
+                        }
+                    }
+                    if (weight >= far * 0.8f) most = max(most, weight);
+                }
+                if (most > 0.0f) color = mix(look.ink, max(color, 0.0f) * look.accent, look.innerTint * mix(1.0f, 0.22f, smoothstep(0.6f, 0.95f, most)));
+            }
             // Lines and film curve of what the camera sees directly follow later. Seen through glass or in a mirror, it keeps its picked color here.
             if (bounce > 0u && clearView && params.film.y >= 0.0f) color = beforeToneMap(color * params.film.x, uint(params.film.y)) / max(params.film.x, 1e-6f);
             radiance += ptIndirect(throughput * color, limit, survival);
