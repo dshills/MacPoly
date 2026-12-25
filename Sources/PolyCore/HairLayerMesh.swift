@@ -44,15 +44,18 @@ struct HairLayerMesh {
     }
 
     /// The front of a lock from its left edge over the ridge to its right edge: across, out, and the way it faces.
-    private static let front: [(Double, Double, SIMD2<Double>)] = [(-1, -0.25, [-0.8, 0.35]), (-0.52, 0.55, [-0.5, 0.85]), (0.06, 1, [0.05, 1]), (0.56, 0.5, [0.55, 0.8]), (1, -0.25, [0.8, 0.35])]
-    /// Where the band of light begins and ends on each of those lines, as shares of its height.
-    private static let glint: [(Double, Double)] = [(0.0, 0.03), (-0.55, 0.35), (-0.3, 1.0), (-1.0, 0.45), (0.05, 0.08)]
+    private static let front: [(Double, Double, SIMD2<Double>)] = [(-1, -0.25, [-0.8, 0.35]), (-0.70, 0.34, [-0.62, 0.75]), (-0.36, 0.78, [-0.34, 0.92]), (0.04, 1, [0.04, 1]),
+                                                                   (0.38, 0.76, [0.36, 0.92]), (0.72, 0.32, [0.64, 0.74]), (1, -0.25, [0.8, 0.35])]
+    /// Where the band of light begins and ends on each of those lines, as shares of its height: teeth of different length.
+    private static let glint: [(Double, Double)] = [(0.0, 0.03), (-0.75, 0.30), (-0.10, 1.0), (-1.1, 0.20), (-0.25, 0.80), (-0.60, 0.25), (0.05, 0.08)]
+    /// The same for the darker root.
+    private static let rootTeeth = [0.02, 0.5, 0.05, 0.65, 0.1, 0.45, 0.0]
 
     /// `width` and `thickness` are those of the widest place, `glow` the middle of the band of light and half its height.
     mutating func add(_ curve: HairCurve, width: Double, thickness: Double, taper: Double, steps: Int, slot: UInt32 = hair, root: Double = 0.45, glow: (at: Double, half: Double)? = nil, twist: Double = 0, dark: Double = 0, isFine: Bool = false,
                       out own: ((SIMD3<Double>) -> SIMD3<Double>)? = nil, roundness: Double = 0.38) {
         // Narrow locks need fewer lines to look round.
-        let lines = isFine ? [0, 2, 4] : Array(Self.front.indices), count = lines.count, power = 1.25 + 5 * pow(1 - taper, 2)
+        let lines = isFine ? [0, 3, 6] : width < 0.075 ? [0, 2, 3, 4, 6] : Array(Self.front.indices), count = lines.count, power = 1.25 + 5 * pow(1 - taper, 2)
         func size(_ t: Double) -> Double {
             let grow = min(1, t / 0.3), smooth = grow * grow * (3 - 2 * grow)
             return (root + (1 - root) * smooth) * max(0, 1 - pow(t, power))
@@ -80,7 +83,7 @@ struct HairLayerMesh {
         var deep = -1
         if slot == Self.hair, dark > 0.02, dark < 0.9, glow.map({ dark < $0.at - $0.half * 1.3 }) ?? true {
             deep = rings.firstIndex { $0[0] > dark } ?? rings.count
-            rings.insert(lines.map { dark * (0.72 + [0.02, 0.45, 0, 0.6, 0.1][$0] * 0.5) }, at: deep)
+            rings.insert(lines.map { dark * (0.72 + Self.rootTeeth[$0] * 0.5) }, at: deep)
             if deep + 1 < rings.count, rings[deep + 1][0] < dark * 1.05, rings[deep + 1][0] == rings[deep + 1][1] { rings.remove(at: deep + 1); if lit > deep { lit -= 1 } }
             if lit >= deep { lit += 1 }
         }
@@ -179,7 +182,7 @@ struct HairLayerGrowth {
             // The tip divides: smaller locks leave the big one on their way and end beside it.
             for part in 1..<max(2, layer.split) where layer.split > 1 {
                 let way = part % 2 == 0 ? 1.0 : -1, far = Double((part + 1) / 2) / Double(max(1, layer.split / 2))
-                lock(middle, layer, off: off + way * layer.width * 0.45, low: low + layer.thickness * 0.15 * way, share: share * (1 - 0.16 * far - 0.05 * next(0...1)), wide: layer.width * 0.42, away: way * layer.width * (0.75 + 0.5 * far), from: next(0.42...0.58), isUnder: isUnder, isFree: isFree)
+                lock(middle, layer, off: off + way * layer.width * 0.45, low: low + layer.thickness * 0.15 * way, share: share * (1 - 0.16 * far - 0.05 * next(0...1)), wide: layer.width * 0.42, away: way * layer.width * (0.75 + 0.5 * far), from: next(0.28...0.46), isUnder: isUnder, isFree: isFree)
             }
         }
         for _ in 0..<max(0, layer.strays) {
@@ -192,7 +195,7 @@ struct HairLayerGrowth {
     /// One lock beside a guide. `away` is how far its tip leaves the guide to the side, and `lift` how far out.
     private mutating func lock(_ middle: HairCurve, _ layer: HairLayer, off: Double, low: Double, share: Double, wide: Double, away: Double = 0, lift: Double = 0, from: Double = 0, isUnder: Bool, isFree: Bool) {
         let phase = next(0...(2 * .pi)), sway = next() * layer.mess * 0.03, hand = next() < 0 ? -1.0 : 1, long = middle.length * share * (1 - from)
-        let turns = max(1, long * 1.8) * (1 + layer.curl), steps = max(8, Int(long * (wide < 0.03 ? 15 : 10) + 2 * layer.bend + turns * layer.curl * 8)), fine = steps * 2
+        let turns = max(1, long * 1.8) * (1 + layer.curl), steps = max(8, Int(long * (wide < 0.03 ? 15 : 12) + 2 * layer.bend + turns * layer.curl * 8)), fine = steps * 2
         let line = (0...fine).map { i -> SIMD3<Double> in
             let own = Double(i) / Double(fine), t = from + (1 - from) * own, at = middle.at(t * share), way = middle.way(t * share), out = HairLayerMesh.round(at)
             let flat = out - way * simd_dot(out, way), up = simd_length(flat) > 1e-4 ? simd_normalize(flat) : [0, 0, 1], side = simd_cross(way, up)
