@@ -87,10 +87,11 @@ typedef struct { mp_scene *scene; char id[37]; } mp_collection;
 typedef struct { mp_object object; char id[37]; } mp_modifier;
 
 /* The parts of a mesh an operation works on. Numbers start at 0, in the order of mp_read_mesh. */
-typedef struct { mp_integers vertices, edges, faces; const char *target; } mp_parts;
+typedef struct { mp_integers vertices, edges, faces; const char *target, *part; } mp_parts;
 mp_parts mp_faces(const int *numbers, size_t count);
 mp_parts mp_edges(const int *numbers, size_t count);
 mp_parts mp_vertices(const int *numbers, size_t count);
+mp_parts mp_part(const char *words); /* In words, such as "top rim" or "vertical edges". Still right after the shape changed. */
 extern const mp_parts MP_ALL;         /* The whole mesh. */
 extern const mp_parts MP_LAST_RESULT; /* What the previous operation on the object made. */
 

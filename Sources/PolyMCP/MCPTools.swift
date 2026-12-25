@@ -320,24 +320,14 @@ internal struct MCPToolRegistry: Sendable {
         ),
 
         // 21-27: Mesh & Topology Editing
-        MCPToolSchema(
-            name: "mesh_select_faces",
-            description: "Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.",
-            inputSchema: MCPSchemaBuilder.object(
-                properties: [
-                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "direction": MCPSchemaBuilder.string("Normal direction selector.", enumValues: ["+X", "-X", "+Y", "-Y", "+Z", "-Z", "all"]),
-                    "angleToleranceDegrees": MCPSchemaBuilder.number("Max angle from target direction in degrees (default 35).")
-                ],
-                required: ["object", "direction"]
-            )
-        ),
+        selectFacesSchema,
         MCPToolSchema(
             name: "mesh_extrude",
-            description: "Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.",
+            description: "Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "part": partSetting("\"top\" or \"front and left\""),
                     "faceIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit face IDs to extrude."),
                     "faceDirection": MCPSchemaBuilder.string("Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all."),
                     "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
@@ -350,10 +340,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "mesh_inset",
-            description: "Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.",
+            description: "Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "part": partSetting("\"top\" or \"front and left\""),
                     "faceIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit face IDs to inset."),
                     "faceDirection": MCPSchemaBuilder.string("AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all)."),
                     "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
@@ -5945,32 +5936,8 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - 21-27: Mesh & Topology Editing Handlers
 
-    private func handleMeshSelectFaces(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let (obj, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
-        let direction = try requireString("direction", in: args)
-        let tolerance = args["angleToleranceDegrees"]?.doubleValue ?? 35.0
-        let matched = try selectFacesByDirection(mesh: mesh, direction: direction, angleToleranceDegrees: tolerance)
-
-        var sel = await host.readSelection()
-        sel.mode = .edit
-        sel.domain = .face
-        sel.selectedObjectIDs = [obj.id]
-        sel.activeObjectID = obj.id
-        sel.clearComponentSelection()
-        sel.selectedFaceIDs = Set(matched)
-        sel.activeElementID = matched.first
-        await host.setSelection(sel)
-
-        return .json(.object([
-            "objectID": .string(obj.id.uuidString),
-            "direction": .string(direction),
-            "count": .int(Int64(matched.count)),
-            "faceIDs": .array(matched.map { .int(Int64($0)) })
-        ]))
-    }
-
     private func handleMeshExtrude(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let args = try await withPart(args, domains: [.face])
         let snapshot = await host.readSnapshot()
         let selection = await host.readSelection()
         let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
@@ -6032,6 +5999,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleMeshInset(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let args = try await withPart(args, domains: [.face])
         let snapshot = await host.readSnapshot()
         let selection = await host.readSelection()
         let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
