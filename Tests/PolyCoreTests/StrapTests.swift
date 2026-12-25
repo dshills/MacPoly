@@ -136,6 +136,18 @@ final class StrapTests: XCTestCase {
         XCTAssertEqual(after.materials.count, scene.materials.count)
     }
 
+    func testTightBootsTakeTheirGear() throws {
+        for build in CharacterBody.Build.allCases {
+            let (bare, id) = try figure(build)
+            for length in [0.6, 1, 1.2] { for looseness in [0, 0.05, 0.2] {
+                XCTAssertNoThrow(try {
+                    let scene = try apply(bare.dressCommand([Garment(.boots, looseness: looseness, length: length)], on: id).command, bare)
+                    _ = try scene.strapSetCommand(.boots, on: id)
+                }(), "\(build) looseness \(looseness) length \(length)")
+            } }
+        }
+    }
+
     func testClothesPushAStrapOutward() throws {
         func girth(_ clothes: [Garment]) throws -> Double {
             let (scene, id) = try figure(wearing: clothes), spots = try scene.strapSurface(of: id).around(.init(around: .waist), part: .waist, width: 0.04, count: 40)
