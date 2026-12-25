@@ -94,8 +94,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
         public var face: FaceShape {
             switch self {
             case .classic: FaceShape(.anime)
-            case .fighter: FaceShape(.anime, [.faceLength: 0.32, .faceWidth: -0.45, .jaw: -0.25, .cheeks: 0.05, .chin: 0.45, .blush: -0.45, .eyeTilt: 0.60, .eyeWidth: 0.45, .eyeHeight: 0.20, .upperLid: 0.80, .lashes: 0.40, .lashTips: 0.5, .lowerLashes: -0.4, .iris: 0.40,
-                                              .browTilt: 0.52, .browArch: -0.25, .browThickness: 0.05, .browHeight: -0.40, .noseSize: -0.2, .noseLevel: 0.25, .noseShade: -0.4, .mouthWidth: 0.50, .mouthLevel: 0.25, .lips: -0.05, .lipColor: 0.45])
+            case .fighter: FaceShape(.anime, [.faceLength: 0.15, .faceWidth: -0.45, .jaw: -0.55, .cheeks: -0.6, .chin: 0.45, .blush: -0.3, .eyeTilt: 0.8, .eyeWidth: 0.45, .eyeHeight: 0.3, .upperLid: 1, .lashes: 0.5, .lashTips: 0.6, .lowerLashes: -0.4, .iris: 0.1, .browTilt: 0.75, .browArch: 0.6, .browThickness: 0.6, .browHeight: 0.25, .noseSize: -0.2, .noseLevel: 0.05, .noseShade: -0.4, .mouthWidth: 0.45, .mouthLevel: 0.05, .lips: 0.5, .lipColor: 0.95])
             case .gentle: FaceShape(.anime, [.eyeTilt: -0.5, .eyeHeight: 0.55, .upperLid: -0.4, .iris: 0.45, .highlight: 0.5, .browTilt: -0.35, .browThickness: -0.35, .browHeight: 0.35, .jaw: -0.35, .noseSize: -0.4, .mouthWidth: -0.2])
             }
         }
@@ -265,14 +264,15 @@ extension DetailedBody {
             let e = eye
             var d = Egg(c: [0, 0.615, -0.045], r: [0.335, 0.385, 0.415]).d(p)
             // The face hangs from the skull as one body, whose outline runs in a single curve from the temple over the cheek to the chin.
-            let y = max(p.y, 0.004), low = 1 - ease(0, 0.12, y), side = Self.along(y, 1) * (1 + wide / 0.29) + jaw * (0.042 * exp(-pow((y - 0.13) / 0.085, 2)) + 0.012 * exp(-pow(y / 0.05, 2))) + cheeks * 0.022 * exp(-pow((y - 0.29) / 0.07, 2))
+            let y = max(p.y, 0.004), low = 1 - ease(0, 0.12, y), side = Self.along(y, 1) * (1 + wide / 0.29) + jaw * (jaw < 0 ? 0.050 * exp(-pow((y - 0.185) / 0.130, 2)) : 0.042 * exp(-pow((y - 0.13) / 0.085, 2)) + 0.012 * exp(-pow(y / 0.05, 2))) + cheeks * 0.022 * exp(-pow((y - 0.29) / 0.07, 2))
             let front = Self.along(y, 2) + chin * 0.026 * low, rear = Self.along(y, 3), middle = (front + rear) / 2, deep = (front - rear) / 2
             let n = 2.25, k = pow(pow(abs(p.x) / side, n) + pow(abs(p.z - middle) / deep, n), 1 / n)
             var face = (k - 1) * min(side, deep) * mixd(0.92, 0.66, low)
             face = smax(face, 0.006 - 0.012 * chin - p.y, 0.045)
             face = smax(face, p.y - 0.70, 0.10)
             d = smin(d, face, 0.07)
-            d = smin(d, Egg(c: [0.173 + 0.012 * cheeks, mixd(noseY, e.y, 0.16), 0.180], r: [0.088, 0.108, 0.112 + 0.012 * cheeks]).d(p), 0.105)
+            // A slim jaw takes the cheek along, or the outline would turn a corner there.
+            d = smin(d, Egg(c: [0.173 + 0.012 * cheeks + 0.5 * wide + 0.050 * min(0, jaw), mixd(noseY, e.y, 0.16) - 0.045 * min(0, jaw), 0.180], r: [0.088, 0.108, 0.112 + 0.012 * cheeks]).d(p), 0.105)
             // Room around the eyes, and a soft surface that carries the lids.
             d = smax(d, -Egg(c: [e.x, e.y + 0.012, 0.425], r: [0.124, 0.078, 0.122]).d(p), 0.07)
             d = smin(d, simd_length(p - e.ball) - e.radius * 1.045, 0.028)
