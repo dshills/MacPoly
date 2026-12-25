@@ -26,4 +26,22 @@ final class OutfitStorageTests: XCTestCase {
         XCTAssertEqual(off.objects[hero]?.kind.meshData?.modifiers.count, 0)
         XCTAssertEqual(off.garments(on: hero), [])
     }
+
+    /// A version without gloves says that it is too old, instead of calling the project broken.
+    func testGlovesHaveAFeatureNameOfTheirOwn() throws {
+        func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
+        let bare = try run(empty.characterCommand(CharacterBody(.tall), name: "Hero", objectID: hero, moves: .init(moves: [])).command, empty)
+        XCTAssertFalse(try PackageFeature.requirements(for: run(bare.dressCommand([Garment(.boots)], on: hero).command, bare), limits: .default).features.contains("gloves.v1"))
+        let scene = try run(bare.dressCommand([Garment(.gloves)], on: hero).command, bare), url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+        XCTAssertTrue(manifest.requiredFeatures.contains("gloves.v1"))
+        XCTAssertEqual(try PackageReader().read(at: url).snapshot.semanticHash(), scene.semanticHash())
+        // Projects that were saved before the name existed still open. Nothing else may be missing.
+        manifest.requiredFeatures.removeAll { $0 == "gloves.v1" }
+        XCTAssertNoThrow(try PackageFeature.validate(manifest: manifest, snapshot: scene, limits: .default))
+        manifest.requiredFeatures.removeAll { $0 == "outfits.v1" }
+        XCTAssertThrowsError(try PackageFeature.validate(manifest: manifest, snapshot: scene, limits: .default))
+    }
 }

@@ -1593,6 +1593,7 @@
 		BA3A0BAC2DBB784443870B3B /* GLBCameraLens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B6F09990BA262CAA86ABD78 /* GLBCameraLens.swift */; };
 		BA6265AE89E7674366B0BB3F /* ModifierCertificateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B78581EE222496AD5641E03 /* ModifierCertificateTests.swift */; };
 		BAA3F2A64F47607725E0DE73 /* AssetToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9A44F12DB2AEAC0C4793FA9 /* AssetToolTests.swift */; };
+		BAAE013B31E168C474760A4C /* HandResting.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6D517F117584070DEFD9D4A /* HandResting.swift */; };
 		BAAE0EA014EF5F8C5A921834 /* CanvasRaster.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E939A33DDBF77F51628E367 /* CanvasRaster.swift */; };
 		BAF424791996C8A974B4E9F6 /* PropertyAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA4EB2899DFDCD5F1CCD17E4 /* PropertyAnimation.swift */; };
 		BB0E609EB6C5FA956E83D030 /* EditableLoft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 715E33603566FDC6333983E7 /* EditableLoft.swift */; };
@@ -4486,6 +4487,7 @@
 		C65E33574F8C086660EF2DDA /* LibraryPhysics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryPhysics.swift; sourceTree = "<group>"; };
 		C67844E51E7B0EE04F3AB3CC /* ColorStroke.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorStroke.swift; sourceTree = "<group>"; };
 		C6BE005E978C0FF34015F63B /* PhysicsTestShapes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsTestShapes.swift; sourceTree = "<group>"; };
+		C6D517F117584070DEFD9D4A /* HandResting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandResting.swift; sourceTree = "<group>"; };
 		C7036A7EE9C32D2A36FFF5D6 /* ShapingModifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShapingModifier.swift; sourceTree = "<group>"; };
 		C7078F1185CE8C5F058F597E /* AssetImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssetImport.swift; sourceTree = "<group>"; };
 		C7278485959173118FE287C7 /* SculptFoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SculptFoldTests.swift; sourceTree = "<group>"; };
@@ -6552,6 +6554,7 @@
 				D7CCFAF6E005977CCAA1BFE3 /* HairMotion.swift */,
 				FEFB2A6B594874DD2D79ECCF /* HandPlacement.swift */,
 				615B1C97A80BBFC6B37D4CFA /* HandPosing.swift */,
+				C6D517F117584070DEFD9D4A /* HandResting.swift */,
 				57B3FCA0984A98BEB4D42233 /* HandSeating.swift */,
 				C7AE1F5563956A7C117DC36B /* HollowCollision.swift */,
 				432E35F458668CD6457810B3 /* LightBaker.swift */,
@@ -10443,6 +10446,7 @@
 				6D7D7A9DFED3C72D9A55810A /* HairMotion.swift in Sources */,
 				CBCBE72FC3415F85CD8FED9F /* HandPlacement.swift in Sources */,
 				6D9F601A437E64670A511FCC /* HandPosing.swift in Sources */,
+				BAAE013B31E168C474760A4C /* HandResting.swift in Sources */,
 				B20020F97DC76E5E95A78A8D /* HandSeating.swift in Sources */,
 				863DFC96A987B5CCD22C3FB0 /* HollowCollision.swift in Sources */,
 				7CB3BB78AD648CA84C231F66 /* LightBaker.swift in Sources */,
