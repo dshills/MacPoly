@@ -103,8 +103,8 @@ public extension EnvironmentSettings {
         return next
     }
 
-    /// How much more of a night sky's light matte surfaces get than mirrors do. A deep night at the usual setting puts white things a
-    /// little above the sky behind them, so that shapes and colors can be made out. 1 for every other sky.
+    /// How much more of a night sky's light matte surfaces get than mirrors do. In a deep night at the usual setting this is
+    /// four times as much, so that shapes and colors can be made out. 1 for every other sky.
     var nightLift: Double {
         let night = sunSky?.nightAmount ?? (showsSoftAurora ? 1 : 0)
         guard night > 0, ambientIntensity > 0 else { return 1 }
