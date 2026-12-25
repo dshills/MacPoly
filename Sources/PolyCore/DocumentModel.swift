@@ -158,6 +158,16 @@ private indirect enum Apart<Value: Sendable & Hashable>: Sendable, Hashable {
     }
 }
 
+/// What hardly any object has, behind one reference together, so that a plain object pays 8 bytes for all of it.
+/// Something new that few objects need belongs here: a line in this list, and a property like `hair` in `SceneObject`.
+private struct RareParts: Sendable, Hashable {
+    // Each by its own reference as well, so that reading one never copies the others.
+    var force: Apart<ForceField> = .none
+    var hair: Apart<HairStyle> = .none
+    var garment: Apart<Garment> = .none
+    var source: Apart<ImportSource> = .none
+}
+
 public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     public let id: ObjectID
     public var name: String
@@ -198,28 +208,30 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
     private var particlesApart: Apart<ParticleEmitter>
     /// The force that this empty object puts into the scene. Nil on ordinary objects.
     public var forceField: ForceField? {
-        get { forceApart.value }
-        set { forceApart = Apart(newValue) }
+        get { rare.force.value }
+        set { rare.force = Apart(newValue) }
     }
-    private var forceApart: Apart<ForceField>
     /// The settings that made this hair, so that they can be changed. Nil on everything else.
     public var hair: HairStyle? {
-        get { hairApart.value }
-        set { hairApart = Apart(newValue) }
+        get { rare.hair.value }
+        set { rare.hair = Apart(newValue) }
     }
-    private var hairApart: Apart<HairStyle>
     /// The settings that made this piece of clothing, so that it can be fitted again. Nil on everything else.
     public var garment: Garment? {
-        get { garmentApart.value }
-        set { garmentApart = Apart(newValue) }
+        get { rare.garment.value }
+        set { rare.garment = Apart(newValue) }
     }
-    private var garmentApart: Apart<Garment>
     /// The file that this object came from, so that a changed file can replace it. Nil on everything made here.
     public var importSource: ImportSource? {
-        get { importApart.value }
-        set { importApart = Apart(newValue) }
+        get { rare.source.value }
+        set { rare.source = Apart(newValue) }
     }
-    private var importApart: Apart<ImportSource>
+    private var rareApart: Apart<RareParts>
+    /// Nothing in it is stored as nothing at all, so that an object whose hair was taken away equals one that never had any.
+    private var rare: RareParts {
+        get { rareApart.value ?? RareParts() }
+        set { rareApart = newValue == RareParts() ? .none : .some(newValue) }
+    }
 
     public init(
         id: ObjectID = ObjectID(),
@@ -259,10 +271,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.physicsApart = Apart(physics)
         self.volumeApart = Apart(volume)
         self.particlesApart = Apart(particles)
-        self.forceApart = Apart(forceField)
-        self.hairApart = Apart(hair)
-        self.garmentApart = Apart(garment)
-        self.importApart = Apart(importSource)
+        self.rareApart = .none
+        rare = RareParts(force: Apart(forceField), hair: Apart(hair), garment: Apart(garment), source: Apart(importSource))
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -289,10 +299,11 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         physicsApart = Apart(try c.decodeIfPresent(ObjectPhysics.self, forKey: .physics))
         volumeApart = Apart(try c.decodeIfPresent(SceneVolume.self, forKey: .volume))
         particlesApart = Apart(try c.decodeIfPresent(ParticleEmitter.self, forKey: .particles))
-        forceApart = Apart(try c.decodeIfPresent(ForceField.self, forKey: .forceField))
-        hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
-        garmentApart = Apart(try c.decodeIfPresent(Garment.self, forKey: .garment))
-        importApart = Apart(try c.decodeIfPresent(ImportSource.self, forKey: .importSource))
+        rareApart = .none
+        rare = RareParts(force: Apart(try c.decodeIfPresent(ForceField.self, forKey: .forceField)),
+                         hair: Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair)),
+                         garment: Apart(try c.decodeIfPresent(Garment.self, forKey: .garment)),
+                         source: Apart(try c.decodeIfPresent(ImportSource.self, forKey: .importSource)))
     }
 
     public func encode(to encoder: any Encoder) throws {

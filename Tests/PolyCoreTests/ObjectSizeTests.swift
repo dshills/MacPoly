@@ -29,7 +29,34 @@ final class ObjectSizeTests: XCTestCase {
         let data = try JSONEncoder().encode(object)
         keys = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
         // A new property of SceneObject needs a line in its `encode(to:)`.
-        XCTAssertEqual(keys.count, Mirror(reflecting: object).children.count)
+        let children = Mirror(reflecting: object).children
+        let group = try XCTUnwrap(children.first { $0.label == "rareApart" }), rare = try XCTUnwrap(Mirror(reflecting: group.value).children.first)
+        XCTAssertEqual(keys.count, children.count - 1 + Mirror(reflecting: rare.value).children.count)
         XCTAssertEqual(try JSONDecoder().decode(SceneObject.self, from: data), object)
+    }
+
+    /// Force field, hair, clothes and the file of an import share one reference. Nobody may notice.
+    func testRarePartsDoNotTouchEachOther() throws {
+        let plain = SceneObject(name: "Scarf", collectionID: CollectionID(), kind: .empty)
+        let source = ImportSource(file: "crate.glb", place: "", part: "Crate")
+        var object = plain
+        object.garment = Garment(.shirt)
+        let before = object
+        object.hair = HairStyle(.short)
+        object.forceField = ForceField()
+        object.importSource = source
+        XCTAssertEqual(object.garment, Garment(.shirt)); XCTAssertEqual(object.hair, HairStyle(.short))
+        XCTAssertEqual(object.forceField, ForceField()); XCTAssertEqual(object.importSource, source)
+        XCTAssertNil(before.hair, "A copy made earlier must not change.")
+        XCTAssertNotEqual(before, object)
+        object.hair = nil; object.forceField = nil; object.importSource = nil
+        XCTAssertEqual(object, before); XCTAssertEqual(object.hashValue, before.hashValue)
+        object.garment = nil
+        XCTAssertEqual(object, plain, "Taking the last one away gives a plain object again.")
+        XCTAssertEqual(object.hashValue, plain.hashValue)
+        var made = SceneObject(id: plain.id, name: "Scarf", collectionID: plain.collectionID, kind: .empty, hair: HairStyle(.short))
+        XCTAssertEqual(try JSONDecoder().decode(SceneObject.self, from: JSONEncoder().encode(made)), made)
+        made.hair = nil
+        XCTAssertEqual(made, plain)
     }
 }
