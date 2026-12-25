@@ -27,7 +27,7 @@ extension CharacterBody {
         for level in 0..<levels {
             try Task.checkCancellation()
             figure.divide()
-            figure.roundHairline(level == 0 ? 20 : 12)
+            figure.roundHairline(level == 0 ? (shape.face.isAnime ? 60 : 20) : shape.face.isAnime ? 30 : 12)
         }
         try figure.settle(on: shape)
         figure.closeLips(shape)
@@ -61,9 +61,23 @@ extension CharacterBody {
         figure.points = form.resting(figure.points, region)
 
         let slots = shape.face.isAnime ? Part.allCases : Part.natural, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
-        let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
+        var mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
                                                faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh
             .smoothlyShaded()
+        if shape.face.isAnime {
+            // A soft blush under the eyes. It is painted on the points, so anybody can paint over it.
+            let f = shape.face, skinSlot = place[.skin]!, middle = SIMD2(f.eye.x + 0.018, (f.eye.y - f.eye.low + f.noseY) / 2 + 0.012)
+            let tones = figure.points.enumerated().map { i, p -> SIMD4<Float> in
+                guard i < skin, p.z > u * 0.1 else { return .one }
+                let d = SIMD2(abs(p.x) / u, (p.y - shape.s.chin) / u) - middle, amount = exp(-(d.x * d.x / 0.0036 + d.y * d.y / 0.0011))
+                return amount < 0.02 ? .one : SIMD4(1, Float(1 - 0.26 * amount), Float(1 - 0.24 * amount), 1)
+            }
+            let tone = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), tones))
+            var corners = [SIMD4<Float>](repeating: .one, count: mesh.corners.count)
+            for face in mesh.faces where face.materialSlot == skinSlot { for c in Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount) { corners[c] = tone[mesh.corners[c].vertexID] ?? .one } }
+            mesh = try mesh.addingColorLayer(name: "Blush", colors: corners)
+            if let layer = mesh.colorLayers.first, !layer.render { mesh = try mesh.settingRenderColorLayer(layer.id) }
+        }
         var weights = [UInt64: VertexSkinInfluence](minimumCapacity: figure.points.count)
         for (vertex, pull) in zip(mesh.vertices, figure.pulls) { weights[vertex.id] = pull.influence }
         return Made(mesh: mesh, skeleton: rig, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights), slots: slots,
