@@ -8213,6 +8213,11 @@
       "type" : "number"
     },
     {
+      "name" : "tintDepth",
+      "required" : false,
+      "type" : "number"
+    },
+    {
       "name" : "dispersion",
       "required" : false,
       "type" : "number"

@@ -799,6 +799,7 @@ MATERIAL_SETTINGS = {
     'sheen_roughness': 'sheenRoughness',
     'transmission': 'transmission',
     'ior': 'ior',
+    'tint_depth': 'tintDepth',
     'dispersion': 'dispersion',
     'iridescence': 'iridescence',
     'iridescence_thickness_nm': 'iridescenceThicknessNM',

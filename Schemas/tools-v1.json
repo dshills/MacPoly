@@ -2743,6 +2743,9 @@
                     ],
                     "type" : "string"
                   },
+                  "tintDepth" : {
+                    "type" : "number"
+                  },
                   "transmission" : {
                     "type" : "number"
                   }
@@ -10301,6 +10304,10 @@
               "celestialStarfield"
             ],
             "type" : "string"
+          },
+          "tintDepth" : {
+            "description" : "How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).",
+            "type" : "number"
           },
           "transmission" : {
             "description" : "Light through glass, 0 to 1.",

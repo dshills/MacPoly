@@ -5217,6 +5217,7 @@ pub struct MaterialSettings<'a> {
     pub sheen_roughness: Option<f64>,
     pub transmission: Option<f64>,
     pub ior: Option<f64>,
+    pub tint_depth: Option<f64>,
     pub dispersion: Option<f64>,
     pub iridescence: Option<f64>,
     pub iridescence_thickness_nm: Option<f64>,
@@ -5244,6 +5245,7 @@ impl Fields for MaterialSettings<'_> {
         out.optional("sheenRoughness", &self.sheen_roughness);
         out.optional("transmission", &self.transmission);
         out.optional("ior", &self.ior);
+        out.optional("tintDepth", &self.tint_depth);
         out.optional("dispersion", &self.dispersion);
         out.optional("iridescence", &self.iridescence);
         out.optional("iridescenceThicknessNM", &self.iridescence_thickness_nm);

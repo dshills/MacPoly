@@ -1992,6 +1992,7 @@ type MaterialSettings struct {
 	SheenRoughness         *float64 `json:"sheenRoughness,omitempty"`
 	Transmission           *float64 `json:"transmission,omitempty"`
 	Ior                    *float64 `json:"ior,omitempty"`
+	TintDepth              *float64 `json:"tintDepth,omitempty"`
 	Dispersion             *float64 `json:"dispersion,omitempty"`
 	Iridescence            *float64 `json:"iridescence,omitempty"`
 	IridescenceThicknessNm *float64 `json:"iridescenceThicknessNM,omitempty"`

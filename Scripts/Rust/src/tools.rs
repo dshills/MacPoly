@@ -5005,6 +5005,8 @@ pub struct MaterialCreateTool<'a> {
     pub subsurface_color: Option<Vector>,
     /// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
     pub surface_pattern: Option<&'a str>,
+    /// How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
+    pub tint_depth: Option<f64>,
     /// Light through glass, 0 to 1.
     pub transmission: Option<f64>,
 }
@@ -5027,6 +5029,7 @@ impl Fields for MaterialCreateTool<'_> {
         out.optional("subsurface", &self.subsurface);
         out.optional("subsurfaceColor", &self.subsurface_color);
         out.optional("surfacePattern", &self.surface_pattern);
+        out.optional("tintDepth", &self.tint_depth);
         out.optional("transmission", &self.transmission);
     }
 }

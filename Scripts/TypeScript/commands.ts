@@ -1307,6 +1307,7 @@ export interface MaterialSettings {
   sheenRoughness?: number;
   transmission?: number;
   ior?: number;
+  tintDepth?: number;
   dispersion?: number;
   iridescence?: number;
   iridescenceThicknessNM?: number;

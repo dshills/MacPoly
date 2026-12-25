@@ -3613,6 +3613,7 @@ typedef struct {
     mp_number subsurface; /* Light through skin, wax or leaves, 0 to 1 (default 0). */
     mp_vector subsurface_color; /* Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
     const char *surface_pattern; /* Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
+    mp_number tint_depth; /* How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0). */
     mp_number transmission; /* Light through glass, 0 to 1. */
 } mp_tool_material_create_settings;
 /* Create a material, from a preset or your own values. */
@@ -3635,6 +3636,7 @@ static inline mp_tool_reply mp_tool_material_create(mp_scene *scene, mp_tool_mat
     mp_set_number(&w, "subsurface", settings.subsurface);
     mp_set_vector(&w, "subsurfaceColor", settings.subsurface_color);
     mp_set_text(&w, "surfacePattern", settings.surface_pattern);
+    mp_set_number(&w, "tintDepth", settings.tint_depth);
     mp_set_number(&w, "transmission", settings.transmission);
     return mp_tool(scene, "material_create", mp_end(&w));
 }

@@ -207,6 +207,12 @@ New projects have the field `realisticSurfaces` in `scene.json` and the required
 
 An object whose Game Asset collision was fitted with **Keep Openings Free** stores the corners of each convex hull, up to 64 per hull. The project then has the required feature `hollow-collision.v1`, and earlier versions of MacPoly refuse to open it. Projects without fitted hulls are written as before.
 
+### 2.19 Color by depth needs reader 1.17.0
+
+A project with a clear material whose [color depends on depth](REAL_MATERIALS.md#color-that-depends-on-depth), such as honey, has the required feature `tint-depth.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before.
+
+- Blender files tint the surface instead, and the export report says so.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
