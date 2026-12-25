@@ -23,6 +23,8 @@ final class ObjectReferenceCoverageTests: XCTestCase {
             "WaveSettings.center", "SceneObject.parentID", "CameraFocus.objectID", "RenderSettings.activeCameraID", "ActionMarker.camera",
             "CollisionGeometry.convexHull", "CollisionGeometry.mesh", "DetailLevel.Source.authored", "PhysicsFabric.pinTarget", "PhysicsJoint.first",
             "PhysicsJoint.second", "RigCarrier.objectID", "ParticleEmitter.Look.objects"],
+        "the light forgets it, and an empty list stays empty (removeFromLightReach)": ["LightReach.only", "LightReach.except"],
+        "the sky stays where it is, without a lamp for its sun (removeFromLightReach)": ["SunSky.sunLightID"],
         "the bond goes, and pieces without their original stay as they are (DocumentSnapshot.pruneEffects)": [
             "ShatterGroup.original", "ShatterGroup.Bond.a", "ShatterGroup.Bond.b"],
         "refuses the deletion": ["ObjectConstraintKind.childOf", "ObjectConstraintKind.followCurve", "ActionSlot.source", "ActionSlot.target",

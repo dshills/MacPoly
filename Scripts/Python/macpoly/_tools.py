@@ -1243,6 +1243,64 @@ class Tools:
         """
         return self._run('object_shatter', {"action": action, "focus": focus, "focusStrength": focus_strength, "hold": hold, "insideMaterial": inside_material, "mass": mass, "object": object, "pieces": pieces, "seed": seed, "strength": strength})
 
+    def light_edit(self, *, action: Literal["set", "inspect"], light: str, casts_shadows: bool | None = None, color: Vector | None = None, except_objects: Sequence[str] | None = None, exposure: float | None = None, group: str | None = None, height: float | None = None, inner_cone: float | None = None, intensity: float | None = None, only_objects: Sequence[str] | None = None, outer_cone: float | None = None, outline: Literal["rectangle", "ellipse"] | None = None, picture_path: str | None = None, profile: str | None = None, profile_path: str | None = None, size: float | None = None, sun_angle: float | None = None, temperature: float | None = None, width: float | None = None) -> Any:
+        """Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
+
+        action: set changes the light. inspect only reports it.
+        light: Light name or UUID.
+        casts_shadows: Whether objects block this light.
+        color: Linear RGB color. The temperature multiplies it.
+        except_objects: The light falls on everything but these. An empty list means everything.
+        exposure: Stops, -20 to 20. Each step up doubles the light.
+        group: Name shared by lights that are mixed together after rendering. null leaves the group.
+        height: Height of an area light in meters.
+        inner_cone: Half angle in degrees where a spot light starts to fade.
+        intensity: Strength before exposure. 0 or more.
+        only_objects: The light falls on these objects only. An empty list means none.
+        outer_cone: Half angle in degrees where a spot light ends, up to 90.
+        outline: Outline of an area light.
+        picture_path: Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.
+        profile: How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again.
+        profile_path: Path to an .ies file from a lamp maker, instead of profile.
+        size: Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.
+        sun_angle: Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.
+        temperature: Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone.
+        width: Width of an area light in meters.
+        """
+        return self._run('light_edit', {"action": action, "light": light, "castsShadows": casts_shadows, "color": color, "exceptObjects": except_objects, "exposure": exposure, "group": group, "height": height, "innerCone": inner_cone, "intensity": intensity, "onlyObjects": only_objects, "outerCone": outer_cone, "outline": outline, "picturePath": picture_path, "profile": profile, "profilePath": profile_path, "size": size, "sunAngle": sun_angle, "temperature": temperature, "width": width})
+
+    def sky_edit(self, *, action: Literal["set", "remove", "inspect"], azimuth: float | None = None, date: str | None = None, elevation: float | None = None, haze: float | None = None, latitude: float | None = None, longitude: float | None = None, north: float | None = None, sun_light: str | None = None, time: str | None = None, utc_offset: float | None = None) -> Any:
+        """Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
+
+        action: set uses this sky. remove goes back to the preset sky. inspect only reports it.
+        azimuth: Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.
+        date: Date there, as YYYY-MM-DD.
+        elevation: Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.
+        haze: 0 is mountain air, 1 a milky summer day. The default is 0.25.
+        latitude: Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
+        longitude: Place in degrees, positive to the east.
+        north: Turns north clockwise from -Z, in degrees. East is +X at 0.
+        sun_light: Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.
+        time: Time on clocks there, as HH:MM from 00:00 to 23:59.
+        utc_offset: Hours that clocks there are ahead of UTC, with daylight saving time.
+        """
+        return self._run('sky_edit', {"action": action, "azimuth": azimuth, "date": date, "elevation": elevation, "haze": haze, "latitude": latitude, "longitude": longitude, "north": north, "sunLight": sun_light, "time": time, "utcOffset": utc_offset})
+
+    def light_mix(self, *, action: Literal["inspect", "picture", "apply"], camera: str | None = None, frame: int | None = None, height: int | None = None, include_image: bool | None = None, mixes: Sequence[Mapping[str, Any]] | None = None, output_path: str | None = None, samples: int | None = None, width: int | None = None) -> Any:
+        """Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+
+        action: inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step.
+        camera: Camera name or UUID. The shot camera by default.
+        frame: Frame. The first by default.
+        height: Height in pixels.
+        include_image: Return the picture in the reply too.
+        mixes: Changes, one for each group. Groups that are left out stay as they are.
+        output_path: Path of a .png or .exr file for the picture. An .exr also holds each light group.
+        samples: Samples for each pixel, 1 to 4096. More gives less grain.
+        width: Width in pixels.
+        """
+        return self._run('light_mix', {"action": action, "camera": camera, "frame": frame, "height": height, "includeImage": include_image, "mixes": mixes, "outputPath": output_path, "samples": samples, "width": width})
+
     def scene_volume(self, *, action: Literal["add", "update", "remove", "inspect"], anisotropy: float | None = None, buoyancy: float | None = None, burn: float | None = None, cells: int | None = None, color: Vector | None = None, cooling: float | None = None, density: float | None = None, detail: Literal["draft", "normal", "fine", "finest"] | None = None, drift: Vector | None = None, edge: float | None = None, emitters: Sequence[Any] | None = None, end_frame: int | None = None, fade: float | None = None, falloff: Literal["uniform", "height"] | None = None, fit: bool | None = None, flame_detail: float | None = None, glow: float | None = None, height: float | None = None, keep: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, kind: Literal["smoke", "fire", "fog"] | None = None, name: str | None = None, noise: float | None = None, noise_size: float | None = None, object: str | None = None, obstacles: Sequence[Any] | None = None, open_sides: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, position: Vector | None = None, seed: int | None = None, size: Vector | None = None, start_frame: int | None = None, swirl: float | None = None, temperature: float | None = None, turbulence: float | None = None, weight: float | None = None) -> Any:
         """Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
 

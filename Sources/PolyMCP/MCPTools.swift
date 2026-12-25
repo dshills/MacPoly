@@ -100,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4701,6 +4701,9 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_paint_weights": return try await handleRigPaintWeights(arguments)
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
+            case "light_edit": return try await handleLightEdit(arguments)
+            case "sky_edit": return try await handleSkyEdit(arguments)
+            case "light_mix": return try await handleLightMix(arguments)
             case "object_particles": return try await handleObjectParticles(arguments)
             case "force_field": return try await handleForceField(arguments)
             case "object_shatter": return try await handleObjectShatter(arguments)

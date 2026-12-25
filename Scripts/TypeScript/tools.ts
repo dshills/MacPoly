@@ -1738,6 +1738,95 @@ export interface ObjectShatterTool {
   readonly strength?: number;
 }
 
+export interface LightEditTool {
+  /** set changes the light. inspect only reports it. */
+  readonly action: "set" | "inspect";
+  /** Light name or UUID. */
+  readonly light: string;
+  /** Whether objects block this light. */
+  readonly castsShadows?: boolean;
+  /** Linear RGB color. The temperature multiplies it. */
+  readonly color?: Vector;
+  /** The light falls on everything but these. An empty list means everything. */
+  readonly exceptObjects?: readonly string[];
+  /** Stops, -20 to 20. Each step up doubles the light. */
+  readonly exposure?: number;
+  /** Name shared by lights that are mixed together after rendering. null leaves the group. */
+  readonly group?: string | null;
+  /** Height of an area light in meters. */
+  readonly height?: number;
+  /** Half angle in degrees where a spot light starts to fade. */
+  readonly innerCone?: number;
+  /** Strength before exposure. 0 or more. */
+  readonly intensity?: number;
+  /** The light falls on these objects only. An empty list means none. */
+  readonly onlyObjects?: readonly string[];
+  /** Half angle in degrees where a spot light ends, up to 90. */
+  readonly outerCone?: number;
+  /** Outline of an area light. */
+  readonly outline?: "rectangle" | "ellipse";
+  /** Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it. */
+  readonly picturePath?: string;
+  /** How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. */
+  readonly profile?: string | null;
+  /** Path to an .ies file from a lamp maker, instead of profile. */
+  readonly profilePath?: string;
+  /** Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard. */
+  readonly size?: number;
+  /** Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard. */
+  readonly sunAngle?: number;
+  /** Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. */
+  readonly temperature?: number | null;
+  /** Width of an area light in meters. */
+  readonly width?: number;
+}
+
+export interface SkyEditTool {
+  /** set uses this sky. remove goes back to the preset sky. inspect only reports it. */
+  readonly action: "set" | "remove" | "inspect";
+  /** Direction of the sun in degrees clockwise from north. 90 is east, 270 is west. */
+  readonly azimuth?: number;
+  /** Date there, as YYYY-MM-DD. */
+  readonly date?: string;
+  /** Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth. */
+  readonly elevation?: number;
+  /** 0 is mountain air, 1 a milky summer day. The default is 0.25. */
+  readonly haze?: number;
+  /** Place in degrees, positive to the north. Use with longitude, utcOffset, date and time. */
+  readonly latitude?: number;
+  /** Place in degrees, positive to the east. */
+  readonly longitude?: number;
+  /** Turns north clockwise from -Z, in degrees. East is +X at 0. */
+  readonly north?: number;
+  /** Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. */
+  readonly sunLight?: string | null;
+  /** Time on clocks there, as HH:MM from 00:00 to 23:59. */
+  readonly time?: string;
+  /** Hours that clocks there are ahead of UTC, with daylight saving time. */
+  readonly utcOffset?: number;
+}
+
+export interface LightMixTool {
+  /** inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. */
+  readonly action: "inspect" | "picture" | "apply";
+  /** Camera name or UUID. The shot camera by default. */
+  readonly camera?: string;
+  /** Frame. The first by default. */
+  readonly frame?: number;
+  /** Height in pixels. */
+  readonly height?: number;
+  /** Return the picture in the reply too. */
+  readonly includeImage?: boolean;
+  /** Changes, one for each group. Groups that are left out stay as they are. */
+  readonly mixes?: readonly ({ readonly group: string; readonly on?: boolean; readonly stops?: number; readonly tint?: Vector; })[];
+  /** Path of a .png or .exr file for the picture. An .exr also holds each light group. */
+  readonly outputPath?: string;
+  /** Samples for each pixel, 1 to 4096. More gives less grain. */
+  readonly samples?: number;
+  /** Width in pixels. */
+  readonly width?: number;
+}
+
 export interface SceneVolumeTool {
   /** Operation */
   readonly action: "add" | "update" | "remove" | "inspect";
@@ -7737,6 +7826,21 @@ export class Tools {
   /** Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes. */
   objectShatter(settings: ObjectShatterTool): Promise<ToolReply> {
     return this.session.tool("object_shatter", settings);
+  }
+
+  /** Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes. */
+  lightEdit(settings: LightEditTool): Promise<ToolReply> {
+    return this.session.tool("light_edit", settings);
+  }
+
+  /** Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together. */
+  skyEdit(settings: SkyEditTool): Promise<ToolReply> {
+    return this.session.tool("sky_edit", settings);
+  }
+
+  /** Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
+  lightMix(settings: LightMixTool): Promise<ToolReply> {
+    return this.session.tool("light_mix", settings);
   }
 
   /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */

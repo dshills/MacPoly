@@ -145,12 +145,31 @@ extension DocumentSnapshot {
             case .spot(let inner, let outer): hash.add(3); hash.add(inner, step: 1e4); hash.add(outer, step: 1e4)
             case .area(let width, let height): hash.add(4); hash.add(width, step: 1e5); hash.add(height, step: 1e5)
             }
+            // Left out for a plain lamp, so that bakes from before lamps had these keep their mark. A group only mixes finished pictures.
+            var shaping = light.shaping
+            shaping.group = nil
+            if shaping != .standard {
+                hash.add("shaping")
+                for value in [shaping.sourceRadius, shaping.sunAngleDegrees, shaping.temperatureKelvin ?? -1, shaping.exposureStops] { hash.add(value, step: 1e5) }
+                hash.add(shaping.outline.rawValue)
+                let reach = switch shaping.reach { case .everything: "all"; case .only: "only"; case .except: "except" }
+                hash.add(reach + shaping.reach.objects.map(\.uuidString).joined())
+                switch shaping.pattern {
+                case nil: break
+                case .picture(let id): hash.add("picture" + (images[id]?.sha256 ?? id.uuidString))
+                case .profile(let profile): hash.add("profile\(profile.columns)" + ImageResource.computeSHA256Hex(profile.packed))
+                }
+            }
             sum &+= hash.value
         }
         var sky = BakeRecord.Stir()
         sky.add(environment.hdriImageID.flatMap { images[$0]?.sha256 } ?? environment.preset.rawValue)
         sky.add(environment.ambientIntensity, step: 1e6)
         if environment.ambientIntensity > 0 { sky.add(environment.hdriRotationDegrees, step: 1e4) }
+        if let sun = environment.sunSky {
+            sky.add("sun and sky")
+            for value in [sun.sunAngles.elevation, sun.sunAngles.azimuth, sun.northDegrees, sun.haze] { sky.add(value, step: 1e4) }
+        }
         return String(sum &+ sky.value, radix: 16)
     }
 }

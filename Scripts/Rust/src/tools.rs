@@ -2968,6 +2968,153 @@ impl Fields for ObjectShatterTool<'_> {
     }
 }
 
+/// The settings of `Tools::light_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct LightEditTool<'a> {
+    /// set changes the light. inspect only reports it. One of: set, inspect.
+    pub action: &'a str,
+    /// Light name or UUID.
+    pub light: &'a str,
+    /// Whether objects block this light.
+    pub casts_shadows: Option<bool>,
+    /// Linear RGB color. The temperature multiplies it.
+    pub color: Option<Vector>,
+    /// The light falls on everything but these. An empty list means everything.
+    pub except_objects: Option<&'a [&'a str]>,
+    /// Stops, -20 to 20. Each step up doubles the light.
+    pub exposure: Option<f64>,
+    /// Name shared by lights that are mixed together after rendering. null leaves the group. `Json::Null` clears it.
+    pub group: Option<&'a Json>,
+    /// Height of an area light in meters.
+    pub height: Option<f64>,
+    /// Half angle in degrees where a spot light starts to fade.
+    pub inner_cone: Option<f64>,
+    /// Strength before exposure. 0 or more.
+    pub intensity: Option<f64>,
+    /// The light falls on these objects only. An empty list means none.
+    pub only_objects: Option<&'a [&'a str]>,
+    /// Half angle in degrees where a spot light ends, up to 90.
+    pub outer_cone: Option<f64>,
+    /// Outline of an area light. One of: rectangle, ellipse.
+    pub outline: Option<&'a str>,
+    /// Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.
+    pub picture_path: Option<&'a str>,
+    /// How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. `Json::Null` clears it.
+    pub profile: Option<&'a Json>,
+    /// Path to an .ies file from a lamp maker, instead of profile.
+    pub profile_path: Option<&'a str>,
+    /// Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.
+    pub size: Option<f64>,
+    /// Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.
+    pub sun_angle: Option<f64>,
+    /// Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. `Json::Null` clears it.
+    pub temperature: Option<&'a Json>,
+    /// Width of an area light in meters.
+    pub width: Option<f64>,
+}
+impl Fields for LightEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("light", &self.light);
+        out.optional("castsShadows", &self.casts_shadows);
+        out.optional("color", &self.color);
+        out.optional("exceptObjects", &self.except_objects);
+        out.optional("exposure", &self.exposure);
+        out.optional("group", &self.group);
+        out.optional("height", &self.height);
+        out.optional("innerCone", &self.inner_cone);
+        out.optional("intensity", &self.intensity);
+        out.optional("onlyObjects", &self.only_objects);
+        out.optional("outerCone", &self.outer_cone);
+        out.optional("outline", &self.outline);
+        out.optional("picturePath", &self.picture_path);
+        out.optional("profile", &self.profile);
+        out.optional("profilePath", &self.profile_path);
+        out.optional("size", &self.size);
+        out.optional("sunAngle", &self.sun_angle);
+        out.optional("temperature", &self.temperature);
+        out.optional("width", &self.width);
+    }
+}
+
+/// The settings of `Tools::sky_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct SkyEditTool<'a> {
+    /// set uses this sky. remove goes back to the preset sky. inspect only reports it. One of: set, remove, inspect.
+    pub action: &'a str,
+    /// Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.
+    pub azimuth: Option<f64>,
+    /// Date there, as YYYY-MM-DD.
+    pub date: Option<&'a str>,
+    /// Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.
+    pub elevation: Option<f64>,
+    /// 0 is mountain air, 1 a milky summer day. The default is 0.25.
+    pub haze: Option<f64>,
+    /// Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
+    pub latitude: Option<f64>,
+    /// Place in degrees, positive to the east.
+    pub longitude: Option<f64>,
+    /// Turns north clockwise from -Z, in degrees. East is +X at 0.
+    pub north: Option<f64>,
+    /// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. `Json::Null` clears it.
+    pub sun_light: Option<&'a Json>,
+    /// Time on clocks there, as HH:MM from 00:00 to 23:59.
+    pub time: Option<&'a str>,
+    /// Hours that clocks there are ahead of UTC, with daylight saving time.
+    pub utc_offset: Option<f64>,
+}
+impl Fields for SkyEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("azimuth", &self.azimuth);
+        out.optional("date", &self.date);
+        out.optional("elevation", &self.elevation);
+        out.optional("haze", &self.haze);
+        out.optional("latitude", &self.latitude);
+        out.optional("longitude", &self.longitude);
+        out.optional("north", &self.north);
+        out.optional("sunLight", &self.sun_light);
+        out.optional("time", &self.time);
+        out.optional("utcOffset", &self.utc_offset);
+    }
+}
+
+/// The settings of `Tools::light_mix`.
+#[derive(Clone, Copy, Default)]
+pub struct LightMixTool<'a> {
+    /// inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, picture, apply.
+    pub action: &'a str,
+    /// Camera name or UUID. The shot camera by default.
+    pub camera: Option<&'a str>,
+    /// Frame. The first by default.
+    pub frame: Option<i64>,
+    /// Height in pixels.
+    pub height: Option<i64>,
+    /// Return the picture in the reply too.
+    pub include_image: Option<bool>,
+    /// Changes, one for each group. Groups that are left out stay as they are.
+    pub mixes: Option<&'a Json>,
+    /// Path of a .png or .exr file for the picture. An .exr also holds each light group.
+    pub output_path: Option<&'a str>,
+    /// Samples for each pixel, 1 to 4096. More gives less grain.
+    pub samples: Option<i64>,
+    /// Width in pixels.
+    pub width: Option<i64>,
+}
+impl Fields for LightMixTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("camera", &self.camera);
+        out.optional("frame", &self.frame);
+        out.optional("height", &self.height);
+        out.optional("includeImage", &self.include_image);
+        out.optional("mixes", &self.mixes);
+        out.optional("outputPath", &self.output_path);
+        out.optional("samples", &self.samples);
+        out.optional("width", &self.width);
+    }
+}
+
 /// The settings of `Tools::scene_volume`.
 #[derive(Clone, Copy, Default)]
 pub struct SceneVolumeTool<'a> {
@@ -13096,6 +13243,21 @@ impl Tools<'_> {
     /// Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
     pub fn object_shatter(&self, settings: ObjectShatterTool) -> Result<ToolReply> {
         self.0.tool("object_shatter", &settings)
+    }
+
+    /// Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
+    pub fn light_edit(&self, settings: LightEditTool) -> Result<ToolReply> {
+        self.0.tool("light_edit", &settings)
+    }
+
+    /// Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
+    pub fn sky_edit(&self, settings: SkyEditTool) -> Result<ToolReply> {
+        self.0.tool("sky_edit", &settings)
+    }
+
+    /// Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+    pub fn light_mix(&self, settings: LightMixTool) -> Result<ToolReply> {
+        self.0.tool("light_mix", &settings)
     }
 
     /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.

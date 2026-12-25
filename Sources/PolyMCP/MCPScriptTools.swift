@@ -15,7 +15,7 @@ public final class MCPScriptTools: ScriptTools {
     private static let byName = Dictionary(schemas.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
 
     /// Settings that name a file, and settings that name a folder.
-    static let fileSettings: Set<String> = ["path", "paths", "outputPath", "inputPath", "stampPath"]
+    static let fileSettings: Set<String> = ["path", "paths", "outputPath", "inputPath", "stampPath", "profilePath", "picturePath"]
     static let folderSettings: Set<String> = ["outputDirectory", "aovDir", "root", "library"]
     /// Settings that become part of a file name.
     static let nameSettings: Set<String> = ["baseName", "bundleName", "assetName", "usdzFilename"]

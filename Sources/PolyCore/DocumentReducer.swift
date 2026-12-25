@@ -755,7 +755,7 @@ public enum DocumentReducer {
                 nextSelection.selectedObjectIDs = chosen.compactMap { oldToNewObject[$0] }
                 nextSelection.activeObjectID = nextSelection.selectedObjectIDs.last
                 nextSelection.clearComponentSelection()
-                affectedObjectIDs = createdObjectIDs
+                affectedObjectIDs = createdObjectIDs + next.copyLightReach(oldToNewObject).filter { !createdObjectIDs.contains($0) }
             }
 
             func makeMeshUnique(_ objectID: ObjectID, _ newMeshID: MeshID = MeshID(), _ sharedWith: [ObjectID] = []) throws {
@@ -965,6 +965,7 @@ public enum DocumentReducer {
                     if let activeCam = next.renderSettings.activeCameraID, toDelete.contains(activeCam) {
                         next.renderSettings.activeCameraID = nil
                     }
+                    dependents += next.removeFromLightReach(toDelete)
                     // Cameras that focused on a deleted object keep their focus distance
                     for (id, object) in next.objects {
                         guard case .camera(var camera) = object.kind, let target = camera.optics.focus?.objectID,
@@ -1777,6 +1778,10 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Object \(obj.name) is not a light.")
                     }
                     try validateLight(light)
+                    if let picture = light.shaping.pattern?.pictureID, next.images[picture] == nil { throw PolyCoreError.imageNotFound(picture) }
+                    if let missing = light.shaping.reach.objects.first(where: { next.objects[$0] == nil }) {
+                        throw PolyCoreError.objectNotFound(missing)
+                    }
                     obj.kind = .light(light)
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
@@ -1784,6 +1789,19 @@ public enum DocumentReducer {
                 case .updateEnvironment(let env):
                     guard env.backgroundColor.isFinite, env.exposureStops.isFinite, env.ambientIntensity.isFinite, env.ambientIntensity >= 0 else {
                         throw PolyCoreError.invalidOperation("Environment settings contain invalid or non-finite values.")
+                    }
+                    var env = env
+                    // Choosing a preset or a picture puts the calculated sky away.
+                    if env.sunSky == next.environment.sunSky, env.preset != next.environment.preset || (env.hdriImageID != nil && env.hdriImageID != next.environment.hdriImageID) {
+                        env.sunSky = nil
+                    }
+                    if let sky = env.sunSky {
+                        try sky.validate()
+                        if let sun = sky.sunLightID {
+                            guard case .directional? = next.objects[sun]?.kind.lightData?.kind else {
+                                throw PolyCoreError.invalidOperation("Choose a sun light from the scene to follow the sky.")
+                            }
+                        }
                     }
                     next.environment = env
 
@@ -2778,6 +2796,7 @@ public enum DocumentReducer {
         guard light.color.isFinite, light.intensity.isFinite, light.intensity >= 0.0 else {
             throw PolyCoreError.invalidOperation("Light color must be finite and intensity >= 0.")
         }
+        try light.shaping.validate()
         if let r = light.range, !(r.isFinite && r > 0.0) {
             throw PolyCoreError.invalidOperation("Light range must be finite and positive.")
         }

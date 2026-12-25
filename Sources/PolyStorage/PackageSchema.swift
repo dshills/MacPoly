@@ -1479,7 +1479,7 @@ public enum PackageCodec {
         "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
-        "postProcess", "atmosphere"
+        "postProcess", "atmosphere", "sunSky"
     ]
 
     public static func encodeScene(
@@ -1634,6 +1634,7 @@ public enum PackageCodec {
                     "range": light.range.map { .double($0) } ?? .null,
                     "castsShadow": .bool(light.castsShadows)
                 ]
+                if light.shaping != .standard { lObj["shaping"] = encodeLightShaping(light.shaping) }
                 switch light.kind {
                 case .directional:
                     lObj["lightType"] = .string("directional")
@@ -1707,6 +1708,7 @@ public enum PackageCodec {
         if snapshot.environment.atmosphere != AtmosphereSettings() {
             envObj["atmosphere"] = encodeHaze(snapshot.environment.atmosphere)
         }
+        if let sky = snapshot.environment.sunSky { envObj["sunSky"] = encodeSunSky(sky) }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
         // Resource index sorted deterministically by ID / (sha256, id)
@@ -2224,7 +2226,8 @@ public enum PackageCodec {
                     color: color,
                     intensity: intensity,
                     range: range,
-                    castsShadows: castsShadows
+                    castsShadows: castsShadows,
+                    shaping: try decodeLightShaping(lightObj["shaping"], member: member)
                 ))
             default:
                 throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported object kind '\(kindStr)'.")
@@ -2429,7 +2432,8 @@ public enum PackageCodec {
             hdriBackgroundBlur: hdriBackgroundBlur,
             hdriVisibleInBackground: hdriVisibleInBackground,
             postProcess: postProcess,
-            atmosphere: try decodeHaze(envObj["atmosphere"], member: member)
+            atmosphere: try decodeHaze(envObj["atmosphere"], member: member),
+            sunSky: try decodeSunSky(envObj["sunSky"], member: member)
         )
 
         // Resources index

@@ -6231,6 +6231,278 @@
     },
     {
       "changes" : true,
+      "name" : "light_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "set changes the light. inspect only reports it.",
+            "enum" : [
+              "set",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "castsShadows" : {
+            "description" : "Whether objects block this light.",
+            "type" : "boolean"
+          },
+          "color" : {
+            "description" : "Linear RGB color. The temperature multiplies it.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "exceptObjects" : {
+            "description" : "The light falls on everything but these. An empty list means everything.",
+            "items" : {
+              "description" : "Object name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "exposure" : {
+            "description" : "Stops, -20 to 20. Each step up doubles the light.",
+            "type" : "number"
+          },
+          "group" : {
+            "description" : "Name shared by lights that are mixed together after rendering. null leaves the group.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "height" : {
+            "description" : "Height of an area light in meters.",
+            "type" : "number"
+          },
+          "innerCone" : {
+            "description" : "Half angle in degrees where a spot light starts to fade.",
+            "type" : "number"
+          },
+          "intensity" : {
+            "description" : "Strength before exposure. 0 or more.",
+            "type" : "number"
+          },
+          "light" : {
+            "description" : "Light name or UUID.",
+            "type" : "string"
+          },
+          "onlyObjects" : {
+            "description" : "The light falls on these objects only. An empty list means none.",
+            "items" : {
+              "description" : "Object name or UUID",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "outerCone" : {
+            "description" : "Half angle in degrees where a spot light ends, up to 90.",
+            "type" : "number"
+          },
+          "outline" : {
+            "description" : "Outline of an area light.",
+            "enum" : [
+              "rectangle",
+              "ellipse"
+            ],
+            "type" : "string"
+          },
+          "picturePath" : {
+            "description" : "Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.",
+            "type" : "string"
+          },
+          "profile" : {
+            "description" : "How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "profilePath" : {
+            "description" : "Path to an .ies file from a lamp maker, instead of profile.",
+            "type" : "string"
+          },
+          "size" : {
+            "description" : "Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.",
+            "type" : "number"
+          },
+          "sunAngle" : {
+            "description" : "Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.",
+            "type" : "number"
+          },
+          "temperature" : {
+            "description" : "Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone.",
+            "type" : [
+              "number",
+              "null"
+            ]
+          },
+          "width" : {
+            "description" : "Width of an area light in meters.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action",
+          "light"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes."
+    },
+    {
+      "changes" : true,
+      "name" : "sky_edit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "set uses this sky. remove goes back to the preset sky. inspect only reports it.",
+            "enum" : [
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "azimuth" : {
+            "description" : "Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.",
+            "type" : "number"
+          },
+          "date" : {
+            "description" : "Date there, as YYYY-MM-DD.",
+            "type" : "string"
+          },
+          "elevation" : {
+            "description" : "Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.",
+            "type" : "number"
+          },
+          "haze" : {
+            "description" : "0 is mountain air, 1 a milky summer day. The default is 0.25.",
+            "type" : "number"
+          },
+          "latitude" : {
+            "description" : "Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.",
+            "type" : "number"
+          },
+          "longitude" : {
+            "description" : "Place in degrees, positive to the east.",
+            "type" : "number"
+          },
+          "north" : {
+            "description" : "Turns north clockwise from -Z, in degrees. East is +X at 0.",
+            "type" : "number"
+          },
+          "sunLight" : {
+            "description" : "Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.",
+            "type" : [
+              "string",
+              "null"
+            ]
+          },
+          "time" : {
+            "description" : "Time on clocks there, as HH:MM from 00:00 to 23:59.",
+            "type" : "string"
+          },
+          "utcOffset" : {
+            "description" : "Hours that clocks there are ahead of UTC, with daylight saving time.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together."
+    },
+    {
+      "changes" : true,
+      "name" : "light_mix",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step.",
+            "enum" : [
+              "inspect",
+              "picture",
+              "apply"
+            ],
+            "type" : "string"
+          },
+          "camera" : {
+            "description" : "Camera name or UUID. The shot camera by default.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Frame. The first by default.",
+            "type" : "integer"
+          },
+          "height" : {
+            "description" : "Height in pixels.",
+            "type" : "integer"
+          },
+          "includeImage" : {
+            "description" : "Return the picture in the reply too.",
+            "type" : "boolean"
+          },
+          "mixes" : {
+            "description" : "Changes, one for each group. Groups that are left out stay as they are.",
+            "items" : {
+              "properties" : {
+                "group" : {
+                  "description" : "Group name. 'Other Light' is the sky, glowing surfaces and lights without a group.",
+                  "type" : "string"
+                },
+                "on" : {
+                  "description" : "false turns the group off.",
+                  "type" : "boolean"
+                },
+                "stops" : {
+                  "description" : "Change in stops, -8 to 8. Each step up doubles the light.",
+                  "type" : "number"
+                },
+                "tint" : {
+                  "description" : "Linear RGB that multiplies the color of the light.",
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 3,
+                  "minItems" : 3,
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "group"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "outputPath" : {
+            "description" : "Path of a .png or .exr file for the picture. An .exr also holds each light group.",
+            "type" : "string"
+          },
+          "samples" : {
+            "description" : "Samples for each pixel, 1 to 4096. More gives less grain.",
+            "type" : "integer"
+          },
+          "width" : {
+            "description" : "Width in pixels.",
+            "type" : "integer"
+          }
+        },
+        "required" : [
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick."
+    },
+    {
+      "changes" : true,
       "name" : "scene_volume",
       "settings" : {
         "properties" : {

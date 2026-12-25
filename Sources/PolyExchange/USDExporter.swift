@@ -212,6 +212,8 @@ public enum USDExporter {
             ))
         }
 
+        losses += LightExportLoss.items(snapshot, ids: payloadIDs)
+
         if let clip = activeClip, targets.contains(where: { target in
             switch target {
             case .jointTranslation, .jointRotation, .jointScale, .shapeKeyWeight: return true
@@ -859,15 +861,30 @@ public enum USDExporter {
             let lightPrimType: String
             switch light.kind {
             case .directional: lightPrimType = "DistantLight"
-            case .area: lightPrimType = "RectLight"
+            case .area: lightPrimType = light.shaping.outline == .ellipse ? "DiskLight" : "RectLight"
             case .point, .spot: lightPrimType = "SphereLight"
             }
             lines.append("\(childIndent)def \(lightPrimType) \"Light\"")
             lines.append("\(childIndent){")
             let li = childIndent + "    "
-            lines.append("\(li)color3f inputs:color = (\(fmt(light.color.x)), \(fmt(light.color.y)), \(fmt(light.color.z)))")
-            lines.append("\(li)float inputs:intensity = \(fmt(pose.lightIntensities[obj.id] ?? light.intensity))")
-            if case .area(let width, let height) = light.kind {
+            let color = light.effectiveColor
+            lines.append("\(li)color3f inputs:color = (\(fmt(color.x)), \(fmt(color.y)), \(fmt(color.z)))")
+            let authored = pose.lightIntensities[obj.id] ?? light.intensity
+            lines.append("\(li)float inputs:intensity = \(fmt(light.shaping.exposureStops == 0 ? authored : authored * light.shaping.gain))")
+            switch light.kind {
+            case .directional where light.shaping.sunAngleDegrees > 0:
+                lines.append("\(li)float inputs:angle = \(fmt(light.shaping.sunAngleDegrees))")
+            case .point where light.shaping.sourceRadius > 0, .spot where light.shaping.sourceRadius > 0:
+                lines.append("\(li)float inputs:radius = \(fmt(light.shaping.sourceRadius))")
+            default: break
+            }
+            if case .area(let width, let height) = light.kind, light.shaping.outline == .ellipse {
+                lines.append("\(li)float inputs:radius = \(fmt(width / 2))")
+                if width != height, width > 0 {
+                    lines.append("\(li)double3 xformOp:scale = (1, \(fmt(height / width)), 1)")
+                    lines.append("\(li)uniform token[] xformOpOrder = [\"xformOp:scale\"]")
+                }
+            } else if case .area(let width, let height) = light.kind {
                 lines.append("\(li)float inputs:width = \(fmt(width))")
                 lines.append("\(li)float inputs:height = \(fmt(height))")
             }

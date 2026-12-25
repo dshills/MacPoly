@@ -2151,6 +2151,110 @@ static inline mp_tool_reply mp_tool_object_shatter(mp_scene *scene, mp_tool_obje
 }
 
 typedef struct {
+    const char *action; /* Required. set changes the light. inspect only reports it. One of: set, inspect. */
+    const char *light; /* Required. Light name or UUID. */
+    mp_flag casts_shadows; /* Whether objects block this light. */
+    mp_vector color; /* Linear RGB color. The temperature multiplies it. */
+    mp_texts except_objects; /* The light falls on everything but these. An empty list means everything. */
+    mp_number exposure; /* Stops, -20 to 20. Each step up doubles the light. */
+    const char *group; /* JSON. Name shared by lights that are mixed together after rendering. null leaves the group. null clears it. */
+    mp_number height; /* Height of an area light in meters. */
+    mp_number inner_cone; /* Half angle in degrees where a spot light starts to fade. */
+    mp_number intensity; /* Strength before exposure. 0 or more. */
+    mp_texts only_objects; /* The light falls on these objects only. An empty list means none. */
+    mp_number outer_cone; /* Half angle in degrees where a spot light ends, up to 90. */
+    const char *outline; /* Outline of an area light. One of: rectangle, ellipse. */
+    const char *picture_path; /* Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it. */
+    const char *profile; /* JSON. How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. null clears it. */
+    const char *profile_path; /* Path to an .ies file from a lamp maker, instead of profile. */
+    mp_number size; /* Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard. */
+    mp_number sun_angle; /* Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard. */
+    const char *temperature; /* JSON. Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. null clears it. */
+    mp_number width; /* Width of an area light in meters. */
+} mp_tool_light_edit_settings;
+/* Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes. */
+static inline mp_tool_reply mp_tool_light_edit(mp_scene *scene, mp_tool_light_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "light", settings.light);
+    mp_set_flag(&w, "castsShadows", settings.casts_shadows);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_texts(&w, "exceptObjects", settings.except_objects);
+    mp_set_number(&w, "exposure", settings.exposure);
+    mp_set_json(&w, "group", settings.group);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_number(&w, "innerCone", settings.inner_cone);
+    mp_set_number(&w, "intensity", settings.intensity);
+    mp_set_texts(&w, "onlyObjects", settings.only_objects);
+    mp_set_number(&w, "outerCone", settings.outer_cone);
+    mp_set_text(&w, "outline", settings.outline);
+    mp_set_text(&w, "picturePath", settings.picture_path);
+    mp_set_json(&w, "profile", settings.profile);
+    mp_set_text(&w, "profilePath", settings.profile_path);
+    mp_set_number(&w, "size", settings.size);
+    mp_set_number(&w, "sunAngle", settings.sun_angle);
+    mp_set_json(&w, "temperature", settings.temperature);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "light_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. set uses this sky. remove goes back to the preset sky. inspect only reports it. One of: set, remove, inspect. */
+    mp_number azimuth; /* Direction of the sun in degrees clockwise from north. 90 is east, 270 is west. */
+    const char *date; /* Date there, as YYYY-MM-DD. */
+    mp_number elevation; /* Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth. */
+    mp_number haze; /* 0 is mountain air, 1 a milky summer day. The default is 0.25. */
+    mp_number latitude; /* Place in degrees, positive to the north. Use with longitude, utcOffset, date and time. */
+    mp_number longitude; /* Place in degrees, positive to the east. */
+    mp_number north; /* Turns north clockwise from -Z, in degrees. East is +X at 0. */
+    const char *sun_light; /* JSON. Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. null clears it. */
+    const char *time; /* Time on clocks there, as HH:MM from 00:00 to 23:59. */
+    mp_number utc_offset; /* Hours that clocks there are ahead of UTC, with daylight saving time. */
+} mp_tool_sky_edit_settings;
+/* Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together. */
+static inline mp_tool_reply mp_tool_sky_edit(mp_scene *scene, mp_tool_sky_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_number(&w, "azimuth", settings.azimuth);
+    mp_set_text(&w, "date", settings.date);
+    mp_set_number(&w, "elevation", settings.elevation);
+    mp_set_number(&w, "haze", settings.haze);
+    mp_set_number(&w, "latitude", settings.latitude);
+    mp_set_number(&w, "longitude", settings.longitude);
+    mp_set_number(&w, "north", settings.north);
+    mp_set_json(&w, "sunLight", settings.sun_light);
+    mp_set_text(&w, "time", settings.time);
+    mp_set_number(&w, "utcOffset", settings.utc_offset);
+    return mp_tool(scene, "sky_edit", mp_end(&w));
+}
+
+typedef struct {
+    const char *action; /* Required. inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, picture, apply. */
+    const char *camera; /* Camera name or UUID. The shot camera by default. */
+    mp_integer frame; /* Frame. The first by default. */
+    mp_integer height; /* Height in pixels. */
+    mp_flag include_image; /* Return the picture in the reply too. */
+    const char *mixes; /* JSON. Changes, one for each group. Groups that are left out stay as they are. */
+    const char *output_path; /* Path of a .png or .exr file for the picture. An .exr also holds each light group. */
+    mp_integer samples; /* Samples for each pixel, 1 to 4096. More gives less grain. */
+    mp_integer width; /* Width in pixels. */
+} mp_tool_light_mix_settings;
+/* Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
+static inline mp_tool_reply mp_tool_light_mix(mp_scene *scene, mp_tool_light_mix_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_flag(&w, "includeImage", settings.include_image);
+    mp_set_json(&w, "mixes", settings.mixes);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "light_mix", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. Operation One of: add, update, remove, inspect. */
     mp_number anisotropy; /* Where light scatters to: 1 straight on, 0 everywhere, -1 back. -0.95 to 0.95. */
     mp_number buoyancy; /* How fast the hottest gas speeds up, meters per second squared. */

@@ -775,6 +775,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if let hdriID = environment.hdriImageID {
             set.insert(hdriID)
         }
+        set.formUnion(objects.values.compactMap { $0.kind.lightData?.shaping.pattern?.pictureID })
         for object in objects.values { for modifier in object.kind.meshData?.modifiers ?? [] { set.formUnion(modifier.imageIDs) } }
         return set
     }
@@ -1313,6 +1314,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedBool(l.range != nil)
                 if let r = l.range { feedDouble(r) }
                 feedBool(l.castsShadows)
+                if l.shaping != .standard { feedTag("light-shaping.v1"); feedString(l.shaping.fingerprint) }
             }
         }
 
@@ -1488,6 +1490,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         feedDouble(environment.exposureStops)
         feedDouble(environment.ambientIntensity)
         feedBool(environment.studioPreviewOverride)
+        if let sky = environment.sunSky { feedTag("sun-sky.v1"); feedString(sky.fingerprint) }
         if environment.postProcess != PostProcessSettings() {
             let pp = environment.postProcess
             feedTag("postProcess")

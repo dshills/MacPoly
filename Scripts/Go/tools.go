@@ -2449,6 +2449,125 @@ func (t Tools) ObjectShatter(settings ObjectShatterTool) (*ToolReply, error) {
 	return t.scene.Tool("object_shatter", settings)
 }
 
+// LightEditTool holds the settings of Tools.LightEdit.
+type LightEditTool struct {
+	// set changes the light. inspect only reports it. One of: set, inspect.
+	Action string `json:"action"`
+	// Light name or UUID.
+	Light string `json:"light"`
+	// Whether objects block this light.
+	CastsShadows *bool `json:"castsShadows,omitempty"`
+	// Linear RGB color. The temperature multiplies it.
+	Color *Vector `json:"color,omitempty"`
+	// The light falls on everything but these. An empty list means everything.
+	ExceptObjects []string `json:"exceptObjects,omitempty"`
+	// Stops, -20 to 20. Each step up doubles the light.
+	Exposure *float64 `json:"exposure,omitempty"`
+	// Name shared by lights that are mixed together after rendering. null leaves the group. Null clears it.
+	Group any `json:"group,omitempty"`
+	// Height of an area light in meters.
+	Height *float64 `json:"height,omitempty"`
+	// Half angle in degrees where a spot light starts to fade.
+	InnerCone *float64 `json:"innerCone,omitempty"`
+	// Strength before exposure. 0 or more.
+	Intensity *float64 `json:"intensity,omitempty"`
+	// The light falls on these objects only. An empty list means none.
+	OnlyObjects []string `json:"onlyObjects,omitempty"`
+	// Half angle in degrees where a spot light ends, up to 90.
+	OuterCone *float64 `json:"outerCone,omitempty"`
+	// Outline of an area light. One of: rectangle, ellipse.
+	Outline *string `json:"outline,omitempty"`
+	// Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.
+	PicturePath *string `json:"picturePath,omitempty"`
+	// How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. Null clears it.
+	Profile any `json:"profile,omitempty"`
+	// Path to an .ies file from a lamp maker, instead of profile.
+	ProfilePath *string `json:"profilePath,omitempty"`
+	// Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.
+	Size *float64 `json:"size,omitempty"`
+	// Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.
+	SunAngle *float64 `json:"sunAngle,omitempty"`
+	// Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. Null clears it.
+	Temperature any `json:"temperature,omitempty"`
+	// Width of an area light in meters.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// LightEdit: Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
+func (t Tools) LightEdit(settings LightEditTool) (*ToolReply, error) {
+	return t.scene.Tool("light_edit", settings)
+}
+
+// SkyEditTool holds the settings of Tools.SkyEdit.
+type SkyEditTool struct {
+	// set uses this sky. remove goes back to the preset sky. inspect only reports it. One of: set, remove, inspect.
+	Action string `json:"action"`
+	// Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.
+	Azimuth *float64 `json:"azimuth,omitempty"`
+	// Date there, as YYYY-MM-DD.
+	Date *string `json:"date,omitempty"`
+	// Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.
+	Elevation *float64 `json:"elevation,omitempty"`
+	// 0 is mountain air, 1 a milky summer day. The default is 0.25.
+	Haze *float64 `json:"haze,omitempty"`
+	// Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
+	Latitude *float64 `json:"latitude,omitempty"`
+	// Place in degrees, positive to the east.
+	Longitude *float64 `json:"longitude,omitempty"`
+	// Turns north clockwise from -Z, in degrees. East is +X at 0.
+	North *float64 `json:"north,omitempty"`
+	// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. Null clears it.
+	SunLight any `json:"sunLight,omitempty"`
+	// Time on clocks there, as HH:MM from 00:00 to 23:59.
+	Time *string `json:"time,omitempty"`
+	// Hours that clocks there are ahead of UTC, with daylight saving time.
+	UtcOffset *float64 `json:"utcOffset,omitempty"`
+}
+
+// SkyEdit: Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
+func (t Tools) SkyEdit(settings SkyEditTool) (*ToolReply, error) {
+	return t.scene.Tool("sky_edit", settings)
+}
+
+// LightMixMixes is one part of LightMixMixes.
+type LightMixMixes struct {
+	// Group name. 'Other Light' is the sky, glowing surfaces and lights without a group.
+	Group string `json:"group"`
+	// false turns the group off.
+	On *bool `json:"on,omitempty"`
+	// Change in stops, -8 to 8. Each step up doubles the light.
+	Stops *float64 `json:"stops,omitempty"`
+	// Linear RGB that multiplies the color of the light.
+	Tint *Vector `json:"tint,omitempty"`
+}
+
+// LightMixTool holds the settings of Tools.LightMix.
+type LightMixTool struct {
+	// inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, picture, apply.
+	Action string `json:"action"`
+	// Camera name or UUID. The shot camera by default.
+	Camera *string `json:"camera,omitempty"`
+	// Frame. The first by default.
+	Frame *int `json:"frame,omitempty"`
+	// Height in pixels.
+	Height *int `json:"height,omitempty"`
+	// Return the picture in the reply too.
+	IncludeImage *bool `json:"includeImage,omitempty"`
+	// Changes, one for each group. Groups that are left out stay as they are.
+	Mixes []LightMixMixes `json:"mixes,omitempty"`
+	// Path of a .png or .exr file for the picture. An .exr also holds each light group.
+	OutputPath *string `json:"outputPath,omitempty"`
+	// Samples for each pixel, 1 to 4096. More gives less grain.
+	Samples *int `json:"samples,omitempty"`
+	// Width in pixels.
+	Width *int `json:"width,omitempty"`
+}
+
+// LightMix: Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+func (t Tools) LightMix(settings LightMixTool) (*ToolReply, error) {
+	return t.scene.Tool("light_mix", settings)
+}
+
 // SceneVolumeTool holds the settings of Tools.SceneVolume.
 type SceneVolumeTool struct {
 	// Operation One of: add, update, remove, inspect.

@@ -374,6 +374,7 @@ public enum GLBExporter {
         var unsupportedMaterialEntities: [String] = []
         var portals: [String] = []
         var shadowlessLights: [String] = []
+        var shapedLights: [String] = []
         var projectedMaterials: [String] = []
         var checkedMeshPinIDs = Set<String>()
         var referencedSkeletonIDs: [SkeletonID] = []
@@ -513,6 +514,7 @@ public enum GLBExporter {
                         : packet.evaluatedPose.lightIntensities[oid] ?? data.intensity
                     light = PunctualLight(data, intensity: intensity, calibrated: snapshot.calibratedLighting == true)
                     if !data.castsShadows { shadowlessLights.append(obj.name) }
+                    if data.shaping.losesDetailAsPoint { shapedLights.append(obj.name) }
 
                 case .camera(let cam):
                     var lens = cam
@@ -809,6 +811,9 @@ public enum GLBExporter {
         }
         if !shadowlessLights.isEmpty {
             informationalNotes.append("KHR_lights_punctual has no shadow switch. Turn shadows off again in the engine for \(shadowlessLights.joined(separator: ", ")).")
+        }
+        if !shapedLights.isEmpty {
+            informationalNotes.append("KHR_lights_punctual keeps color temperature and exposure, but not the size, outline or chosen objects of a light. Set these again in the engine for \(shapedLights.joined(separator: ", ")).")
         }
         informationalNotes += source.visualNodeNotes(checkedMaterialIDs)
         if checkedMaterialIDs.contains(where: { source.materials[$0]?.bakedLight != nil }) {
