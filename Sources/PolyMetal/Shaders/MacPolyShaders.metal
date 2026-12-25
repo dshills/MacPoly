@@ -4543,6 +4543,10 @@ inline InkPlace inkPlace(texture2d<uint, access::read> guide, int2 pixel, consta
 }
 
 // Lines get thinner with distance, once a material asks for it.
+// How large something is in the picture and not in the world, so that the same framing gets the same lines through every lens. The
+// rules below were tuned with a lens of 65 mm in a picture of 4 to 5, where a step counts as a share of its distance.
+inline float inkSpan(float away, constant InkUniforms& ink) { return (ink.more.z > 0.5f ? max(away, 1e-6f) : 1.0f) * 2.89f / max(ink.view.y, 1e-6f); }
+
 inline float inkFar(AnimeLook a, float away) { return a.fade > 0.0f ? min(1.0f, a.fade / max(away, 1e-3f)) : 1.0f; }
 
 // How far one surface stands off from its neighbor, as a part of the distance to the camera. The last pixel of a rim jumps in depth and
@@ -4555,14 +4559,14 @@ inline float inkGap(texture2d<uint, access::read> guide, InkPlace p, InkPlace q,
     float step = abs(q.away - p.away);
     for (int k = 1; k <= 2; ++k) {
         InkPlace next = inkPlace(guide, at - way * k, ink);
-        if (next.empty || next.object != p.object || next.look != p.look || abs(next.away - a.away) > max(step, 0.002f * p.away)) break;
+        if (next.empty || next.object != p.object || next.look != p.look || abs(next.away - a.away) > max(step, 0.002f * inkSpan(p.away, ink))) break;
         // The line belongs to the place of the largest step.
         if (k == 1 && p.look == q.look && p.object == q.object && abs(next.away - p.away) > step) return 0.0f;
         a = next;
     }
     for (int k = 1; k <= 2; ++k) {
         InkPlace next = inkPlace(guide, at + way * (k + 1), ink);
-        if (next.empty || next.object != q.object || next.look != q.look || abs(next.away - b.away) > max(step, 0.002f * p.away)) break;
+        if (next.empty || next.object != q.object || next.look != q.look || abs(next.away - b.away) > max(step, 0.002f * inkSpan(p.away, ink))) break;
         if (k == 1 && p.look == q.look && p.object == q.object && abs(next.away - q.away) > step) return 0.0f;
         b = next;
     }
@@ -4575,7 +4579,7 @@ inline float inkGap(texture2d<uint, access::read> guide, InkPlace p, InkPlace q,
                          v.object == q.object && v.look == q.look ? dot(v.normal, b.normal) : 0.0f);
         facing *= smoothstep(0.55f, 0.85f, even);
     }
-    return abs(dot(safeNormalize(a.normal + b.normal, a.normal), b.at - a.at)) / max(min(p.away, q.away), 1e-6f);
+    return abs(dot(safeNormalize(a.normal + b.normal, a.normal), b.at - a.at)) / inkSpan(min(p.away, q.away), ink);
 }
 
 // How strong a line between two neighbors is, and whose line it is. 1 is a full outer line.
@@ -4638,7 +4642,7 @@ inline float inkBreadth(texture2d<uint, access::read> guide, int2 at, int2 way, 
         if (p.empty || p.object != last.object || p.look != last.look) return went + 1.0f;
         float3 step = p.at - last.at;
         // The part ends where the next one lies farther back. A round one only comes closer from its rim on.
-        if (step.z < 0.0f && min(abs(dot(p.normal, step)), abs(dot(last.normal, step))) > max(0.0015f * last.away, length(step.xy))) return went + 1.0f;
+        if (step.z < 0.0f && min(abs(dot(p.normal, step)), abs(dot(last.normal, step))) > max(0.0015f * inkSpan(last.away, ink), length(step.xy))) return went + 1.0f;
         last = p;
         went = next;
     }

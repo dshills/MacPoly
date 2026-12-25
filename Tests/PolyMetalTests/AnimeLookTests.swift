@@ -289,6 +289,27 @@ final class AnimeLookTests: XCTestCase {
         XCTAssertLessThan(mirrored, 175)
     }
 
+    /// A thin plate on a wall has a line of the same strength through a short lens and through a long one from farther away.
+    func testLinesAreTheSameThroughEveryLens() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device), size = 240
+        let part = drawn("Part", [0.8, 0.8, 0.8], .cloth) {
+            ($0.tones, $0.paper, $0.folds, $0.foldShade, $0.contact, $0.line, $0.innerLine) = (1, 0, 0, 0, 0, 3, 1)
+        }
+        let made = scene([(.cube(size: [6, 6, 0.1]), .identity, part), (.cube(size: [1, 1, 0.008]), Transform(translation: [0, 0, 0.054]), part)], sun: [0, 2, 6])
+        /// How much ink lies on the way across the plate.
+        func ink(_ away: Double, _ lens: Double) throws -> Int {
+            let shot = packet(made, from: [0, 0, away], to: .zero, lens: lens, aspect: 1)
+            let bytes = try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            let row = (0..<size).map { Int(bytes[(size / 2 * size + $0) * 4]) }
+            return row.map { row[5] - $0 }.reduce(0) { $0 + max($1, 0) }
+        }
+        let short = try ink(3, 52), long = try ink(9, 156)
+        print("ANIME lens: ink \(short) with the short lens, \(long) with the long one")
+        XCTAssertGreaterThan(short, 100)
+        XCTAssertEqual(Double(long), Double(short), accuracy: Double(short) * 0.15)
+    }
+
     /// Glow makes a pane brighter than its paint, in both views alike.
     func testGlow() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
