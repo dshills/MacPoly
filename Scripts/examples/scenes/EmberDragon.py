@@ -158,6 +158,7 @@ def materials(s):
     m("Slit Pupil", (.002, .002, .002), .1, clearcoat=1, clearcoatRoughness=.02)
     m("Wing Skin", (1, 1, 1), 1, doubleSided=True, emissive=[.34, .34, .34])
     m("Tower Stone", (1, 1, 1), 1)
+    m("Fire-lit Stone", (1, 1, 1), 1)
     m("Mortar", (1, 1, 1), .95)
     m("Banner Cloth", (1, 1, 1), .82, doubleSided=True, emissive=[.34, .24, .20])
     m("Old Wood", (.075, .046, .028), .75)
@@ -179,6 +180,8 @@ def materials(s):
         texture("Wing Skin", "metallicRoughness", "Wing Gloss", "clampToEdge"), texture("Banner Cloth", "baseColor", "Banner", "clampToEdge"),
         texture("Wing Skin", "emissive", "Wing Glow", "clampToEdge"), texture("Banner Cloth", "emissive", "Banner", "clampToEdge"),
         texture("Tower Stone", "baseColor", "Old Stone", "clampToEdge"), texture("Tower Stone", "normal", "Old Stone Relief", "clampToEdge"), texture("Tower Stone", "metallicRoughness", "Old Stone Shine", "clampToEdge"),
+        texture("Fire-lit Stone", "baseColor", "Old Stone", "clampToEdge"), texture("Fire-lit Stone", "normal", "Old Stone Relief", "clampToEdge"), texture("Fire-lit Stone", "metallicRoughness", "Old Stone Shine", "clampToEdge"),
+        {"op": "material.set", "materialID": "Fire-lit Stone", "settings": {"normalScale": 1.5}},
         texture("Mortar", "baseColor", "Old Mortar", "mirroredRepeat"), texture("Mortar", "normal", "Old Mortar Relief", "mirroredRepeat"),
         texture("Dragon Hide", "baseColor", "Scale Color"), texture("Dragon Hide", "normal", "Scale Bumps"), texture("Horn", "normal", "Horn Rings")])
 
@@ -195,7 +198,7 @@ def dragon(s, made, pictures):
     put(s, "Spine Ridge", ridge, "Horn"); smooth("Spine Ridge", 2)
     toes, claws, bones = Skin(), Skin(), Skin()
     for k, (_, _, _, paw) in enumerate(FORE): foot(toes, claws, paw, (1, 0, .10 if k == 0 else -.05), .46, ground, size=1.12, seed=k + 1)
-    for k, (_, _, _, paw) in enumerate(HIND): foot(toes, claws, paw, (1, 0, .35 if k == 0 else -.3), .50, ground, size=1.2, seed=k + 5)
+    for k, (_, _, _, paw) in enumerate(HIND): foot(toes, claws, paw, (1, 0, .42 if k == 0 else .10), .50, perch(k), size=1.34, seed=k + 5, hook=.8)
     for side in (1, -1): fingers(bones, claws, side)
     put(s, "Dragon Toes", relax(toes), "Bare Skin"); smooth("Dragon Toes", 2)
     put(s, "Wing Bones", bones, "Bare Skin"); smooth("Wing Bones", 2)
@@ -218,14 +221,17 @@ def dragon(s, made, pictures):
     put(s, "Far Wing", relax(membrane(-1, 2)), "Wing Skin"); smooth("Far Wing", 1)
 
 
+STONE = ["Tower Stone", "Fire-lit Stone"]
+
+
 def ruin(s):
     def worn(name, width=.030):
         s.modifier(name, "bevel", width=width, segments=2)
         s.modifier(name, "displace", strength=.030, noiseScale=5.5, octaves=3)
-    put(s, "Broken Tower", tower(), "Tower Stone"); worn("Broken Tower")
+    put(s, "Broken Tower", tower(), STONE); worn("Broken Tower")
     put(s, "Tower Heart", tower_heart(), "Mortar")
     # The rest of the wall shares two pieces.
-    for k in (0, 1): put(s, f"Wall {k + 1}", wall_piece(k + 3), "Tower Stone", (0, -3.2, 0), (0, 180 * k, 0)); worn(f"Wall {k + 1}")
+    for k in (0, 1): put(s, f"Wall {k + 1}", wall_piece(k + 3), STONE, (0, -3.2, 0), (0, 180 * k, 0)); worn(f"Wall {k + 1}")
     n = 2
     for row in range(5):
         for i in range(8):
@@ -233,11 +239,18 @@ def ruin(s):
             n += 1
             s.instance(f"Wall {(i * 3 + row) % 2 + 1}", f"Wall {n}", (0, -3.2 - 1.2 * row, 0), (0, 45 * i + (0 if row == 0 else 17 * row), 0))
     rng = random.Random(8)
-    fallen = [(rng.uniform(-1.9, 1.4), .02, rng.uniform(2.1, 3.0), rng.uniform(.14, .42)) for _ in range(16)] + [(-2.6, 0, 1.9, .55), (-3.0, 0, .9, .4), (.2, 0, 2.75, .5), (1.9, 0, 2.55, .46), (2.2, .0, 2.0, .3)]
-    put(s, "Fallen Stones", rubble(fallen), "Tower Stone"); worn("Fallen Stones")
+    fallen = [(rng.uniform(-1.9, 1.4), .02, rng.uniform(2.1, 3.0), rng.uniform(.14, .42)) for _ in range(16)] + [(-2.6, 0, 1.9, .55), (-3.0, 0, .9, .4), (1.15, 0, 2.85, .36), (1.9, 0, 2.55, .46), (2.2, .0, 2.0, .3)]
+    # The hind feet stand on two flat blocks. Nothing large lies before them.
+    clear = lambda x, z: any(x0 - .3 < x < x1 + .3 and z0 - .3 < z < z1 + .3 for x0, x1, z0, z1, _ in PERCHES)
+    fallen = [(x, y, z, min(k, .13) if -1.4 < x < .9 and z > 1.9 else k) for x, y, z, k in fallen if not clear(x, z)]
+    stones, luck = rubble(fallen), random.Random(3)
+    for x0, x1, z0, z1, top in PERCHES:
+        flat = ((x0, z0), (x0 + .05, z1 - .06), (x1, z1), (x1 - .03, z0 + .05))
+        stones.stone([(x, -.03, z) for x, z in flat] + [(x, top, z) for x, z in flat], luck, (.33, .30, .25))
+    put(s, "Fallen Stones", stones, STONE); worn("Fallen Stones", .022)
     small = [(rng.uniform(-3, 2.2), .01, rng.uniform(1.9, 3.3), rng.uniform(.05, .13)) for _ in range(30)]
-    small = [q for q in small if hypot(q[0], q[2]) < 3.25]
-    put(s, "Loose Rubble", rubble(small, 9), "Tower Stone"); s.modifier("Loose Rubble", "bevel", width=.006, segments=1)
+    small = [q for q in small if hypot(q[0], q[2]) < 3.25 and not clear(q[0], q[2])]
+    put(s, "Loose Rubble", rubble(small, 9), STONE); s.modifier("Loose Rubble", "bevel", width=.006, segments=1)
     # A pole leans out over the valley with what is left of the banner.
     a, b = (2.95, .12, 1.95), (5.45, 1.55, 3.0)
     s.mesh("Banner Pole", tube(curve([a, mix(a, b, .5), b], 5), [.055 - .004 * i for i in range(6)], 8), "Old Wood")
@@ -255,7 +268,7 @@ def world(s):
     put(s, "Middle Mountains", range_(1500, 380, -75, 11, color=(.025, .036, .044), snow=.35), "Middle Mountains")
     put(s, "Far Mountains", range_(2100, 640, -80, 23, color=(.05, .05, .055), snow=.5), "Far Mountains")
     for name, size, rough in (("Near Mountains", 14, .055), ("Middle Mountains", 20, .036), ("Far Mountains", 20, .025)):
-        s.modifier(name, "subdivide", levels=1)
+        s.modifier(name, "subdivide", levels=2 if name == "Near Mountains" else 3)
         s.modifier(name, "displace", strength=size, noiseScale=rough, octaves=5)
     s.modifier("Valley", "subdivide", levels=1)
     put(s, "Evening Sky", sky_dome(2600, VIEW), "Evening Sky")

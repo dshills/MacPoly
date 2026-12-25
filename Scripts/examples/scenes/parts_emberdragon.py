@@ -230,6 +230,16 @@ class Field:
         return None
 
 
+class Grown(Field):
+    """A limb whose skin flows into the body in a soft fillet and dives below it, so that no edge of the limb shows."""
+    def __init__(self, limb, body, k=.3, sink=.035): self.limb, self.body, self.k, self.sink = limb, body, k, sink
+
+    def __call__(self, p):
+        a, b = self.limb(p), self.body(p) + self.sink
+        h = max(0, 1 - abs(a - b) / self.k)
+        return min(a, b) - h * h * h * self.k / 6
+
+
 # ---- Pose ----------------------------------------------------------------
 def around(angle, y, out):
     a = angle * pi / 180
@@ -243,7 +253,7 @@ NECK = [(2.32, 4.08, .02, .66), (2.74, 4.86, .06, .545), (2.74, 5.68, .12, .475)
 HEAD_AT, HEAD_X = (4.20, 7.36, .62), unit((.93, -.04, .35))
 # shoulder, elbow, wrist, paw; hip, knee, hock, paw (near side first)
 FORE = [((1.45, 3.02, .72), (1.02, 1.98, 1.22), (2.42, 1.62, 1.34), (2.86, 1.12, 1.36)), ((1.55, 3.05, -.72), (1.42, 2.02, -1.18), (2.72, 1.72, -1.12), (3.16, 1.12, -1.15))]
-HIND = [((-1.25, 1.98, .62), (-.02, 1.62, 1.34), (-1.12, .72, 1.52), (-.62, .20, 1.62)), ((-1.25, 1.98, -.62), (.12, 1.55, -1.30), (-.95, .70, -1.50), (-.40, .20, -1.55))]
+HIND = [((-1.25, 1.98, .62), (-.02, 1.62, 1.34), (-1.12, .92, 1.52), (-.62, .425, 1.62)), ((-1.25, 1.98, -.62), (.12, 1.55, -1.30), (-.95, .92, -1.50), (-.40, .505, -1.55))]
 SPINE = Rail(TAIL + TRUNK + NECK, ((.2, 2.6, 0), (0, 1, 0)), lean=lambda p, t: ((unit((p[0], 2.2, p[2])) if t < .5 else (0, 1, 0)), .02 if t < .42 else 0))
 
 
@@ -281,14 +291,7 @@ def body_field(legs=False):
 def leg_field(pair, near):
     """One leg: pair 0 fore, 1 hind; near 0 toward the camera."""
     f, side = Field(), 1 - 2 * near
-    if pair:
-        hip, knee, hock, paw = HIND[near]
-        f.egg(add(mix(hip, knee, .40), (0, .02, side * .02)), (.98, .74, .42), sub(knee, hip), (0, 1, 0), .24)
-        f.cone(mix(hip, knee, .5), knee, .44, .27, .22).egg(add(knee, (.02, -.02, 0)), (.25, .27, .23), k=.12)
-        f.cone(knee, mix(knee, hock, .55), .28, .21, .14).egg(add(mix(knee, hock, .36), (-.02, -.12, side * .05)), (.42, .22, .19), sub(hock, knee), k=.14)
-        f.cone(mix(knee, hock, .5), hock, .19, .125, .1).egg(add(hock, (-.06, .02, 0)), (.16, .14, .13), k=.08).cone(hock, paw, .135, .15, .08)
-        f.egg(add(paw, (.06, .02, 0)), (.27, .15, .21), k=.10)
-        line = [(*add(hip, (-.42, .12, side * .02)), .50), (*mix(hip, knee, .45), .62), (*knee, .27), (*mix(knee, hock, .5), .24), (*hock, .14), (*paw, .15), (*add(paw, (.10, -.05, 0)), .12)]
+    if pair: return thigh(near)
     else:
         shoulder, elbow, wrist, paw = FORE[near]
         f.egg(add(shoulder, (.02, .05, side * .10)), (.72, .50, .34), sub(shoulder, elbow), (1, 0, 0), .22)
@@ -296,8 +299,46 @@ def leg_field(pair, near):
         f.egg(add(elbow, (-.08, -.02, 0)), (.20, .18, .17), k=.08)
         f.cone(elbow, wrist, .225, .13, .12).egg(add(mix(elbow, wrist, .30), (0, .06, side * .05)), (.44, .20, .19), sub(wrist, elbow), k=.12)
         f.cone(wrist, paw, .145, .15, .08).egg(add(paw, (.05, .02, 0)), (.24, .14, .20), k=.10)
-        line = [(*add(shoulder, (.18, .48, side * .02)), .30), (*shoulder, .42), (*elbow, .23), (*mix(elbow, wrist, .4), .23), (*wrist, .14), (*paw, .15), (*add(paw, (.10, -.05, 0)), .12)]
-    return f, Rail(line, (line[1][:3], (0, 0, side)), 200)
+        line = [(*add(shoulder, (.38, .92, -side * .34)), .34), (*add(shoulder, (.18, .46, -side * .08)), .40), (*shoulder, .42), (*elbow, .23), (*mix(elbow, wrist, .4), .23), (*wrist, .14), (*paw, .15), (*add(paw, (.10, -.05, 0)), .12)]
+    return f, Rail(line, ((line[1] if pair else line[2])[:3], (0, 0, side)), 200)
+
+
+def axes(a, b, c):
+    """For a limb that bends at b: its direction, the side where it folds, and the way across."""
+    d = unit(sub(b, a))
+    fold = sub(c, b); fold = unit(sub(fold, mul(d, dot(fold, d))))
+    return d, fold, cross(d, fold)
+
+
+def thigh(near):
+    """The upper hind leg from the hip to a round knee."""
+    hip, knee, hock, _ = HIND[near]
+    side, f = 1 - 2 * near, Field()
+    d, fold, w = axes(hip, knee, hock)
+    if w[2] * side < 0: w = mul(w, -1)
+    def at(t, a=0, b=0): return add(mix(hip, knee, t), add(mul(fold, a), mul(w, b)))
+    f.cone(at(-.1), at(1), .46, .235, .2)
+    f.egg(at(.30, -.10, .05), (.86, .52, .36), d, fold, .20)                       # the great muscle of the hip
+    f.egg(at(.52, -.24, .10), (.60, .20, .22), d, fold, .10).egg(at(.60, -.04, .22), (.52, .17, .15), d, fold, .08)      # front of the thigh
+    f.egg(at(.44, .27, .07), (.66, .21, .23), d, fold, .10)                        # back of the thigh
+    f.egg(at(1.0, -.04, .02), (.24, .22, .21), d, fold, .10).egg(at(1.03, -.17, .03), (.13, .09, .12), d, fold, .06)      # knee and its cap
+    return f, Rail([(*at(-.42), .50), (*at(.0), .62), (*at(.45), .55), (*at(.82, -.03), .32), (*at(1.0, .02), .24), (*at(1.03, .17), .17), (*at(1.0, .32), .02)], (hip, w), 200)
+
+
+def shank(near):
+    """From inside the knee down to the paw: calf, bony hock with its heel, sinews."""
+    hip, knee, hock, paw = HIND[near]
+    side, f = 1 - 2 * near, Field()
+    d, fold, w = axes(knee, hock, paw)
+    def at(t, a=0, b=0): return add(mix(knee, hock, t), add(mul(fold, a), mul(w, b)))
+    f.cone(knee, at(.62), .19, .135, .1).cone(at(.55), hock, .135, .095, .08)
+    f.egg(at(.36, -.12, side * .03), (.42, .17, .18), d, fold, .10).egg(at(.30, .07, side * .06), (.36, .12, .13), d, fold, .08)
+    f.egg(hock, (.13, .12, .12), k=.06).egg(add(at(1.02, -.13), (0, .03, 0)), (.13, .075, .07), (-.6, .8, 0), k=.05)      # hock and heel
+    f.cone(at(.62, -.13), at(1.0, -.12), .045, .04, .05)
+    f.cone(hock, paw, .105, .135, .07).cone(add(hock, (.05, .03, side * .05)), add(paw, (.10, .07, side * .06)), .04, .045, .04)
+    f.egg(add(paw, (.07, -.03, .02)), (.25, .13, .21), k=.09)
+    line = [(*at(-.02), .16), (*at(.14), .20), (*at(.38), .22), (*at(.70), .15), (*hock, .13), (*paw, .15), (*add(paw, (.16, -.07, .04)), .10), (*add(paw, (.24, -.09, .06)), .02)]
+    return f, Rail(line, (at(.35), w), 200)
 
 
 # ---- Scales ----------------------------------------------------------------
@@ -308,7 +349,7 @@ def scale(m, p, n, d, long, wide, high, dark, light, slot=0):
     mid = mix(dark, light, .45)
     root = m.point(q(-.50 * long, 0, -.04 * long), dark)
     a, b = m.point(q(.05 * long, .52 * wide, -.02 * long), mix(dark, light, .25)), m.point(q(.05 * long, -.52 * wide, -.02 * long), mix(dark, light, .25))
-    keel, tip = m.point(q(.05 * long, 0, high), mid), m.point(q(.62 * long, 0, high * .95), light)
+    keel, tip = m.point(q(.05 * long, 0, high), mid), m.point(q(.62 * long, 0, high * .62), light)
     for f in ((root, keel, a), (root, b, keel), (keel, tip, a), (keel, b, tip)): m.face(f, slot, False)
 
 
@@ -340,6 +381,35 @@ ROWS = .62              # distance between two rows, measured in widths of a sca
 TILE_COLUMNS, TILE_ROWS = 6, 8      # scales in the picture that repeats
 
 
+def unfold(rows, around_):
+    """In a sharp bend the rings of a tube cross on its inner side. Eases the points of such faces apart."""
+    last = len(rows) - 1
+    for turn in range(400):
+        moved, faces = set(), {}
+        for i in range(last):
+            for k in range(around_):
+                at = ((i, k), (i, k + 1), (i + 1, k + 1), (i + 1, k))
+                q = [rows[a][b] for a, b in at]
+                n = cross(sub(q[2], q[0]), sub(q[3], q[1]))
+                if min(dot(cross(sub(q[(j + 1) % 4], q[j]), sub(q[(j + 2) % 4], q[(j + 1) % 4])), n) for j in range(4)) <= .06 * dot(n, n):
+                    moved.update((a, b % around_) for a, b in at)
+                faces[i, k] = unit(n) if dot(n, n) > 1e-16 else (0, 0, 0)
+        for (i, k), n in faces.items():
+            for i1, k1 in ((i + 1, k), (i, (k + 1) % around_)):
+                if (i1, k1) in faces and dot(n, faces[i1, k1]) < .1: moved.update((a, b % around_) for i2, k2 in ((i, k), (i1, k1)) for a in (i2, i2 + 1) for b in (k2, k2 + 1))
+        if not moved: break
+        for _ in range(turn // 25):       # a stubborn fold needs a wider circle
+            moved |= {(clamp(i + a, 0, last), (k + b) % around_) for i, k in moved for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))}
+        new = {}
+        for i, k in moved:
+            near = [rows[i][(k + 1) % around_], rows[i][(k - 1) % around_]] + ([rows[i - 1][k], rows[i + 1][k]] if 0 < i < last else [rows[1 if i == 0 else i][k]])
+            new[i, k] = mix(rows[i][k], mul(tuple(map(sum, zip(*near))), 1 / len(near)), .5)
+        for (i, k), p in new.items():
+            rows[i][k] = p
+            if k == 0: rows[i][around_] = p
+    return rows
+
+
 def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, belly=False, far=lambda s, r: r * 1.5 + .28, grow=1.02):
     """Skin over a field, as rings around a rail. Pictures repeat so that `columns` scales go once around.
     The seam lies on the belly. Tips of scales point to the start of the rail when belly is True, else to its end."""
@@ -356,15 +426,17 @@ def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, bell
             line.append(length(sub(p, c)) if p else r)
         reach.append(line)
     reach = [[(2 * reach[i][k] + reach[max(i - 1, 0)][k] + reach[min(i + 1, stations)][k]) / 4 for k in range(around_ + 1)] for i in range(stations + 1)]
+    places = []
+    for i in range(stations + 1):
+        c, d, up, side, r = rail.frame(lerp(first, last, i / stations))
+        places.append([add(c, mul(add(mul(up, cos(a)), mul(side, sin(a))), reach[i][k] * grow)) for k in range(around_ + 1) for a in (pi * (2 * k / around_ - 1),)])
+    if not belly: unfold(places, around_)
     for i in range(stations + 1):
         s = lerp(first, last, i / stations)
-        c, d, up, side, r = rail.frame(s)
         row, girth = [], 0.0
         for k in range(around_ + 1):
             a = pi * (2 * k / around_ - 1)
-            e = add(mul(up, cos(a)), mul(side, sin(a)))
-            p = add(c, mul(e, reach[i][k] * grow))
-            row.append((p, a))
+            row.append((places[i][k], a))
         girth = sum(length(sub(p[0], q[0])) for p, q in zip(row, row[1:]))
         if before: v += (s - before[0]) / ((girth + before[1]) / 2 / columns * ROWS) / TILE_ROWS
         before = (s, girth)
@@ -397,22 +469,28 @@ def hide():
     n = len(m.faces)
     sweep(m, f, SPINE, 66, 18, 30, .02, None, True, lambda s, r: r * 1.9 + .25 if s < PELVIS - .6 or s > NAPE else 1.75)
     outward(m, n)
-    for pair in (0, 1):
-        for near in (0, 1):
-            g, rail = leg_field(pair, near)
-            n = len(m.faces)
-            sweep(m, g, rail, 15, 12, 18)
-            outward(m, n)
-    for side in (1, -1):
-        g, rail = wing_field(side), wing_rail(side)
+    def limb(g, rail, stations, around_, columns, **more):
         n = len(m.faces)
-        sweep(m, g, rail, 13, 10, 12)
-        outward(m, n)
+        sweep(m, g, rail, stations, around_, columns, **more)
+        outward(m, n + around_ * (stations // 2))
+        if n + around_ * (stations // 2) < len(m.faces):       # the first half follows the second
+            a, b = m.faces[n], m.faces[n + around_ * (stations // 2)]
+            first = tuple(n0 for n0 in (a[0], a[1])); flipped = b[1] - b[0] != 1
+            if flipped: m.faces[n:n + around_ * (stations // 2)] = [q[::-1] if q[1] - q[0] == 1 else q for q in m.faces[n:n + around_ * (stations // 2)]]
+    for near in (0, 1):
+        g, rail = leg_field(0, near)
+        limb(Grown(g, f, .30, .06), rail, 19, 12, 18)
+        g, rail = thigh(near)
+        limb(Grown(g, f, .30), rail, 16, 14, 24)
+        g, rail = shank(near)
+        limb(Grown(g, thigh(near)[0], .13), rail, 15, 12, 12)
+    for side in (1, -1):
+        limb(Grown(wing_field(side), f, .42), wing_rail(side), 28, 14, 9, far=lambda s, r: r * 1.5 + .34)
     return m
 
 
 def scutes(seed=4):
-    """Large raised plates over the neck, the shoulders and the hips."""
+    """Large raised plates over the neck and the shoulders."""
     m, rng, f = Skin(), random.Random(seed), body_field()
     s, row = CHEST - .9, 0
     while s < SPINE.long - .12:
@@ -428,26 +506,8 @@ def scutes(seed=4):
                 along = mul(d, -1); along = unit(sub(along, mul(n, dot(along, n))))
                 k = size * rng.uniform(.85, 1.15) * (1.1 if abs(a) < .9 else .85)
                 light = mul(mix(SHEEN, BRONZE, rng.uniform(.0, .5)), rng.uniform(.7, 1.2))
-                scale(m, add(p, mul(n, .012)), n, along, k * 1.35, k * .82, k * .30, mul(EMERALD, .4), light)
+                scale(m, add(p, mul(n, .012)), n, along, k * 1.35, k * .86, k * .19, mul(EMERALD, .4), light)
         s += size * .62; row += 1
-    for pair in (0, 1):
-        for near in (0, 1):
-            g, rail = leg_field(pair, near)
-            for row in range(9):
-                s = lerp(.45, rail.long * .72, row / 8)
-                c, d, up, side, r = rail.frame(s)
-                for a in ((-24, 24) if row % 2 else (0, -50, 50)):
-                    e = add(mul(up, cos(a * pi / 180)), mul(side, sin(a * pi / 180)))
-                    p = g.cast(c, e, r * 1.5 + .28)
-                    if not p: continue
-                    # None where a leg grows out of the belly plates.
-                    if row < 4:
-                        at = min((.2 * i for i in range(int(PELVIS * 5), int(SPINE.long * 5))), key=lambda q: length(sub(SPINE.frame(q)[0], p)))
-                        o, _, over, beside, _ = SPINE.frame(at)
-                        if atan2(abs(dot(sub(p, o), beside)), dot(sub(p, o), over)) * 180 / pi > belly_from(at) - 22: continue
-                    n = gradient(g, p, .02)
-                    k = lerp(.27, .12, row / 8) * rng.uniform(.85, 1.15)
-                    scale(m, add(p, mul(n, .010)), n, unit(sub(d, mul(n, dot(d, n)))), k * 1.3, k * .85, k * .28, mul(EMERALD, .4), mul(mix(SHEEN, BRONZE, rng.uniform(0, .4)), rng.uniform(.7, 1.2)))
     return m
 
 
@@ -577,7 +637,20 @@ def spines(f):
     return m
 
 
-def foot(m, claws, paw, toward, reach=.40, ground=None, spread=(-34, -8, 18, 44), size=1.0, seed=1):
+# Two flat blocks under the hind feet: x from and to, z from and to, height.
+PERCHES = [(-1.10, -.02, 1.12, 2.04, .26), (-.92, .22, -2.02, -1.04, .34)]
+
+
+def perch(k):
+    """The height of the block under hind foot k. Beyond its edge the toes bend down over it."""
+    x0, x1, z0, z1, top = PERCHES[k]
+    def height(x, z):
+        out = hypot(max(x0 - x, 0, x - x1), max(z0 - z, 0, z - z1))
+        return top - .006 - min(.24, .9 * out * smoothstep(0, .12, out))
+    return height
+
+
+def foot(m, claws, paw, toward, reach=.40, ground=None, spread=(-34, -8, 18, 44), size=1.0, seed=1, hook=0.0):
     """Toes with knuckles that press on the stone, each with a hooked claw. ground(x, z) is the height of the stone."""
     rng = random.Random(seed)
     toes = [(a, 1.0 if abs(a) < 20 else .88) for a in spread] + [(172, .55)]
@@ -591,7 +664,7 @@ def foot(m, claws, paw, toward, reach=.40, ground=None, spread=(-34, -8, 18, 44)
             p = add(paw, add(mul(d, .10 + l * t), (0, 0, 0)))
             return (p[0], ground(p[0], p[2]) + lift * size, p[2])
         r = .088 * size * (k * .4 + .6)
-        rows = [(*add(paw, (0, .02, 0)), r * 1.15), (*at(.30, .165), r * 1.22), (*at(.55, .115), r * .92), (*at(.80, .112), r * 1.10), (*at(1.06, .070), r * .74)]
+        rows = [(*add(paw, (0, .02, 0)), r * 1.15), (*at(.30, .165 - .025 * hook), r * 1.22), (*at(.55, .115 - .050 * hook), r * .92), (*at(.80, .112 - .040 * hook), r * 1.10), (*at(1.06, .070 - .010 * hook), r * .74)]
         path = curve(rows, 7)
         dark, light = mul(EMERALD, .5), mul(SHEEN, .55)
         rings, n = [], 6
@@ -609,7 +682,7 @@ def foot(m, claws, paw, toward, reach=.40, ground=None, spread=(-34, -8, 18, 44)
         m.face(g[::-1] if flip else g, 0, True)
         c = .30 * size * k
         s0 = at(1.0, .080)
-        horn(claws, [s0, add(s0, add(mul(d, c * .42), (0, c * .16, 0))), add(s0, add(mul(d, c * .82), (0, -c * .06, 0))), add(s0, add(mul(d, c * .98), (0, -c * .36, 0)))],
+        horn(claws, [s0, add(s0, add(mul(d, c * .42), (0, c * .16, 0))), add(s0, add(mul(d, c * .82), (0, -c * (.06 + .28 * hook), 0))), add(s0, add(mul(d, c * (.98 - .08 * hook)), (0, -c * (.36 + .42 * hook), 0)))],
              (r * .74, r * .66, r * .40, .003), (.012, .010, .009), (.13, .095, .062), 6, 5, flat=.72, side=side, power=1.3)
 
 
@@ -836,7 +909,7 @@ def to_world(origin, x, up=(0, 1, 0)):
 # ---- Wings -----------------------------------------------------------------
 # shoulder, elbow, wrist, the four finger tips, and where the skin meets the flank
 WINGS = {1: ((.72, 3.72, .66), (-.80, 5.00, 1.75), (.30, 7.25, 2.85), [(-2.3, 9.9, 4.1), (-5.2, 8.9, 4.2), (-6.4, 6.6, 3.6), (-5.4, 4.2, 2.7)], (-2.0, 2.62, .62)),
-         -1: ((.86, 3.72, -.66), (-.05, 5.20, -1.85), (1.75, 7.55, -3.1), [(2.3, 12.9, -5.2), (-.7, 12.2, -5.9), (-2.6, 10.0, -5.5), (-3.4, 7.0, -4.2)], (-2.0, 2.62, -.62))}
+         -1: ((.86, 3.72, -.66), (-.05, 5.20, -1.85), (1.75, 7.55, -3.1), [(.75, 13.2, -5.2), (-1.55, 12.5, -5.9), (-2.85, 10.1, -5.5), (-3.4, 7.0, -4.2)], (-2.0, 2.62, -.62))}
 
 
 def finger(side, k, t):
@@ -847,23 +920,37 @@ def finger(side, k, t):
     out = unit(cross(sub(tips[0], wrist), sub(tips[3], wrist)))
     fore = unit(sub(sub(tips[0], wrist), mul(unit(d), dot(sub(tips[0], wrist), unit(d))))) if k else unit(sub(sub(wrist, elbow), mul(unit(d), dot(sub(wrist, elbow), unit(d)))))
     bow = sin(pi * t ** .8) * length(d)
-    return add(add(wrist, mul(d, t)), add(mul(fore, bow * (.10 if k else .07)), mul(out, bow * .07 * side)))
+    return add(add(wrist, mul(d, t)), add(mul(fore, bow * (.10 if k else .07 if side > 0 else .15)), mul(out, bow * .07 * side)))
 
 
 def wing_field(side):
+    """A flying arm: round shoulder, biceps and triceps, bony elbow, a lean forearm with sinews, a knuckled wrist."""
     shoulder, elbow, wrist, tips, _ = WINGS[side]
     f = Field()
-    f.chain([(*add(shoulder, (.05, -.45, -.12 * side)), .40), (*shoulder, .36), (*mix(shoulder, elbow, .5), .27), (*elbow, .17)], .12)
-    f.egg(add(mix(shoulder, elbow, .40), (.10, .10, 0)), (.62, .27, .22), sub(elbow, shoulder), (1, 0, 0), .14).egg(add(elbow, (-.06, -.02, 0)), (.21, .19, .18), k=.08)
-    f.cone(elbow, wrist, .165, .105, .1).egg(add(mix(elbow, wrist, .28), (.03, .02, 0)), (.66, .20, .16), sub(wrist, elbow), (1, 0, 0), .12).egg(wrist, (.19, .16, .15), k=.08)
-    for k in range(4): f.cone(wrist, finger(side, k, .08), .11, .075, .06)
-    f.extra = lambda x, y, z: .008 * noise(x * 7, y * 7, z * 7, 2)
+    d, fold, w = axes(shoulder, elbow, wrist)
+    if w[2] * side < 0: w = mul(w, -1)
+    def up(t, a=0, b=0): return add(mix(shoulder, elbow, t), add(mul(fold, a), mul(w, b)))
+    e, back, v = axes(elbow, wrist, shoulder)
+    if v[2] * side < 0: v = mul(v, -1)
+    def low(t, a=0, b=0): return add(mix(elbow, wrist, t), add(mul(back, a), mul(v, b)))
+    f.chain([(*add(shoulder, (.05, -.45, -.12 * side)), .42), (*up(0), .35), (*up(.5), .185), (*elbow, .125)], .14)
+    f.egg(up(.13, .06, .10), (.56, .36, .30), d, fold, .16)                       # shoulder
+    f.egg(up(.10, .26, .0), (.60, .24, .26), d, fold, .16).egg(up(.12, -.30, .02), (.66, .24, .26), d, fold, .16)      # chest and back pull on the arm
+    f.egg(up(.52, .20, .07), (.44, .20, .19), d, fold, .04)                     # biceps
+    f.egg(up(.47, -.20, .07), (.50, .20, .20), d, fold, .04).egg(up(.70, -.13, .03), (.32, .12, .13), d, fold, .04)      # triceps
+    f.egg(elbow, (.155, .14, .14), d, fold, .05).egg(add(up(1.05, -.19), mul(e, -.12)), (.25, .095, .10), sub(up(1, -.3), up(.8)), k=.045)      # elbow with its spur
+    f.cone(elbow, low(.55), .125, .078, .08).cone(low(.55), wrist, .078, .078, .04)
+    f.egg(low(.24, .11, .07), (.50, .145, .14), e, back, .045).egg(low(.28, -.125, .03), (.58, .14, .14), e, back, .045)      # forearm
+    for a, b, r in ((.075, .045, .034), (-.070, .050, .032), (.0, .085, .028)): f.cone(low(.42, a * 1.3, b * 1.2), low(.97, a, b), r * 1.25, r, .028)      # sinews
+    f.egg(wrist, (.15, .185, .165), e, back, .04).egg(low(.965, .10, .05), (.075, .075, .075), k=.04).egg(low(.975, -.11, .05), (.08, .08, .08), k=.04)
+    for k in range(4): f.cone(wrist, finger(side, k, .08), .105, .078, .06)
+    f.extra = lambda x, y, z: .006 * noise(x * 7, y * 7, z * 7, 2)
     return f
 
 
 def wing_rail(side):
     shoulder, elbow, wrist, _, _ = WINGS[side]
-    return Rail([(*add(shoulder, (0, -.2, 0)), .40), (*shoulder, .36), (*mix(shoulder, elbow, .5), .30), (*elbow, .2), (*mix(elbow, wrist, .4), .20), (*wrist, .14), (*finger(side, 1, .05), .08)], (shoulder, (1, 0, 0)), 240)
+    return Rail([(*add(shoulder, (.02, -.32, -.05 * side)), .42), (*shoulder, .42), (*mix(shoulder, elbow, .5), .34), (*elbow, .2), (*mix(elbow, wrist, .3), .22), (*mix(elbow, wrist, .7), .15), (*wrist, .16), (*finger(side, 1, .05), .08)], (shoulder, (1, 0, 0)), 240)
 
 
 def fingers(m, claws, side):
@@ -877,7 +964,7 @@ def fingers(m, claws, side):
             p = finger(side, k, t)
             d = unit(sub(finger(side, k, min(1, t + .02)), finger(side, k, max(0, t - .02))))
             u, v = frame(d)
-            r = lerp(.088, .020, t ** .8) * (1 + .55 * exp(-((t - .40) / .030) ** 2) + .55 * exp(-((t - .73) / .024) ** 2))
+            r = lerp(.088, .020, t ** .8) * (1.35 if side < 0 and k == 0 else 1.15 if side < 0 else 1) * (1 + .55 * exp(-((t - .40) / .030) ** 2) + .55 * exp(-((t - .73) / .024) ** 2))
             c = mix(mul(EMERALD, .7), mul(BRONZE, .45), t)
             c = mul(c, 1 + .5 * (exp(-((t - .40) / .03) ** 2) + exp(-((t - .73) / .024) ** 2)))
             rows.append([m.point(add(p, add(mul(u, r * cos(tau * j / n)), mul(v, r * sin(tau * j / n)))), c) for j in range(n)])
@@ -885,9 +972,10 @@ def fingers(m, claws, side):
             for j in range(n): m.face((a[j], a[(j + 1) % n], b[(j + 1) % n], b[j]), 0, True)
         tip = finger(side, k, 1)
         d = unit(sub(tip, finger(side, k, .95)))
-        horn(claws, [sub(tip, mul(d, .05)), add(tip, mul(d, .12)), add(tip, add(mul(d, .24), (-.04, -.05, 0)))], (.030, .022, .002), (.012, .010, .009), (.13, .095, .062), 5, 3)
+        z = 2.0 if side < 0 and k == 0 else 1.3 if side < 0 else 1
+        horn(claws, [sub(tip, mul(d, .05)), add(tip, mul(d, .12 * z)), add(tip, add(mul(d, .24 * z), (-.04 * z, -.05 * z, 0)))], (.030 * z, .022 * z, .002), (.012, .010, .009), (.13, .095, .062), 5, 3)
     d = unit(sub(wrist, elbow))
-    for w, l in ((.06, .46), (-.10, .30)):
+    for w, l in ((.06, .54), (-.10, .32)):
         a = add(wrist, mul(d, .06))
         horn(claws, [a, add(a, add(mul(d, l * .55), (l * .30, 0, w))), add(a, add(mul(d, l * .80), (l * .78, -l * .1, w * 1.5)))], (l * .17, l * .13, .003), (.012, .010, .009), (.13, .095, .062), 6, 5, flat=.75, side=(0, 0, 1))
 
@@ -904,7 +992,7 @@ def membrane(side, seed=1):
         a, b = edges[k], edges[k + 1]
         tears = [(rng.uniform(.08, .92), rng.uniform(.012, .035), rng.uniform(.03, .15)) for _ in range(7)]
         def end(v):
-            sag = (.17 if k < 3 else .23) * (4 * v * (1 - v)) ** .72
+            sag = (.23 if k > 2 else .17 if side > 0 else .25) * (4 * v * (1 - v)) ** .72
             rip = sum(depth * max(0, 1 - abs(v - at) / wide) ** 1.3 for at, wide, depth in tears)
             return 1 - sag - rip - .012 * abs(noise(v * 26, k * 7.1, seed)) * sin(pi * v)
         nrm = unit(cross(sub(a(1), wrist), sub(b(.98), wrist)))
@@ -1048,7 +1136,7 @@ def stone_paint(k):
             if kind == "mossy":
                 q = smoothstep(.02, .32, .45 * mid + .75 * big + .38 * smoothstep(.5, 0, y) + .28 * smoothstep(.25, .0, edge) + .15 * hollow + .16 * grain - .17 + .06 * warm)
                 tuft = .5 + .32 * noise(gx * 33 + 2 * mid, gy * 33, k, 280) + .22 * noise(gy * 61, gx * 61, k, 281)
-                c = mix(c, mix((.030, .046, .016), (.125, .150, .045), tuft * clamp(.6 + .6 * mid)), .94 * q); h += q * (.09 + .08 * tuft); rough = lerp(rough, .97, q)
+                c = mix(c, mix((.006, .045, .024), (.028, .165, .078), tuft * clamp(.65 + .6 * mid)), .97 * q); h += q * (.09 + .08 * tuft); rough = lerp(rough, .97, q)
             if kind in ("scorched", "scratched"):
                 q = smoothstep(-.25, .30, fbm(x * 1.5, y * 1.9, k * 5.3, 4, 290) + (.10 if kind == "scorched" else -.22))
                 c = mix(c, mul((.030, .026, .024), 1 + .5 * grain), .90 * q); rough = lerp(rough, .72, q)
@@ -1126,11 +1214,14 @@ class Stones(Skin):
             q = [c[i] for i in f]
             wide, high = length(sub(q[1], q[0])), length(sub(q[3], q[0]))
             k = pick(middle, rng, f == (4, 5, 6, 7))
+            if tuple(f) in ((2, 3, 7, 6), (4, 5, 6, 7)) and middle[0] < -.7 and int(abs(sin(middle[0] * 91.7 + middle[1] * 47.3 + middle[2] * 13.1)) * 1000) % 100 < 46:
+                k = KINDS["mossy"][int(abs(middle[0] * 37 + middle[1] * 61)) % 6]
+                for i in f: self.colors[ids[i]] = tuple(a * b for a, b in zip((.25, .29, .25), weather(c[i])))
             part = clamp(wide / max(high, .01) / 2, .3, 1)
             u0 = rng.choice((0, 1 - part)); m = .012
             left, top = k % ACROSS, k // ACROSS
             l, r, a, b = (left + lerp(m, 1 - m, u0)) / ACROSS, (left + lerp(m, 1 - m, u0 + part)) / ACROSS, (top + 2 * m) / DOWN, (top + 1 - 2 * m) / DOWN
-            self.face([ids[i] for i in f], 0)
+            self.face([ids[i] for i in f], 1 if middle[0] > .1 else 0)
             self.places.append(((l, b), (r, b), (r, a), (l, a)))
 
 
@@ -1206,11 +1297,12 @@ def wall_ring(m, rng, y, course, n, keep=lambda deg: True, r0=TOWER - .5, r1=TOW
 
 
 def tower():
-    m, rng = Stones(), random.Random(31)
+    m, rng, inner = Stones(), random.Random(31), random.Random(77)
     y, joints = 0, ()
     for row, course in enumerate((.36, .48, .34, .50, .32)):      # the top of the wall, with stones that have fallen out
         lost = (.62, .34, .14, .05, 0)[row]
         y -= course
+        if row < 3: wall_ring(m, inner, y, course, 19, lambda deg: 58 < deg < 136, TOWER - .72, TOWER - (.20, .16, .14)[row])
         joints = wall_ring(m, rng, y, course, (27, 24, 28, 23, 27)[row], lambda deg: not (66 < deg < 128 and rng.random() < lost) and not (row == 0 and 60 < deg < 172 and rng.random() < .25), before=joints)
     for r0, r1 in ((TOWER - .80, TOWER - .41), (TOWER - .40, TOWER + .03)):      # the parapet
         joints = ()
