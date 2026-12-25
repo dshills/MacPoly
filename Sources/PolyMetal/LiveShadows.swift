@@ -220,7 +220,7 @@ final class ClearShadows: @unchecked Sendable {
 
     init(library: any MTLLibrary) { self.library = library }
 
-    static func lets(_ material: MaterialResource) -> Bool { material.alphaMode == .blend || SurfaceBinding.isClear(material) }
+    static func lets(_ material: MaterialResource) -> Bool { SurfaceBinding.fades(material) || SurfaceBinding.isClear(material) }
 
     private func make(_ size: Int, layers: Int) -> Pictures? {
         func texture(_ format: MTLPixelFormat, _ label: String) -> (any MTLTexture)? {

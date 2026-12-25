@@ -3684,7 +3684,8 @@ inline ClearLine clearLine(constant FrameUniforms& frame, float3 from, float3 al
 }
 
 // Where a line first passes behind something solid in the picture, between `before` and `t`. Negative when it doesn't.
-inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float before, float t, float slack, thread bool& gone) {
+// With `exact`, slipping behind an edge does not count: the line has to meet the surface itself.
+inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float before, float t, float slack, bool exact, thread bool& gone) {
     float4 clip = line.clip + line.clipStep * t;
     gone = clip.w <= 1e-5f;
     if (gone) return -1.0f;
@@ -3706,6 +3707,10 @@ inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, samp
         float middle = 0.5f * (near + far);
         float3 m = clearToScreen(frame, line.clip + line.clipStep * middle);
         if (m.z >= depth.sample(point, m.xy)) far = middle; else near = middle;
+    }
+    if (exact) {
+        float3 m = clearToScreen(frame, line.clip + line.clipStep * far);
+        if (distance(clearToWorld(frame, m.xy, depth.sample(point, m.xy)), line.from + line.along * far) > 0.25f * (t - before)) return -1.0f;
     }
     return far;
 }
@@ -3745,12 +3750,12 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
             thick = t;
             out = there.xyz;
         }
-        // Things may stand inside, like the floor of a pool.
+        // Things may stand inside, like the floor of a pool. A label in front of the glass, or a stem far behind the line, is no hit.
         const ClearLine through = clearLine(frame, P, inside);
         for (uint i = 0u; i < 8u && reach < 0.0f && !gone; ++i) {
             // Stop just before the far side, so that glass standing on a floor always ends at the glass.
             const float part = 0.97f * thick / 8.0f;
-            reach = clearMeet(frame, behindDepth, point, through, part * float(i), part * float(i + 1u), 4.0f * thick, gone);
+            reach = clearMeet(frame, behindDepth, point, through, part * float(i), part * float(i + 1u), 4.0f * thick, true, gone);
         }
         gone = false;
         deep = reach >= 0.0f ? reach : thick;
@@ -3770,7 +3775,7 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     float before = 0.0f;
     for (uint i = 1u; i <= 18u && reach < 0.0f && !gone; ++i) {
         float t = unit * (pow(1.55f, float(i)) - 1.0f);
-        reach = clearMeet(frame, behindDepth, point, onward, before, t, unit, gone);
+        reach = clearMeet(frame, behindDepth, point, onward, before, t, unit, false, gone);
         before = t;
     }
     if (reach < 0.0f && scene.ground.y > 0.5f && leave.y < -1e-3f) {
