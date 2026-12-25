@@ -90,7 +90,7 @@ struct GeometryGraphInspector: View {
 
     /// A keyed value follows the playhead.
     private func shown(_ input: GeometryGraphInput, _ graph: GeometryNodeGraph) -> NodeValue {
-        guard let pose = editor.currentPacket?.evaluatedPose.propertyValues, !pose.isEmpty else { return graph.value(of: input) }
+        guard let pose = editor.scenePacket?.evaluatedPose.propertyValues, !pose.isEmpty else { return graph.value(of: input) }
         var live = graph
         for key in GeometryNodeGraph.animationKeys(of: input) {
             if let number = pose[.init(object.id.rawValue, .geometryInput, element: graph.id.rawValue, key: key)] { live.animate(key, to: number) }
