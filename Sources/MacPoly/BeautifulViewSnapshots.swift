@@ -186,6 +186,12 @@ extension InterfacePicture {
                 state.frameNewScene(margin: 0.12)
             },
             picture("lit", scene: { try example("Windmill") }) { $0.frameNewScene(margin: 0.06) },
+            // A lamp of the artist's own ends the stage. Edges must stay smooth without it.
+            picture("ownlight", scene: { try StarterScene.make(look: look).withLamp() }) { state in
+                state.frameNewScene(margin: 0.12)
+                state.shadingMode = .sceneLit
+                state.reevaluateScene()
+            },
         ] + ["", "-old"].map { canvas in
             picture("dark" + canvas, scene: { darkThings() }) { state in
                 state.frameNewScene(margin: 0.06)
@@ -251,6 +257,18 @@ extension InterfacePicture {
         }
         scene.meshes = [mesh: .torus(id: mesh, majorRadius: 0.62, minorRadius: 0.19, majorSegments: 96, minorSegments: 32)]
         scene.meshNames = [mesh: "Torus"]
+        return scene
+    }
+}
+
+private extension DocumentSnapshot {
+    func withLamp() -> DocumentSnapshot {
+        var scene = self
+        let lamp = SceneObject(name: "Lamp", collectionID: scene.rootCollectionID, childOrder: scene.objectOrder.count,
+                               transform: Transform(translation: SIMD3(-2, 3, 2)), kind: .light(LightData(kind: .point, intensity: 60)))
+        scene.objects[lamp.id] = lamp
+        scene.objectOrder.append(lamp.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(lamp.id)
         return scene
     }
 }
