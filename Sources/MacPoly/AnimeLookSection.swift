@@ -4,6 +4,8 @@ import SwiftUI
 /// Switches a material to the look of a hand-drawn film and sets its tones and lines.
 struct AnimeLookSection: View {
     let material: MaterialResource
+    /// Draws everything that belongs to the chosen character. Nil when no object is chosen.
+    var drawFigure: (@MainActor () -> Void)?
     let change: @MainActor (MaterialResource) -> Void
 
     private func set(_ look: AnimeLook?) {
@@ -22,6 +24,11 @@ struct AnimeLookSection: View {
         StudioSection("Anime Look", systemImage: "paintbrush.pointed", open: material.anime != nil) {
             Toggle("Draw with clean tones and ink lines", isOn: Binding(get: { material.anime != nil }, set: { set($0 ? AnimeLook(.cloth) : nil) }))
                 .accessibilityIdentifier("macpoly.materials.anime")
+            if let drawFigure {
+                Button("Draw Whole Character", systemImage: "figure.stand", action: drawFigure)
+                    .help("Gives skin, eyes, hair, clothes and gear of the chosen character the look that fits each of them. Your colors stay, and parts that are drawn already keep their settings.")
+                    .accessibilityIdentifier("macpoly.materials.anime.figure")
+            }
             if let look = material.anime { controls(look) }
         }
     }

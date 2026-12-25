@@ -1499,6 +1499,10 @@
             ],
             "type" : "string"
           },
+          "again" : {
+            "description" : "With figures and set: start afresh on parts that are drawn already.",
+            "type" : "boolean"
+          },
           "borders" : {
             "description" : "Draw a line where this material meets another one on the same object. Both materials have to allow it.",
             "type" : "boolean"
@@ -1522,6 +1526,14 @@
           "fade" : {
             "description" : "Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.",
             "type" : "number"
+          },
+          "figures" : {
+            "description" : "Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "foldShade" : {
             "description" : "Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.",
@@ -1581,6 +1593,7 @@
               "cloth",
               "skin",
               "face",
+              "eyes",
               "hair",
               "leather",
               "metal",
@@ -1658,12 +1671,11 @@
           }
         },
         "required" : [
-          "materials",
           "action"
         ],
         "type" : "object"
       },
-      "summary" : "Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are."
+      "summary" : "Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step."
     },
     {
       "changes" : false,

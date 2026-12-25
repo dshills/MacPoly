@@ -28,6 +28,17 @@ struct SurfacePanelView: View {
 
     private var materials: [MaterialResource] { editorState.snapshot.materials.values.sorted { $0.name < $1.name } }
 
+    /// The chosen objects, or the active one.
+    private var chosenFigure: [ObjectID] { editorState.selection.selectedObjectIDs }
+
+    private func drawChosenFigure() {
+        let scene = editorState.snapshot
+        do {
+            if let command = try scene.animeFigureCommand(AnimeFigure(of: chosenFigure, in: scene)) { _ = editorState.commit(command) }
+            else { editorState.statusBannerMessage = "Everything here is drawn already." }
+        } catch { editorState.reportTransientError(error.localizedDescription) }
+    }
+
     /// The material on the active object, which is what the artist expects to change.
     private var objectMaterialID: MaterialID? {
         editorState.activeMeshObjectData?.materialSlots.compactMap { $0 }.first
@@ -221,7 +232,7 @@ struct SurfacePanelView: View {
             MaterialPresetsGridView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
         }
 
-        AnimeLookSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
+        AnimeLookSection(material: mat, drawFigure: chosenFigure.isEmpty ? nil : drawChosenFigure) { _ = editorState.commit(.updateMaterial(material: $0)) }
 
         RealSizeSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
 

@@ -56,13 +56,14 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     public init() {}
 
     public enum Preset: String, CaseIterable, Sendable {
-        case cloth, skin, face, hair, leather, metal, scenery, stone, flat
+        case cloth, skin, face, eyes, hair, leather, metal, scenery, stone, flat
 
         public var title: String {
             switch self {
             case .cloth: "Cloth"
             case .skin: "Skin"
             case .face: "Face"
+            case .eyes: "Eyes"
             case .hair: "Hair"
             case .leather: "Leather"
             case .metal: "Metal"
@@ -85,6 +86,14 @@ public struct AnimeLook: Sendable, Hashable, Codable {
             (gradient, bounce, contact) = (0.9, 0.7, 0.5)
             ink = SIMD3(0.10, 0.028, 0.020)
             if preset == .face { (shadowEdge, rim, calm, folds) = (-0.2, 0, 0.92, 0.15) }
+        case .eyes:
+            // Clear and bright: a soft shade from the lid, one crisp spot and no lines inside.
+            tones = 2
+            shadow = SIMD3(0.74, 0.68, 0.78)
+            (shadowEdge, softness, receivedShadow, rim, paper) = (-0.3, 0.3, 0.6, 0, 0)
+            (shine, shineStrength, shineSize) = (.spot, 0.9, 0.25)
+            (line, innerLine, folds, gradient, bounce, contact) = (0.6, 0.4, 0, 0.5, 0.2, 0.4)
+            ink = SIMD3(0.05, 0.016, 0.014)
         case .hair:
             shadow = SIMD3(0.62, 0.38, 0.27)
             accent = SIMD3(0.36, 0.19, 0.15)
