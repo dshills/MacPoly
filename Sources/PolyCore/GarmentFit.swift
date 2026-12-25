@@ -295,6 +295,15 @@ extension Garment {
         }
     }
 
+    /// Where a distance is zero between 0 and 1. The guess stays when it is good enough.
+    static func crossing(_ guess: Double, within: Double, _ off: (Double) -> Double) -> Double {
+        guard abs(off(guess)) > within else { return guess }
+        var low = 0.0, high = 1.0
+        let starts = off(0) < 0
+        for _ in 0..<24 { let t = (low + high) / 2; if (off(t) < 0) == starts { low = t } else { high = t } }
+        return (low + high) / 2
+    }
+
     /// Cuts the piece out of the body, moves it outward and finishes its edges.
     func fitted(to body: FittingBody, over worn: [FittedGarment] = []) throws -> FittedGarment {
         if let problem { throw PolyCoreError.invalidOperation(problem) }
@@ -304,12 +313,20 @@ extension Garment {
         var side = body.points.indices.map { place(body.points[$0], body.arm[$0], body.leg[$0]) }, slid = [Int: (Int, Double)]()
         struct Edge: Hashable { let a, b: Int; init(_ a: Int, _ b: Int) { self.a = min(a, b); self.b = max(a, b) } }
 
+        // How far from i to j the cut lies. On a very coarse body one edge can reach from the chest to the hips, and the distance to the cut does not grow evenly along it.
+        func crossing(_ i: Int, _ j: Int) -> Double {
+            func off(_ t: Double) -> Double {
+                place(body.points[i] + (body.points[j] - body.points[i]) * t, body.arm[i] * (1 - t) + body.arm[j] * t, body.leg[i] * (1 - t) + body.leg[j] * t)
+            }
+            return Self.crossing(side[i] / (side[i] - side[j]), within: u * 0.02, off)
+        }
+
         // A point that almost lies on the cut slides onto it, which saves a row of slivers.
         for face in body.faces {
             for k in face.indices {
                 let a = face[k], b = face[(k + 1) % face.count]
                 for (i, j) in [(a, b), (b, a)] where side[i] * side[j] < 0 {
-                    let share = side[i] / (side[i] - side[j])
+                    let share = crossing(i, j)
                     if share < 0.22, share > (slid[i]?.1 ?? -1) { slid[i] = (j, share) }
                 }
             }
@@ -336,7 +353,7 @@ extension Garment {
                 if side[a] <= 0 { part.append(corner(a)) }
                 if side[a] * side[b] < 0 {
                     let edge = Edge(a, b)
-                    if between[edge] == nil { between[edge] = mixed(edge.a, edge.b, side[edge.a] / (side[edge.a] - side[edge.b])) }
+                    if between[edge] == nil { between[edge] = mixed(edge.a, edge.b, crossing(edge.a, edge.b)) }
                     part.append(between[edge]!)
                 }
             }
@@ -533,7 +550,8 @@ extension FittedGarment {
     }
 
     /// Cuts everything away where the value is above zero.
-    mutating func keep(_ value: [Double]) {
+    /// `crossing` finds the place along an edge where the value is not even between its ends.
+    mutating func keep(_ value: [Double], crossing: ((V, V, VertexSkinInfluence, VertexSkinInfluence, Double) -> Double)? = nil) {
         var between = [SIMD2<Int>: Int](), kept = [[Int]](), parts = [UInt32]()
         for (face, slot) in zip(faces, slots) where face.contains(where: { value[$0] < 0 }) {
             var part = [Int]()
@@ -544,7 +562,8 @@ extension FittedGarment {
                 let edge = SIMD2(min(a, b), max(a, b))
                 if between[edge] == nil {
                     // Not quite at a corner, or two points would lie in one place.
-                    let t = min(0.98, max(0.02, value[edge.x] / (value[edge.x] - value[edge.y])))
+                    let even = value[edge.x] / (value[edge.x] - value[edge.y])
+                    let t = min(0.98, max(0.02, crossing?(points[edge.x], points[edge.y], pulls[edge.x], pulls[edge.y], even) ?? even))
                     between[edge] = points.count
                     points.append(points[edge.x] + (points[edge.y] - points[edge.x]) * t)
                     pulls.append(Garment.mix(pulls[edge.x], pulls[edge.y], t))
@@ -733,7 +752,11 @@ struct CoveredBody {
             for (i, p) in part.points.enumerated() { if known[p] == nil { known[p] = i }; into.append(known[p]!) }
             part.faces = part.faces.map { $0.map { into[$0] } }
             let share = part.pulls.map(body.shares)
-            part.keep(part.points.indices.map { i in -tuck - fields.map { $0(part.points[i], share[i].arm, share[i].leg) }.min()! })
+            func off(_ p: SIMD3<Double>, _ arm: Double, _ leg: Double) -> Double { -tuck - fields.map { $0(p, arm, leg) }.min()! }
+            part.keep(part.points.indices.map { off(part.points[$0], share[$0].arm, share[$0].leg) }) { a, b, one, two, even in
+                let first = body.shares(one), second = body.shares(two)
+                return Garment.crossing(even, within: u * 0.02) { off(a + (b - a) * $0, first.arm * (1 - $0) + second.arm * $0, first.leg * (1 - $0) + second.leg * $0) }
+            }
             part.dropLoosePoints()
             skin[owner] = part
         }

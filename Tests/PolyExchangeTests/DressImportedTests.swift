@@ -1,5 +1,5 @@
 import Foundation
-import PolyCore
+@testable import PolyCore
 import PolyEvaluation
 @testable import PolyExchange
 import XCTest
@@ -171,5 +171,34 @@ final class DressImportedTests: XCTestCase {
         let belly = try XCTUnwrap(lying.skeletons.keys.first), root = try XCTUnwrap(lying.skeletons[belly]?.joints.firstIndex { $0.name == "Skeleton_torso_joint_2" })
         lying.skeletons[belly]!.joints[root].restLocalTransform.rotation = Quatd(axis: [1, 0, 0], angleDegrees: 80) * lying.skeletons[belly]!.joints[root].restLocalTransform.rotation
         XCTAssertThrowsError(try HumanBones.found(in: lying.skeletons[belly]!)) { print("LYING", $0.localizedDescription); XCTAssertTrue($0.localizedDescription.contains("upright")) }
+    }
+
+    /// Automatic weights often give the jaw to the neck, and only the crown to the head.
+    func testAHeadThatHangsOnItsNeckTakesHatAndHair() throws {
+        let plain = try figures(.hero, .lowPoly).file
+        var scene = plain.scene
+        let rig = try XCTUnwrap(scene.skeletons.values.first), bones = try HumanBones(rig)
+        let head = try XCTUnwrap(rig.joints.firstIndex { $0.id == bones.head }), neck = try XCTUnwrap(rig.joints.firstIndex { $0.id == rig.joints[head].parentJointID })
+        var data = try XCTUnwrap(scene.objects[plain.id]?.kind.meshData), binding = try XCTUnwrap(data.skinBinding)
+        let mesh = try XCTUnwrap(scene.meshes[data.meshID]), start = try XCTUnwrap(rig.restWorldMatrices()[bones.head]).transformPoint(.zero).y, top = mesh.vertices.map(\.position.y).max()!
+        for vertex in mesh.vertices where vertex.position.y < start + (top - start) * 0.7 {
+            guard var pull = binding.vertexWeights[vertex.id] else { continue }
+            for k in 0..<4 where Int(pull.jointIndices[k]) == head { pull.jointIndices[k] = .init(neck) }
+            binding.vertexWeights[vertex.id] = pull
+        }
+        data.skinBinding = binding
+        scene.objects[plain.id]?.kind = .mesh(data)
+        let usual = try plain.scene.hairHead(of: plain.id), found = try scene.hairHead(of: plain.id)
+        XCTAssertEqual(simd_length(found.place.columns.1), simd_length(usual.place.columns.1), accuracy: simd_length(usual.place.columns.1) * 0.2, "As tall a head as before.")
+        for pieces in [[Garment(.hat)], Outfit.explorer.pieces] { XCTAssertNoThrow(try run(scene.dressCommand(pieces, on: plain.id).command, scene)) }
+        XCTAssertNoThrow(try run(scene.hairCommand(HairStyle(), on: plain.id).command, scene))
+    }
+
+    /// On a very coarse body one edge reaches from the chest to the hips, and the distance to a hem is level for most of the way.
+    func testACutOnALongEdgeLiesWhereTheHemIs() {
+        let hem = { (t: Double) in max(-0.04, (t - 0.8) * 0.5) }, even = 0.04 / (0.04 + 0.1)
+        XCTAssertEqual(Garment.crossing(even, within: 0.02, hem), 0.8, accuracy: 1e-5)
+        XCTAssertEqual(Garment.crossing(1 - even, within: 0.02) { hem(1 - $0) }, 0.2, accuracy: 1e-5, "The same from the other end.")
+        XCTAssertEqual(Garment.crossing(0.79, within: 0.02, hem), 0.79, "A good guess stays.")
     }
 }
