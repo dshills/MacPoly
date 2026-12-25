@@ -602,6 +602,9 @@ public struct RenderSettings: Sendable, Hashable, Codable {
     public var activeClipID: ClipID?
     /// Saved Realistic settings. Nil in projects that never changed them.
     public var realistic: PathTracerSettings?
+    /// Whether the app renders a scene without lights of its own in the light of the view. Nil in projects that never chose.
+    /// The command line and agents name a light themselves.
+    public var viewLight: Bool?
 
     public init(
         width: Int = 1920,
@@ -610,7 +613,8 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         transparentBackground: Bool = false,
         activeCameraID: ObjectID? = nil,
         activeClipID: ClipID? = nil,
-        realistic: PathTracerSettings? = nil
+        realistic: PathTracerSettings? = nil,
+        viewLight: Bool? = nil
     ) {
         self.width = width
         self.height = height
@@ -619,6 +623,7 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         self.activeCameraID = activeCameraID
         self.activeClipID = activeClipID
         self.realistic = realistic
+        self.viewLight = viewLight
     }
 
     /// The settings a Realistic picture uses when the caller chooses only some of them.

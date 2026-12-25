@@ -1,9 +1,19 @@
 import Foundation
+import os
 import PolyCore
 import simd
 
 /// The light of the working canvas for finished pictures: its sky all around, and its sun or lamp.
 public enum ViewLight {
+    /// The lights by the names that the command line and agents use, such as goldenHour and goldenHourNight.
+    public static let names = StageLook.allCases.flatMap { [$0.rawValue, $0.rawValue + "Night"] }
+
+    /// The scene in the light with this name. Nil if there is no such light.
+    public static func lit(_ scene: DocumentSnapshot, named name: String) -> DocumentSnapshot? {
+        guard let look = StageLook.allCases.first(where: { name == $0.rawValue || name == $0.rawValue + "Night" }) else { return nil }
+        return lit(scene, by: look, dark: name.hasSuffix("Night"))
+    }
+
     // Always the same, so that the same scene keeps the same fingerprint and a stopped render can go on.
     private static let skyID = ImageID(UUID(uuidString: "5B1F0C52-7E0B-4C8E-9A5D-2D0E7C1A61A1")!)
     private static let lampID = ObjectID(UUID(uuidString: "5B1F0C52-7E0B-4C8E-9A5D-2D0E7C1A61A2")!)
@@ -21,15 +31,26 @@ public enum ViewLight {
         scene.objects.values.filter { $0.renderVisible && $0.kind.lightData != nil && scene.belongsToSelectedScene($0.id) }
     }
 
+    private static let skies = OSAllocatedUnfairLock(initialState: [String: ImageResource]())
+
+    /// Drawn once for each light, because previews ask for it again and again.
+    private static func sky(_ light: StageLight, key: String) -> ImageResource {
+        if let known = skies.withLock({ $0[key] }) { return known }
+        let width = 512, height = 256
+        // Fails only for sizes that do not match.
+        let bytes = try! HDRILoader.encodeRadianceHDR(width: width, height: height, float32RGBA: light.panorama(width: width, height: height))
+        let sky = ImageResource(id: skyID, name: "Light of the View", format: .hdr, width: width, height: height, encodedBytes: bytes)
+        skies.withLock { $0[key] = sky }
+        return sky
+    }
+
     /// A copy of the scene in the light of `look`, or the scene itself if it brings its own light. The copy is only for drawing.
-    public static func lit(_ scene: DocumentSnapshot, by look: StageLook, dark: Bool) throws -> DocumentSnapshot {
+    public static func lit(_ scene: DocumentSnapshot, by look: StageLook, dark: Bool) -> DocumentSnapshot {
         guard suits(scene) else { return scene }
-        let light = StageLight.values(look, dark: dark), width = 512, height = 256
+        let light = StageLight.values(look, dark: dark)
         var scene = scene
         for lamp in lamps(in: scene) { scene.objects[lamp.id]?.renderVisible = false; scene.objects[lamp.id]?.viewportVisible = false }
-        scene.images[skyID] = ImageResource(
-            id: skyID, name: "Light of the View", format: .hdr, width: width, height: height,
-            encodedBytes: try HDRILoader.encodeRadianceHDR(width: width, height: height, float32RGBA: light.panorama(width: width, height: height)))
+        scene.images[skyID] = sky(light, key: "\(look.rawValue) \(dark)")
         scene.environment.hdriImageID = skyID
         scene.environment.hdriRotationDegrees = 0
         scene.environment.hdriBackgroundBlur = 0

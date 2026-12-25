@@ -188,6 +188,10 @@ public struct RenderCompareSheetView: View {
 
                 Spacer()
 
+                ViewLightToggle(editor: editorState)
+                    .onChange(of: editorState.viewLightInUse) { _, _ in triggerRenderForActiveMode(force: true) }
+                    .disabled(isRendering)
+
                 if mode == .splitWipe {
                     Button("Center") { splitRatio = 0.50 }
                         .help("Put the divider in the middle")

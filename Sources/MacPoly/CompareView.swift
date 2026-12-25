@@ -16,7 +16,7 @@ struct CompareView: Sendable {
     @MainActor init(editor: DocumentEditorState) {
         let scene = editor.shapes.stage == nil ? editor.snapshot : editor.committedSnapshot
         let view = editor.editorCamera
-        snapshot = scene
+        snapshot = editor.inViewLight(scene)
         clip = editor.activeClip?.id
         frame = editor.currentFrame
         sceneCamera = view.activeSceneCameraID.flatMap { scene.objects[$0]?.kind.cameraData != nil ? $0 : nil }

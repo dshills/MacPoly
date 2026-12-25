@@ -438,7 +438,7 @@ public enum PackageCodec {
     private static let renderKnownKeys: Set<String> = [
         "width", "height", "samples", "transparentBackground",
         "activeCameraID", "activeClipID", "frameRange", "filePrefix",
-        "imageFormat", "colorSpace", "bitDepth", "realistic"
+        "imageFormat", "colorSpace", "bitDepth", "realistic", "viewLight"
     ]
 
     private static let forbiddenRenderPathKeys: Set<String> = [
@@ -469,6 +469,7 @@ public enum PackageCodec {
         ]
 
         if let realistic = settings.realistic { obj["realistic"] = encodeRealistic(realistic) }
+        if let light = settings.viewLight { obj["viewLight"] = .bool(light) }
 
         try mergeUnknownKeys(prefix: "render:", from: unknownOptionalJSON, into: &obj, limits: limits)
 
@@ -541,6 +542,9 @@ public enum PackageCodec {
             limits: limits
         )
 
+        if let light = dict["viewLight"], light.boolValue == nil {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'viewLight'.")
+        }
         let settings = RenderSettings(
             width: width,
             height: height,
@@ -548,7 +552,8 @@ public enum PackageCodec {
             transparentBackground: transparent,
             activeCameraID: activeCameraID,
             activeClipID: activeClipID,
-            realistic: try decodeRealistic(dict["realistic"], member: member)
+            realistic: try decodeRealistic(dict["realistic"], member: member),
+            viewLight: dict["viewLight"]?.boolValue
         )
         return (settings, lossless)
     }

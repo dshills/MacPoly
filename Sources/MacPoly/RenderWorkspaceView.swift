@@ -233,6 +233,7 @@ struct RenderWorkspaceView: View {
                 StudioHint("Follows real light for true shadows, glass and reflections. Takes longer.")
                 pathSampling
             }
+            ViewLightToggle(editor: editorState)
         }
     }
 
@@ -582,7 +583,7 @@ struct RenderWorkspaceView: View {
         panel.nameFieldStringValue = "\(baseName).\(ext)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        let snapshot = editorState.committedSnapshot
+        let snapshot = editorState.inViewLight(editorState.committedSnapshot)
         let overwrite = collisionPolicy == .overwrite
         let clipID = snapshot.renderSettings.activeClipID
         let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
@@ -656,7 +657,7 @@ struct RenderWorkspaceView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let request = RenderJobRequest(
-            snapshot: editorState.committedSnapshot,
+            snapshot: editorState.inViewLight(editorState.committedSnapshot),
             target: .singleFrame(frame: editorState.currentFrame, outputURL: url),
             collisionPolicy: collisionPolicy == .resume ? .refuseExisting : collisionPolicy
         )
@@ -697,7 +698,7 @@ struct RenderWorkspaceView: View {
         guard panel.runModal() == .OK, let dirURL = panel.url else { return }
 
         let request = RenderJobRequest(
-            snapshot: editorState.committedSnapshot,
+            snapshot: editorState.inViewLight(editorState.committedSnapshot),
             target: .sequence(
                 startFrame: min(rangeStart, rangeEnd),
                 endFrame: max(rangeStart, rangeEnd),
