@@ -46,10 +46,11 @@ extension InterfacePicture {
     private static func use(_ look: CompositeLook, _ state: DocumentEditorState, _ objects: [ObjectID]) { state.compositing.use(look, objects: [objects[0]]) }
 
     /// One view in a window of its own.
-    private static func alone(_ name: String, _ size: NSSize, light: Bool, looks: Bool = false, _ view: @escaping @MainActor (DocumentEditorState, [ObjectID]) throws -> AnyView) -> InterfacePicture {
-        InterfacePicture("comp-\(name)" + (light ? "-light" : ""), size: NSSize(width: max(1024, size.width + 60), height: max(760, size.height + 40)),
+    private static func alone(_ name: String, _ size: NSSize, light: Bool, looks: Bool = false, example: String? = nil,
+                              _ view: @escaping @MainActor (DocumentEditorState, [ObjectID]) throws -> AnyView) -> InterfacePicture {
+        InterfacePicture("comp-\(name)" + (light ? "-light" : ""), example: example, size: NSSize(width: max(1024, size.width + 60), height: max(760, size.height + 40)),
                          appearance: light ? .light : .dark, settle: 1500) { controller in
-            let state = controller.macPolyDocument.editorState, objects = setUp(controller)
+            let state = controller.macPolyDocument.editorState, objects = try example == nil ? setUp(controller) : alley(state)
             let content = try view(state, objects), palette = state.preferences.appearance.palette(scheme: light ? .light : .dark)
             let host = NSHostingController(rootView: content.frame(width: size.width, height: size.height, alignment: .top)
                 .background(palette.sidebar).environment(\.studioColors, palette).tint(palette.accent))
@@ -59,8 +60,47 @@ extension InterfacePicture {
             window.setFrame(NSRect(origin: NSPoint(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20), size: size), display: true)
             window.isReleasedWhenClosed = false
             window.orderFront(nil)
-            InterfaceSnapshots.cutout = NSRect(origin: NSPoint(x: 30, y: 20), size: size)
-            InterfaceSnapshots.isReady = ready(state, looks: looks)
+            InterfaceSnapshots.subject = window
+            InterfaceSnapshots.isReady = example == nil ? ready(state, looks: looks) : timed("comp-\(name)", state, ready(state, looks: looks))
+        }
+    }
+
+    // MARK: - A real scene
+
+    /// The neon alley from the library with its own camera, rendered by Quick and finished by the graphics chip as for an artist. Returns the hover bike.
+    private static func alley(_ state: DocumentEditorState) throws -> [ObjectID] {
+        guard let bike = state.snapshot.objects.values.first(where: { $0.name == "KanedaHoloHoverBike" })?.id else { throw CompositeError("The alley has no bike.") }
+        var settings = state.snapshot.renderSettings
+        (settings.width, settings.height) = (1920, 1080)
+        _ = state.commit(.batch(commands: [.updateRenderSettings(settings), .selectObjects(ids: [bike])], label: "Set Up Picture"))
+        state.renderEngine = .raster
+        return [bike]
+    }
+
+    /// Prints how long the first and the finished picture took.
+    private static func timed(_ name: String, _ state: DocumentEditorState, _ ready: @escaping @MainActor () -> Bool) -> @MainActor () -> Bool {
+        let begin = ContinuousClock.now
+        var first = false, sharp = false, all = false
+        func note(_ what: String, _ done: inout Bool) {
+            if !done { print("COMP TIME \(name) \(what) after \(begin.duration(to: .now))") }
+            done = true
+        }
+        return { [weak state] in
+            if state?.compositing.picture != nil { note("first picture", &first) }
+            if state?.compositing.isSharp == true { note("finished picture", &sharp) }
+            guard ready() else { return false }
+            note(state?.compositing.problem.map { "problem: \($0.message)" } ?? "everything", &all)
+            return true
+        }
+    }
+
+    private static func inAlley(_ name: String, light: Bool, _ look: CompositeLook) -> InterfacePicture {
+        InterfacePicture("comp-\(name)" + (light ? "-light" : ""), example: "NeoTokyoCyberAlley", size: NSSize(width: 1920, height: 1200),
+                         appearance: light ? .light : .dark, settle: 200, stage: .render) { controller in
+            let state = controller.macPolyDocument.editorState
+            use(look, state, try alley(state))
+            controller.chrome.showsCompositing = true
+            InterfaceSnapshots.isReady = timed("comp-\(name)", state, ready(state))
         }
     }
 
@@ -82,7 +122,13 @@ extension InterfacePicture {
     static let compositing: [InterfacePicture] = [false, true].flatMap { light -> [InterfacePicture] in
         [
             studio("empty", light: light, looks: true) { _, _ in },
-            studio("glow", light: light) { state, objects in use(.softGlow, state, objects) },
+            studio("glow", light: light) { state, objects in
+                // Glow this wide takes minutes on the processor of a Debug build.
+                state.compositing.replaceFilms(FixtureFilms(), usesMetal: true)
+                use(.softGlow, state, objects)
+            },
+            inAlley("alley-glow", light: light, .softGlow),
+            inAlley("alley-color", light: light, .objectInColor),
             studio("color", light: light) { state, objects in use(.objectInColor, state, objects) },
             studio("haze", light: light, size: NSSize(width: 1280, height: 800)) { state, objects in use(.depthHaze, state, objects) },
             studio("mask", light: light) { state, objects in
@@ -130,6 +176,11 @@ extension InterfacePicture {
             alone("looks", NSSize(width: 760, height: 330), light: light, looks: true) { state, objects in
                 state.compositing.open()
                 state.compositing.drawLooks(objects: [objects[0]])
+                return AnyView(CompositeLookMenu(session: state.compositing) { _ in })
+            },
+            alone("alley-looks", NSSize(width: 760, height: 330), light: light, looks: true, example: "NeoTokyoCyberAlley") { state, objects in
+                state.compositing.open()
+                state.compositing.drawLooks(objects: objects)
                 return AnyView(CompositeLookMenu(session: state.compositing) { _ in })
             }
         ]

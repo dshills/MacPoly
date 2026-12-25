@@ -41,6 +41,8 @@ enum InterfaceSnapshots {
     static let isOffScreen = ProcessInfo.processInfo.environment["MACPOLY_OFFSCREEN"] == "1"
     /// A view in a window of its own is cut out of the picture. In points from the lower left of the studio window.
     static var cutout: NSRect?
+    /// Photographed instead of the studio window, without anything around it.
+    static var subject: NSWindow?
     /// Some pictures arrive late in a Debug build. Waits up to two minutes for them.
     static var isReady: (@MainActor () -> Bool)?
     /// What the app started with. A look that one picture chooses must not tint the next.
@@ -103,7 +105,7 @@ enum InterfaceSnapshots {
         window.setFrame(NSRect(origin: origin, size: picture.size), display: true)
         window.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(700))
-        (cutout, isReady, usesStandInScreen) = (nil, nil, false)
+        (cutout, subject, isReady, usesStandInScreen) = (nil, nil, nil, false)
         GraphicsResetNotice.staged = nil
         try await picture.prepare(controller)
         document.editorState.reevaluateScene()
@@ -119,7 +121,7 @@ enum InterfaceSnapshots {
             for canvas in window.contentView.map(canvases) ?? [] { canvas.renderer.requestRedraw() }
             try await Task.sleep(for: .milliseconds(150))
         }
-        guard var image = capture(near: window) else { throw CocoaError(.fileWriteUnknown) }
+        guard var image = subject.map({ capture(near: $0, alone: true) }) ?? capture(near: window) else { throw CocoaError(.fileWriteUnknown) }
         if let cutout {
             let scale = CGFloat(image.width) / window.frame.width
             image = image.cropping(to: CGRect(x: cutout.minX * scale, y: CGFloat(image.height) - cutout.maxY * scale,
