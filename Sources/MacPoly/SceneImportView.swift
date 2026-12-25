@@ -30,13 +30,16 @@ struct SceneImportView: View {
     @State private var failure: String?
     @State private var finishing: Task<Void, Never>?
     @State private var isTarget = false
+    /// The list takes the room it needs, up to a limit, so that no line is cut in half without need.
+    @State private var reviewHeight = 0.0
+    private static let tallestReview = 380.0
     @Environment(\.studioColors) private var colors
 
-    init(editor: DocumentEditorState, family: Family, files: [URL], dismiss: @escaping () -> Void) {
+    init(editor: DocumentEditorState, family: Family, files: [URL], session: SceneImportSession? = nil, dismiss: @escaping () -> Void) {
         self.editor = editor
         self.family = family
         self.dismiss = dismiss
-        _session = State(initialValue: SceneImportSession(files, projectRate: editor.activeClip?.fps, scene: editor.committedSnapshot))
+        _session = State(initialValue: session ?? SceneImportSession(files, projectRate: editor.activeClip?.fps, scene: editor.committedSnapshot))
     }
 
     var body: some View {
@@ -58,7 +61,7 @@ struct SceneImportView: View {
                     .frame(width: 312)
                     review.frame(maxWidth: .infinity, minHeight: 214, alignment: .topLeading)
                 }
-                .frame(height: session.items.count > 1 ? 330 : 236, alignment: .top)
+                .frame(height: min(max(session.items.count > 1 ? 330 : 236, reviewHeight), Self.tallestReview), alignment: .top)
                 options
             }
             if let failure {
@@ -70,6 +73,7 @@ struct SceneImportView: View {
         .font(.system(size: 12.5))
         .overlay { if isTarget { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(colors.accent, lineWidth: 2).padding(-8).allowsHitTesting(false) } }
         .dropDestination(for: URL.self) { files, _ in take(files) } isTargeted: { isTarget = $0 }
+        .onAppear { session.start() }
         .onDisappear {
             finishing?.cancel()
             session.stop()
@@ -112,7 +116,7 @@ struct SceneImportView: View {
                 ForEach(session.items) { item in
                     HStack(spacing: 8) {
                         Group {
-                            if item.isReading { ProgressView().controlSize(.mini) } else {
+                            if item.isReading || item.isComparing { ProgressView().controlSize(.mini) } else {
                                 Image(systemName: item.failure == nil ? "checkmark.circle.fill" : "exclamationmark.octagon.fill").foregroundStyle(item.failure == nil ? Color.green : .red)
                             }
                         }
@@ -143,7 +147,10 @@ struct SceneImportView: View {
         if let item = session.current {
             switch item.state {
             case .reading:
-                Text("Reading \(item.url.lastPathComponent)…").foregroundStyle(.secondary).accessibilityIdentifier("macpoly.exchange.importProgress")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Reading \(item.url.lastPathComponent)…").foregroundStyle(.secondary).accessibilityIdentifier("macpoly.exchange.importProgress")
+                    if item.takesLong { StudioHint(size(of: item.url).map { "It is \($0) large, so this takes a moment. You can cancel at any time." } ?? "This takes a moment. You can cancel at any time.") }
+                }
             case .failed(let text):
                 VStack(alignment: .leading, spacing: 10) {
                     Label("This file cannot be opened", systemImage: "exclamationmark.octagon.fill").font(.system(size: 13, weight: .semibold)).foregroundStyle(.red)
@@ -153,7 +160,15 @@ struct SceneImportView: View {
             case .ready(let result, let summary):
                 ScrollView {
                     VStack(alignment: .leading, spacing: 7) {
-                        if session.settings.addsToScene, let earlier = item.earlier { earlierImport(earlier, of: item) }
+                        if session.settings.addsToScene {
+                            if let earlier = item.earlier { earlierImport(earlier, of: item) } else if item.isComparing, item.takesLong {
+                                HStack(spacing: 8) {
+                                    ProgressView().controlSize(.small).frame(width: 18)
+                                    Text("Comparing it with your scene…").foregroundStyle(.secondary)
+                                }
+                                .padding(.bottom, 5).accessibilityElement(children: .combine).accessibilityIdentifier("macpoly.exchange.comparing")
+                            }
+                        }
                         StudioCaption(item.replaces && session.settings.addsToScene ? "In the File" : "Comes In")
                         VStack(alignment: .leading, spacing: 7) {
                             ForEach(summary.contents, id: \.text) { line($0.symbol, $0.text, colors.accent) }
@@ -171,9 +186,15 @@ struct SceneImportView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: Double.self) { $0.size.height } action: { reviewHeight = $0 }
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
+    }
+
+    private func size(of file: URL) -> String? {
+        (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map { Int64($0).formatted(.byteCount(style: .file)) }
     }
 
     // MARK: - An earlier import of the same file
@@ -318,6 +339,11 @@ struct SceneImportView: View {
             .accessibilityIdentifier("macpoly.exchange.addToScene")
             Spacer()
             if finishing != nil { ProgressView().controlSize(.small).accessibilityLabel("Importing") }
+            // While a file is read, the window says so already.
+            if let blocked, !session.items.isEmpty, !session.isReading {
+                Text(blocked).font(.system(size: 11.5)).foregroundStyle(.secondary).multilineTextAlignment(.trailing).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("macpoly.exchange.blocked")
+            }
             Button("Cancel") {
                 finishing?.cancel()
                 dismiss()
@@ -341,8 +367,8 @@ struct SceneImportView: View {
     /// Why the main button cannot be used yet.
     private var blocked: String? {
         if session.items.isEmpty { return "Choose a file first." }
-        if session.isReading { return "Files are still being read." }
-        if adds, let open = session.items.first(where: \.isUndecided) { return "Choose which version stays in “\(open.url.lastPathComponent)”." }
+        if session.isReading { return session.items.contains(where: \.isReading) ? "Files are still being read." : "MacPoly is still comparing the file with your scene." }
+        if adds, let open = session.items.first(where: \.isUndecided) { return open.earlier?.request ?? "Choose which version stays in “\(open.url.lastPathComponent)”." }
         return session.results.isEmpty ? "None of these files can be opened." : nil
     }
 

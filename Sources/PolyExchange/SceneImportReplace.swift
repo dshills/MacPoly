@@ -79,6 +79,13 @@ public extension ImportReplacement {
         return result
     }
 
+    /// What has to be answered first, for beside a button that waits for it.
+    var request: String? {
+        let names = edited.compactMap { snapshot.objects[$0]?.name }
+        guard let first = names.first else { return nil }
+        return names.count == 1 ? "Choose which “\(first)” stays." : "Choose which versions stay."
+    }
+
     /// The question about shapes that were changed on both sides. Nil when there is none.
     var question: String? {
         let names = edited.compactMap { snapshot.objects[$0]?.name }

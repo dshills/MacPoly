@@ -49,27 +49,40 @@ extension InterfacePicture {
         }
     }
 
-    private static func show(_ file: URL, over scene: DocumentSnapshot, light: Bool, _ controller: StudioWindowController, prepare: (DocumentEditorState) throws -> Void = { _ in }) throws {
+    private static func show(_ file: URL, over scene: DocumentSnapshot, light: Bool, interrupted: Bool = false, _ controller: StudioWindowController, prepare: (DocumentEditorState) throws -> Void = { _ in }) throws {
         let document = MacPolyDocument(imported: scene), state = document.editorState
         replacedDocuments.append(document)
         try prepare(state)
         let palette = state.preferences.appearance.palette(scheme: light ? .light : .dark)
-        let host = NSHostingController(rootView: SceneImportView(editor: state, family: .any, files: [file], dismiss: {})
+        let session = SceneImportSession([file], projectRate: state.activeClip?.fps, scene: state.committedSnapshot)
+        // The picture is taken once the file is read, compared and drawn.
+        InterfaceSnapshots.isReady = { !session.isReading && session.items.allSatisfy { $0.failure != nil || session.pictures.strips[$0.url]?.isComplete == true } }
+        let host = NSHostingController(rootView: SceneImportView(editor: state, family: .any, files: [file], session: session, dismiss: {})
             .padding(20).frame(width: 760).background(palette.window).environment(\.studioColors, palette).tint(palette.accent))
-        let window = NSWindow(contentViewController: host)
-        window.styleMask = [.borderless]
+        // Changing the style of a window that has its content already takes the content out for a moment.
+        let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentViewController = host
         window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
         window.isReleasedWhenClosed = false
         controller.window?.beginSheet(window) { _ in }
+        guard interrupted else { return }
+        // Takes the content out while the file is being read and puts it back. "READY" says false if it stays on “Reading…”.
+        Task {
+            try await Task.sleep(for: .milliseconds(30))
+            window.contentViewController = nil
+            try await Task.sleep(for: .milliseconds(400))
+            print("INTERRUPTED \(session.isReading ? "while reading" : "after reading")")
+            window.contentViewController = host
+        }
     }
 
-    private static func returning(_ name: String, light: Bool, edited: Bool) -> InterfacePicture {
+    private static func returning(_ name: String, light: Bool, edited: Bool, interrupted: Bool = false) -> InterfacePicture {
         InterfacePicture(name, size: NSSize(width: 1000, height: 720), appearance: light ? .light : .dark, settle: 4000) { controller in
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), file = folder.appendingPathComponent("Market Stall.glb")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try crate([("Counter", .cube(), .zero), ("Barrel", .cylinder(), [2, 0, 0])], to: file)
             let start = try SceneImportPlan.add([SceneImportSettings().read(file)], to: .makeEmpty(name: "Village")).snapshot
-            try show(file, over: start, light: light, controller) { state in
+            try show(file, over: start, light: light, interrupted: interrupted, controller) { state in
                 if edited, let mesh = state.snapshot.objects.values.first(where: { $0.name == "Counter" })?.kind.meshData.flatMap({ state.snapshot.meshes[$0.meshID] }) {
                     let taller = try mesh.rebuildingWithPositions(mesh.vertices.map { SIMD3($0.position.x, $0.position.y * 1.5, $0.position.z) }).get().clone(withNewID: mesh.meshID)
                     _ = state.commit(.replaceMesh(meshID: mesh.meshID, newMesh: taller, label: "Taller"))
@@ -82,6 +95,7 @@ extension InterfacePicture {
     static var returningFiles: [InterfacePicture] {
         [returning("import-again", light: false, edited: false), returning("import-again-light", light: true, edited: false),
          returning("import-again-edited", light: false, edited: true), returning("import-again-edited-light", light: true, edited: true),
+         returning("import-again-interrupted", light: false, edited: false, interrupted: true),
          returningHero("import-again-character", light: false), returningHero("import-again-character-light", light: true)]
     }
 }
