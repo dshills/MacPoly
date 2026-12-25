@@ -50,6 +50,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var gathers: Double, waves: Double
     /// How much of a puffed sleeve is one smooth shape with a few slanted folds, instead of many that run along the arm.
     public var creases = 0.0
+    /// How deep the lace hangs below the hem, where 1 is usual.
+    public var laceDepth = 1.0
     /// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers it is the newer one.
     public var over = 0.0
     /// How far a skirt swings behind the motion of the hips, from 0 to 1, and how springy it is.
@@ -96,7 +98,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, creases, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, hasBloomers, color, trim, seed, triangles
+        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, creases, laceDepth, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, hasBloomers, color, trim, seed, triangles
     }
     /// Settings that came later may be missing in a project. They are off there, so that its cloth stays as it was.
     public init(from decoder: Decoder) throws {
@@ -109,7 +111,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
                   print: try c.decodeIfPresent(ClothPrint.self, forKey: .print) ?? .none, edge: try c.decode(Edge.self, forKey: .edge), isStitched: try c.decode(Bool.self, forKey: .isStitched), color: try c.decode(SIMD3<Double>.self, forKey: .color),
                   trim: try c.decode(SIMD3<Double>.self, forKey: .trim), seed: try c.decode(UInt64.self, forKey: .seed), triangles: try c.decodeIfPresent(Int.self, forKey: .triangles))
         over = try c.decodeIfPresent(Double.self, forKey: .over) ?? 0
-        creases = try c.decodeIfPresent(Double.self, forKey: .creases) ?? 0
+        (creases, laceDepth) = (try c.decodeIfPresent(Double.self, forKey: .creases) ?? 0, try c.decodeIfPresent(Double.self, forKey: .laceDepth) ?? 1)
         (swing, stiffness) = (try c.decodeIfPresent(Double.self, forKey: .swing) ?? 0, try c.decodeIfPresent(Double.self, forKey: .stiffness) ?? 0.35)
         (symbolSize, symbolRows) = (try c.decodeIfPresent(Double.self, forKey: .symbolSize) ?? 1, try c.decodeIfPresent(Double.self, forKey: .symbolRows) ?? 0)
         symbols = try c.decodeIfPresent([Symbol].self, forKey: .symbols) ?? []
@@ -137,6 +139,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("gathers", "Gathers", \.gathers, 0...1, "Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there."),
         ("creases", "Diagonal Folds", \.creases, 0...1, "Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm."),
         ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside."),
+        ("laceDepth", "Lace Depth", \.laceDepth, 0.2...1.5, "How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge."),
         ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does."),
         ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off."),
         ("stiffness", "Stiffness", \.stiffness, 0...1, "For skirts that swing: from loose and slow to springy and quick."),
@@ -276,6 +279,8 @@ extension Ruffle {
             let isOpen = isSplit && (opening >= 0.3 || end > drop * (slit + 0.02) || layers == 1), reach = isOpen ? all0 : 2 * .pi, from = isOpen ? from0 : facing
             // The folds get as deep as asked for, and as many as it takes to use up the cloth.
             let half = min(ruffled, drop * (isPuff ? 0.24 : isOverskirt ? 0.17 : place == .waist ? 0.24 : 1)) * (0.13 + 0.34 * depth), steep = Self.steepness(for: fullness)
+            // Large folds need more corners than small ones to stay round.
+            let isLarge = place == .waist && layers > 1 && depth > 0.6 && detail.sides >= 8, sides = isLarge ? Int((Double(sides) * (0.13 + 0.34 * depth) / 0.30 * max(1, (fullness / 3).squareRoot()) / 2).rounded()) * 2 : sides
             // The faces look away from the axis, whichever way the cloth goes.
             let isTurned = simd_dot(simd_cross(ring.front, ring.side), ring.way) > 0
             var around = 0.0
@@ -383,7 +388,7 @@ extension Ruffle {
                 let soft = layer == 0 && place == .waist ? 0.34 : 0.06
                 let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) * (1 - 0.94 * slanted) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0
                 // Folds of a single layer that flies get flatter toward its end, which is what makes a ribbon of it.
-                let flat = place == .waist && layers == 1 ? 1 - 0.6 * min(1, lift * 1.6) * ease((t0 - 0.45) / 0.55) : 1
+                let flat = place == .waist && layers == 1 ? 1 - (0.6 + 0.3 * waves) * min(1, lift * 1.6) * ease((t0 - 0.45) / 0.55) : 1
                 return (half * between(sizes, at) * grown * flat, wave, grown * flat)
             }
             func laid(_ k: Int, _ t: Double, lift rise: Double = 0, more: Double = 0, isSmooth: Bool = false) -> (V, Double, Double) {
@@ -427,18 +432,28 @@ extension Ruffle {
                 let rolled = isOverskirt ? min(1, lift * 1.6) * 1.8 * max(0.12, 0.55 + 0.6 * sin(base * 2 + Double(seed) * 0.7)) : 0
                 let turned = middle + (base - middle) * (1 - 0.2 * narrow) + aside / max(out, 1e-9) + swirl * 0.9 * pow(far1, 1.4)
                 // Where a hem curls, it turns out and shows the inside.
-                let rest = held(flown, low, turned, rolled: isOverskirt ? 0 : waves * min(long, drop * 0.4) * 0.5 * c * max(0, bend))
+                var rest = held(flown, low, turned, rolled: isOverskirt ? 0 : waves * min(long, drop * 0.4) * 0.5 * c * max(0, bend))
+                if isOverskirt, waves > 0 {
+                    // Toward its hem an overskirt runs in a few long folds that lean over like an S, so that its inside shows again and again. They only rise from the cloth, because there is more of it below.
+                    let round: Double = x / Double(folds), begin = Double(seed)
+                    let count: Double = max(2, (reach * ring.radius(base, drop * 0.5) / (drop * 0.62)).rounded())
+                    let swell: Double = drop * 0.18 * waves * pow(ease((far1 - 0.15) / 0.85), 1.2)
+                    let uneven: Double = 0.5 * sin(round * 9 + begin), fold: Double = round * count * 2 * .pi + far1 * 1.4 + begin * 0.9 + uneven
+                    let up: V = ring.direction(turned) * cos(bow) - ring.way * sin(bow), side: V = ring.direction(turned + .pi / 2)
+                    let rise: Double = swell * (1 - cos(fold)), over: Double = swell * 0.75 * sin(2 * fold) + rise * 0.55
+                    rest.0 += up * rise + side * over
+                }
                 guard rolled > 0, t0 > 0.5 else { return rest }
                 // The last half bends along a circle that closes toward the end.
                 let past = (t0 - 0.5) * long, turn = rolled * pow((t0 - 0.5) * 2, 1.3), size1 = past / max(1e-6, turn), lean = min(1.35, bow + 0.45), ahead = ring.way * cos(lean) + ring.direction(turned) * sin(lean), above = ring.direction(turned) * cos(lean) - ring.way * sin(lean)
                 return (rest.0 + ahead * (size1 * sin(turn) - past) + above * size1 * (1 - cos(turn)), rest.1, rest.2)
             }
             struct Row { var t: Double, lift = 0.0, more = 0.0, slot: UInt32 = 0, isDashed = false }
-            let smooth = 1 - ruffled / long, thick = height * 0.0016, lace = min(height * 0.015, ruffled * 0.2), hem = 1 - min(0.10, height * 0.008 / long)
+            let smooth = 1 - ruffled / long, thick = height * 0.0016, lace = min(height * 0.015, ruffled * 0.2) * laceDepth, hem = 1 - min(0.10, height * 0.008 / long)
             var rows = [Row(t: 0)]
             if ripple > 0 { rows += [0.03, 0.1, 0.2, 0.32].map { Row(t: $0 * drop / long) }.filter { $0.t < 0.6 } }
             if smooth > 0.2 { rows.append(Row(t: smooth * 0.55)) }
-            rows += (isPuff ? Self.puffRows(puffs, isFine: isFine, isLight: detail.sides < 8, isSlanted: slanted > 0) : isOverskirt && isFine ? (max(lift, waves) > 0.05 ? (1..<16).map { Double($0) / 16 } : [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88]) : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
+            rows += (isPuff ? Self.puffRows(puffs, isFine: isFine, isLight: detail.sides < 8, isSlanted: slanted > 0) : isOverskirt && isFine ? (max(lift, waves) > 0.05 ? (1..<16).map { Double($0) / 16 } : [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88]) : isLarge ? [0.18, 0.36, 0.54, 0.70, 0.85] : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
             if isStitched, isFine { rows += [Row(t: hem - 0.012), Row(t: hem, slot: 1, isDashed: true)] }
             // The trim begins at a line of its own, below the figures.
             if print.hasFigures { rows.append(Row(t: ClothPrint.zone)) }

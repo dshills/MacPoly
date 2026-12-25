@@ -3750,6 +3750,7 @@ typedef struct {
     mp_number flare; /* 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
     mp_number fullness; /* How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
     mp_number gathers; /* Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0. */
+    mp_number lace_depth; /* How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5. */
     mp_integer layers; /* Tiers above each other, 1 to 8. */
     mp_number length; /* How long it is, where 1 is usual for the place. 0.3 to 2.0. */
     mp_number lift; /* Lets the hems fly up, as in a turn. 0.0 to 1.0. */
@@ -3792,6 +3793,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "flare", settings.flare);
     mp_set_number(&w, "fullness", settings.fullness);
     mp_set_number(&w, "gathers", settings.gathers);
+    mp_set_number(&w, "laceDepth", settings.lace_depth);
     mp_set_integer(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "lift", settings.lift);
