@@ -146,13 +146,19 @@ def gate():
 
 
 def carving():
-    """A small leaf cut into the keystone."""
-    base = SPRING + HALF + .045; way = lambda t: (.012 * sin(pi * t), base + .295 * t, .012 + .010 * sin(pi * t))
-    m, front = Tint(), DEEP / 2 + .045
-    for wide, long, lift, color in ((.235, 1.12, -.004, mul(STONE_LOW, .55)), (.165, 1.0, .006, mul(STONE_EDGE, .92))):
-        one = leaf(lambda t: add(way(t), (0, .30 * (long - 1) * (t - .5), lift)), (0, 0, 1), wide, BROAD, -.20, .02, True); m.now = color; at = len(m.points); m.join(one)
-        m.colors[at:] = [mul(color, .45 if abs(p[0] - way((p[1] - base) / .295)[0]) < .006 and lift > 0 else 1) for p in m.points[at:]]
-    m.points = [gate_place(p[0], p[1], p[2] + front) for p in m.points]
+    """A small leaf cut into the keystone: almost flat, its groove, blade and veins are painted."""
+    base, front, m, rows = SPRING + HALF + .035, DEEP / 2 + .058, Tint(), []; stone, groove, blade = mul(STONE_LIGHT, .95), mul(STONE_LOW, .75), mix(STONE_LIGHT, STONE_EDGE, .58)
+    across = (-1, -.88, -.74, -.66, -.44, -.22, -.055, 0, .055, .22, .44, .66, .74, .88, 1)
+    for k in range(21):
+        t = k / 20; half = .125 * max(.02, sin(pi * t ** .80)) ** .9; row = []
+        for u in across:
+            a = abs(u); inner = smoothstep(.02, .12, t) * smoothstep(1, .93, t); vein = max(smoothstep(.09, .02, a), .55 * smoothstep(.62, .95, abs(((t * 5.5 - a * 1.1) % 1) - .5) * 2) * smoothstep(.70, .5, a)) * inner
+            c = mix(blade, mul(blade, .80), a / .7) if a < .70 else groove if a < .90 else mix(groove, stone, .75)
+            if a < .70: c = mix(mix(groove, c, inner), groove, .75 * vein)
+            m.now = c; row.append(m.point(gate_place(u * half + .008 * sin(pi * t), base + .30 * t, front + (.003 * (1 - a) * inner if a < .70 else -.002 if a < .9 else 0))))
+        rows.append(row)
+    for a, b in zip(rows, rows[1:]):
+        for i in range(len(across) - 1): m.face((a[i], a[i + 1], b[i + 1], b[i]), 0, True)
     return m
 
 
@@ -453,16 +459,23 @@ def stage(s):
     put(s, "Stage Sunbeams", beams(), "Stage Sunbeam")
 
 
+def in_opening(p):
+    """1 where the camera sees a point inside the opening of the gate, 0 where stones are behind it: a sheet of light over stone turns to specks."""
+    o = gate_place(0, 0, DEEP / 2); across, out = sub(gate_place(1, 0, 0), gate_place(0, 0, 0)), sub(gate_place(0, 0, 1), gate_place(0, 0, 0))
+    a, b = dot(sub(EYE, o), out), dot(sub(p, o), out); q = add(EYE, mul(sub(p, EYE), a / (a - b))); x = dot(sub(q, o), across)
+    return smoothstep(HALF - .04, HALF - .34, hypot(x, max(0, q[1] - SPRING)))
+
+
 def beams():
     """Soft bands of light that fall through the gate; the strongest ends on his crest."""
     m = Tint((1, .8, .4, 0)); toward = unit(sub(EYE, (0, 1.2, 0))); side = unit(cross(SUN, toward)); out = sub(gate_place(0, 0, 1), gate_place(0, 0, 0))
-    for at, long, wide, strong in (((.02, 1.20, -.16), 1.7, .24, .17), ((-.62, .55, -.95), 2.3, .20, .09), ((.55, .75, -1.25), 2.0, .16, .08), ((-1.15, .85, -1.5), 1.9, .22, .07)):
+    for at, long, wide, strong in (((.12, .97, .02), 1.7, .24, .17), ((-.62, .55, -.95), 2.3, .20, .09), ((.55, .75, -1.25), 2.0, .16, .08), ((-1.15, .85, -1.5), 1.9, .22, .07)):
         rows = []
-        for t in (0, .1, .2, .3, .4, .5, .6, .7, .8, .9):
+        for t in (0, .08, .16, .24, .32, .40, .48, .56, .64, .76, .9):
             c = add(at, mul(SUN, long * t)); row = []
             for u in (-1, -.75, -.5, -.25, 0, .25, .5, .75, 1):
                 p = add(c, mul(side, u * wide * (1 + .5 * t))); free = dot(sub(p, gate_place(0, 0, DEEP / 2 + .10)), out)  # how far it still is from the stones
-                m.now = (1, .82, .42, .7 * strong * (.5 + .5 * cos(pi * u)) ** 1.5 * smoothstep(0, .3, t) * (1 - smoothstep(.35, .9, t)) * smoothstep(0, .55, free)); row.append(m.point(p))
+                m.now = (1, .82, .42, .7 * strong * (.5 + .5 * cos(pi * u)) ** 1.5 * smoothstep(0, .3, t) * (1 - smoothstep(.35, .9, t)) * smoothstep(0, .55, free) * in_opening(p)); row.append(m.point(p))
             rows.append(row)
         for a, b in zip(rows, rows[1:]):
             for i in range(8): m.face((a[i], a[i + 1], b[i + 1], b[i]), 0, True)
