@@ -633,6 +633,35 @@ extension InterfacePicture {
             try require(state.selection.selectedObjectIDs == [id] && state.activeVolume?.id == id, "a click on the outline selects it with \(tool)")
         }
 
+        // The same with a real bake in every look, and with a block in front of the outline, which takes the click.
+        state.setActiveGizmoTool(.select)
+        try store(state, id)
+        let look = BeautifulView.shared.look, shading = state.shadingMode, corner = edge.a + (edge.b - edge.a) * 0.8
+        for (name, mode, stage) in [("Solid", ShadingMode.solid, StageLook?.none), ("Material", .materialPreview, nil), ("Golden Hour", .materialPreview, .goldenHour)] {
+            (state.shadingMode, BeautifulView.shared.look) = (mode, stage)
+            state.clearSelection()
+            try await ready()
+            try require(state.showsStage == (stage != nil), "the canvas shows \(name)")
+            let line = try aim(corner)
+            try send(.leftMouseDown, line)
+            try send(.leftMouseUp, line)
+            try require(state.selection.selectedObjectIDs == [id], "a click on the outline of baked smoke selects it in \(name)")
+        }
+        (state.shadingMode, BeautifulView.shared.look) = (shading, look)
+        guard let camera = state.currentPacket?.activeCamera else { throw Trouble(description: "Volumes: no camera") }
+        let cube = MeshHandle.cube(size: [0.3, 0.3, 0.3])
+        let block = SceneObject(name: "Block", collectionID: state.snapshot.rootCollectionID, transform: .init(translation: corner + (camera.position - corner) * 0.2),
+                                kind: .mesh(.init(meshID: cube.meshID, materialSlots: [nil])))
+        try require(state.commit(.addObject(object: block, mesh: cube)), "a block in front")
+        state.clearSelection()
+        try await ready()
+        let covered = try aim(corner)
+        try send(.leftMouseDown, covered)
+        try send(.leftMouseUp, covered)
+        try require(state.selection.selectedObjectIDs == [block.id], "a block in front of the outline takes the click")
+        try require(state.commit(.batch(commands: [.deleteObjects(objectIDs: [block.id], keepChildren: false), .setVolumeBake(objectID: id, nil)], label: "Clear")), "clear")
+        state.updateSelection { $0.selectSingleObject(id) }
+
         // Picking an obstacle by clicking it.
         state.editVolume(id) { $0.simulation?.obstacles = [] }
         state.volumeCanvas.startPicking(.obstacles, for: id)

@@ -4188,7 +4188,7 @@ static inline mp_tool_reply mp_tool_clip_action(mp_scene *scene, mp_tool_clip_ac
 
 typedef struct {
     const char *name; /* Required. Clip name. */
-    mp_integer end_frame; /* End frame inclusive (default 47). */
+    mp_integer end_frame; /* End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer. */
     mp_integer fps; /* Frames per second (1-120, default 24). */
     mp_integer start_frame; /* Start frame (default 0). */
     mp_integer terminal_key_frame; /* Optional seamless loop terminal key frame (e.g. endFrame + 1). */

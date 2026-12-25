@@ -460,7 +460,7 @@ final class RigTool {
     private func keyPlace(_ editor: DocumentEditorState, always: Bool = false) throws -> (target: PoseKeyTarget, create: DocumentCommand?)? {
         guard always || editor.autoKeyEnabled else { return nil }
         guard let clip = editor.activeClip else {
-            let clip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+            let clip = editor.committedSnapshot.newClip()
             return (.init(clipID: clip.id, tick: clip.tick(atFrame: editor.currentFrame)), .createClip(clip: clip))
         }
         let tick = clip.tick(atFrame: editor.currentFrame)
