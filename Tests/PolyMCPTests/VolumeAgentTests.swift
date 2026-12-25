@@ -398,9 +398,9 @@ final class VolumeAgentTests: XCTestCase {
 
         // Another project takes the place of this one.
         _ = try entry(await bake(tools, "run", wait: false))
-        await host.replaceDocument(snapshot: .makeEmpty(), selection: .init(), fileURL: nil)
+        try await host.replaceDocument(snapshot: .makeEmpty(), selection: .init(), fileURL: nil)
         try await wait("the solver to stop") { !solver.isWorking }
-        await host.replaceDocument(snapshot: try document(), selection: .init(), fileURL: nil)
+        try await host.replaceDocument(snapshot: try document(), selection: .init(), fileURL: nil)
         solver.release()
         _ = try entry(await bake(tools, "run", wait: false))
         try await wait("the bake") { await host.readSnapshot().volumeBakes.count == 1 }

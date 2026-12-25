@@ -4448,6 +4448,8 @@ pub struct MeshBevelTool<'a> {
     pub edge_i_ds: Option<&'a [usize]>,
     /// Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
     pub face_direction: Option<&'a str>,
+    /// The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
+    pub part: Option<&'a str>,
     /// Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).
     pub profile: Option<f64>,
     /// Number of bevel profile segments, 1 to 32 (default 1).
@@ -4461,6 +4463,7 @@ impl Fields for MeshBevelTool<'_> {
         out.optional("corner", &self.corner);
         out.optional("edgeIDs", &self.edge_i_ds);
         out.optional("faceDirection", &self.face_direction);
+        out.optional("part", &self.part);
         out.optional("profile", &self.profile);
         out.optional("segments", &self.segments);
     }
@@ -4487,6 +4490,8 @@ pub struct MeshReshapeTool<'a> {
     pub edge_i_ds: Option<&'a [usize]>,
     /// Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.
     pub face_i_ds: Option<&'a [usize]>,
+    /// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+    pub part: Option<&'a str>,
     /// bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.
     pub profile: Option<f64>,
     /// bevel_vertices: Faces across the curve. From 1 to 32, default 1.
@@ -4509,6 +4514,7 @@ impl Fields for MeshReshapeTool<'_> {
         out.optional("distance", &self.distance);
         out.optional("edgeIDs", &self.edge_i_ds);
         out.optional("faceIDs", &self.face_i_ds);
+        out.optional("part", &self.part);
         out.optional("profile", &self.profile);
         out.optional("segments", &self.segments);
         out.optional("thickness", &self.thickness);
@@ -4536,6 +4542,8 @@ pub struct MeshOpenTool<'a> {
     pub fill: Option<bool>,
     /// intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap.
     pub keep: Option<&'a str>,
+    /// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+    pub part: Option<&'a str>,
     /// intersect: Also open the surface along the cut. Works with Cut. Default false.
     pub separate: Option<bool>,
     /// Vertices for rip. Without IDs the current selection is used.
@@ -4555,6 +4563,7 @@ impl Fields for MeshOpenTool<'_> {
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("fill", &self.fill);
         out.optional("keep", &self.keep);
+        out.optional("part", &self.part);
         out.optional("separate", &self.separate);
         out.optional("vertexIDs", &self.vertex_i_ds);
         out.optional("width", &self.width);
@@ -4591,6 +4600,8 @@ pub struct MeshSimplifyTool<'a> {
     pub keep_borders: Option<bool>,
     /// reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.
     pub levels: Option<i64>,
+    /// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+    pub part: Option<&'a str>,
     /// triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.
     pub shape_angle: Option<f64>,
     /// Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
@@ -4613,6 +4624,7 @@ impl Fields for MeshSimplifyTool<'_> {
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("keepBorders", &self.keep_borders);
         out.optional("levels", &self.levels);
+        out.optional("part", &self.part);
         out.optional("shapeAngle", &self.shape_angle);
         out.optional("vertexIDs", &self.vertex_i_ds);
         out.optional("whole", &self.whole);
@@ -4632,6 +4644,8 @@ pub struct EdgeSetValuesTool<'a> {
     pub edge_i_ds: Option<&'a [usize]>,
     /// Length of every edge in meters. Connected edges stay centered.
     pub length: Option<f64>,
+    /// The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
+    pub part: Option<&'a str>,
 }
 impl Fields for EdgeSetValuesTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -4640,6 +4654,7 @@ impl Fields for EdgeSetValuesTool<'_> {
         out.optional("crease", &self.crease);
         out.optional("edgeIDs", &self.edge_i_ds);
         out.optional("length", &self.length);
+        out.optional("part", &self.part);
     }
 }
 
@@ -5207,6 +5222,33 @@ impl Fields for CharacterStrapTool<'_> {
     }
 }
 
+/// The settings of `Tools::mesh_points`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshPointsTool<'a> {
+    /// Mesh name or UUID. Its children are not included.
+    pub object: &'a str,
+    /// Go on behind this vertex ID, for long lists.
+    pub after: Option<i64>,
+    /// Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it.
+    pub frame: Option<i64>,
+    /// 1 to 5000 points, default 500.
+    pub limit: Option<i64>,
+    /// world (default), or object for its own coordinates. One of: world, object.
+    pub space: Option<&'a str>,
+    /// Only these. Default all.
+    pub vertex_i_ds: Option<&'a [usize]>,
+}
+impl Fields for MeshPointsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("after", &self.after);
+        out.optional("frame", &self.frame);
+        out.optional("limit", &self.limit);
+        out.optional("space", &self.space);
+        out.optional("vertexIDs", &self.vertex_i_ds);
+    }
+}
+
 /// The settings of `Tools::collection_export_all`.
 #[derive(Clone, Copy)]
 pub struct CollectionExportAllTool<'a> {
@@ -5563,18 +5605,24 @@ impl Fields for ObjectApplyTransformTool<'_> {
 /// The settings of `Tools::mesh_select_faces`.
 #[derive(Clone, Copy, Default)]
 pub struct MeshSelectFacesTool<'a> {
-    /// Normal direction selector. One of: +X, -X, +Y, -Y, +Z, -Z, all.
-    pub direction: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
     /// Max angle from target direction in degrees (default 35).
     pub angle_tolerance_degrees: Option<f64>,
+    /// Instead of words, all faces that look this way. One of: +X, -X, +Y, -Y, +Z, -Z, all.
+    pub direction: Option<&'a str>,
+    /// What to select. By default what the words name. One of: faces, edges, points.
+    pub kind: Option<&'a str>,
+    /// The part in words.
+    pub part: Option<&'a str>,
 }
 impl Fields for MeshSelectFacesTool<'_> {
     fn write(&self, out: &mut Writer) {
-        out.field("direction", &self.direction);
         out.field("object", &self.object);
         out.optional("angleToleranceDegrees", &self.angle_tolerance_degrees);
+        out.optional("direction", &self.direction);
+        out.optional("kind", &self.kind);
+        out.optional("part", &self.part);
     }
 }
 
@@ -5595,6 +5643,8 @@ pub struct MeshExtrudeTool<'a> {
     pub face_i_ds: Option<&'a [usize]>,
     /// Extrude each face separately along its own normal. Omit customDirection. Default false.
     pub individual: Option<bool>,
+    /// The part in words, such as "top" or "front and left". See mesh_select_faces.
+    pub part: Option<&'a str>,
 }
 impl Fields for MeshExtrudeTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -5605,6 +5655,7 @@ impl Fields for MeshExtrudeTool<'_> {
         out.optional("faceDirection", &self.face_direction);
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("individual", &self.individual);
+        out.optional("part", &self.part);
     }
 }
 
@@ -5625,6 +5676,8 @@ pub struct MeshInsetTool<'a> {
     pub face_i_ds: Option<&'a [usize]>,
     /// Give each face its own border, so the faces need not lie in one plane. Default false.
     pub individual: Option<bool>,
+    /// The part in words, such as "top" or "front and left". See mesh_select_faces.
+    pub part: Option<&'a str>,
 }
 impl Fields for MeshInsetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -5635,6 +5688,7 @@ impl Fields for MeshInsetTool<'_> {
         out.optional("faceDirection", &self.face_direction);
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("individual", &self.individual);
+        out.optional("part", &self.part);
     }
 }
 
@@ -5852,7 +5906,7 @@ pub struct ModifierAddTool<'a> {
     pub segments: Option<i64>,
     /// Solidify: offset in \[-1, 1\] (default 0).
     pub solidify_offset: Option<f64>,
-    /// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
+    /// curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. One of: count, distance, fit.
     pub spacing: Option<&'a str>,
     /// Spin (screw): steps, 3 to 128 (default 24).
     pub steps: Option<i64>,
@@ -6062,7 +6116,7 @@ pub struct MaterialCreateTool<'a> {
     pub subsurface_color: Option<Vector>,
     /// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
     pub surface_pattern: Option<&'a str>,
-    /// How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
+    /// How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).
     pub tint_depth: Option<f64>,
     /// Light through glass, 0 to 1.
     pub transmission: Option<f64>,
@@ -6126,7 +6180,7 @@ pub struct EnvironmentSetTool<'a> {
     pub hdri_visible_in_background: Option<bool>,
     /// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
     pub preset: Option<&'a str>,
-    /// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+    /// Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
     pub soft_aurora: Option<bool>,
 }
 impl Fields for EnvironmentSetTool<'_> {
@@ -6243,7 +6297,7 @@ pub struct RenderFrameTool<'a> {
     pub clip: Option<&'a str>,
     /// Path tracer: remove noise (default true).
     pub denoise: Option<bool>,
-    /// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
+    /// Default raster. One of: raster, pathtracer.
     pub engine: Option<&'a str>,
     /// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
     pub estimate_only: Option<bool>,
@@ -6251,7 +6305,7 @@ pub struct RenderFrameTool<'a> {
     pub focus_distance: Option<f64>,
     /// Animation frame to render (default 0).
     pub frame: Option<i64>,
-    /// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+    /// Render height in pixels, with the same limits (default 512).
     pub height: Option<i64>,
     /// Return the picture itself (default true).
     pub include_base64_image: Option<bool>,
@@ -6269,7 +6323,7 @@ pub struct RenderFrameTool<'a> {
     pub spp: Option<i64>,
     /// Transparent background (default false).
     pub transparent: Option<bool>,
-    /// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+    /// Light for a scene without lights or a sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
     pub view_light: Option<&'a str>,
     /// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
     pub width: Option<i64>,
@@ -6409,7 +6463,9 @@ pub struct ExportObjTool<'a> {
     pub output_path: &'a str,
     /// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
     pub allow_loss: Option<&'a [&'a str]>,
-    /// Optional single object name or UUID to export.
+    /// false writes the named object alone. Default true.
+    pub children: Option<bool>,
+    /// Name or UUID of the object to export, with its children. Default the whole scene.
     pub object: Option<&'a str>,
     /// Overwrite existing file (default true).
     pub overwrite: Option<bool>,
@@ -6418,6 +6474,7 @@ impl Fields for ExportObjTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("outputPath", &self.output_path);
         out.optional("allowLoss", &self.allow_loss);
+        out.optional("children", &self.children);
         out.optional("object", &self.object);
         out.optional("overwrite", &self.overwrite);
     }
@@ -7800,7 +7857,7 @@ pub struct CameraFrameSubjectTool<'a> {
     pub azimuth_degrees: Option<f64>,
     /// Camera to change, by name or UUID. Without it a new one is made.
     pub camera: Option<&'a str>,
-    /// Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
+    /// Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
     pub distance_scale: Option<f64>,
     /// Angle above the ground in degrees (-60 to 85, default 24).
     pub elevation_degrees: Option<f64>,
@@ -12248,6 +12305,27 @@ impl Fields for SceneCreateTerraceStepsTool<'_> {
     }
 }
 
+/// The settings of `Tools::scene_inspect_material_usage`.
+#[derive(Clone, Copy, Default)]
+pub struct SceneInspectMaterialUsageTool<'a> {
+    /// Most materials to list (1-200, default 100).
+    pub limit: Option<i64>,
+    /// Only materials whose name contains this text.
+    pub r#match: Option<&'a str>,
+    /// Name or UUID. Only materials of this object and its children.
+    pub object: Option<&'a str>,
+    /// Materials to skip, to read on (default 0).
+    pub offset: Option<i64>,
+}
+impl Fields for SceneInspectMaterialUsageTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("limit", &self.limit);
+        out.optional("match", &self.r#match);
+        out.optional("object", &self.object);
+        out.optional("offset", &self.offset);
+    }
+}
+
 /// The settings of `Tools::object_add_petra_treasury`.
 #[derive(Clone, Copy, Default)]
 pub struct ObjectAddPetraTreasuryTool<'a> {
@@ -14320,7 +14398,7 @@ impl Tools<'_> {
         self.0.tool("project_palette", &settings)
     }
 
-    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+    /// Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection).
     pub fn mesh_bevel(&self, settings: MeshBevelTool) -> Result<ToolReply> {
         self.0.tool("mesh_bevel", &settings)
     }
@@ -14393,6 +14471,11 @@ impl Tools<'_> {
     /// Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
     pub fn character_strap(&self, settings: CharacterStrapTool) -> Result<ToolReply> {
         self.0.tool("character_strap", &settings)
+    }
+
+    /// Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use.
+    pub fn mesh_points(&self, settings: MeshPointsTool) -> Result<ToolReply> {
+        self.0.tool("mesh_points", &settings)
     }
 
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
@@ -14470,17 +14553,17 @@ impl Tools<'_> {
         self.0.tool("object_apply_transform", &settings)
     }
 
-    /// Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.
+    /// Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
     pub fn mesh_select_faces(&self, settings: MeshSelectFacesTool) -> Result<ToolReply> {
         self.0.tool("mesh_select_faces", &settings)
     }
 
-    /// Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.
+    /// Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`.
     pub fn mesh_extrude(&self, settings: MeshExtrudeTool) -> Result<ToolReply> {
         self.0.tool("mesh_extrude", &settings)
     }
 
-    /// Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
+    /// Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`.
     pub fn mesh_inset(&self, settings: MeshInsetTool) -> Result<ToolReply> {
         self.0.tool("mesh_inset", &settings)
     }
@@ -14535,7 +14618,7 @@ impl Tools<'_> {
         self.0.tool("material_assign", &settings)
     }
 
-    /// Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
+    /// Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.
     pub fn environment_set(&self, settings: EnvironmentSetTool) -> Result<ToolReply> {
         self.0.tool("environment_set", &settings)
     }
@@ -14560,7 +14643,7 @@ impl Tools<'_> {
         self.0.tool("pose_evaluate", &settings)
     }
 
-    /// Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
+    /// Render a picture of the scene for you to look at, quickly (raster) or realistically (pathtracer).
     pub fn render_frame(&self, settings: RenderFrameTool) -> Result<ToolReply> {
         self.0.tool("render_frame", &settings)
     }
@@ -14815,7 +14898,7 @@ impl Tools<'_> {
         self.0.tool("scene_align_and_distribute", &settings)
     }
 
-    /// Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
+    /// Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.
     pub fn camera_frame_subject(&self, settings: CameraFrameSubjectTool) -> Result<ToolReply> {
         self.0.tool("camera_frame_subject", &settings)
     }
@@ -15510,9 +15593,9 @@ impl Tools<'_> {
         self.0.tool("scene_create_terrace_steps", &settings)
     }
 
-    /// Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.
-    pub fn scene_inspect_material_usage(&self) -> Result<ToolReply> {
-        self.0.tool("scene_inspect_material_usage", &NoFields)
+    /// List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses.
+    pub fn scene_inspect_material_usage(&self, settings: SceneInspectMaterialUsageTool) -> Result<ToolReply> {
+        self.0.tool("scene_inspect_material_usage", &settings)
     }
 
     /// Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal).

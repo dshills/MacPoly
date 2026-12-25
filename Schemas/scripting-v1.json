@@ -1768,6 +1768,11 @@
           "type" : "text"
         },
         {
+          "name" : "part",
+          "required" : false,
+          "type" : "text"
+        },
+        {
           "name" : "vertices",
           "required" : false,
           "type" : "integers"
@@ -1823,6 +1828,9 @@
           "operation" : {
             "type" : "string"
           },
+          "part" : {
+            "type" : "string"
+          },
           "settings" : {
             "type" : "object"
           },
@@ -1872,7 +1880,7 @@
           "type" : "integer"
         }
       ],
-      "summary" : "Runs one mesh operation, such as extrude or bevel, on part of a mesh."
+      "summary" : "Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in \"top rim\". \"vertical edges\", \"sharp edges\", \"open edges\", \"edges between top and sides\", \"faces facing up\", \"upper half\", \"above 80%\", \"material Oak\", \"group Lip\", \"bone Head\", \"near Handle within 0.02\". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes."
     },
     {
       "changes" : true,
@@ -7602,7 +7610,7 @@
       "result" : [
 
       ],
-      "summary" : "Renames a material or changes its settings."
+      "summary" : "Renames a material or changes its settings. materials.list shows the IDs."
     },
     {
       "changes" : true,

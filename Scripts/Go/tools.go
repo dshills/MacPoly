@@ -3807,13 +3807,15 @@ type MeshBevelTool struct {
 	EdgeIDs []int `json:"edgeIDs,omitempty"`
 	// Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
 	FaceDirection *string `json:"faceDirection,omitempty"`
+	// The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 	// Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).
 	Profile *float64 `json:"profile,omitempty"`
 	// Number of bevel profile segments, 1 to 32 (default 1).
 	Segments *int `json:"segments,omitempty"`
 }
 
-// MeshBevel: Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+// MeshBevel: Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection).
 func (t Tools) MeshBevel(settings MeshBevelTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_bevel", settings)
 }
@@ -3838,6 +3840,8 @@ type MeshReshapeTool struct {
 	EdgeIDs []int `json:"edgeIDs,omitempty"`
 	// Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used.
 	FaceIDs []int `json:"faceIDs,omitempty"`
+	// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 	// bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5.
 	Profile *float64 `json:"profile,omitempty"`
 	// bevel_vertices: Faces across the curve. From 1 to 32, default 1.
@@ -3873,6 +3877,8 @@ type MeshOpenTool struct {
 	Fill *bool `json:"fill,omitempty"`
 	// intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap.
 	Keep *string `json:"keep,omitempty"`
+	// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 	// intersect: Also open the surface along the cut. Works with Cut. Default false.
 	Separate *bool `json:"separate,omitempty"`
 	// Vertices for rip. Without IDs the current selection is used.
@@ -3916,6 +3922,8 @@ type MeshSimplifyTool struct {
 	KeepBorders *bool `json:"keepBorders,omitempty"`
 	// reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1.
 	Levels *int `json:"levels,omitempty"`
+	// The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 	// triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.
 	ShapeAngle *float64 `json:"shapeAngle,omitempty"`
 	// Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision.
@@ -3941,6 +3949,8 @@ type EdgeSetValuesTool struct {
 	EdgeIDs []int `json:"edgeIDs,omitempty"`
 	// Length of every edge in meters. Connected edges stay centered.
 	Length *float64 `json:"length,omitempty"`
+	// The part in words, such as "top rim" or "vertical edges". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 }
 
 // EdgeSetValues: Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round.
@@ -4368,6 +4378,27 @@ func (t Tools) CharacterStrap(settings CharacterStrapTool) (*ToolReply, error) {
 	return t.scene.Tool("character_strap", settings)
 }
 
+// MeshPointsTool holds the settings of Tools.MeshPoints.
+type MeshPointsTool struct {
+	// Mesh name or UUID. Its children are not included.
+	Object string `json:"object"`
+	// Go on behind this vertex ID, for long lists.
+	After *int `json:"after,omitempty"`
+	// Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it.
+	Frame *int `json:"frame,omitempty"`
+	// 1 to 5000 points, default 500.
+	Limit *int `json:"limit,omitempty"`
+	// world (default), or object for its own coordinates. One of: world, object.
+	Space *string `json:"space,omitempty"`
+	// Only these. Default all.
+	VertexIDs []int `json:"vertexIDs,omitempty"`
+}
+
+// MeshPoints: Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use.
+func (t Tools) MeshPoints(settings MeshPointsTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_points", settings)
+}
+
 // CollectionExportAllRecipeJobs is one part of CollectionExportAllRecipeJobs.
 type CollectionExportAllRecipeJobs struct {
 	// Collection UUID or unique exact name.
@@ -4678,15 +4709,19 @@ func (t Tools) ObjectApplyTransform(settings ObjectApplyTransformTool) (*ToolRep
 
 // MeshSelectFacesTool holds the settings of Tools.MeshSelectFaces.
 type MeshSelectFacesTool struct {
-	// Normal direction selector. One of: +X, -X, +Y, -Y, +Z, -Z, all.
-	Direction string `json:"direction"`
 	// Mesh object name or UUID.
 	Object string `json:"object"`
 	// Max angle from target direction in degrees (default 35).
 	AngleToleranceDegrees *float64 `json:"angleToleranceDegrees,omitempty"`
+	// Instead of words, all faces that look this way. One of: +X, -X, +Y, -Y, +Z, -Z, all.
+	Direction *string `json:"direction,omitempty"`
+	// What to select. By default what the words name. One of: faces, edges, points.
+	Kind *string `json:"kind,omitempty"`
+	// The part in words.
+	Part *string `json:"part,omitempty"`
 }
 
-// MeshSelectFaces: Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.
+// MeshSelectFaces: Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
 func (t Tools) MeshSelectFaces(settings MeshSelectFacesTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_select_faces", settings)
 }
@@ -4707,9 +4742,11 @@ type MeshExtrudeTool struct {
 	FaceIDs []int `json:"faceIDs,omitempty"`
 	// Extrude each face separately along its own normal. Omit customDirection. Default false.
 	Individual *bool `json:"individual,omitempty"`
+	// The part in words, such as "top" or "front and left". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 }
 
-// MeshExtrude: Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.
+// MeshExtrude: Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`.
 func (t Tools) MeshExtrude(settings MeshExtrudeTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_extrude", settings)
 }
@@ -4730,9 +4767,11 @@ type MeshInsetTool struct {
 	FaceIDs []int `json:"faceIDs,omitempty"`
 	// Give each face its own border, so the faces need not lie in one plane. Default false.
 	Individual *bool `json:"individual,omitempty"`
+	// The part in words, such as "top" or "front and left". See mesh_select_faces.
+	Part *string `json:"part,omitempty"`
 }
 
-// MeshInset: Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
+// MeshInset: Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`.
 func (t Tools) MeshInset(settings MeshInsetTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_inset", settings)
 }
@@ -4920,7 +4959,7 @@ type ModifierAddTool struct {
 	Segments *int `json:"segments,omitempty"`
 	// Solidify: offset in [-1, 1] (default 0).
 	SolidifyOffset *float64 `json:"solidifyOffset,omitempty"`
-	// curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. One of: count, distance, fit.
+	// curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. One of: count, distance, fit.
 	Spacing *string `json:"spacing,omitempty"`
 	// Spin (screw): steps, 3 to 128 (default 24).
 	Steps *int `json:"steps,omitempty"`
@@ -5055,7 +5094,7 @@ type MaterialCreateTool struct {
 	SubsurfaceColor *Vector `json:"subsurfaceColor,omitempty"`
 	// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
 	SurfacePattern *string `json:"surfacePattern,omitempty"`
-	// How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
+	// How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).
 	TintDepth *float64 `json:"tintDepth,omitempty"`
 	// Light through glass, 0 to 1.
 	Transmission *float64 `json:"transmission,omitempty"`
@@ -5097,11 +5136,11 @@ type EnvironmentSetTool struct {
 	HdriVisibleInBackground *bool `json:"hdriVisibleInBackground,omitempty"`
 	// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
 	Preset *string `json:"preset,omitempty"`
-	// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+	// Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
 	SoftAurora *bool `json:"softAurora,omitempty"`
 }
 
-// EnvironmentSet: Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
+// EnvironmentSet: Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.
 func (t Tools) EnvironmentSet(settings EnvironmentSetTool) (*ToolReply, error) {
 	return t.scene.Tool("environment_set", settings)
 }
@@ -5373,7 +5412,7 @@ type RenderFrameTool struct {
 	Clip *string `json:"clip,omitempty"`
 	// Path tracer: remove noise (default true).
 	Denoise *bool `json:"denoise,omitempty"`
-	// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
+	// Default raster. One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
 	// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
 	EstimateOnly *bool `json:"estimateOnly,omitempty"`
@@ -5381,7 +5420,7 @@ type RenderFrameTool struct {
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// Animation frame to render (default 0).
 	Frame *int `json:"frame,omitempty"`
-	// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
+	// Render height in pixels, with the same limits (default 512).
 	Height *int `json:"height,omitempty"`
 	// Return the picture itself (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
@@ -5399,13 +5438,13 @@ type RenderFrameTool struct {
 	Spp *int `json:"spp,omitempty"`
 	// Transparent background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
-	// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+	// Light for a scene without lights or a sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
 	ViewLight *string `json:"viewLight,omitempty"`
 	// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
 	Width *int `json:"width,omitempty"`
 }
 
-// RenderFrame: Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
+// RenderFrame: Render a picture of the scene for you to look at, quickly (raster) or realistically (pathtracer).
 func (t Tools) RenderFrame(settings RenderFrameTool) (*ToolReply, error) {
 	return t.scene.Tool("render_frame", settings)
 }
@@ -5493,7 +5532,9 @@ type ExportObjTool struct {
 	OutputPath string `json:"outputPath"`
 	// Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
 	AllowLoss []string `json:"allowLoss,omitempty"`
-	// Optional single object name or UUID to export.
+	// false writes the named object alone. Default true.
+	Children *bool `json:"children,omitempty"`
+	// Name or UUID of the object to export, with its children. Default the whole scene.
 	Object *string `json:"object,omitempty"`
 	// Overwrite existing file (default true).
 	Overwrite *bool `json:"overwrite,omitempty"`
@@ -6629,7 +6670,7 @@ type CameraFrameSubjectTool struct {
 	AzimuthDegrees *float64 `json:"azimuthDegrees,omitempty"`
 	// Camera to change, by name or UUID. Without it a new one is made.
 	Camera *string `json:"camera,omitempty"`
-	// Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.
+	// Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
 	DistanceScale *float64 `json:"distanceScale,omitempty"`
 	// Angle above the ground in degrees (-60 to 85, default 24).
 	ElevationDegrees *float64 `json:"elevationDegrees,omitempty"`
@@ -6643,7 +6684,7 @@ type CameraFrameSubjectTool struct {
 	SetActive *bool `json:"setActive,omitempty"`
 }
 
-// CameraFrameSubject: Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.
+// CameraFrameSubject: Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.
 func (t Tools) CameraFrameSubject(settings CameraFrameSubjectTool) (*ToolReply, error) {
 	return t.scene.Tool("camera_frame_subject", settings)
 }
@@ -10028,9 +10069,21 @@ func (t Tools) SceneCreateTerraceSteps(settings SceneCreateTerraceStepsTool) (*T
 	return t.scene.Tool("scene_create_terrace_steps", settings)
 }
 
-// SceneInspectMaterialUsage: Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.
-func (t Tools) SceneInspectMaterialUsage() (*ToolReply, error) {
-	return t.scene.Tool("scene_inspect_material_usage", nil)
+// SceneInspectMaterialUsageTool holds the settings of Tools.SceneInspectMaterialUsage.
+type SceneInspectMaterialUsageTool struct {
+	// Most materials to list (1-200, default 100).
+	Limit *int `json:"limit,omitempty"`
+	// Only materials whose name contains this text.
+	Match *string `json:"match,omitempty"`
+	// Name or UUID. Only materials of this object and its children.
+	Object *string `json:"object,omitempty"`
+	// Materials to skip, to read on (default 0).
+	Offset *int `json:"offset,omitempty"`
+}
+
+// SceneInspectMaterialUsage: List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses.
+func (t Tools) SceneInspectMaterialUsage(settings SceneInspectMaterialUsageTool) (*ToolReply, error) {
+	return t.scene.Tool("scene_inspect_material_usage", settings)
 }
 
 // ObjectAddPetraTreasuryTool holds the settings of Tools.ObjectAddPetraTreasury.

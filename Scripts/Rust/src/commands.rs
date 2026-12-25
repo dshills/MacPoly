@@ -740,6 +740,7 @@ impl Fields for MeshPositionsFields<'_> {
 pub struct MeshEditFields<'a> {
     pub id: &'a str,
     pub operation: &'a str,
+    pub part: Option<&'a str>,
     pub vertices: Option<&'a [usize]>,
     pub edges: Option<&'a [usize]>,
     pub faces: Option<&'a [usize]>,
@@ -752,6 +753,7 @@ impl Fields for MeshEditFields<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("id", &self.id);
         out.field("operation", &self.operation);
+        out.optional("part", &self.part);
         out.optional("vertices", &self.vertices);
         out.optional("edges", &self.edges);
         out.optional("faces", &self.faces);
@@ -3542,7 +3544,7 @@ impl Scene {
         self.command("mesh.positions", &fields).map(|_: Json| ())
     }
 
-    /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
+    /// Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
     pub fn mesh_edit(&self, fields: MeshEditFields) -> Result<MeshEditResult> {
         self.command("mesh.edit", &fields)
     }
@@ -3882,7 +3884,7 @@ impl Scene {
         self.command("material.add", &fields)
     }
 
-    /// Renames a material or changes its settings.
+    /// Renames a material or changes its settings. materials.list shows the IDs.
     pub fn material_set(&self, fields: MaterialSetFields) -> Result<()> {
         self.command("material.set", &fields).map(|_: Json| ())
     }

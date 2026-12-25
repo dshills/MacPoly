@@ -70,7 +70,7 @@ public:
     mp_mesh_replace_result mesh_replace(mp_mesh_replace_fields fields) const { auto result = mp_cmd_mesh_replace(raw, fields); check(raw); return result; }
     /// Moves the points of a mesh without changing its faces.
     void mesh_positions(mp_mesh_positions_fields fields) const { mp_cmd_mesh_positions(raw, fields); check(raw); }
-    /// Runs one mesh operation, such as extrude or bevel, on part of a mesh.
+    /// Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
     mp_mesh_edit_result mesh_edit(mp_mesh_edit_fields fields) const { auto result = mp_cmd_mesh_edit(raw, fields); check(raw); return result; }
     /// Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights.
     mp_mesh_reduce_result mesh_reduce(mp_mesh_reduce_fields fields) const { auto result = mp_cmd_mesh_reduce(raw, fields); check(raw); return result; }
@@ -206,7 +206,7 @@ public:
     mp_material_slots_result material_slots(mp_material_slots_fields fields) const { auto result = mp_cmd_material_slots(raw, fields); check(raw); return result; }
     /// Adds a material.
     mp_material_add_result material_add(mp_material_add_fields fields) const { auto result = mp_cmd_material_add(raw, fields); check(raw); return result; }
-    /// Renames a material or changes its settings.
+    /// Renames a material or changes its settings. materials.list shows the IDs.
     void material_set(mp_material_set_fields fields) const { mp_cmd_material_set(raw, fields); check(raw); }
     /// Makes a copy of a material.
     mp_material_copy_result material_copy(mp_material_copy_fields fields) const { auto result = mp_cmd_material_copy(raw, fields); check(raw); return result; }
