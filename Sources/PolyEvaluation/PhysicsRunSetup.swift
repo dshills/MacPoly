@@ -318,10 +318,7 @@ struct PhysicsSetup {
             }
             if let curve = snapshot.curveSource(for: id) { try feed(curve) }
             for shape in snapshot.standingShapes(of: id) {
-                guard let data = snapshot.objects[shape]?.kind.meshData else { continue }
-                feed("stands " + (snapshot.meshes[data.meshID]?.contentHashHex ?? ""))
-                if let sculpt = snapshot.sculpts[data.meshID] { try feed(sculpt.record) }
-                feed(ModifierStackEvaluator.contentKey(baseMeshHash: "", modifiers: data.modifiers, quality: .full))
+                feed("stands " + (GroundSurface.shape(of: shape, in: snapshot, world: matrix_identity_double4x4, seconds: 0)?.key ?? ""))
             }
         }
         for id in snapshot.carryingRigs(reading).sorted() {
@@ -532,6 +529,9 @@ extension DocumentSnapshot {
         return grounds.isEmpty ? [] : [id] + grounds.flatMap { $0 }
     }
 
+    /// The same for the whole document. Whoever leaves meshes out of a scene keeps these, or things fall through their ground.
+    var standingShapes: Set<ObjectID> { Set(objects.keys.flatMap { standingShapes(of: $0) }) }
+
     /// The skeletons whose bones carry or guide some of these objects.
     func carryingRigs(_ ids: Set<ObjectID>) -> Set<SkeletonID> {
         var result = Set<SkeletonID>()
@@ -612,8 +612,7 @@ struct PhysicsShapeReader {
         scene.meshMotions = [:]
         if snapshot.propertyAnimation?.isEmpty != false {
             // Leave out meshes that nothing here needs.
-            // What stands on a surface needs its own shape and that of the ground to find its place.
-            var needed = Set<ObjectID>(), pending = built + snapshot.objects.keys.flatMap { snapshot.standingShapes(of: $0) }
+            var needed = Set<ObjectID>(), pending = built + snapshot.standingShapes
             while let id = pending.popLast() { if needed.insert(id).inserted { pending += snapshot.shapers(of: id) } }
             for (id, object) in snapshot.objects where object.kind.meshData != nil && !needed.contains(id) && snapshot.curveSource(for: id) == nil {
                 scene.objects[id]?.kind = .empty
