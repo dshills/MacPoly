@@ -164,12 +164,12 @@ extension DetailedBody {
 
     // MARK: Drawn parts of an anime face
 
-    /// A ribbon through pairs of points, closed at the back so that it has a thickness.
+    /// A ribbon through pairs of points, closed at the back so that it has a thickness. Triangles, because a quad that turns with the lid could cross itself.
     private static func ribbon(_ piece: inout Piece, _ rows: [(low: V, high: V)], _ part: Part, from inside: V, thick: Double) {
         let first = piece.points.count
         for row in rows { for p in [row.low, row.high, row.high - simd_normalize(row.high - inside) * thick, row.low - simd_normalize(row.low - inside) * thick] { piece.points.append(p) } }
-        for i in 0..<(rows.count - 1) { for k in 0..<4 { let a = first + i * 4 + k, b = first + i * 4 + (k + 1) % 4; piece.faces.append([a, a + 4, b + 4, b]); piece.parts.append(part) } }
-        for end in [first, first + (rows.count - 1) * 4] { piece.faces.append([end, end + 1, end + 2, end + 3]); piece.parts.append(part) }
+        for i in 0..<(rows.count - 1) { for k in 0..<4 { let a = first + i * 4 + k, b = first + i * 4 + (k + 1) % 4; piece.faces += [[a, a + 4, b + 4], [a, b + 4, b]]; piece.parts += [part, part] } }
+        for end in [first, first + (rows.count - 1) * 4] { piece.faces += [[end, end + 1, end + 2], [end, end + 2, end + 3]]; piece.parts += [part, part] }
     }
 
     /// The parts of an anime eye, each closed on its own. Iris and pupil turn with the look, and the lights stay where they are.

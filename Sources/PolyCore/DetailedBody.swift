@@ -31,7 +31,7 @@ extension CharacterBody {
         }
         try figure.settle(on: shape)
         figure.closeLips(shape)
-        figure.shapeLids(shape)
+        try figure.shapeLids(shape)
         guard let skull = rig.joints.firstIndex(where: { $0.name == "Head" }) else { throw PolyCoreError.invalidOperation("The skeleton has no head.") }
         let skin = figure.points.count
         var brows = [Range<Int>](), drawn = [(Range<Int>, FaceExpressions.Region)]()
@@ -213,6 +213,11 @@ extension DetailedBody {
             }
             let smooth = points
             points = each { i in cover[i] > 0.001 ? smooth[i] + shape.out(smooth[i]) * shape.hair(smooth[i]) * pow(min(1, cover[i] / 0.8), 0.6) : smooth[i] }
+            try unfold(all)
+        }
+
+        /// Opens faces that cross themselves. Points that are kept stay where they are for as long as that works.
+        private mutating func unfold(_ all: [[Int]], keeping: Set<Int> = []) throws {
             for round in 0..<120 {
                 try Task.checkCancellation()
                 let bad = faces.filter { isFolded($0.map { points[$0] }) }
@@ -220,6 +225,7 @@ extension DetailedBody {
                 var near = Set(bad.joined())
                 // What does not open up at once gets more room.
                 for _ in 0...(round / 10) { for i in near { near.formUnion(all[i]) } }
+                if round < 40 { near.subtract(keeping) }
                 let from = points
                 for i in near { points[i] += (mean(all[i], from) - from[i]) * 0.6 }
             }
@@ -235,12 +241,13 @@ extension DetailedBody {
         }
 
         /// Subdivision only comes close to the shape of an eye. This lays the lids exactly on their curves, at every level of detail.
-        mutating func shapeLids(_ shape: Shape) {
+        mutating func shapeLids(_ shape: Shape) throws {
             let u = shape.s.hh
             for i in points.indices where lids[i].x > 0.999 && lids[i].w > 0 {
                 let q = shape.face.eye.lid([lids[i].y, lids[i].z], lids[i].w), place = V(points[i].x < 0 ? -q.x * u : q.x * u, shape.s.chin + q.y * u, q.z * u)
                 points[i] += (place - points[i]) * ease(0, 1, lids[i].w)
             }
+            if shape.face.isAnime { try unfold(beside, keeping: Set(points.indices.filter { lids[$0].x > 0.999 && lids[$0].w >= 1 })) }
         }
 
         private func isFolded(_ p: [V]) -> Bool {
