@@ -4384,6 +4384,8 @@ type EnvironmentSetTool struct {
 	HdriVisibleInBackground *bool `json:"hdriVisibleInBackground,omitempty"`
 	// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
 	Preset *string `json:"preset,omitempty"`
+	// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+	SoftAurora *bool `json:"softAurora,omitempty"`
 }
 
 // EnvironmentSet: Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.

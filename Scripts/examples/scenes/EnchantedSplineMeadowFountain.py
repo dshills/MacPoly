@@ -321,7 +321,7 @@ def light(s):
     s.mesh("FireflySwarmEmitter", flat([(-5.4, -3), (5.4, -3), (5.4, 3), (-5.4, 3)]), "GoldenEmberFireflies", (0, .5, -1.5))
     s.tool("object_add_particle_emitter", object="FireflySwarmEmitter", preset="fireflies", count=110, speed=1.2, spreadDegrees=45, gravity=0, particleSize=.028, lifetime=4, seed=313, keepBase=False)
     s.modifier("FireflySwarmEmitter", "subdivide", levels=1)
-    s.tool("environment_set", preset="auroraNight", ambientIntensity=.42, exposureStops=0, hdriVisibleInBackground=True)
+    s.tool("environment_set", preset="auroraNight", softAurora=False, ambientIntensity=.42, exposureStops=0, hdriVisibleInBackground=True)
     softbox(s, "MoonKey", (-7, 9, 5.5), (0, 1, 0), (3, 3), 62, (.62, .78, 1), "FountainPedestal")
     softbox(s, "MoonRim", (6.5, 6.5, -4), (0, 1.5, 0), (2.4, 2.4), 60, (.60, .80, 1))
     s.tool("object_add_light", name="WarmFountainUplight", kind="point", position=[0, .62, 1.35], color=[1, .74, .42], intensity=5, castsShadows=True)

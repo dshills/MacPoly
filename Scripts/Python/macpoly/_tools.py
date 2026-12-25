@@ -2238,7 +2238,7 @@ class Tools:
         """
         return self._run('material_assign', {"object": object, "material": material, "slot": slot})
 
-    def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None) -> Any:
+    def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None, soft_aurora: bool | None = None) -> Any:
         """Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.
 
         ambient_intensity: Ambient/IBL intensity (>= 0).
@@ -2248,8 +2248,9 @@ class Tools:
         hdri_rotation_degrees: HDRI dome azimuth rotation in degrees.
         hdri_visible_in_background: Display HDRI dome in the background.
         preset: Environment lighting preset.
+        soft_aurora: Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
         """
-        return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset})
+        return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset, "softAurora": soft_aurora})
 
     def clip_action(self, *, operation: Literal["inspect", "migrate", "set", "clear", "bake"], clip: str | None = None, settings: Mapping[str, Any] | None = None) -> Any:
         """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.

@@ -218,7 +218,7 @@ def embers(s):
 
 def light(s):
     night_sky(s, 17, (.85, .88, .95), 50, rough=.5)
-    s.tool("environment_set", preset="auroraNight", ambientIntensity=.42, exposureStops=0, hdriVisibleInBackground=True)
+    s.tool("environment_set", preset="auroraNight", softAurora=False, ambientIntensity=.42, exposureStops=0, hdriVisibleInBackground=True)
     s.tool("object_transform", object="ShowcaseFocus", translation=[0, 1.78, 0])
     softbox(s, "KeySoftbox", (-5.2, 5.6, 5.4), (0, 1.2, 0), (2.4, 1.8), 95, (1, .84, .66), "GrandPlinth_2")
     softbox(s, "CoolRim", (5.8, 4.4, -2.2), (0, 1.2, 0), (1.6, 2), 45, (.55, .85, 1), "GrandPlinth_3")

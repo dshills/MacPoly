@@ -222,7 +222,7 @@ def build(s):
     mountains(s, "AlpineBackdropLeft", [snow, "AlpineGraniteCrag", snow], (-22, -1.5, -62), 84, 50, 27, lambda x, z: max(hump(-6, 0, 24, 22, .9)(x, z), .6 * hump(20, 3, 22, 20, .9)(x, z)), seed=6, n=24, snow=.3, levels=2)
     s.instance("AlpineBackdropLeft", "AlpineBackdropRight", (32, -1.5, -66), (0, 200, 0), (1, 1.1, 1))
 
-    s.tool("environment_set", preset="auroraNight", exposureStops=0, ambientIntensity=.32, hdriRotationDegrees=22, hdriVisibleInBackground=True)
+    s.tool("environment_set", preset="auroraNight", softAurora=False, exposureStops=0, ambientIntensity=.32, hdriRotationDegrees=22, hdriVisibleInBackground=True)
     s.tool("object_add_light", name="AlpineMoonKey", kind="directional", position=[-20, 17, 12], target=[.5, 4.5, -14], color=[.62, .78, 1], intensity=2.6, castsShadows=True)
     sky_glow(s, "CastleWarmUplight", (.9, top + .6, -10.2), 26, reach=16)
     sky_glow(s, "TudorLodgeGlow", (-5.4, 2.3, .6), 12, reach=9)

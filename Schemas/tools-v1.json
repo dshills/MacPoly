@@ -10881,6 +10881,10 @@
               "transparent"
             ],
             "type" : "string"
+          },
+          "softAurora" : {
+            "description" : "Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.",
+            "type" : "boolean"
           }
         },
         "type" : "object"
