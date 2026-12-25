@@ -33,10 +33,16 @@ public enum HairMotion {
     /// A change of poses, with the hair settled in them, as one undo step. Any other command comes back as it is.
     public static func settling(_ command: DocumentCommand, in scene: DocumentSnapshot) -> DocumentCommand {
         var posed: [SkeletonID] = []
+        // Hands and feet follow goals, and a goal can be an object. Moving it poses the figure just the same.
+        let goals = scene.skeletons.values.reduce(into: [ObjectID: [SkeletonID]]()) { all, rig in
+            for goal in rig.ikConstraints { if let object = goal.targetObjectID { all[object, default: []].append(rig.id) } }
+        }
         func look(_ command: DocumentCommand) {
             switch command {
             case .batch(let commands, _): commands.forEach(look)
             case .poseJoint(let id, _, _): posed.append(id)
+            case .setTransform(let object, _): posed += goals[object] ?? []
+            case .transformObjects(let moved, _): posed += moved.keys.flatMap { goals[$0] ?? [] }
             case .updateSkeleton(let rig) where scene.skeletons[rig.id].map { $0.poseOverrides != rig.poseOverrides || $0.ikConstraints != rig.ikConstraints } ?? false: posed.append(rig.id)
             default: break
             }

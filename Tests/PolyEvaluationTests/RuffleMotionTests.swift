@@ -146,15 +146,52 @@ final class RuffleMotionTests: XCTestCase {
     func testTiersFollowALegThatComesFarForward() throws { try lunge(.tall, .medium, [(40, -15), (72, -32), (90, -35)]) }
     func testTiersFollowALegOnARealisticBody() throws { try lunge(.realistic, .medium, [(65, -30), (75, -30)]) }
     func testTiersFollowALegOnALowPolyBody() throws { try lunge(.hero, .lowPoly, [(40, -15), (65, -30), (75, -30), (90, -35)]) }
+    /// The same with the feet moved by their goals, as in the app and by agents: a step, a lunge and a deep one.
+    func testTiersFollowAFootThatIsMovedByItsGoal() throws { try lunge(.tall, .medium, [(0.5, 0.5), (1, 1), (1.2, 1.2)], byGoals: true) }
     /// Without bones of its own, the same skirt lets the thigh through.
     func testALegThatComesThroughIsNoticed() throws { try lunge(.tall, .medium, [(72, -32)], isStiff: true) }
 
-    private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false) throws {
+    /// A foot that is moved by its goal, as in the app and by agents, takes the skirt along in the same step.
+    func testMovingAFootSettlesTheSkirt() throws {
+        let id = ObjectID()
+        var scene = DocumentSnapshot.makeEmpty()
+        func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        try run(scene.characterCommand(CharacterBody(.tall, detail: .medium), name: "Hero", objectID: id).command)
+        let rigID = try XCTUnwrap(scene.skeletons.keys.first)
+        try run(HairMotion.adding(to: scene.ruffleCommand(Ruffle(.waist), on: id).command, of: rigID, in: scene))
+        let rig = try XCTUnwrap(scene.skeletons[rigID]), body = try HumanBones(rig), front = simd_normalize(body.forward), up = simd_normalize(body.up)
+        let cloth = Set(rig.joints.filter { $0.name.hasPrefix("Cloth ") }.map(\.id))
+        let foot = try XCTUnwrap(rig.ikConstraints.first { $0.name.contains("Foot") && $0.name.hasSuffix(".L") }), goal = try XCTUnwrap(foot.targetObjectID)
+        XCTAssertFalse(cloth.isEmpty)
+        /// How far the thigh came forward, and how far the cloth in front of it did.
+        func angles() throws -> (leg: Double, cloth: Double) {
+            let now = try XCTUnwrap(scene.skeletons[rigID]), pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: nil, tick: 0).pose
+            let worlds = SkinningEvaluator.evaluateSkeleton(now, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose), curves: scene.rigCurves, inOwnSpace: true).jointWorldMatrices, rest = rig.restWorldMatrices()
+            func ahead(_ way: SIMD3<Double>) -> Double { atan2(simd_dot(way, front), -simd_dot(way, up)) * 180 / .pi }
+            let leg = ahead(worlds[body.left.shin]!.transformPoint(.zero) - worlds[body.left.thigh]!.transformPoint(.zero))
+            let most = cloth.map { bone in ahead((worlds[bone]! * rest[bone]!.inverse).transformDirection(-up)) }.max()!
+            return (leg, most)
+        }
+        let before = try angles()
+        for step in 1...2 {
+            var place = try XCTUnwrap(scene.objects[goal]).transform
+            place.translation += (front * 0.3 + up * 0.17)
+            try run(HairMotion.settling(.setTransform(objectID: goal, transform: place), in: scene))
+            let now = try angles()
+            print("FOOT", step, now)
+            XCTAssertGreaterThan(now.leg, before.leg + 15 * Double(step), "the leg follows its goal")
+            // Whether the leg is covered then is measured in the lunges.
+            XCTAssertGreaterThan(now.cloth, before.cloth + 15 * Double(step), "the skirt follows the leg")
+        }
+    }
+
+    private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false, byGoals: Bool = false) throws {
         let alice = Ruffle(.waist, layers: 5, length: 1, fullness: 3, depth: 0.5, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6)
         var shown = 0
         do {
             for (name, ruffle) in [("plain", Ruffle(.waist)), ("swing", alice)] {
-                for (ahead, behind) in steps {
+                for (wanted, behind) in steps {
+                    var ahead = wanted
                     let id = ObjectID()
                     var scene = DocumentSnapshot.makeEmpty()
                     func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
@@ -162,10 +199,19 @@ final class RuffleMotionTests: XCTestCase {
                     let rigID = try XCTUnwrap(scene.skeletons.keys.first), made = try scene.ruffleCommand(isStiff ? ruffle.swinging(0, 0) : ruffle, on: id)
                     try run(HairMotion.adding(to: made.command, of: rigID, in: scene))
                     // Goals would hold the feet where they are.
-                    scene.skeletons[rigID]?.ikConstraints = []
+                    if !byGoals { scene.skeletons[rigID]?.ikConstraints = [] }
                     let bare = try XCTUnwrap(scene.skeletons[rigID]), body = try HumanBones(bare), rest = bare.restWorldMatrices(), front = simd_normalize(body.forward), up = simd_normalize(body.up)
                     var commands = [DocumentCommand]()
-                    for (leg, angle, knee) in [(body.left, ahead, 55.0), (body.right, behind, 20)] {
+                    if byGoals {
+                        let left = simd_cross(up, front) * (simd_dot(rest[body.left.thigh]!.transformPoint(.zero) - rest[body.right.thigh]!.transformPoint(.zero), simd_cross(up, front)) > 0 ? 1 : -1)
+                        for (mark, way) in [(".L", left * 0.04 + up * 0.36 + front * 0.55), (".R", left * -0.04 + up * 0.30 - front * 0.55)] {
+                            let goal = try XCTUnwrap(bare.ikConstraints.first { $0.name.contains("Foot") && $0.name.hasSuffix(mark) }?.targetObjectID)
+                            var place = try XCTUnwrap(scene.objects[goal]).transform
+                            place.translation += way * wanted
+                            commands.append(.setTransform(objectID: goal, transform: place))
+                        }
+                    }
+                    for (leg, angle, knee) in byGoals ? [] : [(body.left, ahead, 55.0), (body.right, behind, 20)] {
                         for (bone, turn) in [(leg.thigh, -angle), (leg.shin, knee)] {
                             let joint = try XCTUnwrap(bare.joints.first { $0.id == bone }), axis = simd_normalize(rest[bone]!.inverse.transformDirection(simd_cross(up, front)))
                             var place = joint.restLocalTransform
@@ -184,13 +230,15 @@ final class RuffleMotionTests: XCTestCase {
                                 mesh.faces.map { f in (0..<Int(f.cornerCount)).map { places[corners[Int(f.cornerStart) + $0].vertexID]! } })
                     }
                     let shin = skin[rig.joints.firstIndex { $0.id == body.left.thigh }!].transformPoint(rest[body.left.shin]!.transformPoint(.zero)) - worlds[body.left.thigh]!.transformPoint(.zero)
-                    XCTAssertEqual(atan2(simd_dot(shin, front), -simd_dot(shin, up)) * 180 / .pi, ahead, accuracy: 12, "the leg comes forward")
+                    let angle = atan2(simd_dot(shin, front), -simd_dot(shin, up)) * 180 / .pi
+                    if byGoals { ahead = angle; XCTAssertGreaterThan(angle, 30, "the leg follows its goal") } else { XCTAssertEqual(angle, ahead, accuracy: 12, "the leg comes forward") }
                     let man = try moved(id), cloth = try moved(made.id), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix("Cloth ") })
                     XCTAssertEqual(own.isEmpty, isStiff)
                     let layers = cloth.faces.prefix(cloth.faces.count - (detail == .lowPoly ? 64 : 168))
                     let outer = isStiff ? Array(layers) : cloth.faces.filter { $0.contains { i in (0..<4).contains { cloth.pulls[i].weights[$0] > 0 && own.contains(Int(cloth.pulls[i].jointIndices[$0])) } } }
                     // In a high kick the lining may help, and the hem comes farther up. Up to there the tiers do it alone.
-                    let triangles = (ahead > 75 && !isStiff ? cloth.faces : outer).flatMap { f in (1..<(f.count - 1)).map { (cloth.points[f[0]], cloth.points[f[$0]], cloth.points[f[$0 + 1]]) } }
+                    func cut(_ faces: [[Int]]) -> [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] { faces.flatMap { f in (1..<(f.count - 1)).map { (cloth.points[f[0]], cloth.points[f[$0]], cloth.points[f[$0 + 1]]) } } }
+                    let triangles = cut(ahead > 75 && !isStiff ? cloth.faces : outer), every = cut(cloth.faces)
                     let number = rig.joints.firstIndex { $0.id == body.left.thigh }!, hip = rest[body.left.thigh]!.transformPoint(.zero), knee = rest[body.left.shin]!.transformPoint(.zero)
                     var normals = [SIMD3<Double>](repeating: .zero, count: man.points.count)
                     for f in man.faces { let n = simd_cross(man.points[f[1]] - man.points[f[0]], man.points[f[2]] - man.points[f[0]]); for i in f { normals[i] += n } }
@@ -207,24 +255,27 @@ final class RuffleMotionTests: XCTestCase {
                     // A leg that is raised so far shows from below. Then the eye is a little higher, as cameras are.
                     let tilt = up * (ahead > 70 ? 0.5 : 0)
                     for (view, look) in [("front", front), ("left", side), ("right", -side), ("half", simd_normalize(front + side))].map({ ($0.0, simd_normalize($0.1 + tilt)) }) {
-                        var seen = 0, bareSpots = 0, most = 0.0
+                        var seen = 0, bareSpots = 0, naked = 0, most = 0.0
                         for i in man.points.indices {
                             let t = simd_dot(man.still[i] - hip, knee - hip) / simd_length_squared(knee - hip)
                             // The top and the outside of the thigh. From below, everybody sees a leg.
                             guard t > 0.05, t < (ahead > 75 ? 0.35 : 0.5), (0..<4).contains(where: { Int(man.pulls[i].jointIndices[$0]) == number && man.pulls[i].weights[$0] > 0.5 }), simd_length(normals[i]) > 0, simd_dot(simd_normalize(normals[i]), look) > 0.2, simd_dot(simd_normalize(normals[i]), up) > -0.2 else { continue }
                             seen += 1
                             let start = man.points[i] + look * 0.0005
-                            if !triangles.contains(where: { q in
+                            func hides(_ q: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)) -> Bool {
                                 let e1 = q.1 - q.0, e2 = q.2 - q.0, h = simd_cross(look, e2), a = simd_dot(e1, h)
                                 guard abs(a) > 1e-14 else { return false }
                                 let s = start - q.0, u = simd_dot(s, h) / a, c = simd_cross(s, e1), v = simd_dot(look, c) / a
                                 return u >= 0 && v >= 0 && u + v <= 1 && simd_dot(e2, c) / a > 0
-                            }) { bareSpots += 1; most = max(most, t) }
+                            }
+                            if !triangles.contains(where: hides) { bareSpots += 1; if !every.contains(where: hides) { naked += 1 }; most = max(most, t) }
                         }
-                        print("LUNGE", build, detail, name, ahead, view, bareSpots, "of", seen, "down to", (most * 100).rounded() / 100)
+                        print("LUNGE", build, detail, name, ahead, view, bareSpots, "of", seen, "down to", (most * 100).rounded() / 100, "with the lining", naked)
                         shown += bareSpots
+                        // From the side the eye gets in under a raised tier. There the lining hides the leg, so with it hardly any skin may show.
+                        if byGoals { XCTAssertLessThanOrEqual(Double(naked), Double(seen) * (ahead > 75 ? 0.15 : 0.07), "\(build) \(name) \(ahead) \(view), with the lining") }
                         if !isStiff, view == "half", ahead <= 75 { XCTAssertGreaterThan(seen, 2) }
-                        if !isStiff { XCTAssertLessThanOrEqual(Double(bareSpots), Double(seen) * (ahead > 75 ? 0.15 : 0.07), "\(build) \(detail) \(name) \(ahead) \(view)") }
+                        if !isStiff { XCTAssertLessThanOrEqual(Double(bareSpots), Double(seen) * (ahead > 75 || byGoals ? 0.15 : 0.07), "\(build) \(detail) \(name) \(ahead) \(view)") }
                     }
                 }
             }
