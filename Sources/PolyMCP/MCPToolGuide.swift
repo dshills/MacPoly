@@ -114,7 +114,7 @@ enum MCPToolGuide {
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
         "game_asset_hollow": ["collision", "collider", "arch", "door", "doorway", "chair", "hut", "walk", "through", "hollow", "opening", "convex", "decomposition"],
         "game_asset_textures": ["texture", "image", "size", "resolution", "shrink", "downscale", "smaller", "memory", "budget", "optimize", "big"],
-        "game_asset_far_picture": ["impostor", "imposter", "billboard", "card", "cards", "distance", "distant", "lod", "level", "tree", "foliage", "background"],
+        "game_asset_far_picture": ["impostor", "imposter", "billboard", "card", "cards", "distance", "distant", "tree", "foliage", "background"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
         "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
         "scene_palette_harmonize": ["style", "theme", "colors", "mood"],

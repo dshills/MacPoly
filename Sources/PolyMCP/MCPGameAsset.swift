@@ -291,7 +291,8 @@ extension MCPToolRegistry {
     }
 
     private static func isBaked(_ id: ObjectID, in scene: DocumentSnapshot) -> Bool {
-        scene.objects[id]?.kind.meshData?.materialSlots.contains { slot in
+        if scene.objects[id]?.kind.meshData.flatMap({ scene.meshes[$0.meshID] })?.pointLightMarks.isEmpty == false { return true }
+        return scene.objects[id]?.kind.meshData?.materialSlots.contains { slot in
             slot.flatMap { scene.materials[$0] }.map { material in
                 [material.detailBake, material.bakedLight?.record].contains { $0?.parts.contains { $0.low.object == id } == true }
             } == true

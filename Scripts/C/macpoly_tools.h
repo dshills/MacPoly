@@ -1156,6 +1156,7 @@ typedef struct {
     mp_texts objects; /* Required. 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
     mp_flag again; /* Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false). */
     mp_integer bounces; /* How often light passes on from surface to surface, 0 to 16 (default 3). */
+    const char *into; /* Where the light goes (default image). Points take only samples and bounces. One of: image, points. */
     const char *name; /* Name of the image and the UV map (default Light). */
     mp_integer padding; /* Pixels kept free around each piece (default 4). */
     mp_flag remove; /* Take baked light away from the objects instead (default false). */
@@ -1163,12 +1164,13 @@ typedef struct {
     mp_integer size; /* Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough. */
     mp_flag smooth; /* Even out noise without crossing edges (default true). */
 } mp_tool_light_bake_settings;
-/* Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+/* Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
 static inline mp_tool_reply mp_tool_light_bake(mp_scene *scene, mp_tool_light_bake_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "objects", settings.objects);
     mp_set_flag(&w, "again", settings.again);
     mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_text(&w, "into", settings.into);
     mp_set_text(&w, "name", settings.name);
     mp_set_integer(&w, "padding", settings.padding);
     mp_set_flag(&w, "remove", settings.remove);

@@ -253,6 +253,7 @@ public struct GameAssetRealization: Sendable {
                 result.materialSlots[slot] = unlit(lit)
                 warn(owner, "LOD\(index) has no baked light. To light it, choose Make Editable for this level and bake that object too.")
             }
+            if base.hasPointLight { warn(owner, "LOD\(index) has no baked light in its points. To light it, choose Make Editable for this level and bake that object too.") }
             let used = Set(data.materialSlots.compactMap { $0.flatMap { source.materials[$0] } }
                 .flatMap { $0.withoutBakedLight.allTextureBindings.compactMap(\.uvLayerID) })
             // Reduction carries the active map into the new mesh's only layer, which is map 0.

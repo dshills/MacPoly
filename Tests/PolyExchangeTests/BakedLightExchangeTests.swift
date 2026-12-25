@@ -85,4 +85,26 @@ final class BakedLightExchangeTests: XCTestCase {
         XCTAssertEqual(result.snapshot.materials[slot]?.baseColorFactor, [0.5, 0.5, 0.5, 1])
         XCTAssertNotNil(result.snapshot.objects[made.object]?.kind.meshData?.materialSlots.first?.flatMap { result.snapshot.materials[$0] }?.bakedLight)
     }
+
+    /// Light in points is part of the first vertex colors. Everything shares one scale, so that files fit together.
+    func testLightInPointsGoesIntoTheVertexColors() throws {
+        var made = try scene()
+        let meshID = try XCTUnwrap(made.doc.objects[made.object]?.kind.meshData?.meshID), mesh = try XCTUnwrap(made.doc.meshes[meshID]), count = mesh.cornerCount
+        for id in made.doc.materials.keys { made.doc.materials[id]?.bakedLight = nil }
+        made.doc.meshes[meshID] = try mesh.settingPointLight([SIMD3<Float>](repeating: [2, 1, 0.5], count: count))
+            .addingColorLayer(name: "Paint", colors: [SIMD4<Float>](repeating: [0.5, 0.5, 0.5, 1], count: count))
+        let result = try GLBExporter.exportGLB(snapshot: made.doc, options: .init(approvedLosses: all))
+        XCTAssertTrue(result.report.informationalNotes.contains { $0.contains("unlit") && $0.contains("Multiply by 2.00") }, "\(result.report.informationalNotes)")
+        let back = try GLBImporter.importGLB(data: result.data).snapshot, colors = try XCTUnwrap(back.meshes.values.first?.cornerColors())
+        for color in colors { for (value, right) in zip([color.x, color.y, color.z], [0.5, 0.25, 0.125] as [Float]) { XCTAssertEqual(value, right, accuracy: 1e-4) } }
+        XCTAssertEqual(back.meshes.values.first?.colorLayers.count, 1)
+
+        let export = FBXExporter(made.doc, options: .init())
+        XCTAssertFalse(export.report.isBlocked, "\(export.report.errors)")
+        XCTAssertEqual(export.scene.geometries.first?.colors.map(\.name), ["Paint"])
+        XCTAssertEqual(try XCTUnwrap(export.scene.geometries.first?.colors.first?.values.first).x, 0.5, accuracy: 1e-6)
+        XCTAssertTrue(export.report.informationalNotes.contains { $0.contains("unlit") })
+        XCTAssertTrue(ExchangeRegistry.preflight(.obj, snapshot: made.doc).losses.contains { $0.affectedEntities.contains { $0.contains("Baked light") } })
+        XCTAssertTrue(BlendSave.preflight(snapshot: made.doc).losses.contains { $0.contains("light in points") })
+    }
 }

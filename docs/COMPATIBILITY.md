@@ -156,7 +156,7 @@ A project with a [material that keeps its real size](REAL_MATERIALS.md) has the 
 
 ### 2.10 Vertex groups and newer modifiers need reader 1.17.0
 
-A project with [baked light](BAKED_LIGHT.md) needs reader 1.17 with `baked-light.v1`. One with light or textures from detailed models that were baked in this version also has `bake-records.v1`, which lets MacPoly notice that a model changed after its bake. Other projects are written as before.
+A project with [baked light](BAKED_LIGHT.md) needs reader 1.17 with `baked-light.v1`. One with light or textures from detailed models that were baked in this version also has `bake-records.v1`, which lets MacPoly notice that a model changed after its bake. Other projects are written as before. Light in the points of a mesh needs `point-light.v1`, also with reader 1.17.
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 

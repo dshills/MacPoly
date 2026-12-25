@@ -82,7 +82,7 @@ struct InstanceUniforms {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
-    uint4 pointColor; // x = offset of the corner colors, two entries each
+    uint4 pointColor; // x = offset of the corner colors, two entries each; z = one more than that of baked light, or 0
 };
 
 inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
@@ -2941,6 +2941,7 @@ struct MeshVaryings {
     uint faceIDLo [[flat]];
     uint instanceIndex [[flat]];
     float4 pointColor [[function_constant(kPointColors)]];
+    float3 pointLight [[function_constant(kPointColors)]];
 };
 
 vertex MeshVaryings mesh_vertex_instanced(
@@ -2980,7 +2981,10 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.worldNormal = N;
     out.worldTangent = T;
     out.tangentParity = rawParity * detSign;
-    if (kPointColors) out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
+    if (kPointColors) {
+        out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
+        out.pointLight = pointColorAt(uint4(maps.pointColor.z - 1u), vid, coordinates).rgb;
+    }
     out.normalUV = mapUV(maps.normal, vid, float2(v.uv), coordinates);
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
@@ -3513,6 +3517,13 @@ fragment float4 pbr_fragment_instanced(
     bool baked = !kPlainSurface && (frame.flags & kFrameBakedLight) != 0u && (mat.flags & kMatBakedLight) != 0u && transmissionFactor < 0.5f;
     if (baked) {
         Lo = baseColor.rgb * sampleSurfaceMap(bakedLightTex, bakedLightSampler, in.lightUV, maps.light, tiles).rgb * as_type<float>(maps.light.y);
+    }
+    // Light on the corners works the same way, without an image.
+    if (kPointColors) {
+        if ((frame.flags & kFrameBakedLight) != 0u && maps.pointColor.z != 0u && transmissionFactor < 0.5f) {
+            baked = true;
+            Lo = baseColor.rgb * in.pointLight;
+        }
     }
     uint count = baked ? 0u : min(frame.lightCount, kMaxLights);
     bool shadowUsed = false;

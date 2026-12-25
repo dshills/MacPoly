@@ -45,6 +45,8 @@ struct FBXExporter {
     /// Images that FBX has no place for. They go beside the file.
     private(set) var files = [String: Data]()
     private var lights = [String: Double]()
+    /// Keeps baked light on points within what colors can hold.
+    private var lightScale: Float = 1
     /// Roughness, metal and occlusion, which go beside the file too.
     private(set) var surfacePlans = [SurfacePicturePlan]()
     var engine: GameAssetConvention { options.convention }
@@ -105,6 +107,7 @@ struct FBXExporter {
         scope.subtract(assets.consumed)
         scope.formUnion(assets.roles.keys)
         snapshot = assets.snapshot
+        lightScale = Float(1 / snapshot.pointLightPeak)
 
         try evaluate()
         let order = snapshot.objectOrder.filter { exportable($0, snapshot) }
@@ -118,6 +121,7 @@ struct FBXExporter {
         guard !cameras.isEmpty || included.contains(where: { snapshot.objects[$0]?.kind.meshData != nil }) else {
             throw ExchangeError.invalidInput("No visible geometry in scope.")
         }
+        if let note = snapshot.pointLightNote(included) { report.informationalNotes.append(note) }
         for id in included {
             var parent = snapshot.objects[id]?.parentID
             while let current = parent, included.insert(current).inserted { parent = snapshot.objects[current]?.parentID }
@@ -376,9 +380,8 @@ struct FBXExporter {
             result.maps.append((map.name, values.map { SIMD2(Double($0.x), Double($0.y)) }))
         }
         if mesh.uvLayers.isEmpty { result.maps = [("UVMap", vertices.map { SIMD2(Double($0.uv.x), Double($0.uv.y)) })] }
-        for color in mesh.colorLayers.sorted(by: { $0.render != $1.render ? $0.render : $0.id < $1.id }) {
-            guard let values = mesh.cornerColors(layerID: color.id) else { continue }
-            result.colors.append((color.name, values.map { SIMD4(Double($0.x), Double($0.y), Double($0.z), Double($0.w)) }))
+        for color in mesh.deliveredColors(lightScale: lightScale) ?? [] {
+            result.colors.append((color.name, color.values.map { SIMD4(Double($0.x), Double($0.y), Double($0.z), Double($0.w)) }))
         }
 
         let index = scene.geometries.count

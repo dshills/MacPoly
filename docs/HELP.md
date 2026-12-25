@@ -201,7 +201,7 @@ Combine patterns, pictures and colors in the node editor, and the material chang
 
 Give several objects one material and one set of images, or draw a detailed model onto its light copy. See [Shared textures](TEXTURE_SETS.md).
 
-Bake light and shadow into a second UV map, so that a low-poly model looks lit in a game. See [Baked light](BAKED_LIGHT.md).
+Bake light and shadow into a second UV map or into the points, so that a low-poly model looks lit in a game. See [Baked light](BAKED_LIGHT.md).
 
 ### Scripts
 

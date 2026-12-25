@@ -22,6 +22,7 @@ struct SurfaceMapUniforms: Sendable {
     /// Anisotropy, volume density, hair roughness, and the real size record.
     var closure = SIMD4<Float>.zero
     /// x: where the corner colors start. y: the bits of the tint depth of a clear material, or zero.
+    /// z: one more than where baked light on the corners starts, or zero.
     var pointColor = empty
 
     static func depth(_ material: MaterialResource) -> UInt32 { Float(max(material.tintDepth, 0)).bitPattern }
@@ -82,6 +83,8 @@ final class SurfaceMaps: @unchecked Sendable {
     let supportsStudioLighting: Bool
     /// Where the corner colors of each mesh start. See `PointColors`.
     let pointColors: [String: UInt32]
+    /// The same for baked light on the corners.
+    let pointLights: [String: UInt32]
 
     private let paintSlices: [ImageID: [(MapRole, Int)]]
 
@@ -206,18 +209,25 @@ final class SurfaceMaps: @unchecked Sendable {
             }
             layouts[key] = layout
         }
-        var pointColors = [String: UInt32](), seen = Set<String>()
-        for mesh in packet.meshes.values where mesh.meshHandle.renderColorLayerID != nil && seen.insert(mesh.renderCacheKey).inserted {
-            guard let stream = PointColors.stream(mesh) else { continue }
+        var pointColors = [String: UInt32](), pointLights = [String: UInt32](), seen = Set<String>()
+        func pack(_ stream: [SIMD2<Float>]) throws -> UInt32 {
             guard stream.count <= Int(UInt32.max) - 2 - packed.count,
                   packed.count + stream.count <= cache.device.maxBufferLength / MemoryLayout<SIMD2<Float>>.stride else {
                 throw PolyMetalError.unsupportedFeature("Point colors exceed the device buffer limit.")
             }
-            pointColors[mesh.renderCacheKey] = UInt32(packed.count)
-            packed.append(contentsOf: stream)
+            defer { packed.append(contentsOf: stream) }
+            return UInt32(packed.count)
         }
-        for key in layouts.keys { layouts[key]?.pointColor.x = pointColors[key.hash] ?? .max }
+        for mesh in packet.meshes.values where mesh.meshHandle.hasCustomLayers && seen.insert(mesh.renderCacheKey).inserted {
+            if let stream = PointColors.stream(mesh) { pointColors[mesh.renderCacheKey] = try pack(stream) }
+            if let stream = PointColors.light(mesh) { pointLights[mesh.renderCacheKey] = try pack(stream) }
+        }
+        for key in layouts.keys {
+            layouts[key]?.pointColor.x = pointColors[key.hash] ?? .max
+            layouts[key]?.pointColor.z = pointLights[key.hash].map { $0 + 1 } ?? 0
+        }
         self.pointColors = pointColors
+        self.pointLights = pointLights
         self.layouts = layouts
         self.materials = resolved
         self.warnings = warnings.sorted()
@@ -296,6 +306,7 @@ final class SurfaceMaps: @unchecked Sendable {
     func plainLayout(hash: String) -> SurfaceMapUniforms {
         var layout = SurfaceMapUniforms()
         layout.pointColor.x = pointColors[hash] ?? .max
+        layout.pointColor.z = pointLights[hash].map { $0 + 1 } ?? 0
         return layout
     }
 

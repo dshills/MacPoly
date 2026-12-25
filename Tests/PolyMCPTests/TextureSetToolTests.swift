@@ -117,6 +117,37 @@ final class TextureSetToolTests: XCTestCase {
         XCTAssertNotNil(material(lit, ids[0])?.bakedLight)
     }
 
+    func testLightGoesIntoPoints() async throws {
+        let (scene, ids) = try scene(), host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func call(_ arguments: [String: JSONValue]) async -> MCPToolCallResult { await registry.callTool(name: "light_bake", arguments: arguments) }
+        func isLit() async -> Bool {
+            let doc = await host.readSnapshot()
+            return doc.objects[ids[0]]?.kind.meshData.flatMap { doc.meshes[$0.meshID] }?.hasPointLight == true
+        }
+        let made = await call(["objects": names(["Crate_low"]), "into": .string("points"), "samples": .int(4), "bounces": .int(1)])
+        XCTAssertFalse(made.isError, "\(made)")
+        XCTAssertGreaterThan(report(made)?["points"]?.intValue ?? 0, 7)
+        var lit = await isLit()
+        XCTAssertTrue(lit)
+        let again = await call(["objects": names(["Crate_low"]), "again": .bool(true)])
+        XCTAssertFalse(again.isError, "\(again)")
+        for bad in [["into": .string("air")], ["into": .string("points"), "size": .int(64)]] as [[String: JSONValue]] {
+            let refused = await call(bad.merging(["objects": names(["Crate_low"])]) { a, _ in a })
+            XCTAssertTrue(refused.isError, "\(bad)")
+        }
+        let removed = await call(["objects": names(["Crate_low"]), "remove": .bool(true)])
+        XCTAssertFalse(removed.isError, "\(removed)")
+        lit = await isLit()
+        XCTAssertFalse(lit)
+        let steps: JSONValue = .array([.object(["op": .string("textures.bakePointLight"), "ids": .array([.string(ids[0].uuidString)]),
+                                                "settings": .object(["samples": .int(1), "bounces": .int(0)])])])
+        let built = await registry.callTool(name: "build_steps", arguments: ["label": .string("Light"), "steps": steps])
+        XCTAssertFalse(built.isError, "\(built)")
+        lit = await isLit()
+        XCTAssertTrue(lit)
+    }
+
     func testDetailBakePairsByName() async throws {
         let (scene, ids) = try scene(), host = InMemoryMCPDocumentHost(initialSnapshot: scene)
         let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())

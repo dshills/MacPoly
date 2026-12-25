@@ -75,7 +75,7 @@ public enum ExchangeRegistry {
             extras.append("Detail levels and collision shapes")
         }
         // The formats for games carry it.
-        if !carriesGameAssets, !snapshot.bakedLightMaps.isEmpty { extras.append("Baked light (GLB and FBX carry it)") }
+        if !carriesGameAssets, !snapshot.bakedLightMaps.isEmpty || snapshot.hasPointLight { extras.append("Baked light (GLB and FBX carry it)") }
         if !snapshot.libraryLinks.isEmpty { extras.append("Library links and local overrides") }
         if snapshot.geometrySources.values.contains(where: { if case .splats = $0 { return true }; return false }) {
             extras.append("Gaussian splats (sampled opaque proxy mesh only, no opacity or spherical harmonics)")

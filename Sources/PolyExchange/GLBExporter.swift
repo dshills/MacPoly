@@ -819,6 +819,7 @@ public enum GLBExporter {
         if checkedMaterialIDs.contains(where: { source.materials[$0]?.bakedLight != nil }) {
             informationalNotes.append("Baked light is the second UV map, and its image is in \(bakedLightExtension). Engines without that extension need the image set by hand.")
         }
+        if let note = snapshot.pointLightNote(scopeIDs) { informationalNotes.append(note) }
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",
@@ -2270,6 +2271,7 @@ public enum GLBExporter {
 
     private static func encodeGLB(plan: ExportPlan) throws -> Data {
         var builder = BufferBuilder()
+        let lightScale = Float(1 / plan.snapshot.pointLightPeak)
 
         var imagesJSON: [[String: Any]] = []
         var imageIndexBySHA: [String: Int] = [:]
@@ -2568,7 +2570,7 @@ public enum GLBExporter {
                         resolvedMaterials: resolvedSlotMaterials,
                         skinBinding: nodePlan.skinBinding,
                         jointCount: jointCount,
-                        shapeKeys: nodePlan.shapeKeys, quantizer: plan.quantizers[contentKey],
+                        shapeKeys: nodePlan.shapeKeys, quantizer: plan.quantizers[contentKey], lightScale: lightScale,
                         builder: &builder
                     )
                     if primitives.isEmpty {
@@ -2711,7 +2713,7 @@ public enum GLBExporter {
             if prototypes[layout] == nil {
                 prototypes[layout] = try buildPrimitives(
                     mesh: mesh.meshHandle, displayMesh: mesh.displayMesh, maps: maps, normalMaps: normalMaps, resolvedMaterials: [], skinBinding: nil,
-                    jointCount: 0, shapeKeys: [], quantizer: plan.quantizers[host.contentKey], builder: &builder)
+                    jointCount: 0, shapeKeys: [], quantizer: plan.quantizers[host.contentKey], lightScale: lightScale, builder: &builder)
             }
             guard let primitives = prototypes[layout], primitives.count == slots.count else {
                 throw ExchangeError.invalidInput("Cannot attach all prototype materials on '\(host.name)'.")
@@ -3016,14 +3018,11 @@ public enum GLBExporter {
         skinBinding: MeshSkinBinding?,
         jointCount: Int,
         shapeKeys: [ShapeKey],
-        quantizer: DracoMesh.Quantizer?,
+        quantizer: DracoMesh.Quantizer?, lightScale: Float,
         builder: inout BufferBuilder
     ) throws -> [[String: Any]] {
         let extraUVs = maps.dropFirst().compactMap { mesh.uvCoordinates(layerID: $0) }
-        let colors = mesh.colorLayers.sorted { a, b in
-            a.render != b.render ? a.render : a.id < b.id
-        }.compactMap { mesh.cornerColors(layerID: $0.id) }
-        guard extraUVs.count == maps.count - 1, colors.count == mesh.colorLayers.count,
+        guard extraUVs.count == maps.count - 1, let colors = mesh.deliveredColors(lightScale: lightScale)?.map(\.values),
               displayMesh.vertexCount == mesh.cornerCount else {
             throw ExchangeError.invalidInput("The evaluated mesh has incomplete UV or color layers.")
         }

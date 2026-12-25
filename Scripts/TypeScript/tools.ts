@@ -909,6 +909,8 @@ export interface LightBakeTool {
   readonly again?: boolean;
   /** How often light passes on from surface to surface, 0 to 16 (default 3). */
   readonly bounces?: number;
+  /** Where the light goes (default image). Points take only samples and bounces. */
+  readonly into?: "image" | "points";
   /** Name of the image and the UV map (default Light). */
   readonly name?: string;
   /** Pixels kept free around each piece (default 4). */
@@ -7679,7 +7681,7 @@ export class Tools {
     return this.session.tool("detail_bake", settings);
   }
 
-  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
   lightBake(settings: LightBakeTool): Promise<ToolReply> {
     return this.session.tool("light_bake", settings);
   }
