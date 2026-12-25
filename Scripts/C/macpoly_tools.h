@@ -1654,6 +1654,7 @@ typedef struct {
     mp_number facing; /* Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0. */
     mp_number flare; /* 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
     mp_number fullness; /* How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
+    mp_number gathers; /* Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there. 0.0 to 1.0. */
     mp_integer layers; /* Tiers above each other, 1 to 8. */
     mp_number length; /* How long it is, where 1 is usual for the place. 0.3 to 2.0. */
     mp_number lift; /* Lets the hems fly up, as in a turn. 0.0 to 1.0. */
@@ -1672,6 +1673,7 @@ typedef struct {
     mp_number top; /* How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
     mp_integer triangles; /* The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
     const char *trim; /* Lace and stitches, such as #fff8e8. */
+    mp_number waves; /* Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0. */
 } mp_tool_character_ruffle_settings;
 /* Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
 static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_character_ruffle_settings settings) {
@@ -1685,6 +1687,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "facing", settings.facing);
     mp_set_number(&w, "flare", settings.flare);
     mp_set_number(&w, "fullness", settings.fullness);
+    mp_set_number(&w, "gathers", settings.gathers);
     mp_set_integer(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "lift", settings.lift);
@@ -1703,6 +1706,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "top", settings.top);
     mp_set_integer(&w, "triangles", settings.triangles);
     mp_set_text(&w, "trim", settings.trim);
+    mp_set_number(&w, "waves", settings.waves);
     return mp_tool(scene, "character_ruffle", mp_end(&w));
 }
 

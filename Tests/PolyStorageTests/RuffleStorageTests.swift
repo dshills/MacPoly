@@ -18,6 +18,12 @@ final class RuffleStorageTests: XCTestCase {
         XCTAssertEqual(reopened.objects[made.id]?.ruffle, ruffle)
         XCTAssertEqual(reopened.semanticHash(), scene.semanticHash())
         XCTAssertFalse(reopened.isReadOnly)
+        // A project from before a setting existed opens, and its cloth stays as it was.
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(ruffle)) as? [String: Any])
+        for key in ["gathers", "waves", "slit"] { XCTAssertNotNil(old.removeValue(forKey: key)) }
+        let opened = try JSONDecoder().decode(Ruffle.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertEqual([opened.gathers, opened.waves, opened.slit], [0, 0, 0.45])
+        XCTAssertEqual(opened.rise, ruffle.rise)
         XCTAssertNoThrow(try run(reopened.ruffleCommand(Ruffle(.waist), on: hero, replacing: made.id).command, reopened))
     }
 }
