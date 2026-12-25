@@ -4,6 +4,7 @@ from scenes.parts_starlitcamp import *
 
 FX, FZ = FIRE
 MIRROR = "Lake Reflections"
+KETTLE = [a - b for a, b in zip((0, 1.2565, 0), rotate((0, .320, 0), (0, -152, 3)))]        # the top of its handle hangs in the last link of the chain
 
 
 def texture(s, material, channel, image, **settings):
@@ -191,12 +192,13 @@ def woods(s):
     for i in range(4):
         x, z, h = spots[i]
         place = on(x, z, -.05), (rng.uniform(-1.5, 1.5), rng.uniform(0, 360), rng.uniform(-1.5, 1.5)), h / 10
-        tree, uv, tones = fir(40 + i, wide=(.18, .21, .165, .195)[i], boughs=7)
-        put(s, f"Fir {i + 1}", tree, look, place[0], place[1], (h / 10,) * 3, uv=uv, color=tones)
-        fir_graph(s, f"Fir {i + 1}", tiers=(25, 22, 26, 23)[i])
+        low = i in (1, 3)                                               # the nearest ones, whose low boughs are large in the picture
+        tree, uv, tones = fir(40 + i, wide=(.18, .21, .165, .195)[i], boughs=7, low=low)
+        put(s, f"Fir {i + 1}", tree, look + look[1:] * low, place[0], place[1], (h / 10,) * 3, uv=uv, color=tones)
+        fir_graph(s, f"Fir {i + 1}", tiers=(25, 22, 26, 23)[i], hanging=.40 * low)
         reflect(s, f"Fir {i + 1}", *place)
     for i, (x, z, h) in enumerate(spots[4:], 4):
-        again(s, f"Fir {i % 4 + 1}", f"Fir {i + 1}", on(x, z, -.05), (rng.uniform(-2, 2), rng.uniform(0, 360), rng.uniform(-2, 2)), h / 10, z < -5)
+        again(s, f"Fir {1 if i in (9, 11) else i % 4 + 1}", f"Fir {i + 1}", on(x, z, -.05), (rng.uniform(-2, 2), rng.uniform(0, 360), rng.uniform(-2, 2)), h / 10, z < -5)
     grass_ = ["Night Grass", "Dry Grass", "Fir Bark"]
     both(s, "Reeds 1", reeds(1, 30), grass_, on(3.42, -3.12, -.03))
     both(s, "Reeds 2", reeds(2, 24, .62, .24), grass_, on(-2.95, -3.35, -.02))
@@ -220,7 +222,7 @@ def camp(s):
     grown(s, "Burning Logs", fire_logs(), ["Charred Wood", "Cut Wood", "Hot Embers", "Red Embers", "Charred Wood", "Charred Wood", "Cut Wood", "Hot Embers", "Red Embers"],
           [(5, 5, 90, .016, .040, True), (7, 7, 50, .012, .028, True), (8, 8, 95, .013, .036, True)], 4, fire, 1.5, 3, uv=lambda p, n, c, k: (1, 0) if k == 4 else (p[0], p[2]))
     both(s, "Tripod", tripod(), ["Peeled Pole", "Hemp Rope", "Black Iron"], fire, (0, 25, 0))
-    softened(s, "Kettle", kettle(), ["Kettle Enamel", "Worn Steel", "Soot"], (FX, fire[1] + .66, FZ), (0, -152, 3), soft={})
+    softened(s, "Kettle", kettle(), ["Kettle Enamel", "Worn Steel", "Soot"], (FX + KETTLE[0], fire[1] + KETTLE[1], FZ + KETTLE[2]), (0, -152, 3), soft={})
     both(s, "Sparks", sparks(), ["Spark", "Red Spark"], fire)
     # The log seat with its blanket, the guitar, the mug.
     lx, lz, turn = 2.42, -6.05, -24
@@ -234,9 +236,9 @@ def camp(s):
     softened(s, "Plaid Blanket", cloth, "Plaid Wool", (*beside(.53, 0)[:1], ly, beside(.53, 0)[1]), (0, turn, 0), uv=lambda p, n, c, k: (p[0] * 3.4, atan2(p[2], p[1]) * .205 * 3.4 if p[1] > 0 else (1.6 * .205 + abs(p[1])) * 3.4 * (1 if p[2] > 0 else -1)), soft={})
     gx, gz = beside(-.60, .37)
     both(s, "Guitar", guitar(), ["Guitar Spruce", "Guitar Mahogany", "Rosewood", "Ivory Inlay", "Guitar Steel", "Sound Hole", "Guitar Mahogany"], on(gx, gz, .015), (-21, turn + 2, 0), 1.04)
-    mx, mz = beside(-1.12, .30)
-    softened(s, "Coffee Stone", rock(.17, 12, 14, .3, .55).set(smooth=True), "Fire Stone", on(mx, mz, .05), (0, 30, 0), soft=dict(strength=.008, noiseScale=16))
-    both(s, "Enamel Mug", mug(), ["White Enamel", "Enamel Rim", "Coffee"], on(mx, mz, .128), (0, -30, 0), 1.15)
+    mx, mz = 1.50, -5.25                                                # in front of the gap between the fire ring and the guitar
+    softened(s, "Coffee Stone", flat_stone(), "Fire Stone", on(mx, mz, .012), (0, 30, 0), soft=dict(strength=.003, noiseScale=16))
+    both(s, "Enamel Mug", mug(), ["White Enamel", "Enamel Rim", "Coffee"], on(mx, mz, .012 + STONE_TOP), (0, -30, 0), 1.15)
     wx, wz = 4.45, -6.55
     pile, uv, tones = firewood()
     both(s, "Firewood", pile, ["Log Bark", "Sawn End", "Split Face"], on(wx, wz, 0), (0, -28, 0), 1.1, uv=uv, color=tones)

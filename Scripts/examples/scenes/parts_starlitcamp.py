@@ -665,9 +665,10 @@ def forest_uv(p, n, c, slot):
     return .55, .5
 
 
-def fir(seed, height=10.0, tiers=26, boughs=7, wide=.19, lift=.0):
+def fir(seed, height=10.0, tiers=26, boughs=7, wide=.19, lift=.0, low=False):
     """A trunk and one ring of boughs, which fir_graph copies up the trunk. Slots: 0 trunk, 1 the full middle of a bough, 2 its cut-out edge, 3 branches.
-    A bough is a solid branch that carries one large frond and a smaller one below it. Returns the mesh, its picture places and its tones."""
+    A bough is a solid branch that carries one large frond and a smaller one below it.
+    With `low` there is a second ring for the lowest tiers, in slots 4 to 6: short, uneven boughs that hang, with small twigs at their sides. Returns the mesh, its picture places and its tones."""
     rng, m, spots, tones = random.Random(seed), Mesh(), {}, {}
     n, k = 13, 10
     rows = []
@@ -679,21 +680,21 @@ def fir(seed, height=10.0, tiers=26, boughs=7, wide=.19, lift=.0):
     m.grid(rows, True, 0, True)
     if dot(m.normal(m.faces[0]), (rows[0][0][0], 0, rows[0][0][2])) < 0: flipped(m)
     reach = height * wide
-    def frond(at, side, long, sag, kind, tone, cuts=(0, .10, .24, .42, .62, .82, 1)):
+    def frond(at, side, long, sag, kind, tone, cuts=(0, .10, .24, .42, .62, .82, 1), slot=1, slim=1.06, rough=.012):
         grid_, first = [], len(m.faces)
         for u in cuts:
             p, row = at(u), []
             edge, full = frond_edge(u), frond_full(u)
             for y in (-edge, -full, 0, full, edge):
                 far_ = abs(y) / .56
-                q = add(p, add(mul(side, y * long / FROND_L * 1.06), (0, -sag * long * .30 * far_ ** 1.35 + rng.uniform(-.012, .012) * long * (y != 0), 0)))
+                q = add(p, add(mul(side, y * long / FROND_L * slim), (0, -sag * long * .30 * far_ ** 1.35 + rng.uniform(-rough, rough) * long * (y != 0), 0)))
                 spots[q] = u, (kind + .5 + y / FROND_W) / 2
-                tones[q] = min(1.0, tone * (.50 + .60 * u + .12 * far_))
+                tones[q] = min(1.0, tone * (.50 + .60 * u + .12 * far_ if slot == 1 else .30 + .55 * u + .75 * far_))
                 row.append(q)
             grid_.append(row)
-        m.grid(grid_, slot=1, smooth=True, flip=True)
+        m.grid(grid_, slot=slot, smooth=True, flip=True)
         for i in range(first, len(m.faces)):
-            if (i - first) % 4 in (0, 3): m.slots[i] = 2
+            if (i - first) % 4 in (0, 3): m.slots[i] = slot + 1
     for b in range(boughs):
         a = tau * (b + rng.uniform(-.26, .26)) / boughs
         long, tilt = reach * rng.uniform(.72, 1.12), rng.uniform(-.06, .16) + lift
@@ -707,9 +708,21 @@ def fir(seed, height=10.0, tiers=26, boughs=7, wide=.19, lift=.0):
         less = long * rng.uniform(.56, .72)
         at, side = path(a + rng.choice((-1, 1)) * rng.uniform(.28, .50), less, up0 - .10 * long, tilt - .10, .66)
         frond(at, side, less, rng.uniform(.7, 1.3), 1 - b % 2, rng.uniform(.50, .85), (0, .14, .30, .62, 1))
+    for b, size in enumerate((1.12, .66, .92, .55, 1.0, .74, .86) if low else ()):
+        a = tau * (b + rng.uniform(-.24, .24)) / 7
+        long, up0, sway, tilt = reach * size * rng.uniform(.94, 1.06), rng.uniform(-.24, .24), rng.uniform(-.22, .22), rng.uniform(-.04, .16)
+        out, side = (cos(a), 0, sin(a)), (-sin(a), 0, cos(a))
+        def at(q): return add(add((0, up0 + long * (tilt * q - .92 * q * q + .40 * q ** 4), 0), mul(out, long * (.03 + .97 * q))), mul(side, long * sway * q * q))
+        frond(at, side, long, rng.uniform(.8, 1.3), b % 2, rng.uniform(.75, 1.25), (0, .18, .42, .70, 1), 4, .66, .034)
+        m.join(tube([add(at(q), (0, -.012, 0)) for q in (0, .45)], [.021, .008], 3, 6, caps=False))
+        q, turn = rng.uniform(.16, .46), (1 if b % 2 else -1) * rng.uniform(.60, 1.0)
+        go, less = add(mul(out, cos(turn)), mul(side, sin(turn))), long * rng.uniform(.50, .72) * (1.10 - .5 * q)
+        root, across = add(at(q), (0, -.03 * long, 0)), (-go[2], 0, go[0])
+        def twig(h): return add(add(root, mul(go, less * h)), (0, less * (-.10 * h - .66 * h * h + .22 * h ** 4), 0))
+        frond(twig, across, less, rng.uniform(1.0, 1.7), 1 - b % 2, rng.uniform(.60, 1.25), (0, .22, .58, 1), 4, .86, .034)
     def uv(p, n_, c, slot):
-        if slot in (1, 2): return spots.get(p, (.5, .25))
-        if slot == 3: return p[0] * 2, p[2] * 2
+        if slot in (1, 2, 4, 5): return spots.get(p, (.5, .25))
+        if slot in (3, 6): return p[0] * 2, p[2] * 2
         u, mid = atan2(p[2], p[0]) / tau, atan2(c[2], c[0]) / tau
         return (u + (1 if mid - u > .5 else -1 if u - mid > .5 else 0)) * 2, p[1] / .75
     def color(p, n_):
@@ -718,12 +731,16 @@ def fir(seed, height=10.0, tiers=26, boughs=7, wide=.19, lift=.0):
     return m, uv, color
 
 
-def fir_graph(s, name, height=10.0, tiers=24, bare=.07, crown=8):
-    """Copy the ring of boughs up the trunk: `tiers` along all of it, and `crown` small ones between them near the top."""
+def fir_graph(s, name, height=10.0, tiers=24, bare=.07, crown=8, hanging=0.0):
+    """Copy the ring of boughs up the trunk: `tiers` along all of it, and `crown` small ones between them near the top.
+    `hanging` is the share of the tiers that take the second ring, from the ground up."""
     link = lambda a, x, b, y: {"do": "connect", "from": a, "fromSocket": x, "to": b, "toSocket": y}
     number = lambda v: ("constant", {}, v)
     steps = [{"do": "add", "kind": "separateGeometry", "name": "Bough Ring", "settings": {"domain": "face"}}, link("Group Input", "Geometry", "Bough Ring", "Geometry")]
     fields, last = [("Bough Ring", slots_between(1, 3))], ("Bough Ring", "Rest")
+    if hanging:
+        steps += [{"do": "add", "kind": "separateGeometry", "name": "Low Ring", "settings": {"domain": "face"}}, link("Bough Ring", "Rest", "Low Ring", "Geometry")]
+        fields, last = fields + [("Low Ring", slots_between(4, 6))], ("Low Ring", "Rest")
     for k, (part, count, low, high) in enumerate((("", tiers, bare, .985), (" at the Top", crown, .735, .965))):
         line, spots, copies, turn, whole = (f"{n}{part}" for n in ("Trunk Line", "Tiers", "Boughs", "Turn", "Whole Fir"))
         steps += [{"do": "add", "kind": "curveLine", "name": line, "settings": {"start": [0, height * low, 0], "end": [0, height * high, 0]}},
@@ -736,9 +753,18 @@ def fir_graph(s, name, height=10.0, tiers=24, bare=.07, crown=8):
         fields += [(copies, program({"t": ("curveParameter",), "all": number(1.0 if not k else (1 - low) / (1 - bare)), "drop": number(1.0 if not k else (high - low) / (1 - bare)), "down": ("multiply", {"a": "t", "b": "drop"}),
                                      "left": ("subtract", {"a": "all", "b": "down"}), "bend": number(.82), "size": ("power", {"a": "left", "b": "bend"}),
                                      "seed": number(5 + k), "luck": ("random", {"seed": "seed"}), "k": number(.30), "some": ("multiply", {"a": "luck", "b": "k"}), "base": number(.84), "vary": ("add", {"a": "some", "b": "base"}),
-                                     "wild": ("multiply", {"a": "size", "b": "vary"}), "tip": number(.055), "sum": ("add", {"a": "wild", "b": "tip"})}, scale="sum")),
+                                     "wild": ("multiply", {"a": "size", "b": "vary"}), "tip": number(.055), "sum": ("add", {"a": "wild", "b": "tip"}),
+                                     **({"cut": number(hanging), "high": ("greaterThan", {"a": "t", "b": "cut"})} if hanging and not k else {})}, scale="sum", **({"selection": "high"} if hanging and not k else {}))),
                    (turn, program({"seed": number(9 + k), "luck": ("random", {"seed": "seed"}), "full": number(360.0), "turn": ("multiply", {"a": "luck", "b": "full"}), "zero": number(0.0),
                                    "way": ("combine", {"x": "zero", "y": "turn", "z": "zero"})}, rotation="way"))]
+    if hanging:
+        steps += [{"do": "add", "kind": "instanceOnPoints", "name": "Low Boughs", "settings": {"alignNormal": False}}, link("Tiers", "Points", "Low Boughs", "Points"), link("Low Ring", "Selected", "Low Boughs", "Instance"),
+                  {"do": "add", "kind": "rotateInstances", "name": "Turn Low Boughs", "settings": {"local": True}}, link("Low Boughs", "Geometry", "Turn Low Boughs", "Geometry"),
+                  {"do": "add", "kind": "joinGeometry", "name": "Fir with Low Boughs"}, link(*last, "Fir with Low Boughs", "GeometryA"), link("Turn Low Boughs", "Geometry", "Fir with Low Boughs", "GeometryB")]
+        last = "Fir with Low Boughs", "Geometry"
+        fields += [("Low Boughs", program({"t": ("curveParameter",), "cut": number(hanging), "high": ("greaterThan", {"a": "t", "b": "cut"}), "in": ("not", {"value": "high"}), "slope": number(-.27), "less": ("multiply", {"a": "t", "b": "slope"}), "most": number(.68), "size": ("add", {"a": "less", "b": "most"}),
+                                           "seed": number(15), "luck": ("random", {"seed": "seed"}), "k": number(.26), "vary": ("multiply", {"a": "luck", "b": "k"}), "sum": ("add", {"a": "size", "b": "vary"})}, scale="sum", selection="in")),
+                   ("Turn Low Boughs", program({"seed": number(19), "luck": ("random", {"seed": "seed"}), "full": number(360.0), "turn": ("multiply", {"a": "luck", "b": "full"}), "zero": number(0.0), "way": ("combine", {"x": "zero", "y": "turn", "z": "zero"})}, rotation="way"))]
     steps += [{"do": "add", "kind": "realizeInstances", "name": "Plain Fir"}, link(*last, "Plain Fir", "Geometry"), link("Plain Fir", "Geometry", "Group Output", "Geometry")]
     wire(s, name, steps, fields)
 
@@ -981,7 +1007,7 @@ def tripod():
         off = mul(u, .018)
         m.join(tube([add(add(mix(foot, far, t / 9), off), mul(v, .012 * noise(t * .8, i, 0, 2))) for t in range(10)], [lerp(.024, .017, t / 9) for t in range(10)], 7))
     m.join(tube([(.042 * cos(i * .75), 1.375 + .0036 * i, .042 * sin(i * .75)) for i in range(28)], .007, 6, 1))
-    for i in range(11):                                                 # chain
+    for i in range(4):                                                  # a short chain, so the kettle hangs above the flames
         ring = [(.0105 * cos(e), .019 * sin(e), 0) for e in (tau * k / 12 for k in range(8))]
         m.join(tube(ring, .0032, 4, 2, True), (0, 1.365 - .031 * i, 0), (0, 90 * (i % 2), 0))
     return m
@@ -990,10 +1016,10 @@ def tripod():
 def kettle():
     """Slots: 0 enamel, 1 worn edge, 2 soot. Hangs from the top of its handle at about y = .33."""
     m = Mesh()
-    m.join(lathe([(0, 0), (.098, 0), (.112, .010), (.118, .035), (.114, .080), (.098, .118), (.074, .138), (.070, .142)], 24), slot=0)
-    m.join(lathe([(.0, -.001), (.100, -.001), (.1145, .010), (.1192, .028)], 24), slot=2)
-    m.join(lathe([(.073, .139), (.075, .145), (.069, .149), (.045, .160), (.012, .166), (.0, .166)], 24), slot=0)
-    m.join(torus(.0735, .003, 24, 5), (0, .143, 0), slot=1)
+    m.join(lathe([(0, 0), (.098, 0), (.112, .010), (.118, .035), (.114, .080), (.098, .118), (.074, .138), (.070, .142)], 20), slot=0)
+    m.join(lathe([(.0, -.001), (.100, -.001), (.1145, .010), (.1192, .028)], 20), slot=2)
+    m.join(lathe([(.073, .139), (.075, .145), (.069, .149), (.045, .160), (.012, .166), (.0, .166)], 20), slot=0)
+    m.join(torus(.0735, .003, 20, 4), (0, .143, 0), slot=1)
     m.join(lathe([(0, .164), (.007, .166), (.006, .174), (.012, .182), (.009, .190), (0, .192)], 16), slot=1)
     m.join(tube([(.095, .045, 0), (.135, .070, 0), (.158, .108, 0), (.178, .140, 0), (.192, .148, 0)], [.024, .020, .015, .012, .012], 14, caps=False), slot=0)
     m.join(tube([(-.088, .118, 0), *[(.112 * cos(e), .135 + .185 * sin(e), 0) for e in (pi * (1 - k / 16) for k in range(17))], (.088, .118, 0)], .0048, 8, 1))
@@ -1036,7 +1062,7 @@ def log_uv(p, n, c, slot):
 
 def blanket(r=.205, wide=.58):
     """Lies over a trunk that runs along X. Texture places come from blanket_uv."""
-    m, n, k = Mesh(), 16, 30
+    m, n, k = Mesh(), 13, 30
     rows = []
     for j in range(k + 1):
         t = lerp(-.62, .50, j / k)                                      # meters across, 0 on top
@@ -1116,13 +1142,23 @@ def guitar():
     return m
 
 
+STONE_TOP = .042
+
+
+def flat_stone():
+    """A low stone with a level top, for the mug."""
+    m = rock(.135, 12, 7, .3, .55).set(smooth=True)
+    m.points = [(x, min(y, STONE_TOP - .004) + .004 * smoothstep(STONE_TOP, .07, y), z) for x, y, z in m.points]
+    return m
+
+
 def mug():
     """Slots: 0 enamel, 1 dark rim, 2 coffee."""
     m = Mesh()
     m.join(lathe([(0, 0), (.036, 0), (.040, .004), (.042, .012), (.042, .080)], 22), slot=0)
     m.join(torus(.0418, .0022, 22, 5), (0, .081, 0), slot=1)
     m.join(lathe([(.0395, .080), (.0390, .012)], 22), slot=0)
-    m.join(cylinder(.0392, .001, 30), (0, .066, 0), slot=2)
+    m.join(cylinder(.0392, .001, 22), (0, .066, 0), slot=2)
     m.join(tube([(.040, .066, 0), (.060, .067, 0), (.070, .052, 0), (.067, .032, 0), (.054, .020, 0), (.040, .019, 0)], .0044, 8, 0))
     return m
 
