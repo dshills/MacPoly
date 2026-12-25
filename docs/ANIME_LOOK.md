@@ -69,7 +69,7 @@ In the app the settings lie in five groups: *Shadow*, *Folds and Gaps*, *Shine a
 
 **Color.** A drawn surface shows exactly the color you pick on its lit side, whichever film curve the scene uses. Only AgX cannot reach the very strongest colors and comes as close as it can. Realistic objects beside it keep the curve.
 
-**Lights.** One light draws the shadow shape: the first sun with shadows, or else the strongest light. A second sun becomes the rim light. Lamps make stepped pools of light.
+**Lights.** One light draws the shadow shape: the first sun with shadows, or else the strongest light. A second sun becomes the rim light. With `backLight`, a sun or lamp that stands behind the figure gives the rim its color and strength, as a golden evening sky does. The presets for faces and eyes start without a rim, and the one for cloth is faint, so raise `rim` where the light should catch. Lamps make stepped pools of light.
 
 **Far away.** Haze makes lines paler and thinner along with their surfaces. Set it under Atmosphere in the scene's light, in the color of the sky, so that a distant castle lies back and the figure stands out.
 
@@ -77,7 +77,7 @@ In the app the settings lie in five groups: *Shadow*, *Folds and Gaps*, *Shine a
 
 **Paint the shadow.** The fourth value of a painted corner color moves the shadow edge and leaves the color alone: 1 is neutral, lower values pull the shadow over that place. Scripts pass four values per corner in `colors`.
 
-**Limits.** Exported game files carry the plain material, and the export report says so. Ray traced pictures keep the lines in mirrors and behind clear glass, a little softer the farther away the thing in the mirror is. The working view shows no lines there, and rough metal and frosted glass blur them away. Pictures for 360° or stereo have no lines.
+**Limits.** Exported game files carry the plain material, and the export report says so. Ray traced pictures keep the lines in mirrors and behind clear glass, a little softer the farther away the thing in the mirror is. The working view shows no lines there, and rough metal and frosted glass blur them away. Pictures for 360° or stereo have no lines. Close around a drawn figure, colored glass throws no shadow onto it in the working view.
 
 ## Your own lines
 
