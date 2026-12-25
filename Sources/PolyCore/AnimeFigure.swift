@@ -80,7 +80,7 @@ public struct AnimeFigure: Sendable {
     /// The look that a new anime figure starts with, the same that drawing the whole character gives it.
     static func newLook(of part: CharacterBody.Part) -> AnimeLook {
         let preset: AnimeLook.Preset = switch part {
-        case .skin: .skin
+        case .skin, .nails: .skin
         case .hair: .hair
         case .top, .bottom: .cloth
         case .shoes, .belt: .leather

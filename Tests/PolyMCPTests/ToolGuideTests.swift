@@ -172,6 +172,43 @@ final class ToolGuideTests: XCTestCase {
         for tool in MCPToolGuide.sayings.keys { XCTAssertNotNil(MCPToolGuide.byName[tool], "\(tool) does not exist.") }
     }
 
+    /// Davin's own words, as an agent passes them on. The tool that replaces sky and light must not come first.
+    func testLooksAreFoundByName() async throws {
+        for words in ["show the shot in different looks like Cinema and Noir", "cinema noir dreamy look", "make it look like film noir", "a dreamy look for my picture", "cinematic look"] {
+            XCTAssertEqual(MCPToolGuide.search(words).first?.name, "composite_graph", "\(words): \(MCPToolGuide.search(words).prefix(4).map(\.name))")
+            XCTAssertNil(MCPToolGuide.looseMatches(words), words)
+        }
+        let replaces = try XCTUnwrap(MCPToolGuide.byName["scene_apply_studio_look"])
+        XCTAssertTrue(replaces.description.hasPrefix("Replaces the scene's sky, light"))
+    }
+
+    /// Without a good match the reply says so, instead of describing the nearest wrong tool.
+    func testASearchWithoutAGoodMatchSaysSo() async throws {
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()))
+        for words in ["order a pizza", "play some music", "record audio", "voice over for the trailer"] {
+            let found = try await call(server, "tools_find", ["query": .string(words)])
+            XCTAssertEqual(found.reply["tools"]?.arrayValue?.count, 0, words)
+            XCTAssertTrue(found.reply["note"]?.stringValue?.contains("No tool clearly") == true, words)
+        }
+        for words in ["spiral staircase", "round the edges", "make a hole", "fog", "sunset sky", "campfire", "mocap bvh onto my character"] {
+            XCTAssertNil(MCPToolGuide.looseMatches(words), words)
+        }
+        let forge = try await call(server, "tools_find", ["query": .string("open the blacksmith's forge")])
+        XCTAssertEqual(forge.reply["examples"], .array([.string("Blacksmith’s Forge")]))
+    }
+
+    func testExamplesOpenByName() async throws {
+        let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()), server = MacPolyMCPServer(host: host)
+        for words in ["Blacksmith's Forge", "the blacksmith forge", "BlacksmithForge", "blacksmithforge.macpoly"] {
+            XCTAssertEqual(ExampleDescriptions.names(for: words.replacingOccurrences(of: ".macpoly", with: "")), ["BlacksmithForge"], words)
+        }
+        let missing = try await call(server, "scene_open", ["path": .string("a purple submarine")])
+        XCTAssertEqual(missing.reply["code"], .string("NO_SUCH_PROJECT"))
+        XCTAssertTrue(ExampleDescriptions.names(for: "the").isEmpty)
+        let app = URL(fileURLWithPath: "/Applications/MacPoly.app/Contents/Helpers/macpoly")
+        XCTAssertEqual(MCPToolRegistry.exampleFolders(of: app, startedIn: "/tmp").map(\.path), ["/Applications/MacPoly.app/Contents/Resources/Examples", "/tmp/Examples"])
+    }
+
     /// An agent that only sees the listed tools can find another, learn its settings and run it.
     func testFindThenRunNeedsNothingElse() async throws {
         let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty())

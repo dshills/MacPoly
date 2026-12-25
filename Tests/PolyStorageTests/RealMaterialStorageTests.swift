@@ -42,6 +42,25 @@ final class RealMaterialStorageTests: XCTestCase {
         }
     }
 
+    func testCopiesThatDifferSurviveSavingAndOnlyTheyNeedTheNewReader() throws {
+        let root = try temp(), plain = root.appending(path: "Plain.macpoly")
+        XCTAssertFalse(try PackageWriter().write(snapshot: .makeDefault(), to: plain).manifest.requiredFeatures.contains("varied-copies.v1"))
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.materials.keys.first), old = scene.semanticHash()
+        for (n, variety) in [CopyVariety.gentle, CopyVariety(shift: true)].enumerated() {
+            scene.materials[id]?.copyVariety = variety
+            let url = root.appending(path: "\(n).macpoly"), manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+            XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+            XCTAssertTrue(manifest.requiredFeatures.contains("varied-copies.v1"))
+            let back = try PackageReader().read(at: url).snapshot
+            XCTAssertEqual(back.materials[id]?.copyVariety, variety)
+            XCTAssertEqual(back.semanticHash(), scene.semanticHash())
+            XCTAssertNotEqual(back.semanticHash(), old)
+        }
+        XCTAssertThrowsError(try CopyVariety(tone: 1.1).validate())
+        XCTAssertThrowsError(try CopyVariety(shine: .nan).validate())
+    }
+
     func testAnimeLooksSurviveSavingAndOnlyTheyNeedTheNewReader() throws {
         let root = try temp()
         for preset in AnimeLook.Preset.allCases {

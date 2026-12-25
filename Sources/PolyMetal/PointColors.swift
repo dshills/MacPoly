@@ -45,31 +45,32 @@ enum PointColors {
 typealias SurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState,
                               cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
 
-/// The surface shaders compiled with point colors, the anime look, light under water, or several of these, made the first time a scene has some.
+/// The surface shaders compiled with point colors, the anime look, copies that differ, light under water, or several of these, made the first time a scene has some.
 final class PointColorPipelines: @unchecked Sendable {
     private let library: any MTLLibrary
     private let lock = NSLock()
-    private struct Kind: Hashable { let stage, colors, drawn, rippled: Bool }
+    private struct Kind: Hashable { let stage, colors, drawn, varied, rippled: Bool }
     private var made: [Kind: SurfacePipelines] = [:]
 
     init(library: any MTLLibrary) { self.library = library }
 
-    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, rippled: Bool = false) throws -> SurfacePipelines {
+    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, varied: Bool = false, rippled: Bool = false) throws -> SurfacePipelines {
         lock.lock()
         defer { lock.unlock() }
-        let kind = Kind(stage: stage, colors: colors, drawn: drawn, rippled: rippled)
+        let kind = Kind(stage: stage, colors: colors, drawn: drawn, varied: varied, rippled: rippled)
         if let ready = made[kind] { return ready }
         func pipeline(cutout: Bool, blended: Bool = false, plain: Bool = false) throws -> PendingPipeline {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage, colors = colors, drawn = drawn && !plain, rippled = rippled, plain = plain
+            var cutout = cutout, stage = stage, colors = colors, drawn = drawn && !plain, varied = varied, rippled = rippled, plain = plain
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
             constants.setConstantValue(&colors, type: .bool, index: 2)
             constants.setConstantValue(&plain, type: .bool, index: 4)
             constants.setConstantValue(&drawn, type: .bool, index: 8)
+            constants.setConstantValue(&varied, type: .bool, index: 11)
             constants.setConstantValue(&rippled, type: .bool, index: 12)
             let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.label = drawn ? "MacPoly.PBR.Anime" : "MacPoly.PBR.PointColors"
+            descriptor.label = drawn ? "MacPoly.PBR.Anime" : varied && !colors ? "MacPoly.PBR.VariedCopies" : "MacPoly.PBR.PointColors"
             descriptor.vertexFunction = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: constants)
             descriptor.fragmentFunction = try library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
             descriptor.depthAttachmentPixelFormat = .depth32Float

@@ -1554,8 +1554,11 @@ public final class MetalPathTracer: @unchecked Sendable {
                     negative = instance.hasNegativeScale
                 }
                 let color = placement?.color ?? .one
+                // The shaders read only three rows of the matrix. The spare one takes the fixed number of the copy.
+                var numbered = m
+                numbered.columns.0.w = Float(CopyLooks.number(instance.objectID, piece: placement?.stableID))
                 metadata[instanceCount] = PTInstanceMeta(
-                    modelMatrix: m,
+                    modelMatrix: numbered,
                     normalMatrixCol0: SIMD4<Float>(nm.columns.0, color.x),
                     normalMatrixCol1: SIMD4<Float>(nm.columns.1, color.y),
                     normalMatrixCol2: SIMD4<Float>(nm.columns.2, color.z),

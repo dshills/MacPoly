@@ -26,6 +26,9 @@ struct SurfaceMapUniforms: Sendable {
     /// z: one more than where baked light on the corners starts, or zero. w: where the roundness of flat facets starts. See `DrawnFacets`.
     var pointColor = empty
     /// x: zero, or one more than the index of an anime record in the tile table. y: where the painted line weights start.
+    /// z: how copies differ, see `CopyLooks.settings`, or zero. w: free.
+    /// `pointColor` has no free part left: x corner colors, y tint depth, z baked light, w roundness of flat facets. Palettes keep
+    /// their rows in the tile table and take no part of either. Write down here what a new effect takes.
     var drawn = SIMD4<UInt32>(0, .max, 0, 0)
 
     static func depth(_ material: MaterialResource) -> UInt32 { Float(max(material.tintDepth, 0)).bitPattern }
@@ -85,6 +88,8 @@ final class SurfaceMaps: @unchecked Sendable {
     let hasClear: Bool
     /// Whether some material is drawn with ink lines.
     let hasInk: Bool
+    /// Whether some material gives each copy a look of its own.
+    let hasVariedCopies: Bool
     /// Marked edges that get an ink line: corners, two for each edge, and which of them belong to a material on a mesh.
     let markedEdges: (any MTLBuffer)?
     let marks: [SurfaceKey: Range<Int>]
@@ -177,6 +182,10 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.light.y = Float(mat.bakedLight?.strength ?? 0).bitPattern
             layout.closure = SIMD4(Float(mat.anisotropy), Float(mat.volumeDensity), Float(mat.hairRoughness), 0)
             layout.pointColor.y = SurfaceMapUniforms.depth(mat)
+            layout.drawn.z = CopyLooks.settings(mat)
+            if mat.copyVariety?.shift == true, !mat.canShiftCopies {
+                warnings.insert("\(mat.name) shows the same part of its pictures on every copy. Holes, glass, UDIM tiles and pictures that do not repeat stay where they are.")
+            }
             records[id] = layout
         }
 
@@ -277,6 +286,7 @@ final class SurfaceMaps: @unchecked Sendable {
         hasBlend = blend
         hasClear = clear
         hasInk = layouts.values.contains { $0.drawn.x > 0 }
+        hasVariedCopies = layouts.values.contains { $0.drawn.z != 0 }
         supportsStudioLighting = studio
         coordinates = try cache.makeMapBuffer(packed, label: "MacPoly.CornerUV")
         tileTable = try cache.makeMapBuffer(tiles, label: "MacPoly.UDIM")

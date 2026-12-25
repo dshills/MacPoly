@@ -978,6 +978,30 @@ impl Fields for MaterialRealSizeTool<'_> {
     }
 }
 
+/// The settings of `Tools::material_vary_copies`.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialVaryCopiesTool<'a> {
+    /// Operation One of: set, remove, inspect.
+    pub action: &'a str,
+    /// The materials to change or look at.
+    pub materials: &'a [&'a str],
+    /// Show another part of the pictures or of the pattern on each copy. Needs an opaque material with pictures that repeat.
+    pub shift: Option<bool>,
+    /// How far copies differ in roughness, 0 to 1. 0.35 is gentle.
+    pub shine: Option<f64>,
+    /// How far copies differ in brightness, and a little in warmth, 0 to 1. 0.35 is gentle.
+    pub tone: Option<f64>,
+}
+impl Fields for MaterialVaryCopiesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("materials", &self.materials);
+        out.optional("shift", &self.shift);
+        out.optional("shine", &self.shine);
+        out.optional("tone", &self.tone);
+    }
+}
+
 /// The settings of `Tools::material_relief`.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialReliefTool<'a> {
@@ -14224,6 +14248,11 @@ impl Tools<'_> {
     /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
     pub fn material_real_size(&self, settings: MaterialRealSizeTool) -> Result<ToolReply> {
         self.0.tool("material_real_size", &settings)
+    }
+
+    /// Make objects and scattered pieces that share a material each look a little different, so that a brick wall or a wooden floor does not look stamped. Every copy keeps its look when it moves or is saved. set starts from the present values, or from a gentle setting, and changes only what you pass. remove makes all copies alike again. inspect reports the values. A wall that is one single mesh counts as one copy.
+    pub fn material_vary_copies(&self, settings: MaterialVaryCopiesTool) -> Result<ToolReply> {
+        self.0.tool("material_vary_copies", &settings)
     }
 
     /// Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.

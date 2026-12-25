@@ -314,7 +314,7 @@ public enum ScriptingAPI {
               "clipID:id name:text startFrame:integer endFrame:integer"),
         .init("composite.get", .read, "Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.",
               returns: "usedInRenders:flag! nodes:records! links:records! outputID:id colors:" + choice(CompositeTone.self) + "!"),
-        .init("composite.look", .edit, "Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. "
+        .init("composite.look", .edit, "Replaces the compositing with a ready look and uses it in renders, unless that was switched off. Object in Color keeps the color of the given objects. "
                   + "Looks with distance start that many meters from the camera, or 5.",
               "look:" + choice(CompositeLook.self) + "! objectIDs:ids distance:number"),
         .init("composite.add", .edit, "Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. "

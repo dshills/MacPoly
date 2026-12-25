@@ -97,7 +97,8 @@ extension DocumentSnapshot {
             guard distance.isFinite, (0.001...100_000).contains(distance) else { throw CompositeError("distance goes from 0.001 to 100000 meters.") }
             let isActive = graph.isActive
             graph = try look.graph(canvas: canvas, options: .init(distance: distance, objects: try targets(request.objects ?? [])))
-            graph.isActive = isActive
+            // Choosing a look means wanting to see it. Only a canvas that somebody switched off stays off.
+            graph.isActive = request.on ?? isActive ?? true
             return .init(graph: graph, label: "Apply \(look.title)")
 
         case .add:

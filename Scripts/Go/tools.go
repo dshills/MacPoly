@@ -769,6 +769,25 @@ func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, erro
 	return t.scene.Tool("material_real_size", settings)
 }
 
+// MaterialVaryCopiesTool holds the settings of Tools.MaterialVaryCopies.
+type MaterialVaryCopiesTool struct {
+	// Operation One of: set, remove, inspect.
+	Action string `json:"action"`
+	// The materials to change or look at.
+	Materials []string `json:"materials"`
+	// Show another part of the pictures or of the pattern on each copy. Needs an opaque material with pictures that repeat.
+	Shift *bool `json:"shift,omitempty"`
+	// How far copies differ in roughness, 0 to 1. 0.35 is gentle.
+	Shine *float64 `json:"shine,omitempty"`
+	// How far copies differ in brightness, and a little in warmth, 0 to 1. 0.35 is gentle.
+	Tone *float64 `json:"tone,omitempty"`
+}
+
+// MaterialVaryCopies: Make objects and scattered pieces that share a material each look a little different, so that a brick wall or a wooden floor does not look stamped. Every copy keeps its look when it moves or is saved. set starts from the present values, or from a gentle setting, and changes only what you pass. remove makes all copies alike again. inspect reports the values. A wall that is one single mesh counts as one copy.
+func (t Tools) MaterialVaryCopies(settings MaterialVaryCopiesTool) (*ToolReply, error) {
+	return t.scene.Tool("material_vary_copies", settings)
+}
+
 // MaterialReliefTool holds the settings of Tools.MaterialRelief.
 type MaterialReliefTool struct {
 	// Leave out to check every material with bumps. Required with turn.

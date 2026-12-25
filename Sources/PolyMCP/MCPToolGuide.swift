@@ -25,7 +25,7 @@ enum MCPToolGuide {
     static let schemas: [MCPToolSchema] = [
         MCPToolSchema(
             name: "tools_find",
-            description: "Find more tools by what you want to do, such as \"spiral staircase\" or \"round the edges\". Returns everything needed to call them.",
+            description: "Find more tools by what you want to do, such as \"spiral staircase\" or \"round the edges\", with all you need to call them.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "query": MCPSchemaBuilder.string("What you want to make or do, in a few words."),
                 "limit": MCPSchemaBuilder.integer("How many tools to describe in full (1-10, default 4).")
@@ -36,7 +36,7 @@ enum MCPToolGuide {
             description: "Run any MacPoly tool by name, including those that tools_find returns.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "tool": MCPSchemaBuilder.string("Tool name from tools_find."),
-                "settings": .object(["type": .string("object"), "description": .string("The tool's settings, as its inputSchema describes them.")])
+                "settings": .object(["type": .string("object"), "description": .string("As in its inputSchema.")])
             ], required: ["tool"])
         )
     ]
@@ -94,6 +94,8 @@ enum MCPToolGuide {
 
     /// What people call these tools when neither the name nor the description says it that way.
     private static let nicknames: [String: Set<String>] = [
+        "composite_graph": ["look", "looks", "cinema", "cinematic", "noir", "dreamy", "crisp", "glow", "grade", "grading", "finish", "filter", "style", "mood", "vignette", "shot", "film"],
+        "scene_open": ["example", "examples", "sample", "demo", "library", "project", "file", "load"],
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
         "scene_inspect_material_usage": ["materials", "material", "list", "ids", "id", "colors", "used"],
@@ -120,6 +122,7 @@ enum MCPToolGuide {
         "object_rule_set": ["constraint", "foot", "feet", "ground", "floor", "piston", "rod", "rope", "bumper", "hinge", "latch", "lid", "driver", "driven", "stick", "terrain", "shrinkwrap", "limit", "between", "average", "gear", "wheel"],
         "constraint_add": ["aim", "at", "copy", "location", "child", "orbit", "look", "track", "match", "place", "turn", "size", "follow"],
         "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
+        "material_vary_copies": ["vary", "variation", "variety", "random", "randomize", "bricks", "planks", "tiles", "stones", "crates", "stamped", "repeated", "identical", "different"],
         "material_relief": ["normal", "map", "bump", "bumps", "dents", "inverted", "inside", "out", "green", "directx", "opengl", "flip"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
         "game_asset_set": ["level", "lod", "collision", "collider", "hitbox", "unreal", "unity", "godot"],
@@ -138,19 +141,20 @@ enum MCPToolGuide {
         "object_transform": ["bigger", "smaller", "larger", "taller", "higher", "lower", "wider", "narrower", "thinner", "thicker", "size", "resize", "left", "right", "up", "down", "closer", "apart", "turn", "rotate", "upside", "tall", "wide", "move"],
         "object_delete": ["rid", "remove", "erase", "delete", "gone", "away"],
         "material_anime": ["cartoon", "anime", "drawn", "comic", "ghibli", "toon", "cel"],
-        "render_movie": ["trailer", "movie", "video", "film"],
+        "animation_create_turntable": ["spin", "spinning"],
+        "render_movie": ["movie", "video", "film"],
         "curve_draw": ["fence", "rope", "vine", "path"],
         "scene_summary_stats": ["many", "count", "triangles", "statistics"],
         "object_duplicate": ["copies", "another", "twice", "row", "several"],
         "scene_undo": ["undo", "back", "wrong", "revert", "before", "mistake", "oops"],
         "object_add_3d_text": ["write", "words", "letters", "sign"],
-        "scene_new": ["start", "over", "scratch", "fresh", "blank"],
+        "scene_new": ["start", "scratch", "fresh", "blank"],
         "scene_open": ["open", "load"],
         "render_frame": ["picture", "photo", "image", "render", "quality", "final", "photorealistic", "poster", "wallpaper", "grainy", "noisy", "show", "see"],
         "camera_frame_subject": ["zoom", "closer", "closeup", "above", "below", "behind", "angle", "view", "side", "see", "shoot", "camera", "frame"],
         "camera_edit": ["blur", "blurry", "background", "lens", "focus"],
         "asset_library": ["real", "realistic", "photorealistic", "lifelike", "believable", "fake", "plastic", "texture", "textures", "materials", "wood", "wooden", "oak", "walnut", "pine", "planks", "stone", "brick", "bricks",
-                          "marble", "concrete", "plaster", "tiles", "metal", "steel", "copper", "gold", "golden", "rust", "rusty", "leather", "linen", "wool", "velvet", "fabric", "snow", "water", "sea", "ice", "sand", "soil", "grass", "moss",
+                          "marble", "concrete", "plaster", "tiles", "metal", "steel", "copper", "gold", "golden", "rust", "rusty", "leather", "linen", "wool", "velvet", "fabric", "water", "sea", "ice", "sand", "soil", "grass", "moss",
                           "bark", "glass", "wax", "skin", "paper", "shiny", "shinier", "worn", "weathered", "dirty", "old"],
         "material_create": ["red", "blue", "green", "yellow", "orange", "purple", "pink", "black", "white", "brown", "gray", "gold", "golden", "silver", "paint", "shiny", "shinier", "matte", "glow", "glowing", "transparent", "color", "mirror", "reflect", "reflective", "chrome"],
         "material_assign": ["paint", "color"],
@@ -213,13 +217,17 @@ enum MCPToolGuide {
 
     static func search(_ query: String) -> [MCPToolSchema] {
         let all = split(query), telling = all.filter { !small.contains($0) }
-        let terms = telling.isEmpty ? all : telling
+        return rank(telling.isEmpty ? all : telling).map(\.schema)
+    }
+
+    /// The tools that share words with a search, best first, and what each word was worth.
+    private static func rank(_ terms: [String]) -> [(schema: MCPToolSchema, worth: [Int])] {
         guard !terms.isEmpty else { return [] }
         let onlyWeak = terms.allSatisfy(weak.contains)
-        let ranked: [(MCPToolSchema, Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
+        let ranked: [(schema: MCPToolSchema, worth: [Int], score: Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
             let name = split(schema.name), text = Set(split(schema.description + " " + (searchWords[schema.name] ?? ""))), nicknames = nicknames[schema.name] ?? []
             let choices = choices[schema.name] ?? [], sayings = sayings[schema.name] ?? []
-            var score = 0
+            var worth = [Int](), score = 0
             for term in terms {
                 // One letter less finds "games" and "clips" by the name of one.
                 let single = term.count > 3 && term.hasSuffix("s") ? String(term.dropLast()) : term
@@ -232,19 +240,50 @@ enum MCPToolGuide {
                 else if let family = alike.first(where: { $0.contains(term) }) {
                     if name.contains(where: family.contains) { points = 6 } else if !text.isDisjoint(with: family) { points = 2 }
                 }
+                worth.append(points)
                 score += points * (weak.contains(term) && !onlyWeak ? 3 : 10)
             }
-            return score == 0 ? nil : (schema, score + (everyday.contains(schema.name) ? 5 : 0))
+            return score == 0 ? nil : (schema, worth, score + (everyday.contains(schema.name) ? 5 : 0))
         }
-        return ranked.sorted { ($1.1, $0.0.name) < ($0.1, $1.0.name) }.map(\.0)
+        return ranked.sorted { ($1.score, $0.schema.name) < ($0.score, $1.schema.name) }.map { ($0.schema, $0.worth) }
+    }
+
+    /// When no tool fits a search as a whole: the tools that fit single words of it well, with those words. Nil when the best tool does fit.
+    static func looseMatches(_ query: String) -> [(tool: String, words: [String])]? {
+        let all = split(query), terms = all.filter { $0.count > 1 && !small.contains($0) && !weak.contains($0) }
+        // Only words such as "look": whatever was found is all there is to say.
+        guard !terms.isEmpty else { return search(query).isEmpty ? [] : nil }
+        let ranked = rank(terms)
+        guard let best = ranked.first else { return [] }
+        // "A girl with long hair and a blue dress" needs several tools. Together the first three have a name for half of it.
+        let together = terms.indices.filter { index in ranked.prefix(3).contains { $0.worth[index] >= 11 } }.count
+        guard together < 2 || together * 2 < terms.count else { return nil }
+        let met = best.worth.filter { $0 >= 4 }.count
+        // What people say for a tool counts by itself. One word in a description may be there by chance. Half of the words, or one in a name, is not.
+        guard best.worth.max()! < 13, met * 2 < terms.count || met < terms.count && best.worth.max()! <= 4 else { return nil }
+        return ranked.filter { $0.worth.max()! >= 8 }.prefix(5).map { found in
+            (found.schema.name, zip(terms, found.worth).filter { $1 >= 8 }.map(\.0))
+        }
     }
 
     static func find(_ settings: [String: JSONValue]) throws -> MCPToolCallResult {
         let query = settings["query"]?.stringValue ?? ""
         let found = search(query)
-        guard !found.isEmpty else {
+        // Somebody who names an example wants to see it.
+        let examples = ExampleDescriptions.names(for: query.lowercased().split(separator: " ").filter { !["open", "load", "show", "me", "start"].contains($0) }.joined(separator: " "))
+            .map { ExampleDescriptions.entry(for: $0).title }.prefix(3)
+        let hint: [String: JSONValue] = examples.isEmpty ? [:] : ["examples": .array(examples.map { .string($0) }), "openExample": .string("These finished scenes come with MacPoly. scene_open opens one by this name, given as path.")]
+        guard !found.isEmpty || !hint.isEmpty else {
             throw MCPToolError(code: "NO_TOOL_FOUND", message: "No tool matches '\(query)'.",
                                suggestedAction: "Try one plain word for the thing or the action, such as 'stairs' or 'smooth'. Things without a tool of their own are built from parts with build_steps. Real materials such as wood and stone are in asset_library.")
+        }
+        if let loose = looseMatches(query) {
+            return .json(.object([
+                "tools": .array([]),
+                "note": .string((hint.isEmpty ? "No tool clearly does '\(query)'. " : "This sounds like an example. ") + (loose.isEmpty ? "" : "onlyForWords lists tools that fit a single word of it, which may mean something else. ")
+                                + "Search again for one thing at a time in plain words, such as 'stairs' or 'smooth', or tell the person that MacPoly has no tool for this."),
+                "onlyForWords": .array(loose.map { .object(["tool": .string($0.tool), "words": .array($0.words.map { .string($0) })]) })
+            ].merging(hint) { a, _ in a }))
         }
         let full = min(10, max(1, settings["limit"]?.intValue ?? 4))
         var reply: [String: JSONValue] = [
@@ -252,6 +291,7 @@ enum MCPToolGuide {
             "howToCall": .string("Call tools_run with {\"tool\": name, \"settings\": {...}}. If your client lets you call the tool by its own name, that works too.")
         ]
         let rest = found.dropFirst(full).prefix(12)
+        reply.merge(hint) { a, _ in a }
         if !rest.isEmpty { reply["alsoFound"] = .array(rest.map { .string($0.name) }) }
         return .json(.object(reply))
     }

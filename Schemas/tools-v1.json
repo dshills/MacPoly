@@ -1846,6 +1846,49 @@
     },
     {
       "changes" : true,
+      "name" : "material_vary_copies",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "materials" : {
+            "description" : "The materials to change or look at.",
+            "items" : {
+              "description" : "Material name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "shift" : {
+            "description" : "Show another part of the pictures or of the pattern on each copy. Needs an opaque material with pictures that repeat.",
+            "type" : "boolean"
+          },
+          "shine" : {
+            "description" : "How far copies differ in roughness, 0 to 1. 0.35 is gentle.",
+            "type" : "number"
+          },
+          "tone" : {
+            "description" : "How far copies differ in brightness, and a little in warmth, 0 to 1. 0.35 is gentle.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "materials",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Make objects and scattered pieces that share a material each look a little different, so that a brick wall or a wooden floor does not look stamped. Every copy keeps its look when it moves or is saved. set starts from the present values, or from a gentle setting, and changes only what you pass. remove makes all copies alike again. inspect reports the values. A wall that is one single mesh counts as one copy."
+    },
+    {
+      "changes" : true,
       "name" : "material_relief",
       "settings" : {
         "properties" : {
