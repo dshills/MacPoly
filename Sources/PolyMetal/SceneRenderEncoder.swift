@@ -2466,6 +2466,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         turn: Float = 0,
         scale: Float = 1,
         fewerSamples: Bool = false,
+        glowByHeight: Bool = false,
         drawnParts: (any MTLTexture)? = nil,
         lighting: SoftShadeScene? = nil
     ) -> any MTLTexture {
@@ -2574,6 +2575,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 let fit = wanted / (one * scale * sum.squareRoot())
                 steps = steps.map { max($0 * fit, scale) }
             }
+            // A traced view goes by the height alone, like every finished Realistic picture.
+            if glowByHeight { steps = SceneGlow.steps(spread: Float(pp.bloomSpread), height: height, scale: 2) }
             for step in steps {
                 for (label, way, from, to) in [("MacPoly.Post.BloomBlurH", SIMD2<Float>(step, 0), bloomHalfA, bloomHalfB), ("MacPoly.Post.BloomBlurV", SIMD2<Float>(0, step), bloomHalfB, bloomHalfA)] {
                     uniforms.params1.z = way.x

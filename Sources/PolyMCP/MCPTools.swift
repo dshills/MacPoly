@@ -667,6 +667,7 @@ internal struct MCPToolRegistry: Sendable {
                 "spp": MCPSchemaBuilder.integer("Path tracer samples per pixel, 1-4096. Default from the project, or 32."),
                 "bounces": MCPSchemaBuilder.integer("Path tracer: 1-16, default 6."),
                 "denoise": MCPSchemaBuilder.boolean("Path tracer: remove noise (default true)."),
+                "sceneGlow": MCPSchemaBuilder.boolean("Path tracer: show the glow of the scene's look. Default from the project, or true."),
                 "apertureFStop": MCPSchemaBuilder.number("Depth of field (0 = all sharp). Default from the camera, then the project."),
                 "focusDistance": MCPSchemaBuilder.number("Meters. Default as for apertureFStop."),
                 "shutter": shutterProperty,
@@ -6996,6 +6997,7 @@ internal struct MCPToolRegistry: Sendable {
                 "usedHardwareRayTracing": .bool(output.usedHardwareRayTracing),
                 "bounces": .int(Int64(ptSettings.maxBounces)),
                 "denoise": .bool(ptSettings.enableDenoiser),
+                "sceneGlow": .bool(ptSettings.sceneGlow),
                 "apertureFStop": .double(ptSettings.apertureFStop),
                 "focusDistance": .double(ptSettings.focusDistance),
                 "frame": .int(Int64(frame)),
@@ -7011,6 +7013,7 @@ internal struct MCPToolRegistry: Sendable {
             if let savedPath {
                 meta["outputPath"] = .string(savedPath)
             }
+            if region != nil, let note = glowRegionNote(snapshot, ptSettings) { meta["note"] = .string(note) }
 
             var extra: [MCPContent] = []
             if includeBase64 {

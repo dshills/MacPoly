@@ -144,6 +144,8 @@ public extension RenderEngineKind {
 /// Films and finished pictures of both engines. The engines start when they are first needed.
 public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked Sendable {
     static let engineKey = "macpoly/engine"
+    /// Set when the glow of the scene is in the picture.
+    static let glowKey = "macpoly/glow"
     /// Motion blur mixes pictures of this many moments, or of one for each sample.
     static let shutterTimes = 32
 
@@ -231,7 +233,8 @@ public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked S
         } else {
             planes = try tiled(request, packet, tracer, extra, compares, cancelled)
         }
-        let film = planes.film(mattes: hasMattes ? FilmMatteManifest(packet: packet) : nil)
+        var film = planes.film(mattes: hasMattes ? FilmMatteManifest(packet: packet) : nil)
+        if SceneGlow(packet, tracing) != nil { film.metadata[Self.glowKey] = "1" }
         for pass in request.needs.sorted() where !film.channels.keys.contains(where: { $0.hasPrefix("ViewLayer.\(pass).") }) {
             throw CompositeError("This render has no pass called ‘\(pass)’. Choose another pass for that source.")
         }
@@ -247,7 +250,9 @@ public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked S
         let whole = FilmRegion(x: 0, y: 0, width: request.width, height: request.height)
         // What the filter reads to each side: five passes of 62 pixels in all for a single sample.
         let reach = compares ? FilmDenoiserSettings().reach : request.tracing.enableDenoiser ? 62 : 0
-        let area = request.region?.grown(by: reach, width: request.width, height: request.height) ?? whole
+        // Glow also comes in from outside a region. What is traced for it is cut off with the rest.
+        let glow = SceneGlow(packet, request.tracing), light = glow?.reach(width: request.width, height: request.height) ?? 0
+        let area = request.region?.grown(by: light + reach, width: request.width, height: request.height) ?? whole
         func trace(_ settings: PathTracerSettings, from start: Int, by stride: Int, withMotion: Bool) throws -> TracedPlanes {
             let plan = PathTraceTilePlan(width: request.width, height: request.height, tileSize: tileSize ?? (settings.enableAOVExport ? 512 : 1024),
                                          cropX: area.x, cropY: area.y, cropWidth: area.width, cropHeight: area.height, sampleStart: start,
@@ -279,6 +284,7 @@ public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked S
                 }
             }, cancelled: cancelled)
         }
+        glow?.add(to: &planes.beauty, width: request.width, height: request.height)
         try tracer.drawLines(on: &planes, moments: moments(of: request, packet))
         return planes
     }
@@ -304,7 +310,8 @@ public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked S
         var bytes: [UInt8]
         if realistic {
             let pixels = try CompositePlanes(film, .init("Film")).tile(.init(x: 0, y: 0, width: film.width, height: film.height)).pixels
-            bytes = try pathTracer(for: "Realistic pictures need").displayRGBA8(linear: pixels, width: film.width, height: film.height, packet: packet, isTransparent: isTransparent)
+            bytes = try pathTracer(for: "Realistic pictures need").displayRGBA8(linear: pixels, width: film.width, height: film.height, packet: packet, isTransparent: isTransparent,
+                                                                                              hasGlow: film.metadata[Self.glowKey] != nil)
         } else {
             bytes = try quickRenderer().displayRGBA8(film: film, packet: packet, isTransparent: isTransparent)
         }

@@ -80,8 +80,10 @@ public enum DeliveryRunner {
             let schedule = composite.schedule
             let shots = Dictionary(uniqueKeysWithValues: plan.shots.map { ($0.name, $0) })
             let documentHash = snapshot.semanticHash()
+            // Realistic frames had no glow before, so a delivery must not go on with them.
+            let glow = backend.engineKind == .pathTracer && snapshot.environment.postProcess.bloomEnabled ? "/glow-1" : ""
             let frozen = FrozenDelivery(plan: plan,
-                renderer: "\(backend.rendererBuild)/\(backend.engineName)/delivery-1",
+                renderer: "\(backend.rendererBuild)/\(backend.engineName)/delivery-1" + glow,
                 source: documentHash, packageInventory: packageHash, dependencies: composite.dependencies,
                 tasks: schedule.tasks)
             let directory = published ? files.final : files.stage
