@@ -156,7 +156,7 @@ extension DetailedBody {
                 let grow = face.isAnime ? grow * 0.74 : grow, away = face.isAnime ? away * 0.62 : away
                 // Lobe in front, lobe behind, rim behind, top behind, top in front, front.
                 return [(0.020, -0.098), (-0.024, -0.090), (-0.066, 0.015), (-0.048, 0.098), (0.012, 0.100), (0.022, 0.0)].map { z, y in
-                    c.add([root.x + sign * u * (away - 0.35 * min(0, z) * (away > 0.02 ? 1 : 0)), root.y + u * (y * grow + 0.012), root.z + u * (z * grow - back)], only, hold: hold) }
+                    c.add([root.x + sign * u * (away - 0.35 * min(0, z) * (away > 0.02 ? 1 : 0)), root.y + u * (y * grow + (face.isAnime ? -0.018 : 0.012)), root.z + u * (z * grow - back)], only, hold: hold) }
             }
             var ring = hole2
             for next in [ear(0.78, 0.004, 0.0, hold: 0.8), ear(0.92, 0.030, 0.006, hold: 1), ear(1.02, 0.046, 0.010, hold: 1), ear(0.90, 0.055, 0.010, hold: 1), ear(0.66, 0.044, 0.004, hold: 1), ear(0.42, 0.016, 0.0, hold: 1)] { c.wall(ring, next) { _ in .skin }; ring = next }

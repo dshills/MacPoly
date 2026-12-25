@@ -110,9 +110,22 @@ final class FaceShapeTests: XCTestCase {
             let skin = mesh.faces.filter { $0.materialSlot == 0 }.flatMap { Int($0.cornerStart)..<Int($0.cornerStart + $0.cornerCount) }, painted = skin.map { colors[$0] }.filter { $0 != .one }
             XCTAssertGreaterThan(painted.count, 40)
             XCTAssertLessThan(painted.count, colors.count / 20)
-            XCTAssertTrue(painted.allSatisfy { $0.x == 1 && $0.w == 1 && $0.y > 0.5 && $0.z > 0.5 })
+            // Blush leaves the red alone, and the soft shade beside the nose and under the lids takes a little of everything.
+            XCTAssertTrue(painted.allSatisfy { $0.x > 0.7 && $0.x <= 1 && $0.w == 1 && $0.y > 0.5 && $0.y <= 1 && $0.z > 0.5 && $0.z <= 1 })
+            XCTAssertGreaterThan(painted.filter { $0.x > 0.995 && $0.y < 0.92 }.count, 20)
         }
         XCTAssertNil(try CharacterBody(.hero, detail: .medium).make(name: "A").mesh.cornerColors())
+    }
+
+    func testBlushAndLipColorCanBeTakenAway() throws {
+        func paint(_ settings: [FaceShape.Setting: Double], _ part: CharacterBody.Part) throws -> Float {
+            let made = try CharacterBody(.hero, detail: .medium, face: .init(.anime, settings)).make(name: "A"), slot = try XCTUnwrap(made.slots.firstIndex(of: part))
+            let colors = try XCTUnwrap(made.mesh.cornerColors())
+            return made.mesh.faces.filter { Int($0.materialSlot) == slot }.flatMap { Int($0.cornerStart)..<Int($0.cornerStart + $0.cornerCount) }.map { 1 - colors[$0].y }.max() ?? 0
+        }
+        XCTAssertGreaterThan(try paint([.blush: 1], .skin), try paint([.blush: -1], .skin) + 0.1)
+        XCTAssertGreaterThan(try paint([.lipColor: 1], .lips), 0.4)
+        XCTAssertLessThan(try paint([.lipColor: -1], .lips), 0.02)
     }
 
     func testLooksAreSliders() throws {

@@ -2291,6 +2291,10 @@ pub struct CharacterFaceTool<'a> {
     pub character: &'a str,
     /// How strong the look is, 0 to 1. Default 1.
     pub amount: Option<f64>,
+    /// -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+    pub blush: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+    pub brow_arch: Option<f64>,
     /// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
     pub brow_height: Option<f64>,
     /// -1 to 1, 0 is the plain style. Thinner or stronger brows.
@@ -2321,20 +2325,30 @@ pub struct CharacterFaceTool<'a> {
     pub iris: Option<f64>,
     /// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
     pub jaw: Option<f64>,
+    /// -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+    pub lash_tips: Option<f64>,
     /// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
     pub lashes: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+    pub lip_color: Option<f64>,
     /// -1 to 1, 0 is the plain style. A thin line, or full lips.
     pub lips: Option<f64>,
     /// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
     pub look: Option<&'a str>,
+    /// -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+    pub lower_lashes: Option<f64>,
     /// -1 to 1, 0 is the plain style. The mouth lower or higher.
     pub mouth_level: Option<f64>,
     /// -1 to 1, 0 is the plain style. A smaller or wider mouth.
     pub mouth_width: Option<f64>,
     /// -1 to 1, 0 is the plain style. The nose lower or higher.
     pub nose_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+    pub nose_shade: Option<f64>,
     /// -1 to 1, 0 is the plain style. A smaller or larger nose.
     pub nose_size: Option<f64>,
+    /// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle.
+    pub preset: Option<&'a str>,
     /// True starts from the plain style before the settings below are used. Default false: what is not named stays.
     pub reset: Option<bool>,
     /// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
@@ -2344,6 +2358,8 @@ impl Fields for CharacterFaceTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("character", &self.character);
         out.optional("amount", &self.amount);
+        out.optional("blush", &self.blush);
+        out.optional("browArch", &self.brow_arch);
         out.optional("browHeight", &self.brow_height);
         out.optional("browThickness", &self.brow_thickness);
         out.optional("browTilt", &self.brow_tilt);
@@ -2359,13 +2375,18 @@ impl Fields for CharacterFaceTool<'_> {
         out.optional("highlight", &self.highlight);
         out.optional("iris", &self.iris);
         out.optional("jaw", &self.jaw);
+        out.optional("lashTips", &self.lash_tips);
         out.optional("lashes", &self.lashes);
+        out.optional("lipColor", &self.lip_color);
         out.optional("lips", &self.lips);
         out.optional("look", &self.look);
+        out.optional("lowerLashes", &self.lower_lashes);
         out.optional("mouthLevel", &self.mouth_level);
         out.optional("mouthWidth", &self.mouth_width);
         out.optional("noseLevel", &self.nose_level);
+        out.optional("noseShade", &self.nose_shade);
         out.optional("noseSize", &self.nose_size);
+        out.optional("preset", &self.preset);
         out.optional("reset", &self.reset);
         out.optional("upperLid", &self.upper_lid);
     }

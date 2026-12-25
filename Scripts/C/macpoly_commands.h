@@ -1419,6 +1419,7 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
 
 typedef struct {
     const char *id;
+    const char *preset; /* classic, fighter, gentle, optional */
     const char *settings; /* JSON, optional */
     const char *look; /* calm, smirk, fierce, optional */
     mp_number amount; /* optional */
@@ -1429,7 +1430,7 @@ typedef struct {
     const char *look;
     const mp_json *settings;
 } mp_character_face_result;
-/* Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1. */
+/* Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1. */
 mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_face_fields fields);
 
 typedef struct {
