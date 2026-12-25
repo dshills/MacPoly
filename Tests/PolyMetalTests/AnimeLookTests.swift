@@ -335,6 +335,31 @@ final class AnimeLookTests: XCTestCase {
         XCTAssertLessThan(wide, 6)
     }
 
+    /// Broad folds get their shadows. Ripples much finer than the fold size, as in a frill, get none instead of grainy spots.
+    func testFoldShadowsLeaveFrillsAlone() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device), size = 480
+        /// The share of a rippled cloth that fold shadows make darker.
+        func share(_ ripple: Double) throws -> Double {
+            let flat = MeshHandle.plane(width: 2, depth: 2, segX: 800, segZ: 1)
+            let mesh = try XCTUnwrap(flat.deformed(to: flat.vertices.map { SIMD3($0.position.x, 0.1 * ripple * sin($0.position.x * 2 * .pi / ripple), $0.position.z) }))
+            func bytes(_ shade: Double) throws -> [UInt8] {
+                let part = drawn("Cloth", [0.7, 0.6, 0.5], .cloth) {
+                    ($0.tones, $0.paper, $0.folds, $0.line, $0.gradient, $0.rim, $0.receivedShadow, $0.bounce, $0.contact) = (2, 0, 0, 0, 0, 0, 0, 0, 0)
+                    ($0.shadowEdge, $0.foldShade, $0.foldSize) = (-1, shade, 0.3)
+                }
+                let shot = packet(scene([(mesh, .identity, part)], sun: [0, 6, 1]), from: [0, 6, 0.6], to: .zero, lens: 110, aspect: 1)
+                return try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            }
+            let plain = try bytes(0), shaded = try bytes(1), row = (size / 5..<size * 4 / 5).map { (size / 2 * size + $0) * 4 }
+            return Double(row.filter { Int(plain[$0]) - Int(shaded[$0]) > 12 }.count) / Double(row.count)
+        }
+        let broad = try share(0.6), frill = try share(0.05)
+        print("ANIME folds: \(broad) of a broad fold is darker, \(frill) of a frill")
+        XCTAssertGreaterThan(broad, 0.1)
+        XCTAssertLessThan(frill, 0.03)
+    }
+
     /// The edges of a box wear off in both views, its faces and a round ball do not.
     func testWornEdges() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }

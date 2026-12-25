@@ -4799,6 +4799,7 @@ inline float inkFoldShade(texture2d<uint, access::read> guide, int2 at, constant
     float pixels = 0.25f * a.foldSize * ink.view.y * float(ink.size.y) / (ink.more.z > 0.5f ? max(here.away, 1e-4f) : 1.0f);
     if (pixels < 1.0f) return 0.0f;
     pixels = min(pixels, 48.0f);
+    int patch = max(1, int(round(pixels * 0.35f)));
     float most = 0.0f;
     for (uint k = 0u; k < 8u; ++k) {
         float angle = float(k) * 0.3926991f;
@@ -4809,9 +4810,18 @@ inline float inkFoldShade(texture2d<uint, access::read> guide, int2 at, constant
         float size = length(over);
         // A step in depth is a hem or an edge, not a fold.
         if (abs(over.z) > 3.0f * length(over.xy) + 1e-6f || abs(dot(here.at - 0.5f * (p.at + q.at), here.normal)) > 0.6f * size) continue;
-        most = max(most, dot(p.normal - q.normal, over / max(size, 1e-9f)));
+        // The mean slope of a patch on each side. Folds much finer than this one, as in a frill, cancel out in it. Read one by one they
+        // would leave grainy spots.
+        float3 one = p.normal, two = q.normal;
+        for (uint m = 0u; m < 4u; ++m) {
+            int2 aside = int2(m < 2u ? patch : -patch, (m & 1u) != 0u ? patch : -patch);
+            InkPlace a1 = inkPlace(guide, at - way + aside, ink), b1 = inkPlace(guide, at + way + aside, ink);
+            one += a1.object == here.object && a1.look == here.look ? a1.normal : p.normal;
+            two += b1.object == here.object && b1.look == here.look ? b1.normal : q.normal;
+        }
+        most = max(most, dot(one - two, over / max(size, 1e-9f)) * 0.2f);
     }
-    return smoothstep(0.30f, 0.42f, most) * a.foldShade;
+    return smoothstep(0.28f, 0.42f, most) * a.foldShade * smoothstep(1.0f, 2.5f, pixels);
 }
 
 // Paint and dye wear off where a surface turns outward or ends: how far it has here, 0 to 1. Broken up, as wear is.
