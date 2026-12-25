@@ -602,15 +602,7 @@ public enum OBJExchange {
         let allOrderedIDs = orderedObjectIDs(in: snapshot)
         let scopeIDs: Set<ObjectID>
         if let selected = options.selectedObjectIDs {
-            var expanded = Set<ObjectID>()
-            for oid in selected where snapshot.objects[oid] != nil {
-                expanded.insert(oid)
-                guard options.expandObjectSelection else { continue }
-                for desc in snapshot.descendantObjectIDs(of: oid) {
-                    expanded.insert(desc)
-                }
-            }
-            scopeIDs = expanded
+            scopeIDs = snapshot.exportScope(selected, expands: options.expandObjectSelection)
         } else {
             scopeIDs = Set(allOrderedIDs)
         }

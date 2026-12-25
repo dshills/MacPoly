@@ -113,6 +113,7 @@ public enum ExchangeRegistry {
         check(format, snapshot: snapshot, selection: selection, frame: frame, sidecars: sidecars,
               expandObjectSelection: expandObjectSelection, dracoBits: dracoBits, gameAssets: gameAssets, joinsColors: joinsColors, unlit: unlit)
             .notingReferencePictures(in: snapshot)
+            .notingHeldObjects(in: snapshot, selection: selection.map { Set($0.selectedObjectIDs) }, expands: expandObjectSelection)
     }
 
     private static func check(_ format: ExchangeFormat, snapshot: DocumentSnapshot,
@@ -152,7 +153,9 @@ public enum ExchangeRegistry {
             return sidecars ? OBJExchange.preflightWithMaterials(snapshot: snapshot, options: options) :
                               OBJExchange.preflightOBJExport(snapshot: snapshot, options: options)
         case .usd, .usda, .usdc, .usdz:
-            return USDExporter.preflightUSDExport(snapshot: snapshot, options: .init(selectedObjectIDs: ids, currentPoseFrame: frame))
+            var options = USDExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame)
+            options.takesHeldObjects = expandObjectSelection
+            return USDExporter.preflightUSDExport(snapshot: snapshot, options: options)
         default: return AdditionalExchange.preflight(format, snapshot: snapshot, selection: selection, frame: frame,
                                                      expandObjectSelection: expandObjectSelection, gameAssets: gameAssets, joinsColors: joinsColors)
         }
@@ -168,6 +171,7 @@ public enum ExchangeRegistry {
                     sidecars: sidecars, overwrite: overwrite, expandObjectSelection: expandObjectSelection,
                     dracoBits: dracoBits, gameAssets: gameAssets, joinsColors: joinsColors, unlit: unlit)
             .notingReferencePictures(in: snapshot)
+            .notingHeldObjects(in: snapshot, selection: selection.map { Set($0.selectedObjectIDs) }, expands: expandObjectSelection)
     }
 
     private static func publish(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL,
@@ -202,8 +206,9 @@ public enum ExchangeRegistry {
             try ExchangeFiles(url).publish(result.data, overwrite: overwrite)
             return result.report
         case .usd, .usda, .usdc, .usdz:
-            return try USDLayerExchange.write(snapshot, to: url,
-                options: .init(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved), overwrite: overwrite)
+            var options = USDExportOptions(selectedObjectIDs: ids, currentPoseFrame: frame, approvedLosses: approved)
+            options.takesHeldObjects = expandObjectSelection
+            return try USDLayerExchange.write(snapshot, to: url, options: options, overwrite: overwrite)
         default:
             return try AdditionalExchange.write(format, snapshot: snapshot, to: url, selection: selection,
                                                 frame: frame, approved: approved, overwrite: overwrite,

@@ -273,6 +273,12 @@ public:
     mp_tool_reply deliver_shots(mp_tool_deliver_shots_settings settings) const { auto reply = mp_tool_deliver_shots(raw, settings); check(raw); return reply; }
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     mp_tool_reply mesh_budget(mp_tool_mesh_budget_settings settings) const { auto reply = mp_tool_mesh_budget(raw, settings); check(raw); return reply; }
+    /// Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+    mp_tool_reply character_hands(mp_tool_character_hands_settings settings) const { auto reply = mp_tool_character_hands(raw, settings); check(raw); return reply; }
+    /// Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+    mp_tool_reply character_ruffle(mp_tool_character_ruffle_settings settings) const { auto reply = mp_tool_character_ruffle(raw, settings); check(raw); return reply; }
+    /// Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+    mp_tool_reply character_strap(mp_tool_character_strap_settings settings) const { auto reply = mp_tool_character_strap(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.

@@ -345,9 +345,9 @@ public struct ExchangeSheetContainerView: View {
 
         func review(_ doc: DocumentSnapshot) -> ExchangeConversionReport {
             switch self {
-            case .glb(let opts): GLBExporter.preflightGLBExport(snapshot: doc, options: opts).notingReferencePictures(in: doc)
-            case .usdz(let opts): USDExporter.preflightUSDExport(snapshot: doc, options: opts).notingReferencePictures(in: doc)
-            case .obj(let opts): OBJExchange.preflightOBJExport(snapshot: doc, options: opts).notingReferencePictures(in: doc)
+            case .glb(let opts): GLBExporter.preflightGLBExport(snapshot: doc, options: opts).notingReferencePictures(in: doc).notingHeldObjects(in: doc, selection: opts.selectedObjectIDs)
+            case .usdz(let opts): USDExporter.preflightUSDExport(snapshot: doc, options: opts).notingReferencePictures(in: doc).notingHeldObjects(in: doc, selection: opts.selectedObjectIDs)
+            case .obj(let opts): OBJExchange.preflightOBJExport(snapshot: doc, options: opts).notingReferencePictures(in: doc).notingHeldObjects(in: doc, selection: opts.selectedObjectIDs)
             }
         }
 

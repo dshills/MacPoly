@@ -166,6 +166,34 @@ final class USDCharacterTests: XCTestCase {
         try compare(doc, USDImporter.importUSD(data: Data(made.utf8)).snapshot, ["Hero", "Hero Hair"], note: "hair and palette")
     }
 
+    /// A skirt swings with bones of its own, and those have to arrive with their motion too.
+    func testASwingingSkirtMovesTheSame() throws {
+        var (doc, id, rigID, clipID) = try hero([.run])
+        let made = try doc.ruffleCommand(Ruffle(.waist).swinging(0.7, 0.35), on: id)
+        try run(HairMotion.adding(to: made.command, of: rigID, in: doc), &doc)
+        let skirt = try XCTUnwrap(doc.objects[made.id]?.name), bones = try XCTUnwrap(doc.skeletons[rigID]).joints.filter { $0.name.hasPrefix("Cloth ") }
+        XCTAssertEqual(bones.count, 16)
+        let written = try text(doc)
+        XCTAssertEqual(written.components(separatedBy: "def Skeleton ").count, 2, "Skirt and body share one skeleton.")
+        let file = try USDImporter.importUSD(data: Data(written.utf8)).snapshot, rig = try XCTUnwrap(file.skeletons.values.first), clip = try XCTUnwrap(file.clips.values.first)
+        let arrived = rig.joints.filter { $0.name.hasPrefix("Cloth_") }
+        XCTAssertEqual(arrived.count, bones.count)
+        // The bones that swing in the scene swing in the file.
+        let before = try XCTUnwrap(doc.clips[clipID])
+        func swings(_ clip: AnimationClip, _ rig: SkeletonID, _ bones: [JointNode]) -> Int {
+            bones.filter { bone in
+                clip.tracks.contains { track in
+                    guard track.target == .jointRotation(rig, bone.id) else { return false }
+                    return track.keyframes.contains { key in if case .quat(let q) = key.value { return q.angularDistanceRadians(to: bone.restLocalTransform.rotation) > 0.05 } else { return false } }
+                }
+            }.count
+        }
+        let moving = swings(before, rigID, bones)
+        XCTAssertGreaterThan(moving, 4)
+        XCTAssertEqual(swings(clip, rig.id, arrived), moving)
+        try compare(doc, file, ["Hero", skirt], note: "swinging skirt")
+    }
+
     func testEveryKindOfFileHoldsTheCharacter() throws {
         let (doc, _, _, _) = try hero([.walk])
         for ending in ["usd", "usda", "usdc", "usdz"] {

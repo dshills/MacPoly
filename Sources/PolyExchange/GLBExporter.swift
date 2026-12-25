@@ -162,16 +162,10 @@ public enum GLBExporter {
         }
     }
 
-    /// Selected objects with their subtrees, or the whole scene.
+    /// Selected objects with their subtrees and what their bones hold, or the whole scene.
     private static func scope(_ snapshot: DocumentSnapshot, _ options: GLBExportOptions) -> Set<ObjectID> {
         guard let selected = options.selectedObjectIDs else { return Set(orderedObjectIDs(in: snapshot)) }
-        var expanded = Set<ObjectID>()
-        for oid in selected where snapshot.objects[oid] != nil {
-            expanded.insert(oid)
-            guard options.expandObjectSelection else { continue }
-            expanded.formUnion(snapshot.descendantObjectIDs(of: oid))
-        }
-        return expanded
+        return snapshot.exportScope(selected, expands: options.expandObjectSelection)
     }
 
     private static func prepareExportPlan(
@@ -1015,7 +1009,7 @@ public enum GLBExporter {
                     }
                 } catch {
                     errors.append(DiagnosticItem(code: "GLB_MOTION_BAKE_FAILED", severity: .error,
-                        message: "Cannot bake '\(clip.name)': \(error.localizedDescription)", targetEntity: clip.id.uuidString))
+                        message: snapshot.heldElsewhereAdvice(scopeIDs) ?? "Cannot bake '\(clip.name)': \(error.localizedDescription)", targetEntity: clip.id.uuidString))
                 }
 
                 var shapeKeyTracksByObject: [ObjectID: [ShapeKeyID: AnimationTrack]] = [:]

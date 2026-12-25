@@ -366,6 +366,10 @@ def c_take(field):
         return f"    result.{name} = mp_take_texts(scene, {value});"
     if kind in ("record", "records"):
         return f"    result.{name} = {value};"
+    if kind in C_PLAIN and not field["required"]:
+        # What the reply may leave out says whether it came.
+        read = f"{value}->flag" if kind == "flag" else f"({C_PLAIN[kind].strip()})mp_value({value})"
+        return f"    if ({value}) {{ result.{name}.value = {read}; result.{name}.set = true; }}"
     if kind == "flag":
         return f"    result.{name} = {value} && {value}->flag;"
     if kind in ("number", "integer"):

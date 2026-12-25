@@ -94,6 +94,16 @@ struct AutomationSettings {
         return text
     }
 
+    mutating func optionalTexts(_ key: String) throws -> [String]? {
+        known.insert(key)
+        guard let value = values[key] else { return nil }
+        switch value {
+        case .texts(let texts): return texts
+        case .numbers(let none) where none.isEmpty: return []
+        default: throw invalid(key, "a list of texts")
+        }
+    }
+
     mutating func choice<T: CaseIterable & RawRepresentable>(_ key: String, _ fallback: T) throws -> T where T.RawValue == String {
         guard let text = try optionalText(key) else { return fallback }
         guard let value = T(rawValue: text) else {
