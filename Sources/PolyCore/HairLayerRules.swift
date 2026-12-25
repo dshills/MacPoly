@@ -36,6 +36,7 @@ public struct HairLayerSetting: Sendable, Identifiable {
     /// Every one of them. A new number of a layer needs a row here, and shows up in the app, the tools and the limits.
     public static let all: [HairLayerSetting] = [
         .init("locks", "Locks", count: 1...24, \.locks, for: [.locks], "How many locks follow each guide."),
+        .init("length", "Length", 0.2...3, \.length, "How long the hair is, as a share of its guides. 1 ends where they end."),
         .init("width", "Width", 0.004...0.3, \.width, "Half the width of a lock or of a whole braid. 1 is the height of the head."),
         .init("thickness", "Thickness", 0.004...0.2, \.thickness, "How thick a lock or a braid is. 1 is the height of the head."),
         .init("taper", "Taper", 0...1, \.taper, "0 stays wide and closes in a short point, 1 narrows all the way."),

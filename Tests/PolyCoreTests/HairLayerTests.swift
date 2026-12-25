@@ -32,8 +32,13 @@ final class HairLayerTests: XCTestCase {
     }
 
     func testTonesFollowTheHairAndBlackHairShinesClearly() throws {
-        let (start, id) = try hero(), made = try start.drawnHairCommand(.twinBraids, on: id)
+        let (start, id) = try hero()
+        // The ready styles leave the band of light to the look, so this hair asks for a painted one.
+        var painted = try start.drawnStyle(.twinBraids, on: id)
+        painted.layers = painted.layers?.map { var layer = $0; layer.shine = 0.9; return layer }
+        let made = try start.hairCommand(painted, on: id)
         var scene = try run(made.command, start)
+        XCTAssertEqual(try material("Hero Hair", scene).anime?.shine, AnimeLook.Shine.none)
         for color in [SIMD3(0.012, 0.010, 0.010), [0.13, 0.055, 0.03], [0.42, 0.11, 0.025], [0.90, 0.60, 0.22]] as [SIMD3<Double>] {
             var style = try XCTUnwrap(scene.objects[made.objectID]?.hair)
             style.color = color
@@ -54,6 +59,51 @@ final class HairLayerTests: XCTestCase {
         style.color = [0.2, 0.1, 0.05]
         scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
         XCTAssertEqual(try material("Hero Hair Shine", scene).baseColorFactor, [0, 0, 1, 1])
+    }
+
+    func testDrawnHairStartsWithInkLinesPenLinesAndARibbonOfAnyColor() throws {
+        let (start, id) = try hero()
+        var style = try start.drawnStyle(.twinBraids, on: id)
+        style.ribbonColor = [0.02, 0.05, 0.40]
+        let made = try start.hairCommand(style, on: id)
+        var scene = try run(made.command, start)
+        let hair = try material("Hero Hair", scene), tie = try material("Hero Hair Tie", scene)
+        XCTAssertNotNil(hair.anime)
+        XCTAssertNotEqual(hair.anime?.shine, AnimeLook.Shine.none)
+        XCTAssertNotNil(tie.anime)
+        XCTAssertEqual(SIMD3(tie.baseColorFactor.x, tie.baseColorFactor.y, tie.baseColorFactor.z), [0.02, 0.05, 0.40])
+        let picture = try XCTUnwrap(hair.baseColorTexture.flatMap { scene.images[$0.imageID] })
+        XCTAssertEqual(picture.sha256, HairLinePicture.image?.sha256)
+        // A look that someone chose stays when the hair changes, and the picture is kept once.
+        var own = hair
+        own.anime = nil
+        scene = try run(.updateMaterial(material: own), scene)
+        style.color = [0.05, 0.03, 0.02]
+        scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
+        XCTAssertNil(try material("Hero Hair", scene).anime)
+        XCTAssertEqual(scene.images.values.filter { $0.sha256 == picture.sha256 }.count, 1)
+    }
+
+    func testLengthShortensAndLengthensTheGuides() throws {
+        var layer = HairLayer("Lock", guides: [[[0, 0.4, 0.3], [0, 0, 0.45], [0, -0.6, 0.4]]])
+        let whole = HairCurve(layer.guides[0]).length
+        XCTAssertEqual(layer.laid, layer.guides)
+        layer.length = 0.5
+        XCTAssertEqual(HairCurve(layer.laid[0]).length, whole * 0.5, accuracy: whole * 0.03)
+        layer.length = 1.5
+        XCTAssertEqual(HairCurve(layer.laid[0]).length, whole * 1.5, accuracy: whole * 0.05)
+        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: JSONEncoder().encode(layer)), layer)
+        layer.length = 1
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(layer), as: UTF8.self).contains("length"))
+    }
+
+    func testRingsLieCloserWhereALockCurves() {
+        let curve = HairCurve([[0, 0, 0], [0, -1, 0], [0, -2, 0], [0.3, -2.3, 0], [0, -2.5, 0]]), rings = curve.rings(20)
+        XCTAssertEqual(rings.count, 20)
+        XCTAssertEqual(rings[0], 0)
+        XCTAssertTrue(zip(rings, rings.dropFirst()).allSatisfy(<))
+        XCTAssertLessThan(rings[19], 1)
+        XCTAssertGreaterThan(rings.filter { $0 > 0.7 }.count, 8, "The hook gets more rings than its share of the way")
     }
 
     func testLayersChangeByNameAndNothingIsGuessed() throws {

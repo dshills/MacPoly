@@ -121,6 +121,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var physicsRenderer: PhysicsOverlayRenderer?
     private var stageRenderer: StageRenderer?
     private var selectionRim: SelectionRim?
+    private let inkRenderer = InkRenderer()
     private var stageRefiner: StageRefiner?
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
@@ -848,6 +849,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         var shadowUpdate: ShadowScene?
 
         var restsVolumes = false
+        // Lines have the full detail of the window, also while the scene itself is drawn smaller.
+        let inkPart = InkPart(left: 0, top: 0, width: drawableW, height: drawableH, fullWidth: drawableW, fullHeight: drawableH)
+        func prepareInk() throws -> (any MTLTexture)? {
+            try inkRenderer.prepare(inkPart, packet: packet, encoder: encoder, commandBuffer: cmdBuf, forRender: isShotPreview,
+                                    table: isShotPreview ? nil : drawing)
+        }
         var traced: (linearTexture: any MTLTexture, sampleCount: Int)?
         var pass: LivePass?
         // The tracer starts afresh for another scene or size, so ask for the accumulation only when there is work.
@@ -931,6 +938,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 volumePicture: averagedPicture,
                 volumeRest: restsVolumes ? volumeRest : nil
             )
+            var drawnParts: (any MTLTexture)?
+            if diagnosticMode == .none, effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {
+                do { drawnParts = try prepareInk() } catch { encoder.cache.recordFailure("Ink lines cannot be drawn: \(error.localizedDescription)") }
+            }
             // 2.5 Optional V1.8 Real-Time Post-Processing (SSAO, HDR Bloom, Vignette)
             let pp = stageFrame?.effects(over: packet.environment.postProcess) ?? packet.environment.postProcess
             if diagnosticMode == .none &&
@@ -951,7 +962,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     effects: pp,
                     turn: refiner?.turn ?? 0,
                     scale: Float(lastSceneScale),
-                    fewerSamples: fewerSamples
+                    fewerSamples: fewerSamples,
+                    drawnParts: drawnParts
                 )
             }
             if stageFrame != nil, let refiner {
@@ -973,6 +985,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 return
             }
             resolvedLinearSource = hdrTex
+        }
+
+        if diagnosticMode == .none, traced != nil || effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {
+            do {
+                if traced != nil { _ = try prepareInk() }
+                resolvedLinearSource = try inkRenderer.draw(over: resolvedLinearSource, part: inkPart, packet: packet, encoder: encoder,
+                                                            commandBuffer: cmdBuf, forRender: isShotPreview)
+            } catch { encoder.cache.recordFailure("Ink lines cannot be drawn: \(error.localizedDescription)") }
         }
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)

@@ -46,7 +46,7 @@ extension DocumentSnapshot {
         // The settings of hair know its color too. Otherwise the next change of length would bring an earlier color back.
         for (id, object) in objects {
             guard var style = object.hair, let first = object.kind.meshData?.materialSlots.first, let slot = first, let material = materials[slot],
-                  material.baseColorTexture == nil || style.finish == .cards, before.objects[id]?.hair == style else { continue }
+                  material.baseColorTexture == nil || style.finish == .cards || style.layers != nil, before.objects[id]?.hair == style else { continue }
             let c = material.baseColorFactor, color = SIMD3(c.x, c.y, c.z)
             guard style.color != color, color.isFinite, color.min() >= 0, color.max() <= 1 else { continue }
             style.color = color

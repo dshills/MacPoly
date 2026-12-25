@@ -73,11 +73,16 @@ extension InterfacePicture {
 
     private static var drawnPictures: [InterfacePicture] {
         LayeredCut.allCases.flatMap { cut in
-            [("", 20.0), ("-back", 200)].map { view in
+            [("", 20.0), ("-side", 80), ("-back", 200)].map { view in
                 picture("hair-drawn-\(cut.rawValue)\(view.0)", drawn([cut], turn: view.1)) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) }
             }
         } + [picture("hair-drawn-black", drawn([.twinBraids], turn: 20, color: [0.012, 0.010, 0.012])) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) },
-             picture("hair-drawn-panel", drawn([.twinBraids], turn: 20), size: NSSize(width: 1280, height: 1500)) { look($0, selecting: LayeredCut.twinBraids.title, at: [0, 1.4, 0], distance: 1.6, yaw: 0) }]
+             picture("hair-drawn-panel", drawn([.twinBraids], turn: 20), size: NSSize(width: 1280, height: 1500)) { 
+                 let store = StudioSectionStore.defaults
+                 store.set(true, forKey: "macpoly.section.open.macpoly.inspector.hair")
+                 store.set(false, forKey: "macpoly.section.open.Transform")
+                 look($0, selecting: LayeredCut.twinBraids.title, at: [0, 1.4, 0], distance: 1.6, yaw: 0)
+             }]
     }
 
     private static func look(_ controller: StudioWindowController, selecting name: String?, at center: SIMD3<Double>, distance: Double, yaw: Double, pitch: Double = 0.1) {

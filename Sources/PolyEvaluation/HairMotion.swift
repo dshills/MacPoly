@@ -14,7 +14,14 @@ public enum HairMotion {
     public static func adding(to command: DocumentCommand, of skeleton: SkeletonID, in scene: DocumentSnapshot) throws -> DocumentCommand {
         guard scene.skeletons[skeleton] != nil else { return command }
         let next = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
-        func hair(_ scene: DocumentSnapshot) -> [HairStyle] { scene.objectOrder.compactMap { scene.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == skeleton ? scene.objects[$0]?.hair : nil } }
+        // Colors do not change how hair moves.
+        func hair(_ scene: DocumentSnapshot) -> [HairStyle] {
+            scene.objectOrder.compactMap { id in
+                guard scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID == skeleton, var style = scene.objects[id]?.hair else { return nil }
+                (style.color, style.ribbonColor) = (HairStyle(.short).color, nil)
+                return style
+            }
+        }
         // With the same hair, only new and changed clips need work.
         let isSame = scene.skeletons[skeleton] == next.skeletons[skeleton] && hair(scene) == hair(next)
         var after = try swinging(skeleton, in: next) { !isSame || scene.clips[$0.id] != $0 }

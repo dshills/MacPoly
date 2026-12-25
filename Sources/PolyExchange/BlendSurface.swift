@@ -81,6 +81,7 @@ enum BlendSurface {
             lose("normal strength \(mat.normalScale) transfers as a number. Blender blends the normal instead of scaling its slope.")
         }
         if mat.surfacePattern != .none { lose("the \(mat.surfacePattern.rawValue) surface pattern stays in MacPoly.") }
+        if mat.anime != nil { lose("the anime look stays in MacPoly. The file has the plain material.") }
         if mat.volumeDensity > 0 { lose("volume density stays in MacPoly.") }
         if mat.hairRoughness > 0 { lose("hair roughness stays in MacPoly.") }
         if mat.dispersion > 0 { lose("dispersion strength transfers as a number. Its spread differs in Blender.") }

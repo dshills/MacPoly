@@ -583,6 +583,66 @@ static inline mp_tool_reply mp_tool_material_real_size(mp_scene *scene, mp_tool_
 }
 
 typedef struct {
+    const char *action; /* Required. Operation One of: set, remove, inspect. */
+    mp_texts materials; /* Required. The materials to change or look at. */
+    mp_doubles accent_color; /* The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
+    mp_number accent_edge; /* Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
+    mp_flag borders; /* Draw a line where this material meets another one on the same object. Both materials have to allow it. */
+    mp_number calm; /* Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
+    mp_number fade; /* Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
+    mp_number fold_shade; /* Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
+    mp_number fold_size; /* How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
+    mp_number folds; /* How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
+    mp_number gradient; /* A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
+    mp_doubles ink_color; /* The color of the lines. Linear red, green and blue, 0 to 1. */
+    mp_number inner_line; /* Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
+    mp_number line; /* Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
+    mp_number paper; /* A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
+    const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. One of: cloth, skin, face, hair, leather, metal, scenery, flat. */
+    mp_number received_shadow; /* How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
+    mp_number rim; /* A bright edge on the side away from the main light. From 0.0 to 1.0. */
+    mp_number rim_width; /* How far the rim light reaches in. From 0.0 to 1.0. */
+    mp_doubles shadow_color; /* The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
+    mp_number shadow_edge; /* Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0. */
+    const char *shine; /* Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal. */
+    mp_number shine_size; /* How large the spot or how wide the band is. From 0.0 to 1.0. */
+    mp_number shine_strength; /* How bright the stepped shine is. From 0.0 to 1.0. */
+    mp_number softness; /* 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0. */
+    mp_integer tones; /* 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
+} mp_tool_material_anime_settings;
+/* Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. */
+static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_material_anime_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_texts(&w, "materials", settings.materials);
+    mp_set_numbers(&w, "accentColor", settings.accent_color);
+    mp_set_number(&w, "accentEdge", settings.accent_edge);
+    mp_set_flag(&w, "borders", settings.borders);
+    mp_set_number(&w, "calm", settings.calm);
+    mp_set_number(&w, "fade", settings.fade);
+    mp_set_number(&w, "foldShade", settings.fold_shade);
+    mp_set_number(&w, "foldSize", settings.fold_size);
+    mp_set_number(&w, "folds", settings.folds);
+    mp_set_number(&w, "gradient", settings.gradient);
+    mp_set_numbers(&w, "inkColor", settings.ink_color);
+    mp_set_number(&w, "innerLine", settings.inner_line);
+    mp_set_number(&w, "line", settings.line);
+    mp_set_number(&w, "paper", settings.paper);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_number(&w, "receivedShadow", settings.received_shadow);
+    mp_set_number(&w, "rim", settings.rim);
+    mp_set_number(&w, "rimWidth", settings.rim_width);
+    mp_set_numbers(&w, "shadowColor", settings.shadow_color);
+    mp_set_number(&w, "shadowEdge", settings.shadow_edge);
+    mp_set_text(&w, "shine", settings.shine);
+    mp_set_number(&w, "shineSize", settings.shine_size);
+    mp_set_number(&w, "shineStrength", settings.shine_strength);
+    mp_set_number(&w, "softness", settings.softness);
+    mp_set_integer(&w, "tones", settings.tones);
+    return mp_tool(scene, "material_anime", mp_end(&w));
+}
+
+typedef struct {
     const char *search; /* Words that the node's name, purpose or group must contain. */
 } mp_tool_material_nodes_catalog_settings;
 /* List every material node with its purpose, sockets, settings, ranges and choices. */
