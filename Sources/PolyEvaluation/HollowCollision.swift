@@ -9,6 +9,8 @@ extension GameAssetRealization {
         public let shapes: [CollisionShape]
         /// Free space that the shapes still block, as a share of what one hull around everything would block.
         public let blocked: Double
+        /// For `GameAssetSpec.hullsFittedTo`.
+        public let mesh: String
     }
 
     public static let hollowHullLimit = 16
@@ -32,7 +34,7 @@ extension GameAssetRealization {
         }
         let parts = try ConvexParts(points: simple.points, triangles: simple.triangles,
                                     covering: simple.triangles.count < full.triangles.count ? full.points : [], options: .init(limit: limit))
-        return HollowCollision(shapes: parts.hulls.map { CollisionShape(geometry: .fittedHull(points: $0.points)) }, blocked: parts.blocked)
+        return HollowCollision(shapes: parts.hulls.map { CollisionShape(geometry: .fittedHull(points: $0.points)) }, blocked: parts.blocked, mesh: GameAssetSpec.fingerprint(of: mesh))
     }
 
     private static func soup(_ mesh: MeshHandle) -> (points: [SIMD3<Double>], triangles: [SIMD3<Int>]) {

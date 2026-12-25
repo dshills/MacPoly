@@ -178,7 +178,7 @@ public extension TextureSetSettings {
     }
 }
 
-public struct DetailBakeSettings: Sendable, Equatable {
+public struct DetailBakeSettings: Sendable, Hashable {
     public var name = "Baked Textures"
     public var maps: Set<DetailMap> = [.color, .roughness, .metal, .glow, .normal, .occlusion]
     public var size = 2048
@@ -263,6 +263,8 @@ public struct TextureSetResult: Sendable {
     /// Share of the surface where no detailed model was found. Zero for a plain texture set.
     public let missed: Double
     public let notes: [String]
+    /// Objects with faces that lie on others in their UV map, and so show the same part of the images. Only a detail bake looks for them.
+    public var overlapping = [ObjectID]()
 
     public init(command: DocumentCommand, sets: [Made], materialsBefore: Int, missed: Double, notes: [String]) {
         precondition(!sets.isEmpty)
@@ -273,7 +275,11 @@ public struct TextureSetResult: Sendable {
         self.notes = notes
     }
 
-    public var objectIDs: [ObjectID] { sets.flatMap(\.objectIDs) }
+    /// Each object once, also when its materials went into different sets.
+    public var objectIDs: [ObjectID] {
+        var seen = Set<ObjectID>()
+        return sets.flatMap(\.objectIDs).filter { seen.insert($0).inserted }
+    }
     // The first set, which is the only one in most cases.
     public var materialID: MaterialID { sets[0].materialID }
     public var images: [String: ImageID] { sets[0].images }

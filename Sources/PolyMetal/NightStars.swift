@@ -16,8 +16,9 @@ enum NightStars {
         }
     }
 
-    /// A sky from a file has whatever stars its picture holds.
+    /// A sky from a file has whatever stars its picture holds. A calculated sky borrows a preset for its fill colors only.
     static func number(for environment: EnvironmentSettings, images: [ImageID: ImageResource]) -> UInt32 {
+        if environment.sunSky != nil { return 0 }
         if let image = environment.hdriImageID.flatMap({ images[$0] }), !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty { return 0 }
         return number(of: environment.preset)
     }

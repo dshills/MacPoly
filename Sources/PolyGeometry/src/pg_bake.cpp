@@ -384,7 +384,7 @@ PGStatus pg_bake_udim(
                             b = toByte(tsN.z * 0.5 + 0.5);
                         } else if (mapType == PG_BAKE_AMBIENT_OCCLUSION) {
                             PGVec3d surfP = hit.hit ? hit.point : P;
-                            PGVec3d surfN = N;
+                            PGVec3d surfN = N, faceN = N;
                             if (hit.hit) {
                                 const auto& ht = bvhTris[hit.triIdx];
                                 double b0 = 1.0 - hit.u - hit.v;
@@ -392,11 +392,12 @@ PGStatus pg_bake_udim(
                                                                     mul(highNormals[ht.v[1]], hit.u)),
                                                                 mul(highNormals[ht.v[2]], hit.v)));
                                 if (lengthSq(interpN) > 0.5) surfN = interpN;
+                                faceN = dot(ht.faceNormal, surfN) < 0 ? neg(ht.faceNormal) : ht.faceNormal;
                             }
                             PGVec3d up = (std::abs(surfN.y) < 0.99) ? PGVec3d{0, 1, 0} : PGVec3d{1, 0, 0};
                             PGVec3d U = normalize(cross(up, surfN));
                             PGVec3d V = cross(surfN, U);
-                            PGVec3d rayOrig = add(surfP, mul(surfN, aoEps));
+                            PGVec3d rayOrig = add(surfP, mul(faceN, aoEps));
                             double rot = pixelHash01(static_cast<uint32_t>(px), static_cast<uint32_t>(py));
 
                             uint32_t occluded = 0;
@@ -410,6 +411,9 @@ PGStatus pg_bake_udim(
                                 double ly = rad * std::sin(phi);
                                 double lz = std::sqrt(std::max(0.0, 1.0 - u1));
                                 PGVec3d dir = add(add(mul(U, lx), mul(V, ly)), mul(surfN, lz));
+                                // Normals are smooth across hard edges, so a ray can point into its own flat face, which is no shade.
+                                const double below = dot(dir, faceN);
+                                if (below < 0) dir = sub(dir, mul(faceN, 2.0 * below));
                                 if (bvh.raycastAny(rayOrig, dir, cageDistance)) {
                                     ++occluded;
                                 }

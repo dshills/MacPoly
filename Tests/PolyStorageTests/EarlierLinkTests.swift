@@ -58,6 +58,34 @@ final class EarlierLinkTests: XCTestCase {
         try checkMotion(after, "unchanged")
     }
 
+    /// The link does not know the depth of a color. It arrives from the library all the same, and one that was set here stays.
+    func testColorDepthArrivesThroughAnOldLink() throws {
+        var cast = try read("Cast")
+        let scene = try read("Set"), link = try XCTUnwrap(scene.libraryLinks.first)
+        let record = try XCTUnwrap(link.records.first { $0.kind == .material })
+        let here = MaterialID(rawValue: record.localID), there = MaterialID(rawValue: record.remoteID)
+        XCTAssertEqual(scene.materials[here]?.tintDepth, 0)
+
+        var own = scene
+        own.materials[here]?.tintDepth = 0.2
+        let kept = try applied(LibraryService.prepare(.resync(link.id), source: cast, path: "Cast.macpoly", destination: own).command(), to: own)
+        XCTAssertEqual(kept.materials[here]?.tintDepth, 0.2)
+
+        cast.generation += 1
+        cast.materials[there]?.tintDepth = 0.05
+        let plan = try LibraryService.prepare(.resync(link.id), source: cast, path: "Cast.macpoly", destination: scene)
+        XCTAssertEqual(plan.conflicts.map(\.field), [])
+        let after = try applied(plan.command(), to: scene)
+        XCTAssertEqual(after.materials[here]?.tintDepth, 0.05)
+
+        // The new link knows the depth, so taking it away in the library arrives as well.
+        cast.generation += 1
+        cast.materials[there]?.tintDepth = 0
+        let last = try LibraryService.prepare(.resync(link.id), source: cast, path: "Cast.macpoly", destination: after)
+        XCTAssertEqual(last.conflicts.map(\.field), [])
+        XCTAssertEqual(try applied(last.command(), to: after).materials[here]?.tintDepth, 0)
+    }
+
     func testItUpdatesAndKeepsBonesAndWorkDoneHere() throws {
         var cast = try read("Cast"), scene = try read("Set")
         let link = try XCTUnwrap(scene.libraryLinks.first), start = try figure(in: scene), source = try figure(in: cast)

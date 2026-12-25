@@ -7,13 +7,14 @@ import XCTest
 /// The soft shade in corners may not draw marks on smooth things far away.
 final class FarShadingTests: XCTestCase {
     /// Everything glows evenly, so that only the shade can make a pixel darker.
-    private func picture(_ meshes: [(MeshHandle, SIMD3<Double>)], eye: SIMD3<Double>, target: SIMD3<Double>, shade: Bool, width: Int, height: Int) throws -> [UInt8] {
+    private func picture(_ meshes: [(MeshHandle, SIMD3<Double>)], eye: SIMD3<Double>, target: SIMD3<Double>, shade: Bool, width: Int, height: Int,
+                         lens: Double = 30, strength: Double = 0.9, reach: Double = 0.45) throws -> [UInt8] {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         var scene = DocumentSnapshot.makeEmpty(name: "Far")
         let glow = MaterialResource(name: "Glow", baseColorFactor: SIMD4(0, 0, 0, 1), roughnessFactor: 1, emissiveFactor: SIMD3(repeating: 0.4), doubleSided: true)
         scene.materials[glow.id] = glow
         let camera = SceneObject(name: "Camera", collectionID: scene.rootCollectionID, transform: CameraMath.cameraWorldTransform(eye: eye, target: target),
-                                 kind: .camera(CameraData(projection: .perspective(focalLengthMM: 30))))
+                                 kind: .camera(CameraData(projection: .perspective(focalLengthMM: lens))))
         var objects = [camera]
         for (mesh, place) in meshes {
             scene.meshes[mesh.meshID] = mesh
@@ -27,7 +28,7 @@ final class FarShadingTests: XCTestCase {
         }
         scene.renderSettings.activeCameraID = camera.id
         scene.environment.ambientIntensity = 0
-        scene.environment.postProcess = PostProcessSettings(ssaoEnabled: shade, ssaoIntensity: 0.9, ssaoRadius: 0.45)
+        scene.environment.postProcess = PostProcessSettings(ssaoEnabled: shade, ssaoIntensity: strength, ssaoRadius: reach)
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
         return try OffscreenRenderer(device: device).renderRGBA8SRGB(packet: packet, width: width, height: height, samplesPerPixel: 1, shadingMode: .sceneLit)
     }
@@ -40,6 +41,21 @@ final class FarShadingTests: XCTestCase {
             XCTAssertGreaterThan(plain[(400 * 1280 + 640) * 4], 40, "The dome has to be in the picture")
             let marks = stride(from: 0, to: plain.count, by: 4).count { abs(Int(plain[$0]) - Int(shaded[$0])) > 1 }
             XCTAssertEqual(marks, 0, "\(marks) pixels of a dome \(radius) m away changed")
+        }
+    }
+
+    /// A smooth glowing wall 43 m from a long lens once showed fine curved lines, like fingerprints.
+    func testAFarCurvedWallShowsNoFineLines() throws {
+        for radius in [60.0, 300] {
+            let wall = [(MeshHandle.uvSphere(id: MeshID(), radius: radius, segments: 512, rings: 256), SIMD3<Double>.zero)]
+            let eye = SIMD3(0, 0.3, 43 - radius), target = SIMD3(0, 0.3, -radius)
+            func draw(_ shade: Bool) throws -> [UInt8] {
+                try picture(wall, eye: eye, target: target, shade: shade, width: 1280, height: 800, lens: 85, strength: 1.1, reach: 0.35)
+            }
+            let plain = try draw(false), shaded = try draw(true)
+            XCTAssertGreaterThan(plain[(400 * 1280 + 640) * 4], 40, "The wall has to be in the picture")
+            let marks = stride(from: 0, to: plain.count, by: 4).count { abs(Int(plain[$0]) - Int(shaded[$0])) > 1 }
+            XCTAssertEqual(marks, 0, "\(marks) pixels of a wall with radius \(radius) m changed")
         }
     }
 
