@@ -287,7 +287,7 @@ public enum ScriptingAPI {
         .init("material.slots", .materialRead, "Lists the material in each slot of an object. An empty slot is null.", "id:id!",
               returns: "slots:ids!"),
         .init("material.add", .materialEdit, "Adds a material.", "materialID:id! name:text! settings:settings", returns: "materialID:id! name:text!"),
-        .init("material.set", .materialEdit, "Renames a material or changes its settings.", "materialID:id! name:text settings:settings"),
+        .init("material.set", .materialEdit, "Renames a material or changes its settings. materials.list shows the IDs.", "materialID:id! name:text settings:settings"),
         .init("material.copy", .materialEdit, "Makes a copy of a material.", "materialID:id! newMaterialID:id! name:text", returns: "materialID:id! name:text!"),
         .init("material.remove", .materialEdit, "Deletes a material that no object uses.", "materialID:id!"),
         .init("materials.removeUnused", .materialEdit, "Deletes every material that no object uses.", returns: "materialIDs:ids!"),

@@ -3640,8 +3640,13 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_inspect_material_usage",
-            description: "Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.",
-            inputSchema: MCPSchemaBuilder.object(properties: [:])
+            description: "List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "object": MCPSchemaBuilder.string("Name or UUID. Only materials of this object and its children."),
+                "match": MCPSchemaBuilder.string("Only materials whose name contains this text."),
+                "limit": MCPSchemaBuilder.integer("Most materials to list (1-200, default 100)."),
+                "offset": MCPSchemaBuilder.integer("Materials to skip, to read on (default 0).")
+            ])
         ),
         // V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger, Siq Canyon Builder & 54-Shader Suite (228 Native MCP Tools!)
         MCPToolSchema(
@@ -4990,7 +4995,7 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_inca_sun_temple": return try await handleObjectAddIncaSunTemple(arguments)
             case "object_add_rope_bridge": return try await handleObjectAddRopeBridge(arguments)
             case "scene_create_terrace_steps": return try await handleSceneCreateTerraceSteps(arguments)
-            case "scene_inspect_material_usage": return await handleSceneInspectMaterialUsage()
+            case "scene_inspect_material_usage": return try await handleMaterialList(arguments)
 
             // V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger, Siq Canyon Builder & 54-Shader Suite (228 Native MCP Tools!)
             case "object_add_petra_treasury": return try await handleObjectAddPetraTreasury(arguments)
@@ -13924,37 +13929,6 @@ internal struct MCPToolRegistry: Sendable {
             "topElevation": .double(Double(tiers) * tierH),
             "createdWalls": .array(createdNames),
             "revision": .int(Int64(updated.revision))
-        ]))
-    }
-
-    private func handleSceneInspectMaterialUsage() async -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        var refCounts: [MaterialID: Int] = [:]
-        for obj in snapshot.objects.values {
-            if case .mesh(let m) = obj.kind {
-                for slot in m.materialSlots {
-                    if let mid = slot { refCounts[mid, default: 0] += 1 }
-                }
-            }
-        }
-        var items: [JSONValue] = []
-        var unusedNames: [JSONValue] = []
-        for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {
-            let count = refCounts[mat.id] ?? 0
-            if count == 0 { unusedNames.append(.string(mat.name)) }
-            let isEmissive = (mat.emissiveFactor.x + mat.emissiveFactor.y + mat.emissiveFactor.z) > 1e-4
-            items.append(.object([
-                "name": .string(mat.name),
-                "referenceCount": .int(Int64(count)),
-                "surfacePattern": .string(mat.surfacePattern.rawValue),
-                "isEmissive": .bool(isEmissive)
-            ]))
-        }
-        return .json(.object([
-            "totalMaterials": .int(Int64(snapshot.materials.count)),
-            "unusedMaterialCount": .int(Int64(unusedNames.count)),
-            "unusedMaterials": .array(unusedNames),
-            "materials": .array(items)
         ]))
     }
 

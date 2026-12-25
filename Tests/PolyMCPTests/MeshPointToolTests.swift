@@ -76,6 +76,31 @@ final class MeshPointToolTests: XCTestCase {
         XCTAssertNotEqual(heights(after), heights(before))
     }
 
+    func testMaterialsOfOneObject() async throws {
+        var doc = scene()
+        let oak = MaterialResource(id: MaterialID(), name: "Oak"), steel = MaterialResource(id: MaterialID(), name: "Steel"), spare = MaterialResource(id: MaterialID(), name: "Spare")
+        for material in [oak, steel, spare] { doc.materials[material.id] = material }
+        for (id, material) in zip(doc.objectOrder, [oak, steel]) {
+            guard case .mesh(var data) = doc.objects[id]?.kind else { return XCTFail("No mesh") }
+            data.materialSlots = [material.id, material.id]
+            doc.objects[id]?.kind = .mesh(data)
+        }
+        let tools = MCPToolRegistry(host: InMemoryMCPDocumentHost(initialSnapshot: doc), renderEngine: MCPRenderEngine())
+        func names(_ settings: [String: JSONValue]) async throws -> [String] {
+            try await answer(tools, "scene_inspect_material_usage", settings)["materials"]?.arrayValue?.compactMap { $0["name"]?.stringValue } ?? []
+        }
+        let every = try await answer(tools, "scene_inspect_material_usage", [:]), first = every["materials"]?.arrayValue?.first
+        XCTAssertEqual(first?["id"]?.stringValue, oak.id.uuidString)
+        XCTAssertEqual(first?["objects"], .array([.string("Arm")]))
+        XCTAssertEqual(first?["referenceCount"]?.intValue, 2)
+        XCTAssertTrue(every["unusedMaterials"]?.arrayValue?.contains(.string("Spare")) == true)
+        let arm = try await names(["object": .string("Arm")]), glove = try await names(["object": .string("Glove")]), found = try await names(["match": .string("STE")])
+        XCTAssertEqual([arm, glove, found], [["Oak", "Steel"], ["Steel"], ["Steel"]])
+        let page = try await answer(tools, "scene_inspect_material_usage", ["limit": .int(1)])
+        XCTAssertNotNil(page["more"])
+        _ = try await answer(tools, "scene_inspect_material_usage", ["limit": .int(0)], fails: true)
+    }
+
     func testExportOfOnePartAlone() async throws {
         let host = InMemoryMCPDocumentHost(initialSnapshot: scene()), tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         let folder = FileManager.default.temporaryDirectory.appending(path: "points-\(UUID().uuidString)")
