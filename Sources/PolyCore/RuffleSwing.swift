@@ -14,7 +14,7 @@ extension Ruffle {
         guard (moving == nil) == (other.moving == nil) else { return false }
         var plain = self
         (plain.color, plain.trim, plain.print, plain.symbols, plain.symbolSize, plain.symbolRows) = (other.color, other.trim, other.print, other.symbols, other.symbolSize, other.symbolRows)
-        (plain.edge, plain.isStitched, plain.triangles, plain.swing, plain.stiffness) = (other.edge, other.isStitched, other.triangles, other.swing, other.stiffness)
+        (plain.edge, plain.laceDepth, plain.isStitched, plain.triangles, plain.swing, plain.stiffness) = (other.edge, other.laceDepth, other.isStitched, other.triangles, other.swing, other.stiffness)
         return plain == other
     }
 

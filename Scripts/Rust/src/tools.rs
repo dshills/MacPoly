@@ -5250,6 +5250,8 @@ pub struct CharacterRuffleTool<'a> {
     pub fullness: Option<f64>,
     /// Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.
     pub gathers: Option<f64>,
+    /// How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5.
+    pub lace_depth: Option<f64>,
     /// Tiers above each other, 1 to 8.
     pub layers: Option<i64>,
     /// How long it is, where 1 is usual for the place. 0.3 to 2.0.
@@ -5317,6 +5319,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("flare", &self.flare);
         out.optional("fullness", &self.fullness);
         out.optional("gathers", &self.gathers);
+        out.optional("laceDepth", &self.lace_depth);
         out.optional("layers", &self.layers);
         out.optional("length", &self.length);
         out.optional("lift", &self.lift);
@@ -6405,6 +6408,8 @@ pub struct EnvironmentSetTool<'a> {
     pub preset: Option<&'a str>,
     /// Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
     pub soft_aurora: Option<bool>,
+    /// Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.
+    pub water_light: Option<f64>,
 }
 impl Fields for EnvironmentSetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -6416,6 +6421,7 @@ impl Fields for EnvironmentSetTool<'_> {
         out.optional("hdriVisibleInBackground", &self.hdri_visible_in_background);
         out.optional("preset", &self.preset);
         out.optional("softAurora", &self.soft_aurora);
+        out.optional("waterLight", &self.water_light);
     }
 }
 

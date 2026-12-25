@@ -82,7 +82,7 @@ struct RuffleSection: View {
         if ruffle.print == .cardSuits { symbols(piece, ruffle, wearer) }
         DisclosureGroup("More", isExpanded: $showsMore) {
             VStack(alignment: .leading, spacing: 8) {
-                sliders(["evenness", "rise", "opening", "points", "facing", "slit", "spread", "top", "start", "over"] + (isSkirt ? ["gathers", "stiffness", "lift", "swirl"] : ruffle.place == .sleeves ? ["creases", "gathers"] : []), piece, ruffle, wearer)
+                sliders(["evenness", "rise", "opening", "points", "facing", "slit", "spread", "top", "start", "over"] + (isSkirt ? ["gathers", "stiffness", "lift", "swirl"] : ruffle.place == .sleeves ? ["creases", "gathers"] : []) + (ruffle.edge == .lace ? ["laceDepth"] : []), piece, ruffle, wearer)
                 Toggle("Stitches", isOn: Binding(get: { ruffle.isStitched }, set: { value in change(piece, wearer) { $0.isStitched = value } })).font(.system(size: 12))
                 if ruffle.place == .waist {
                     Toggle("Bloomers", isOn: Binding(get: { ruffle.hasBloomers }, set: { value in change(piece, wearer) { $0.hasBloomers = value } })).font(.system(size: 12))

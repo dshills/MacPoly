@@ -3776,6 +3776,7 @@ typedef struct {
     mp_number flare; /* 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
     mp_number fullness; /* How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
     mp_number gathers; /* Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0. */
+    mp_number lace_depth; /* How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5. */
     mp_integer layers; /* Tiers above each other, 1 to 8. */
     mp_number length; /* How long it is, where 1 is usual for the place. 0.3 to 2.0. */
     mp_number lift; /* Lets the hems fly up, as in a turn. 0.0 to 1.0. */
@@ -3818,6 +3819,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "flare", settings.flare);
     mp_set_number(&w, "fullness", settings.fullness);
     mp_set_number(&w, "gathers", settings.gathers);
+    mp_set_number(&w, "laceDepth", settings.lace_depth);
     mp_set_integer(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "lift", settings.lift);
@@ -4613,6 +4615,7 @@ typedef struct {
     mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
     const char *preset; /* Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
     mp_flag soft_aurora; /* Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
+    mp_number water_light; /* Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33. */
 } mp_tool_environment_set_settings;
 /* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun. */
 static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_environment_set_settings settings) {
@@ -4625,6 +4628,7 @@ static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_env
     mp_set_flag(&w, "hdriVisibleInBackground", settings.hdri_visible_in_background);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_flag(&w, "softAurora", settings.soft_aurora);
+    mp_set_number(&w, "waterLight", settings.water_light);
     return mp_tool(scene, "environment_set", mp_end(&w));
 }
 

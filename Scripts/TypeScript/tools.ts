@@ -3112,6 +3112,8 @@ export interface CharacterRuffleTool {
   readonly fullness?: number;
   /** Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0. */
   readonly gathers?: number;
+  /** How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5. */
+  readonly laceDepth?: number;
   /** Tiers above each other, 1 to 8. */
   readonly layers?: number;
   /** How long it is, where 1 is usual for the place. 0.3 to 2.0. */
@@ -3789,6 +3791,8 @@ export interface EnvironmentSetTool {
   readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
   /** Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
   readonly softAurora?: boolean;
+  /** Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33. */
+  readonly waterLight?: number;
 }
 
 export interface ClipActionTool {

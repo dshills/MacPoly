@@ -580,7 +580,8 @@ internal struct MCPToolRegistry: Sendable {
                 "hdriRotationDegrees": MCPSchemaBuilder.number("HDRI dome azimuth rotation in degrees."),
                 "hdriBackgroundBlur": MCPSchemaBuilder.number("HDRI skybox blur factor in [0, 1]."),
                 "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Display HDRI dome in the background."),
-                "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.")
+                "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light."),
+                "waterLight": MCPSchemaBuilder.number("Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.")
             ])
         ),
 
@@ -5456,7 +5457,8 @@ internal struct MCPToolRegistry: Sendable {
                 "hdriRotationDegrees": .double(snapshot.environment.hdriRotationDegrees),
                 "hdriBackgroundBlur": .double(snapshot.environment.hdriBackgroundBlur),
                 "hdriVisibleInBackground": .bool(snapshot.environment.hdriVisibleInBackground),
-                "softAurora": .bool(snapshot.environment.softAurora)
+                "softAurora": .bool(snapshot.environment.softAurora),
+                "waterLight": .double(snapshot.environment.waterLight)
             ]),
             "renderSettings": .object([
                 "width": .int(Int64(snapshot.renderSettings.width)),
@@ -5741,13 +5743,13 @@ internal struct MCPToolRegistry: Sendable {
             parentID: nil,
             childOrder: snapshot.objectOrder.count,
             transform: lightTransform,
-            kind: .light(LightData(
+            kind: .light(snapshot.asNewLight(LightData(
                 kind: lightKind,
                 color: color,
                 intensity: intensity,
                 range: range,
                 castsShadows: castsShadows
-            ))
+            )))
         )
 
         _ = try await host.applyCommand(.addObject(object: lightObj), label: "Add Light")
@@ -6679,6 +6681,9 @@ internal struct MCPToolRegistry: Sendable {
         if let soft = args["softAurora"]?.boolValue {
             env.softAurora = soft
         }
+        if let water = args["waterLight"]?.doubleValue {
+            env.waterLight = min(max(water, 0), 1)
+        }
 
         _ = try await host.applyCommand(snapshot.settingEnvironment(env), label: nil)
         return .json(.object([
@@ -6689,7 +6694,8 @@ internal struct MCPToolRegistry: Sendable {
             "hdriRotationDegrees": .double(env.hdriRotationDegrees),
             "hdriBackgroundBlur": .double(env.hdriBackgroundBlur),
             "hdriVisibleInBackground": .bool(env.hdriVisibleInBackground),
-            "softAurora": .bool(env.softAurora)
+            "softAurora": .bool(env.softAurora),
+            "waterLight": .double(env.waterLight)
         ]))
     }
 

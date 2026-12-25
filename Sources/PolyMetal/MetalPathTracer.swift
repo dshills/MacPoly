@@ -204,6 +204,7 @@ internal struct PTFrameUniforms: Sendable {
     var cameraWorld: SIMD4<Float> = .zero
     var nextViewProjMatrix: simd_float4x4 = matrix_identity_float4x4
     /// Exposure and film curve, or -1 where a view of its own replaces the curve. Drawn surfaces behind glass and in mirrors undo it.
+    /// z = strength of light patterns under water, w = seconds.
     var film = SIMD4<Float>(1, -1, 0, 0)
 }
 
@@ -1922,6 +1923,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             Float(min(max(atmo.fogMaxOpacity, 0.0), 1.0))
         )
 
+        let water = FrameUniforms.waterLight(packet)
         return PTFrameUniforms(
             invViewProjMatrix: invViewProjFloat,
             nextInvViewProjMatrix: nextInvViewProjFloat,
@@ -1946,7 +1948,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             passInfo: SIMD4(0, 0, 0, PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)),
             cameraWorld: SIMD4(SIMD3<Float>(packet.cameraPositionWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse,
-            film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, 0, 0)
+            film: SIMD4(exposureLinear, packet.filmColor == nil ? Float(env.postProcess.toneMapper.shaderCode) : -1, water.strength, water.seconds)
         )
     }
 
