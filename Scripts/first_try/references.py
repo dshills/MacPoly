@@ -201,4 +201,27 @@ BROKEN = {
     "ladder": [(ladder(rungs=7), "eight rungs"), (ladder(push=0.06), "evenly spaced"), (ladder(rails=1), "two rails"), (ladder(short=0.03), "nothing floats")],
     "stairs": [(stairs(rise=0.2), "height"), (stairs(flip=-1), "step 1"), (stairs(steps=4), "depth")],
 }
-GOOD = {name: globals()[name]() for name in BROKEN}
+
+
+def edit(name, operation, part=None, **settings):
+    return {"op": "mesh.edit", "id": name, "operation": operation, **({"part": part} if part else {"target": "result"}), "settings": settings}
+
+
+def crate_in_words():
+    b = Build()
+    b.material("Pine", WOOD)
+    b.shape("Crate", "Pine", (1, 1, 1), (0, 0.5, 0))
+    return b.steps + [edit("Crate", "bevel", "vertical edges and top rim", width=0.004), edit("Crate", "inset", "top", thickness=0.09), edit("Crate", "extrude", distance=-0.04),
+                      *[step for side in ("bottom", "left", "right", "front", "back") for step in (edit("Crate", "inset", side, thickness=0.09), edit("Crate", "extrude", distance=-0.04))]]
+
+
+def mug_in_words():
+    steps = [s for s in mug() if "Mug body" not in (s.get("name"), s.get("id"))]
+    b = Build()
+    b.shape("Mug body", "Glazed clay", (0.086, 0.1, 0.086), (0, 0.05, 0), "cylinder")
+    return steps + b.steps + [edit("Mug body", "inset", "top", thickness=0.004), edit("Mug body", "extrude", distance=-0.094), edit("Mug body", "bevel", "outer top rim and bottom rim", width=0.0015)]
+
+
+GOOD = {name: [globals()[name]()] for name in BROKEN}
+GOOD["crate"].append(crate_in_words())
+GOOD["mug"].append(mug_in_words())

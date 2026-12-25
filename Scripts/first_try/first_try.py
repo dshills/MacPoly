@@ -72,7 +72,8 @@ def prove(program):
     wrong, tried, started = [], 0, time.time()
     with tempfile.TemporaryDirectory() as folder:
         for name in briefs.BRIEFS:
-            for i, (steps, notices) in enumerate([(references.GOOD[name], None), *references.BROKEN[name]]):
+            good = references.GOOD[name]
+            for i, (steps, notices) in enumerate([*((steps, None) for steps in good), *references.BROKEN[name]]):
                 path = Path(folder) / str(i) / f"{name}.glb"
                 path.parent.mkdir(exist_ok=True)
                 tried += 1
@@ -83,8 +84,8 @@ def prove(program):
                     continue
                 result = score(path)
                 failed = [f"{c['check']} ({c['found']})" for c in result["checks"] if not c["passed"]]
-                if (i == 0) != result["passed"] or (notices and not any(f.startswith(notices + " (") for f in failed)):
-                    wrong.append(f"{name} {'good' if i == 0 else 'broken ' + str(i)}, should fail on {notices or 'nothing' if i == 0 else notices}: {'; '.join(failed) or 'passed'}")
+                if (i < len(good)) != result["passed"] or (notices and not any(f.startswith(notices + " (") for f in failed)):
+                    wrong.append(f"{name} {i}, should fail on {notices or 'nothing'}: {'; '.join(failed) or 'passed'}")
             print(name, "done", flush=True)
     print(*wrong, sep="\n")
     print(f"{tried - len(wrong)} of {tried} told apart, {time.time() - started:.0f} s")
