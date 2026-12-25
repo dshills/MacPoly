@@ -7,10 +7,10 @@ import XCTest
 final class PoseClothTests: XCTestCase {
     private struct Stage {
         var scene = DocumentSnapshot.makeEmpty()
-        let hero = ObjectID(), rig: SkeletonID, thigh: JointID, cloth: Set<JointID>
-        var clip = AnimationClip(name: "Kick", endFrame: 36)
+        let hero = ObjectID(), rig: SkeletonID, hips: JointID, cloth: Set<JointID>
+        var clip = AnimationClip(name: "Bow", endFrame: 36)
 
-        /// One leg goes up, comes halfway down and goes up again.
+        /// The hips lean far over, come halfway back and lean over again.
         init() throws {
             func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
             scene = try run(scene.characterCommand(CharacterBody(.hero, detail: .lowPoly), name: "Hero", objectID: hero, moves: .init(moves: [])).command, scene)
@@ -18,10 +18,10 @@ final class PoseClothTests: XCTestCase {
             let made = try scene.ruffleCommand(Ruffle(.waist).swinging(0.7, 0.35), on: hero)
             scene = try run(HairMotion.adding(to: made.command, of: rig, in: scene), scene)
             let bones = try XCTUnwrap(scene.skeletons[rig]), body = try HumanBones(bones)
-            thigh = body.left.thigh
+            hips = body.hips
             cloth = Set(bones.joints.filter { $0.name.hasPrefix("Cloth ") }.map(\.id))
-            let rest = try XCTUnwrap(bones.joints.first { $0.id == thigh }).restLocalTransform.rotation, own = clip, target = TrackTarget.jointRotation(rig, thigh)
-            clip.tracks = [AnimationTrack(target: target, keyframes: zip([0, 12, 24, 36], [0.0, 70, 20, 60]).map { frame, angle in
+            let rest = try XCTUnwrap(bones.joints.first { $0.id == hips }).restLocalTransform.rotation, own = clip, target = TrackTarget.jointRotation(rig, hips)
+            clip.tracks = [AnimationTrack(target: target, keyframes: zip([0, 12, 24, 36], [0.0, 60, 20, 50]).map { frame, angle in
                 Keyframe(tick: own.tick(atFrame: frame), value: .quat(rest * Quatd(axis: [1, 0, 0], angleDegrees: angle)), interpolation: .linear)
             })]
             scene = try run(HairMotion.settling(.createClip(clip: clip), in: scene), scene)
@@ -74,7 +74,7 @@ final class PoseClothTests: XCTestCase {
         for choice in [KeyChoice.wholePose, .onlyKeyed] {
             try stage.check(scene.keyCommand(for: choice, selection: whole, clipID: id, tick: tick, pose: stage.pose(6)).command, moves: false, "\(choice)")
         }
-        XCTAssertEqual(try scene.keyTargets(for: .onlyKeyed, selection: whole, clipID: id), [.jointRotation(stage.rig, stage.thigh)])
+        XCTAssertEqual(try scene.keyTargets(for: .onlyKeyed, selection: whole, clipID: id), [.jointRotation(stage.rig, stage.hips)])
         XCTAssertEqual(scene.swingingBones(of: stage.rig, clipID: id), stage.cloth)
         // Also before the animation has any keys.
         XCTAssertTrue(try scene.keyTargets(for: .wholePose, selection: whole, clipID: nil).allSatisfy { if case .jointRotation(_, let bone) = $0 { !stage.cloth.contains(bone) } else { true } })
@@ -86,7 +86,8 @@ final class PoseClothTests: XCTestCase {
         XCTAssertThrowsError(try stage.scene.poseCarry(clipID: id, tick: now, targets: [target], reach: .nextKey, current: [:]))
         var byHand = stage.scene
         let track = try XCTUnwrap(byHand.clips[id]?.tracks.firstIndex { $0.target == target })
-        byHand.clips[id]?.tracks[track].keyframes[3].value = .quat(Quatd(axis: [1, 0, 0], angleDegrees: 25))
+        let last = try XCTUnwrap(byHand.clips[id]?.tracks[track].keyframes.indices.last)
+        byHand.clips[id]?.tracks[track].keyframes[last].value = .quat(Quatd(axis: [1, 0, 0], angleDegrees: 25))
         XCTAssertEqual(byHand.swingingBones(of: stage.rig, clipID: id), [])
         XCTAssertNil(byHand.poseShapingRefusal(clipID: id, tick: now, targets: [target]))
     }

@@ -14,6 +14,35 @@ class Tools:
     def __init__(self, run: Any):
         self._run = run
 
+    def rig_pose_shape(self, *, action: Literal["relax", "push", "carry"], frame: int, skeleton: str, amount: float | None = None, bones: Sequence[str] | None = None, clip: str | None = None, last_frame: int | None = None, preview: bool | None = None, to: Literal["next_key", "all_later", "frame"] | None = None) -> Any:
+        """Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step.
+
+        action: relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame.
+        frame: Frame of the pose.
+        skeleton: Armature name or ID.
+        amount: relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5.
+        bones: Bones to work on. Default all.
+        clip: Animation name or ID. Default the active one.
+        last_frame: carry to frame: the last frame whose keys change.
+        preview: Say how many keys would change and change nothing. Default false.
+        to: carry: which later keys change. Default next_key.
+        """
+        return self._run('rig_pose_shape', {"action": action, "frame": frame, "skeleton": skeleton, "amount": amount, "bones": bones, "clip": clip, "lastFrame": last_frame, "preview": preview, "to": to})
+
+    def key_set(self, *, action: Literal["list", "key", "save", "remove"], bones: Sequence[str] | None = None, clip: str | None = None, frame: int | None = None, name: str | None = None, objects: Sequence[str] | None = None, set: str | None = None, skeleton: str | None = None) -> Any:
+        """Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
+
+        action: list shows the sets. key records one at a frame. save keeps an own set. remove deletes one.
+        bones: Bones of the armature. Default all.
+        clip: Animation name or ID. Default the active one.
+        frame: key: the frame.
+        name: save: the name of the own set. A set of that name is replaced.
+        objects: Objects that the set is about.
+        set: selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection.
+        skeleton: Armature name or ID, to work on bones instead of objects.
+        """
+        return self._run('key_set', {"action": action, "bones": bones, "clip": clip, "frame": frame, "name": name, "objects": objects, "set": set, "skeleton": skeleton})
+
     def cad_link_load(self, *, path: str) -> Any:
         """Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
 

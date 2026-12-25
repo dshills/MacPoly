@@ -19,7 +19,7 @@ final class PoseShapingTests: XCTestCase {
             let hand = JointNode(name: "Hand", parentJointID: middle.id, restLocalTransform: Transform(translation: [0, 1, 0]))
             rig = SkeletonResource(name: "Arm", joints: [root, middle, hand])
             bones = [root.id, middle.id, hand.id]
-            let mesh = MeshID(), topology = MeshHandle.cube(size: .one)
+            let mesh = MeshID(), topology = MeshHandle.cube(id: mesh, size: .one)
             doc.meshes[mesh] = topology
             let key = ShapeKey(id: smile, name: "Smile", weight: 0.25)
             let box = SceneObject(name: "Crate", collectionID: doc.rootCollectionID, transform: Transform(translation: [1, 2, 3], scale: [2, 2, 2]), kind: .mesh(.init(meshID: mesh)))

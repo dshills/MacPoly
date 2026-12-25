@@ -1,6 +1,46 @@
 // Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
 import type { Json, Session, ToolReply, Vector } from "./connection.ts";
 
+export interface RigPoseShapeTool {
+  /** relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame. */
+  readonly action: "relax" | "push" | "carry";
+  /** Frame of the pose. */
+  readonly frame: number;
+  /** Armature name or ID. */
+  readonly skeleton: string;
+  /** relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5. */
+  readonly amount?: number;
+  /** Bones to work on. Default all. */
+  readonly bones?: readonly string[];
+  /** Animation name or ID. Default the active one. */
+  readonly clip?: string;
+  /** carry to frame: the last frame whose keys change. */
+  readonly lastFrame?: number;
+  /** Say how many keys would change and change nothing. Default false. */
+  readonly preview?: boolean;
+  /** carry: which later keys change. Default next_key. */
+  readonly to?: "next_key" | "all_later" | "frame";
+}
+
+export interface KeySetTool {
+  /** list shows the sets. key records one at a frame. save keeps an own set. remove deletes one. */
+  readonly action: "list" | "key" | "save" | "remove";
+  /** Bones of the armature. Default all. */
+  readonly bones?: readonly string[];
+  /** Animation name or ID. Default the active one. */
+  readonly clip?: string;
+  /** key: the frame. */
+  readonly frame?: number;
+  /** save: the name of the own set. A set of that name is replaced. */
+  readonly name?: string;
+  /** Objects that the set is about. */
+  readonly objects?: readonly string[];
+  /** selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection. */
+  readonly set?: string;
+  /** Armature name or ID, to work on bones instead of objects. */
+  readonly skeleton?: string;
+}
+
 export interface CadLinkLoadTool {
   /** Local .cadlink file from MacCad. */
   readonly path: string;
@@ -7918,6 +7958,16 @@ export class Tools {
   private readonly session: Session;
   constructor(session: Session) {
     this.session = session;
+  }
+
+  /** Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step. */
+  rigPoseShape(settings: RigPoseShapeTool): Promise<ToolReply> {
+    return this.session.tool("rig_pose_shape", settings);
+  }
+
+  /** Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step. */
+  keySet(settings: KeySetTool): Promise<ToolReply> {
+    return this.session.tool("key_set", settings);
   }
 
   /** Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */

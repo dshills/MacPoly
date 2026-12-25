@@ -19,6 +19,10 @@ public:
     mp_scene *raw;
     explicit Tools(const Scene &scene) : raw(scene.raw) {}
 
+    /// Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step.
+    mp_tool_reply rig_pose_shape(mp_tool_rig_pose_shape_settings settings) const { auto reply = mp_tool_rig_pose_shape(raw, settings); check(raw); return reply; }
+    /// Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
+    mp_tool_reply key_set(mp_tool_key_set_settings settings) const { auto reply = mp_tool_key_set(raw, settings); check(raw); return reply; }
     /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
     mp_tool_reply cad_link_load(mp_tool_cad_link_load_settings settings) const { auto reply = mp_tool_cad_link_load(raw, settings); check(raw); return reply; }
     /// Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
