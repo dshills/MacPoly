@@ -236,9 +236,19 @@ public struct VolumeAddition: Sendable {
         return [.addObject(object: added, mesh: nil), .addObject(object: source.object, mesh: source.mesh), .setVolume(objectID: id, volume)]
     }
 
+    /// The volume as `command` adds it.
+    public var fittedVolume: SceneVolume? { timing?.volume ?? object.volume }
+
+    /// Makes the timeline and the bake as long as a new volume usually is, in one undo step. Nil when nothing was cut short.
+    public var fullLength: (command: DocumentCommand, message: String)? {
+        guard let whole = timing?.whole else { return nil }
+        return (.batch(commands: [whole.timeline, .setVolume(objectID: id, whole.volume)], label: "Use Full Length"),
+                "The timeline and the \(whole.volume.kind.title.lowercased()) now both run to frame \(whole.lastFrame).")
+    }
+
     /// One undo step that also selects it.
     public var command: DocumentCommand {
-        guard let volume = timing?.volume ?? object.volume else { return .batch(commands: [], label: "") }
+        guard let volume = fittedVolume else { return .batch(commands: [], label: "") }
         return .batch(commands: commands(with: volume) + (timing?.commands ?? []) + [.selectObjects(ids: [id])], label: "Add \(volume.kind.title)")
     }
 }

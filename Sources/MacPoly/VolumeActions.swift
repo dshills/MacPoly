@@ -49,6 +49,14 @@ extension DocumentEditorState: VolumeHost {
         showInspector = true
         frameSelection()
         statusBannerMessage = addition.message
+        statusBannerOffer = addition.fullLength.map { full in
+            StatusOffer(message: addition.message, title: "Use Full Length", help: full.message + " Your keys stay where they are.") { editor in
+                guard editor.committedSnapshot.objects[addition.id]?.volume == addition.fittedVolume else {
+                    return editor.reportTransientError("The \(kind.title.lowercased()) has changed since. Set its last frame in the inspector.")
+                }
+                if editor.commit(full.command) { editor.statusBannerMessage = full.message }
+            }
+        }
     }
 
     func clearVolumeBake(_ id: ObjectID) { _ = commit(.setVolumeBake(objectID: id, nil)) }

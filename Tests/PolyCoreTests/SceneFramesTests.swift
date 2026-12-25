@@ -60,6 +60,24 @@ final class SceneFramesTests: XCTestCase {
         }
     }
 
+    func testAShortenedBakeOffersItsFullLength() throws {
+        for (frames, last) in [(0...47, 119), (10...30, 129)] {
+            let clip = keyed(frames), (addition, history) = adding(to: scene(clip)), short = history.currentSnapshot
+            let full = try XCTUnwrap(addition.fullLength)
+            XCTAssertTrue(history.commit(command: full.command).isCommitted)
+            let now = history.currentSnapshot, gas = now.objects[addition.id]?.volume?.simulation
+            XCTAssertEqual(now.shownFrames, frames.lowerBound...last)
+            XCTAssertEqual([gas?.startFrame, gas?.endFrame], [frames.lowerBound, last])
+            XCTAssertEqual(now.clips[clip.id]?.tracks, clip.tracks, "No key moves.")
+            XCTAssertTrue(full.message.contains("frame \(last)"), full.message)
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), short.semanticHash(), "One step back to the short one.")
+        }
+        XCTAssertNil(adding(to: .makeDefault()).addition.fullLength)
+        XCTAssertNil(adding(to: scene(keyed(0...500))).addition.fullLength)
+        XCTAssertNil(adding(.fog, to: scene(keyed(0...47))).addition.fullLength)
+    }
+
     func testParticlesFollowTheSameRule() throws {
         let emitter = ObjectID(), box = MeshHandle.cube()
         func with(_ scene: DocumentSnapshot, _ settings: [String: Any] = [:]) throws -> (output: String, scene: DocumentSnapshot, particles: ParticleEmitter) {

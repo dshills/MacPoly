@@ -437,6 +437,8 @@ public final class DocumentEditorState {
     public private(set) var diagnostics: [DiagnosticItem] = []
     public var selectedDiagnostic: DiagnosticItem?
     public var statusBannerMessage: String?
+    /// A button beside one message. It goes when another message takes its place.
+    var statusBannerOffer: StatusOffer?
     public var highlightedModifierID: ModifierID?
 
     // Sheets / overlays driven by document state

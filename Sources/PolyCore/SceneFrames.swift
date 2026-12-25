@@ -58,7 +58,16 @@ extension DocumentSnapshot {
         var fitted = volume
         fitted.simulation?.startFrame = shown.lowerBound
         fitted.simulation?.endFrame = min(shown.upperBound, shown.lowerBound + gas.frameCount - 1)
-        return VolumeTiming(volume: fitted, commands: [], frames: shown, message: "The \(title) ends with your animation, at frame \(fitted.simulation?.endFrame ?? 0).")
+        var made = VolumeTiming(volume: fitted, commands: [], frames: shown, message: "The \(title) ends with your animation, at frame \(fitted.simulation?.endFrame ?? 0).")
+        // Longer frames move no keys. A clip that a run writes keeps its length.
+        let last = shown.lowerBound + gas.frameCount - 1
+        if last > shown.upperBound, keyEditRefusal(clipID: clip.id) == nil, let command = try? clipCommand(clipID: clip.id, name: nil, startFrame: nil, endFrame: last) {
+            var whole = volume
+            whole.simulation?.startFrame = shown.lowerBound
+            whole.simulation?.endFrame = last
+            made.whole = .init(volume: whole, timeline: command, lastFrame: last)
+        }
+        return made
     }
 }
 
@@ -79,4 +88,12 @@ public struct VolumeTiming: Sendable {
     public let frames: ClosedRange<Int>
     /// Says what was fitted to what. Nil when both already agreed.
     public let message: String?
+    /// The way to the full length, when the animation cut the bake short.
+    public fileprivate(set) var whole: Whole?
+
+    public struct Whole: Sendable {
+        public let volume: SceneVolume
+        public let timeline: DocumentCommand
+        public let lastFrame: Int
+    }
 }
