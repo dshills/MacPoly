@@ -2035,7 +2035,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         flags |= ((caByte & 0xFF) << 16)
         flags |= ((vigByte & 0xFF) << 24)
 
-        let packedWidth = (UInt32(outputSRGB.width) & 0xFFFF) | ((grainByte & 0xFF) << 24)
+        let packedWidth = (UInt32(outputSRGB.width) & 0xFFFF) | ((colorLook.shaderCode & 8) << 13) | ((grainByte & 0xFF) << 24)
         var uniforms = PTResolveUniforms(
             width: packedWidth,
             height: UInt32(outputSRGB.height),

@@ -588,7 +588,10 @@ typedef struct {
     mp_doubles accent_color; /* The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
     mp_number accent_edge; /* Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
     mp_flag borders; /* Draw a line where this material meets another one on the same object. Both materials have to allow it. */
+    mp_number bounce; /* Warm light from the ground on the shadow side. From 0.0 to 1.0. */
     mp_number calm; /* Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
+    mp_number contact; /* Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0. */
+    mp_number contact_size; /* How far the soft shade reaches, in meters. From 0.001 to 10.0. */
     mp_number fade; /* Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
     mp_number fold_shade; /* Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
     mp_number fold_size; /* How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
@@ -596,7 +599,7 @@ typedef struct {
     mp_number gradient; /* A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
     mp_doubles ink_color; /* The color of the lines. Linear red, green and blue, 0 to 1. */
     mp_number inner_line; /* Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
-    mp_number inner_tint; /* 0 draws inner lines in ink, 1 in a darker shade of the surface they lie on. The outer line is always ink. From 0.0 to 1.0. */
+    mp_number inner_tint; /* 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0. */
     mp_number lamp_light; /* How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. */
     mp_number line; /* Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
     mp_number paper; /* A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
@@ -624,7 +627,10 @@ static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_mate
     mp_set_numbers(&w, "accentColor", settings.accent_color);
     mp_set_number(&w, "accentEdge", settings.accent_edge);
     mp_set_flag(&w, "borders", settings.borders);
+    mp_set_number(&w, "bounce", settings.bounce);
     mp_set_number(&w, "calm", settings.calm);
+    mp_set_number(&w, "contact", settings.contact);
+    mp_set_number(&w, "contactSize", settings.contact_size);
     mp_set_number(&w, "fade", settings.fade);
     mp_set_number(&w, "foldShade", settings.fold_shade);
     mp_set_number(&w, "foldSize", settings.fold_size);
@@ -4511,7 +4517,7 @@ typedef struct {
     mp_number bloom_intensity; /* Bloom blend strength [0..2]. */
     mp_number bloom_threshold; /* Linear HDR luminance threshold for bloom [0.1..10]. */
     mp_number chromatic_aberration; /* Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
-    const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour. */
+    const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook. */
     mp_number exposure_stops; /* Optional camera exposure compensation in EV stops [-6..6]. */
     mp_number film_grain; /* Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
     mp_flag fxaa_enabled; /* Enable FXAA 3.11 post-tonemap edge anti-aliasing. */

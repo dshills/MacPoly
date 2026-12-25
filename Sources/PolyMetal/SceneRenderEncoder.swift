@@ -783,11 +783,12 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var frame = frameUniforms
         let boundShadow = shadowMap ?? fallbackShadowTexture
 
+        // Haze lies over an empty background too, as in final pictures.
         // Optional fullscreen HDRI skybox background (sceneLit / materialPreview, non-transparent, non-diagnostic)
         if let stage {
             stage.drawBackground(encoder, pipelines: pipelines, shadow: boundShadow)
         } else if !transparentBg &&
-            frame.hdriVisibleInBackground > 0.5 &&
+            (frame.hdriVisibleInBackground > 0.5 || frame.fogColorAndDensity.w > 1e-6) &&
             frame.diagnosticMode == 0 &&
             (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced) {
             encoder.setRenderPipelineState(pipelines.skyboxHDRPipeline)
@@ -1038,7 +1039,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if applyToneMap { flags |= ResolveUniforms.flagApplyToneMap }
         if encodeSRGB { flags |= ResolveUniforms.flagEncodeSRGB }
         flags |= ((toneMapper.shaderCode & 0x3) << 3)
-        flags |= ((colorLook.shaderCode & 0x7) << 5)
+        flags |= ((colorLook.shaderCode & 0x7) << 5) | ((colorLook.shaderCode & 0x8) << 21)
         let glareByte = UInt32(max(0.0, min(1.0, anamorphicGlare)) * 255.0 + 0.5)
         let caByte = UInt32(max(0.0, min(1.0, chromaticAberration)) * 255.0 + 0.5)
         let grainByte = UInt32(max(0.0, min(1.0, filmGrain)) * 255.0 + 0.5)

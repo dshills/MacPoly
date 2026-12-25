@@ -1180,7 +1180,7 @@ internal struct MCPToolRegistry: Sendable {
                     "toneMapper": MCPSchemaBuilder.string("View transform / filmic tone mapper (default 'aces').", enumValues: ["aces", "agx", "neutral"]),
                     "anamorphicGlare": MCPSchemaBuilder.number("Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0)."),
                     "chromaticAberration": MCPSchemaBuilder.number("Radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
-                    "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"]),
+                    "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour", "storybook"]),
                     "filmGrain": MCPSchemaBuilder.number("Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
                     "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6]."),
                     "realisticSurfaces": MCPSchemaBuilder.boolean("Physically right reflections in final pictures. New scenes have it on.")
@@ -9528,7 +9528,7 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["chromaticAberration"]?.doubleValue { env.postProcess.chromaticAberration = max(0.0, min(1.0, v)) }
         if let lookStr = args["colorLook"]?.stringValue {
             guard let parsedLook = ColorGradeLook(rawValue: lookStr) else {
-                throw MCPToolError(code: "INVALID_COLOR_LOOK", message: "Unknown colorLook '\(lookStr)'.", suggestedAction: "Use 'neutral', 'kodak2383', 'bleachBypass', 'cyberNoir', 'vintageSepia', 'fujiVelvia', 'moonlightTeal', or 'goldenHour'.")
+                throw MCPToolError(code: "INVALID_COLOR_LOOK", message: "Unknown colorLook '\(lookStr)'.", suggestedAction: "Use 'neutral', 'kodak2383', 'bleachBypass', 'cyberNoir', 'vintageSepia', 'fujiVelvia', 'moonlightTeal', 'goldenHour', or 'storybook'.")
             }
             env.postProcess.colorLook = parsedLook
         }
