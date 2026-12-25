@@ -4671,8 +4671,8 @@ inline float inkAir(InkPlace p, constant InkUniforms& ink) {
     return computeHeightFogFactor(float3(0.0f), float3(0.0f, dot(p.at, ink.up.xyz) / away, 0.0f), away, ink.fog, ink.fogHeight);
 }
 
-// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Four pixels look in different directions,
-// and the next step takes the mean around each pixel, so it stays smooth.
+// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. The 16 pixels of every tile of 4 by 4 look
+// in different directions, and the next step takes the mean of a whole tile around each pixel, so it stays smooth.
 inline float inkContact(texture2d<uint, access::read> guide, int2 at, InkPlace here, constant InkUniforms& ink, device const uint2* tiles) {
     if (here.empty || here.look == 0u) return 0.0f;
     AnimeLook a = animeLook(here.look, tiles);
@@ -4680,7 +4680,7 @@ inline float inkContact(texture2d<uint, access::read> guide, int2 at, InkPlace h
     float pixels = a.contactSize * ink.view.y * 0.5f * float(ink.size.y) / (ink.more.z > 0.5f ? max(here.away, 1e-4f) : 1.0f);
     if (pixels < 1.5f) return 0.0f;
     pixels = min(pixels, 160.0f);
-    float turn = float((uint(at.x) & 3u) * 4u + ((uint(at.y) * 5u) & 15u)) * 0.1308997f, closed = 0.0f;
+    float turn = float((uint(at.x) & 3u) * 4u + (uint(at.y) & 3u)) * 0.1308997f, closed = 0.0f;
     for (uint k = 0u; k < 8u; ++k) {
         float angle = turn + float(k) * 2.3999632f, far = pixels * sqrt((float(k) + 0.5f + 0.06f * float((uint(at.x) + uint(at.y) * 2u) & 3u)) / 8.0f);
         InkPlace p = inkPlace(guide, at + int2(round(float2(cos(angle), sin(angle)) * far)), ink);
@@ -4856,7 +4856,10 @@ kernel void ink_lines_kernel(
     const float scale = float(ink.size.z);
     const float2 middle = (float2(gid) + 0.5f) * scale - 0.5f;
     const int2 near = int2(round(middle)), size = int2(ink.size.xy);
-    const int reach = int(ink.size.w);
+    const int reach = max(int(ink.size.w), 2);
+    // The soft shade comes in a pattern of 4 by 4 pixels. This many to each side, with half the weight at the ends, hold each of its places
+    // equally often, so that none of it shows.
+    const int even = reach & ~1;
     uint folded = 0u;
     float shade = inkFoldShade(guide, clamp(near, int2(0), size - 1), ink, tiles, folded);
     if (shade > 0.0f) color.rgb *= mix(float3(1.0f), animeLook(folded, tiles).shadow, shade);
@@ -4870,8 +4873,11 @@ kernel void ink_lines_kernel(
             int2 at = near + int2(x, y);
             if (any(at < 0) || any(at >= size)) continue;
             uint2 edge = edges.read(uint2(at)).xy;
-            closed += float(edge.x >> 24);
-            looked += 1.0f;
+            if (abs(x) <= even && abs(y) <= even) {
+                float share = (abs(x) == even ? 0.5f : 1.0f) * (abs(y) == even ? 0.5f : 1.0f);
+                closed += share * float(edge.x >> 24);
+                looked += share;
+            }
             if (edge.y == 0u) continue;
             company += min(1.0f, float(as_type<half>(ushort(edge.x & 0xffffu))));
             float over = (float(as_type<half>(ushort(edge.x & 0xffffu))) - length(float2(at) - middle)) / scale + 0.5f - 0.5f / scale;
@@ -4889,10 +4895,10 @@ kernel void ink_lines_kernel(
         if (dark > 0.0f && deep > 0.02f) {
             InkPlace here = inkPlace(guide, clamp(near, int2(0), size - 1), ink);
             float pixels = min(a.contactSize * ink.view.y * 0.5f * float(ink.size.y) / (ink.more.z > 0.5f ? max(here.away, 1e-4f) : 1.0f), 160.0f), around = 0.0f;
-            // The shade comes in a pattern of 4 by 4 pixels. Each of its places is read once here, so that none of it shows.
+            // Every place of the tile is read once, always with the same direction for the surroundings, so that none of the pattern shows.
             float inside = 0.0f;
             for (uint k = 0u; k < 16u; ++k) {
-                int2 place = int2(int(k & 3u), int(k >> 2u)) - 2;
+                int2 place = ((int2(int(k & 3u), int(k >> 2u)) - near + 2) & 3) - 2;
                 float angle = (float((k * 7u) & 15u) + 0.5f) * 0.3926991f;
                 int2 ring = int2(round(float2(cos(angle), sin(angle)) * pixels * ((k & 1u) != 0u ? 0.55f : 0.38f) * 0.25f)) * 4;
                 inside += float(edges.read(uint2(clamp(near + place, int2(0), size - 1))).x >> 24) / 4080.0f;

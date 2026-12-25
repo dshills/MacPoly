@@ -319,7 +319,7 @@ final class AnimeLookTests: XCTestCase {
             func red(_ contact: Double) throws -> Int {
                 let part = drawn("Part", [0.8, 0.5, 0.2], .hair) {
                     ($0.tones, $0.shine, $0.paper, $0.folds, $0.line, $0.gradient, $0.rim, $0.receivedShadow, $0.bounce) = (2, .none, 0, 0, 0, 0, 0, 0, 0)
-                    ($0.shadowEdge, $0.contact, $0.contactSize) = (-1, contact, 0.5)
+                    ($0.shadowEdge, $0.contact, $0.contactSize, $0.shadow, $0.accent) = (-1, contact, 0.5, [0.62, 0.38, 0.27], [0.36, 0.19, 0.15])
                 }
                 let side = 1 + gap / 2
                 let made = scene([(.cube(size: [6, 6, 0.1]), .identity, part), (.cube(size: [2, 6, 0.5]), Transform(translation: [-side, 0, 0.25]), part),
@@ -333,6 +333,29 @@ final class AnimeLookTests: XCTestCase {
         print("ANIME gaps: \(narrow) darker in a narrow groove, \(wide) in a wide one")
         XCTAssertGreaterThan(narrow, 20)
         XCTAssertLessThan(wide, 6)
+    }
+
+    /// The soft shade is looked up in a pattern of pixels. None of it may show, however dark the tone is.
+    func testSoftShadeHasNoDots() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device), size = 240
+        for (contact, line) in [(1.0, 1.0), (1.7, 1.0), (2.0, 1.0), (1.7, 0.0), (1.7, 3.0)] {
+            let part = drawn("Part", [0.9, 0.7, 0.4], .hair) {
+                ($0.shine, $0.paper, $0.folds, $0.gradient, $0.rim, $0.receivedShadow, $0.bounce, $0.shadowEdge) = (.none, 0, 0, 0, 0, 0, 0, -1)
+                ($0.contact, $0.contactSize, $0.line, $0.shadow, $0.accent) = (contact, 0.5, line, [0.62, 0.38, 0.27], [0.36, 0.19, 0.15])
+            }
+            // Everything is the same along the groove, so the picture must be too.
+            let made = scene([(.cube(size: [6, 9, 0.1]), .identity, part), (.cube(size: [2, 9, 0.5]), Transform(translation: [-1.25, 0, 0.25]), part),
+                              (.cube(size: [2, 9, 0.5]), Transform(translation: [1.25, 0, 0.25]), part)], sun: [0, 1, 6])
+            let bytes = try live.renderFrame(packet: packet(made, from: [0, 0, 9], to: .zero, lens: 90, aspect: 1), settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            var worst = 0
+            for x in 112..<128 {
+                let along = (100..<140).map { Int(bytes[($0 * size + x) * 4 + 1]) }
+                worst = max(worst, along.max()! - along.min()!)
+            }
+            print("ANIME dots at \(contact), line \(line): \(worst)")
+            XCTAssertLessThanOrEqual(worst, 2, "Contact \(contact), line \(line)")
+        }
     }
 
     /// Broad folds get their shadows. Ripples much finer than the fold size, as in a frill, get none instead of grainy spots.

@@ -100,12 +100,12 @@ public struct AnimeLook: Sendable, Hashable, Codable {
             (line, innerLine, folds, gradient, bounce, contact) = (0.6, 0.4, 0, 0.5, 0.2, 0.4)
             ink = SIMD3(0.05, 0.016, 0.014)
         case .hair:
-            shadow = SIMD3(0.62, 0.38, 0.27)
-            accent = SIMD3(0.36, 0.19, 0.15)
-            (shine, shineStrength, shineSize, paper) = (.band, 0.55, 0.35, 0.1)
-            (softness, gradient) = (0.12, 0.9)
-            // Dark gaps between strands, above all in a braid.
-            (contact, contactSize) = (1.7, 0.025)
+            // One calm mass. Darker tones or a contact above 1 draw every strand by itself, which looks stripy in a fringe.
+            shadow = SIMD3(0.86, 0.70, 0.50)
+            accent = SIMD3(0.80, 0.62, 0.42)
+            (shine, shineStrength, shineSize, paper) = (.band, 0.3, 0.35, 0.1)
+            (softness, gradient, receivedShadow) = (0.12, 0.9, 0.5)
+            (contact, contactSize) = (0.6, 0.025)
             ink = SIMD3(0.055, 0.018, 0.009)
         case .leather:
             shadow = SIMD3(0.42, 0.30, 0.32)
