@@ -678,7 +678,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
     /// Draws everything that stops light, or with `clear` everything that takes only some of it.
     private func drawCasters(_ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, frame: FrameUniforms, clear: Bool, windowed: Bool,
-                             forRender: Bool, table: ViewportDrawTable?, binder: MaterialBinder, meshes: inout [String: PassMesh]) -> Bool {
+                             forRender: Bool, table: ViewportDrawTable?, binder: MaterialBinder, meshes: inout [String: PassMesh],
+                             reaches: ((RenderInstance) -> Bool)? = nil) -> Bool {
         var complete = true, frame = frame
         Self.bindOrdinary(encoder)
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
@@ -686,6 +687,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let reach = simd_length(SIMD3(light[0][0], light[1][0], light[2][0]))
         for instance in packet.instances {
             guard forRender ? instance.renderVisible : instance.viewportVisible else { continue }
+            if let reaches, !reaches(instance) { continue }
             if windowed {
                 // A sharper picture needs only what throws a shadow into it.
                 let at = light * SIMD4(SIMD3<Float>(instance.worldBounds.center - packet.cameraPositionWorld), 1)
@@ -720,6 +722,40 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
         drawBatches(.shadow, encoder, packet: packet, table: table, forRender: forRender, clearShadow: clear, binder: binder)
+        return complete
+    }
+
+    // MARK: - Shadows of Lamps
+
+    /// Draws what each lamp of the plan sees. Clear and see-through things throw no shadow here. Returns false when something was missing.
+    @discardableResult
+    func encodeLampShadows(_ plan: LampShadowPlan, texture: any MTLTexture, commandBuffer: any MTLCommandBuffer, packet: RenderPacket,
+                           frameUniforms: FrameUniforms, viewportTable: ViewportDrawTable? = nil) -> Bool {
+        let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
+        guard let maps = table?.paintMaps ?? cache.maps(packet) else { return false }
+        var meshes: [String: PassMesh] = [:], complete = true
+        for lamp in plan.lamps {
+            for side in lamp.pictures.indices where lamp.pictures[side] != LampShadowPlan.empty {
+                let pass = MTLRenderPassDescriptor()
+                pass.depthAttachment.texture = texture
+                pass.depthAttachment.slice = Int(lamp.pictures[side])
+                pass.depthAttachment.loadAction = .clear
+                pass.depthAttachment.storeAction = .store
+                pass.depthAttachment.clearDepth = 1
+                guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
+                encoder.label = "MacPoly.LampShadow"
+                encoder.setRenderPipelineState(pipelines.shadowPipeline)
+                encoder.setDepthStencilState(pipelines.depthLessWrite)
+                encoder.setDepthBias(1, slopeScale: 1, clamp: 0.002)
+                let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
+                binder.pipelines = (pipelines.shadowOpaquePipeline, pipelines.shadowOpaquePipeline, pipelines.shadowPipeline)
+                var frame = frameUniforms
+                frame.lightViewProjMatrix = lamp.matrix(side, from: packet.cameraPositionWorld)
+                complete = drawCasters(encoder, packet: packet, frame: frame, clear: false, windowed: false, forRender: plan.forRender, table: table,
+                                       binder: binder, meshes: &meshes, reaches: { lamp.sees($0.worldBounds, side: side) }) && complete
+                encoder.endEncoding()
+            }
+        }
         return complete
     }
 
@@ -759,7 +795,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         showsVolumes: Bool = true,
         volumePicture: Int? = nil,
         volumeRest: VolumeRest? = nil,
-        closeShadow: CloseShadow? = nil
+        closeShadow: CloseShadow? = nil,
+        lampShadows: LampShadows? = nil,
+        fewerSamples: Bool = false,
+        turn: Float = 0
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
@@ -886,7 +925,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
         // The same for a sun with a width. If that fails, its shadow has a sharp edge.
         let softSun = stage == nil && !studio && shadowMap != nil && frame.shadowUse.w > 0
-        if softSun, let soft = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: false, colors: false, drawn: maps.hasInk, softSun: true) {
+        // Lamps throw shadows only in the light of the project itself.
+        let castLamps = stage == nil && !studio && frame.diagnosticMode == 0 ? lampShadows : nil
+        let lights = castLamps?.mark(lights) ?? lights
+        if softSun || castLamps != nil, let soft = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: false, colors: false, drawn: maps.hasInk, softSun: softSun, lamps: castLamps != nil) {
             surface = soft
         }
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
@@ -902,6 +944,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             var close = closeShadow?.area.uniforms(light: frame.lightViewProjMatrix) ?? CloseShadowUniforms()
             encoder.setFragmentBytes(&close, length: MemoryLayout<CloseShadowUniforms>.stride, index: 19)
             encoder.setFragmentTexture(closeShadow?.texture ?? fallbackShadowTexture, index: 18)
+            if let castLamps {
+                var shadows = castLamps.uniforms(from: packet.cameraPositionWorld, turn: turn, fewer: fewerSamples)
+                encoder.setFragmentBytes(&shadows, length: MemoryLayout<LampShadowUniforms>.stride, index: 20)
+                encoder.setFragmentTexture(castLamps.texture, index: 17)
+            }
             encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
             lights.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -918,7 +965,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
         let showsPointLight = frame.flags & FrameUniforms.flagBakedLight != 0 && !maps.pointLights.isEmpty
         let painted = studio || maps.pointColors.isEmpty && !showsPointLight ? nil
-            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, softSun: softSun)
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, softSun: softSun, lamps: castLamps != nil)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
@@ -929,7 +976,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Glass and water wait until everything they may show is drawn.
         let glass = maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
             && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
-            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, softSun: softSun) : nil
+            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, softSun: softSun, lamps: castLamps != nil) : nil
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], _ part: SurfacePart, exits: Bool = false, batches: Bool = true) {
             var cursor = 0

@@ -422,6 +422,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var awaitsShadows = false
     private var closeShadow: CloseShadow?
     private var drawnCloseShadow: ShadowScene?
+    private let lampShadows = KeptLampShadows()
     private(set) var shadowPassCount = 0
 
     /// Draws fewer pixels while the camera moves, if that is needed to keep up, and all of them when it stops.
@@ -814,7 +815,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             Task { @MainActor [weak self] in
                 self?.lastGPUDurationMs = seconds * 1000
                 // A discarded frame may have taken its shadow map with it.
-                if failed { self?.drawnShadow = nil; self?.drawnCloseShadow = nil }
+                if failed { self?.drawnShadow = nil; self?.drawnCloseShadow = nil; self?.lampShadows.lost() }
                 if let self, self.deferredDraw { self.requestRedraw() }
             }
         }
@@ -977,6 +978,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             closeUpdate = prepareCloseShadow(shadowScene, setup: setup, packet: packet, encoder: encoder, commandBuffer: cmdBuf,
                                              forRender: isShotPreview, drawing: drawing)
 
+            // 1c. What the strongest lamps see, only in the light of the project itself.
+            let castLamps = stageFrame == nil && isLit && effectiveRasterMode == .sceneLit && !packet.environment.studioPreviewOverride
+                ? lampShadows.prepare(packet, forRender: isShotPreview, frame: setup.frame, encoder: encoder, commandBuffer: cmdBuf, table: drawing) : nil
+
             // 2. Main Linear HDR Scene Pass
             volumeRest.start()
             volumeAverage.pictureChanged(at: CACurrentMediaTime())
@@ -1002,7 +1007,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 showsVolumes: volumesAreReady(packet, device: dev, traced: false),
                 volumePicture: averagedPicture,
                 volumeRest: restsVolumes ? volumeRest : nil,
-                closeShadow: closeShadow
+                closeShadow: closeShadow,
+                lampShadows: castLamps,
+                fewerSamples: fewerSamples,
+                turn: refiner?.turn ?? 0
             )
             var drawnParts: (any MTLTexture)?
             if diagnosticMode == .none, effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {
@@ -1559,7 +1567,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             shadingMode: .sceneLit,
             xRay: false,
             forRender: true,
-            includeSelectionTint: false
+            includeSelectionTint: false,
+            lampShadows: packet.environment.studioPreviewOverride ? nil
+                : lampShadows.prepare(packet, forRender: true, frame: setup.frame, encoder: encoder, commandBuffer: cmdBuf, table: nil)
         )
         encoder.encodeResolvePass(
             commandBuffer: cmdBuf,
@@ -1852,6 +1862,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         hdrColorTexture = nil
         depthTexture = nil
         shadowMapTexture = nil
+        lampShadows.forget()
         invalidatePickCache()
         pickIDTexture = nil
         pickDepthTexture = nil

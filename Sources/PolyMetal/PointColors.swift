@@ -45,28 +45,29 @@ enum PointColors {
 typealias SurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState,
                               cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
 
-/// The surface shaders compiled with point colors, the anime look, a soft sun, or several of these, made the first time a scene has some.
+/// The surface shaders compiled with point colors, the anime look, a soft sun, shadows of lamps, or several of these, made the first time a scene has some.
 final class PointColorPipelines: @unchecked Sendable {
     private let library: any MTLLibrary
     private let lock = NSLock()
-    private struct Kind: Hashable { let stage, colors, drawn, softSun: Bool }
+    private struct Kind: Hashable { let stage, colors, drawn, softSun, lamps: Bool }
     private var made: [Kind: SurfacePipelines] = [:]
 
     init(library: any MTLLibrary) { self.library = library }
 
-    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, softSun: Bool = false) throws -> SurfacePipelines {
+    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> SurfacePipelines {
         lock.lock()
         defer { lock.unlock() }
-        let kind = Kind(stage: stage, colors: colors, drawn: drawn, softSun: softSun)
+        let kind = Kind(stage: stage, colors: colors, drawn: drawn, softSun: softSun, lamps: lamps)
         if let ready = made[kind] { return ready }
         func pipeline(cutout: Bool, blended: Bool = false, plain: Bool = false) throws -> PendingPipeline {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage, colors = colors, drawn = drawn && !plain, softSun = softSun, plain = plain
+            var cutout = cutout, stage = stage, colors = colors, drawn = drawn && !plain, softSun = softSun, lamps = lamps, plain = plain
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
             constants.setConstantValue(&colors, type: .bool, index: 2)
             constants.setConstantValue(&plain, type: .bool, index: 4)
             constants.setConstantValue(&drawn, type: .bool, index: 8)
+            constants.setConstantValue(&lamps, type: .bool, index: 13)
             constants.setConstantValue(&softSun, type: .bool, index: 14)
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.label = drawn ? "MacPoly.PBR.Anime" : "MacPoly.PBR.PointColors"
@@ -86,7 +87,7 @@ final class PointColorPipelines: @unchecked Sendable {
         }
         let started = (try pipeline(cutout: false), try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
         // Everything in such a scene takes this path, so plain materials keep their faster shader there.
-        let simple = softSun && !colors ? try pipeline(cutout: false, plain: true) : nil
+        let simple = (softSun || lamps) && !colors ? try pipeline(cutout: false, plain: true) : nil
         let opaque = try started.0.value()
         let ready: SurfacePipelines = (opaque, try simple?.value() ?? opaque, try started.1.value(), try started.2.value())
         made[kind] = ready

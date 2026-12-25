@@ -57,19 +57,19 @@ final class LiveGlass: @unchecked Sendable {
         let surface, plain, exit: any MTLRenderPipelineState
         let painted: (any MTLRenderPipelineState)?
 
-        init?(_ kind: LiveGlass, like target: any MTLTexture, stage: Bool, colors: Bool, softSun: Bool = false) {
-            guard let surface = try? kind.surface(stage: stage, colors: false, softSun: softSun), let plain = try? kind.surface(stage: stage, colors: false, plain: true, softSun: softSun), let exit = try? kind.exit(),
+        init?(_ kind: LiveGlass, like target: any MTLTexture, stage: Bool, colors: Bool, softSun: Bool = false, lamps: Bool = false) {
+            guard let surface = try? kind.surface(stage: stage, colors: false, softSun: softSun, lamps: lamps), let plain = try? kind.surface(stage: stage, colors: false, plain: true, softSun: softSun, lamps: lamps), let exit = try? kind.exit(),
                   let pictures = kind.pictures(like: target) else { return nil }
             self.kind = kind
             self.surface = surface
             self.plain = plain
             self.exit = exit
             self.pictures = pictures
-            painted = colors ? try? kind.surface(stage: stage, colors: true, softSun: softSun) : nil
+            painted = colors ? try? kind.surface(stage: stage, colors: true, softSun: softSun, lamps: lamps) : nil
         }
     }
 
-    private struct Kind: Hashable { let stage, colors, plain, softSun: Bool }
+    private struct Kind: Hashable { let stage, colors, plain, softSun, lamps: Bool }
     private let library: any MTLLibrary
     private let lock = NSLock()
     private var surfaces: [Kind: any MTLRenderPipelineState] = [:]
@@ -78,18 +78,19 @@ final class LiveGlass: @unchecked Sendable {
 
     init(library: any MTLLibrary) { self.library = library }
 
-    func surface(stage: Bool, colors: Bool, plain: Bool = false, softSun: Bool = false) throws -> any MTLRenderPipelineState {
+    func surface(stage: Bool, colors: Bool, plain: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> any MTLRenderPipelineState {
         lock.lock()
         defer { lock.unlock() }
-        let kind = Kind(stage: stage, colors: colors, plain: plain, softSun: softSun)
+        let kind = Kind(stage: stage, colors: colors, plain: plain, softSun: softSun, lamps: lamps)
         if let ready = surfaces[kind] { return ready }
         let constants = MTLFunctionConstantValues()
-        var cutout = !plain, stage = stage, colors = colors, plain = plain, clear = true, softSun = softSun
+        var cutout = !plain, stage = stage, colors = colors, plain = plain, clear = true, softSun = softSun, lamps = lamps
         constants.setConstantValue(&cutout, type: .bool, index: 0)
         constants.setConstantValue(&stage, type: .bool, index: 1)
         constants.setConstantValue(&colors, type: .bool, index: 2)
         constants.setConstantValue(&plain, type: .bool, index: 4)
         constants.setConstantValue(&clear, type: .bool, index: 6)
+        constants.setConstantValue(&lamps, type: .bool, index: 13)
         constants.setConstantValue(&softSun, type: .bool, index: 14)
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "MacPoly.PBR.Clear"

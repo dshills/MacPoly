@@ -637,7 +637,7 @@ struct LightUniform {
     float4 positionAndKind;   // xyz = camera-relative pos, w = kind (0=dir, 1=point, 2=spot)
     float4 directionAndRange; // xyz = light travel dir, w = range (<= 0 infinite)
     float4 colorAndIntensity; // rgb = linear color, w = intensity
-    float4 spotParams;        // x = innerCos, y = outerCos, z = castsShadows, w = 0
+    float4 spotParams;        // x = innerCos, y = outerCos, z = castsShadows (for lamps, one more than the index of their shadow), w = 0
 };
 
 struct ResolveUniforms {
@@ -3806,6 +3806,103 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     return float4(behind.sample(smooth, at, level(scene.ground.w * log2(max(2.0f * pixels, 1.0f)))).rgb, sure);
 }
 
+// Shadows of lamps. See LampShadows.swift, which draws the pictures and has the same layout.
+constant bool kLampShadowsGiven [[function_constant(13)]];
+constant bool kLampShadows = is_function_constant_defined(kLampShadowsGiven) && kLampShadowsGiven;
+
+struct LampShadow {
+    float4 place;     // xyz = position relative to the camera, w = half the size of what glows
+    float4 right;     // w = half the width of a side at a distance of 1
+    float4 up;        // w = nearest distance
+    float4 ahead;     // w = farthest distance
+    uint4 pictures0;  // the picture of the sides ahead, behind, right and left, or 0xffffffff when nothing stands there
+    uint4 pictures1;  // xy = above and below, z = number of sides
+};
+
+struct LampShadows {
+    float4 use; // x = size of a pixel, y = samples to find what is in the way, z = samples of the edge, w = turns their pattern
+    LampShadow lamps[4];
+};
+
+// Where the picture of a lamp shows a place, given from the lamp. `deep` is the distance along the side it lies on.
+inline float2 lampPlace(constant LampShadow& lamp, float3 way, thread uint& picture, thread float& deep) {
+#pragma METAL fp math_mode(relaxed)
+    float3 p = float3(dot(way, lamp.right.xyz), dot(way, lamp.up.xyz), dot(way, lamp.ahead.xyz)), size = abs(p);
+    float2 at;
+    if (lamp.pictures1.z == 1u || (size.z >= size.x && size.z >= size.y)) {
+        bool front = p.z >= 0.0f;
+        deep = size.z;
+        at = float2(front ? p.x : -p.x, p.y);
+        picture = front ? lamp.pictures0.x : lamp.pictures0.y;
+    } else if (size.x >= size.y) {
+        bool front = p.x >= 0.0f;
+        deep = size.x;
+        at = float2(front ? -p.z : p.z, p.y);
+        picture = front ? lamp.pictures0.z : lamp.pictures0.w;
+    } else {
+        bool front = p.y >= 0.0f;
+        deep = size.y;
+        at = float2(p.x, front ? -p.z : p.z);
+        picture = front ? lamp.pictures1.x : lamp.pictures1.y;
+    }
+    at /= max(deep, 1e-5f) * lamp.right.w;
+    return float2(at.x, -at.y) * 0.5f + 0.5f;
+}
+
+// How much of a lamp a place sees. First it looks for what is in the way, then it blurs the edge by the size of the lamp and
+// by how far that is from the surface. Samples lie on the surface's own plane, so a flat surface never shades itself.
+inline float lampShadow(constant LampShadows& shadows, uint index, depth2d_array<float> pictures, sampler compare,
+                        float3 worldPos, float3 n, float2 fragCoord) {
+#pragma METAL fp math_mode(relaxed)
+    constexpr sampler plain(coord::normalized, address::clamp_to_edge, filter::nearest);
+    constant LampShadow& lamp = shadows.lamps[index];
+    float3 way = worldPos - lamp.place.xyz;
+    float away = length(way);
+    if (away < lamp.up.w * 2.0f) return 1.0f;
+    float3 L = way / -away, across, along;
+    float facing = dot(n, L), pixel = 2.0f * lamp.right.w * away * shadows.use.x;
+    way += n * (pixel * (0.75f + 2.25f * sqrt(max(1.0f - facing * facing, 0.0f))) + 0.0005f);
+    makeOrthoBasis(L, across, along);
+    float level = dot(way, n), near = lamp.up.w, far = lamp.ahead.w, narrow = pixel * 1.5f;
+    // Wider would need more samples than a moving view has time for.
+    float search = max(min(lamp.place.w * 1.5f, away * 0.25f), narrow);
+    float turn = (interleavedGradientNoise(fragCoord + float(index) * 17.0f) + shadows.use.w) * (2.0f * kPI);
+
+    int looks = int(shadows.use.y), taps = int(shadows.use.z);
+    float covers = 0.0f, found = 0.0f;
+    #pragma clang loop unroll(disable)
+    for (int k = 0; k < looks; ++k) {
+        float r = sqrt((float(k) + 0.5f) / float(looks)) * search, a = float(k) * 2.39996323f + turn;
+        float3 q = way + across * (cos(a) * r) + along * (sin(a) * r);
+        float onPlane = dot(q, n);
+        if (level * onPlane > 0.0f) q *= clamp(level / onPlane, 0.5f, 2.0f);
+        uint picture; float deep;
+        float2 at = lampPlace(lamp, q, picture, deep);
+        if (picture == 0xffffffffu) continue;
+        float seen = pictures.sample(plain, at, picture);
+        float caster = near * far / max(far - seen * (far - near), 1e-6f);
+        if (caster < deep * 0.9995f) { covers += caster / deep; found += 1.0f; }
+    }
+    if (found < 0.5f) return 1.0f;
+    float part = max(covers / found, 0.02f);
+    float width = clamp(lamp.place.w * (1.0f / part - 1.0f), narrow, search);
+
+    float light = 0.0f;
+    #pragma clang loop unroll(disable)
+    for (int k = 0; k < taps; ++k) {
+        float r = sqrt((float(k) + 0.5f) / float(taps)) * width, a = float(k) * 2.39996323f + turn;
+        float3 q = way + across * (cos(a) * r) + along * (sin(a) * r);
+        float onPlane = dot(q, n);
+        if (level * onPlane > 0.0f) q *= clamp(level / onPlane, 0.5f, 2.0f);
+        uint picture; float deep;
+        float2 at = lampPlace(lamp, q, picture, deep);
+        if (picture == 0xffffffffu) { light += 1.0f; continue; }
+        deep = max(deep * 0.9995f, near);
+        light += pictures.sample_compare(compare, at, picture, far * (deep - near) / ((far - near) * deep));
+    }
+    return light / float(taps);
+}
+
 fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
     bool isFrontFacing [[front_facing]],
@@ -3845,7 +3942,9 @@ fragment float4 pbr_fragment_instanced(
     sampler emissiveSampler [[sampler(4)]],
     sampler shadowSampler [[sampler(5)]],
     sampler hdriSampler [[sampler(6)]],
-    sampler bakedLightSampler [[sampler(7)]]
+    sampler bakedLightSampler [[sampler(7)]],
+    constant LampShadows& lampShadows [[buffer(20), function_constant(kLampShadows)]],
+    depth2d_array<float> lampShadowTex [[texture(17), function_constant(kLampShadows)]]
 ) {
 #pragma METAL fp math_mode(relaxed)
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
@@ -4077,6 +4176,7 @@ fragment float4 pbr_fragment_instanced(
         // legacy single representative sample keeps its original attenuation.
         uint samples = kind == 3u && (frame.flags & 8u) != 0u ? 4u : 1u;
         intensity /= float(samples);
+        float lampSeen = -1.0f; // what the shadow of a lamp lets through, looked up once for all its points
         for (uint tap = 0u; tap < samples; ++tap) {
             float3 L = float3(0.0f, 1.0f, 0.0f);
             float attenuation = 1.0f;
@@ -4169,6 +4269,14 @@ fragment float4 pbr_fragment_instanced(
             float NdotL = max(rawNdotL, 0.0f);
             if (attenuation <= 0.0f || (NdotL <= 0.0f && sssFactor <= 1e-4f)) {
                 continue;
+            }
+
+            if (kLampShadows && kind != 0u && light.spotParams.z > 0.5f) {
+                if (lampSeen < 0.0f) {
+                    lampSeen = lampShadow(lampShadows, uint(light.spotParams.z) - 1u, lampShadowTex, shadowSampler, in.worldPos, geomN, in.position.xy);
+                }
+                shadowFactor *= lampSeen;
+                if (shadowFactor <= 1e-4f) { continue; }
             }
 
             // Relief on a side that faces away from the light must not catch it.
