@@ -246,7 +246,7 @@ def around(angle, y, out):
     return ((TOWER + out) * cos(a), y, (TOWER + out) * sin(a))
 
 
-TAIL = [(*around(33, .12, .62), .02), (*around(38, -.36, .34), .075), (*around(48, -1.02, .24), .125), (*around(63, -1.62, .30), .175), (*around(83, -1.98, .36), .225), (*around(104, -1.95, .42), .275),
+TAIL = [(*around(33, .12, .62), .02), (*around(38, -.36, .34), .020), (*around(48, -1.02, .24), .040), (*around(63, -1.62, .30), .120), (*around(83, -1.98, .36), .225), (*around(104, -1.95, .42), .275),
         (*around(124, -1.52, .47), .32), (*around(142, -.80, .50), .36), (*around(157, .06, .22), .41), (-3.05, .62, .95, .47), (-2.35, 1.22, .42, .58)]
 TRUNK = [(-1.45, 1.95, .05, .74), (-.35, 2.42, 0, .84), (.75, 2.85, 0, .90), (1.62, 3.38, 0, .84)]
 NECK = [(2.32, 4.08, .02, .66), (2.74, 4.86, .06, .545), (2.74, 5.68, .12, .475), (2.52, 6.42, .20, .425), (2.70, 7.12, .30, .385), (3.32, 7.50, .42, .345), (4.00, 7.36, .55, .31)]
@@ -263,6 +263,7 @@ def nearest(p):
     return SPINE.s[i]
 
 
+TAIL_END = 1.35          # here the skin of the tail ends and the spade grows out of it
 PELVIS, CHEST, NAPE = nearest((-1.45, 1.95, .05)), nearest((1.62, 3.38, 0)), nearest((2.32, 4.08, .02))
 
 
@@ -413,7 +414,7 @@ def unfold(rows, around_):
     return rows
 
 
-def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, belly=False, far=lambda s, r: r * 1.5 + .28, grow=1.02, tiles=None, dense=None, wider=0.0):
+def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, belly=False, far=lambda s, r: r * 1.5 + .28, grow=1.02, tiles=None, dense=None, wider=0.0, begin=-1.0):
     """Skin over a field, as rings around a rail. Pictures repeat so that `columns` scales go once around.
     The seam lies on the belly. columns and wider may be functions of the place, then rows of scales spread apart evenly from the outer side.
     Tips of scales point to the start of the rail when belly is True, else to its end."""
@@ -456,7 +457,8 @@ def sweep(m, field, rail, stations, around_, columns, first=0.0, last=None, bell
             color = mix(mix(EMERALD, SHEEN, patch * .8), BRONZE, low * .8)
             line.append(m.point(p, color, ((a / tau + (0 if callable(columns) else .5) - outside * sin(a) / tau) * across / tiles[0], (-v if belly else v))))
         ids.append(line)
-    for a, b in zip(ids, ids[1:]):
+    for i, (a, b) in enumerate(zip(ids, ids[1:])):
+        if lerp(first, last, i / stations) < begin: continue
         for k in range(around_): m.face((a[k], a[k + 1], b[k + 1], b[k]), 0, True)
     return m
 
@@ -472,7 +474,7 @@ def hide():
     """The skin of the trunk, from the tail to the skull."""
     m, f = Skin(), body_field()
     n = len(m.faces)
-    sweep(m, f, SPINE, 66, 18, 30, .02, None, True, lambda s, r: r * 1.9 + .25 if s < PELVIS - .6 or s > NAPE else 1.75)
+    sweep(m, f, SPINE, 66, 18, 30, .02, None, True, lambda s, r: r * 1.9 + .25 if s < PELVIS - .6 or s > NAPE else 1.75, begin=TAIL_END)
     outward(m, n)
     return m
 
@@ -618,6 +620,8 @@ def belly_plates(f):
         limit = belly_from(s) - 5
         rows = [[] for _ in range(3)]
         k = rng.uniform(.82, 1.12)
+        if s < TAIL_END + .45:
+            s += step; continue
         for i in range(n + 1):
             v = 2 * i / n - 1
             a = pi + v * (180 - limit) * pi / 180
@@ -676,17 +680,69 @@ def spines(f):
         p = f.cast(c, up, r * 1.9 + .3 if s < PELVIS - .6 or s > NAPE else 1.7) or add(c, mul(up, r))
         p = sub(p, mul(up, .05))
         lean = mul(d, -1)
-        path = [p, add(p, add(mul(up, high * .55), mul(lean, high * .16))), add(p, add(mul(up, high * .92), add(mul(lean, high * .62), mul(side, rng.uniform(-.05, .05) * high))))]
+        bent = rng.uniform(-.05, .05)
+        if s < TAIL_END + .35:                     # the slim end before the spade is bare
+            s += base * .50 + .03; i += 1; continue
+        # The last blades are small and sit close on the skin.
+        high *= lerp(.42, 1, smoothstep(TAIL_END + .3, TAIL_END + 2.6, s))
+        if s < TAIL_END + 2: p = add(p, mul(up, .05 - min(.05, r * .28)))
+        path = [p, add(p, add(mul(up, high * .55), mul(lean, high * .16))), add(p, add(mul(up, high * .92), add(mul(lean, high * .62), mul(side, bent * high))))]
         horn(m, path, (high * .235, high * .165, .004), mul(BONE_DARK, .8), mix(BONE, IVORY, .25), 4, 3, flat=.34, side=side, power=1.5)
         s += base * .50 + .03
         i += 1
-    # A leaf of blades at the tip of the tail.
-    c, d, up, side, r = SPINE.frame(.42)
-    for k in range(4):
-        c, d, up, side, r = SPINE.frame(.10 + .17 * k)
-        for w in (-1, 1):
-            q = (.30, .42, .36, .22)[k]
-            horn(m, [c, add(c, add(mul(side, w * q * .55), mul(d, -q * .18))), add(c, add(mul(side, w * q * .85), mul(d, -q * .85)))], (q * .16, q * .13, .003), BONE_DARK, mix(BONE, IVORY, .3), 4, 2, flat=.4, side=up, power=1.4)
+    return m
+
+
+# How far along, half width, half thickness, how far the edge sweeps back, 0 stalk to 1 leaf
+SPADE = [(-.32, .052, .052, 0, 0), (-.08, .066, .066, 0, 0), (.06, .064, .064, 0, 0), (.20, .052, .052, 0, 0), (.32, .054, .054, 0, .1), (.40, .105, .070, .02, .5), (.49, .220, .084, .12, .9), (.58, .345, .088, .28, 1),
+         (.69, .355, .080, .24, 1), (.81, .292, .070, .16, 1), (.95, .204, .056, .09, 1), (1.07, .112, .040, .04, 1), (1.165, .044, .022, .012, .8), (1.21, .015, .012, 0, .5)]
+
+
+def tail_spade(eye, right, above):
+    """The end of the tail: a slim stalk out of the skin that opens into an arrow-shaped leaf of horn and skin.
+    It bends out of the way of the tail and turns its cupped face to the viewer. right and above are the directions of the picture."""
+    m = Skin()
+    c, d, _, _, _ = SPINE.frame(TAIL_END + .30)
+    near = unit(sub(eye, c))
+    start, tail_way = SPINE.frame(TAIL_END)[0], mul(SPINE.frame(TAIL_END)[1], -1)
+    leaf_way = unit(add(mul(right, .87), add(mul(above, .46), mul(near, .10))))
+    spine_ = curve([sub(start, mul(tail_way, .32)), start, add(start, add(mul(tail_way, .17), mul(leaf_way, .06))), add(start, add(mul(tail_way, .20), mul(leaf_way, .32))),
+                    add(start, add(mul(tail_way, .21), mul(leaf_way, .66))), add(start, add(mul(tail_way, .24), mul(leaf_way, 1.02)))], 60)
+    def at(t):          # t in meters from the end of the skin
+        run, last = 0.0, spine_[12]
+        if t <= 0: return add(start, mul(tail_way, t)), tail_way
+        for p, q in zip(spine_[12:], spine_[13:]):
+            step = length(sub(q, p))
+            if run + step >= t: return mix(p, q, (t - run) / step), unit(sub(q, p))
+            run += step
+        return add(spine_[-1], mul(unit(sub(spine_[-1], spine_[-2])), t - run)), unit(sub(spine_[-1], spine_[-2]))
+    face_ = unit(add(near, add(mul(above, .34), mul(right, .12))))          # a little up, so the light of the fire runs over it
+    # Places across: the front with a close row at the ridge, then the back.
+    places = [(x, 1) for x in (.93, .74, .42, .13, 0, -.13, -.42, -.74, -.93)] + [(-1, 0), (-.72, -1), (-.25, -1), (.25, -1), (.72, -1), (1, 0)]
+    n, rings = len(places), []
+    skin, gold, dark = mix(EMERALD, SHEEN, .45), (.66, .39, .075), mul(EMERALD, .75)
+    for t, w, h, back, leaf in SPADE:
+        p, way = at(t)
+        across = unit(cross(way, face_)); out = cross(across, way)
+        row = []
+        for j in range(n):
+            x, front = places[j]
+            y = front * sqrt(1 - x * x)
+            q = abs(x)
+            # A sharp ridge in the middle, thin toward the edge, and the edges cupped to the viewer.
+            thick = lerp(y, (1 if y > 0 else -1) * (.35 * max(0, 1 - q / .30) + .35 * (1 - q) ** 1.5 + .30 * (1 - q * q)) if abs(y) > 1e-6 else 0, leaf)
+            place = add(p, add(mul(across, x * w), add(mul(out, thick * h + leaf * .16 * w * q * q), mul(way, -back * q ** 1.6))))
+            edge = smoothstep(.70, .95, q)
+            color = mix(skin, mix(mix(dark, skin, q * .8), gold, max(edge, .75 * smoothstep(.13, 0, q) * (y > 0))), leaf)
+            if t > 1.0: color = mix(color, gold, smoothstep(1.01, 1.17, t))
+            row.append(m.point(place, color))
+        rings.append(row)
+    for a, b in zip(rings, rings[1:]):
+        for j in range(n): m.face((a[j], a[(j + 1) % n], b[(j + 1) % n], b[j]), 0, True)
+    m.face(rings[-1], 0, True)
+    middle = SPINE.frame(TAIL_END)[0]
+    f = m.faces[0]; c0 = mul(tuple(map(sum, zip(*(m.points[i] for i in rings[0])))), 1 / n)
+    if dot(m.normal(f), sub(m.points[f[0]], c0)) < 0: m.faces = [q[::-1] for q in m.faces]
     return m
 
 
@@ -899,9 +955,10 @@ def head_scales(points, faces, f, seed=9):
             pp, nn = (p[0], p[1], p[2] * side), (n[0], n[1], n[2] * side)
             flow = jaw_turn((-1, 0, 0)) if lower else (-1, .10, .12 * side)
             d = unit(sub(flow, mul(nn, dot(flow, nn))))
-            belly = 1.0 if lower and n[1] < -.4 else .15
+            under = smoothstep(.30, -.55, n[1]) if lower else 0            # below the jaw the scales lie flat and turn to bronze little by little
+            belly = lerp(.15, .85, under)
             dark, light = tone(rng, belly, (p[0] * 3, p[1] * 3, p[2] * 3))
-            scale(m, sub(pp, mul(nn, .002)), nn, d, r * 1.62, r * 1.30, r * .27 * rng.uniform(.8, 1.4), dark, light)
+            scale(m, sub(pp, mul(nn, .002)), nn, d, r * 1.62, r * 1.30, r * .27 * rng.uniform(.8, 1.4) * (1 - .72 * under), dark, light)
     return m
 
 
@@ -1820,15 +1877,31 @@ def town(cx, cz, seed=3, count=84):
 
 
 def flame_tongues(seed=2):
-    """A ragged fire for one burning roof: a wide low bed, a few bent tongues and loose licks. All lean with the wind."""
+    """A ragged fire for one burning roof: a wide low bed, a few bent tongues and loose licks. All lean with the wind.
+    Its picture runs from the bed (0) to the tips (1)."""
     m, rng = Skin(), random.Random(seed)
     for k in range(9):
         h = rng.uniform(1.0, 2.4) if k < 5 else rng.uniform(2.4, 5.2)
         w = rng.uniform(1.3, 2.3) if k < 5 else rng.uniform(.6, 1.2)
         px, pz, wind, bend = rng.uniform(-3, 3), rng.uniform(-2.6, 2.6), rng.uniform(.25, .75) * h, rng.uniform(-.5, .5)
         horn(m, [(px, -1, pz), (px + bend, h * .3, pz), (px - bend + wind * .4, h * .65, pz + bend), (px + wind, h, pz)],
-             (w * .7, w * .75, w * .35, .03), (1, .46, .10), (.75, .10, .012), 5, 4)
+             (w * .7, w * .75, w * .35, .03), (1, .46, .10), (.75, .10, .012), 5, 4, count=8)
     return m
+
+
+def roof_fire(size=64):
+    """Rows of linear color for the fires on the roofs: pale gold in the bed, orange, then deep red at the tips, in uneven licks."""
+    rows = []
+    for y in range(size):
+        line = []
+        for x in range(size):
+            u, v = x / size, (y + .5) / size
+            heat = 1.12 - v * 1.05 + .30 * noise(u * 5, v * 3.2, 0, 3) + .16 * noise(u * 11, v * 7, 0, 4) - .22 * abs(2 * u - 1)
+            c = mix((.10, .010, .002), (.62, .115, .012), smoothstep(.02, .40, heat))
+            c = mix(c, (.90, .34, .050), smoothstep(.38, .72, heat))
+            line.append(mix(c, (1.0, .66, .20), smoothstep(.92, 1.30, heat)))
+        rows.append(line)
+    return rows
 
 
 # ---- Fire breath --------------------------------------------------------------------
