@@ -1682,8 +1682,16 @@ type CharacterAddColors struct {
 	EyeWhites *string `json:"eyeWhites,omitempty"`
 	// Color of the eyes, such as #c98a5e.
 	Eyes *string `json:"eyes,omitempty"`
+	// Color of the glints, such as #c98a5e. Not for lowPoly.
+	Glints *string `json:"glints,omitempty"`
 	// Color of the hair, such as #c98a5e.
 	Hair *string `json:"hair,omitempty"`
+	// Color of the irisrims, such as #c98a5e. Not for lowPoly.
+	IrisRims *string `json:"irisRims,omitempty"`
+	// Color of the lashes, such as #c98a5e. Not for lowPoly.
+	Lashes *string `json:"lashes,omitempty"`
+	// Color of the lines, such as #c98a5e. Not for lowPoly.
+	Lines *string `json:"lines,omitempty"`
 	// Color of the lips, such as #c98a5e.
 	Lips *string `json:"lips,omitempty"`
 	// Color of the mouth, such as #c98a5e.
@@ -1711,6 +1719,8 @@ type CharacterAddTool struct {
 	Detail *string `json:"detail,omitempty"`
 	// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
 	Expressions *bool `json:"expressions,omitempty"`
+	// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
+	FaceStyle *string `json:"faceStyle,omitempty"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1799,6 +1809,60 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_check", settings)
 }
 
+// CharacterHairLayers is one part of CharacterHairLayers.
+type CharacterHairLayers struct {
+	// The layer to change, such as Fringe. A name that no layer has makes a new one.
+	Name string `json:"name"`
+	// How far a lock swings to one side and back on its way. 0 to 1.
+	Bend *float64 `json:"bend,omitempty"`
+	// How far the locks of a guide come together at the tip. 0 to 1.
+	Bunch *float64 `json:"bunch,omitempty"`
+	// 0 is straight, 1 winds in ringlets. 0 to 1.
+	Curl *float64 `json:"curl,omitempty"`
+	// How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.
+	Depth *float64 `json:"depth,omitempty"`
+	// Curves that the locks follow. Replaces all guides of the layer.
+	Guides [][]Vector `json:"guides,omitempty"`
+	// locks are solid pointed locks. braid is a plaited braid along each guide. One of: locks, braid.
+	Kind *string `json:"kind,omitempty"`
+	// For a new layer: the layer it starts as.
+	Like *string `json:"like,omitempty"`
+	// How many locks follow each guide. 1 to 24.
+	Locks *int `json:"locks,omitempty"`
+	// How far the locks differ in length and place. 0 to 1.
+	Mess *float64 `json:"mess,omitempty"`
+	// Also grows on the other side of the head.
+	Mirrored *bool `json:"mirrored,omitempty"`
+	// How often the strands of a braid cross. 1 to 30.
+	Plaits *float64 `json:"plaits,omitempty"`
+	// Takes the layer away.
+	Remove *bool `json:"remove,omitempty"`
+	// Its new name.
+	Rename *string `json:"rename,omitempty"`
+	// Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.
+	Ribbon *bool `json:"ribbon,omitempty"`
+	// Another number lays the locks a little differently.
+	Seed *int `json:"seed,omitempty"`
+	// How tall the band of light across the locks is. 0 leaves it out. 0 to 1.
+	Shine *float64 `json:"shine,omitempty"`
+	// Into how many points the tip of a lock divides. 1 to 6.
+	Split *int `json:"split,omitempty"`
+	// How far the locks of a guide lie apart at the root. 0 to 0.4.
+	Spread *float64 `json:"spread,omitempty"`
+	// Fine strands that leave each guide and go their own way. 0 to 12.
+	Strays *int `json:"strays,omitempty"`
+	// 0 stays wide and closes in a short point, 1 narrows all the way. 0 to 1.
+	Taper *float64 `json:"taper,omitempty"`
+	// How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.
+	Thickness *float64 `json:"thickness,omitempty"`
+	// How long the loose end of a braid is. 1 is the height of the head. 0 to 2.
+	Tuft *float64 `json:"tuft,omitempty"`
+	// How often a lock turns around itself, to one side or the other. -3 to 3.
+	Twist *float64 `json:"twist,omitempty"`
+	// Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.
+	Width *float64 `json:"width,omitempty"`
+}
+
 // CharacterHairTool holds the settings of Tools.CharacterHair.
 type CharacterHairTool struct {
 	// Name or UUID of the character, its armature or its hair.
@@ -1811,6 +1875,8 @@ type CharacterHairTool struct {
 	Density *float64 `json:"density,omitempty"`
 	// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
 	Finish *string `json:"finish,omitempty"`
+	// Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
+	Layers []CharacterHairLayers `json:"layers,omitempty"`
 	// 0.3 to 3, where 1 is usual for the style.
 	Length *float64 `json:"length,omitempty"`
 	// 0 tidy to 1 wild.
@@ -1819,8 +1885,12 @@ type CharacterHairTool struct {
 	Part *float64 `json:"part,omitempty"`
 	// Another number lays the locks a little differently.
 	Seed *int `json:"seed,omitempty"`
-	// The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid.
+	// For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
+	Stiffness *float64 `json:"stiffness,omitempty"`
+	// The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail.
 	Style *string `json:"style,omitempty"`
+	// For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
+	Swing *float64 `json:"swing,omitempty"`
 	// 0.3 to 2.5, where 1 is usual for the style.
 	Volume *float64 `json:"volume,omitempty"`
 }
@@ -1875,7 +1945,9 @@ type CharacterRuffleTool struct {
 	Edge *string `json:"edge,omitempty"`
 	// 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
 	Evenness *float64 `json:"evenness,omitempty"`
-	// 0 falls straight, 1 stands far out. 0.0 to 1.0.
+	// Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.
+	Facing *float64 `json:"facing,omitempty"`
+	// 0 hangs straight down, 1 stands far out. 0.0 to 1.0.
 	Flare *float64 `json:"flare,omitempty"`
 	// How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
 	Fullness *float64 `json:"fullness,omitempty"`
@@ -1883,29 +1955,102 @@ type CharacterRuffleTool struct {
 	Layers *int `json:"layers,omitempty"`
 	// How long it is, where 1 is usual for the place. 0.3 to 2.0.
 	Length *float64 `json:"length,omitempty"`
+	// Lets the hems fly up, as in a turn. 0.0 to 1.0.
+	Lift *float64 `json:"lift,omitempty"`
 	// How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.
 	Opening *float64 `json:"opening,omitempty"`
-	// For add: a skirt at the waist, a collar at the neck, or cuffs at both wrists. One of: waist, neck, wrists.
+	// For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists.
 	Place *string `json:"place,omitempty"`
 	// How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
 	Points *float64 `json:"points,omitempty"`
+	// A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. One of: none, cardSuits, trim, dots, stripes, checks.
+	Print *string `json:"print,omitempty"`
 	// How much shorter it is in front than behind. 0.0 to 0.8.
 	Rise *float64 `json:"rise,omitempty"`
 	// Name or UUID of the ruffle to change or remove.
 	Ruffle *string `json:"ruffle,omitempty"`
 	// Another number gives other folds, 0 to 1000000.
 	Seed *int `json:"seed,omitempty"`
+	// How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
+	Spread *float64 `json:"spread,omitempty"`
+	// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0.
+	Start *float64 `json:"start,omitempty"`
 	// A line of stitches above the edge.
 	Stitches *bool `json:"stitches,omitempty"`
+	// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
+	Swirl *float64 `json:"swirl,omitempty"`
+	// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
+	Top *float64 `json:"top,omitempty"`
 	// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
 	Triangles *int `json:"triangles,omitempty"`
 	// Lace and stitches, such as #fff8e8.
 	Trim *string `json:"trim,omitempty"`
 }
 
-// CharacterRuffle: Gather cloth into folds on a character: layered skirts, overskirts, frilled collars and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+// CharacterRuffle: Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
 func (t Tools) CharacterRuffle(settings CharacterRuffleTool) (*ToolReply, error) {
 	return t.scene.Tool("character_ruffle", settings)
+}
+
+// CharacterFaceTool holds the settings of Tools.CharacterFace.
+type CharacterFaceTool struct {
+	// Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+	Character string `json:"character"`
+	// How strong the look is, 0 to 1. Default 1.
+	Amount *float64 `json:"amount,omitempty"`
+	// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+	BrowHeight *float64 `json:"browHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Thinner or stronger brows.
+	BrowThickness *float64 `json:"browThickness,omitempty"`
+	// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+	BrowTilt *float64 `json:"browTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+	Cheeks *float64 `json:"cheeks,omitempty"`
+	// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+	Chin *float64 `json:"chin,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+	EyeHeight *float64 `json:"eyeHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+	EyeLevel *float64 `json:"eyeLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+	EyeSpacing *float64 `json:"eyeSpacing,omitempty"`
+	// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+	EyeTilt *float64 `json:"eyeTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider eyes.
+	EyeWidth *float64 `json:"eyeWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+	FaceLength *float64 `json:"faceLength,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+	FaceWidth *float64 `json:"faceWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
+	Highlight *float64 `json:"highlight,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger iris.
+	Iris *float64 `json:"iris,omitempty"`
+	// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+	Jaw *float64 `json:"jaw,omitempty"`
+	// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+	Lashes *float64 `json:"lashes,omitempty"`
+	// -1 to 1, 0 is the plain style. A thin line, or full lips.
+	Lips *float64 `json:"lips,omitempty"`
+	// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
+	Look *string `json:"look,omitempty"`
+	// -1 to 1, 0 is the plain style. The mouth lower or higher.
+	MouthLevel *float64 `json:"mouthLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or wider mouth.
+	MouthWidth *float64 `json:"mouthWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. The nose lower or higher.
+	NoseLevel *float64 `json:"noseLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger nose.
+	NoseSize *float64 `json:"noseSize,omitempty"`
+	// True starts from the plain style before the settings below are used. Default false: what is not named stays.
+	Reset *bool `json:"reset,omitempty"`
+	// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+	UpperLid *float64 `json:"upperLid,omitempty"`
+}
+
+// CharacterFace: Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+func (t Tools) CharacterFace(settings CharacterFaceTool) (*ToolReply, error) {
+	return t.scene.Tool("character_face", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.

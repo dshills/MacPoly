@@ -1485,6 +1485,7 @@ typedef struct {
     const char *colors; /* JSON. */
     const char *detail; /* lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_flag expressions; /* Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
+    const char *face_style; /* natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
@@ -1505,6 +1506,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
     mp_set_json(&w, "colors", settings.colors);
     mp_set_text(&w, "detail", settings.detail);
     mp_set_flag(&w, "expressions", settings.expressions);
+    mp_set_text(&w, "faceStyle", settings.face_style);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
@@ -1582,11 +1584,14 @@ typedef struct {
     mp_number curl; /* 0 straight to 1 curly. */
     mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
     const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */
+    const char *layers; /* JSON. Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
     mp_number length; /* 0.3 to 3, where 1 is usual for the style. */
     mp_number mess; /* 0 tidy to 1 wild. */
     mp_number part; /* Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
     mp_integer seed; /* Another number lays the locks a little differently. */
-    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid. */
+    mp_number stiffness; /* For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
+    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail. */
+    mp_number swing; /* For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
     mp_number volume; /* 0.3 to 2.5, where 1 is usual for the style. */
 } mp_tool_character_hair_settings;
 /* Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
@@ -1597,11 +1602,14 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_number(&w, "curl", settings.curl);
     mp_set_number(&w, "density", settings.density);
     mp_set_text(&w, "finish", settings.finish);
+    mp_set_json(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "mess", settings.mess);
     mp_set_number(&w, "part", settings.part);
     mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "stiffness", settings.stiffness);
     mp_set_text(&w, "style", settings.style);
+    mp_set_number(&w, "swing", settings.swing);
     mp_set_number(&w, "volume", settings.volume);
     return mp_tool(scene, "character_hair", mp_end(&w));
 }
@@ -1643,21 +1651,28 @@ typedef struct {
     mp_number depth; /* How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
     const char *edge; /* plain, a folded hem, or lace with holes. One of: plain, folded, lace. */
     mp_number evenness; /* 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
-    mp_number flare; /* 0 falls straight, 1 stands far out. 0.0 to 1.0. */
+    mp_number facing; /* Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0. */
+    mp_number flare; /* 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
     mp_number fullness; /* How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
     mp_integer layers; /* Tiers above each other, 1 to 8. */
     mp_number length; /* How long it is, where 1 is usual for the place. 0.3 to 2.0. */
+    mp_number lift; /* Lets the hems fly up, as in a turn. 0.0 to 1.0. */
     mp_number opening; /* How much of the way around stays open in front, for an overskirt. 0.0 to 0.7. */
-    const char *place; /* For add: a skirt at the waist, a collar at the neck, or cuffs at both wrists. One of: waist, neck, wrists. */
+    const char *place; /* For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists. */
     mp_number points; /* How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
+    const char *print; /* A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. One of: none, cardSuits, trim, dots, stripes, checks. */
     mp_number rise; /* How much shorter it is in front than behind. 0.0 to 0.8. */
     const char *ruffle; /* Name or UUID of the ruffle to change or remove. */
     mp_integer seed; /* Another number gives other folds, 0 to 1000000. */
+    mp_number spread; /* How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
+    mp_number start; /* How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0. */
     mp_flag stitches; /* A line of stitches above the edge. */
+    mp_number swirl; /* How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
+    mp_number top; /* How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
     mp_integer triangles; /* The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
     const char *trim; /* Lace and stitches, such as #fff8e8. */
 } mp_tool_character_ruffle_settings;
-/* Gather cloth into folds on a character: layered skirts, overskirts, frilled collars and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
+/* Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
 static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_character_ruffle_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -1666,20 +1681,87 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "depth", settings.depth);
     mp_set_text(&w, "edge", settings.edge);
     mp_set_number(&w, "evenness", settings.evenness);
+    mp_set_number(&w, "facing", settings.facing);
     mp_set_number(&w, "flare", settings.flare);
     mp_set_number(&w, "fullness", settings.fullness);
     mp_set_integer(&w, "layers", settings.layers);
     mp_set_number(&w, "length", settings.length);
+    mp_set_number(&w, "lift", settings.lift);
     mp_set_number(&w, "opening", settings.opening);
     mp_set_text(&w, "place", settings.place);
     mp_set_number(&w, "points", settings.points);
+    mp_set_text(&w, "print", settings.print);
     mp_set_number(&w, "rise", settings.rise);
     mp_set_text(&w, "ruffle", settings.ruffle);
     mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "spread", settings.spread);
+    mp_set_number(&w, "start", settings.start);
     mp_set_flag(&w, "stitches", settings.stitches);
+    mp_set_number(&w, "swirl", settings.swirl);
+    mp_set_number(&w, "top", settings.top);
     mp_set_integer(&w, "triangles", settings.triangles);
     mp_set_text(&w, "trim", settings.trim);
     return mp_tool(scene, "character_ruffle", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Required. Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
+    mp_number amount; /* How strong the look is, 0 to 1. Default 1. */
+    mp_number brow_height; /* -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
+    mp_number brow_thickness; /* -1 to 1, 0 is the plain style. Thinner or stronger brows. */
+    mp_number brow_tilt; /* -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
+    mp_number cheeks; /* -1 to 1, 0 is the plain style. Flatter or fuller cheeks. */
+    mp_number chin; /* -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
+    mp_number eye_height; /* -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
+    mp_number eye_level; /* -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */
+    mp_number eye_spacing; /* -1 to 1, 0 is the plain style. Eyes closer together, or farther apart. */
+    mp_number eye_tilt; /* -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp. */
+    mp_number eye_width; /* -1 to 1, 0 is the plain style. Narrower or wider eyes. */
+    mp_number face_length; /* -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up. */
+    mp_number face_width; /* -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
+    mp_number highlight; /* -1 to 1, 0 is the plain style. No lights in the eyes, or large ones. */
+    mp_number iris; /* -1 to 1, 0 is the plain style. A smaller or larger iris. */
+    mp_number jaw; /* -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
+    mp_number lashes; /* -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
+    mp_number lips; /* -1 to 1, 0 is the plain style. A thin line, or full lips. */
+    const char *look; /* An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce. */
+    mp_number mouth_level; /* -1 to 1, 0 is the plain style. The mouth lower or higher. */
+    mp_number mouth_width; /* -1 to 1, 0 is the plain style. A smaller or wider mouth. */
+    mp_number nose_level; /* -1 to 1, 0 is the plain style. The nose lower or higher. */
+    mp_number nose_size; /* -1 to 1, 0 is the plain style. A smaller or larger nose. */
+    mp_flag reset; /* True starts from the plain style before the settings below are used. Default false: what is not named stays. */
+    mp_number upper_lid; /* -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
+} mp_tool_character_face_settings;
+/* Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step. */
+static inline mp_tool_reply mp_tool_character_face(mp_scene *scene, mp_tool_character_face_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_number(&w, "browHeight", settings.brow_height);
+    mp_set_number(&w, "browThickness", settings.brow_thickness);
+    mp_set_number(&w, "browTilt", settings.brow_tilt);
+    mp_set_number(&w, "cheeks", settings.cheeks);
+    mp_set_number(&w, "chin", settings.chin);
+    mp_set_number(&w, "eyeHeight", settings.eye_height);
+    mp_set_number(&w, "eyeLevel", settings.eye_level);
+    mp_set_number(&w, "eyeSpacing", settings.eye_spacing);
+    mp_set_number(&w, "eyeTilt", settings.eye_tilt);
+    mp_set_number(&w, "eyeWidth", settings.eye_width);
+    mp_set_number(&w, "faceLength", settings.face_length);
+    mp_set_number(&w, "faceWidth", settings.face_width);
+    mp_set_number(&w, "highlight", settings.highlight);
+    mp_set_number(&w, "iris", settings.iris);
+    mp_set_number(&w, "jaw", settings.jaw);
+    mp_set_number(&w, "lashes", settings.lashes);
+    mp_set_number(&w, "lips", settings.lips);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_number(&w, "mouthLevel", settings.mouth_level);
+    mp_set_number(&w, "mouthWidth", settings.mouth_width);
+    mp_set_number(&w, "noseLevel", settings.nose_level);
+    mp_set_number(&w, "noseSize", settings.nose_size);
+    mp_set_flag(&w, "reset", settings.reset);
+    mp_set_number(&w, "upperLid", settings.upper_lid);
+    return mp_tool(scene, "character_face", mp_end(&w));
 }
 
 typedef struct {

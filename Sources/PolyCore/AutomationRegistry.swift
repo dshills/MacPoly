@@ -110,9 +110,14 @@ public enum AutomationRegistry {
         let expressions: Bool?
         let blinks: Bool?
         let detail: String?
+        let faceStyle: String?
+        let amount: Double?
+        let reset: Bool?
         let moves: [String]?
         let finish: String?
         let length, volume, parting, curl, mess, density: Double?
+        let layers: [HairLayerEdit]?
+        let swing, stiffness: Double?
         let seed: Int?
         let outfit: String?
         let pieces, takeOff: [String]?

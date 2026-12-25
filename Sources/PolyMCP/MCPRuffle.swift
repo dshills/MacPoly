@@ -7,9 +7,10 @@ extension MCPToolRegistry {
         var properties: [String: JSONValue] = [
             "character": S.string("Name or UUID of the character, its armature or something it wears."),
             "action": S.string("add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings.", enumValues: ["add", "change", "remove", "list"]),
-            "place": S.string("For add: a skirt at the waist, a collar at the neck, or cuffs at both wrists.", enumValues: Ruffle.Place.allCases.map(\.rawValue)),
+            "place": S.string("For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.", enumValues: Ruffle.Place.allCases.map(\.rawValue)),
             "ruffle": S.string("Name or UUID of the ruffle to change or remove."),
             "layers": S.integer("Tiers above each other, 1 to 8."),
+            "print": S.string("A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks.", enumValues: ClothPrint.allCases.map(\.rawValue)),
             "edge": S.string("plain, a folded hem, or lace with holes.", enumValues: Ruffle.Edge.allCases.map(\.rawValue)),
             "stitches": S.boolean("A line of stitches above the edge."),
             "color": S.string("The cloth, such as #f0e6d2."), "trim": S.string("Lace and stitches, such as #fff8e8."),
@@ -19,7 +20,7 @@ extension MCPToolRegistry {
         for setting in Ruffle.numbers { properties[setting.key] = S.number("\(setting.help) \(setting.range.lowerBound) to \(setting.range.upperBound).") }
         return [MCPToolSchema(
             name: "character_ruffle",
-            description: "Gather cloth into folds on a character: layered skirts, overskirts, frilled collars and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.",
+            description: "Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.",
             inputSchema: S.object(properties: properties, required: ["character", "action"]))]
     }()
 
@@ -40,7 +41,7 @@ extension MCPToolRegistry {
         func report(_ id: ObjectID, _ scene: DocumentSnapshot) -> JSONValue {
             guard let object = scene.objects[id], let ruffle = object.ruffle else { return .null }
             var all: [String: JSONValue] = [
-                "ruffle": .string(object.name), "objectID": .string(id.uuidString), "place": .string(ruffle.place.rawValue), "layers": .int(Int64(ruffle.layers)), "edge": .string(ruffle.edge.rawValue),
+                "ruffle": .string(object.name), "objectID": .string(id.uuidString), "place": .string(ruffle.place.rawValue), "layers": .int(Int64(ruffle.layers)), "print": .string(ruffle.print.rawValue), "edge": .string(ruffle.edge.rawValue),
                 "stitches": .bool(ruffle.isStitched), "seed": .int(Int64(ruffle.seed)), "triangles": .int(Int64(object.kind.meshData.flatMap { scene.meshes[$0.meshID] }?.triangleCount ?? 0)),
                 "materials": .array((object.kind.meshData?.materialSlots ?? []).compactMap { $0.flatMap { scene.materials[$0] }.map { .string($0.name) } })
             ]

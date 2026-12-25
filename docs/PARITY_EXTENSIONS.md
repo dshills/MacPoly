@@ -88,7 +88,7 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `objects.modifier` | `ids`, `kind`, [`index` among those of this kind, `enabled`, `settings`] |
 | `rig.getWeights` | `id`. Gives back `skeletonID`, `bones`, `joints` and `weights`: four bone numbers and four shares for each point. |
 | `rig.setWeights` | `id`, `skeletonID`, `bones`, `joints` (u32), `weights` (f32), [`indices`: only these points, counted from 0] |
-| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`] |
+| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`, `layers`, `swing`, `stiffness`] |
 | `character.blink` | `id`, [`enabled`]. Lets a face blink by itself, or stops it. |
 | `character.dress` | `skeletonID`, [`outfit` (`everyday`, `explorer`, `rider`, `winter`), `pieces`, `takeOff`, `looseness`, `length`, `sleeves`, `color`, `trim`, `triangles`, `replace`] |
 | `scene.arrange` | [`ids`, `collectionIDs`], `place` (`inside`, `before`, `after`), and `toObjectID` or `toCollectionID` |

@@ -106,4 +106,20 @@ final class HairOnClothesTests: XCTestCase {
         let next = try run(scene.dressCommand([Garment(.jacket)], on: hero).command, scene)
         XCTAssertEqual(try mesh(hair, next).contentHashHex, shaped.contentHashHex)
     }
+
+    /// Braids with bones of their own go on following them after a change of clothes.
+    func testSwingingBraidsKeepTheirBonesWhenClothesChange() throws {
+        let hero = ObjectID()
+        var bare = DocumentSnapshot.makeEmpty()
+        bare = try run(bare.characterCommand(CharacterBody(.hero, detail: .medium), name: "Hero", objectID: hero, moves: .init(moves: [.idle])).command, bare)
+        let made = try bare.drawnHairCommand(.twinBraids, on: hero), hair = made.objectID
+        bare = try run(made.command, bare)
+        func bones(_ scene: DocumentSnapshot) throws -> Set<Int> {
+            let binding = try XCTUnwrap(scene.objects[hair]?.kind.meshData?.skinBinding)
+            return binding.vertexWeights.values.reduce(into: []) { all, pull in for k in 0..<4 where pull.weights[k] > 0 { all.insert(Int(pull.jointIndices[k])) } }
+        }
+        let before = try bones(bare), dressed = try run(bare.dressCommand(Outfit.winter.pieces, on: hero).command, bare)
+        XCTAssertGreaterThan(before.count, 3)
+        XCTAssertEqual(try bones(dressed), before)
+    }
 }

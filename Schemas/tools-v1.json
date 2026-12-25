@@ -4244,8 +4244,24 @@
                 "description" : "Color of the eyes, such as #c98a5e.",
                 "type" : "string"
               },
+              "glints" : {
+                "description" : "Color of the glints, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
               "hair" : {
                 "description" : "Color of the hair, such as #c98a5e.",
+                "type" : "string"
+              },
+              "irisRims" : {
+                "description" : "Color of the irisrims, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "lashes" : {
+                "description" : "Color of the lashes, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "lines" : {
+                "description" : "Color of the lines, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
               },
               "lips" : {
@@ -4288,6 +4304,14 @@
           "expressions" : {
             "description" : "Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.",
             "type" : "boolean"
+          },
+          "faceStyle" : {
+            "description" : "natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.",
+            "enum" : [
+              "natural",
+              "anime"
+            ],
+            "type" : "string"
           },
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",
@@ -4584,6 +4608,135 @@
             ],
             "type" : "string"
           },
+          "layers" : {
+            "description" : "Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.",
+            "items" : {
+              "properties" : {
+                "bend" : {
+                  "description" : "How far a lock swings to one side and back on its way. 0 to 1.",
+                  "type" : "number"
+                },
+                "bunch" : {
+                  "description" : "How far the locks of a guide come together at the tip. 0 to 1.",
+                  "type" : "number"
+                },
+                "curl" : {
+                  "description" : "0 is straight, 1 winds in ringlets. 0 to 1.",
+                  "type" : "number"
+                },
+                "depth" : {
+                  "description" : "How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.",
+                  "type" : "number"
+                },
+                "guides" : {
+                  "description" : "Curves that the locks follow. Replaces all guides of the layer.",
+                  "items" : {
+                    "description" : "The points of one guide, from root to tip.",
+                    "items" : {
+                      "description" : "[x, y, z]: x to the left of the head, y up from its middle, z to the face. 1 is the height of the head.",
+                      "items" : {
+                        "type" : "number"
+                      },
+                      "maxItems" : 3,
+                      "minItems" : 3,
+                      "type" : "array"
+                    },
+                    "type" : "array"
+                  },
+                  "type" : "array"
+                },
+                "kind" : {
+                  "description" : "locks are solid pointed locks. braid is a plaited braid along each guide.",
+                  "enum" : [
+                    "locks",
+                    "braid"
+                  ],
+                  "type" : "string"
+                },
+                "like" : {
+                  "description" : "For a new layer: the layer it starts as.",
+                  "type" : "string"
+                },
+                "locks" : {
+                  "description" : "How many locks follow each guide. 1 to 24.",
+                  "type" : "integer"
+                },
+                "mess" : {
+                  "description" : "How far the locks differ in length and place. 0 to 1.",
+                  "type" : "number"
+                },
+                "mirrored" : {
+                  "description" : "Also grows on the other side of the head.",
+                  "type" : "boolean"
+                },
+                "name" : {
+                  "description" : "The layer to change, such as Fringe. A name that no layer has makes a new one.",
+                  "type" : "string"
+                },
+                "plaits" : {
+                  "description" : "How often the strands of a braid cross. 1 to 30.",
+                  "type" : "number"
+                },
+                "remove" : {
+                  "description" : "Takes the layer away.",
+                  "type" : "boolean"
+                },
+                "rename" : {
+                  "description" : "Its new name.",
+                  "type" : "string"
+                },
+                "ribbon" : {
+                  "description" : "Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.",
+                  "type" : "boolean"
+                },
+                "seed" : {
+                  "description" : "Another number lays the locks a little differently.",
+                  "type" : "integer"
+                },
+                "shine" : {
+                  "description" : "How tall the band of light across the locks is. 0 leaves it out. 0 to 1.",
+                  "type" : "number"
+                },
+                "split" : {
+                  "description" : "Into how many points the tip of a lock divides. 1 to 6.",
+                  "type" : "integer"
+                },
+                "spread" : {
+                  "description" : "How far the locks of a guide lie apart at the root. 0 to 0.4.",
+                  "type" : "number"
+                },
+                "strays" : {
+                  "description" : "Fine strands that leave each guide and go their own way. 0 to 12.",
+                  "type" : "integer"
+                },
+                "taper" : {
+                  "description" : "0 stays wide and closes in a short point, 1 narrows all the way. 0 to 1.",
+                  "type" : "number"
+                },
+                "thickness" : {
+                  "description" : "How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.",
+                  "type" : "number"
+                },
+                "tuft" : {
+                  "description" : "How long the loose end of a braid is. 1 is the height of the head. 0 to 2.",
+                  "type" : "number"
+                },
+                "twist" : {
+                  "description" : "How often a lock turns around itself, to one side or the other. -3 to 3.",
+                  "type" : "number"
+                },
+                "width" : {
+                  "description" : "Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.",
+                  "type" : "number"
+                }
+              },
+              "required" : [
+                "name"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
           "length" : {
             "description" : "0.3 to 3, where 1 is usual for the style.",
             "type" : "number"
@@ -4600,8 +4753,12 @@
             "description" : "Another number lays the locks a little differently.",
             "type" : "integer"
           },
+          "stiffness" : {
+            "description" : "For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.",
+            "type" : "number"
+          },
           "style" : {
-            "description" : "The cut. Default short. Another style brings its own curl, mess and part.",
+            "description" : "The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters.",
             "enum" : [
               "short",
               "swept",
@@ -4611,9 +4768,17 @@
               "long",
               "ponytail",
               "bun",
-              "braid"
+              "braid",
+              "twin_braids",
+              "flowing",
+              "layered",
+              "high_ponytail"
             ],
             "type" : "string"
+          },
+          "swing" : {
+            "description" : "For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.",
+            "type" : "number"
           },
           "volume" : {
             "description" : "0.3 to 2.5, where 1 is usual for the style.",
@@ -4752,8 +4917,12 @@
             "description" : "0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.",
             "type" : "number"
           },
+          "facing" : {
+            "description" : "Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.",
+            "type" : "number"
+          },
           "flare" : {
-            "description" : "0 falls straight, 1 stands far out. 0.0 to 1.0.",
+            "description" : "0 hangs straight down, 1 stands far out. 0.0 to 1.0.",
             "type" : "number"
           },
           "fullness" : {
@@ -4768,15 +4937,20 @@
             "description" : "How long it is, where 1 is usual for the place. 0.3 to 2.0.",
             "type" : "number"
           },
+          "lift" : {
+            "description" : "Lets the hems fly up, as in a turn. 0.0 to 1.0.",
+            "type" : "number"
+          },
           "opening" : {
             "description" : "How much of the way around stays open in front, for an overskirt. 0.0 to 0.7.",
             "type" : "number"
           },
           "place" : {
-            "description" : "For add: a skirt at the waist, a collar at the neck, or cuffs at both wrists.",
+            "description" : "For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.",
             "enum" : [
               "waist",
               "neck",
+              "sleeves",
               "wrists"
             ],
             "type" : "string"
@@ -4784,6 +4958,18 @@
           "points" : {
             "description" : "How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.",
             "type" : "number"
+          },
+          "print" : {
+            "description" : "A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks.",
+            "enum" : [
+              "none",
+              "cardSuits",
+              "trim",
+              "dots",
+              "stripes",
+              "checks"
+            ],
+            "type" : "string"
           },
           "rise" : {
             "description" : "How much shorter it is in front than behind. 0.0 to 0.8.",
@@ -4797,9 +4983,25 @@
             "description" : "Another number gives other folds, 0 to 1000000.",
             "type" : "integer"
           },
+          "spread" : {
+            "description" : "How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.",
+            "type" : "number"
+          },
+          "start" : {
+            "description" : "How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. -0.5 to 3.0.",
+            "type" : "number"
+          },
           "stitches" : {
             "description" : "A line of stitches above the edge.",
             "type" : "boolean"
+          },
+          "swirl" : {
+            "description" : "How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.",
+            "type" : "number"
+          },
+          "top" : {
+            "description" : "How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.",
+            "type" : "number"
           },
           "triangles" : {
             "description" : "The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.",
@@ -4816,7 +5018,129 @@
         ],
         "type" : "object"
       },
-      "summary" : "Gather cloth into folds on a character: layered skirts, overskirts, frilled collars and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step."
+      "summary" : "Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "character_face",
+      "settings" : {
+        "properties" : {
+          "amount" : {
+            "description" : "How strong the look is, 0 to 1. Default 1.",
+            "type" : "number"
+          },
+          "browHeight" : {
+            "description" : "-1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.",
+            "type" : "number"
+          },
+          "browThickness" : {
+            "description" : "-1 to 1, 0 is the plain style. Thinner or stronger brows.",
+            "type" : "number"
+          },
+          "browTilt" : {
+            "description" : "-1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.",
+            "type" : "number"
+          },
+          "character" : {
+            "description" : "Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.",
+            "type" : "string"
+          },
+          "cheeks" : {
+            "description" : "-1 to 1, 0 is the plain style. Flatter or fuller cheeks.",
+            "type" : "number"
+          },
+          "chin" : {
+            "description" : "-1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.",
+            "type" : "number"
+          },
+          "eyeHeight" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.",
+            "type" : "number"
+          },
+          "eyeLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes lower or higher in the face.",
+            "type" : "number"
+          },
+          "eyeSpacing" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes closer together, or farther apart.",
+            "type" : "number"
+          },
+          "eyeTilt" : {
+            "description" : "-1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.",
+            "type" : "number"
+          },
+          "eyeWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. Narrower or wider eyes.",
+            "type" : "number"
+          },
+          "faceLength" : {
+            "description" : "-1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.",
+            "type" : "number"
+          },
+          "faceWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.",
+            "type" : "number"
+          },
+          "highlight" : {
+            "description" : "-1 to 1, 0 is the plain style. No lights in the eyes, or large ones.",
+            "type" : "number"
+          },
+          "iris" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or larger iris.",
+            "type" : "number"
+          },
+          "jaw" : {
+            "description" : "-1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.",
+            "type" : "number"
+          },
+          "lashes" : {
+            "description" : "-1 to 1, 0 is the plain style. No lashes, or long and thick ones.",
+            "type" : "number"
+          },
+          "lips" : {
+            "description" : "-1 to 1, 0 is the plain style. A thin line, or full lips.",
+            "type" : "number"
+          },
+          "look" : {
+            "description" : "An expression, set with the face sliders. calm puts every slider back to its middle.",
+            "enum" : [
+              "calm",
+              "smirk",
+              "fierce"
+            ],
+            "type" : "string"
+          },
+          "mouthLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. The mouth lower or higher.",
+            "type" : "number"
+          },
+          "mouthWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or wider mouth.",
+            "type" : "number"
+          },
+          "noseLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. The nose lower or higher.",
+            "type" : "number"
+          },
+          "noseSize" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or larger nose.",
+            "type" : "number"
+          },
+          "reset" : {
+            "description" : "True starts from the plain style before the settings below are used. Default false: what is not named stays.",
+            "type" : "boolean"
+          },
+          "upperLid" : {
+            "description" : "-1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step."
     },
     {
       "changes" : true,

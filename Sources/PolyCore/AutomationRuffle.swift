@@ -6,6 +6,7 @@ extension Ruffle {
         var ruffle = old, s = AutomationSettings(values, context: context)
         ruffle.layers = try s.integer("layers", ruffle.layers, in: 1...8)
         for setting in numbers { ruffle[keyPath: setting.path] = try s.number(setting.key, ruffle[keyPath: setting.path], in: setting.range) }
+        ruffle.print = try s.choice("print", ruffle.print)
         ruffle.edge = try s.choice("edge", ruffle.edge)
         ruffle.isStitched = try s.flag("stitches", ruffle.isStitched)
         func color(_ name: String, _ old: SIMD3<Double>) throws -> SIMD3<Double> { let c = try s.color(name, SIMD4(old, 1)); return [c.x, c.y, c.z] }

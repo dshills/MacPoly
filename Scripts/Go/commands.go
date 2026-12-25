@@ -1178,7 +1178,8 @@ type CharacterAddFields struct {
 	Head        *float64 `json:"head,omitempty"`
 	Legs        *float64 `json:"legs,omitempty"`
 	Width       *float64 `json:"width,omitempty"`
-	Detail      *string  `json:"detail,omitempty"` // lowPoly, medium, high, highest
+	Detail      *string  `json:"detail,omitempty"`    // lowPoly, medium, high, highest
+	FaceStyle   *string  `json:"faceStyle,omitempty"` // natural, anime
 	Skin        *Color   `json:"skin,omitempty"`
 	Hair        *Color   `json:"hair,omitempty"`
 	Top         *Color   `json:"top,omitempty"`
@@ -1212,7 +1213,7 @@ type CharacterAddResult struct {
 	GunGrip     []map[string]any `json:"gunGrip,omitempty"`
 }
 
-// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
+// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.
 func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
 	var result CharacterAddResult
 	err := s.Command("character.add", fields, &result)
@@ -1221,30 +1222,59 @@ func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, err
 
 // CharacterHairFields are the fields of character.hair.
 type CharacterHairFields struct {
-	ID         string   `json:"id"`
-	SkeletonID string   `json:"skeletonID"`
-	Style      *string  `json:"style,omitempty"`
-	Finish     *string  `json:"finish,omitempty"` // locks, cards, strands
-	Length     *float64 `json:"length,omitempty"`
-	Volume     *float64 `json:"volume,omitempty"`
-	Parting    *float64 `json:"parting,omitempty"`
-	Curl       *float64 `json:"curl,omitempty"`
-	Mess       *float64 `json:"mess,omitempty"`
-	Density    *float64 `json:"density,omitempty"`
-	Seed       *int     `json:"seed,omitempty"`
-	Color      *Color   `json:"color,omitempty"`
+	ID         string           `json:"id"`
+	SkeletonID string           `json:"skeletonID"`
+	Style      *string          `json:"style,omitempty"`
+	Finish     *string          `json:"finish,omitempty"` // locks, cards, strands
+	Length     *float64         `json:"length,omitempty"`
+	Volume     *float64         `json:"volume,omitempty"`
+	Parting    *float64         `json:"parting,omitempty"`
+	Curl       *float64         `json:"curl,omitempty"`
+	Mess       *float64         `json:"mess,omitempty"`
+	Density    *float64         `json:"density,omitempty"`
+	Seed       *int             `json:"seed,omitempty"`
+	Color      *Color           `json:"color,omitempty"`
+	Layers     []map[string]any `json:"layers,omitempty"`
+	Swing      *float64         `json:"swing,omitempty"`
+	Stiffness  *float64         `json:"stiffness,omitempty"`
 }
 
 // CharacterHairResult is what character.hair returns.
 type CharacterHairResult struct {
-	ID        string `json:"id"`
-	Triangles int    `json:"triangles"`
+	ID        string           `json:"id"`
+	Triangles int              `json:"triangles"`
+	Layers    []map[string]any `json:"layers,omitempty"`
+	Swing     *float64         `json:"swing,omitempty"`
+	Stiffness *float64         `json:"stiffness,omitempty"`
 }
 
-// CharacterHair: Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
+// CharacterHair: Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, mirrored, ribbon, seed, locks, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. locks: How many locks follow each guide. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself, to one side or the other. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. tuft: How long the loose end of a braid is. 1 is the height of the head.
 func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, error) {
 	var result CharacterHairResult
 	err := s.Command("character.hair", fields, &result)
+	return result, err
+}
+
+// CharacterFaceFields are the fields of character.face.
+type CharacterFaceFields struct {
+	ID       string   `json:"id"`
+	Settings any      `json:"settings,omitempty"`
+	Look     *string  `json:"look,omitempty"` // calm, smirk, fierce
+	Amount   *float64 `json:"amount,omitempty"`
+	Reset    *bool    `json:"reset,omitempty"`
+}
+
+// CharacterFaceResult is what character.face returns.
+type CharacterFaceResult struct {
+	ID       string         `json:"id"`
+	Look     string         `json:"look"`
+	Settings map[string]any `json:"settings"`
+}
+
+// CharacterFace: Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1.
+func (s *Scene) CharacterFace(fields CharacterFaceFields) (CharacterFaceResult, error) {
+	var result CharacterFaceResult
+	err := s.Command("character.face", fields, &result)
 	return result, err
 }
 
@@ -1271,7 +1301,7 @@ func (s *Scene) CharacterBlink(fields CharacterBlinkFields) (CharacterBlinkResul
 type CharacterRuffleFields struct {
 	ID         string  `json:"id"`
 	SkeletonID string  `json:"skeletonID"`
-	Place      *string `json:"place,omitempty"` // waist, neck, wrists
+	Place      *string `json:"place,omitempty"` // waist, neck, sleeves, wrists
 	Settings   any     `json:"settings,omitempty"`
 }
 
@@ -1281,7 +1311,7 @@ type CharacterRuffleResult struct {
 	Triangles int    `json:"triangles"`
 }
 
-// CharacterRuffle: Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.7), points (0 to 1), edge (plain, folded, lace), stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.
+// CharacterRuffle: Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, puffed sleeves, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones. Put clothes on first. Use the ID of a ruffle to change it, and leave out what should stay. Settings: layers (1 to 8), length (0.3 to 2), fullness (1.1 to 4), depth (0 to 1), evenness (0 to 1), flare (0 to 1), rise (0 to 0.8), opening (0 to 0.7), points (0 to 1), facing (-180 to 180), spread (0.15 to 1), top (0.15 to 0.8), start (-0.5 to 3), lift (0 to 1), swirl (-1 to 1), edge (plain, folded, lace), print (none, cardSuits, trim, dots, stripes, checks), stitches (true or false), color and trim (linear red, green, blue), seed, and triangles as a limit, where 0 takes it away.
 func (s *Scene) CharacterRuffle(fields CharacterRuffleFields) (CharacterRuffleResult, error) {
 	var result CharacterRuffleResult
 	err := s.Command("character.ruffle", fields, &result)

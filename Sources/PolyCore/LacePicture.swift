@@ -28,7 +28,7 @@ public enum LacePicture {
                 hole(-0.86, 0.42, 0.055)
                 hole(0.86, 0.42, 0.055)
                 // Threads are raised at the rim and around the flower.
-                let cord = min(abs(rim - v - 0.035), abs(far - 0.285) + 0.01, abs(v - 0.27)), light = 0.86 + 0.14 * max(0, 1 - cord / 0.03), i = (y * width + x) * 4
+                let cord = min(abs(rim - v - 0.035), abs(far - 0.285) + 0.01, abs(v - 0.27)), light = 0.95 + 0.05 * max(0, 1 - cord / 0.03), i = (y * width + x) * 4
                 for k in 0..<3 { result[i + k] = UInt8(light * 255) }
                 result[i + 3] = isCloth ? 255 : isInside ? 84 : 0
             }

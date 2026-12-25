@@ -1,0 +1,49 @@
+import XCTest
+import PolyCore
+import PolyEvaluation
+@testable import PolyMCP
+
+final class HairLayerToolTests: XCTestCase {
+    private let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty())
+    private lazy var tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+
+    @discardableResult
+    private func call(_ tool: String, _ settings: String, fails: Bool = false, line: UInt = #line) async throws -> JSONValue {
+        let given = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: Data(settings.utf8)).objectValue)
+        let result = await tools.callTool(name: tool, arguments: given)
+        XCTAssertEqual(result.isError, fails, "\(tool): \(result.content)", line: line)
+        guard case .text(let text) = result.content.first else { throw PolyCoreError.invalidOperation("No reply") }
+        return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+
+    func testDrawListAndChangeLayers() async throws {
+        try await call("character_add", #"{"name":"Alice","moves":["idle"]}"#)
+        let made = try await call("character_hair", ##"{"character":"Alice","style":"twin_braids","color":"#f2cc80"}"##)
+        let names = try XCTUnwrap(made["layers"]?.arrayValue).compactMap { $0["name"]?.stringValue }
+        XCTAssertGreaterThan(names.count, 3)
+        let before = await host.readSnapshot().revision, listed = try await call("character_hair", #"{"character":"Alice"}"#), after = await host.readSnapshot().revision
+        XCTAssertEqual(before, after, "Listing changes nothing")
+        XCTAssertEqual(listed["layers"], made["layers"])
+        let guides = #"[[[0,0.45,0.1],[0.1,0.3,0.45],[0.12,0,0.5]]]"#
+        let changed = try await call("character_hair", #"{"character":"Alice","layers":[{"name":"\#(names[0])","locks":4},{"name":"Extra","guides":\#(guides),"width":0.03}]}"#)
+        XCTAssertEqual(changed["layers"]?.arrayValue?.count, names.count + 1)
+        XCTAssertEqual(changed["layers"]?.arrayValue?.first?["locks"]?.intValue, 4)
+        _ = try await host.undo()
+        let back = await host.readSnapshot().objects.values.compactMap(\.hair).first?.layers?.count
+        XCTAssertEqual(back, names.count, "One undo step")
+    }
+
+    func testRefusalsChangeNothing() async throws {
+        try await call("character_add", #"{"name":"Alice","moves":["idle"]}"#)
+        try await call("character_hair", #"{"character":"Alice","layers":[{"name":"Fringe","width":0.03}]}"#, fails: true)
+        try await call("character_hair", #"{"character":"Alice","style":"twin_braids","finish":"cards"}"#, fails: true)
+        try await call("character_hair", #"{"character":"Alice","style":"flowing"}"#)
+        let before = await host.readSnapshot().semanticHash()
+        for settings in [#"{"character":"Alice","length":2}"#, #"{"character":"Alice","layers":[{"name":"Nobody"}]}"#, #"{"character":"Alice","layers":[{"width":0.1}]}"#,
+                         #"{"character":"Alice","layers":[{"name":"Fringe","width":"wide"}]}"#, #"{"character":"Alice","layers":[{"name":"Fringe","sparkle":1}]}"#] {
+            try await call("character_hair", settings, fails: true)
+        }
+        let after = await host.readSnapshot().semanticHash()
+        XCTAssertEqual(after, before)
+    }
+}

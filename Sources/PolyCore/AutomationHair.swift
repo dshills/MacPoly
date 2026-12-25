@@ -14,7 +14,20 @@ enum AutomationHair {
             guard let found = T(rawValue: text) else { throw AutomationError("\(a.op): '\(field)' must be one of \(T.allCases.map(\.rawValue).joined(separator: ", ")).") }
             return found
         }
-        var style = HairStyle.changing(old?.hair, to: try choice(HairStyle.Cut.self, a.style, "style"))
+        func reply(_ style: HairStyle, _ triangles: Int) -> [String: Any] {
+            var all: [String: Any] = ["id": id.uuidString, "triangles": triangles]
+            if let layers = style.layers {
+                let swing = style.swing ?? HairSwing()
+                (all["layers"], all["swing"], all["stiffness"]) = (layers.map(\.report), swing.swing, swing.stiffness)
+            }
+            return all
+        }
+        let plain: [Double?] = [a.length, a.volume, a.parting, a.curl, a.mess, a.density], drawn = a.style.flatMap(LayeredCut.init(toolName:))
+        // Without anything to change, drawn hair is only listed.
+        if let style = old?.hair, style.layers != nil, a.style == nil, a.finish == nil, a.seed == nil, a.color == nil, a.layers == nil, a.swing == nil, a.stiffness == nil, plain.allSatisfy({ $0 == nil }),
+           let mesh = old?.kind.meshData.flatMap({ scene.meshes[$0.meshID] }) { return .init(output: reply(style, mesh.cornerCount - 2 * mesh.faceCount)) }
+        if let text = a.style, drawn == nil, HairStyle.Cut(rawValue: text) == nil { throw AutomationError("\(a.op): 'style' must be one of \(HairStyle.styleNames.joined(separator: ", ")).") }
+        var style = HairStyle.changing(old?.hair, to: drawn == nil ? try choice(HairStyle.Cut.self, a.style, "style") : nil)
         if let finish = try choice(HairStyle.Finish.self, a.finish, "finish") { style.finish = finish }
         for (field, value) in [(\HairStyle.length, a.length), (\.volume, a.volume), (\.part, a.parting), (\.curl, a.curl), (\.mess, a.mess), (\.density, a.density)] { if let value { style[keyPath: field] = value } }
         if let seed = a.seed {
@@ -26,16 +39,35 @@ enum AutomationHair {
             style.color = [color[0], color[1], color[2]]
         } else if old == nil, let own = scene.hairColor(of: wearer) { style.color = own }
         do {
+            if let drawn { style = try scene.drawnStyle(drawn, on: wearer, from: style) }
+            if style.layers != nil, plain.contains(where: { $0 != nil }) || drawn != nil && a.finish.map({ $0 != "locks" }) == true { throw PolyCoreError.invalidOperation(HairStyle.layersDecide) }
+            style = try style.applying(a.layers ?? []).swinging(a.swing, a.stiffness)
             let made = try scene.hairCommand(style, on: wearer, replacing: old == nil ? nil : id, objectID: id)
-            return .init(output: ["id": id.uuidString, "triangles": made.triangles], command: made.command)
+            return .init(output: reply(style, made.triangles), command: made.command)
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 }
 
 public extension HairStyle {
+    /// Every style that scripts and agents can name.
+    static var styleNames: [String] { Cut.allCases.map(\.rawValue) + LayeredCut.allCases.map(\.toolName) }
+    static let layersDecide = "Drawn hair is made of locks and has no length, volume, part, curl, mess or density of its own. Change its layers instead."
+
+    /// The same drawn hair with another swing.
+    func swinging(_ swing: Double?, _ stiffness: Double?) throws -> HairStyle {
+        guard swing != nil || stiffness != nil else { return self }
+        guard layers != nil else { throw PolyCoreError.invalidOperation("Only drawn hair swings. Choose \(LayeredCut.allCases.map(\.toolName).joined(separator: ", ")) as the style.") }
+        var next = self, now = self.swing ?? HairSwing()
+        (now.swing, now.stiffness) = (swing ?? now.swing, stiffness ?? now.stiffness)
+        next.swing = now
+        if let problem = next.problem { throw PolyCoreError.invalidOperation(problem) }
+        return next
+    }
+
     /// Another cut brings its own curl, mess and part. Length, volume, color and finish stay.
     static func changing(_ old: HairStyle?, to cut: Cut?) -> HairStyle {
         guard let old else { return HairStyle(cut ?? .short) }
+        if let cut, old.layers != nil { return HairStyle(cut, color: old.color, seed: old.seed) }
         guard let cut, cut != old.cut else { return old }
         return HairStyle(cut, finish: old.finish, length: old.length, volume: old.volume, color: old.color, density: old.density, seed: old.seed)
     }

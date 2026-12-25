@@ -25,7 +25,7 @@ final class RuffleTests: XCTestCase {
                     XCTAssertEqual(shape.triangleCount, made.triangles)
                     XCTAssertEqual(scene.objects[made.id]?.parentID, id)
                 }
-                XCTAssertEqual(scene.ruffles(on: id).count, 3)
+                XCTAssertEqual(scene.ruffles(on: id).count, Ruffle.Place.allCases.count)
             }
         }
     }
@@ -62,7 +62,8 @@ final class RuffleTests: XCTestCase {
         scene = try run(first.command, scene)
         XCTAssertNotEqual(scene.semanticHash(), bare.semanticHash())
         let slots = try XCTUnwrap(scene.objects[first.id]?.kind.meshData?.materialSlots), material = try XCTUnwrap(slots[0].flatMap { scene.materials[$0] })
-        XCTAssertEqual(try mesh(first.id, run(bare.ruffleCommand(Ruffle(.waist), on: id, id: first.id).command, bare)).vertices.map(\.position), try mesh(first.id, scene).vertices.map(\.position), "the same settings give the same cloth")
+        func points(_ shape: MeshHandle) -> [SIMD3<Double>] { shape.vertices.map { SIMD3(pgVec3d: $0.position) } }
+        XCTAssertEqual(points(try mesh(first.id, run(bare.ruffleCommand(Ruffle(.waist), on: id, id: first.id).command, bare))), points(try mesh(first.id, scene)), "the same settings give the same cloth")
         var printed = material
         printed.baseColorTexture = TextureBinding(imageID: try XCTUnwrap(scene.images.keys.first))
         scene = try run(.updateMaterial(material: printed), scene)
@@ -93,5 +94,56 @@ final class RuffleTests: XCTestCase {
         XCTAssertEqual(across, across.rounded(), accuracy: 1e-4)
         XCTAssertGreaterThan(sizes.count, 20)
         XCTAssertLessThan(try XCTUnwrap(sizes.max()) / XCTUnwrap(sizes.min()), 1.02, "one size all along the hem")
+    }
+
+    /// Skin that a skirt covers at rest stays covered when the legs go wide: straight out from the side of each thigh there is always cloth.
+    func testASkirtStaysOutsideSpreadLegs() throws {
+        let (scene, id) = try figure(CharacterBody(.hero)), made = try scene.ruffleCommand(Ruffle(.waist), on: id), after = try run(made.command, scene)
+        let rig = try XCTUnwrap(after.skeletons.values.first), body = try HumanBones(rig), rest = rig.restWorldMatrices()
+        func moved(_ angle: Double) -> [simd_double4x4] {
+            rig.joints.map { joint in
+                var at: JointID? = joint.id
+                while let here = at {
+                    if let side = [(body.left.thigh, 1.0), (body.right.thigh, -1.0)].first(where: { $0.0 == here })?.1 {
+                        let p = rest[here]!.transformPoint(.zero), turn = simd_quatd(angle: angle * side, axis: simd_normalize(body.forward)), out = simd_normalize(body.side)
+                        let isOut = simd_dot(turn.act([0, -1, 0]), out) * simd_dot(rest[body.left.thigh]!.transformPoint(.zero) - rest[body.right.thigh]!.transformPoint(.zero), out) * side > 0
+                        let r = isOut ? turn : turn.inverse
+                        var m = simd_double4x4(r)
+                        m[3] = SIMD4(p - r.act(p), 1)
+                        return m
+                    }
+                    at = rig.joints.first { $0.id == here }?.parentJointID
+                }
+                return matrix_identity_double4x4
+            }
+        }
+        func posed(_ object: ObjectID, _ skin: [simd_double4x4]) throws -> (points: [UInt64: SIMD3<Double>], mesh: MeshHandle) {
+            let shape = try mesh(object, after), pulls = try XCTUnwrap(after.objects[object]?.kind.meshData?.skinBinding).vertexWeights, world = after.matrix(of: object, asSeenBy: rig)
+            return (Dictionary(uniqueKeysWithValues: shape.vertices.map { v in
+                let p = world.transformPoint(SIMD3(pgVec3d: v.position)), pull = pulls[v.id]!
+                return (v.id, (0..<4).reduce(SIMD3<Double>.zero) { $0 + skin[Int(pull.jointIndices[$1])].transformPoint(p) * Double(pull.weights[$1]) })
+            }), shape)
+        }
+        for angle in [0.0, 0.4, 0.8] {
+            let skin = moved(angle), cloth = try posed(made.id, skin), corners = cloth.mesh.corners
+            let triangles = cloth.mesh.faces.flatMap { f -> [[SIMD3<Double>]] in
+                let p = (0..<Int(f.cornerCount)).map { cloth.points[corners[Int(f.cornerStart) + $0].vertexID]! }
+                return (1..<(p.count - 1)).map { [p[0], p[$0], p[$0 + 1]] }
+            }
+            for (leg, other) in [(body.left, body.right), (body.right, body.left)] {
+                let hip = rest[leg.thigh]!.transformPoint(.zero), knee = rest[leg.shin]!.transformPoint(.zero), out = simd_normalize(hip - rest[other.thigh]!.transformPoint(.zero)), bone = skin[rig.joints.firstIndex { $0.id == leg.thigh }!]
+                for t in [0.15, 0.3, 0.45, 0.6] {
+                    // From inside the thigh outward, square to the leg.
+                    let start = bone.transformPoint(hip + (knee - hip) * t), way = simd_normalize(bone.transformDirection(out)), radius = 0.06
+                    let hit = triangles.contains { q in
+                        let e1 = q[1] - q[0], e2 = q[2] - q[0], h = simd_cross(way, e2), a = simd_dot(e1, h)
+                        guard abs(a) > 1e-12 else { return false }
+                        let s = start - q[0], u = simd_dot(s, h) / a, c = simd_cross(s, e1), v = simd_dot(way, c) / a, far = simd_dot(e2, c) / a
+                        return u >= 0 && v >= 0 && u + v <= 1 && far > radius
+                    }
+                    XCTAssertTrue(hit, "angle \(angle), \(t) down the thigh")
+                }
+            }
+        }
     }
 }

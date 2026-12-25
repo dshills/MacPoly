@@ -7,6 +7,8 @@ extension DetailedBody {
     /// A quad cage with clean loops, bone shares and, for each point, how firmly it keeps its own place.
     final class Cage {
         var p = [V](), pulls = [[(String, Double)]](), hold = [Double](), faces = [[Int]](), parts = [Part]()
+        /// The points of the lids of an anime eye: a direction from the middle of the eye, and the ring.
+        var lids = [Int: SIMD3<Double>]()
         func add(_ v: V, _ pull: [(String, Double)], hold h: Double = 0) -> Int { p.append(v); pulls.append(pull); hold.append(h); return p.count - 1 }
         func quad(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ part: Part) { faces.append([a, b, c, d]); parts.append(part) }
         func wall(_ a: [Int], _ b: [Int], skip: Set<Int> = [], _ part: (Int) -> Part) { for k in a.indices where !skip.contains(k) { let n = (k + 1) % a.count; quad(a[k], a[n], b[n], b[k], part(k)) } }
@@ -24,6 +26,7 @@ extension DetailedBody {
         func tidy() {
             let used = Set(faces.joined()).sorted(), place = Dictionary(uniqueKeysWithValues: used.enumerated().map { ($1, $0) })
             p = used.map { p[$0] }; pulls = used.map { pulls[$0] }; hold = used.map { hold[$0] }
+            lids = Dictionary(uniqueKeysWithValues: lids.compactMap { key, value in place[key].map { ($0, value) } })
             faces = faces.map { $0.map { place[$0]! } }
         }
         func middle(_ r: [Int]) -> V { r.reduce(V.zero) { $0 + p[$1] } / Double(r.count) }
@@ -79,16 +82,16 @@ extension DetailedBody {
         }
         let skull = { (q: V) in smin(form.head(q), form.throat(q), u * 0.04) }
         func back(_ front: Double, _ rear: Double, _ from: Double = 0.5, _ to: Double = 1.6) -> (Double) -> Double { { mixd(front, rear, ease(from, to, $0)) } }
-        let gullet = row(back(-0.03, 0.16, 0.8, 2.2), form.throat, z: -0.05, [("Neck", 0.5), ("Head", 0.5)])
+        let gullet = row(back(form.face.isAnime ? 0.022 : -0.03, 0.16, 0.8, 2.2), form.throat, z: -0.05, [("Neck", 0.5), ("Head", 0.5)])
         // Under the jaw the surface faces down, so in front these points are found from above.
-        let chin = row(back(0.075, 0.33, 0.45, 1.7), skull, z: 0)
+        let face = form.face, at = face.rows, chin = row(back(at.chin, 0.33, 0.45, 1.7), skull, z: 0)
         let jaw = (0..<16).map { k -> Int in
             let a = k <= 8 ? turn[k] : -turn[16 - k], low = c.p[gullet[k]], high = c.p[chin[k]], from = low + (high - low) * 0.58
             if abs(a) > 1.5 { return c.add(hit(skull, [0, mixd(low.y, high.y, 0.5), -u * 0.06], [sin(a), 0, cos(a)], h * 0.4), [("Head", 0.85), ("Neck", 0.15)]) }
             return c.add(hit(skull, [from.x, s.chin + u * 0.30, from.z], [0, -1, 0], u * 0.5), [("Head", 0.92), ("Neck", 0.08)])
         }
-        let m0 = row(back(0.150, 0.36), form.head, z: 0), m1 = row(back(0.222, 0.40), form.head, z: 0), m2 = row(back(0.300, 0.44), form.head, z: 0, at: [1: 8])
-        let nose = row(back(0.365, 0.48), form.head, z: 0, at: [1: 6.5, 2: 22]), e0 = row(back(0.425, 0.52), form.head, z: 0, at: [1: 6.5]), e1 = row(back(0.500, 0.56), form.head, z: 0), e2 = row(back(0.575, 0.60), form.head, z: 0, at: [4: 79])
+        let m0 = row(back(at.m0, 0.36), form.head, z: 0), m1 = row(back(at.m1, 0.40), form.head, z: 0), m2 = row(back(at.m2, 0.44), form.head, z: 0, at: [1: 8])
+        let nose = row(back(at.nose, 0.48), form.head, z: 0, at: [1: 6.5, 2: 22]), e0 = row(back(at.e0, 0.52), form.head, z: 0, at: [1: 6.5]), e1 = row(back(at.e1, 0.56), form.head, z: 0), e2 = row(back(at.e2, 0.60), form.head, z: 0, at: [4: 79])
         let scalp = { (q: V) in form.head(q) }
         let brow = row({ a in mixd(mixd(0.695, 0.635, ease(0.92, 1.26, a)), 0.70, ease(1.35, 1.9, a)) }, form.head, z: 0, at: [3: 58, 4: 71]), line = row({ a in mixd(mixd(0.815, 0.745, ease(0.25, 0.85, a)), 0.78, ease(0.9, 1.6, a)) }, scalp, z: 0, at: [3: 48, 4: 78]), top = row(back(0.93, 0.90), scalp, z: -0.02)
         func hairy(_ low: Int) -> (Int) -> Part { { k in let q = k < 8 ? k : 15 - k; return q >= low ? .hair : .skin } }
@@ -113,13 +116,14 @@ extension DetailedBody {
             // Twelve points: five below, the corner, five above, the other corner.
             let xs = [-0.72, -0.40, 0, 0.40, 0.72, 1, 0.72, 0.40, 0, -0.40, -0.72, -1]
             return xs.enumerated().map { i, x in
-                let up = i > 5 && i < 11, down = i < 5, arch = sqrt(max(0, 1 - x * x * 0.9)), y = 0.2215 + (up ? high * arch - (x == 0 ? high * 0.12 : 0) : down ? -low * arch : 0)
+                let up = i > 5 && i < 11, down = i < 5, arch = sqrt(max(0, 1 - x * x * 0.9)), y = face.mouth.y + (up ? high * arch - (x == 0 ? high * 0.12 : 0) : down ? -low * arch : 0)
                 var q = hit(form.head, [u * wide * x, s.chin + u * y, 0], [0, 0, 1], u)
                 if let z { q.z += u * z }
                 return c.add(q, only, hold: hold)
             }
         }
-        let l1 = lip(0.118, 0.052, 0.052, nil, hold: 0), l2 = lip(0.092, 0.027, 0.028, nil, hold: 0), l3 = lip(0.086, 0.0035, 0.0035, -0.004, hold: 0.9), l4 = lip(0.080, 0.007, 0.007, -0.045, hold: 1)
+        let half = face.mouth.x, l1 = lip(half + 0.032, face.lipLow + 0.025, face.lipHigh + 0.024, nil, hold: 0), l2 = lip(half + 0.006, face.lipLow, face.lipHigh, nil, hold: 0),
+            l3 = lip(half, min(0.0035, face.lipLow * 0.4), min(0.0035, face.lipHigh * 0.4), -0.004, hold: 0.9), l4 = lip(half - 0.006, 0.007, 0.007, -0.045, hold: 1)
         c.wall(lips, l1) { _ in .skin }; c.wall(l1, l2) { _ in .skin }; c.wall(l2, l3) { _ in .lips }; c.wall(l3, l4) { _ in .lips }
         let deep = c.middle(l4)
         c.cap(l4, 4, 2, .mouth) { i, _ in c.add([u * 0.04 * Double(i - 2), deep.y, deep.z - u * 0.02], only, hold: 1) }
@@ -128,11 +132,16 @@ extension DetailedBody {
             let L = sign > 0, e = L ? "L" : "R"
             func col(_ k: Int) -> Int { L ? k : (16 - k) % 16 }
             // Eye: a loop on the lids, the rim that lies on the ball, and a pocket behind it.
-            let ball = V(sign * 0.142 * u, s.chin + 0.500 * u, 0.262 * u), br = 0.070 * u
+            let eye = face.eye, ball = V(sign * eye.ball.x * u, s.chin + eye.ball.y * u, eye.ball.z * u), br = eye.radius * u
             let frame = [e0[col(1)], e0[col(2)], e0[col(3)], e1[col(3)], e2[col(3)], e2[col(2)], e2[col(1)], e1[col(1)]]
             func lid(_ wide: Double, _ low: Double, _ high: Double, _ r: Double, hold: Double, shift: Double = 0) -> [Int] {
                 let at: [(Double, Double)] = [(-0.62, -0.78), (0.05, -1), (0.66, -0.72), (1, 0.12), (0.62, 0.86), (-0.05, 1), (-0.66, 0.74), (-1, -0.16)]
                 return at.map { x, y in
+                    if face.isAnime {
+                        let ring = r > 1.12 ? 0.0 : r > 1.05 ? 1 : r > 1 ? 2 : 3, q = eye.lid([x, y], ring), i = c.add([sign * q.x * u, s.chin + q.y * u, q.z * u], only, hold: hold)
+                        c.lids[i] = [x / simd_length(SIMD2(x, y)), y / simd_length(SIMD2(x, y)), ring]
+                        return i
+                    }
                     let dx = u * wide * x * sign, dy = u * (y > 0 ? high : low) * y
                     return c.add([ball.x + dx, ball.y + dy, ball.z + sqrt(max(br * br * r * r - dx * dx - dy * dy, br * br * 0.04)) + u * shift], only, hold: hold)
                 }
@@ -144,8 +153,9 @@ extension DetailedBody {
             // Ear: a cup that opens to the side and a little to the front.
             let hole2 = [nose[col(4)], nose[col(5)], e0[col(5)], e1[col(5)], e1[col(4)], e0[col(4)]], root = c.middle(hole2)
             func ear(_ grow: Double, _ away: Double, _ back: Double, hold: Double) -> [Int] {
+                let grow = face.isAnime ? grow * 0.74 : grow, away = face.isAnime ? away * 0.62 : away
                 // Lobe in front, lobe behind, rim behind, top behind, top in front, front.
-                [(0.020, -0.098), (-0.024, -0.090), (-0.066, 0.015), (-0.048, 0.098), (0.012, 0.100), (0.022, 0.0)].map { z, y in
+                return [(0.020, -0.098), (-0.024, -0.090), (-0.066, 0.015), (-0.048, 0.098), (0.012, 0.100), (0.022, 0.0)].map { z, y in
                     c.add([root.x + sign * u * (away - 0.35 * min(0, z) * (away > 0.02 ? 1 : 0)), root.y + u * (y * grow + 0.012), root.z + u * (z * grow - back)], only, hold: hold) }
             }
             var ring = hole2

@@ -331,6 +331,7 @@ private extension DocumentCommand {
         case .setHairStyle: return "Edit Hair"
         case .setRuffle: return "Edit Ruffle"
         case .setGarment: return "Edit Clothes"
+        case .setFigure: return "Shape Face"
         case .setSurfaceWear: return "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"

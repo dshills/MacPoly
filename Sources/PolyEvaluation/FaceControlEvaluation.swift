@@ -14,7 +14,10 @@ extension EvaluatedPose {
     /// How far an object that blinks by itself has closed its eyes at this time, from 0 to 1.
     public func blinkAmount(of objectID: ObjectID, in snapshot: DocumentSnapshot) -> Double {
         guard let clip = clipID.flatMap({ snapshot.clips[$0] }) else {
-            return Blinking.amount(at: TimeClock.ticksToSeconds(evaluatedTick), length: nil, fps: 24, owner: objectID.rawValue)
+            // Playback loops through these frames, and the eyes are open where the loop joins up.
+            let frames = snapshot.framesWithoutClip, length = Double(frames.count) / 24
+            let time = (TimeClock.ticksToSeconds(evaluatedTick) - Double(frames.lowerBound) / 24).truncatingRemainder(dividingBy: length)
+            return Blinking.amount(at: time < 0 ? time + length : time, length: length, fps: 24, owner: objectID.rawValue)
         }
         return Blinking.amount(at: TimeClock.ticksToSeconds(evaluatedTick - clip.startTick), length: clip.blinkLength,
                                fps: clip.preciseFPS, owner: objectID.rawValue)

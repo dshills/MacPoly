@@ -53,6 +53,33 @@ extension InterfacePicture {
         }
     }
 
+    /// The styles that are drawn in layers, on figures with an anime face.
+    private static func drawn(_ cuts: [LayeredCut], turn: Double, color: SIMD3<Double>? = nil) -> @MainActor () -> DocumentSnapshot {
+        {
+            var scene = DocumentSnapshot.makeEmpty(name: "Drawn Hair")
+            func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+            for (i, cut) in cuts.enumerated() {
+                do {
+                    let id = ObjectID()
+                    try run(scene.characterCommand(CharacterBody(detail: .high, face: FaceShape(.anime)), name: cut.title, objectID: id, at: [Double(i) * 1.7, 0, 0], turn: turn, moves: .init(moves: [])).command)
+                    var style = try scene.drawnStyle(cut, on: id)
+                    if let color { style.color = color }
+                    try run(scene.hairCommand(style, on: id).command)
+                } catch { print("failed: \(cut.rawValue) \(error)") }
+            }
+            return scene
+        }
+    }
+
+    private static var drawnPictures: [InterfacePicture] {
+        LayeredCut.allCases.flatMap { cut in
+            [("", 20.0), ("-back", 200)].map { view in
+                picture("hair-drawn-\(cut.rawValue)\(view.0)", drawn([cut], turn: view.1)) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) }
+            }
+        } + [picture("hair-drawn-black", drawn([.twinBraids], turn: 20, color: [0.012, 0.010, 0.012])) { look($0, selecting: nil, at: [0, 1.45, 0], distance: 1.35, yaw: 0) },
+             picture("hair-drawn-panel", drawn([.twinBraids], turn: 20), size: NSSize(width: 1280, height: 1500)) { look($0, selecting: LayeredCut.twinBraids.title, at: [0, 1.4, 0], distance: 1.6, yaw: 0) }]
+    }
+
     private static func look(_ controller: StudioWindowController, selecting name: String?, at center: SIMD3<Double>, distance: Double, yaw: Double, pitch: Double = 0.1) {
         let state = controller.macPolyDocument.editorState
         state.stopPlayback()
@@ -88,7 +115,7 @@ extension InterfacePicture {
                 picture("hair-\(finish.rawValue)\(view.0)", gallery(finish, turn: view.1)) { look($0, selecting: nil, at: [1.6, 1.62, -0.3], distance: 4.1, yaw: 0) }
             }
         } + [picture("hair-real", gallery(.cards, .realistic, turn: -20)) { look($0, selecting: nil, at: [2.0, 1.8, -0.3], distance: 4.3, yaw: 0) }]
-            + browPictures
+            + browPictures + drawnPictures
             + [false, true].flatMap { light in
                 [picture("hair-panel", one(HairStyle(.long, color: HairSample.colors[5].color)), size: long, light: light) { look($0, selecting: "Hero", at: [0, 1.15, 0], distance: 1.9, yaw: 0.5) },
                  picture("hair-panel-small", one(HairStyle(.ponytail, finish: .cards, color: HairSample.colors[4].color)), size: small, light: light) { look($0, selecting: "Hero Hair", at: [0, 1.15, 0], distance: 1.9, yaw: 2.2) }]
