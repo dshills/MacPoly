@@ -27,7 +27,7 @@ extension HairStyle {
     }
 }
 
-/// Faces for a mesh. A lock that bends sharply folds some of its four-sided faces over, and those become two triangles.
+/// Faces for a mesh. A lock that bends sharply folds some of its faces over, and those become triangles.
 struct HairFaces {
     let points: [SIMD3<Double>]
     private(set) var counts: [UInt32] = [], corners: [UInt32] = [], uvs: [SIMD2<Float>] = [], normals: [SIMD3<Float>] = [], slots: [UInt32] = []
@@ -49,11 +49,13 @@ struct HairFaces {
     }
 
     private func parts(_ face: [Int]) -> [[Int]] {
-        guard face.count == 4 else { return [Array(face.indices)] }
-        let whole = simd_cross(points[face[2]] - points[face[0]], points[face[3]] - points[face[1]]), size = simd_length(whole)
-        let turns = (0..<4).map { simd_dot(across(face, $0, ($0 + 1) % 4, ($0 + 3) % 4), whole) }
-        // Seen from its front, a sound face turns the same way at all four corners.
-        if size > 1e-15, turns.allSatisfy({ $0 > 1e-3 * size * size }) { return [[0, 1, 2, 3]] }
+        let n = face.count
+        guard n > 3 else { return [Array(face.indices)] }
+        let middle = face.reduce(SIMD3<Double>.zero) { $0 + points[$1] } / Double(n)
+        let whole = (0..<n).reduce(SIMD3<Double>.zero) { $0 + simd_cross(points[face[$1]] - middle, points[face[($1 + 1) % n]] - middle) }, size = simd_length(whole)
+        // Seen from its front, a sound face turns the same way at all corners.
+        if size > 1e-15, (0..<n).allSatisfy({ simd_dot(across(face, $0, ($0 + 1) % n, ($0 + n - 1) % n), whole) > 1e-3 * size * size }) { return [Array(face.indices)] }
+        guard n == 4 else { return (2..<n).map { [0, $0 - 1, $0] }.filter { simd_length(across(face, $0[0], $0[1], $0[2])) > 1e-13 } }
         let ways = [[[0, 1, 2], [0, 2, 3]], [[0, 1, 3], [1, 2, 3]]]
         func least(_ way: [[Int]]) -> Double { way.map { simd_length(across(face, $0[0], $0[1], $0[2])) }.min() ?? 0 }
         let best = least(ways[1]) > least(ways[0]) ? ways[1] : ways[0]
