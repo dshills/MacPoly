@@ -434,6 +434,8 @@ public final class DocumentEditorState {
     // Health, repair, migration, Metal & recovery banners
     public var isMetalAvailable: Bool = true
     public var metalFailureMessage: String?
+    /// The canvas has no picture yet, because macOS still prepares the shaders of a new version.
+    public var viewIsGettingReady = false
     public var wasMigratedFromVersion: String?
     public var recoveryProtectionWarning: String?
     public private(set) var diagnostics: [DiagnosticItem] = []
