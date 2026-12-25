@@ -183,8 +183,6 @@ A project with [fog in the shape of a mesh](VOLUMES.md#a-mesh-to-fog) has the re
 
 A project in which a material is a shade of another one, such as the brows of a character, has the required feature `color-links.v1`.
 
-A project with particle settings, force fields or shattered pieces has the required feature `particles.v1`.
-
 A project with a palette has the required feature `project-palette.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before.
 
 - Painted shapes that follow the palette carry one more color layer, which tells which palette colors went into each point. It counts toward the 8 color layers of a mesh, and MacPoly does not list it. Files for other programs leave it out and hold the colors of the look that shows.
@@ -192,6 +190,10 @@ A project with a palette has the required feature `project-palette.v1`, and earl
 - Any painted shape, with or without a palette, may carry one more layer with the plain color its material had before the first stroke. **Erase** needs it. It also counts toward the 8 layers, and MacPoly does not list it.
 - A shape that is pasted into another project, or linked from it, keeps its colors and no longer follows the palette.
 - Color settings of geometry nodes, such as the walls of a building, can follow a palette color too. The color that shows is saved with them, so they look the same if the palette is taken away.
+
+### 2.16 Particles, forces and shattered pieces need reader 1.17.0
+
+A project with [particles](PARTICLES.md) or [force fields or shattered pieces](FORCES_AND_SHATTERING.md) has the required feature `particles.v1`, and earlier versions of MacPoly refuse to open it. Projects without them are written as before.
 
 ---
 
