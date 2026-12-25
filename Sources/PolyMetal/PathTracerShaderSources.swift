@@ -264,7 +264,8 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         sun = mix(float3(1.0f), c / peak, 0.6f);
         power = max(lights[key].colorAndIntensity.w * peak, 1e-4f);
         // A main light that stands behind the figure makes the bright edge itself, in its full color.
-        rim = mix(mix(float3(1.0f), sun, 0.5f), c / peak, a.behind ? smoothstep(0.1f, 0.6f, -dot(L, V)) : 0.0f);
+        rim = mix(float3(1.0f), sun, 0.5f);
+        if (a.behind) animeBehind(c, L, V, 1.0f / peak, behind, back, rim);
     }
     for (uint i = 0u; i < count; ++i) {
         if (int(i) == key || lights[i].colorAndIntensity.w <= 0.0f || (linked & (1u << i)) == 0u) continue;
@@ -322,7 +323,9 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
     }
     if (a.rim > 0.0f) {
         float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
-        c += (base * 0.8f + 0.06f) * rim * a.rim * animeStep(0.90f - 0.45f * a.rimWidth, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
+        // Light from behind glances off any cloth in its own color, so little of the surface's own stays in it. It also wraps
+        // further around the form.
+        c += mix(base * 0.8f + 0.06f, base * 0.5f + 0.9f, behind) * rim * a.rim * animeStep(0.90f - 0.45f * a.rimWidth - 0.2f * behind, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
     }
     return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f) * (1.0f + a.glow);
 }
