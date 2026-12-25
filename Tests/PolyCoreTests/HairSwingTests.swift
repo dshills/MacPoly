@@ -161,9 +161,9 @@ final class HairSwingTests: XCTestCase {
     func testABraidDoesNotSwingAcrossTheFace() throws {
         let f = try figure(), chains = f.chains, view = try XCTUnwrap(f.obstacles.first { $0.isOpen }), solid = f.obstacles.filter { !$0.isOpen }, back = f.rest[f.body.head]!.inverse
         let a = back.transformPoint(view.a), b = back.transformPoint(view.b)
-        // The head turns fast to one side, ducks and stops.
+        // The head turns fast to one side, ducks and comes back.
         let frames = f.frames(40) { frame in
-            let t = min(1, max(0, (frame - 6) / 6)), ease = t * t * (3 - 2 * t)
+            let t = min(1, max(0, (frame - 6) / 6)), u = min(1, max(0, (frame - 12) / 6)), ease = t * t * (3 - 2 * t) - u * u * (3 - 2 * u)
             return simd_quatd(angle: 1.9 * ease, axis: f.body.up) * simd_quatd(angle: 1.0 * ease, axis: f.body.side)
         }
         /// The nearest a chain comes to the middle of the view.
@@ -176,8 +176,8 @@ final class HairSwingTests: XCTestCase {
         }
         let braids = chains.filter { $0.bones.count > $0.line }
         XCTAssertEqual(braids.count, 2)
-        XCTAssertLessThan(braids.map { nearest($0, solid) }.min()!, view.radius, "Without the view a braid crosses the face")
-        for braid in braids { XCTAssertGreaterThan(nearest(braid, f.obstacles), view.radius * 0.95) }
+        XCTAssertLessThan(braids.map { nearest($0, solid) }.min()!, view.radius * 0.2, "Without the view a braid crosses the face")
+        for braid in braids { XCTAssertGreaterThan(nearest(braid, f.obstacles), view.radius) }
         // A fringe rests in front of the face and is not held.
         let fringe = try XCTUnwrap(chains.last)
         XCTAssertEqual(nearest(fringe, f.obstacles), nearest(fringe, solid), accuracy: 1e-9)
