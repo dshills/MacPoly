@@ -350,11 +350,24 @@ final class MotionKeysTests: XCTestCase {
         }
     }
 
-    func testTheWordsAreTheOnesOnScreenAndWaitingRulesAreLeftOut() {
-        var (s, _, crate) = Stage.truck()
-        XCTAssertEqual(MotionKeys.sources(of: [crate], in: s.doc).map(\.title), ["Constraint on ‘Crate’: Carried By"])
-        s.doc.objects[crate]?.constraints = [Self.rule(.distance(.init(length: 1), to: nil))]
-        XCTAssertEqual(MotionKeys.sources(of: [crate], in: s.doc), [], "Nothing is chosen to keep a distance from.")
+    func testTheWordsSayWhatMovesItAndWaitingRulesAreLeftOut() throws {
+        let hero = HeroScene(), hand = try hero.link(hero.hand)
+        var (s, truck, crate) = Stage.truck()
+        func words(_ rules: ObjectConstraint...) -> String? {
+            s.doc.objects[crate]?.constraints = rules
+            return MotionKeys.sources(of: [crate], in: s.doc).first?.title
+        }
+        XCTAssertEqual(MotionKeys.sources(of: [crate], in: s.doc).map(\.title), ["‘Crate’ is carried by ‘Truck’"])
+        XCTAssertEqual(words(Self.rule(.distance(.init(length: 1), to: truck))), "‘Crate’ keeps its distance from ‘Truck’")
+        XCTAssertEqual(words(Self.rule(.surface(.init(), on: truck))), "‘Crate’ stays on ‘Truck’")
+        XCTAssertEqual(words(Self.rule(.surface(.init(), on: nil))), "‘Crate’ stays on a level floor")
+        XCTAssertEqual(words(Self.rule(.match(truck)), Self.rule(.limitScale(smallest: nil, largest: .one))), "‘Crate’ matches ‘Truck’ and keeps its size within limits")
+        XCTAssertEqual(words(.init(kind: .trackTo(targetObjectID: truck, trackAxis: .negZ, upAxis: .y))), "‘Crate’ aims at ‘Truck’")
+        XCTAssertNil(words(Self.rule(.distance(.init(length: 1), to: nil))), "Nothing is chosen to keep a distance from.")
+        for (id, object) in hero.doc.objects { s.doc.objects[id] = object }
+        s.doc.skeletons = hero.doc.skeletons
+        XCTAssertEqual(words(Self.rule(.match(nil), bone: hand)), "‘Crate’ matches ‘Hand.R’ of ‘Hero’")
+        XCTAssertEqual(words(Self.rule(.mix([MixMember(hand), MixMember(truck)]))), "‘Crate’ follows ‘Hand.R’ of ‘Hero’ and ‘Truck’ together")
     }
 
     // MARK: Bones and physics

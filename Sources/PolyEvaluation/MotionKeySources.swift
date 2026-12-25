@@ -19,7 +19,7 @@ public enum MotionKeys {
 
     public struct Item: Hashable, Sendable, Identifiable {
         public let source: Source
-        /// A plain sentence, such as “Constraint on ‘Crate’: Carried By”.
+        /// A plain sentence, such as “‘Crate’ is carried by ‘Truck’”.
         public let title: String
         public var id: Source { source }
         /// Blinking goes on by itself in every animation, so it becomes keys only when somebody asks for it.
@@ -89,7 +89,7 @@ public enum MotionKeys {
         for id in objects {
             guard let object = scene.objects[id] else { continue }
             let rules = object.constraints.filter { isAtWork($0, on: id, in: scene) }
-            if !rules.isEmpty { found.append(Item(source: .rules(id), title: "Constraint\(rules.count == 1 ? "" : "s") on ‘\(object.name)’: \(list(rules.map(\.shownName)))")) }
+            if !rules.isEmpty { found.append(Item(source: .rules(id), title: "‘\(object.name)’ \(list(rules.map { words($0, in: scene) }))")) }
         }
         for rig in rigs {
             let rules = rig.ikConstraints.filter { $0.weight > 0 }.map(\.name) + (rig.rigAuthoring?.relations ?? []).filter { $0.enabled && $0.influence > 0 }.map(\.shownName)
