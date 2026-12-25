@@ -20,7 +20,7 @@ struct SunSkyControls: View {
         City(name: "Sydney", latitude: -33.87, longitude: 151.21, zone: "Australia/Sydney"), City(name: "Tokyo", latitude: 35.68, longitude: 139.69, zone: "Asia/Tokyo")
     ]
     private static let looks: [(title: String, elevation: Double, haze: Double)] = [
-        ("Noon", 60, 0.15), ("Afternoon", 28, 0.25), ("Golden Hour", 6, 0.35), ("Sunset", 1, 0.3), ("Dusk", -4, 0.2)
+        ("Noon", 60, 0.15), ("Afternoon", 28, 0.25), ("Golden Hour", 6, 0.35), ("Sunset", 1, 0.3), ("Dusk", -4, 0.2), ("Night", -30, 0.15)
     ]
 
     var body: some View {
@@ -56,40 +56,48 @@ struct SunSkyControls: View {
 
     @ViewBuilder private func controls(_ sky: SunSky) -> some View {
         let sun = sky.sunAngles
-        SkyDome(sky: sky) { elevation, azimuth in edit { $0.placement = .angles(elevation: elevation, azimuth: azimuth) } }
-        HStack(spacing: 5) {
+        SkyDome(sky: sky) { elevation, azimuth in edit { $0.move(to: .angles(elevation: elevation, azimuth: azimuth)) } }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 3), spacing: 5) {
             ForEach(Self.looks, id: \.title) { look in
-                Button(look.title) { edit { $0.placement = .angles(elevation: look.elevation, azimuth: sun.azimuth); $0.haze = look.haze } }
-                    .controlSize(.small).lineLimit(1).minimumScaleFactor(0.8)
+                Button { edit { $0.move(to: .angles(elevation: look.elevation, azimuth: sun.azimuth)); $0.haze = look.haze } } label: {
+                    Text(look.title).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+                }
+                .controlSize(.small)
             }
+        }
+        if sky.isNight {
+            Toggle("Stars and Moon", isOn: Binding(get: { sky.starryNight }, set: { on in edit { $0.starryNight = on } }))
+                .toggleStyle(.switch).controlSize(.small)
+                .help("Stars, soft blue moonlight, and a moon across from the sun. It is always full, whatever the date.")
+                .accessibilityIdentifier("macpoly.sky.stars")
         }
         if case .moment(let moment) = sky.placement {
             StudioSlider(title: "Time", value: moment.hour, range: 0...23.98, format: Self.clock) { value in
-                edit { $0.placement = .moment(with(moment) { $0.hour = (value * 60).rounded() / 60 }) }
+                edit { $0.move(to: .moment(with(moment) { $0.hour = (value * 60).rounded() / 60 })) }
             }
             .accessibilityIdentifier("macpoly.sky.time")
             HStack {
                 DatePicker("Date", selection: Binding(get: { Self.date(moment) }, set: { value in
                     let day = Self.calendar.dateComponents([.year, .month, .day], from: value)
-                    edit { $0.placement = .moment(self.zoned(with(moment) {
+                    edit { $0.move(to: .moment(self.zoned(with(moment) {
                         $0.year = min(2100, max(1900, day.year ?? $0.year)); $0.month = day.month ?? $0.month; $0.day = day.day ?? $0.day
-                    })) }
+                    }))) }
                 }), displayedComponents: .date)
                 .environment(\.calendar, Self.calendar).environment(\.timeZone, Self.calendar.timeZone)
                 .font(.system(size: 12)).controlSize(.small).fixedSize()
                 Spacer()
-                cityMenu(moment.latitude, moment.longitude) { city in edit { $0.placement = .moment(self.moment(in: city, like: moment)) } }
+                cityMenu(moment.latitude, moment.longitude) { city in edit { $0.move(to: .moment(self.moment(in: city, like: moment))) } }
             }
             HStack(spacing: 8) {
                 StudioHint("Sun \(Self.height(sun.elevation)), \(Self.compass(sun.azimuth))")
                 Spacer()
-                Button("Place by Hand") { edit { $0.placement = .angles(elevation: sun.elevation, azimuth: sun.azimuth) } }.controlSize(.small)
+                Button("Place by Hand") { edit { $0.move(to: .angles(elevation: sun.elevation, azimuth: sun.azimuth)) } }.controlSize(.small)
             }
         } else {
             HStack(spacing: 8) {
                 StudioHint("Sun \(Self.height(sun.elevation)), \(Self.compass(sun.azimuth))")
                 Spacer()
-                cityMenu(nil, nil) { city in edit { $0.placement = .moment(self.moment(in: city, like: nil)) } }
+                cityMenu(nil, nil) { city in edit { $0.move(to: .moment(self.moment(in: city, like: nil))) } }
             }
         }
         StudioSlider(title: "Haze", value: sky.haze, range: 0...1, format: { "\(Int(($0 * 100).rounded()))%" }) { value in edit { $0.haze = value } }

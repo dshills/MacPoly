@@ -143,7 +143,9 @@ enum StageShaderSource {
                                    sampler compare [[sampler(0)]], sampler plain [[sampler(1)]]) {
         float4 a = s.invViewProj * float4(in.ndc, 0.0f, 1.0f), b = s.invViewProj * float4(in.ndc, 1.0f, 1.0f);
         float3 start = a.xyz / a.w, dir = normalize(b.xyz / b.w - start);
-        float3 color = stageSky(s, dir, panorama) + nightStars(dir, s.dome.z, s.dome.w, uint(s.dome.y));
+        float4 nearest = s.invViewProj * float4(0.0f, 0.0f, 0.0f, 1.0f), farthest = s.invViewProj * float4(0.0f, 0.0f, 1.0f, 1.0f);
+        float3 ahead = normalize(farthest.xyz / farthest.w - nearest.xyz / nearest.w);
+        float3 color = stageSky(s, dir, panorama) + nightStars(dir, ahead, s.dome.z, s.dome.w, uint(s.dome.y));
         float drop = s.ground.w - start.y;
         // Work out the derivatives before branching.
         float along = drop / (abs(dir.y) > 1e-4f ? dir.y : -1e-4f);

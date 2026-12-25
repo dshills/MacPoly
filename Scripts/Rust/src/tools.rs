@@ -3440,6 +3440,8 @@ pub struct SkyEditTool<'a> {
     pub longitude: Option<f64>,
     /// Turns north clockwise from -Z, in degrees. East is +X at 0.
     pub north: Option<f64>,
+    /// Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees.
+    pub stars: Option<bool>,
     /// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. `Json::Null` clears it.
     pub sun_light: Option<&'a Json>,
     /// Time on clocks there, as HH:MM from 00:00 to 23:59.
@@ -3457,6 +3459,7 @@ impl Fields for SkyEditTool<'_> {
         out.optional("latitude", &self.latitude);
         out.optional("longitude", &self.longitude);
         out.optional("north", &self.north);
+        out.optional("stars", &self.stars);
         out.optional("sunLight", &self.sun_light);
         out.optional("time", &self.time);
         out.optional("utcOffset", &self.utc_offset);
@@ -5750,6 +5753,8 @@ pub struct EnvironmentSetTool<'a> {
     pub hdri_visible_in_background: Option<bool>,
     /// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
     pub preset: Option<&'a str>,
+    /// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+    pub soft_aurora: Option<bool>,
 }
 impl Fields for EnvironmentSetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -5760,6 +5765,7 @@ impl Fields for EnvironmentSetTool<'_> {
         out.optional("hdriRotationDegrees", &self.hdri_rotation_degrees);
         out.optional("hdriVisibleInBackground", &self.hdri_visible_in_background);
         out.optional("preset", &self.preset);
+        out.optional("softAurora", &self.soft_aurora);
     }
 }
 
