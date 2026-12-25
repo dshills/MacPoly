@@ -9,24 +9,48 @@ struct RigHUD: View {
     let room: CGFloat
     @Environment(\.studioColors) private var colors
     @State private var panel: Panel?
-    enum Panel: Identifiable { case library, between, constraints, trails, tools, moves; var id: Self { self } }
+    enum Panel: Identifiable { case library, between, constraints, trails, groups, tools, moves; var id: Self { self } }
 
     private var tool: RigTool { editor.rig }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             content(narrow: false)
+            if tool.stage == .pose, hiddenGroups > 0 { content(narrow: false, short: true) }
             content(narrow: true)
+            if tool.stage == .pose {
+                if hiddenGroups > 0 { content(narrow: true, short: true) }
+                content(narrow: true, short: true, split: true)
+            }
         }
         .frame(width: max(room, 1), alignment: .topLeading)
+        .overlayPreferenceValue(GroupsButtonPlace.self) { place in
+            // Hiding a group changes the button, and with it the arrangement that fits. A list on the button itself would close.
+            GeometryReader { geo in
+                if let place, tool.stage == .pose {
+                    let button = geo[place]
+                    Color.clear.frame(width: button.width, height: button.height).allowsHitTesting(false)
+                        // To the side, so that the figure stays in view while its bones come and go.
+                        .popover(isPresented: Binding(get: { panel == .groups }, set: { if !$0, panel == .groups { panel = nil } }), arrowEdge: .trailing) {
+                            RigPanel(kind: .groups, editor: editor).lineLimit(nil)
+                        }
+                        .position(x: button.midX, y: button.midY)
+                }
+            }
+        }
+        // Also after undo, or when an agent hides a group.
+        .onChange(of: tool.rig(editor)?.hiddenBones ?? []) { if tool.stage == .pose { tool.letGoOfHiddenBones(editor: editor) } }
     }
 
-    private func content(narrow: Bool) -> some View {
+    private var hiddenGroups: Int { tool.rig(editor)?.hiddenGroupCount ?? 0 }
+
+    /// `short` says with a symbol and a number how many groups are hidden, `split` gives the last buttons their own row.
+    private func content(narrow: Bool, short: Bool = false, split: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             if let job = tool.job { running(job) }
             if tool.owns(editor) {
                 switch tool.stage {
-                case .pose: pose(narrow)
+                case .pose: pose(narrow, short, split)
                 case .weights: weights(narrow)
                 case .area: area(narrow)
                 case .human: human(narrow)
@@ -81,7 +105,7 @@ struct RigHUD: View {
 
     // MARK: Pose
 
-    private func pose(_ narrow: Bool) -> some View {
+    private func pose(_ narrow: Bool, _ short: Bool, _ split: Bool) -> some View {
         let rig = tool.rig(editor), chosen = tool.bones.count
         let name = rig?.joints.first { $0.id == tool.activeBone }?.name
         let heading = title("Pose", chosen == 0 ? "Click a bone" : chosen == 1 ? name ?? "1 bone" : "\(chosen) bones", "figure.arms.open")
@@ -90,10 +114,11 @@ struct RigHUD: View {
                 HStack(spacing: 8) { heading; done }
                 HStack(spacing: 8) { clipboard(chosen) }
                 HStack(spacing: 8) { switches }
-                HStack(spacing: 8) { panels }
+                HStack(spacing: 8) { panels; if !split { morePanels(short) } }
+                if split { HStack(spacing: 8) { morePanels(short) } }
             } else {
                 HStack(spacing: 8) { heading; clipboard(chosen); done }
-                HStack(spacing: 8) { switches; panels }
+                HStack(spacing: 8) { switches; panels; morePanels(short) }
             }
         }
     }
@@ -125,7 +150,17 @@ struct RigHUD: View {
         opens("Poses", .library, "Saved poses, and blending toward them", id: "library")
         opens("In-Between", .between, "Set a pose between the keys on both sides", id: "inBetween")
         opens("Constraints", .constraints, "Rules that move a bone by themselves", id: "constraints")
+    }
+
+    @ViewBuilder private func morePanels(_ short: Bool) -> some View {
         opens("Trails", .trails, "Show the path of the selection and nearby poses", id: "trails")
+        let hidden = hiddenGroups
+        Button { panel = panel == .groups ? nil : .groups } label: {
+            if hidden == 0 { Text("Groups") } else { Label(short ? "\(hidden)" : "Groups, \(hidden) hidden", systemImage: "eye.slash.fill").labelStyle(.titleAndIcon) }
+        }
+        .help(hidden == 0 ? "Color, hide and select bones by group" : "Bone groups, \(hidden) hidden")
+        .accessibilityLabel(hidden == 0 ? "Bone groups" : "Bone groups, \(hidden) hidden").accessibilityIdentifier("macpoly.rig.groups")
+        .anchorPreference(key: GroupsButtonPlace.self, value: .bounds) { $0 }
     }
 
     // MARK: Weights
@@ -244,6 +279,11 @@ struct RigHUD: View {
     }
 }
 
+private struct GroupsButtonPlace: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
+}
+
 /// What the buttons of the HUD open.
 struct RigPanel: View {
     let kind: RigHUD.Panel
@@ -256,6 +296,7 @@ struct RigPanel: View {
             case .between: InBetweenPanel(editor: editor)
             case .constraints: BoneConstraintPanel(editor: editor)
             case .trails: TrailPanel(editor: editor)
+            case .groups: BoneGroupPanel(editor: editor)
             case .tools: WeightToolPanel(editor: editor)
             case .moves: CharacterMovesPanel(editor: editor, skeletonID: editor.rig.likelySkeleton(editor))
             }
@@ -263,7 +304,8 @@ struct RigPanel: View {
         .font(.system(size: 12))
         .controlSize(.small)
         .padding(14)
-        .frame(width: 320, alignment: .leading)
+        // Names of groups are short, and the canvas behind them is what counts.
+        .frame(width: kind == .groups ? 230 : 320, alignment: .leading)
     }
 }
 
