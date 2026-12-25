@@ -21,6 +21,7 @@ struct RigHUD: View {
             content(narrow: true)
             if tool.stage == .pose {
                 if hiddenGroups > 0 { content(narrow: true, short: true) }
+                content(narrow: true, short: true, split: true, dense: true)
                 content(narrow: true, short: true, split: true)
             }
         }
@@ -45,13 +46,14 @@ struct RigHUD: View {
 
     private var hiddenGroups: Int { tool.rig(editor)?.hiddenGroupCount ?? 0 }
 
-    /// `short` says with a symbol and a number how many groups are hidden, `split` gives the last buttons, or the switches of the wide bar, their own row.
-    private func content(narrow: Bool, short: Bool = false, split: Bool = false) -> some View {
+    /// `short` says with a symbol and a number how many groups are hidden, `split` gives the last buttons, or the switches of the wide bar, their own row,
+    /// `dense` puts the switches beside the title.
+    private func content(narrow: Bool, short: Bool = false, split: Bool = false, dense: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             if let job = tool.job { running(job) }
             if tool.owns(editor) {
                 switch tool.stage {
-                case .pose: pose(narrow, short, split)
+                case .pose: pose(narrow, short, split, dense)
                 case .weights: weights(narrow)
                 case .area: area(narrow)
                 case .human: human(narrow)
@@ -106,15 +108,15 @@ struct RigHUD: View {
 
     // MARK: Pose
 
-    private func pose(_ narrow: Bool, _ short: Bool, _ split: Bool) -> some View {
+    private func pose(_ narrow: Bool, _ short: Bool, _ split: Bool, _ dense: Bool) -> some View {
         let rig = tool.rig(editor), chosen = tool.bones.count
         let name = rig?.joints.first { $0.id == tool.activeBone }?.name
         let heading = title("Pose", chosen == 0 ? "Click a bone" : chosen == 1 ? name ?? "1 bone" : "\(chosen) bones", "figure.arms.open")
         return Group {
             if narrow {
-                HStack(spacing: 8) { heading; done }
-                HStack(spacing: 8) { clipboard(chosen) }
-                HStack(spacing: 8) { switches }
+                HStack(spacing: 8) { heading; if dense { switches } else { done } }
+                HStack(spacing: 8) { clipboard(chosen); if dense { done } }
+                if !dense { HStack(spacing: 8) { switches } }
                 HStack(spacing: 8) { panels; if !split { morePanels(short) } }
                 if split { HStack(spacing: 8) { morePanels(short) } }
             } else {
