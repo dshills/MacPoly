@@ -91,7 +91,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         roundFaces = [.cloth, .skin, .face, .hair, .leather].contains(preset)
         backLight = true
         switch preset {
-        case .cloth: (foldShade, softness, gradient) = (0.8, 0.06, 0.85)
+        case .cloth: (foldShade, softness, gradient, rimWidth) = (0.8, 0.06, 0.85, 0.25)   // A wide rim fills the sides of every fold
         case .skin, .face:
             tones = 2
             shadow = SIMD3(0.90, 0.68, 0.60)
@@ -123,7 +123,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
             accent = SIMD3(0.22, 0.15, 0.19)
             // Leather is full of small dents. Soft edges keep them from breaking into blotches.
             (shine, shineStrength, shineSize, softness, gradient, rim) = (.spot, 0.5, 0.2, 0.55, 1, 0.25)
-            (wear, foldShade, foldSize) = (0.7, 0.4, 0.02)
+            (wear, foldShade, foldSize, rimWidth) = (0.7, 0.4, 0.02, 0.25)
         case .wood:
             shadow = SIMD3(0.50, 0.36, 0.34)
             accent = SIMD3(0.27, 0.17, 0.18)

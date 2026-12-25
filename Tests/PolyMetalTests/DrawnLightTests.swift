@@ -56,11 +56,11 @@ final class DrawnLightTests: XCTestCase {
     }
 
     /// A thing drawn as leather between the sun and a lamp behind it, seen from a little above.
-    private func behind(_ mesh: MeshHandle, rim: Double, final: Bool) throws -> [UInt8] {
+    private func behind(_ mesh: MeshHandle, rim: Double, width: Double = 0.8, final: Bool) throws -> [UInt8] {
         guard let device = MTLCreateSystemDefaultDevice(), !final || MetalPathTracer.isSupported() else { throw XCTSkip("No such view on this Mac") }
         var scene = DocumentSnapshot.makeEmpty(), leather = MaterialResource(name: "Leather", baseColorFactor: [0.2, 0.1, 0.05, 1])
         var look = AnimeLook(.leather)
-        (look.rim, look.rimWidth, look.line) = (rim, 0.8, 0)
+        (look.rim, look.rimWidth, look.line) = (rim, width, 0)
         leather.anime = look
         scene.meshes[mesh.meshID] = mesh
         scene.materials[leather.id] = leather
@@ -86,6 +86,32 @@ final class DrawnLightTests: XCTestCase {
             XCTAssertGreaterThan(try gap(ball), 500, final ? "final picture" : "working view")
             XCTAssertGreaterThan(try gap(gem), 300, final ? "final picture" : "working view")
             XCTAssertEqual(try gap(box), 0, final ? "final picture" : "working view")
+        }
+    }
+
+    /// The bright edge draws lines on pleats and does not fill their sides.
+    func testPleatsKeepTheirColorBetweenTheirBrightEdges() throws {
+        let across = 160, side = 1.4
+        var points = [SIMD3<Double>](), corners = [UInt32]()
+        for i in 0...across {
+            let x = side * (Double(i) / Double(across) - 0.5), z = 0.076 * sin(x * 2 * .pi / 0.16)   // As steep as 72 degrees
+            points += [[x, -side / 2, z], [x, side / 2, z]]
+        }
+        for i in 0..<UInt32(across) { corners += [2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1] }
+        let sheet = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 4, count: across), faceVertexIndices: corners).get().mesh
+        let pleats = try sheet.setFaceAttributes(faceIDs: sheet.faces.map(\.id), smooth: true).get().mesh
+        XCTAssertEqual([AnimeLook(.cloth).rimWidth, AnimeLook(.leather).rimWidth], [0.25, 0.25])
+        for final in [false, true] {
+            let plain = try behind(pleats, rim: 0, final: final)
+            func lit(_ width: Double) throws -> Int {
+                let shown = try behind(pleats, rim: 0.8, width: width, final: final)
+                return stride(from: 0, to: shown.count, by: 4).count { i in (0..<3).contains { abs(Int(shown[i + $0]) - Int(plain[i + $0])) > 12 } }
+            }
+            let narrow = try lit(0.25), wide = try lit(0.8)
+            print("DRAWN PLEATS \(final ? "final picture" : "working view"): \(narrow) bright places at the start, \(wide) with a wide rim")
+            XCTAssertGreaterThan(narrow, 20)
+            XCTAssertLessThan(Double(narrow), Double(wide) * 0.75)
+            XCTAssertLessThan(narrow, 900, "Less than 40 percent of the sheet")
         }
     }
 
