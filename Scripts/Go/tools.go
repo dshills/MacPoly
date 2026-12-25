@@ -2139,6 +2139,8 @@ type CharacterRuffleTool struct {
 	Flare *float64 `json:"flare,omitempty"`
 	// How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
 	Fullness *float64 `json:"fullness,omitempty"`
+	// Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there. 0.0 to 1.0.
+	Gathers *float64 `json:"gathers,omitempty"`
 	// Tiers above each other, 1 to 8.
 	Layers *int `json:"layers,omitempty"`
 	// How long it is, where 1 is usual for the place. 0.3 to 2.0.
@@ -2175,6 +2177,8 @@ type CharacterRuffleTool struct {
 	Triangles *int `json:"triangles,omitempty"`
 	// Lace and stitches, such as #fff8e8.
 	Trim *string `json:"trim,omitempty"`
+	// Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0.
+	Waves *float64 `json:"waves,omitempty"`
 }
 
 // CharacterRuffle: Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.

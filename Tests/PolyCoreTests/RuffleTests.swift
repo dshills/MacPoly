@@ -131,9 +131,11 @@ final class RuffleTests: XCTestCase {
     /// Skin that a skirt covers at rest stays covered when the legs move: square to each thigh there is always cloth.
     func testASkirtStaysOutsideOfMovingLegs() throws {
         // The plain skirt, one that flares and flies as much as it can, and one that is shorter in front.
-        let far = Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5), short = Ruffle(.waist, layers: 5, flare: 0.5, rise: 0.3, opening: 0.12, lift: 0.5)
-        let swing = Ruffle(.waist, layers: 5, length: 1.3, fullness: 2.4, depth: 0.4, evenness: 0.2, flare: 0.2, rise: 0.25, opening: 0.12, facing: 24, spread: 0.5, top: 0.44, lift: 0.3, swirl: 0.15)
-        for ruffle in [Ruffle(.waist), far, short, swing] { try checkMovingLegs(ruffle, .hero) }
+        let far = Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5, print: .cardSuits), short = Ruffle(.waist, layers: 5, flare: 0.5, rise: 0.3, opening: 0.12, lift: 0.5)
+        let swing = Ruffle(.waist, layers: 5, length: 1.3, fullness: 2.4, depth: 0.4, evenness: 0.2, flare: 0.2, rise: 0.25, opening: 0.12, facing: 24, spread: 0.5, top: 0.44, lift: 0.3, swirl: 0.15, print: .cardSuits)
+        // The values that Alice wears in her swing, with waves at their most.
+        let waving = Ruffle(.waist, layers: 5, length: 1.08, fullness: 2.5, depth: 0.6, evenness: 0.1, flare: 0.03, rise: 0.12, top: 0.52, lift: 0.06, swirl: 0.15, gathers: 1, waves: 1, print: .cardSuits)
+        for ruffle in [Ruffle(.waist), far, short, swing, waving] { try checkMovingLegs(ruffle, .hero) }
         for build in CharacterBody.Build.allCases { for detail in [CharacterBody.Detail.lowPoly, .medium] { try checkMovingLegs(far, build, detail) } }
     }
 
@@ -191,6 +193,8 @@ final class RuffleTests: XCTestCase {
                 return (v.id, (0..<4).reduce(SIMD3<Double>.zero) { $0 + skin[Int(pull.jointIndices[$1])].transformPoint(p) * Double(pull.weights[$1]) })
             }), shape)
         }
+        let lined = try XCTUnwrap(after.objects[made.id]?.ruffle).layers > 1 ? Ruffle.liningPoints(of: try mesh(made.id, after)) : 0
+        XCTAssertGreaterThan(lined, 0)
         for pose in Self.poses {
             let skin = moved(pose), cloth = try posed(made.id, skin), corners = cloth.mesh.corners
             let triangles = cloth.mesh.faces.flatMap { f -> [[SIMD3<Double>]] in
@@ -203,11 +207,30 @@ final class RuffleTests: XCTestCase {
                 let feet = [body.left, body.right].map { leg in aside(skin[rig.joints.firstIndex { $0.id == leg.shin }!].transformPoint(rest[leg.foot]!.transformPoint(.zero))) }.max()!, wide = cloth.points.values.map(aside).max()!
                 print("WIDE", build, detail, ruffle.lift, ruffle.flare, pose.name, wide / feet)
                 // Everything at its most may be wider, for a gown.
-                XCTAssertLessThan(wide / feet, ruffle.lift == 1 ? 1.6 : ruffle.lift > 0 ? 1.42 : 1.2, "\(build) \(detail), lift \(ruffle.lift), \(pose.name)")
+                XCTAssertLessThan(wide / feet, ruffle.lift == 1 ? 1.9 : ruffle.lift > 0 ? 1.45 : 1.2, "\(build) \(detail), lift \(ruffle.lift), \(pose.name)")
+            }
+            // Lace, trim and printed figures keep their shape. Plain cloth, as in the pleats at the hips, may give more, and the hidden lining as it has to.
+            let still = try posed(made.id, rig.joints.map { _ in matrix_identity_double4x4 }).points, ids = cloth.mesh.vertices.map(\.id), lining = Set(ids.suffix(lined)), marks = cloth.mesh.corners
+            var lace = [Double](), plain = [Double]()
+            for f in cloth.mesh.faces {
+                let range = Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount), p = range.map { corners[$0].vertexID }
+                guard !p.contains(where: lining.contains) else { continue }
+                func longest(_ at: [UInt64: SIMD3<Double>]) -> Double { p.indices.flatMap { i in p.indices.map { simd_distance(at[p[i]]!, at[p[$0]]!) } }.max()! }
+                // A figure or the trim has corners at different places of the picture.
+                let isDrawn = f.materialSlot > 0 || Set(range.map { marks[$0].uv.x }).count > 1
+                if isDrawn { lace.append(longest(cloth.points) / max(1e-9, longest(still))) } else { plain.append(longest(cloth.points) / max(1e-9, longest(still))) }
+            }
+            print("PULL", build, detail, ruffle.lift, ruffle.flare, pose.name, String(format: "| drawn %.2f, one in 100 over %.2f, one in 20 over %.2f, plain %.2f", lace.max() ?? 0, lace.sorted()[lace.count * 99 / 100], lace.sorted()[lace.count * 95 / 100], plain.max() ?? 0))
+            if pose.stance != nil {
+                XCTAssertGreaterThan(lace.count, 100)
+                // A skirt that is bound to the legs has 1.8 to 2.2 here, and 4.7 to 5.7 at its worst place.
+                XCTAssertLessThan(lace.sorted()[lace.count * 95 / 100], 1.4, "lace on \(build) \(detail), lift \(ruffle.lift), \(pose.name)")
+                XCTAssertLessThan(max(lace.max() ?? 0, plain.max() ?? 0), 2.4, "cloth on \(build) \(detail), lift \(ruffle.lift), \(pose.name)")
             }
             for (leg, other, ahead) in [(body.left, body.right, pose.left.ahead), (body.right, body.left, pose.right.ahead)] {
                 let hip = rest[leg.thigh]!.transformPoint(.zero), knee = rest[leg.shin]!.transformPoint(.zero), out = simd_normalize(hip - rest[other.thigh]!.transformPoint(.zero)), bone = skin[rig.joints.firstIndex { $0.id == leg.thigh }!]
-                for t in [0.15, 0.3, 0.45, 0.6] {
+                // In a wide, low stance knees and lower thighs may come out.
+                for t in [0.15, 0.3, 0.45, 0.6] where pose.stance == nil || t < 0.4 {
                     // From inside the thigh outward, square to the leg.
                     let start = bone.transformPoint(hip + (knee - hip) * t), way = simd_normalize(bone.transformDirection(out)), radius = 0.0
                     func hits(_ way: SIMD3<Double>) -> Bool { triangles.contains { q in

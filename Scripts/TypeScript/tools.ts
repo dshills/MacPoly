@@ -1464,6 +1464,8 @@ export interface CharacterRuffleTool {
   readonly flare?: number;
   /** How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
   readonly fullness?: number;
+  /** Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there. 0.0 to 1.0. */
+  readonly gathers?: number;
   /** Tiers above each other, 1 to 8. */
   readonly layers?: number;
   /** How long it is, where 1 is usual for the place. 0.3 to 2.0. */
@@ -1500,6 +1502,8 @@ export interface CharacterRuffleTool {
   readonly triangles?: number;
   /** Lace and stitches, such as #fff8e8. */
   readonly trim?: string;
+  /** Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0. */
+  readonly waves?: number;
 }
 
 export interface MoveTransferTool {

@@ -2492,6 +2492,8 @@ pub struct CharacterRuffleTool<'a> {
     pub flare: Option<f64>,
     /// How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
     pub fullness: Option<f64>,
+    /// Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there. 0.0 to 1.0.
+    pub gathers: Option<f64>,
     /// Tiers above each other, 1 to 8.
     pub layers: Option<i64>,
     /// How long it is, where 1 is usual for the place. 0.3 to 2.0.
@@ -2528,6 +2530,8 @@ pub struct CharacterRuffleTool<'a> {
     pub triangles: Option<i64>,
     /// Lace and stitches, such as #fff8e8.
     pub trim: Option<&'a str>,
+    /// Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0.
+    pub waves: Option<f64>,
 }
 impl Fields for CharacterRuffleTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -2540,6 +2544,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("facing", &self.facing);
         out.optional("flare", &self.flare);
         out.optional("fullness", &self.fullness);
+        out.optional("gathers", &self.gathers);
         out.optional("layers", &self.layers);
         out.optional("length", &self.length);
         out.optional("lift", &self.lift);
@@ -2558,6 +2563,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("top", &self.top);
         out.optional("triangles", &self.triangles);
         out.optional("trim", &self.trim);
+        out.optional("waves", &self.waves);
     }
 }
 

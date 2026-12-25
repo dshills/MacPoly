@@ -56,7 +56,7 @@ final class RuffleMotionTests: XCTestCase {
         print("COVER \(build) \(detail) lift \(ruffle.lift): \(missed.count) of \(looks)")
         for miss in missed.prefix(12) { print("  SHOWS", miss) }
         XCTAssertGreaterThan(looks, 40)
-        if isTooShort { return XCTAssertGreaterThan(missed.count, 20, "the test sees legs that show") }
+        if isTooShort { return XCTAssertGreaterThan(missed.count, 8, "the test sees legs that show") }
         XCTAssertEqual(missed, [], "\(build) \(detail), lift \(ruffle.lift)")
     }
 

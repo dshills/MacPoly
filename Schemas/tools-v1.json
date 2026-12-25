@@ -5380,6 +5380,10 @@
             "description" : "How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.",
             "type" : "number"
           },
+          "gathers" : {
+            "description" : "Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there. 0.0 to 1.0.",
+            "type" : "number"
+          },
           "layers" : {
             "description" : "Tiers above each other, 1 to 8.",
             "type" : "integer"
@@ -5465,6 +5469,10 @@
           "trim" : {
             "description" : "Lace and stitches, such as #fff8e8.",
             "type" : "string"
+          },
+          "waves" : {
+            "description" : "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0.",
+            "type" : "number"
           }
         },
         "required" : [

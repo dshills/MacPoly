@@ -91,7 +91,7 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `rig.setWeights` | `id`, `skeletonID`, `bones`, `joints` (u32), `weights` (f32), [`indices`: only these points, counted from 0] |
 | `character.blink` | `id`, [`enabled`]. Lets a face blink by itself, or stops it. |
 | `character.dress` | `skeletonID`, [`outfit` (`everyday`, `explorer`, `rider`, `winter`), `pieces`, `takeOff`, `looseness`, `length`, `sleeves`, `color`, `trim`, `triangles`, `replace`] |
-| `character.ruffle` | `id`, `skeletonID`, [`place` (`waist`, `neck`, `sleeves`, `wrists`), `settings`: `layers`, `length`, `fullness`, `depth`, `evenness`, `flare`, `rise`, `opening`, `slit`, `facing`, `spread`, `points`, `top`, `start`, `lift`, `swirl`, `print`, `edge`, `stitches`, `color`, `trim`, `seed`, `triangles`] |
+| `character.ruffle` | `id`, `skeletonID`, [`place` (`waist`, `neck`, `sleeves`, `wrists`), `settings`: `layers`, `length`, `fullness`, `depth`, `evenness`, `flare`, `rise`, `opening`, `slit`, `facing`, `spread`, `points`, `top`, `start`, `lift`, `swirl`, `gathers`, `waves`, `print`, `edge`, `stitches`, `color`, `trim`, `seed`, `triangles`] |
 | `scene.arrange` | [`ids`, `collectionIDs`], `place` (`inside`, `before`, `after`), and `toObjectID` or `toCollectionID` |
 | `modifier.remove`, `modifier.apply` | `id`, `modifierID`. Apply also bakes every modifier above it. |
 | `volume.add` | `id`, `name`, `kind` (`smoke`, `fire`, `fog`), [`translation`, `settings`] |
