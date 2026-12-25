@@ -111,6 +111,7 @@ def knight(rows=62, across=15):
     head = Mesh()
     ids = head.grid(loops, True)
     head.face(ids[-1], 0, True)
+    head.turned()
     # Mane: locks that fall from the crest to both sides.
     crest = [(p[2], p[3], p[4]) for p in line]
     for side in (-1, 1):
