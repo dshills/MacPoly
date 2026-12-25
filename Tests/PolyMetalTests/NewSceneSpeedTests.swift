@@ -49,14 +49,14 @@ final class NewSceneSpeedTests: XCTestCase {
         softLights.environment.postProcess = old.environment.postProcess
         let scenes = [
             ("before", old),
-            with("dark corners") { $0.ssaoEnabled = new.ssaoEnabled },
+            with("dark corners") { $0.ssaoEnabled = true },
             with("narrow glow") { $0.bloomEnabled = new.bloomEnabled; $0.bloomThreshold = new.bloomThreshold; $0.bloomIntensity = new.bloomIntensity },
             with("wide glow") {
                 $0.bloomEnabled = new.bloomEnabled; $0.bloomThreshold = new.bloomThreshold
-                $0.bloomIntensity = new.bloomIntensity; $0.bloomSpread = new.bloomSpread
+                $0.bloomIntensity = new.bloomIntensity; $0.bloomSpread = 0.03
             },
             ("soft lights", softLights),
-            with("corners and glow") { $0 = new },
+            with("corners and glow") { $0 = new; $0.ssaoEnabled = true },
             ("after", start)
         ]
         let packets = scenes.map { ($0.0, SceneEvaluator().evaluate(snapshot: $0.1, frame: 0, quality: .full, aspectRatio: 16.0 / 9)) }
@@ -70,7 +70,6 @@ final class NewSceneSpeedTests: XCTestCase {
                 view.autoResizeDrawable = false
                 view.drawableSize = view.bounds.size
                 renderer.shadingMode = .sceneLit
-                renderer.stage = ViewStage(look: .goldenHour, isDark: false)
                 renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
                 renderer.currentPacket = packet
                 for n in 0..<25 {
@@ -113,10 +112,12 @@ final class NewSceneSpeedTests: XCTestCase {
                         renderer.attach(to: view)
                         view.autoResizeDrawable = false
                         view.drawableSize = view.bounds.size
-                        renderer.shadingMode = .sceneLit
+                        // A new project opens in Material, the only view with a stage.
+                        renderer.shadingMode = stage ? .materialPreview : .sceneLit
                         renderer.stage = stage ? ViewStage(look: .goldenHour, isDark: false) : nil
                         renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
                         renderer.currentPacket = packet
+                        if stage { XCTAssertTrue(ViewStage.suits(packet), "\(name) must open on the stage") }
                         for n in 0..<25 {
                             renderer.backingPropertiesChanged()
                             view.draw()
@@ -133,7 +134,9 @@ final class NewSceneSpeedTests: XCTestCase {
                              middle["before"] ?? 0, middle["after"] ?? 0))
             }
             if let folder {
-                for (name, scene) in [("before", before), ("after", after)] {
+                for (name, own) in [("before", before), ("after", after)] {
+                    // As the window shows it. Without the light of the view, a new project's lamp alone is much too bright.
+                    let scene = ViewLight.lit(own, by: .goldenHour, dark: false)
                     let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 16.0 / 9)
                     let picture = try OffscreenRenderer(device: device).renderFrame(packet: packet, settings: RenderSettings(width: 960, height: 540))
                     try picture.pngData.write(to: folder.appendingPathComponent("start-\(large ? "large" : "small")-\(name).png"))

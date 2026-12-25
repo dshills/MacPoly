@@ -8,7 +8,7 @@ New here? **Help > MacPoly Help** starts with seven small steps for your first d
 
 ## 1. Getting Started
 
-A new project opens with something on the stage: a few simple shapes in warm light, or a single cube when the plain view is on. **File > New Empty Scene** starts with nothing. New projects start with soft shadows, darker corners where shapes meet and a gentle glow around bright things. Change them in **Effects** and in the **Softness** of a light. Projects you already have keep their look.
+A new project opens with something on the stage: a few simple shapes in warm light, or a single cube when the plain view is on. **File > New Empty Scene** starts with nothing. New projects start with a wider sun, which gives soft shadows in Realistic, and a gentle glow around bright things. Change them in **Effects** and in the **Softness** of a light. Projects you already have keep their look.
 
 Opening a `.macpoly` project from Finder starts directly in that project. **File → Open Recent** lists recent projects, shows folders for identical filenames and marks unavailable files. Choosing an already open project selects its tab or window. **Clear Menu** removes the list and leaves the files intact.
 

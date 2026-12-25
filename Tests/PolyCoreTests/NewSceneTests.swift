@@ -2,11 +2,12 @@ import PolyCore
 import XCTest
 
 final class NewSceneTests: XCTestCase {
-    func testANewProjectStartsWithSoftShadowsDarkerCornersAndAGentleGlow() {
+    func testANewProjectStartsWithSoftShadowsAndAGentleGlow() {
         let old = DocumentSnapshot.makeDefault(), new = old.asNewScene()
         XCTAssertEqual(old.environment.postProcess, PostProcessSettings(), "Plain scenes stay as they were.")
         XCTAssertEqual(new.environment.postProcess, .newScene)
-        XCTAssertTrue(new.environment.postProcess.ssaoEnabled && new.environment.postProcess.bloomEnabled)
+        XCTAssertTrue(new.environment.postProcess.bloomEnabled)
+        XCTAssertFalse(new.environment.postProcess.ssaoEnabled, "Too slow in the scene's own light so far")
         XCTAssertEqual(new.environment.postProcess.toneMapper, .aces)
         XCTAssertEqual(new.objects.values.compactMap { $0.kind.lightData?.shaping.sunAngleDegrees }, [LightShaping.newSunAngle])
         XCTAssertEqual(new.asNewScene().semanticHash(), new.semanticHash())
