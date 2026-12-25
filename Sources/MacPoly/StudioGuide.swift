@@ -44,6 +44,8 @@ struct StudioGuide: Equatable {
         var sculptOutline: String?
         /// Dragging in the canvas draws locks of hair.
         var drawsLocks = false
+        /// Dragging in the canvas bends locks of hair. True once one is chosen.
+        var shapesLocks: Bool?
         /// The shape key being edited.
         var shapeKey: String?
         var hasFaceSliders = false
@@ -102,6 +104,8 @@ struct StudioGuide: Equatable {
             steps = [Step("Draw an outline over the sculpt to \(result). Hold Option and drag to look around"), Step("Done", key: "⎋")]
         } else if now.drawsLocks {
             steps = [Step("Drag from the head to the tip of a lock. Undo takes the last one back"), Step("Done", key: "⎋")]
+        } else if let isChosen = now.shapesLocks {
+            steps = [Step("Drag a point to bend its lock")] + (isChosen ? [Step("Remove Lock", key: "⌫")] : []) + [Step("Done", key: "⎋")]
         } else if let names = now.boneFor {
             steps = [Step("Click the bone that should hold \(names)"), Step("Cancel", key: "⎋")]
         } else if let rig = now.rig {

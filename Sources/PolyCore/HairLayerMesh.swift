@@ -288,10 +288,14 @@ struct HairLayerGrowth {
         func size(_ t: Double) -> Double { let grow = min(1, t * curve.length / 0.32); return (1 - 0.35 * t * layer.taper) * (0.45 + 0.55 * grow * grow * (3 - 2 * grow)) }
         for k in 0..<3 {
             var line: [SIMD3<Double>] = [], outs = line, sizes: [SIMD2<Double>] = [], fronts: [Double] = []
+            // Most rings lie at the edges of the braid, where a strand turns.
+            let first = 2 * .pi * Double(k) / 3, whole = 2 * .pi * around
+            func shift(_ q: Double) -> Double { 0.25 * sin(2 * q) }
             for i in 0...steps {
-                let t = Double(i) / Double(steps), q = 2 * .pi * (t * around + Double(k) / 3), (at, side, out) = frame(t), s = size(t)
-                // In front and behind a strand comes from the edge to the middle, and it is plump there.
-                let front = -sin(2 * q), plump = 0.40 + 0.64 * pow(abs(front), 0.7)
+                let even = Double(i) / Double(steps), t = min(1, max(0, even + (shift(first + even * whole) - shift(first) * (1 - even) - shift(first + whole) * even) / whole))
+                let q = first + t * whole, (at, side, out) = frame(t), s = size(t)
+                // In front and behind a strand comes from the edge to the middle. It is round and plump near the edge and runs to a point in the middle, like a leaf.
+                let front = -sin(2 * q), along = (q / (.pi / 2)).truncatingRemainder(dividingBy: 1), plump = 0.15 + 0.95 * pow(sin(.pi * pow(along, 0.65)), 0.7)
                 line.append(at + side * (wide * 0.60 * s * sin(q)) + out * (layer.thickness * 0.7 * s * front))
                 outs.append(out + side * (0.55 * sin(q)))
                 sizes.append([wide * 0.60 * s * plump, layer.thickness * 0.85 * s * plump])

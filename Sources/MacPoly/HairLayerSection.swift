@@ -34,8 +34,8 @@ struct HairLayerList: View {
     typealias Change = (inout [HairLayer]?) -> Void
     let layers: [HairLayer]
     let dragging: @MainActor (Bool) -> Void
+    @Binding var picked: HairLayer.ID?
     let change: (@escaping Change) -> Void
-    @State private var picked: HairLayer.ID?
     @State private var renamed = ""
     @FocusState private var isNaming: Bool
     @Environment(\.studioColors) private var colors
@@ -101,7 +101,6 @@ struct HairLayerList: View {
         .onChange(of: layer.id) { renamed = layer.name }
         .onChange(of: layer.name) { renamed = layer.name }
         .onChange(of: isNaming) { if !isNaming { rename(layer) } }
-        // Guides are dragged in the view from here, once that tool exists.
         ForEach(layer.settings) { setting in
             StudioSlider(title: setting.title, value: setting.get(layer), range: setting.range, dragging: dragging, format: { text($0, setting) }) { value in
                 edit(layer) { try? setting.set(setting.isWhole ? value.rounded() : value, on: &$0) }

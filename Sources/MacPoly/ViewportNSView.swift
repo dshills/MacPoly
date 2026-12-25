@@ -477,6 +477,14 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        if editorState.hairShape.owns(editorState) {
+            dragMode = .none
+            if let ray = worldRayForViewportPoint(pt), let beside = worldRayForViewportPoint(NSPoint(x: pt.x + HairShapeTool.reach, y: pt.y)) {
+                editorState.hairShape.press((ray.origin, ray.direction), beside: (beside.origin, beside.direction), editor: editorState)
+            }
+            return
+        }
+
         if editorState.references.isMarking(in: editorState) {
             dragMode = .none
             if let ray = worldRayForViewportPoint(pt) { editorState.references.mark(ray, in: editorState) }
@@ -616,6 +624,10 @@ public final class ViewportMTKView: MTKView {
             if let ray = worldRayForViewportPoint(pt) { editorState.hairDraw.drag((ray.origin, ray.direction), editor: editorState) }
             return
         }
+        if editorState.hairShape.isDragging {
+            if let ray = worldRayForViewportPoint(pt) { editorState.hairShape.drag((ray.origin, ray.direction), editor: editorState) }
+            return
+        }
         if editorState.groomTool.drawing {
             sampleGroom(at: pt, event: event)
             return
@@ -749,6 +761,10 @@ public final class ViewportMTKView: MTKView {
         if onlyLooks { return otherMouseUp(with: event) }
         if editorState.hairDraw.isDrawing {
             editorState.hairDraw.release(editor: editorState)
+            return
+        }
+        if editorState.hairShape.isDragging {
+            editorState.hairShape.release(editor: editorState)
             return
         }
         if editorState.groomTool.drawing {
@@ -1055,6 +1071,10 @@ public final class ViewportMTKView: MTKView {
         }
         if keyCode == 53 && editorState.hairDraw.owns(editorState) {
             editorState.hairDraw.escape(editor: editorState)
+            return
+        }
+        if editorState.hairShape.owns(editorState), mods.intersection([.command, .option, .control]).isEmpty, [51, 53, 117].contains(keyCode) {
+            if keyCode == 53 { editorState.hairShape.escape(editor: editorState) } else { editorState.hairShape.remove(editor: editorState) }
             return
         }
         if keyCode == 53 && editorState.references.isMarking(in: editorState) {
