@@ -1736,7 +1736,7 @@ type TexturesCombineResult struct {
 	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+// TexturesCombine: Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
 func (s *Scene) TexturesCombine(fields TexturesCombineFields) (TexturesCombineResult, error) {
 	var result TexturesCombineResult
 	err := s.Command("textures.combine", fields, &result)

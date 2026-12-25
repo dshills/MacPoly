@@ -1745,7 +1745,7 @@ typedef struct {
     mp_texts notes;
     const mp_json *sets;
 } mp_textures_combine_result;
-/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
+/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object. */
 mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields);
 
 typedef struct {

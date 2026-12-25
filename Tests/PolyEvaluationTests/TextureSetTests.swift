@@ -486,8 +486,8 @@ final class TextureSetTests: XCTestCase {
         let iron = MaterialResource(name: "Iron", baseColorFactor: [0.2, 0.2, 0.25, 1], metallicFactor: 1, roughnessFactor: 0.6), wood = MaterialResource(name: "Wood", baseColorFactor: [0.5, 0.3, 0.1, 1])
         var glass = MaterialResource(name: "Glass", baseColorFactor: [0.7, 0.9, 1, 0.3], roughnessFactor: 0.1)
         glass.alphaMode = .blend
-        var amber = glass
-        (amber.id, amber.name, amber.baseColorFactor) = (MaterialID(), "Amber", [1, 0.6, 0.1, 0.4])
+        var amber = MaterialResource(name: "Amber", baseColorFactor: [1, 0.6, 0.1, 0.4], roughnessFactor: 0.1)
+        amber.alphaMode = .blend
         // Smooth, so that normals at the border of glass and metal come from both sides.
         var round = try MeshHandle.uvSphere(radius: 1, segments: 16)
         round = try round.setFaceAttributes(faceIDs: withExtendedLifetime(round) { round.faces.map(\.id) }, smooth: true).get().mesh

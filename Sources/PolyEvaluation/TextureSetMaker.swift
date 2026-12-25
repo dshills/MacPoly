@@ -317,7 +317,7 @@ public enum TextureSetMaker {
             for id in part.ids {
                 let count = snapshot.objects[id]?.kind.meshData?.materialSlots.count ?? 0
                 let slots = part.piece.map { piece in Set([piece.number]).union(leads ? Set(min(piece.count, count)..<count) : []) }
-                for slot in (slots ?? Set(part.slots).union(single ? Set(0..<max(1, count)) : [])).sorted() {
+                for slot in (slots ?? Set(part.slots).union(moves ? Set(0..<max(1, count)) : [])).sorted() {
                     assign.append(.assignMaterial(objectID: id, slotIndex: slot, materialID: material.id))
                 }
             }
