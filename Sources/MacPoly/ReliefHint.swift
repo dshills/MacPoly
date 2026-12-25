@@ -66,9 +66,11 @@ struct ReliefSign: View {
                     let sign = Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 12)).foregroundStyle(.orange)
                     // In a very narrow panel the triangle stays, and the words go.
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 5) {
-                            sign
-                            Text("Bumps look inside out").font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                        ForEach(["Bumps look inside out", "Bumps inside out"], id: \.self) { words in
+                            HStack(spacing: 5) {
+                                sign
+                                Text(words).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                            }
                         }
                         sign.frame(width: 24)
                     }
