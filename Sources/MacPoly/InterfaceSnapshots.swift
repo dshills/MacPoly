@@ -220,6 +220,7 @@ enum InterfaceSnapshots {
                              "objects": project.editorState.committedSnapshot.objects.values.map(\.name).sorted(),
                              "hasAgent": project.editorState.agent != nil,
                              "agent": project.editorState.agent?.session.name ?? "", "asks": project.editorState.agent?.asksAboutScript == true,
+                             "wants": project.editorState.agent?.script?.script.needs.permissions.map(\.rawValue) ?? [],
                              "runsScript": project.editorState.agent?.runsScript == true, "hidesPanels": project.editorState.agent?.isQuiet == true] as [String: Any]
                         }
                         try? JSONSerialization.data(withJSONObject: projects).write(to: file.deletingPathExtension().appendingPathExtension("json"))
@@ -546,6 +547,50 @@ struct InterfacePicture {
             window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 560), display: true)
             window.isReleasedWhenClosed = false
             window.orderFront(nil)
+        }
+    }
+
+    /// The Baked Light section beside the props, before and after baking.
+    private static func lightBake(_ name: String, baked: Bool, light: Bool = false) -> InterfacePicture {
+        InterfacePicture("light-bake-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 9000) { controller in
+            let state = editor(controller)
+            try props(state)
+            UserPreferences.shared.defaults.set(true, forKey: "macpoly.section.open.macpoly.materials.lightBake")
+            let ids = state.selection.selectedObjectIDs
+            // A ground catches the shadows.
+            let ground = SceneObject(name: "Ground", collectionID: state.snapshot.rootCollectionID, transform: Transform(translation: [0, -0.05, 0]),
+                                     kind: .mesh(.init(meshID: MeshID(), materialSlots: [nil])))
+            guard let meshID = ground.kind.meshData?.meshID else { return }
+            _ = state.commit(.addObject(object: ground, mesh: .cube(id: meshID, size: [9, 0.1, 7])))
+            state.updateSelection { $0.selectedObjectIDs = ids + [ground.id]; $0.activeObjectID = ground.id }
+            if baked {
+                state.lightBakes.bake(ids + [ground.id], settings: LightBakeSettings(size: 256, samples: 16), in: state)
+                for _ in 0..<1200 where state.lightBakes.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+                try expect(state.lightBakes.result != nil && state.showsBakedLight, "The light was not baked.")
+            } else { state.shadingMode = .sceneLit }
+            let colors = state.preferences.appearance.palette(scheme: light ? .light : .dark)
+            let host = NSHostingController(rootView: ScrollView { LightBakeSection(editor: state).font(.system(size: 12)).padding(10) }
+                .frame(width: 330, height: 420)
+                .background(colors.sidebar).environment(\.studioColors, colors).tint(colors.accent))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 30, y: InterfaceSnapshots.origin.y + 20, width: 330, height: 420), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
+    /// The Vase Studio through its camera, with its lamps or as a game shows it. Baking takes minutes in a debug build,
+    /// so `MACPOLY_SNAPSHOT_EXAMPLES` has to name a folder with a copy whose light `macpoly automate` has baked.
+    private static func vase(_ name: String, game: Bool) -> InterfacePicture {
+        InterfacePicture("light-bake-vase-\(name)", example: "SculptedVaseStudio", size: NSSize(width: 1440, height: 960), settle: 6000) { controller in
+            let state = editor(controller)
+            try expect(state.snapshot.materials.values.contains { $0.bakedLight != nil }, "This copy has no baked light.")
+            state.shadingMode = .sceneLit
+            state.overlayOptions = .none
+            state.showBakedLight(game)
+            state.updateSelection { $0.selectedObjectIDs = []; $0.activeObjectID = nil }
         }
     }
 
@@ -921,6 +966,9 @@ struct InterfacePicture {
         realSize("whole"), realSize("bends", bends: true), realSize("bends-light", light: true, bends: true),
         wear("offer"), wear("offer-light", light: true), wear("applied", addWear), wear("applied-light", light: true, addWear),
         wear("outdated", outdateWear), wear("outdated-light", light: true, outdateWear), wear("running", startWear),
+        vase("before", game: false), vase("after", game: true),
+        lightBake("offer", baked: false), lightBake("offer-light", baked: false, light: true),
+        lightBake("made", baked: true), lightBake("made-light", baked: true, light: true),
         textureSet("offer", .combine), textureSet("offer-light", .combine, light: true),
         textureSet("made", .combine, combineProps), textureSet("made-light", .combine, light: true, combineProps),
         textureSet("detail", .detail), textureSet("detail-light", .detail, light: true),
@@ -984,7 +1032,10 @@ struct InterfacePicture {
         InterfacePicture("import-alembic", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.macPolyDocument.editorState.beginImport([sample("alembic/motion.abc")]) },
         InterfacePicture("import-usd", settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
+        InterfacePicture("export-colors", example: "AlpineLandscape", settle: 9000) { $0.exportGLBAction(nil) },
+        InterfacePicture("export-colors-on", example: "HighlandCastleKeep", settle: 9000, prepare: joinColors),
+        InterfacePicture("export-colors-light", example: "AlpineLandscape", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.exchangeProfilesAction(nil) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
-    ] + beautiful
+    ] + beautiful + effects
 }
 #endif

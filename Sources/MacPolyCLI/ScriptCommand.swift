@@ -4,6 +4,7 @@ import PolyEvaluation
 import PolyJobs
 import PolyMCP
 import PolyStorage
+import PolyMetal
 
 struct ScriptOptions: Sendable, Equatable {
     static let help = """
@@ -140,7 +141,7 @@ enum ScriptCommand {
                             advice: "If you trust the script, allow this with: --allow \(needs.permissions.map(\.rawValue).joined(separator: ","))")
             }
             let result = try ScriptRunner.run(program, snapshot: start, selection: history.effectiveSelection,
-                label: options.script.deletingPathExtension().lastPathComponent, services: .evaluated(),
+                label: options.script.deletingPathExtension().lastPathComponent, services: .traced(),
                 tools: MCPScriptTools(folder: options.script.deletingLastPathComponent()), needs: needs,
                 approve: { request in
                     switch request {

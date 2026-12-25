@@ -27,6 +27,7 @@ Later releases added these operations to version 1. Existing requests are unchan
 - `mesh.replace` and `mesh.edit` change topology. `mesh.edit` runs the editor's own mesh operations on components named by index.
 - `materials.list`, `images.list`, `material.add`, `material.set`, `material.assign`, `material.unassign`, `material.texture` and `material.clearTexture`. A request can bind only images already in the document.
 - `textures.combine` and `textures.bake`, see [Shared Textures](TEXTURE_SETS.md).
+- `textures.bakeLight` and `textures.removeLight`, see [Baked Light](BAKED_LIGHT.md).
 - `modifiers.list`, `modifier.add`, `modifier.set`, `modifier.move`, `modifier.remove` and `modifier.apply`. Apply bakes at frame 0.
 
 The envelope still says `"version":1` here. Only extension packages use version 2. Fields, settings and buffer layouts are in the [API 2 reference](PARITY_EXTENSIONS.md#api-2). `document.export` and `input` exist only for extensions.

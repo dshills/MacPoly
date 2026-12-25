@@ -10,6 +10,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case childOf = "child-of.v1"
     case gameAssets = "game-assets.v1"
     case surfaceWear = "surface-wear.v1"
+    case bakedLight = "baked-light.v1"
     case sculptTools = "sculpt-tools.v1"
     case assetLibraries = "asset-libraries.v1"
     case textBlocks = "text-blocks.v1"
@@ -54,11 +55,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case physics = "physics.v1"
     case animationEditing = "animation-editing.v1"
     case assetMarks = "asset-marks.v1"
+    case geometryGroupAssets = "geometry-group-assets.v1"
     case meshCaches = "mesh-cache.v1"
     case materialNodes = "material-nodes.v1"
     case realSize = "real-size.v1"
     case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
+    case particles = "particles.v1"
     case shapedFog = "shaped-fog.v1"
     case modelingTools = "modeling-tools.v1"
     case curveTools = "curve-tools.v1"
@@ -70,13 +73,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case cameraOptics = "camera-optics.v1"
     case projectPalette = "project-palette.v1"
     case hairStyles = "hair-styles.v1"
+    case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .projectPalette, .hairStyles, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -110,10 +114,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
 
     public var reason: String {
         switch self {
+        case .particles: return "Keep particle settings, force fields and the bonds of shattered pieces."
         case .hairStyles: return "Keep hairstyles adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
+        case .colorLinks: return "Keep which materials are a shade of another one, such as brows of the hair."
         case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
@@ -136,6 +142,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .geometryValues: return "Keep the named values that geometry nodes store on points, faces and copies."
+        case .geometryGroupAssets: return "Keep groups of geometry nodes that the library offers, also when no object uses them."
         case .geometryGroups: return "Keep groups of geometry nodes, the settings they offer and the headings of settings."
         case .curveTools: return "Keep curve handle types, swept profiles, and shapes and text that follow another curve."
         case .curveModifiers: return "Bend and repeat meshes along curve objects."
@@ -143,6 +150,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .childOf: return "Preserve Child Of targets, inverse matrices and influence."
         case .gameAssets: return "Keep detail levels and collision shapes for game engines."
         case .paintLayers: return "Keep the paint layers below flattened maps and the original maps."
+        case .bakedLight: return "Keep light and shadow baked for games."
         case .surfaceWear: return "Keep wear and dirt settings and the original materials below them."
         case .assetLibraries: return "Keep asset identities, overrides and library references."
         case .textBlocks: return "Keep inert text blocks, their names and syntax."
@@ -221,6 +229,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         try snapshot.validatePhysics()
         if snapshot.usesPhysics { features.append(.physics) }
         if try snapshot.usesVertexGroups() { features.append(.vertexGroups) }
+        try snapshot.validateEffects()
+        if snapshot.usesEffects { features.append(.particles) }
         if snapshot.objects.values.contains(where: { $0.volume?.fog?.isShaped == true }) { features.append(.shapedFog) }
         try snapshot.validateMeshCaches()
         if !snapshot.meshCaches.isEmpty { features.append(.meshCaches) }
@@ -235,6 +245,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if !snapshot.assets.isEmpty || snapshot.libraryLinks.contains(where: { $0.asset != nil }) {
             try snapshot.validateAssets()
             features.append(.assetMarks)
+        }
+        if !snapshot.nodeGroups.isEmpty || !snapshot.markedGroupIDs.isEmpty {
+            try snapshot.validateNodeGroups()
+            features.append(.geometryGroupAssets)
         }
         if !snapshot.textBlocks.isEmpty {
             try TextBlock.validate(snapshot.textBlocks)
@@ -343,6 +357,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             }
         }
         if layers { features.append(.surfaceLayers) }
+        if snapshot.materials.values.contains(where: { $0.bakedLight != nil }) { features.append(.bakedLight) }
         for object in snapshot.objects.values { try object.kind.cameraData?.optics.validate() }
         if snapshot.usesCameraOptics {
             for id in snapshot.cameraBackdropImageIDs where snapshot.images[id] == nil { throw PolyCoreError.imageNotFound(id) }
@@ -351,10 +366,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
+        if snapshot.materials.values.contains(where: { $0.colorLink != nil }) { features.append(.colorLinks) }
         var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
-        for object in snapshot.objects.values {
-            if let graph = object.kind.meshData?.geometryGraph {
-                try graph.validateForEvaluation()
+        // Groups of the library can need a newer version even when no object uses them.
+        let library = snapshot.nodeGroups.isEmpty ? [] : [GeometryNodeGraph(formatVersion: 2, groups: snapshot.nodeGroups)]
+        for (object, graph) in snapshot.objects.values.map({ (Optional($0), $0.kind.meshData?.geometryGraph) }) + library.map({ (nil, $0) }) {
+            if let graph {
+                if object != nil { try graph.validateForEvaluation() }
                 if graph.formatVersion >= 2 { typedGraph = true }
                 if graph.usesSceneFeatures { readsScene = true }
                 if graph.usesStoredValues { storesValues = true }

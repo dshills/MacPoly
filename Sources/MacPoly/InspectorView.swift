@@ -146,6 +146,8 @@ public struct InspectorView: View {
                                 modifierStackSection(obj: obj, meshData: mData)
                                 VertexGroupsSection(editor: editorState, object: obj, data: mData).onlyActive(in: editorState)
                                 PhysicsSection(editor: editorState)
+                                ParticleSection(editor: editorState)
+                                ShatterSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 MotionCacheSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 sharedMeshSection(obj: obj, meshData: mData)
                                 ShapeKeyPanel(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
@@ -160,6 +162,7 @@ public struct InspectorView: View {
                                 lightSection(obj: obj, light: light).environment(\.shared, editorState.sharing.context(.settings, in: editorState))
                             case .empty:
                                 if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume).onlyActive(in: editorState) }
+                                else { ForceSection(editor: editorState) }
                             }
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj).onlyActive(in: editorState) }
                             objectConstraintsSection(obj).onlyActive(in: editorState)
@@ -588,6 +591,7 @@ public struct InspectorView: View {
             case .camera: return ("video.fill", AppleStudioPalette.cameraTint, "Camera")
             case .empty:
                 if let kind = obj.volume?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, kind.title) }
+                if let kind = obj.forceField?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, "Force") }
                 return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
             }
         }()
@@ -1471,6 +1475,7 @@ public struct InspectorView: View {
             .font(.caption)
 
         case .particleEmitter(let preset, let count, let speed, let spreadDegrees, let gravity, let particleSize, let lifetime, let seed, let keepBase):
+            StudioHint("A ready-made loop that ignores forces and obstacles. For particles that react to the scene, use Particles further down.")
             Picker("Preset", selection: Binding(
                 get: { preset },
                 set: { p in

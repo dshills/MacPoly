@@ -122,6 +122,7 @@ struct SurfacePanelView: View {
         PaletteSection(editor: editorState, place: .materials)
         // It works on many materials at once, so it follows the list of them and not the one being edited.
         TextureSetSection(editor: editorState) { selectedMaterialID = $0 }
+        LightBakeSection(editor: editorState)
         if let mat { editor(for: mat) } else { shapeSections }
     }
 
@@ -178,6 +179,7 @@ struct SurfacePanelView: View {
                         .accessibilityIdentifier("macpoly.materials.letGo")
                 }
             }
+            if let source = mat.colorLink.flatMap({ editorState.snapshot.materials[$0.material] }) { StudioHint("Follows the color of ‘\(source.name)’ until you choose another one.") }
             Group {
                 ColorPicker("Color", selection: Binding(
                     get: { Color(linear: SIMD3(mat.baseColorFactor.x, mat.baseColorFactor.y, mat.baseColorFactor.z)) },

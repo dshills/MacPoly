@@ -98,7 +98,7 @@ final class MotionDetailTests: XCTestCase {
     }
 
     @MainActor
-    private func canvas(_ shading: ShadingMode, stage: Bool, effects: Bool) throws -> (MetalViewportRenderer, Canvas, SceneEvaluator, RenderPacket) {
+    private func canvas(_ shading: ShadingMode, stage: Bool, effects: Bool, scene: DocumentSnapshot = MotionDetailTests.scene, frame: Int = 0) throws -> (MetalViewportRenderer, Canvas, SceneEvaluator, RenderPacket) {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let renderer = MetalViewportRenderer(device: device)
         let view = Canvas(frame: CGRect(x: 0, y: 0, width: Self.width / 2, height: Self.height / 2), device: device)
@@ -108,14 +108,14 @@ final class MotionDetailTests: XCTestCase {
         renderer.shadingMode = shading
         renderer.stage = stage ? ViewStage(look: .goldenHour, isDark: false) : nil
         renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
-        var scene = Self.scene
+        var scene = scene
         if effects {
             scene.environment.postProcess.ssaoEnabled = true
             scene.environment.postProcess.bloomEnabled = true
             scene.environment.postProcess.bloomThreshold = 0.5
         }
         let evaluator = SceneEvaluator()
-        return (renderer, view, evaluator, evaluator.evaluate(snapshot: scene, aspectRatio: Double(Self.width) / Double(Self.height)))
+        return (renderer, view, evaluator, evaluator.evaluate(snapshot: scene, frame: frame, aspectRatio: Double(Self.width) / Double(Self.height)))
     }
 
     private func turned(_ evaluator: SceneEvaluator, _ packet: RenderPacket, _ amount: Double) -> RenderPacket {
@@ -198,6 +198,32 @@ final class MotionDetailTests: XCTestCase {
                 XCTAssertEqual(mean(moving), mean(still), accuracy: 0.6, "\(name): the brightness jumps")
             }
         }
+    }
+
+    /// Particles stay in the picture while the view turns with fewer pixels.
+    @MainActor
+    func testParticlesAreDrawnWhileTheViewTurns() throws {
+        var scene = Self.scene
+        let cube = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.kind.meshData != nil })
+        scene.objects[cube]?.particles = ParticleEmitter(rate: 0, burst: 300, speed: .init(3), life: .init(10), size: .init(0.2), gravity: 0, drag: 0, hit: .ignore)
+        defer { ParticleStore.shared.forget(scene.documentID) }
+        func pictures(_ scene: DocumentSnapshot) throws -> (moving: [UInt8], still: [UInt8]) {
+            let (renderer, view, evaluator, packet) = try canvas(.sceneLit, stage: false, effects: false, scene: scene, frame: 12)
+            for _ in 0..<2 { renderer.motion.record(milliseconds: 100, step: 0) }
+            renderer.currentPacket = packet
+            _ = try shoot(renderer, view)
+            renderer.currentPacket = turned(evaluator, packet, 0.2)
+            renderer.currentPacket = turned(evaluator, packet, 0.4)
+            let moving = try shoot(renderer, view)
+            XCTAssertEqual(renderer.lastSceneScale, 0.5)
+            Thread.sleep(forTimeInterval: MotionDetail.rest + 0.02)
+            return (moving, try shoot(renderer, view))
+        }
+        let with = try pictures(scene), without = try pictures(Self.scene)
+        let moving = difference(with.moving, without.moving), still = difference(with.still, without.still)
+        XCTAssertGreaterThan(still, 1, "The particles are in the picture")
+        XCTAssertEqual(moving, still, accuracy: still * 0.1)
+        XCTAssertLessThan(difference(with.moving, with.still), still)
     }
 
     /// Fewer samples alone, at full size.

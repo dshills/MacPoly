@@ -13,7 +13,9 @@ struct AddPanel: View {
         var title: String
         var symbol: String
         var keywords = ""
+        var help: String?
         var picture: (@Sendable () throws -> MeshHandle)? = nil
+        var scene: (@Sendable () throws -> DocumentSnapshot)? = nil
         var add: @MainActor (DocumentEditorState) -> Void
 
         static func mesh(_ title: String, _ symbol: String, name: String, lift: Double, keywords: String = "",
@@ -111,6 +113,16 @@ struct AddPanel: View {
         Entry(id: "Camera", title: "Camera", symbol: "video", keywords: "shot cinema lens focus") { $0.addCameraHere() }
     ]
 
+    private static let particles: [Entry] = ParticleStarter.allCases.map { starter in
+        Entry(id: "particles.\(starter.rawValue)", title: starter.title, symbol: starter.symbol, keywords: "particles emitter effect fountain water fire \(starter.line)",
+              help: "\(starter.line). Adds a small shape that gives them off.", scene: { try ParticlePictures.scene(starter) }) { $0.addEmitter(starter) }
+    }
+
+    private static let forces: [Entry] = ForceField.Kind.allCases.map { kind in
+        Entry(id: "force.\(kind.rawValue)", title: kind.title, symbol: kind.symbol, keywords: "force field particles physics \(kind.line)",
+              help: "\(kind.line). Moves particles, falling objects, cloth and soft bodies.") { $0.addForce(kind) }
+    }
+
     private static let volumes: [Entry] = SceneVolume.Kind.allCases.map { kind in
         Entry(id: kind.rawValue, title: kind.title, symbol: kind.symbol, keywords: "smoke fire fog flames mist steam clouds volume effect") { $0.addVolume(kind) }
     }
@@ -150,7 +162,12 @@ struct AddPanel: View {
         }
     ]
 
-    private func matching(_ entries: [Entry]) -> [Entry] {
+    /// The effects that a search finds, by ID.
+    static func effects(matching search: String) -> [String] { matching(particles + forces + volumes, search).map(\.id) }
+
+    private func matching(_ entries: [Entry]) -> [Entry] { Self.matching(entries, search) }
+
+    private static func matching(_ entries: [Entry], _ search: String) -> [Entry] {
         entries.filter { "\($0.title) \($0.keywords)".hasWords(of: search) }
     }
 
@@ -197,12 +214,13 @@ struct AddPanel: View {
                             group("Characters That Move", matching(Self.characters), columns: 5, height: 84).id(Part.characters)
                             group("Detailed Characters That Move", matching(Self.detailed), columns: 5, height: 84)
                             group("Lights and Camera", matching(Self.lights), columns: 4, height: 48).id(Part.lights)
+                            group("Particles", matching(Self.particles), columns: 6, height: 56).id(Part.effects)
+                            group("Forces", matching(Self.forces), columns: 4, height: 48)
                             group("Smoke, Fire and Fog", matching(Self.volumes), columns: 3, height: 48,
                                   hint: "Smoke and fire rise from the selected shape, or from a small source of their own.")
-                                .id(Part.effects)
                             group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                             group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                            if [Self.shapes, Self.curves, Self.surfaces, Self.characters, Self.detailed, Self.lights, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                            if [Self.shapes, Self.curves, Self.surfaces, Self.characters, Self.detailed, Self.lights, Self.particles, Self.forces, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
                                 Text("Nothing matches “\(search)”. The Library has more models.")
                                     .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                             }
@@ -225,9 +243,13 @@ struct AddPanel: View {
                         if let picture = entry.picture {
                             StudioTile(title: entry.title, key: "mesh.\(entry.id)\(scheme == .light ? ".light" : "")", symbol: entry.symbol, height: height,
                                        help: "Add \(entry.title)") { .mesh(picture, deep: scheme == .light) } action: { place(entry) }
+                        } else if let scene = entry.scene {
+                            StudioTile(title: entry.title, key: "scene.\(entry.id)", symbol: entry.symbol, height: height,
+                                       help: entry.help ?? "Add \(entry.title)") { .scene(scene) } action: { place(entry) }
+                                .accessibilityIdentifier("macpoly.add.\(entry.id)")
                         } else {
                             StudioSymbolTile(title: entry.title, symbol: entry.symbol, height: height,
-                                             help: "Add \(entry.title)") { place(entry) }
+                                             help: entry.help ?? "Add \(entry.title)") { place(entry) }
                                 .accessibilityIdentifier("macpoly.add.\(entry.id)")
                         }
                     }

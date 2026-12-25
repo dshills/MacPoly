@@ -22,6 +22,8 @@ struct TextureSetPart {
     /// The same with the map of the finished image, which can be flatter than the square everything is drawn in.
     var placed: MeshHandle
     var newLayer: UInt32
+    /// Image points along each side, compared with other parts of the same size.
+    var share = 1.0
 
     func look(_ slot: Int) -> MaterialID? { materials[slot]?.id }
 }
@@ -394,7 +396,7 @@ enum TextureSetLayout {
         pack.paddingPixels = UInt32(settings.padding)
         pack.equalize = settings.detail == .even
         pack.keepStacks = shares
-        let flat = try Flat(parts.indices.map { (parts[$0].base, parts[$0].world, shifted[$0]) })
+        let flat = try Flat(parts.indices.map { (parts[$0].base, parts[$0].world * simd_double4x4(diagonal: SIMD4(SIMD3(repeating: parts[$0].share), 1)), shifted[$0]) })
         do {
             return try flat.coordinates(try flat.mesh.packingUVs(pack, keepGoing: { !Task.isCancelled }))
         } catch let error as PolyCoreError {

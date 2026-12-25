@@ -675,6 +675,7 @@ extension PackageCodec.DecodedScenePayload {
             paintStacks: paintStacks,
             physics: self.physics,
             meshMotions: Dictionary(uniqueKeysWithValues: motionDigests.keys.compactMap { id in motions[MotionMember.path(for: id)].map { (id, $0) } }),
+            shatterGroups: self.shatterGroups,
             volumeBakes: bakes,
             meshCaches: Dictionary(uniqueKeysWithValues: meshCacheRecords.compactMap { id, record in
                 motions[MotionMember.path(for: id, isCache: true)].map { (id, record.cache($0)) }
@@ -697,6 +698,7 @@ extension PackageCodec.DecodedScenePayload {
             repairIssues: repairIssues
         )
         snapshot.palettes = palettes
+        snapshot.nodeGroups = nodeGroups
 
         do {
             try snapshot.compositeGraph?.validate()
