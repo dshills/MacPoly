@@ -95,7 +95,6 @@ The entries below describe each scene as first released. On 2026-12-22 every sce
 - `Examples/MarbleRun.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): Glass marbles roll down a wooden track, through a brass funnel and past small bells. Press Play to watch.
 - `Examples/EmberDragon.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A green dragon with red wings sits on a broken tower and breathes fire over a town at dusk.
 - `Examples/GoldenHourStreet.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A cobbled Italian street after the rain, with a small cafe, flowers, laundry and a bicycle in low evening sun.
-- `Examples/SnowFox.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A red fox with thick fur walks through fresh snow between birch trees in warm winter light.
 - `Examples/SkyWhale.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A humpback whale flies through golden clouds and carries a village, a lighthouse and a waterfall on its back.
 - `Examples/MoonlitDuel.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): Two sword fighters in flowing robes cross their blades in tall grass, in front of a huge full moon.
 - `Examples/Windmill.macpoly` — Built deterministically from empty via normal editor commands (`WindmillBuilder`), relocated and verified offline with embedded 4-quadrant blade texture and 4 linked blades.
