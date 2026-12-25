@@ -28,7 +28,7 @@ final class SurfaceBinding: @unchecked Sendable {
         if case .mask = material.alphaMode { isCutout = true } else { isCutout = false }
         uniforms = Self.uniforms(material, layout: layout, roles: MapRole.allCases)
         isPlain = layout.closure.w <= 0 && layout.closure.x <= 0 && material.surfacePattern.shaderCode == 0 && material.clearcoatFactor <= 0
-            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0
+            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil
         baseColorUniforms = Self.uniforms(material, layout: layout, roles: [.base])
     }
 
@@ -98,6 +98,7 @@ extension MapRole {
         case .combined: MaterialUniforms.flagHasMetallicRoughnessTex
         case .emission: MaterialUniforms.flagHasEmissiveTex
         case .occlusion: MaterialUniforms.flagHasOcclusionTex
+        case .light: MaterialUniforms.flagHasBakedLight
         }
     }
 
@@ -108,8 +109,14 @@ extension MapRole {
         case .combined: ShaderTextureIndex.metallicRoughness
         case .emission: ShaderTextureIndex.emissive
         case .occlusion: ShaderTextureIndex.occlusion
+        case .light: ShaderTextureIndex.bakedLight
         }
     }
+}
+
+extension MapRole {
+    /// The slot after the texture of smoke belongs to baked light, but samplers have no gap.
+    var samplerSlot: Int { self == .light ? 7 : textureSlot }
 }
 
 /// Binds scene-wide textures when a pass begins, then only what differs between consecutive materials.
@@ -188,7 +195,7 @@ final class MaterialBinder {
         encoder.setVertexBytes(&layout, length: MemoryLayout<SurfaceMapUniforms>.stride, index: 7)
         encoder.setFragmentBytes(&layout, length: MemoryLayout<SurfaceMapUniforms>.stride, index: 7)
         for role in roles where current?.samplers[role.rawValue] !== surface.samplers[role.rawValue] {
-            encoder.setFragmentSamplerState(surface.samplers[role.rawValue], index: role.textureSlot)
+            encoder.setFragmentSamplerState(surface.samplers[role.rawValue], index: role.samplerSlot)
         }
         var uniforms = baseColorOnly ? surface.baseColorUniforms : surface.uniforms
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MaterialUniforms>.stride, index: ShaderBufferIndex.materialUniforms)

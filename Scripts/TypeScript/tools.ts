@@ -885,6 +885,25 @@ export interface DetailBakeTool {
   readonly trim?: boolean;
 }
 
+export interface LightBakeTool {
+  /** 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
+  readonly objects: readonly string[];
+  /** How often light passes on from surface to surface, 0 to 16 (default 3). */
+  readonly bounces?: number;
+  /** Name of the image and the UV map (default Light). */
+  readonly name?: string;
+  /** Pixels kept free around each piece (default 4). */
+  readonly padding?: number;
+  /** Take baked light away from the objects instead (default false). */
+  readonly remove?: boolean;
+  /** Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer. */
+  readonly samples?: number;
+  /** Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough. */
+  readonly size?: number;
+  /** Even out noise without crossing edges (default true). */
+  readonly smooth?: boolean;
+}
+
 export interface SceneReferencePictureTool {
   /** Operation */
   readonly action: "list" | "add" | "update" | "calibrate" | "duplicate" | "remove";
@@ -7461,6 +7480,11 @@ export class Tools {
   /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
   detailBake(settings: DetailBakeTool = {}): Promise<ToolReply> {
     return this.session.tool("detail_bake", settings);
+  }
+
+  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+  lightBake(settings: LightBakeTool): Promise<ToolReply> {
+    return this.session.tool("light_bake", settings);
   }
 
   /** List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */

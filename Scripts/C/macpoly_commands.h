@@ -1733,6 +1733,27 @@ typedef struct {
 mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
 
 typedef struct {
+    mp_texts ids;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_light_fields;
+typedef struct {
+    const char *image_id;
+    mp_texts material_i_ds;
+    long width;
+    long height;
+    mp_texts notes;
+} mp_textures_bake_light_result;
+/* Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are. */
+mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_textures_bake_light_fields fields);
+
+typedef struct {
+    mp_texts ids;
+} mp_textures_remove_light_fields;
+/* Takes baked light and its UV map away again. */
+void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields);
+
+typedef struct {
     const char *id;
 } mp_modifiers_list_fields;
 typedef struct {

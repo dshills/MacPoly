@@ -1719,6 +1719,39 @@ func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, err
 	return result, err
 }
 
+// TexturesBakeLightFields are the fields of textures.bakeLight.
+type TexturesBakeLightFields struct {
+	IDs      []string `json:"ids"`
+	Name     *string  `json:"name,omitempty"`
+	Settings any      `json:"settings,omitempty"`
+}
+
+// TexturesBakeLightResult is what textures.bakeLight returns.
+type TexturesBakeLightResult struct {
+	ImageID     string   `json:"imageID"`
+	MaterialIDs []string `json:"materialIDs"`
+	Width       int      `json:"width"`
+	Height      int      `json:"height"`
+	Notes       []string `json:"notes"`
+}
+
+// TexturesBakeLight: Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.
+func (s *Scene) TexturesBakeLight(fields TexturesBakeLightFields) (TexturesBakeLightResult, error) {
+	var result TexturesBakeLightResult
+	err := s.Command("textures.bakeLight", fields, &result)
+	return result, err
+}
+
+// TexturesRemoveLightFields are the fields of textures.removeLight.
+type TexturesRemoveLightFields struct {
+	IDs []string `json:"ids"`
+}
+
+// TexturesRemoveLight: Takes baked light and its UV map away again.
+func (s *Scene) TexturesRemoveLight(fields TexturesRemoveLightFields) error {
+	return s.Command("textures.removeLight", fields, nil)
+}
+
 // ModifiersListFields are the fields of modifiers.list.
 type ModifiersListFields struct {
 	ID string `json:"id"`

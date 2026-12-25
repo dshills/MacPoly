@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 
 /// One material for several objects, made from their own materials or from detailed models.
 extension MCPToolRegistry {
@@ -37,7 +38,18 @@ extension MCPToolRegistry {
                     "occlusionSamples": S.integer("Rays for each occlusion pixel, \(DetailBakeSettings.sampleCounts.lowerBound) to \(DetailBakeSettings.sampleCounts.upperBound) (default 32)."),
                     "pack": S.boolean("Give all low-poly objects a new shared UV map first. By default true for several objects and false for one."),
                     "trim": trim, "cut": cut
-                ], required: []))
+                ], required: [])),
+            MCPToolSchema(name: "light_bake", description: "Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.",
+                inputSchema: S.object(properties: [
+                    "objects": S.array(items: names, description: "1 to \(TextureSetSettings.maximumObjects) mesh objects that share the image. Everything else in the scene still casts shadows on them."),
+                    "remove": S.boolean("Take baked light away from the objects instead (default false)."),
+                    "name": S.string("Name of the image and the UV map (default Light)."),
+                    "size": S.integer("Width of the image, \(LightBakeSettings.sizes.lowerBound) to \(LightBakeSettings.sizes.upperBound) (default 512). Light is soft, so small images are enough."),
+                    "samples": S.integer("Rays for each image point, \(LightBakeSettings.sampleCounts.lowerBound) to \(LightBakeSettings.sampleCounts.upperBound) (default 64). More give less noise and take longer."),
+                    "bounces": S.integer("How often light passes on from surface to surface, \(LightBakeSettings.bounceCounts.lowerBound) to \(LightBakeSettings.bounceCounts.upperBound) (default 3)."),
+                    "padding": S.integer("Pixels kept free around each piece (default 4)."),
+                    "smooth": S.boolean("Even out noise without crossing edges (default true).")
+                ], required: ["objects"]))
         ]
     }()
 
@@ -111,10 +123,41 @@ extension MCPToolRegistry {
         return try await commit(try TextureSetMaker.bake(pairs, settings: settings, in: snapshot, evaluator: renderEngine.evaluator), madeFrom: snapshot, baked: true)
     }
 
-    private func commit(_ result: TextureSetResult, madeFrom snapshot: DocumentSnapshot, baked: Bool = false) async throws -> MCPToolCallResult {
+    func handleLightBake(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let snapshot = await host.readSnapshot(), ids = try objects(args["objects"], "objects", in: snapshot)
+        if try read("remove", args, "true or false", { $0.boolValue }) == true {
+            let command = try LightBaker.removal(ids, in: snapshot)
+            try await unchanged(since: snapshot)
+            let output = try await host.applyCommand(command, label: command.undoLabel).snapshot
+            return .json(.object(["objects": .array(ids.map { .string(output.objects[$0]?.name ?? $0.uuidString) }), "removed": .bool(true)]))
+        }
+        var settings = LightBakeSettings()
+        settings.name = try read("name", args, "some text") { $0.stringValue } ?? settings.name
+        settings.size = try read("size", args, "a whole number") { $0.intValue } ?? settings.size
+        settings.samples = try read("samples", args, "a whole number") { $0.intValue } ?? settings.samples
+        settings.bounces = try read("bounces", args, "a whole number") { $0.intValue } ?? settings.bounces
+        settings.padding = try read("padding", args, "a whole number") { $0.intValue } ?? settings.padding
+        settings.smooths = try read("smooth", args, "true or false") { $0.boolValue } ?? settings.smooths
+        let result = try LightBaker.bake(ids, settings: settings, in: snapshot, evaluator: renderEngine.evaluator)
+        try await unchanged(since: snapshot)
+        let output = try await host.applyCommand(result.command, label: result.command.undoLabel).snapshot
+        return .json(.object([
+            "imageID": .string(result.imageID.uuidString),
+            "materials": .array(result.materialIDs.map { .string(output.materials[$0]?.name ?? $0.uuidString) }),
+            "objects": .array(result.objectIDs.map { .string(output.objects[$0]?.name ?? $0.uuidString) }),
+            "width": .int(Int64(result.width)), "height": .int(Int64(result.height)), "coverage": .double(result.coverage),
+            "pixelsPerMeter": .double(result.pointsPerMeter), "notes": .array(result.notes.map { .string($0) })
+        ]))
+    }
+
+    private func unchanged(since snapshot: DocumentSnapshot) async throws {
         guard await host.readSnapshot().revision == snapshot.revision else {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was applied. Try again.")
         }
+    }
+
+    private func commit(_ result: TextureSetResult, madeFrom snapshot: DocumentSnapshot, baked: Bool = false) async throws -> MCPToolCallResult {
+        try await unchanged(since: snapshot)
         let output = try await host.applyCommand(result.command, label: result.command.undoLabel).snapshot
         var report: [String: JSONValue] = [
             "materialID": .string(result.materialID.uuidString), "material": .string(output.materials[result.materialID]?.name ?? ""),

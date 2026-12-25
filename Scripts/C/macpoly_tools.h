@@ -1131,6 +1131,30 @@ static inline mp_tool_reply mp_tool_detail_bake(mp_scene *scene, mp_tool_detail_
 }
 
 typedef struct {
+    mp_texts objects; /* Required. 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
+    mp_integer bounces; /* How often light passes on from surface to surface, 0 to 16 (default 3). */
+    const char *name; /* Name of the image and the UV map (default Light). */
+    mp_integer padding; /* Pixels kept free around each piece (default 4). */
+    mp_flag remove; /* Take baked light away from the objects instead (default false). */
+    mp_integer samples; /* Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer. */
+    mp_integer size; /* Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough. */
+    mp_flag smooth; /* Even out noise without crossing edges (default true). */
+} mp_tool_light_bake_settings;
+/* Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+static inline mp_tool_reply mp_tool_light_bake(mp_scene *scene, mp_tool_light_bake_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_integer(&w, "padding", settings.padding);
+    mp_set_flag(&w, "remove", settings.remove);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_integer(&w, "size", settings.size);
+    mp_set_flag(&w, "smooth", settings.smooth);
+    return mp_tool(scene, "light_bake", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. Operation One of: list, add, update, calibrate, duplicate, remove. */
     const char *depth; /* Stay behind the model or stand in the scene. One of: behind, inScene. */
     mp_number distance; /* Calibrate: real distance between the two points. */

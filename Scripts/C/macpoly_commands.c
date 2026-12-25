@@ -1281,6 +1281,30 @@ mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_f
     return result;
 }
 
+mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_textures_bake_light_fields fields) {
+    mp_textures_bake_light_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "textures.bakeLight", mp_end(&w));
+    if (!reply) return result;
+    result.image_id = mp_text(mp_get(reply, "imageID"));
+    result.material_i_ds = mp_take_texts(scene, mp_get(reply, "materialIDs"));
+    result.width = (long)mp_value(mp_get(reply, "width"));
+    result.height = (long)mp_value(mp_get(reply, "height"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields) {
+    if (mp_failed(scene)) return;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_command(scene, "textures.removeLight", mp_end(&w));
+}
+
 mp_modifiers_list_result mp_cmd_modifiers_list(mp_scene *scene, mp_modifiers_list_fields fields) {
     mp_modifiers_list_result result = {0};
     if (mp_failed(scene)) return result;

@@ -3,6 +3,7 @@ import Observation
 import simd
 import PolyCore
 import PolyMCP
+import PolyMetal
 import PolyStorage
 
 /// One connected agent. It stays with one project, whichever window is in front.
@@ -154,7 +155,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         run.ended = { [weak self, weak run] report in
             if let run, report.state == .failed { self?.session.didFailScript(run.script.label) }
         }
-        run.start(on: editor.committedSnapshot, selection: editor.selection, services: .evaluated(), libraries: LiveAgents.scripts.libraries) { [weak self, weak document] outcome in
+        run.start(on: editor.committedSnapshot, selection: editor.selection, services: .traced(), libraries: LiveAgents.scripts.libraries) { [weak self, weak document] outcome in
             guard let self, let document, self.isConnected, NSDocumentController.shared.documents.contains(document) else {
                 throw MCPToolError(code: "PROJECT_CLOSED", message: "The person closed the project while the script ran. Nothing was changed.")
             }

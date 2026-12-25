@@ -129,6 +129,7 @@ public final class ViewportMTKView: MTKView {
         renderer.isShotPreview = editorState.workspace == .render
         renderer.shadingMode = editorState.displayedShading
         renderer.xRayEnabled = !renderer.isShotPreview && editorState.xRayEnabled
+        renderer.showsBakedLight = editorState.showsBakedLight
         var overlays = editorState.buildOverlayContext()
         let light = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
         let backdrop = editorState.preferences.appearance.palette(scheme: light ? .light : .dark).backdrop

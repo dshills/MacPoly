@@ -243,6 +243,8 @@ public final class DocumentEditorState {
     }
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
+    /// Shows baked light instead of the lamps, in the view with scene light.
+    var showsBakedLight = false
     /// Nothing is drawn over the work while an agent builds and the person watches.
     var shownOverlays: OverlayOptions {
         if agent?.isQuiet == true { return .none }
@@ -378,6 +380,7 @@ public final class DocumentEditorState {
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
     let textureSets = TextureSetSession()
+    let lightBakes = LightBakeSession()
     @ObservationIgnored private var showedPaint = false
     /// The copy an agent's script is working on. The canvas shows it, and the project stays as it is.
     @ObservationIgnored var scriptDraft: DocumentSnapshot? {
@@ -726,6 +729,7 @@ public final class DocumentEditorState {
         cancelMapBake()
         wear.cancel()
         textureSets.cancel()
+        lightBakes.cancel()
         physics.close()
         effects.close()
         volumes.close()

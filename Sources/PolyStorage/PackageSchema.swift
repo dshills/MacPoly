@@ -570,7 +570,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "colorLink"
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "colorLink", "bakedLightStrength"
     ]
 
     public static func encodeMaterial(
@@ -630,6 +630,10 @@ public enum PackageCodec {
         try addTexture("normal", material.normalTexture, colorSpace: "linear")
         try addTexture("occlusion", material.occlusionTexture, colorSpace: "linear")
         try addTexture("emissive", material.emissiveTexture, colorSpace: "srgb")
+        if let light = material.bakedLight {
+            try addTexture("bakedLight", light.texture, colorSpace: "srgb")
+            obj["bakedLightStrength"] = .double(light.strength)
+        }
 
         if !texturesObj.isEmpty {
             obj["textures"] = .object(texturesObj)
@@ -849,6 +853,10 @@ public enum PackageCodec {
         let normTex = try decodeBinding("normal")
         let occTex = try decodeBinding("occlusion")
         let emissiveTex = try decodeBinding("emissive")
+        let light = try decodeBinding("bakedLight")
+        guard (light == nil) == (dict["bakedLightStrength"] == nil) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Baked light needs an image and a strength.")
+        }
 
         // Extended PBR 2.0 optional fields (default to v1.0 values if omitted)
         let clearcoatFactor: Double
@@ -1045,6 +1053,7 @@ public enum PackageCodec {
             }
             material.colorLink = ColorLink(MaterialID(source), shade: shade)
         }
+        if let light { material.bakedLight = BakedLight(texture: light, strength: try factor("bakedLightStrength")) }
         if let raw = dict["realSize"], !raw.isNull {
             guard let fields = raw.objectValue, let meters = fields["meters"]?.doubleValue,
                   let spread = fields["spread"]?.stringValue.flatMap(RealSize.Spread.init(rawValue:)),

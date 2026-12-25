@@ -12,7 +12,7 @@ Select the objects and choose **Combine**. MacPoly packs their UV maps into a ne
 * **Cut off the empty part** makes the images flatter, such as 2048 × 256, when one long piece takes the whole width and little else is there. Every surface stays as sharp. Turn it off for a tool that only accepts square images.
 * **Cut rings and curves open** gives rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty. The mesh and its look stay as they are. A game stores a few more points along the seams.
 * **Even Detail** makes every surface equally sharp. **Detail as Before** gives more room to pieces that had larger images.
-* **Equal parts share a place** lets copies with the same material use the same part of the image. Turn it off for baked light.
+* **Equal parts share a place** lets copies with the same material use the same part of the image. Turn it off when you bake light with another tool. [Baked Light](BAKED_LIGHT.md) in MacPoly makes a UV map of its own, so it works either way.
 
 The set has a color image with opacity, one image for occlusion, roughness and metal, and a normal and a glow image when an object needs them. Normal maps are turned along with the pieces. Images that repeat across a surface are drawn out, so a floor with many small tiles needs a large image to stay sharp. An object without a usable UV map is unwrapped first, and a message says so. A [material that keeps its real size](REAL_MATERIALS.md) does not follow the UV map, so it has to have **Keep the true size** turned off first.
 

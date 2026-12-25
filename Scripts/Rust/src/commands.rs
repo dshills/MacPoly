@@ -2690,6 +2690,56 @@ impl FromJson for TexturesBakeResult {
     }
 }
 
+/// The fields of textures.bakeLight.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakeLightFields<'a> {
+    pub ids: &'a [&'a str],
+    pub name: Option<&'a str>,
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakeLightFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("name", &self.name);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bakeLight returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakeLightResult {
+    pub image_id: String,
+    pub material_i_ds: Vec<String>,
+    pub width: i64,
+    pub height: i64,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesBakeLightResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakeLightResult {
+            image_id: needed(json, "imageID")?,
+            material_i_ds: needed(json, "materialIDs")?,
+            width: needed(json, "width")?,
+            height: needed(json, "height")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
+/// The fields of textures.removeLight.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesRemoveLightFields<'a> {
+    pub ids: &'a [&'a str],
+}
+
+impl Fields for TexturesRemoveLightFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+    }
+}
+
 /// The fields of modifiers.list.
 #[derive(Clone, Copy, Default)]
 pub struct ModifiersListFields<'a> {
@@ -3370,6 +3420,16 @@ impl Scene {
     /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
     pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
         self.command("textures.bake", &fields)
+    }
+
+    /// Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.
+    pub fn textures_bake_light(&self, fields: TexturesBakeLightFields) -> Result<TexturesBakeLightResult> {
+        self.command("textures.bakeLight", &fields)
+    }
+
+    /// Takes baked light and its UV map away again.
+    pub fn textures_remove_light(&self, fields: TexturesRemoveLightFields) -> Result<()> {
+        self.command("textures.removeLight", &fields).map(|_: Json| ())
     }
 
     /// Lists the modifiers of an object, first to last.
