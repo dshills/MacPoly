@@ -88,11 +88,11 @@ enum DetailedBody {
             // On a slim figure the hips begin at the waist and widen in one slope down to the thighs.
             d = smin(d, slim ? Egg(c: [0, hip + h * 0.002, 0], r: [h * 0.112 * w, h * 0.100, h * 0.062 * b]).d(p) : Egg(c: [0, hip + t * 0.02, 0], r: [h * 0.092 * w, h * 0.075, h * 0.060 * b]).d(p), h * 0.05)                 // pelvis
             d = smin(d, Egg(c: [h * 0.042 * w, hip - h * 0.012, -h * 0.034 * b], r: [h * 0.047, h * 0.052, h * 0.042]).d(p), h * 0.03) // seat
-            d = smin(d, Egg(c: [s.half * 0.46, hip + t * 0.76, h * 0.042 * b], r: [s.half * 0.50, t * 0.135, h * 0.030]).d(p), h * 0.022) // chest
+            d = smin(d, Egg(c: [s.half * 0.46, hip + t * 0.76, h * 0.042 * b], r: [s.half * 0.50, t * 0.135, h * 0.030]).d(p), h * (s.slim ? 0.036 : 0.022)) // chest
             d = smin(d, Egg(c: [s.half * 0.50, hip + t * 0.76, -h * 0.040 * b], r: [s.half * 0.44, t * 0.20, h * 0.026]).d(p), h * 0.03)  // shoulder blade
             d = smin(d, Limb(a: [s.sx * 0.05, s.neck - h * (slim ? 0.030 : 0.004), -h * 0.014], b: [s.sx * 0.98, s.sy + s.armR * 0.32, -h * 0.004], ra: h * (slim ? 0.018 : 0.030) * b, rb: s.armR * 0.80).d(p), h * 0.030) // trapezius
             // A groove down the middle of the chest and of the back.
-            d += h * 0.0035 * exp(-pow(p.x / (h * 0.010), 2)) * (ease(hip + t * 0.25, hip + t * 0.5, p.y) * (1 - ease(hip + t * 0.85, hip + t * 0.95, p.y)))
+            d += h * (slim ? 0.0010 : 0.0035) * exp(-pow(p.x / (h * (slim ? 0.016 : 0.010)), 2)) * (ease(hip + t * 0.25, hip + t * 0.5, p.y) * (1 - ease(hip + t * 0.85, hip + t * 0.95, p.y)))
             return d
         }
         func throat(_ p: V) -> Double {
@@ -224,7 +224,7 @@ enum DetailedBody {
                     if q.y < s.ay + h * 0.07 { l = smin(l, foot(q), h * 0.012) }
                     return l
                 }
-                d = smin(d, smin(one(q), one([-q.x, q.y, q.z]), h * 0.004), h * 0.012)
+                d = smin(d, smin(one(q), one([-q.x, q.y, q.z]), h * (s.slim ? 0.004 + 0.016 * ease(s.hip - h * 0.09, s.hip - h * 0.02, q.y) : 0.004)), h * (s.slim ? 0.022 : 0.012))
             }
             if q.y > s.neck - h * 0.03 { d = smin(d, head(q), s.hh * 0.035) }
             return d
