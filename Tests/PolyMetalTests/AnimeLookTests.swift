@@ -550,6 +550,25 @@ final class AnimeLookTests: XCTestCase {
         XCTAssertLessThan(apart, size * size * 4 / 50)
     }
 
+    /// Outlines and the empty background are the same every time, whichever of two drawn materials comes first inside the program.
+    func testOutlinesDoNotDependOnChance() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device), wide = 200, high = 100
+        func picture(_ line: Double, _ paper: Double) throws -> [UInt8] {
+            // New objects and materials get new names of their own, and with them another order.
+            let parts = [("Large", 1.0, SIMD3(-1.0, 0, 0)), ("Small", 0.4, SIMD3(1.2, 0, 0))].map { name, radius, place in
+                (MeshHandle.uvSphere(radius: radius, segments: 48, rings: 24), Transform(translation: place), drawn(name, [0.7, 0.4, 0.35], .cloth) { ($0.line, $0.paper) = (line, paper) })
+            }
+            return try renderer.renderFrame(packet: packet(scene(parts, sun: [-4, 5, 8]), from: [0, 0, 12], to: .zero, lens: 60, aspect: 2),
+                                            settings: RenderSettings(width: wide, height: high)).rgba8SRGBBytes
+        }
+        let first = try picture(2, 0)
+        for _ in 0..<7 { XCTAssertEqual(try picture(2, 0), first) }
+        let bare = try picture(0, 0), grainy = try picture(0, 1)
+        for y in 0..<8 { XCTAssertEqual(bare[(y * wide * 4)..<((y + 1) * wide * 4)], grainy[(y * wide * 4)..<((y + 1) * wide * 4)], "Paper stays on drawn things") }
+        XCTAssertNotEqual(bare, grainy)
+    }
+
     /// Glow makes a pane brighter than its paint, in both views alike.
     func testGlow() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
