@@ -427,6 +427,22 @@ GLB opens as an unsaved document by default. Choose **Add to current scene** to 
 
 Choose **Cancel Import** or press Escape to dismiss a running import. Parsing checks for cancellation as it works. The scene changes only when a complete import is ready. One Undo removes the imported group, including its new meshes, images, rigs and actions. A change to the destination during loading invalidates the pending import.
 
+### Bring in a new version of a file
+
+Objects remember the file they came from. When you change that file in another program and import it again, the import window says **Already in Your Scene** and offers **Replace It**:
+
+- The new shapes come from the file. Names, places, materials, modifiers, collision and motion stay as they are in your scene.
+- Objects that you have not moved go where the file has them now. Objects that you moved stay where you put them.
+- New objects are added. Objects that the file no longer has stay in your scene, and the window names them.
+- If you changed a shape here too, the window asks which version stays.
+- One Undo brings everything back.
+
+**Add Another Copy** imports the file beside the first one. MacPoly remembers the name of the file, not its folder.
+
+**Characters** with bones can be replaced too. The window says how many bones match and which moves change. The body, the skin weights and the bones come from the file. Moves that you made or changed in MacPoly stay and are fitted to the new body: with longer arms, the hands reach further and nothing snaps back. Moves you never touched follow the file, and new ones are added. A sword in a hand stays there. If you changed the body here as well, MacPoly asks which version stays. Clothes and hair from MacPoly are made again for the new body, with the settings and colors you chose. A piece that you shaped by hand keeps its shape and only moves along with the bones, and the window names it, so look how it sits.
+
+**Shape keys** take their new form from the file. Their sliders, keyframes, face controls and blinking keep working, and shapes you made in MacPoly are fitted to the new mesh.
+
 MacPoly never silently drops scene features on export. Every export runs a preflight check and classifies unavoidable format omissions using five stable **Loss Codes**:
 
 | Loss Code | Triggered When | Applies To |

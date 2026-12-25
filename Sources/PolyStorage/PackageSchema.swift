@@ -1472,7 +1472,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "importSource"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1580,6 +1580,7 @@ public enum PackageCodec {
             if let force = o.forceField { oObj["forceField"] = try encodeEffect(force, member: member, limits: limits) }
             if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
             if let garment = o.garment { oObj["garment"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits) }
+            if let source = o.importSource { oObj["importSource"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(source), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
@@ -2318,6 +2319,17 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed clothing settings on \(oName).")
                 }
             }
+            let importSource = try oObj["importSource"].map { value in
+                do {
+                    let source = try JSONDecoder().decode(ImportSource.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(source), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    if let problem = source.problem { throw StorageError.schemaValidationFailed(member: member, detail: problem) }
+                    return source
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed note about the imported file on \(oName).")
+                }
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2338,7 +2350,8 @@ public enum PackageCodec {
                 particles: particles,
                 forceField: force,
                 hair: hair,
-                garment: garment
+                garment: garment,
+                importSource: importSource
             )
             objectOrder.append(oid)
 

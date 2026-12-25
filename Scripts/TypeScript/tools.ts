@@ -2055,8 +2055,14 @@ export interface ImportSceneTool {
   readonly paths: readonly string[];
   /** Default import. inspect reads the files and changes nothing. */
   readonly action?: "import" | "inspect";
+  /** With earlier replace, also add objects that only the file has now (default true). */
+  readonly addNew?: boolean;
   /** What one unit of an Alembic file is (default meters). */
   readonly alembicUnit?: "meters" | "centimeters" | "millimeters";
+  /** What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. */
+  readonly earlier?: "add" | "replace";
+  /** With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. */
+  readonly editedHere?: "ask" | "keep" | "replace";
   /** Replace the current document instead of adding to it (default false). */
   readonly replaceScene?: boolean;
   /** Folder that linked images and layers may be read from. */
@@ -7878,7 +7884,7 @@ export class Tools {
     return this.session.tool("mesh_paint_colors", settings);
   }
 
-  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
+  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene. */
   importScene(settings: ImportSceneTool): Promise<ToolReply> {
     return this.session.tool("import_scene", settings);
   }

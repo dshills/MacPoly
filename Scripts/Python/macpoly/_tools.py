@@ -1444,18 +1444,21 @@ class Tools:
         """
         return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
-    def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
-        """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+    def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, add_new: bool | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, earlier: Literal["add", "replace"] | None = None, edited_here: Literal["ask", "keep", "replace"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
+        """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
 
         paths: Files to read, at most 64.
         action: Default import. inspect reads the files and changes nothing.
+        add_new: With earlier replace, also add objects that only the file has now (default true).
         alembic_unit: What one unit of an Alembic file is (default meters).
+        earlier: What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again.
+        edited_here: With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file.
         replace_scene: Replace the current document instead of adding to it (default false).
         root: Folder that linked images and layers may be read from.
         static_only: Leave out skeletons, shape keys and all motion (default false).
         versions: Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}.
         """
-        return self._run('import_scene', {"paths": paths, "action": action, "alembicUnit": alembic_unit, "replaceScene": replace_scene, "root": root, "staticOnly": static_only, "versions": versions})
+        return self._run('import_scene', {"paths": paths, "action": action, "addNew": add_new, "alembicUnit": alembic_unit, "earlier": earlier, "editedHere": edited_here, "replaceScene": replace_scene, "root": root, "staticOnly": static_only, "versions": versions})
 
     def motion_cache(self, *, action: Literal["record", "open", "save", "set", "remove", "inspect"], object: str, delay: float | None = None, end_frame: int | None = None, path: str | None = None, playing: bool | None = None, repeats: bool | None = None, speed: float | None = None, start_frame: int | None = None, up_axis: Literal["automatic", "y", "z"] | None = None) -> Any:
         """Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
