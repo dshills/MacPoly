@@ -247,7 +247,10 @@ struct HairGrowth {
             let free = style.cut == .spiky || style.cut == .swept ? Self.ease((way.y + 0.25) / 0.65) : 1, lift = habit.lift * (0.12 + 0.88 * free)
             var length = habit.length * style.length * (1 + next() * 0.22 * style.mess) * (0.7 + 0.3 * free)
             let gap = habit.gap * style.volume * (0.5 + root.height)
-            var point = way * (head.radius(way) + gap * 0.4), course = simd_normalize(lie(way) + way * lift * style.volume + jitter(0.35 * style.mess))
+            // Loose cards lift off the head little by little. If they began above it, their dark undersides would show at the crown.
+            let isFlat = isHanging && style.finish == .cards
+            func rise(_ i: Int) -> Double { isFlat ? gap * min(1, 0.35 + 0.3 * Double(i - 1)) : gap }
+            var point = way * (head.radius(way) + (isFlat ? -0.006 : gap * 0.4)), course = simd_normalize(lie(way) + way * lift * style.volume + jitter(0.35 * style.mess))
             var points = [point], outs = [way]
             // Cut on one level, wherever the lock began.
             let floor: Double? = style.cut == .bob ? -0.60 * style.length : style.cut == .long ? -1.55 * style.length : nil
@@ -264,11 +267,11 @@ struct HairGrowth {
                 course = simd_normalize(pull)
                 point += course * step
                 if isHanging, !isFringe { point = beside(point, gap: gap) }
-                point = head.clear(point, by: gap)
+                point = head.clear(point, by: rise(i))
                 // What stands off too far is drawn back.
                 if point.y > -0.3 {
-                    let far = simd_length(point), at = point / far, near = head.radius(at) + gap * (1 + 2 * lift)
-                    if far > near { point = at * (far + (near - far) * max(habit.cling, 0.6 * (1 - free)) / style.volume) }
+                    let far = simd_length(point), at = point / far, near = head.radius(at) + rise(i) * (1 + 2 * lift)
+                    if far > near { point = at * (far + (near - far) * (isFlat && i < 3 ? 1 : max(habit.cling, 0.6 * (1 - free)) / style.volume)) }
                 }
                 // Below the ears the head gets narrower. Loose hair hangs down there instead of flaring out.
                 if free < 1, point.y < 0 {
