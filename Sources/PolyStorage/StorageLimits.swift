@@ -141,6 +141,12 @@ public enum StorageError: Error, Sendable, Equatable, LocalizedError {
         }
     }
 
+    /// The names that this version does not know, for agents and logs. A newer version gives them no readable names here.
+    public var unknownFeatures: [String] {
+        if case .unsupportedRequiredFeatures(let names) = self { return names }
+        return []
+    }
+
     public var errorDescription: String? {
         switch self {
         case .fileNotFound(let path):
@@ -172,8 +178,8 @@ public enum StorageError: Error, Sendable, Equatable, LocalizedError {
             return "Unsupported package major version \(found) (maximum supported is \(maxSupported))."
         case .unsupportedMinimumReaderVersion(let required, let current):
             return "Package requires reader version \(required), but this version is \(current)."
-        case .unsupportedRequiredFeatures(let features):
-            return "Package requires unsupported features: \(features.joined(separator: ", "))."
+        case .unsupportedRequiredFeatures:
+            return "This project uses something this version of MacPoly doesn't know yet. Open it with a newer MacPoly."
         case .inventoryMismatch(let member, let detail):
             return "Inventory verification failed for '\(member)': \(detail)."
         case .missingRequiredMember(let member):

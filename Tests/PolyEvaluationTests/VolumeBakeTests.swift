@@ -331,6 +331,43 @@ final class VolumeBakeTests: XCTestCase {
         XCTAssertNotEqual(try VolumeSetup(scene.smoke, in: scene.doc).digest(), own)
     }
 
+    /// Smoke leaves out meshes that it does not need. The ground is needed, or what stands on it would sink, and so would a hole that it cuts.
+    func testSmokeKeepsTheGround() throws {
+        var scene = Scene()
+        let ground = scene.add("Ground", .cube(size: [6, 0.8, 6]))
+        func stand(_ name: String, _ size: SIMD3<Double>, at place: SIMD3<Double> = .zero) -> ObjectID {
+            let id = scene.add(name, .cube(size: size), at: place)
+            scene.doc.objects[id]?.constraints = [ObjectConstraint(kind: .rule(.surface(.init(), on: ground)))]
+            return id
+        }
+        let post = stand("Post", [0.4, 0.4, 0.4]), crate = stand("Crate", [0.3, 0.3, 0.3], at: [0.6, 0, 0.6])
+        let wall = scene.add("Wall", .cube(size: [1, 1, 0.6]), at: [0, 1, 0], modifiers: [ModifierSpec(kind: .boolean(operation: .difference, targetObjectID: post))])
+        scene.emit(wall)
+        scene.emit(crate)
+        func check(_ note: String) throws {
+            let setup = try VolumeSetup(scene.smoke, in: scene.doc), packet = SceneEvaluator().evaluate(snapshot: scene.doc, frame: 0, quality: .full)
+            var shapes = try VolumeShapes(setup)
+            let found = try shapes.frame(0).shapes
+            XCTAssertEqual(setup.sources, [wall, crate])
+            for (id, shape) in zip(setup.sources, found) {
+                let instance = try XCTUnwrap(packet.instances.first { $0.objectID == id }), mesh = try XCTUnwrap(packet.meshes[instance.contentKey]?.meshHandle)
+                let world = try XCTUnwrap(packet.worldMatrices[id])
+                // In cells: 24 of them on 3 metres, counted from the corner of the box.
+                let shown = withExtendedLifetime(mesh) { mesh.vertices.map { (world.transformPoint(SIMD3($0.position.x, $0.position.y, $0.position.z)) - SIMD3(-1, 0, -1)) * 8 } }
+                for p in shown { XCTAssertLessThan(shape.points.map { simd_distance($0, p) }.min() ?? .infinity, 1e-4, "\(note), \(scene.doc.objects[id]!.name)") }
+                for p in shape.points { XCTAssertLessThan(shown.map { simd_distance($0, p) }.min() ?? .infinity, 1e-4, "\(note), \(scene.doc.objects[id]!.name)") }
+            }
+            XCTAssertGreaterThan(found[0].points.count, found[1].points.count, "The post must cut something, or this test shows nothing.")
+        }
+        try check("low ground")
+        let digest = try VolumeSetup(scene.smoke, in: scene.doc).digest()
+        let taller = MeshHandle.cube(size: [6, 1.2, 6])
+        scene.doc.meshes[taller.meshID] = taller
+        scene.doc.objects[ground]?.kind = .mesh(.init(meshID: taller.meshID))
+        try check("higher ground")
+        XCTAssertNotEqual(try VolumeSetup(scene.smoke, in: scene.doc).digest(), digest, "Finished smoke is out of date once the ground has another shape.")
+    }
+
     func testSmokeRisesInTheWorldWhenTheBoxLiesOnItsSide() throws {
         // Local x points up.
         var scene = Scene(cells: 20, size: [2, 2, 2], turned: turn(90, about: [0, 0, 1])) { $0.openSides = [] }

@@ -59,7 +59,7 @@ Every untrusted package and import is checked against these hard bounds before a
 | Catmull–Clark Subdivision modifier levels | `0..3` levels |
 | Bevel segments | `1..8` segments |
 | Loop cut count | `1..32` cuts |
-| Offline render image dimensions | `16..4,096 px` per side (even or odd) |
+| Offline render image dimensions | `16..4,096 px` per side (even or odd). Single path traced pictures: up to `16,384 px`, in tiles, with up to 1 GB of memory on top of the scene |
 | Offline render spatial samples | `1×` or `4×` |
 | Animation frame rate | `1..120` integer fps (clock: `27,720,000` ticks/sec) |
 | Undo history memory budget | `512 MiB` (≥ 100 ordinary reference-prop edits) |
@@ -121,9 +121,15 @@ A project has the required feature `camera-optics.v1` when one of its cameras ha
 
 Blender 5.3 frames cameras from MacPoly's FBX and Alembic files the same way, except that it has no squeeze and always fits the sensor by its longer side. It also reads three values in units of its own, so set them again there: a focus that moves in FBX, any focus in Alembic, and the width of orthographic cameras in FBX.
 
-### 2.7 Motion caches and moving aims need reader 1.17.0
+### 2.7 Motion caches, moving aims and large pictures need reader 1.17.0
 
 A rig whose elbows or knees aim at an object that moves has the required feature `moving-poles.v1`. Flips and weapon moves use it. Earlier versions of MacPoly refuse to open such a project. Rigs without it are written as before.
+
+A project where an object keeps a distance, stays on a surface, matches another object, follows a mix, moves in step with something or has a limit for its size has the required feature `object-rules.v1`. Orbiting a bone needs it too. Any object that follows or aims at a bone has `bone-attachments.v1`. A character whose feet tilt with the ground has `tilting-feet.v1`. All three need reader 1.17.0, and earlier versions of MacPoly refuse to open such a project. Characters posed earlier have no tilt until someone turns it on, and are written as before. In a `.blend` file, the keys of the foot hold the finished tilt, but it no longer follows its goal.
+
+A skeleton with a bone group that has a color or is hidden has the required feature `bone-groups.v1`, which needs reader 1.17.0. Earlier versions of MacPoly refuse to open such a project. New characters start with colored groups. Bone groups without a color that are all shown are written as before.
+
+A project whose picture size is more than 4,096 pixels a side has the required feature `large-pictures.v1`. Earlier versions of MacPoly refuse to open it, because they cannot render that size. Projects with smaller pictures are written as before.
 
 Sculpt levels that follow bones have the required feature `rigged-sculpts.v1`. The file keeps the bone weights of the cage only, and MacPoly works out the rest. GLB and FBX files get the fine surface with its own weights.
 
@@ -136,6 +142,10 @@ Hair made from a hairstyle keeps its settings, and the project then has the requ
 A project can remember whether its pictures use the light of the view. It then has the required feature `view-light.v1`, and earlier versions of MacPoly refuse to open it. New projects that start with a look have it. Projects made before are written as before, and their pictures look the same. A scene with lights or a sky of its own always keeps them.
 
 Haze and fog of the air are saved with the project, which then has the required feature `haze.v1`. Earlier versions of MacPoly refuse to open such a project. They lost the haze on saving without a word, so it has to be set again in projects saved by them. Projects without haze are written as before.
+
+A calculated sky set to a time at night shows stars and a moon, and the project then has the required feature `starry-night.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had a calculated night sky keep their dark one until someone turns on Stars and Moon, or moves the sun up and down again, and are written as before.
+
+Northern lights chosen as a sky are gentle, so that their colors stay rich, and the project then has the required feature `soft-aurora.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had northern lights keep the bright ones, look the same, and are written as before.
 
 Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.
 
@@ -308,6 +318,6 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **420 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **422 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |

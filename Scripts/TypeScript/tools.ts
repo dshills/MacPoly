@@ -1519,6 +1519,29 @@ export interface RigAnimateTool {
   readonly smooth?: boolean;
 }
 
+export interface MotionToKeysTool {
+  /** list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. */
+  readonly action: "list" | "preview" | "apply";
+  /** Objects to free. A character includes its bones. */
+  readonly objects: readonly string[];
+  /** What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. */
+  readonly afterwards?: "switch_off" | "remove";
+  /** Animation name or ID. Default the active one. Without any animation, one is made. */
+  readonly clip?: string;
+  /** Last frame. Default the end of the animation. */
+  readonly endFrame?: number;
+  /** true sets a key on every frame and ignores toleranceMM. */
+  readonly everyFrame?: boolean;
+  /** Also write keys into the other animations that would change. Default true. */
+  readonly otherClips?: boolean;
+  /** Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here. */
+  readonly sources?: readonly ("rules" | "bones" | "drivers" | "blinking" | "physics")[];
+  /** First frame. Default the start of the animation. Outside the frames only the objects' own keys play. */
+  readonly startFrame?: number;
+  /** How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys. */
+  readonly toleranceMM?: number;
+}
+
 export interface AnimationCurvesTool {
   /** Clip name or UUID, defaults to active. */
   readonly clip?: string;
@@ -2004,6 +2027,8 @@ export interface SkyEditTool {
   readonly longitude?: number;
   /** Turns north clockwise from -Z, in degrees. East is +X at 0. */
   readonly north?: number;
+  /** Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees. */
+  readonly stars?: boolean;
   /** Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. */
   readonly sunLight?: string | null;
   /** Time on clocks there, as HH:MM from 00:00 to 23:59. */
@@ -2364,6 +2389,55 @@ export interface ObjectAttachToBoneTool {
   readonly object?: string;
   /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. */
   readonly place?: "keep" | "bone";
+}
+
+export interface ObjectRuleSetTool {
+  /** Name or ID of the object that the rule moves. */
+  readonly object: string;
+  /** keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'. */
+  readonly bone?: string;
+  /** Animation name or ID for the pose to go by. Default the active one. */
+  readonly clip?: string;
+  /** Edit this rule instead of adding one. Settings that are left out stay. See constraint_list. */
+  readonly constraintID?: string;
+  /** Whether the rule is on. Default true. */
+  readonly enabled?: boolean;
+  /** The pose to go by for the distance, for followMix and for the result. Default 0. */
+  readonly frame?: number;
+  /** stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch. */
+  readonly gap?: number;
+  /** moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there. */
+  readonly goesOn?: boolean;
+  /** stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default). */
+  readonly headroom?: number;
+  /** Strength from 0 to 1. Default 1. It can have keys. */
+  readonly influence?: number;
+  /** limitScale: largest scale [x, y, z]. */
+  readonly largest?: Vector;
+  /** stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it. */
+  readonly leans?: boolean;
+  /** keepDistance: meters between the two origins. Default the distance at 'frame'. */
+  readonly length?: number;
+  /** stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was. */
+  readonly level?: number;
+  /** followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'. */
+  readonly members?: readonly ({ readonly target: string; readonly bone?: string; readonly share?: number; })[];
+  /** moveInStepWith: what the object does in answer. */
+  readonly result?: { readonly axis?: "x" | "y" | "z"; readonly end?: number; readonly kind?: "move" | "turn" | "size"; readonly start?: number; };
+  /** The kind of rule. Required for a new one. */
+  readonly rule?: "keepDistance" | "stayOnSurface" | "matchObject" | "limitScale" | "followMix" | "moveInStepWith";
+  /** keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). */
+  readonly slide?: "none" | "x" | "y" | "z";
+  /** limitScale: smallest scale [x, y, z]. */
+  readonly smallest?: Vector;
+  /** moveInStepWith: the movement of the target that drives it. */
+  readonly source?: { readonly axis?: "x" | "y" | "z"; readonly end?: number; readonly kind?: "move" | "turn" | "size"; readonly start?: number; };
+  /** What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor. */
+  readonly target?: string;
+  /** keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. */
+  readonly way?: "rod" | "rope" | "bumper" | "rest" | "neverThrough" | "ride";
+  /** stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot. */
+  readonly width?: number;
 }
 
 export interface GameAssetSetTool {
@@ -3311,6 +3385,8 @@ export interface EnvironmentSetTool {
   readonly hdriVisibleInBackground?: boolean;
   /** Environment lighting preset. */
   readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
+  /** Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much. */
+  readonly softAurora?: boolean;
 }
 
 export interface ClipActionTool {
@@ -3373,11 +3449,13 @@ export interface RenderFrameTool {
   readonly denoise?: boolean;
   /** Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). */
   readonly engine?: "raster" | "pathtracer";
+  /** Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false). */
+  readonly estimateOnly?: boolean;
   /** Focus distance in meters. Defaults to the camera's, then the project's. */
   readonly focusDistance?: number;
   /** Animation frame to render (default 0). */
   readonly frame?: number;
-  /** Render height in pixels (16-4096, default 512). */
+  /** Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
   readonly height?: number;
   /** Return the picture itself (default true). */
   readonly includeBase64Image?: boolean;
@@ -3389,13 +3467,15 @@ export interface RenderFrameTool {
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
+  /** Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. */
+  readonly size?: "HD" | "4K" | "8K" | "16K";
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
   /** Transparent background (default false). */
   readonly transparent?: boolean;
   /** Light a scene that has no lights or sky of its own with one of the app's looks. */
   readonly viewLight?: "gallery" | "galleryNight" | "goldenHour" | "goldenHourNight" | "showroom" | "showroomNight";
-  /** Render width in pixels (16-4096, default 512). */
+  /** Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
   readonly width?: number;
 }
 
@@ -3744,6 +3824,8 @@ export interface RigAddIkTool {
   readonly targetObject?: string;
   /** World-space IK target position [x,y,z]. */
   readonly targetPosition?: Vector;
+  /** With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false. */
+  readonly tiltsWithTarget?: boolean;
   /** IK blend weight in [0, 1] (default 1.0). */
   readonly weight?: number;
 }
@@ -7459,7 +7541,7 @@ export interface ConstraintAddTool {
   readonly radius?: number;
   /** Angular velocity in deg/s for orbitAround (default 45.0). */
   readonly speedDegreesPerSecond?: number;
-  /** Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
+  /** Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone. */
   readonly targetBone?: string;
   /** Target name or UUID, required for a new Child Of. */
   readonly targetObject?: string;
@@ -7971,7 +8053,7 @@ export class Tools {
     return this.session.tool("rig_pose_edit", settings);
   }
 
-  /** Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. */
+  /** Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve. */
   rigBoneRelation(settings: RigBoneRelationTool): Promise<ToolReply> {
     return this.session.tool("rig_bone_relation", settings);
   }
@@ -8039,6 +8121,11 @@ export class Tools {
   /** Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: [{"frame":0,"moves":[{"bone":"Thigh.L","axis":[1,0,0],"degrees":-25},{"bone":"Thigh.R","axis":[1,0,0],"degrees":25}]},{"frame":12,"mirrorOf":0}] with loopFrame 24. */
   rigAnimate(settings: RigAnimateTool): Promise<ToolReply> {
     return this.session.tool("rig_animate", settings);
+  }
+
+  /** Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame. */
+  motionToKeys(settings: MotionToKeysTool): Promise<ToolReply> {
+    return this.session.tool("motion_to_keys", settings);
   }
 
   /** List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit. */
@@ -8174,6 +8261,11 @@ export class Tools {
   /** Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold. */
   objectAttachToBone(settings: ObjectAttachToBoneTool): Promise<ToolReply> {
     return this.session.tool("object_attach_to_bone", settings);
+  }
+
+  /** Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+  objectRuleSet(settings: ObjectRuleSetTool): Promise<ToolReply> {
+    return this.session.tool("object_rule_set", settings);
   }
 
   /** Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level. */
@@ -9591,12 +9683,12 @@ export class Tools {
     return this.session.tool("mesh_proportional_transform", settings);
   }
 
-  /** Add an object constraint, or edit an existing Child Of by constraintID. */
+  /** Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set. */
   constraintAdd(settings: ConstraintAddTool): Promise<ToolReply> {
     return this.session.tool("constraint_add", settings);
   }
 
-  /** List all active Object Constraints on an object. */
+  /** List the constraints and rules of an object, with their settings. */
   constraintList(settings: ConstraintListTool): Promise<ToolReply> {
     return this.session.tool("constraint_list", settings);
   }

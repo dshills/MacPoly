@@ -203,7 +203,7 @@ Place a human rig by dragging dots into the joints, turn bones on the canvas and
 
 Select a character and choose a hairstyle under **Hair** in the inspector. Length, volume, part, curl and color stay adjustable. See [Hair](HAIR.md).
 
-Click clothes under **Outfit**. They fit every build, bend with the character and go into game files with it. See [Outfits](OUTFITS.md).
+Click clothes under **Outfit**. They fit every build, bend with the character and go into game files with it. Characters from a file can wear them too, whatever their bones are called. If MacPoly does not know an arm or a leg, the Outfit section says which bones to name. See [Outfits](OUTFITS.md).
 
 ### Make and animate faces
 
@@ -232,6 +232,39 @@ Select a shape, open **Physics** in the Object tab and choose what it does: **Fa
 - **How things behave:** [Rigid bodies and joints](RIGID_BODIES.md), [Cloth and soft bodies](CLOTH.md) and [Collision shapes](COLLISION_SHAPES.md).
 - **Saving and exporting:** The motion is stored in the project. Other formats take what they can hold, and the export window lists the rest. See [Physics in files](PHYSICS_FILES.md).
 - **From tools:** Physics can also be set up and run through MCP or with `macpoly physics`. See [Physics from tools and the command line](PHYSICS_AUTOMATION.md).
+
+### Let objects follow each other
+
+A piston, a foot on a hill, a latch that opens with its lid: a rule moves such parts for you, without keys.
+
+1. Select the object that should follow.
+2. In the inspector, open **Follow and Limit** and choose **Add**. You can also find each rule by its name with **Find a Command**.
+3. The canvas asks what to follow. Click an object or a bone, or use **Choose by Name**. Escape cancels.
+
+The rule appears as a card with its settings. To follow something else later, press the target button beside **Target** (**Click in Canvas**), then click it. Quiet lines and rings in the canvas show what a selected object holds on to. The order of the cards counts: each rule starts from what the one above it made.
+
+| Rule | What it does |
+| --- | --- |
+| **Match Another Object** | Takes the place, turn and size of something else |
+| **Follow a Mix** | Follows up to eight things together, such as a ball between two hands. A bigger share pulls harder. |
+| **Move in Step With** | One movement drives another, such as a lid that opens a latch |
+| **Keep a Distance** | Stays as far away as a **Rod**, a **Rope** or a **Bumper** would keep it |
+| **Stay on a Surface** | Stands on the ground, also when it is uneven |
+| **Limit Scale** | Grows and shrinks only so far |
+
+- **A piston:** give it **Keep a Distance** to the pin on the wheel, and set **Slides** to the direction of its cylinder.
+- **A lid and its latch:** close both. Give the latch **Move in Step With** and click the lid. Then open both by hand and choose **Set End**.
+- **On the ground:** **Gap** is the space between the underside of the object and the ground. At 0 they touch. An empty has no shape, so its gap starts at its pivot.
+- **A walk over hills:** choose **Ride over it**. The steps keep their own ups and downs, and the ground is added.
+- **On a slope:** **Lean with the slope** turns the object along with the ground. Inside a house, **Pass by roofs** ignores the ceiling.
+
+A character’s foot follows the height of the ground and tilts with the slope, so heel and toes both stay down. **Tilt with the goal** on the leg’s card turns that on or off.
+
+Bones can lead almost every rule, so a sword can aim along a finger and a lamp can keep its distance from a head. Only **Carried By**, **Follow a Curve** and the ground need an object. To let a bone carry something, use **Attach to Bone**.
+
+**Influence** fades a rule in and out, and can have keys for the six rules above. If two rules cannot both be right, the object stands in the middle and the card says so. A turn can only be read within one full circle, so choose a start and an end that are less than 360° apart.
+
+Renders show the result. GLB and FBX files carry it as finished motion.
 
 ### Smoke, fire and fog
 
@@ -336,11 +369,14 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 
 | Shortcut | Action |
 | --- | --- |
-| `G` | Move (Grab) selection |
-| `R` | Rotate selection |
-| `S` | Scale selection |
-| `X` / `Y` / `Z` (during `G`/`R`/`S`) | Constrain transform to X, Y, or Z axis |
-| Type number + optional unit (`m`, `cm`, `mm`) | Enter exact numeric delta (e.g. `G`, `Y`, `25cm`, `Return`) |
+| `G` | Move the selection with the pointer or an exact number |
+| `⇧R` | Turn the selection the same way. In Edit mode, `R` does it too |
+| `S` | Resize the selection the same way |
+| `W` | Show the arrows of the **Move** tool |
+| `E` / `R` (Object mode) | Show the rings of the **Rotate** tool (`E`) or the handles of the **Scale** tool (`R`) |
+| `G` / `R` / `S` (while posing bones) | Show the arrows, rings or handles for the selected bones. Drag them to pose |
+| `X` / `Y` / `Z` (during `G`, `⇧R` or `S`) | Keep to the X, Y or Z axis. With `Shift`, leave that axis out |
+| Type a number, with `m`, `cm` or `mm` if you like | Set the exact amount, such as `G`, `Y`, `25cm`, `Return`. A turn is in degrees |
 | `Return` | Commit active transform or tool preview |
 | `Escape` | Cancel active transform or tool preview (restores prior state) |
 | `Shift-Tab` | Turn snapping on or off. The **Snap** panel sets the targets, steps, directions and turning point |
@@ -354,7 +390,7 @@ See [Everyday commands](EVERYDAY_COMMANDS.md) for hiding, copying, adjusting and
 | `I` | **Inset** the selected faces. Faces in one plane share a border, or turn on **Each Face** to give every face its own |
 | `⌘B` | **Bevel** the selected edges (width and 1–32 segments) |
 | `⌘R` | **Loop Cut and Slide** (1–32 cuts across quad strips) |
-| `M` | **Merge** vertices (to Active or Center) |
+| `M` | **Merge** the selected vertices at their center |
 | `Delete` / `⌫` | Delete selected domain elements (or dissolve edges via menu) |
 | `Shift-D` | Duplicate object (independent mesh copy) |
 | `Option-D` | Duplicate Linked (shares base mesh data) |
@@ -373,13 +409,13 @@ In Edit mode, press Return to apply a preview or Escape to cancel it. Each appli
 | --- | --- |
 | `Space` | Play / Pause active animation clip |
 | `K` | Insert keyframe(s) for selected transform/property channels |
-| `←` / `→` | Step backward / forward one frame |
+| `←` / `→` (after a click in the timeline) | Step backward / forward one frame |
 | `⌘Z` | Undo named transaction in active document |
 | `⌘⇧Z` | Redo named transaction in active document |
 | `⌥⌘Z` | Show the history and go to any step |
 | `.` | Repeat the last action |
 | `,` | Show or close the card with the values of the last action |
-| `⌘S` / `⌘⇧S` | Save / Duplicate document |
+| `⌘S` / `⌘⇧S` | Save / Save As |
 
 ---
 

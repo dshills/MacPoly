@@ -11,7 +11,7 @@ public struct ChildOfInverse: Hashable, Codable, Sendable {
     public init(values: [Double]) throws {
         guard values.count == 16, values.allSatisfy(\.isFinite),
               values[3] == 0, values[7] == 0, values[11] == 0, values[15] == 1 else {
-            throw PolyCoreError.invalidOperation("Child Of requires a finite affine inverse in column order.")
+            throw PolyCoreError.invalidOperation("Carried By requires a finite affine inverse in column order.")
         }
         self.init(unchecked: values)
         let m = matrix
@@ -20,7 +20,7 @@ public struct ChildOfInverse: Hashable, Codable, Sendable {
         }
         let normalized = simd_double3x3(columns: (unit(0), unit(1), unit(2)))
         guard abs(simd_determinant(normalized)) > 1e-12, m.inverse.isFinite else {
-            throw PolyCoreError.invalidOperation("The Child Of inverse is singular or ill-conditioned.")
+            throw PolyCoreError.invalidOperation("The Carried By inverse is singular or ill-conditioned.")
         }
     }
 
@@ -28,7 +28,7 @@ public struct ChildOfInverse: Hashable, Codable, Sendable {
         let inv = targetWorld.inverse
         guard inv.isFinite, targetWorld.isFinite, abs(inv[0].w) < 1e-10, abs(inv[1].w) < 1e-10,
               abs(inv[2].w) < 1e-10, abs(inv[3].w - 1) < 1e-10 else {
-            throw PolyCoreError.invalidOperation("Cannot set Child Of inverse from a singular target.")
+            throw PolyCoreError.invalidOperation("Cannot set the Carried By inverse from a singular target.")
         }
         var entries = [Double]()
         for i in 0..<4 { entries += [inv[i].x, inv[i].y, inv[i].z, i == 3 ? 1 : 0] }
@@ -59,6 +59,7 @@ public extension ObjectConstraintKind {
         // The skeleton itself is no object. See `FollowNode`.
         case .attachToBone(let attachment): attachment.bone.characterID
         case .limitLocation, .limitRotation, .followPath: nil
+        case .rule(let rule): rule.target
         }
     }
 }
@@ -73,10 +74,10 @@ public extension DocumentSnapshot {
             for c in obj.constraints {
                 guard case .childOf(let target, _) = c.kind else { continue }
                 guard objects[target] != nil else {
-                    throw PolyCoreError.invalidOperation("The object that carries ‘\(obj.name)’ through ‘\(c.name)’ is gone. Choose another object there, or remove ‘\(c.name)’.")
+                    throw PolyCoreError.invalidOperation("The object that carries ‘\(obj.name)’ through ‘\(c.shownName)’ is gone. Choose another object there, or remove ‘\(c.shownName)’.")
                 }
-                guard target != obj.id else { throw PolyCoreError.invalidOperation("‘\(obj.name)’ cannot carry itself. Choose another object for ‘\(c.name)’.") }
-                guard (0...1).contains(c.influence) else { throw PolyCoreError.invalidOperation("Set the influence of ‘\(c.name)’ on ‘\(obj.name)’ between 0 and 1.") }
+                guard target != obj.id else { throw PolyCoreError.invalidOperation("‘\(obj.name)’ cannot carry itself. Choose another object for ‘\(c.shownName)’.") }
+                guard (0...1).contains(c.influence) else { throw PolyCoreError.invalidOperation("Set the influence of ‘\(c.shownName)’ on ‘\(obj.name)’ between 0 and 1.") }
                 roots.append(obj.id)
             }
         }
@@ -96,7 +97,7 @@ public extension DocumentSnapshot {
                 guard !done.contains(id), let obj = objects[id] else { continue }
                 if let index = visiting[id] {
                     let names = (Array(path[index...]) + [id]).compactMap { objects[$0]?.name }
-                    throw PolyCoreError.invalidOperation("Child Of dependency cycle: " + names.joined(separator: " → "))
+                    throw PolyCoreError.invalidOperation("These follow each other in a circle: " + names.joined(separator: " → "))
                 }
                 guard Set(obj.constraints.map(\.id)).count == obj.constraints.count else {
                     throw PolyCoreError.invalidOperation("Duplicate constraint ID on ‘\(obj.name)’.")
@@ -105,7 +106,7 @@ public extension DocumentSnapshot {
                 path.append(id)
                 pending.append((id, true))
                 for c in obj.constraints.reversed() where c.enabled && c.influence > 0 {
-                    if let target = c.dependency { pending.append((target, false)) }
+                    for target in c.dependencies { pending.append((target, false)) }
                 }
                 if let parent = obj.parentID { pending.append((parent, false)) }
             }

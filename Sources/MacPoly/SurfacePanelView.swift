@@ -227,8 +227,9 @@ struct SurfacePanelView: View {
 
         shapeSections
 
-        StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) {
-            ReliefSign(material: mat, editor: editorState)
+        StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count, keepsTitle: true) {
+            // The words come before the empty room beside the title.
+            ReliefSign(material: mat, editor: editorState).layoutPriority(1)
         } content: {
             imageControls(mat)
         }

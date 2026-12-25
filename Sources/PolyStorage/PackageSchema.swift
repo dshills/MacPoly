@@ -511,12 +511,12 @@ public enum PackageCodec {
         }
 
         guard let width = dict["width"]?.intValue,
-              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width) else {
-            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'width' (must be 16...4096).")
+              (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(width) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'width' (must be 16...16384).")
         }
         guard let height = dict["height"]?.intValue,
-              (RenderSettings.minDimension...RenderSettings.maxDimension).contains(height) else {
-            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'height' (must be 16...4096).")
+              (RenderSettings.minDimension...RenderSettings.maxLargeDimension).contains(height) else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid or out-of-range 'height' (must be 16...16384).")
         }
         guard let samples = dict["samples"]?.intValue, samples == 1 || samples == 4 else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'samples' (must be 1 or 4).")
@@ -1522,7 +1522,7 @@ public enum PackageCodec {
         "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
-        "postProcess", "atmosphere", "sunSky"
+        "postProcess", "atmosphere", "sunSky", "softAurora"
     ]
 
     public static func encodeScene(
@@ -1761,6 +1761,7 @@ public enum PackageCodec {
             envObj["atmosphere"] = encodeHaze(snapshot.environment.atmosphere)
         }
         if let sky = snapshot.environment.sunSky { envObj["sunSky"] = encodeSunSky(sky) }
+        if snapshot.environment.softAurora { envObj["softAurora"] = .bool(true) }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
         // Resource index sorted deterministically by ID / (sha256, id)
@@ -2306,6 +2307,9 @@ public enum PackageCodec {
                         if cVal.objectValue?["kind"]?.stringValue == "childOf" {
                             throw StorageError.schemaValidationFailed(member: member, detail: "Malformed Child Of constraint on \(oName).")
                         }
+                        if let kind = cVal.objectValue?["kind"]?.stringValue, ObjectRuleStorage.kinds.contains(kind) {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "A rule on \(oName) is damaged (\(kind)).")
+                        }
                         lossless = false
                         continue
                     }
@@ -2505,6 +2509,13 @@ public enum PackageCodec {
         if !captureUnknownKeys(from: envObj, knownKeys: environmentKnownKeys, prefix: "scene.environment:", into: &unknownOptionalJSON, limits: limits) {
             lossless = false
         }
+        var softAurora = false
+        if let stored = envObj["softAurora"], !stored.isNull {
+            guard let value = stored.boolValue else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'environment.softAurora'.")
+            }
+            softAurora = value
+        }
         let environment = EnvironmentSettings(
             preset: preset,
             backgroundColor: bgColor,
@@ -2517,7 +2528,8 @@ public enum PackageCodec {
             hdriVisibleInBackground: hdriVisibleInBackground,
             postProcess: postProcess,
             atmosphere: try decodeHaze(envObj["atmosphere"], member: member),
-            sunSky: try decodeSunSky(envObj["sunSky"], member: member)
+            sunSky: try decodeSunSky(envObj["sunSky"], member: member),
+            softAurora: softAurora
         )
 
         // Resources index
@@ -3286,6 +3298,7 @@ public enum PackageCodec {
             ]
             // Written only where it is used, so that other rigs keep their bytes.
             if let id = c.poleObjectID { item["poleObjectID"] = .string(id.uuidString) }
+            if let turn = c.flatTurn { item["flatTurn"] = .quat(turn) }
             ikValues.append(.object(item))
         }
 
@@ -3462,7 +3475,8 @@ public enum PackageCodec {
                     poleTargetPosition: poleTargetPosition,
                     weight: weight,
                     maxIterations: maxIterations,
-                    poleObjectID: try decodeNullableEntityID(cObj["poleObjectID"], key: "poleObjectID", member: member)
+                    poleObjectID: try decodeNullableEntityID(cObj["poleObjectID"], key: "poleObjectID", member: member),
+                    flatTurn: try decodeFlatTurn(cObj["flatTurn"], index: idx, member: member)
                 ))
             }
         }
@@ -4059,6 +4073,16 @@ public enum PackageCodec {
                                maps: try obj["maps"].map { try MaterialNodeSchema.maps($0, member: member) })
     }
 
+    /// The turn at which a foot stands flat. Anything that is not a rotation is damage.
+    private static func decodeFlatTurn(_ value: CanonicalJSONValue?, index: Int, member: String) throws -> Quatd? {
+        guard let value, !value.isNull else { return nil }
+        let turn = try value.asQuat(member: member, path: "$.ikConstraints[\(index)].flatTurn")
+        guard let unit = turn.normalized(), abs(Quatd.dot(turn, turn) - 1) < 1e-3 else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "IK constraint \(index) has a 'flatTurn' that is not a rotation.")
+        }
+        return abs(Quatd.dot(turn, turn) - 1) < 1e-12 ? turn : unit
+    }
+
     private static func decodeNullableEntityID<ID: EntityID>(
         _ value: CanonicalJSONValue?,
         key: String,
@@ -4127,6 +4151,7 @@ public enum PackageCodec {
             dict["speed"] = .double(speed)
             dict["phase"] = .double(phase)
             dict["alignToTangent"] = .bool(align)
+        case .rule(let rule): dict.merge(ObjectRuleStorage.encode(rule)) { $1 }
         }
         if let bone = c.targetBone {
             var target: [String: CanonicalJSONValue] = ["skeletonID": .string(bone.skeletonID.uuidString), "jointID": .string(bone.jointID.uuidString)]
@@ -4226,7 +4251,8 @@ public enum PackageCodec {
             let align = d["alignToTangent"]?.boolValue ?? true
             kind = .followPath(controlPoints: pts, cyclic: cyclic, speed: speed, phase: phase, alignToTangent: align)
         default:
-            return nil
+            guard let rule = ObjectRuleStorage.decode(kindStr, d) else { return nil }
+            kind = .rule(rule)
         }
         var bone: BoneLink?
         if let raw = d["targetBone"] {
