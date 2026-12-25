@@ -64,7 +64,7 @@ enum MeshMotionExport {
     }
 
     /// Mesh corners times frames. The text of each takes about 60 bytes.
-    static let maximumPoints = 12_000_000
+    @TaskLocal static var maximumPoints = 12_000_000
 
     /// Evaluates every frame of the motion with modifiers, skins and shape keys. `first` holds the geometry of the first frame.
     /// Text is only made for `writing`. Preflight needs just the frozen objects.

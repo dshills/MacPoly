@@ -100,7 +100,7 @@ struct USDCharacters {
     init() {}
 
     /// `faces` move by shape keys alone. Those whose keys stand still in the clip are not taken in, so they are written as before.
-    init(_ source: DocumentSnapshot, ids figureIDs: Set<ObjectID>, faces: Set<ObjectID> = [], clip: AnimationClip?, evaluator: SceneEvaluator) throws {
+    init(_ source: DocumentSnapshot, ids figureIDs: Set<ObjectID>, faces: Set<ObjectID> = [], clip: AnimationClip, evaluator: SceneEvaluator) throws {
         guard !figureIDs.isEmpty || !faces.isEmpty else { return }
         let faces = faces.subtracting(figureIDs), ids = figureIDs.union(faces)
         let scene = source.deliveringShapeKeys().bakingRiggedSculpts()
@@ -118,11 +118,10 @@ struct USDCharacters {
         errors += packet.diagnostics.filter { $0.severity == .error }
         guard errors.isEmpty else { return }
 
-        // Without a clip there is one pose, which every program shows as the start.
-        let live = clip.flatMap { scene.clips[$0.id] }
-        frames = live.map { Array($0.startFrame...max($0.startFrame, $0.endFrame, $0.terminalKeyFrame ?? $0.endFrame)) } ?? [0]
+        guard let live = scene.clips[clip.id] else { return }
+        frames = Array(live.startFrame...max(live.startFrame, live.endFrame, live.terminalKeyFrame ?? live.endFrame))
         func pose(_ frame: Int) throws -> (pose: EvaluatedPose, worlds: [ObjectID: simd_double4x4]) {
-            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: live?.id, tick: live?.tick(atFrame: frame) ?? 0)
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: live.id, tick: live.tick(atFrame: frame))
             guard !result.hasErrors else { throw ExchangeError.invalidInput(result.diagnostics.map(\.message).joined(separator: " ")) }
             return (result.pose, try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: result.pose))
         }

@@ -159,7 +159,7 @@ final class RiggedSculptTests: XCTestCase {
         XCTAssertEqual(FBXExporter(scene.doc, options: .init(selection: nil, frame: nil, convention: .unreal)).report.errors.map(\.message), [])
     }
 
-    /// USD keeps no bones for any rig. It gets the fine surface in its bent pose, and the report says what stays behind.
+    /// Without a clip nothing moves, and USD keeps no bones. It gets the fine surface in its bent pose, and the report says what stays behind.
     func testUSDGetsTheBentSurfaceAndSaysWhatItLeavesOut() throws {
         let scene = try arm(), report = USDExporter.preflightUSDExport(snapshot: scene.doc)
         XCTAssertFalse(report.isBlocked)

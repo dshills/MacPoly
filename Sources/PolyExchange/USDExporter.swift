@@ -82,16 +82,17 @@ public enum USDExporter {
         var characters = USDCharacters()
         /// Moving meshes that no skeleton can carry. Their finished shape is written for each frame.
         var unrigged = [ObjectID: USDCharacters.Obstacle]()
-        if frame == nil {
+        if let activeClip {
             // Solved cloth and soft bodies go out as moving points, with their bones already in them.
-            let cloth = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
+            let cloth = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: activeClip.id)
             let figures = USDCharacters.members(of: snapshot, in: payloadIDs).subtracting(cloth)
-            let faces = activeClip == nil ? [] : USDCharacters.faces(of: snapshot, in: payloadIDs.subtracting(cloth))
             errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs.subtracting(figures)))
-            let obstacles = ConstrainedMotion.obstacles(snapshot, ids: figures, sampledJoints: true, basePose: true)
-            unrigged = Dictionary(uniqueKeysWithValues: obstacles.map { ($0.id, .init(cause: "a skeleton cannot carry \($0.reason)".trimmingCharacters(in: .punctuationCharacters), remedy: "apply that first")) })
+            for (id, reason) in ConstrainedMotion.obstacles(snapshot, ids: figures, sampledJoints: true, basePose: true) {
+                unrigged[id] = .init(cause: "a skeleton cannot carry \(reason)".trimmingCharacters(in: .punctuationCharacters), remedy: "apply that first")
+            }
             do {
-                characters = try USDCharacters(snapshot, ids: figures.subtracting(unrigged.keys), faces: faces, clip: activeClip, evaluator: evaluator)
+                characters = try USDCharacters(snapshot, ids: figures.subtracting(unrigged.keys), faces: USDCharacters.faces(of: snapshot, in: payloadIDs.subtracting(cloth)),
+                                               clip: activeClip, evaluator: evaluator)
             } catch is CancellationError { return (ExchangeConversionReport(errors: errors), nil) } catch {
                 errors.append(DiagnosticItem(code: "exchange.usd.character", severity: .error, message: "Unable to write the motion of the characters. \(error.localizedDescription)"))
             }
@@ -99,11 +100,8 @@ public enum USDExporter {
             losses += characters.losses
             notes += characters.notes
             unrigged.merge(characters.refused) { first, _ in first }
-            // Without a clip there is no motion to lose, and the one shape is written as before.
-            if activeClip == nil {
-                unrigged = [:]
-                errors += ConstrainedMotion.unsupportedMotion(snapshot, ids: figures, sampledJoints: true, basePose: true)
-            }
+        } else if frame == nil {
+            errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs))
         }
         let frozenSkins = payloadIDs.compactMap { id -> String? in
             guard characters.figures[id] == nil, unrigged[id] == nil else { return nil }
