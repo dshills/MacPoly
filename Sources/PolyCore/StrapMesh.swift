@@ -332,24 +332,26 @@ struct StrapMesh {
         case .ring: (long, deep) = (w * 1.1, w * 0.08)
         case .pouch: (long, deep) = (w * 2.75, w * 0.02)
         case .vial: (long, deep) = (w * 2.2, w * 0.30)
-        case .key: (long, deep) = (w * 2.7, w * 0.08)
+        case .key: (long, deep) = (w * 2.7, w * 0.16)
         case .tail: (long, deep) = (w * 8.6, w * 0.10)
-        default: (long, deep) = (w * 2.1, w * 0.12)
+        default: (long, deep) = (w * 2.1, w * 0.24)
         }
         let isLower = simd_dot(s.high - s.low, up) >= 0, base = (kind == .pouch || kind == .tail ? s.place : isLower ? s.low : s.high) + s.out * t * 1.5
         let flat = (s.out - up * simd_dot(s.out, up)).normalized() ?? s.out
-        // Leans out as far as the shape below needs it to.
+        // Leans out as far as the shape below needs it to. Folds count across the whole width of a piece.
+        let beside = simd_cross(up, flat), wide = kind == .pouch ? w * 1.2 : kind == .ring || kind == .tail ? 0 : w * 0.45
+        func reach(_ p: V) -> Double? { (wide > 0 ? [-wide, 0, wide] : [0]).compactMap { surface.outward(from: p + beside * $0, along: flat, within: long) }.max() }
         var lean = 0.0
         for k in 1...6 where kind != .tail {
-            let far = long * Double(k) / 6, p = base - up * far
-            if let away = surface.outward(from: p, along: flat, within: long) { lean = max(lean, (away + deep) / far) }
+            let far = long * Double(k) / 6
+            if let away = reach(base - up * far) { lean = max(lean, (away + deep) / far) }
         }
         // On a wide skirt it presses into the cloth sooner than it lies down flat, or nobody would see its front. A bag is deep enough for that, and the rest comes forward a little.
         lean = min(lean, kind == .pouch ? 0.32 : 0.75)
         var ahead = 0.0
         for k in 1...6 where kind != .tail {
             let far = long * Double(k) / 6
-            if let away = surface.outward(from: base - up * far, along: flat, within: long) { ahead = max(ahead, away + deep - lean * far) }
+            if let away = reach(base - up * far) { ahead = max(ahead, away + deep - lean * far) }
         }
         ahead = min(max(0, ahead - (kind == .pouch ? w * 0.45 : 0)), w * 0.32)
         let y = simd_normalize(up - flat * lean), x = simd_normalize(simd_cross(y, flat)), z = simd_cross(x, y)
