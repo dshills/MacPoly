@@ -387,7 +387,7 @@ final class RoughReflectionTests: XCTestCase {
     func testAOneSidedLeafLooksAlikeFromBothSides() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
         let tracer = try MetalPathTracer(device: device), light = sky { d in d.y > 0 ? SIMD3(repeating: 0.6) : [0.1, 0.2, 0.6] }
-        for negative in [false, true] {
+        for (negative, lamp, coat) in [(false, false, false), (true, false, false), (false, true, false), (false, true, true)] {
             var doc = DocumentSnapshot.makeEmpty(name: "Leaf")
             doc.images[light.id] = light
             doc.environment.hdriImageID = light.id
@@ -397,6 +397,7 @@ final class RoughReflectionTests: XCTestCase {
             var material = MaterialResource(name: "Leaf", baseColorFactor: [0.8, 0.5, 0.1, 1], roughnessFactor: 0.9)
             material.metallicFactor = 0
             material.doubleSided = false
+            if coat { material.clearcoatFactor = 1; material.clearcoatRoughness = 0.4 }
             let mesh = MeshHandle.plane(width: 1, depth: 1)
             doc.materials[material.id] = material
             doc.meshes[mesh.meshID] = mesh
@@ -405,6 +406,15 @@ final class RoughReflectionTests: XCTestCase {
             doc.objects[leaf.id] = leaf
             doc.objectOrder.append(leaf.id)
             doc.collections[doc.rootCollectionID]?.objectIDs.append(leaf.id)
+            if lamp {
+                // One above and one below, each a little to the side.
+                for height in [2.0, -2.0] {
+                    let bulb = SceneObject(name: "Bulb", collectionID: doc.rootCollectionID, transform: Transform(translation: [0.5, height, -1]), kind: .light(LightData(kind: .point, intensity: 25)))
+                    doc.objects[bulb.id] = bulb
+                    doc.objectOrder.append(bulb.id)
+                    doc.collections[doc.rootCollectionID]?.objectIDs.append(bulb.id)
+                }
+            }
             for (side, height) in [("top", 3.0), ("bottom", -3.0)] {
                 let shot = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
                     .lookAt(eye: [0, height, 3], target: .zero, projection: .perspective(focalLengthMM: 90), aspectRatio: 1))
@@ -413,9 +423,61 @@ final class RoughReflectionTests: XCTestCase {
                     (0..<3).map { c in (-3...3).flatMap { y in (-3...3).map { x in Int(bytes[middle + (y * Self.tile + x) * 4 + c]) } }.reduce(0, +) / 49 }
                 }
                 let (a, b) = (color(seen), color(real))
-                print("ROUGH leaf \(side)\(negative ? ", mirrored" : ""): live \(a), traced \(b)")
+                print("ROUGH leaf \(side)\(negative ? ", mirrored" : "")\(lamp ? ", with lamps" : "")\(coat ? " and a coat" : ""): live \(a), traced \(b)")
                 for c in 0..<3 { XCTAssertLessThan(abs(a[c] - b[c]), 8, "\(side): live \(a), traced \(b)") }
             }
         }
+    }
+
+    /// Many faded or cut-out sheets in a row let the camera and the lamp see the wall, and no pixel stops at one sheet.
+    func testManySheetsLetTheWallShow() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let tracer = try MetalPathTracer(device: device), light = sky { _ in SIMD3(repeating: 0.01) }
+        func picture(sheets: Int, opacity: Double, cut: Bool = false, glow: Bool = false) throws -> [Double] {
+            var doc = DocumentSnapshot.makeEmpty(name: "Sheets")
+            doc.images[light.id] = light
+            doc.environment.hdriImageID = light.id
+            doc.environment.hdriVisibleInBackground = true
+            doc.environment.ambientIntensity = 0
+            doc.environment.postProcess = PostProcessSettings()
+            doc.calibratedLighting = false
+            func add(_ object: SceneObject) {
+                doc.objects[object.id] = object
+                doc.objectOrder.append(object.id)
+                doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+            }
+            func plane(_ height: Double, _ size: Double, _ material: MaterialResource) {
+                let mesh = MeshHandle.plane(width: size, depth: size)
+                doc.materials[material.id] = material
+                doc.meshes[mesh.meshID] = mesh
+                add(SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0, height, 0]), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id]))))
+            }
+            var wall = MaterialResource(name: "Wall", baseColorFactor: [0.8, 0.8, 0.8, 1], roughnessFactor: 1)
+            wall.metallicFactor = 0
+            if glow { wall.emissiveFactor = [1, 1, 1] }
+            plane(0, 6, wall)
+            for i in 0..<sheets {
+                var sheet = MaterialResource(name: "Sheet", baseColorFactor: [0, 0, 0, opacity], roughnessFactor: 1)
+                sheet.metallicFactor = 0
+                sheet.doubleSided = true
+                sheet.alphaMode = cut ? .mask(cutoff: 0.5) : .blend
+                plane(0.2 + Double(i) * 0.05, 5, sheet)
+            }
+            if !glow { add(SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 4, 0]), kind: .light(LightData(kind: .point, intensity: 60)))) }
+            let shot = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride: .lookAt(eye: [0, 5, 0.5], target: .zero, projection: .perspective(focalLengthMM: 100), aspectRatio: 1))
+            let bytes = try trace(tracer, shot, samples: 1024)
+            return stride(from: 0, to: bytes.count, by: 4).map { Double(bytes[$0]) }
+        }
+        func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
+        let bare = mean(try picture(sheets: 0, opacity: 0)), cut = mean(try picture(sheets: 24, opacity: 0.1, cut: true)), few = mean(try picture(sheets: 1, opacity: 0.38)), many = mean(try picture(sheets: 24, opacity: 0.02))
+        print("ROUGH sheets: bare wall \(bare), 24 cut out \(cut), one of 38% \(few), 24 of 2% \(many)")
+        XCTAssertGreaterThan(bare, 60)
+        XCTAssertEqual(cut, bare, accuracy: 2)
+        // 0.98 to the power of 24 is 0.62.
+        XCTAssertEqual(many, few, accuracy: 6)
+        // One sheet that hides 90%. A pixel whose first 16 samples all met it used to stop there and never show the wall.
+        let faded = try picture(sheets: 1, opacity: 0.9, glow: true), middle = mean(faded), black = faded.filter { $0 < middle * 0.4 }.count
+        print("ROUGH sheets: \(black) of \(faded.count) pixels far darker than \(middle)")
+        XCTAssertLessThan(black, faded.count / 200)
     }
 }

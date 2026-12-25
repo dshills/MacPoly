@@ -358,6 +358,7 @@ constant uint kPTOpenSurface = 1u << 4; // Has no inside, like a petal or a sing
 constant uint kPTMaxPortalCrossings = 8u;
 // Light inside a clear object may go on this far past the chosen number of bounces. Cut short, thick glass and water turn black.
 constant uint kPTMaxClearBounces = 16u;
+constant uint kPTMaxSheets = 64u; // See-through sheets, such as leaves or layers of a flame, on one straight line. The last one counts as solid
 struct PTMaterial {
     float4 baseColor;                // rgb = linear base color, a = alpha
     float4 emissiveAndCutoff;        // rgb = linear emissive, w = alphaCutoff
@@ -3157,7 +3158,7 @@ inline void ptShaderPasses(device float4* planes, device const PTShaderWord* cod
 
 #if MACPOLY_VOLUMES
 // Light from every lamp that smoke at `position` scatters along a path that travels in `direction`. Surfaces and other
-// smoke on the way to a lamp shade it. At most sixteen lamps, eight cut-outs and `set.info.z` steps per volume.
+// smoke on the way to a lamp shade it. At most sixteen lamps, kPTMaxSheets cut-outs and `set.info.z` steps per volume.
 inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index, float3 position, float3 direction, bool units,
                            float nearRay, constant PTFrameUniforms& params, instance_acceleration_structure tlas,
                            device const PTVertex* vertices, device const uint* indices, device const PTSubmeshMeta* submeshes,
@@ -3211,7 +3212,8 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                 r.direction = L;
                 r.min_distance = nearRay;
                 r.max_distance = reach;
-                for (uint step = 0u; step < 8u; ++step) {
+                for (uint step = 0u; ; ++step) {
+                    if (step >= kPTMaxSheets) { through = float3(0.0f); break; }
                     auto hit = inter.intersect(r, tlas, 0xFFu);
                     if (hit.type != intersection_type::triangle) break;
                     if (params.hasAlphaMask == 0u) { through = float3(0.0f); break; }
@@ -3428,6 +3430,8 @@ kernel void pathtrace_rows_kernel(
     uint transmissionMask = 0u;
     // Whether the last step went into, through or out of a clear object.
     bool clearStep = false;
+    // Whether chance decided if the camera sees a faded surface or what lies behind it.
+    bool faded = false;
     // The last refraction still needs one visibility query. It cannot shade
     // an additional surface or collect an extra environment bounce.
     uint crossings = 0u;
@@ -3455,7 +3459,7 @@ kernel void pathtrace_rows_kernel(
             r.max_distance = 1e6f;
 
             float tie = 0.0f; // Where surfaces lie in the same place. 0 elsewhere
-            for (uint maskStep = 0u; maskStep < 8u; ++maskStep) {
+            for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
                 // The last surface let the ray through. Another one in the same place still counts.
                 bool passed = kSettleTies && tie > 0.0f;
                 if (!passed) {
@@ -3490,8 +3494,9 @@ kernel void pathtrace_rows_kernel(
                         ? sampleSurfaceMap(baseColorArray, texSampler, mUV, mat.maps.base, tiles).a
                         : 1.0f;
                     float hitAlpha = saturate(mat.baseColor.a * texAlpha);
-                    if ((mat.materialFlags & kPTBlend) != 0u ? rngNextFloat(rng) >= hitAlpha
-                                                                 : hitAlpha < mat.emissiveAndCutoff.w) {
+                    faded = faded || (bounce == 0u && (mat.materialFlags & kPTBlend) != 0u && hitAlpha > 0.004f && hitAlpha < 0.996f);
+                    bool passes = (mat.materialFlags & kPTBlend) != 0u ? rngNextFloat(rng) >= hitAlpha : hitAlpha < mat.emissiveAndCutoff.w;
+                    if (passes && maskStep + 1u < kPTMaxSheets) {
                         if (kSettleTies && tie > 0.0f) continue;
                         r.min_distance = hit.distance + max(1e-4f, hit.distance * 1e-4f);
                         continue;
@@ -3914,7 +3919,9 @@ kernel void pathtrace_rows_kernel(
         float offset = units ? max(nearRay, scale * 1e-6f) : max(1e-3f, hit.distance * 1e-4f);
         float insideOffset = units ? offset : max(1.5e-3f, hit.distance * 1.5e-4f);
         float3 shadowOrigin = worldP + Ng * offset;
-        bool allowNEE = frontFace && (calibrated || transmission < 0.99f || clearcoat > 1e-3f || roughness > 0.08f);
+        // An open surface, such as a leaf, has air on both sides, so lamps and a clear coat show on its back as well.
+        const bool outside = frontFace || ((mat.materialFlags & kPTOpenSurface) != 0u && transmission == 0.0f);
+        bool allowNEE = outside && (calibrated || transmission < 0.99f || clearcoat > 1e-3f || roughness > 0.08f);
         if (allowNEE && params.lightCount > 0u) {
             for (uint li = 0u; li < params.lightCount; ++li) {
                 if ((sm.lightMask & (1u << li)) == 0u) continue;
@@ -4076,7 +4083,8 @@ kernel void pathtrace_rows_kernel(
                         intersector<triangle_data, instancing>::result_type sHit;
                         PTPlace place;
                         place.count = 0u;
-                        for (uint sStep = 0u; sStep < 8u; ++sStep) {
+                        for (uint sStep = 0u; ; ++sStep) {
+                            if (sStep >= kPTMaxSheets) { occluded = true; break; }
                             bool another = kSettleTies && place.count > 0u;
                             if (another) {
                                 --place.count;
@@ -4110,6 +4118,7 @@ kernel void pathtrace_rows_kernel(
                                 float sAlpha = saturate(sMat.baseColor.a * texAlpha);
                                 if ((sMat.materialFlags & kPTBlend) != 0u) {
                                     shadowTransmittance *= 1.0f - sAlpha;
+                                    if (all(shadowTransmittance < 0.002f)) { occluded = true; break; }
                                     if (kSettleTies && place.count > 0u) continue;
                                     sRay.min_distance = sHit.distance + max(1e-4f, sHit.distance * 1e-4f);
                                     continue;
@@ -4219,7 +4228,7 @@ kernel void pathtrace_rows_kernel(
             F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridFactor);
         }
 
-        float FcCoat = (frontFace && clearcoat > 1e-4f)
+        float FcCoat = (outside && clearcoat > 1e-4f)
             ? (ptFresnelSchlickScalar(NdotV, 0.04f) * clearcoat)
             : 0.0f;
         float pCoat = clamp(FcCoat, 0.0f, 0.85f);
@@ -4476,6 +4485,9 @@ kernel void pathtrace_rows_kernel(
         float nextSigma = (params.sampleIndex == 1u)
             ? (absDiff * 1.2533f)
             : mix(prevAlbedo.a, absDiff * 1.2533f, max(w, 0.10f));
+        // The first samples can all meet the same layer of a cloud and look finished. Such a pixel needs about 256 of them,
+        // or it stands out as a dot in the plain color of one layer.
+        if (faded) nextSigma = max(nextSigma, 0.0075f * 16.0f * max(ptLuminance(mix(prevBeauty.rgb, radiance, w)), 0.08f));
         aovAlbedo.write(float4(mix(prevAlbedo.rgb, primaryAlbedo, w), clamp(nextSigma, 0.0f, 128.0f)), gid);
 
         float4 prevNorm = aovNormal.read(gid);
