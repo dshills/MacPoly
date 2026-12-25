@@ -187,22 +187,35 @@ final class StrapTests: XCTestCase {
     func testABeltLiesOnASkirtInAnyOrder() throws {
         let (bare, id) = try figure()
         var beltFirst = try apply(bare.strapSetCommand(.belt, on: id).command, bare), skirtFirst = try apply(bare.ruffleCommand(Ruffle(.waist), on: id).command, bare)
-        let plain = try mesh(XCTUnwrap(beltFirst.straps(on: id).first), beltFirst).vertices
+        // Copies of the places, because the points go away with their mesh.
+        func places(_ strap: ObjectID?, _ scene: DocumentSnapshot) throws -> [V] {
+            let made = try mesh(XCTUnwrap(strap), scene)
+            return withExtendedLifetime(made) { made.vertices.map { SIMD3(pgVec3d: $0.position) } }
+        }
+        let plain = try places(beltFirst.straps(on: id).first, beltFirst)
         beltFirst = try apply(beltFirst.ruffleCommand(Ruffle(.waist), on: id).command, beltFirst)
         skirtFirst = try apply(skirtFirst.strapSetCommand(.belt, on: id).command, skirtFirst)
         let belt = try XCTUnwrap(beltFirst.straps(on: id).first)
-        let one = try mesh(belt, beltFirst).vertices, two = try mesh(XCTUnwrap(skirtFirst.straps(on: id).first), skirtFirst).vertices
+        let one = try places(belt, beltFirst), two = try places(skirtFirst.straps(on: id).first, skirtFirst)
         XCTAssertEqual(one.count, two.count)
-        XCTAssertLessThan(zip(one, two).map { simd_distance(SIMD3(pgVec3d: $0.position), SIMD3(pgVec3d: $1.position)) }.max() ?? 0, 1e-6)
-        XCTAssertGreaterThan(zip(one, plain).map { simd_distance(SIMD3(pgVec3d: $0.position), SIMD3(pgVec3d: $1.position)) }.max() ?? 0, 0.002)
-        // What hangs on it goes partly with the legs, as the skirt behind it does, and each piece keeps the bone at its hook.
+        XCTAssertLessThan(zip(one, two).map { simd_distance($0, $1) }.max() ?? 0, 1e-6)
+        XCTAssertGreaterThan(zip(one, plain).map { simd_distance($0, $1) }.max() ?? 0, 0.002)
+        // What hangs on it turns with a leg, as the skirt behind it does, and stays stiff: all its points follow the same bones by the same shares.
         let skin = try XCTUnwrap(beltFirst.objects[belt]?.kind.meshData?.skinBinding), rig = try XCTUnwrap(beltFirst.skeletons[skin.skeletonID])
         let hooks = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix("Hook ") }), legs = try beltFirst.strapSurface(of: id).body.legSides.reduce(Set<Int>()) { $0.union($1) }
         XCTAssertGreaterThan(hooks.count, 3)
+        XCTAssertEqual(rig.relations.count, hooks.count, "laying a belt again leaves no old ones behind")
         for hook in hooks {
             let own = skin.vertexWeights.values.filter { pull in (0..<4).contains { pull.weights[$0] > 0 && Int(pull.jointIndices[$0]) == hook } }
             XCTAssertFalse(own.isEmpty, rig.joints[hook].name)
-            XCTAssertTrue(own.contains { pull in (0..<4).contains { pull.weights[$0] > 0.02 && legs.contains(Int(pull.jointIndices[$0])) } }, rig.joints[hook].name)
+            XCTAssertEqual(Set(own).count, 1, rig.joints[hook].name)
+            let turns = rig.relations.filter { $0.jointID == rig.joints[hook].id }
+            XCTAssertEqual(turns.count, 1, rig.joints[hook].name)
+            let leg = try XCTUnwrap(rig.joints.indices.first { rig.joints[$0].id == turns.first?.kind.sourceJoint }), rest = rig.restWorldMatrices()
+            XCTAssertTrue(legs.contains(leg))
+            for axis in [V(1, 0, 0), V(0, 1, 0)] {
+                XCTAssertEqual(simd_distance(try XCTUnwrap(rest[rig.joints[hook].id]).transformDirection(axis), try XCTUnwrap(rest[rig.joints[leg].id]).transformDirection(axis)), 0, accuracy: 1e-6)
+            }
         }
     }
 
@@ -218,6 +231,24 @@ final class StrapTests: XCTestCase {
             for height in stride(from: 0.4, through: 1, by: 0.15) {
                 corset.route.height = height
                 XCTAssertNoThrow(try scene.strapCommand(corset, on: id), "height \(height), detail \(detail)")
+            }
+        }
+    }
+
+    func testEverySetFitsAnimeFiguresOfManySizes() throws {
+        for (n, build) in CharacterBody.Build.allCases.enumerated() {
+            for (k, share) in [0.62, 0.8, 0.97, 1.13, 1.31].enumerated() {
+                var body = CharacterBody(build, detail: .medium, face: FaceShape(.anime))
+                body.height *= share
+                body.width = min(1.8, max(0.6, body.width * [1, 0.85, 1.1, 0.92, 1.04][(n + k) % 5]))
+                let start = DocumentSnapshot.makeEmpty(name: "Gear"), id = ObjectID()
+                let scene = try apply(start.characterCommand(body, name: "Hero", objectID: id, at: .zero, turn: 0, moves: .init(moves: [])).command, start)
+                // Each set by itself on the plain figure, and all of them one after the other.
+                var full = scene
+                for set in StrapSet.allCases {
+                    XCTAssertNoThrow(try scene.strapSetCommand(set, on: id), "\(set) on \(build), \(body.height) m tall, \(body.width) wide")
+                    XCTAssertNoThrow(full = try apply(full.strapSetCommand(set, on: id).command, full), "\(set) with the others on \(build), \(body.height) m tall, \(body.width) wide")
+                }
             }
         }
     }
