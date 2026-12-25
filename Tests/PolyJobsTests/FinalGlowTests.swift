@@ -43,19 +43,28 @@ final class FinalGlowTests: XCTestCase {
         }
     }
 
+    /// Edges and noise of two traced pictures differ with their size even without glow, so this judges what the glow adds.
     func testTheLookDoesNotDependOnTheSize() throws {
         for spread in [0, 0.1] {
             let scene = try scene(spread: spread)
-            func difference(glow: Bool) throws -> Double {
-                let small = try picture(scene, 160, 120, glow: glow).rgba8SRGBBytes, large = try picture(scene, 320, 240, glow: glow).rgba8SRGBBytes
-                var sum = 0.0
-                for y in 0..<120 { for x in 0..<160 { for c in 0..<3 {
-                    let four = [(0, 0), (1, 0), (0, 1), (1, 1)].reduce(0) { $0 + Int(large[((y * 2 + $1.1) * 320 + x * 2 + $1.0) * 4 + c]) }
-                    sum += abs(Double(small[(y * 160 + x) * 4 + c]) - Double(four) / 4)
-                } } }
-                return sum / Double(120 * 160 * 3)
+            /// The picture as 160 by 120 averages.
+            func averages(_ scale: Int, glow: Bool) throws -> [Double] {
+                let bytes = try picture(scene, 160 * scale, 120 * scale, glow: glow).rgba8SRGBBytes
+                return (0..<120 * 160 * 3).map { i in
+                    let x = i / 3 % 160 * scale, y = i / 480 * scale
+                    var sum = 0
+                    for down in 0..<scale { for across in 0..<scale { sum += Int(bytes[((y + down) * 160 * scale + x + across) * 4 + i % 3]) } }
+                    return Double(sum) / Double(scale * scale)
+                }
             }
-            XCTAssertLessThan(try difference(glow: true), 1, "Reach \(spread), without glow \(try difference(glow: false))")
+            func difference(_ a: [Double], _ b: [Double]) -> Double { zip(a, b).reduce(0) { $0 + abs($1.0 - $1.1) } / Double(a.count) }
+            let small = try averages(1, glow: true), large = try averages(2, glow: true)
+            let plainSmall = try averages(1, glow: false), plainLarge = try averages(2, glow: false)
+            let addedSmall = zip(small, plainSmall).map { $0 - $1 }, addedLarge = zip(large, plainLarge).map { $0 - $1 }
+            let added = difference(addedSmall, addedLarge)
+            print("LOOK reach \(spread) with glow \(difference(small, large)) without \(difference(plainSmall, plainLarge)) added \(added)")
+            XCTAssertGreaterThan(addedLarge.max()!, 10)
+            XCTAssertLessThan(added, 1, "Reach \(spread)")
         }
     }
 
