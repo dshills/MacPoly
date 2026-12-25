@@ -120,8 +120,15 @@ public final class FilmDenoiser: @unchecked Sendable {
     private let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let pipelines: [String: any MTLComputePipelineState]
+    /// The attempts of the picture this belongs to. Without one, each call counts its own.
+    private let recovery: TraceRecovery?
+    private let simulatedFailure: ((any MTLCommandBuffer) -> NSError?)?
 
-    public init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) throws {
+    public convenience init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice()) throws {
+        try self.init(device: device, recovery: nil)
+    }
+
+    init(device: (any MTLDevice)?, recovery: TraceRecovery?, simulatedFailure: ((any MTLCommandBuffer) -> NSError?)? = nil) throws {
         guard let device, let queue = device.makeCommandQueue() else {
             throw FilmDenoiserError("Denoising needs a graphics device.")
         }
@@ -137,6 +144,8 @@ public final class FilmDenoiser: @unchecked Sendable {
         self.device = device
         self.queue = queue
         self.pipelines = pipelines
+        self.recovery = recovery
+        self.simulatedFailure = simulatedFailure
     }
 
     /// The halves need no samples in common, and sample counts that differ by one at most.
@@ -176,31 +185,39 @@ public final class FilmDenoiser: @unchecked Sendable {
         let f0 = try blank(), f1 = try blank(), fitA = try blank(), fitB = try blank(), removed = try blank()
         let result = try texture(nil, width, height)
 
+        let recovery = recovery ?? TraceRecovery()
         func run(_ name: String, _ textures: [any MTLTexture], strips: Bool = false) throws {
             let pipeline = pipelines[name]!
             var row = 0
             while row < height {
-                if isCancelled() { throw CancellationError() }
                 let lines = strips ? min(Self.rows, height - row) : height
-                guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else {
-                    throw FilmDenoiserError("The graphics chip took no more work.")
-                }
-                commands.label = "MacPoly.Denoise." + name
-                encoder.setComputePipelineState(pipeline)
-                encoder.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
-                var start = Int32(row)
-                encoder.setBytes(&start, length: 4, index: 1)
-                for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
-                encoder.dispatchThreads(MTLSize(width: width, height: lines, depth: 1),
-                                        threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1))
-                encoder.endEncoding()
-                commands.commit()
-                commands.waitUntilCompleted()
-                guard commands.status == .completed else {
-                    throw FilmDenoiserError(commands.error?.localizedDescription ?? "Denoising stopped early.")
-                }
+                // No step writes to what it reads, so one that a graphics reset took can simply run again.
+                try recovery.run(cancelled: isCancelled) { try step(name, pipeline, textures, row, lines) }
+                recovery.progress()
                 row += lines
             }
+        }
+        func step(_ name: String, _ pipeline: any MTLComputePipelineState, _ textures: [any MTLTexture], _ row: Int, _ lines: Int) throws {
+            guard let commands = queue.makeCommandBuffer(), let encoder = commands.makeComputeCommandEncoder() else {
+                throw FilmDenoiserError("The graphics chip took no more work.")
+            }
+            commands.label = "MacPoly.Denoise." + name
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
+            var start = Int32(row)
+            encoder.setBytes(&start, length: 4, index: 1)
+            for (index, texture) in textures.enumerated() { encoder.setTexture(texture, index: index) }
+            encoder.dispatchThreads(MTLSize(width: width, height: lines, depth: 1),
+                                    threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1))
+            encoder.endEncoding()
+            commands.commit()
+            commands.waitUntilCompleted()
+            let simulated = simulatedFailure?(commands)
+            guard commands.status != .completed || simulated != nil else { return }
+            let error = commands.error as NSError? ?? simulated
+            let failure = TraceBatchFailure(cause: error, message: "Denoising: " + (error?.localizedDescription ?? "The command did not complete"))
+            TraceBatchFailure.report(failure)
+            throw failure
         }
         try run("film_prepare", [colors[0], colors[1], a, b, rough, removed])
         try run("film_smooth_variance", [rough, variance])

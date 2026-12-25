@@ -660,7 +660,7 @@ public enum RenderJobRunner {
             }
             let pngData: Data
             let count = GraphicsResetCount(), rendering = makeProgress(state: .running, currentFrame: frame)
-            var shown = 0.0
+            let shown = OSAllocatedUnfairLock(initialState: 0.0)
             func noteResets() {
                 guard let summary = count.summary(of: "frame \(frame)") else { return }
                 diagnostics.append(DiagnosticItem(code: "RENDER_GRAPHICS_RESET", severity: .warning,
@@ -671,7 +671,7 @@ public enum RenderJobRunner {
                     count.hear(event)
                     var update = rendering
                     update.isRepeatingLostWork = event == .repeating
-                    update.pictureProgress = shown
+                    update.pictureProgress = shown.withLock { $0 }
                     update.elapsedSeconds = max(0, CFAbsoluteTimeGetCurrent() - startTime)
                     onProgress?(update)
                 }, {
@@ -683,8 +683,11 @@ public enum RenderJobRunner {
                         transparentBackground: settings.transparentBackground,
                         cancellationToken: cancellationToken,
                         progress: { part in
-                            guard part - shown >= 0.01 else { return }
-                            shown = part
+                            guard shown.withLock({ last in
+                                guard part - last >= 0.01 else { return false }
+                                last = part
+                                return true
+                            }) else { return }
                             var update = makeProgress(state: .running, currentFrame: frame)
                             update.pictureProgress = part
                             onProgress?(update)

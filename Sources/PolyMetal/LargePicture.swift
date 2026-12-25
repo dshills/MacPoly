@@ -71,7 +71,7 @@ public extension MetalPathTracer {
             let width = min(plan.width, 256), height = min(max(1, plan.height * width / plan.width), 1024)
             let small = try tracer.trace(film: SIMD2(width, height), left: 0, top: 0, width: width, height: height,
                                          samples: min(8, max(2, settings.samplesPerPixel)), isCancelled: isCancelled)
-            strips = try FilmStrips(denoiser: FilmDenoiser(device: device), width: plan.width, height: plan.height,
+            strips = try FilmStrips(denoiser: FilmDenoiser(device: device, recovery: recovery, simulatedFailure: simulatedFailure), width: plan.width, height: plan.height,
                                     scale: FilmScale(small.0, small.1)) { _, pixels in try lens.append(pixels) }
         }
         let film = SIMD2(plan.width, plan.height)
@@ -124,7 +124,7 @@ public extension MetalPathTracer {
         let sample = Date().timeIntervalSince(tracing) / Double(9 * width * height * samples)
         var pixel = 0.0
         if settings.enableDenoiser {
-            let denoiser = try FilmDenoiser(device: device)
+            let denoiser = try FilmDenoiser(device: device, recovery: recovery)
             for _ in 0..<2 {
                 let cleaning = Date()
                 _ = try denoiser.denoise(warm.0, warm.1, width: width, height: height)

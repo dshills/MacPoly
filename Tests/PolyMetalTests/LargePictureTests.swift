@@ -93,6 +93,24 @@ final class LargePictureTests: XCTestCase {
         }
     }
 
+    /// A reset of the graphics chip takes one tile, two denoiser steps and the lens step. The picture must come out as if nothing happened.
+    func testRepeatsWorkLostInResets() throws {
+        let tracer = try tracer(), look = Look(name: "lens", lens: true), plan = LargePicturePlan(width: width, height: height, rows: 50, tileWidth: 60)
+        tracer.recoveryWait = { _ in }
+        let calm = try render(tracer, look, plan)
+        var left = ["MacPoly.PT.Large", "MacPoly.Denoise.film_regress", "MacPoly.Denoise.film_finish", "MacPoly.PT.Large.Lens"]
+        tracer.simulatedFailure = { buffer in
+            guard let index = left.firstIndex(of: buffer.label ?? "") else { return nil }
+            left.remove(at: index)
+            return NSError(domain: MTLCommandBufferErrorDomain, code: Int(MTLCommandBufferError.timeout.rawValue))
+        }
+        let count = GraphicsResetCount()
+        let shaken = try GraphicsResetReport.listening({ count.hear($0) }) { try render(tracer, look, plan) }
+        XCTAssertEqual(left, [])
+        XCTAssertEqual(count.resets, 4)
+        XCTAssertEqual(shaken, calm)
+    }
+
     func testStopsWhenCancelledAndRejectsBadSizes() throws {
         let tracer = try tracer(), packet = packet(Look(name: "plain"))
         XCTAssertThrowsError(try tracer.renderLarge(packet: packet, plan: .init(width: 64, height: 64), settings: .init(samplesPerPixel: 2),
