@@ -55,9 +55,9 @@ struct MaterialRampEditor: View {
                 Menu {
                     Button("Space Evenly", systemImage: "arrow.left.and.right") { spread() }.disabled(ramp.stops.count < 2)
                     Button("Flip", systemImage: "arrow.left.arrow.right") { flip() }
-                } label: { Image(systemName: "ellipsis") }
+                } label: { Image(systemName: "ellipsis").accessibilityLabel("More for this ramp") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 20)
-                    .help("Space evenly or flip").accessibilityLabel("More for this ramp")
+                    .help("Space evenly or flip")
             }
             .font(.system(size: 11)).controlSize(.small)
         }

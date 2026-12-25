@@ -3,7 +3,7 @@
 
 Checks all Swift code of MacPoly, tests included, without a full build. It runs the type check and the compiler stage
 after it, which finds errors such as overlapping access. It does not generate machine code, link or run tests, and it
-does not look at C++ or Metal code.
+does not look at C++ or Metal code, except that the app's copies of the shaders have to match the .metal files.
 
 folder is a copy of the project, by default the one with this script. Targets, files and dependencies come from
 project.yml, through xcodegen. Every module is made fresh in .build/quick-check, so nothing comes from an older build.
@@ -26,6 +26,20 @@ def swift_files(root, target):
             if source.get("includes") and not any(fnmatch.fnmatch(inside, p) for p in source["includes"]): continue
             files.add(str(file.relative_to(root)))
     return sorted(files)
+
+
+def shader_copies(root):
+    """What is wrong with the shader texts inside Swift files. The app draws with those, and people edit the .metal files."""
+    errors, folder = [], root / "Sources/PolyMetal"
+    for metal, swift, exact in [("MacPolyShaders", "ShaderSources", False), ("MacPolyPathTracer", "PathTracerShaderSources", True)]:
+        source = (folder / f"Shaders/{metal}.metal").read_text()
+        copies = re.findall(r'= #"""\n(.*?)\n"""#', (folder / f"{swift}.swift").read_text(), re.S)
+        if any(c == source or not exact and c.strip() == source.strip() for c in copies): continue
+        copy = max(copies, key=len, default="")
+        lines = [n for n, (a, b) in enumerate(zip(source.split("\n"), copy.split("\n")), 1) if a != b]
+        where = f"from line {lines[0]}" if lines else f"only at the end, {len(source)} and {len(copy)} characters"
+        errors.append(f"{swift}.swift differs from Shaders/{metal}.metal, {where}")
+    return errors
 
 
 def main():
@@ -62,6 +76,8 @@ def main():
         if done.returncode == 0: return []
         return sorted(set(re.findall(r"^\S.*?\berror: .*$", done.stderr, re.M))) or [f"The compiler stopped with code {done.returncode}. See .build/quick-check/{name}.log"]
 
+    drift = shader_copies(root)
+    print("The app's copies of the shaders match." if not drift else "\n".join(drift), flush=True)
     begun, waiting, running, fine, bad = time.time(), set(wanted), {}, set(), set()
     with futures.ThreadPoolExecutor(options.jobs) as pool:
         while waiting or running:
@@ -74,7 +90,7 @@ def main():
                 (bad if errors else fine).add(name)
                 print(f"{name}: {'%d errors' % len(errors) if errors else 'fine'} ({time.time() - begun:.0f} s)", *errors[:12], sep="\n  ", flush=True)
     print(f"{len(fine)} of {len(wanted)} targets are fine, {time.time() - begun:.0f} seconds.")
-    sys.exit(1 if bad else 0)
+    sys.exit(1 if bad or drift else 0)
 
 
 main()

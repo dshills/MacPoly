@@ -111,9 +111,9 @@ final class RoughReflectionTests: XCTestCase {
             .write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
     }
 
-    private func trace(_ tracer: MetalPathTracer, _ packet: RenderPacket, samples: Int = 512) throws -> [UInt8] {
+    private func trace(_ tracer: MetalPathTracer, _ packet: RenderPacket, samples: Int = 512, bounces: Int = 4) throws -> [UInt8] {
         try tracer.renderFrame(packet: packet, width: Self.tile, height: Self.tile,
-                               settings: PathTracerSettings(samplesPerPixel: samples, maxBounces: 4, enableDenoiser: false)).rgba8SRGBBytes
+                               settings: PathTracerSettings(samplesPerPixel: samples, maxBounces: bounces, enableDenoiser: false)).rgba8SRGBBytes
     }
 
     /// Mean of a square of 6 pixels, `x` and `y` ball radii right of and above the middle.
@@ -192,6 +192,98 @@ final class RoughReflectionTests: XCTestCase {
             XCTAssertLessThan(a, b + 10, "refraction \(ior)")
             XCTAssertGreaterThan(a, b * 0.5, "refraction \(ior)")
         }
+    }
+
+    /// Clear glass under an even sky all but vanishes, even when hardly any bounces are chosen.
+    @MainActor
+    func testGlassStaysClearWithFewBounces() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), even = sky { _ in SIMD3(repeating: 0.5) }
+        let glass: Look = { var m = $0; m.baseColorFactor = [1, 1, 1, 1]; m.metallicFactor = 0; m.roughnessFactor = $1; m.transmissionFactor = 1; m.ior = 1.5; return m }
+        for calibrated in [true, false] { for bounces in [1, 2, 16] {
+            let picture = try trace(tracer, ball(glass, 0, under: even, calibrated: calibrated, surfaces: true), bounces: bounces)
+            let sky = (0..<3).map { Double(picture[$0]) }.reduce(0, +) / 3
+            for x in [0, 0.5, 0.8] { XCTAssertEqual(level(picture, x), sky, accuracy: 6, "\(bounces) bounces, \(x) from the middle") }
+        } }
+    }
+
+    /// Colored stripes behind a pane, a thick block, a ball and a frosted pane. The live view has to show the stripes where the ray tracer does.
+    @MainActor
+    func testGlassShowsWhatIsBehindItInTheLiveView() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        var doc = DocumentSnapshot.makeEmpty(name: "Glass")
+        let light = sky { _ in SIMD3(repeating: 0.8) }
+        doc.images[light.id] = light
+        doc.environment.hdriImageID = light.id
+        doc.environment.hdriVisibleInBackground = true
+        doc.environment.ambientIntensity = 1
+        doc.environment.postProcess = PostProcessSettings()
+        func add(_ name: String, _ mesh: (MeshID) -> MeshHandle, _ place: SIMD3<Double>, _ size: SIMD3<Double>, _ change: (inout MaterialResource) -> Void) {
+            var material = MaterialResource(name: name)
+            material.metallicFactor = 0
+            material.roughnessFactor = 0.9
+            change(&material)
+            doc.materials[material.id] = material
+            let id = MeshID()
+            doc.meshes[id] = mesh(id)
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID, transform: Transform(translation: place, rotation: .identity, scale: size),
+                                     kind: .mesh(.init(meshID: id, materialSlots: [material.id])))
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        for i in 0..<12 {
+            add("Stripe \(i)", { .cube(id: $0, size: .one) }, [Double(i) * 0.4 - 2.2, 0, -1.5], [0.4, 3, 0.1]) {
+                $0.baseColorFactor = i % 2 == 0 ? [0.8, 0.1, 0.05, 1] : [0.05, 0.15, 0.7, 1]
+            }
+        }
+        func clear(_ roughness: Double) -> (inout MaterialResource) -> Void {
+            { $0.baseColorFactor = [1, 1, 1, 1]; $0.roughnessFactor = roughness; $0.transmissionFactor = 1; $0.ior = 1.5 }
+        }
+        add("Pane", { .cube(id: $0, size: .one) }, [-0.6, 0.6, 0], [0.9, 0.9, 0.05], clear(0))
+        add("Block", { .cube(id: $0, size: .one) }, [0.6, 0.6, 0], [0.9, 0.9, 0.9], clear(0))
+        add("Ball", { .uvSphere(id: $0, radius: 0.45, segments: 96, rings: 48) }, [-0.6, -0.6, 0], .one, clear(0))
+        add("Frosted", { .cube(id: $0, size: .one) }, [0.6, -0.6, 0], [0.9, 0.9, 0.05], clear(0.45))
+        let shot = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
+            .lookAt(eye: [0.3, 0.2, 9], target: .zero, projection: .perspective(focalLengthMM: 60), aspectRatio: 2))
+        let tracer = try MetalPathTracer(device: device), w = 480, h = 240
+        let real = try tracer.renderFrame(packet: shot, width: w, height: h,
+                                          settings: PathTracerSettings(samplesPerPixel: 256, maxBounces: 8, enableDenoiser: false)).rgba8SRGBBytes
+        let seen = try live(shot, device, w, h)
+        if let folder = ProcessInfo.processInfo.environment["MACPOLY_ROUGH_PICTURES"] {
+            for (name, bytes) in [("see-through-live", seen), ("see-through-traced", real)] {
+                try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: bytes, width: w, height: h, transparentBackground: false)
+                    .write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
+            }
+        }
+        // Red minus blue follows the stripes, whatever the brightness.
+        func stripes(_ bytes: [UInt8], _ x: Double, _ y: Double) -> [Double] {
+            let project = shot.activeCamera.cameraRelativeViewProjMatrix, origin = shot.cameraPositionWorld
+            return stride(from: -0.3, through: 0.3, by: 0.02).map { step in
+                let p = project * SIMD4<Float>(SIMD3<Float>(SIMD3<Double>(x + step, y, 0) - origin), 1)
+                let i = (Int((0.5 - p.y / p.w * 0.5) * Float(h)) * w + Int((p.x / p.w * 0.5 + 0.5) * Float(w))) * 4
+                return Double(bytes[i]) - Double(bytes[i + 2])
+            }
+        }
+        for (name, x, y, most) in [("pane", -0.6, 0.6, 35.0), ("block", 0.6, 0.6, 50), ("ball", -0.6, -0.6, 60), ("frosted", 0.6, -0.6, 45)] {
+            let a = stripes(seen, x, y), b = stripes(real, x, y)
+            let off = zip(a, b).map { abs($0 - $1) }.reduce(0, +) / Double(a.count)
+            print("ROUGH through the \(name): off by \(Int(off)), live \(a.map { Int($0) }), traced \(b.map { Int($0) })")
+            XCTAssertLessThan(off, most, name)
+        }
+    }
+
+    /// Skin glows softly past the edge of the light. No dark line may stay between the lit side and the glow.
+    @MainActor
+    func testSkinHasNoDarkLineAtTheEdgeOfTheLight() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), dark = sky { _ in SIMD3(repeating: 1e-6) }
+        let skin: Look = { var m = $0; m.baseColorFactor = [0.6, 0.4, 0.3, 1]; m.metallicFactor = 0; m.roughnessFactor = $1; m.subsurfaceFactor = 0.6; m.subsurfaceColor = [0.8, 0.3, 0.2]; return m }
+        let shot = ball(skin, 0.6, under: dark, lamp: LightData(kind: .directional, intensity: 2), from: [1, 0, 0], calibrated: false, surfaces: true)
+        let picture = try trace(tracer, shot, samples: 1024)
+        let row = stride(from: -0.3, through: 0.3, by: 0.06).map { level(picture, $0) }
+        print("ROUGH skin across the edge of the light:", row.map { Int($0.rounded()) })
+        for (dim, bright) in zip(row, row.dropFirst()) { XCTAssertGreaterThan(bright, dim - 3) }
     }
 
     /// White cloth and a white metal under an even sky send back what they get and never more, so they all but vanish against the sky.
@@ -288,5 +380,104 @@ final class RoughReflectionTests: XCTestCase {
             try save(try tracer.renderFrame(packet: packet, width: Self.width, height: Self.height,
                                             settings: PathTracerSettings(samplesPerPixel: 256, maxBounces: 4, enableDenoiser: false)).rgba8SRGBBytes, "evening-\(set)-traced")
         }
+    }
+
+    /// Its setting for both sides is off, as it is for new materials.
+    @MainActor
+    func testAOneSidedLeafLooksAlikeFromBothSides() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let tracer = try MetalPathTracer(device: device), light = sky { d in d.y > 0 ? SIMD3(repeating: 0.6) : [0.1, 0.2, 0.6] }
+        for (negative, lamp, coat) in [(false, false, false), (true, false, false), (false, true, false), (false, true, true)] {
+            var doc = DocumentSnapshot.makeEmpty(name: "Leaf")
+            doc.images[light.id] = light
+            doc.environment.hdriImageID = light.id
+            doc.environment.hdriVisibleInBackground = true
+            doc.environment.ambientIntensity = 1
+            doc.environment.postProcess = PostProcessSettings()
+            var material = MaterialResource(name: "Leaf", baseColorFactor: [0.8, 0.5, 0.1, 1], roughnessFactor: 0.9)
+            material.metallicFactor = 0
+            material.doubleSided = false
+            if coat { material.clearcoatFactor = 1; material.clearcoatRoughness = 0.4 }
+            let mesh = MeshHandle.plane(width: 1, depth: 1)
+            doc.materials[material.id] = material
+            doc.meshes[mesh.meshID] = mesh
+            let leaf = SceneObject(name: "Leaf", collectionID: doc.rootCollectionID, transform: Transform(translation: .zero, rotation: .identity, scale: [negative ? -1 : 1, 1, 1]),
+                                   kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+            doc.objects[leaf.id] = leaf
+            doc.objectOrder.append(leaf.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(leaf.id)
+            if lamp {
+                // One above and one below, each a little to the side.
+                for height in [2.0, -2.0] {
+                    let bulb = SceneObject(name: "Bulb", collectionID: doc.rootCollectionID, transform: Transform(translation: [0.5, height, -1]), kind: .light(LightData(kind: .point, intensity: 25)))
+                    doc.objects[bulb.id] = bulb
+                    doc.objectOrder.append(bulb.id)
+                    doc.collections[doc.rootCollectionID]?.objectIDs.append(bulb.id)
+                }
+            }
+            for (side, height) in [("top", 3.0), ("bottom", -3.0)] {
+                let shot = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
+                    .lookAt(eye: [0, height, 3], target: .zero, projection: .perspective(focalLengthMM: 90), aspectRatio: 1))
+                let real = try trace(tracer, shot, samples: 256), seen = try live(shot, device, Self.tile, Self.tile), middle = (Self.tile / 2 * Self.tile + Self.tile / 2) * 4
+                func color(_ bytes: [UInt8]) -> [Int] {
+                    (0..<3).map { c in (-3...3).flatMap { y in (-3...3).map { x in Int(bytes[middle + (y * Self.tile + x) * 4 + c]) } }.reduce(0, +) / 49 }
+                }
+                let (a, b) = (color(seen), color(real))
+                print("ROUGH leaf \(side)\(negative ? ", mirrored" : "")\(lamp ? ", with lamps" : "")\(coat ? " and a coat" : ""): live \(a), traced \(b)")
+                for c in 0..<3 { XCTAssertLessThan(abs(a[c] - b[c]), 8, "\(side): live \(a), traced \(b)") }
+            }
+        }
+    }
+
+    /// Many faded or cut-out sheets in a row let the camera and the lamp see the wall, and no pixel stops at one sheet.
+    func testManySheetsLetTheWallShow() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let tracer = try MetalPathTracer(device: device), light = sky { _ in SIMD3(repeating: 0.01) }
+        func picture(sheets: Int, opacity: Double, cut: Bool = false, glow: Bool = false) throws -> [Double] {
+            var doc = DocumentSnapshot.makeEmpty(name: "Sheets")
+            doc.images[light.id] = light
+            doc.environment.hdriImageID = light.id
+            doc.environment.hdriVisibleInBackground = true
+            doc.environment.ambientIntensity = 0
+            doc.environment.postProcess = PostProcessSettings()
+            doc.calibratedLighting = false
+            func add(_ object: SceneObject) {
+                doc.objects[object.id] = object
+                doc.objectOrder.append(object.id)
+                doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+            }
+            func plane(_ height: Double, _ size: Double, _ material: MaterialResource) {
+                let mesh = MeshHandle.plane(width: size, depth: size)
+                doc.materials[material.id] = material
+                doc.meshes[mesh.meshID] = mesh
+                add(SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0, height, 0]), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id]))))
+            }
+            var wall = MaterialResource(name: "Wall", baseColorFactor: [0.8, 0.8, 0.8, 1], roughnessFactor: 1)
+            wall.metallicFactor = 0
+            if glow { wall.emissiveFactor = [1, 1, 1] }
+            plane(0, 6, wall)
+            for i in 0..<sheets {
+                var sheet = MaterialResource(name: "Sheet", baseColorFactor: [0, 0, 0, opacity], roughnessFactor: 1)
+                sheet.metallicFactor = 0
+                sheet.doubleSided = true
+                sheet.alphaMode = cut ? .mask(cutoff: 0.5) : .blend
+                plane(0.2 + Double(i) * 0.05, 5, sheet)
+            }
+            if !glow { add(SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 4, 0]), kind: .light(LightData(kind: .point, intensity: 60)))) }
+            let shot = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride: .lookAt(eye: [0, 5, 0.5], target: .zero, projection: .perspective(focalLengthMM: 100), aspectRatio: 1))
+            let bytes = try trace(tracer, shot, samples: 1024)
+            return stride(from: 0, to: bytes.count, by: 4).map { Double(bytes[$0]) }
+        }
+        func mean(_ values: [Double]) -> Double { values.reduce(0, +) / Double(values.count) }
+        let bare = mean(try picture(sheets: 0, opacity: 0)), cut = mean(try picture(sheets: 24, opacity: 0.1, cut: true)), few = mean(try picture(sheets: 1, opacity: 0.38)), many = mean(try picture(sheets: 24, opacity: 0.02))
+        print("ROUGH sheets: bare wall \(bare), 24 cut out \(cut), one of 38% \(few), 24 of 2% \(many)")
+        XCTAssertGreaterThan(bare, 60)
+        XCTAssertEqual(cut, bare, accuracy: 2)
+        // 0.98 to the power of 24 is 0.62.
+        XCTAssertEqual(many, few, accuracy: 6)
+        // One sheet that hides 90%. A pixel whose first 16 samples all met it used to stop there and never show the wall.
+        let faded = try picture(sheets: 1, opacity: 0.9, glow: true), middle = mean(faded), black = faded.filter { $0 < middle * 0.4 }.count
+        print("ROUGH sheets: \(black) of \(faded.count) pixels far darker than \(middle)")
+        XCTAssertLessThan(black, faded.count / 200)
     }
 }

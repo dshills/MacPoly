@@ -608,6 +608,18 @@ final class KeyCanvasTests: XCTestCase {
             timeline.follow(frame)
             XCTAssertTrue((0...800).contains(timeline.axis.x(frame: Double(frame))), "frame \(frame)")
         }
+        // Playing starts over: one page back to the start, which then stands still.
+        timeline.follow(119)
+        timeline.follow(0)
+        XCTAssertEqual(timeline.axis.x(frame: 0), TimelineViewState.margin, accuracy: 1e-6, "No empty time before the first frame.")
+        let start = timeline.axis
+        for frame in 1...29 { timeline.follow(frame) }
+        XCTAssertEqual(timeline.axis, start, "No second page.")
+        // Stepping back in the middle turns a whole page, with the marker at its end.
+        timeline.show(60...90)
+        timeline.follow(50)
+        XCTAssertEqual(timeline.axis.x(frame: 50), 800 - TimelineViewState.margin, accuracy: 1e-6)
+        timeline.follow(-40)
         let axis = timeline.axis
         timeline.follow(-39)
         XCTAssertEqual(timeline.axis, axis, "It stands still while the marker is in sight.")

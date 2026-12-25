@@ -111,6 +111,14 @@
       "description": "What white in the bakedLight image stands for. Present exactly when that image is. Requires the baked-light.v1 package feature.",
       "type": "number", "minimum": 0.0001, "maximum": 10000
     },
+    "bakedLightRecord": {
+      "description": "What the baked light was traced for. Only beside baked light. Requires the bake-records.v1 package feature.",
+      "$ref": "#/$defs/bakeRecord"
+    },
+    "detailBake": {
+      "description": "What the images were drawn from, when they came from detailed models. Requires the bake-records.v1 package feature.",
+      "$ref": "#/$defs/bakeRecord"
+    },
     "volumeDensity": { "type": "number", "minimum": 0, "maximum": 1000 },
     "shaderGraph": {
       "type": "object",
@@ -353,6 +361,31 @@
         }
       },
       "additionalProperties": true
+    },
+    "bakeSource": {
+      "type": "object",
+      "required": ["object", "shape", "place"],
+      "properties": {
+        "object": { "$ref": "#/$defs/uuid" },
+        "shape": { "description": "A mark that changes with the form of the mesh, and with the UV map for the object that shows the bake.", "type": "string", "maxLength": 200 },
+        "place": { "description": "Empty, or three rows of a matrix.", "type": "array", "items": { "type": "number" }, "maxItems": 12 }
+      }
+    },
+    "bakeRecord": {
+      "type": "object",
+      "required": ["parts", "recipe"],
+      "properties": {
+        "parts": {
+          "type": "array", "minItems": 1, "maxItems": 256,
+          "items": {
+            "type": "object",
+            "required": ["low", "high"],
+            "properties": { "low": { "$ref": "#/$defs/bakeSource" }, "high": { "type": "array", "items": { "$ref": "#/$defs/bakeSource" } } }
+          }
+        },
+        "lamps": { "description": "A mark that changes with the lamps and the sky.", "type": "string", "maxLength": 200 },
+        "recipe": { "description": "The settings of the bake.", "type": "object", "properties": { "light": { "type": "object" }, "detail": { "type": "object" } }, "minProperties": 1, "maxProperties": 1 }
+      }
     },
     "nullableTextureBinding": {
       "oneOf": [

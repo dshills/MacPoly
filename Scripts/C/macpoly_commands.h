@@ -564,6 +564,7 @@ typedef struct {
     mp_number sheen_roughness; /* optional */
     mp_number transmission; /* optional */
     mp_number ior; /* optional */
+    mp_number tint_depth; /* optional */
     mp_number dispersion; /* optional */
     mp_number iridescence; /* optional */
     mp_number iridescence_thickness_nm; /* optional */
@@ -1267,6 +1268,32 @@ typedef struct {
 void mp_cmd_rig_lock_bone(mp_scene *scene, mp_rig_lock_bone_fields fields);
 
 typedef struct {
+    const char *id;
+} mp_rig_get_weights_fields;
+typedef struct {
+    const char *skeleton_id;
+    mp_texts bones;
+    mp_uints joints;
+    mp_floats weights;
+} mp_rig_get_weights_result;
+/* Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. */
+mp_rig_get_weights_result mp_cmd_rig_get_weights(mp_scene *scene, mp_rig_get_weights_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    mp_texts bones;
+    mp_uints joints;
+    mp_floats weights;
+    mp_uints indices; /* optional */
+} mp_rig_set_weights_fields;
+typedef struct {
+    long changed;
+} mp_rig_set_weights_result;
+/* Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. */
+mp_rig_set_weights_result mp_cmd_rig_set_weights(mp_scene *scene, mp_rig_set_weights_fields fields);
+
+typedef struct {
     const char *skeleton_id;
     const char *bone_id;
     const char *parent_bone_id; /* optional */
@@ -1745,7 +1772,7 @@ typedef struct {
     mp_texts notes;
     const mp_json *sets;
 } mp_textures_combine_result;
-/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
+/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object. */
 mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields);
 
 typedef struct {
@@ -1760,7 +1787,7 @@ typedef struct {
     mp_texts notes;
     const mp_json *sets;
 } mp_textures_bake_result;
-/* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+/* Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}. */
 mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
 
 typedef struct {

@@ -29,9 +29,12 @@ final class PaintLayerExchangeTests: XCTestCase {
         }
         let glb = try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: Set(ExchangeLossCode.allCases))).data
         let back = try GLBImporter.importGLB(data: glb).snapshot
-        XCTAssertTrue(Set(back.images.values.map(\.sha256)).isSuperset(of: maps))
+        // The bumps are turned on the way out and back again, which packs the same pixels into another PNG.
+        let bumps = try XCTUnwrap(change.after?.maps[.normal]?.values.first.flatMap { doc.images[$0] })
+        XCTAssertTrue(Set(back.images.values.map(\.sha256)).isSuperset(of: maps.subtracting([bumps.sha256])))
         let material = try XCTUnwrap(back.materials.values.first { $0.baseColorTexture != nil })
-        XCTAssertNotNil(material.normalTexture)
+        let returned = try XCTUnwrap(material.normalTexture.flatMap { back.images[$0.imageID] })
+        XCTAssertEqual(ColorService.decodeRGBA8(data: returned.encodedBytes, isSRGB: false)?.bytes, try XCTUnwrap(ColorService.decodeRGBA8(data: bumps.encodedBytes, isSRGB: false)).bytes)
         XCTAssertNotNil(material.metallicRoughnessTexture)
         let usd = try USDExporter.exportUSDA(snapshot: doc, options: .init(approvedLosses: Set(ExchangeLossCode.allCases)))
         for id in change.after!.maps.filter({ $0.key != .normal }).values.flatMap(\.values) {
