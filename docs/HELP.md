@@ -39,7 +39,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Shapes that combine:** Cut, join, repair, bend, repeat and rebuild shapes. See [Shape with modifiers](#shape-with-modifiers) and [Quad Remesh and Quad Draw](RETOPOLOGY.md).
 - **Characters:** Ready figures with moves, or your own with bones. See [Rig and pose a character](#rig-and-pose-a-character).
 - **Smoke, fire and fog:** They are in the **Add** panel. See [Smoke, fire and fog](VOLUMES.md).
-- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur.
+- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur. It shows the glow of the scene as the view does. Turn off **Scene glow** to leave it out. A glow without extra reach is as wide as in a view 1,080 pixels high.
 - **Many files at once:** **File > Deliver Asset Package** makes a folder with GLB, USDZ and OBJ. It never replaces a folder that is already there.
 - **AI agents:** Connect one in **Settings > Agents**, then watch it build, pause it or take over. See [Agents and MCP](MCP.md).
 

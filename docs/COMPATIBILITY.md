@@ -133,6 +133,8 @@ A skeleton with a bone group that has a color or is hidden has the required feat
 
 A project whose picture size is more than 4,096 pixels a side has the required feature `large-pictures.v1`. Earlier versions of MacPoly refuse to open it, because they cannot render that size. Projects with smaller pictures are written as before.
 
+Realistic pictures show the glow of the scene, as the live view does. Projects with glow switched on therefore look different in new Realistic renders. Turn off **Scene glow** in **Render** to get the earlier look. Image sequences and deliveries of such a scene that were interrupted in an earlier version cannot be continued. Their finished frames stay where they are.
+
 Sculpt levels that follow bones have the required feature `rigged-sculpts.v1`. The file keeps the bone weights of the cage only, and MacPoly works out the rest. GLB and FBX files get the fine surface with its own weights.
 
 A figure that takes its bones along when it is moved, turned or resized has the required feature `carried-rigs.v1`. New characters and new human rigs have it. Earlier versions of MacPoly refuse to open such a project. Armatures made before stay where they are in the world, move as they did, and are written as before.
@@ -150,6 +152,8 @@ A calculated sky set to a time at night shows stars and a moon, and the project 
 Ripples draw lines of sunlight under water in new scenes. A project that uses them has the required feature `water-light.v1`, and earlier versions of MacPoly refuse to open it. Projects from before keep their look until you turn on **Sunlight Patterns Under Water**. A Mac that draws Realistic on its processor leaves the lines out.
 
 Northern lights chosen as a sky are gentle, so that their colors stay rich, and the project then has the required feature `soft-aurora.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had northern lights keep the bright ones, look the same, and are written as before.
+
+Realistic pictures of new projects get all the light of a sun in the sky, and the project then has the required feature `full-sky-light.v1`. Earlier versions of MacPoly refuse to open such a project. They lost a part of that light, more than half of it in bright snow under a sunny sky picture. Projects saved by them keep their darker look, with "Full sunlight from the sky" turned off, and are written as before. Loading a new sky picture into one of them turns it on. Undo takes back both together.
 
 Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. With gloves it also has `gloves.v1`. Earlier versions of MacPoly refuse to open such a project. Projects with gloves that were saved without `gloves.v1` still open, and get it with the next save.
 

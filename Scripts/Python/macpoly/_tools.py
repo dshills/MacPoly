@@ -2040,7 +2040,7 @@ class Tools:
         """
         return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight, "width": width})
 
-    def composite_graph(self, *, action: Literal["operations", "inspect", "look", "build", "add", "insert", "set", "pick", "connect", "disconnect", "remove", "duplicate", "mute", "output", "source", "tidy", "activate", "render", "clear"], bounces: int | None = None, camera: str | None = None, colors: Literal["scene", "file"] | None = None, denoise: bool | None = None, distance: float | None = None, draft: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, frame: int | None = None, from_: str | None = None, height: int | None = None, input: str | None = None, inputs: Mapping[str, Any] | None = None, layer: str | None = None, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"] | None = None, materials: Sequence[str] | None = None, name: str | None = None, names: Sequence[str] | None = None, node: str | None = None, nodes: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, on: bool | None = None, operation: str | None = None, path: str | None = None, picture: str | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene: str | None = None, settings: Mapping[str, Any] | None = None, shutter: float | None = None, transparent: bool | None = None, width: int | None = None, x: float | None = None, y: float | None = None) -> Any:
+    def composite_graph(self, *, action: Literal["operations", "inspect", "look", "build", "add", "insert", "set", "pick", "connect", "disconnect", "remove", "duplicate", "mute", "output", "source", "tidy", "activate", "render", "clear"], bounces: int | None = None, camera: str | None = None, colors: Literal["scene", "file"] | None = None, denoise: bool | None = None, distance: float | None = None, draft: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, frame: int | None = None, from_: str | None = None, height: int | None = None, input: str | None = None, inputs: Mapping[str, Any] | None = None, layer: str | None = None, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"] | None = None, materials: Sequence[str] | None = None, name: str | None = None, names: Sequence[str] | None = None, node: str | None = None, nodes: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, on: bool | None = None, operation: str | None = None, path: str | None = None, picture: str | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene: str | None = None, scene_glow: bool | None = None, settings: Mapping[str, Any] | None = None, shutter: float | None = None, transparent: bool | None = None, width: int | None = None, x: float | None = None, y: float | None = None) -> Any:
         """Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
 
         action: What to do
@@ -2070,15 +2070,16 @@ class Tools:
         region: Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
         samples: For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
         scene: For source: scene name or UUID.
+        scene_glow: Path tracer: the scene's glow. Default from the project, or true.
         shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
         transparent: For render: see-through background. Default false.
         width: For render. Default is the render width of the project.
         x: Place of the card. For pick: place in the picture, 0 at the left to 1.
         y: Place of the card. For pick: place in the picture, 0 at the top to 1.
         """
-        return self._run('composite_graph', {"action": action, "bounces": bounces, "camera": camera, "colors": colors, "denoise": denoise, "distance": distance, "draft": draft, "engine": engine, "frame": frame, "from": from_, "height": height, "input": input, "inputs": inputs, "layer": layer, "look": look, "materials": materials, "name": name, "names": names, "node": node, "nodes": nodes, "objects": objects, "on": on, "operation": operation, "path": path, "picture": picture, "region": region, "samples": samples, "scene": scene, "settings": settings, "shutter": shutter, "transparent": transparent, "width": width, "x": x, "y": y})
+        return self._run('composite_graph', {"action": action, "bounces": bounces, "camera": camera, "colors": colors, "denoise": denoise, "distance": distance, "draft": draft, "engine": engine, "frame": frame, "from": from_, "height": height, "input": input, "inputs": inputs, "layer": layer, "look": look, "materials": materials, "name": name, "names": names, "node": node, "nodes": nodes, "objects": objects, "on": on, "operation": operation, "path": path, "picture": picture, "region": region, "samples": samples, "scene": scene, "sceneGlow": scene_glow, "settings": settings, "shutter": shutter, "transparent": transparent, "width": width, "x": x, "y": y})
 
-    def deliver_shots(self, *, action: Literal["create", "run"], aperture_f_stop: float | None = None, bounces: int | None = None, compositing: bool | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, filename: str | None = None, focus_distance: float | None = None, fps: int | None = None, fps_denominator: int | None = None, height: int | None = None, output_directory: str | None = None, path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, resume: bool | None = None, samples: int | None = None, shots: Sequence[Mapping[str, Any]] | None = None, shutter: float | None = None, spp: int | None = None, transparent: bool | None = None, version: str | None = None, width: int | None = None) -> Any:
+    def deliver_shots(self, *, action: Literal["create", "run"], aperture_f_stop: float | None = None, bounces: int | None = None, compositing: bool | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, filename: str | None = None, focus_distance: float | None = None, fps: int | None = None, fps_denominator: int | None = None, height: int | None = None, output_directory: str | None = None, path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, resume: bool | None = None, samples: int | None = None, scene_glow: bool | None = None, shots: Sequence[Mapping[str, Any]] | None = None, shutter: float | None = None, spp: int | None = None, transparent: bool | None = None, version: str | None = None, width: int | None = None) -> Any:
         """Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
 
         action: What to do
@@ -2097,6 +2098,7 @@ class Tools:
         quality: Path tracer quality. spp, bounces and denoise still win.
         resume: For run: continue earlier work. Default false.
         samples: Raster samples: 1 or 4.
+        scene_glow: Path tracer: the scene's glow, as in the live view. Default from the project, or true.
         shots: For create.
         shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
@@ -2104,7 +2106,7 @@ class Tools:
         version: Name of the output folder. Default Review-01.
         width: Default is the render width of the project.
         """
-        return self._run('deliver_shots', {"action": action, "apertureFStop": aperture_f_stop, "bounces": bounces, "compositing": compositing, "denoise": denoise, "engine": engine, "filename": filename, "focusDistance": focus_distance, "fps": fps, "fpsDenominator": fps_denominator, "height": height, "outputDirectory": output_directory, "path": path, "quality": quality, "resume": resume, "samples": samples, "shots": shots, "shutter": shutter, "spp": spp, "transparent": transparent, "version": version, "width": width})
+        return self._run('deliver_shots', {"action": action, "apertureFStop": aperture_f_stop, "bounces": bounces, "compositing": compositing, "denoise": denoise, "engine": engine, "filename": filename, "focusDistance": focus_distance, "fps": fps, "fpsDenominator": fps_denominator, "height": height, "outputDirectory": output_directory, "path": path, "quality": quality, "resume": resume, "samples": samples, "sceneGlow": scene_glow, "shots": shots, "shutter": shutter, "spp": spp, "transparent": transparent, "version": version, "width": width})
 
     def mesh_budget(self, *, object: str, triangles: int, only_tell: bool | None = None, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> Any:
         """Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
@@ -2310,7 +2312,7 @@ class Tools:
         color: Linear RGB color [r,g,b] (default [1,1,1]).
         height: Area: height in meters (default 1.5).
         inner_cone_degrees: Spot: inner cone in degrees (default 20).
-        intensity: Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
+        intensity: Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene.
         kind: Light kind.
         name: Light name.
         outer_cone_degrees: Spot: outer cone in degrees (default 35).
@@ -2482,12 +2484,12 @@ class Tools:
         return self._run('mesh_inspect', {"object": object})
 
     def modifier_add(self, *, kind: Literal["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"], object: str, angle_degrees: float | None = None, axis: Literal["x", "y", "z"] | None = None, bidirectional: bool | None = None, bisect: bool | None = None, boolean_op: Literal["union", "difference", "intersect"] | None = None, connected_only: bool | None = None, corner: Literal["smooth", "flat", "point"] | None = None, count: int | None = None, create_rim: bool | None = None, curve_offset: float | None = None, deform_mode: Literal["twist", "bend", "taper"] | None = None, distance: float | None = None, enabled: bool | None = None, factor: float | None = None, filter: Literal["all", "angle", "sharp", "weight"] | None = None, gap: float | None = None, iterations: int | None = None, keep_sharp: bool | None = None, lattice_index: int | None = None, lattice_offset: Vector | None = None, levels: int | None = None, max_distance: float | None = None, max_resolution: int | None = None, name: str | None = None, negative_direction: bool | None = None, noise_scale: float | None = None, normal_mode: Literal["faceArea", "cornerAngle", "faceAreaAndAngle"] | None = None, normal_threshold: float | None = None, normal_weight: float | None = None, octaves: int | None = None, offset: Vector | None = None, operation: Literal["union", "difference", "intersection"] | None = None, pin_boundary_corners: bool | None = None, points: bool | None = None, preserve_boundaries: bool | None = None, profile: float | None = None, ratio: float | None = None, replace_original: bool | None = None, roll_degrees: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, screw_offset: float | None = None, seed: int | None = None, segments: int | None = None, solidify_offset: float | None = None, spacing: Literal["count", "distance", "fit"] | None = None, steps: int | None = None, strength: float | None = None, stretch: bool | None = None, surface_offset: float | None = None, target: str | None = None, target_object: str | None = None, thickness: float | None = None, transfer_channel: Literal["uv", "normal", "mask", "materialSlot"] | None = None, viewport_levels: int | None = None, voxel_size: float | None = None, weld_center: bool | None = None, weld_tolerance: float | None = None, width: float | None = None) -> Any:
-        """Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
+        """Add a non-destructive modifier to a mesh object. See kind.
 
         kind: Modifier kind.
         object: Mesh object name or UUID.
         angle_degrees: Bevel: smallest angle in degrees (default 30).
-        axis: Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x).
+        axis: Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x).
         bidirectional: Try both projection directions (default true).
         bisect: Mirror: cut off the negative side first (default true).
         boolean_op: Boolean operation.
@@ -2519,7 +2521,7 @@ class Tools:
         offset: Array: step per copy [dx,dy,dz].
         operation: Same as booleanOp.
         pin_boundary_corners: Subdivide: hold corner vertices on open boundaries.
-        points: Bevel: cut the corners where edges meet instead of the edges (default false).
+        points: Bevel: cut corners instead of edges (default false).
         preserve_boundaries: Subdivide: keep open boundaries sharp (default true).
         profile: Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
         ratio: Decimate: share of faces to keep, 0.02 to 1 (default 0.5).
@@ -2531,7 +2533,7 @@ class Tools:
         seed: Displace: seed (default 421).
         segments: Bevel: segment count (default 2).
         solidify_offset: Solidify: offset in [-1, 1] (default 0).
-        spacing: curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.
+        spacing: curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve.
         steps: Spin (screw): steps, 3 to 128 (default 24).
         strength: Displace: meters. Shrinkwrap and lattice: 0 to 1.
         stretch: curve: scale the mesh to the whole length of the curve (default false).
@@ -2590,22 +2592,22 @@ class Tools:
         """Create a material, from a preset or your own values.
 
         base_color: Linear RGBA [r,g,b,a] or RGB [r,g,b].
-        clearcoat: Clearcoat factor in [0, 1].
-        clearcoat_roughness: Clearcoat roughness in [0, 1].
+        clearcoat: Clearcoat, 0 to 1.
+        clearcoat_roughness: Clearcoat roughness, 0 to 1.
         dispersion: Rainbow fire, as in a diamond, 0 to 1 (default 0).
         double_sided: Render both sides of faces (default false).
         emissive: Linear RGB emissive radiance [r,g,b].
         ior: Index of refraction (default 1.5).
         iridescence: Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
-        iridescence_thickness_nm: Thin-film thickness in nanometers [100..1200] (default 420.0).
-        metallic: Metallic factor in [0, 1].
+        iridescence_thickness_nm: Film thickness in nanometers, 100 to 1200 (default 420).
+        metallic: Metallic, 0 to 1.
         name: Material name.
         pattern_scale: Pattern frequency, 0.05 to 100 (default 2.5).
         preset: Material preset.
-        roughness: Roughness factor in [0, 1].
+        roughness: Roughness, 0 to 1.
         subsurface: Light through skin, wax or leaves, 0 to 1 (default 0).
         subsurface_color: Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
-        surface_pattern: Built-in surface pattern that needs no texture (default 'none').
+        surface_pattern: Pattern that needs no texture (default none).
         tint_depth: How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).
         transmission: Light through glass, 0 to 1.
         """
@@ -2620,20 +2622,21 @@ class Tools:
         """
         return self._run('material_assign', {"object": object, "material": material, "slot": slot})
 
-    def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None, soft_aurora: bool | None = None, water_light: float | None = None) -> Any:
+    def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, full_sky_light: bool | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None, soft_aurora: bool | None = None, water_light: float | None = None) -> Any:
         """Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.
 
         ambient_intensity: Ambient/IBL intensity (>= 0).
-        background_color: Linear RGB background color [r,g,b].
-        exposure_stops: Exposure compensation in EV stops.
-        hdri_background_blur: HDRI skybox blur factor in [0, 1].
-        hdri_rotation_degrees: HDRI dome azimuth rotation in degrees.
-        hdri_visible_in_background: Display HDRI dome in the background.
-        preset: Environment lighting preset.
+        background_color: Background, linear [r,g,b].
+        exposure_stops: Exposure in EV stops.
+        full_sky_light: Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies.
+        hdri_background_blur: HDRI blur, 0 to 1.
+        hdri_rotation_degrees: HDRI turn in degrees.
+        hdri_visible_in_background: Show the HDRI in the background.
+        preset: Lighting preset.
         soft_aurora: Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
-        water_light: Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.
+        water_light: Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33.
         """
-        return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset, "softAurora": soft_aurora, "waterLight": water_light})
+        return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "fullSkyLight": full_sky_light, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset, "softAurora": soft_aurora, "waterLight": water_light})
 
     def clip_action(self, *, operation: Literal["inspect", "migrate", "set", "clear", "bake"], clip: str | None = None, settings: Mapping[str, Any] | None = None) -> Any:
         """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
@@ -2675,7 +2678,7 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff.
@@ -2694,6 +2697,7 @@ class Tools:
         quality: Path tracer quality. spp, bounces and denoise still win.
         region: Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
         samples: For raster: 1 or 4 (default 1).
+        scene_glow: Path tracer: the scene's glow. Default from the project, or true.
         shading_mode: Default sceneLit.
         shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
         size: Instead of width and height.
@@ -2702,23 +2706,23 @@ class Tools:
         view_light: A look of the app that lights a scene without lights or sky of its own.
         width: Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.
         """
-        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "region": region, "samples": samples, "shadingMode": shading_mode, "shutter": shutter, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "region": region, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shutter": shutter, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
         """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
 
         clip: Clip name or UUID.
-        frame: Animation frame to render (default 0).
+        frame: Default 0.
         height: Whole height in pixels (default 1024).
         include_base64_image: Return the picture itself (default true).
-        output_path: Optional file path to save the contact sheet PNG.
+        output_path: File path for the PNG.
         samples: Samples per pixel: 1 or 4 (default 1).
         shading_mode: Shading mode (default sceneLit).
         width: Whole width in pixels (default 1024).
         """
         return self._run('render_multiview_contact_sheet', {"clip": clip, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "samples": samples, "shadingMode": shading_mode, "width": width})
 
-    def render_movie(self, *, output_path: str, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, end_frame: int | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, format: Literal["mp4H264", "mp4HEVC", "proRes422", "proRes4444"] | None = None, height: int | None = None, overwrite: bool | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, shutter: float | None = None, spp: int | None = None, start_frame: int | None = None, width: int | None = None) -> Any:
+    def render_movie(self, *, output_path: str, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, end_frame: int | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, format: Literal["mp4H264", "mp4HEVC", "proRes422", "proRes4444"] | None = None, height: int | None = None, overwrite: bool | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, shutter: float | None = None, spp: int | None = None, start_frame: int | None = None, width: int | None = None) -> Any:
         """Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
 
         output_path: Destination movie file path (.mp4 or .mov).
@@ -2735,20 +2739,21 @@ class Tools:
         overwrite: Overwrite existing output file (default true).
         quality: Path tracer quality. spp, bounces and denoise still win.
         samples: Samples per pixel: 1 or 4 (default 1).
+        scene_glow: Path tracer: the scene's glow, as in the live view. Default from the project, or true.
         shading_mode: Shading mode (default sceneLit).
         shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         start_frame: Start frame (defaults to clip startFrame or 0).
         width: Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
         """
-        return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "shadingMode": shading_mode, "shutter": shutter, "spp": spp, "startFrame": start_frame, "width": width})
+        return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shutter": shutter, "spp": spp, "startFrame": start_frame, "width": width})
 
     def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, blinking: bool | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
         """Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export.
 
         output_path: Destination .glb file path.
-        allow_loss: Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
-        blinking: Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
+        allow_loss: Approved losses: lighting, optics, materials, animation, hierarchy or all.
+        blinking: Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
         motion_pivots: Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
         overwrite: Overwrite existing file (default true).
         pose_frame: Export the finished shape at this frame, without animation or skins.
@@ -2759,7 +2764,7 @@ class Tools:
         """Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
 
         output_path: Destination .obj file path.
-        allow_loss: Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+        allow_loss: Approved losses: lighting, optics, materials, animation, hierarchy or all.
         children: false writes the named object alone. Default true.
         object: Name or UUID of the object to export, with its children. Default the whole scene.
         overwrite: Overwrite existing file (default true).
@@ -2767,7 +2772,7 @@ class Tools:
         return self._run('export_obj', {"outputPath": output_path, "allowLoss": allow_loss, "children": children, "object": object, "overwrite": overwrite})
 
     def export_usdz(self, *, output_path: str, allow_loss: Sequence[str] | None = None, include_animation: bool | None = None, overwrite: bool | None = None) -> Any:
-        """Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+        """Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
 
         output_path: Destination .usdz file path.
         allow_loss: Approved loss codes if any (e.g. optics, animation, or all).
@@ -3365,7 +3370,7 @@ class Tools:
 
         azimuth_degrees: Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32).
         camera: Camera to change, by name or UUID. Without it a new one is made.
-        distance_scale: Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
+        distance_scale: Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
         elevation_degrees: Angle above the ground in degrees (-60 to 85, default 24).
         focal_length_mm: Focal length in mm (default 50).
         name: Name of a new camera (default 'HeroCamera').

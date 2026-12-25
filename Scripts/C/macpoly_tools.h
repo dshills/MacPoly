@@ -3586,6 +3586,7 @@ typedef struct {
     mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4. */
     const char *scene; /* For source: scene name or UUID. */
+    mp_flag scene_glow; /* Path tracer: the scene's glow. Default from the project, or true. */
     const char *settings; /* JSON. */
     mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     mp_flag transparent; /* For render: see-through background. Default false. */
@@ -3624,6 +3625,7 @@ static inline mp_tool_reply mp_tool_composite_graph(mp_scene *scene, mp_tool_com
     mp_set_numbers(&w, "region", settings.region);
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_text(&w, "scene", settings.scene);
+    mp_set_flag(&w, "sceneGlow", settings.scene_glow);
     mp_set_json(&w, "settings", settings.settings);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_flag(&w, "transparent", settings.transparent);
@@ -3650,6 +3652,7 @@ typedef struct {
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_flag resume; /* For run: continue earlier work. Default false. */
     mp_integer samples; /* Raster samples: 1 or 4. */
+    mp_flag scene_glow; /* Path tracer: the scene's glow, as in the live view. Default from the project, or true. */
     const char *shots; /* JSON. For create. */
     mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
@@ -3676,6 +3679,7 @@ static inline mp_tool_reply mp_tool_deliver_shots(mp_scene *scene, mp_tool_deliv
     mp_set_text(&w, "quality", settings.quality);
     mp_set_flag(&w, "resume", settings.resume);
     mp_set_integer(&w, "samples", settings.samples);
+    mp_set_flag(&w, "sceneGlow", settings.scene_glow);
     mp_set_json(&w, "shots", settings.shots);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_integer(&w, "spp", settings.spp);
@@ -4039,7 +4043,7 @@ typedef struct {
     mp_vector color; /* Linear RGB color [r,g,b] (default [1,1,1]). */
     mp_number height; /* Area: height in meters (default 1.5). */
     mp_number inner_cone_degrees; /* Spot: inner cone in degrees (default 20). */
-    mp_number intensity; /* Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene. */
+    mp_number intensity; /* Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene. */
     const char *kind; /* Light kind. One of: directional, point, spot, area. */
     const char *name; /* Light name. */
     mp_number outer_cone_degrees; /* Spot: outer cone in degrees (default 35). */
@@ -4334,7 +4338,7 @@ typedef struct {
     const char *kind; /* Required. Modifier kind. One of: mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray. */
     const char *object; /* Required. Mesh object name or UUID. */
     mp_number angle_degrees; /* Bevel: smallest angle in degrees (default 30). */
-    const char *axis; /* Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x). One of: x, y, z. */
+    const char *axis; /* Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x). One of: x, y, z. */
     mp_flag bidirectional; /* Try both projection directions (default true). */
     mp_flag bisect; /* Mirror: cut off the negative side first (default true). */
     const char *boolean_op; /* Boolean operation. One of: union, difference, intersect. */
@@ -4366,7 +4370,7 @@ typedef struct {
     mp_vector offset; /* Array: step per copy [dx,dy,dz]. */
     const char *operation; /* Same as booleanOp. One of: union, difference, intersection. */
     mp_flag pin_boundary_corners; /* Subdivide: hold corner vertices on open boundaries. */
-    mp_flag points; /* Bevel: cut the corners where edges meet instead of the edges (default false). */
+    mp_flag points; /* Bevel: cut corners instead of edges (default false). */
     mp_flag preserve_boundaries; /* Subdivide: keep open boundaries sharp (default true). */
     mp_number profile; /* Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square. */
     mp_number ratio; /* Decimate: share of faces to keep, 0.02 to 1 (default 0.5). */
@@ -4378,7 +4382,7 @@ typedef struct {
     mp_integer seed; /* Displace: seed (default 421). */
     mp_integer segments; /* Bevel: segment count (default 2). */
     mp_number solidify_offset; /* Solidify: offset in [-1, 1] (default 0). */
-    const char *spacing; /* curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. One of: count, distance, fit. */
+    const char *spacing; /* curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve. One of: count, distance, fit. */
     mp_integer steps; /* Spin (screw): steps, 3 to 128 (default 24). */
     mp_number strength; /* Displace: meters. Shrinkwrap and lattice: 0 to 1. */
     mp_flag stretch; /* curve: scale the mesh to the whole length of the curve (default false). */
@@ -4393,7 +4397,7 @@ typedef struct {
     mp_number weld_tolerance; /* Mirror: how close points join, in meters (default 0.001). */
     mp_number width; /* Bevel: width in meters (default 0.05). */
 } mp_tool_modifier_add_settings;
-/* Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object. */
+/* Add a non-destructive modifier to a mesh object. See kind. */
 static inline mp_tool_reply mp_tool_modifier_add(mp_scene *scene, mp_tool_modifier_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "kind", settings.kind);
@@ -4522,22 +4526,22 @@ static inline mp_tool_reply mp_tool_uv_unwrap_and_pack(mp_scene *scene, mp_tool_
 
 typedef struct {
     mp_doubles base_color; /* Linear RGBA [r,g,b,a] or RGB [r,g,b]. */
-    mp_number clearcoat; /* Clearcoat factor in [0, 1]. */
-    mp_number clearcoat_roughness; /* Clearcoat roughness in [0, 1]. */
+    mp_number clearcoat; /* Clearcoat, 0 to 1. */
+    mp_number clearcoat_roughness; /* Clearcoat roughness, 0 to 1. */
     mp_number dispersion; /* Rainbow fire, as in a diamond, 0 to 1 (default 0). */
     mp_flag double_sided; /* Render both sides of faces (default false). */
     mp_vector emissive; /* Linear RGB emissive radiance [r,g,b]. */
     mp_number ior; /* Index of refraction (default 1.5). */
     mp_number iridescence; /* Thin-film color shift, as on a soap bubble, 0 to 1 (default 0). */
-    mp_number iridescence_thickness_nm; /* Thin-film thickness in nanometers [100..1200] (default 420.0). */
-    mp_number metallic; /* Metallic factor in [0, 1]. */
+    mp_number iridescence_thickness_nm; /* Film thickness in nanometers, 100 to 1200 (default 420). */
+    mp_number metallic; /* Metallic, 0 to 1. */
     const char *name; /* Material name. */
     mp_number pattern_scale; /* Pattern frequency, 0.05 to 100 (default 2.5). */
     const char *preset; /* Material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome. */
-    mp_number roughness; /* Roughness factor in [0, 1]. */
+    mp_number roughness; /* Roughness, 0 to 1. */
     mp_number subsurface; /* Light through skin, wax or leaves, 0 to 1 (default 0). */
     mp_vector subsurface_color; /* Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
-    const char *surface_pattern; /* Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
+    const char *surface_pattern; /* Pattern that needs no texture (default none). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
     mp_number tint_depth; /* How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0). */
     mp_number transmission; /* Light through glass, 0 to 1. */
 } mp_tool_material_create_settings;
@@ -4582,14 +4586,15 @@ static inline mp_tool_reply mp_tool_material_assign(mp_scene *scene, mp_tool_mat
 
 typedef struct {
     mp_number ambient_intensity; /* Ambient/IBL intensity (>= 0). */
-    mp_vector background_color; /* Linear RGB background color [r,g,b]. */
-    mp_number exposure_stops; /* Exposure compensation in EV stops. */
-    mp_number hdri_background_blur; /* HDRI skybox blur factor in [0, 1]. */
-    mp_number hdri_rotation_degrees; /* HDRI dome azimuth rotation in degrees. */
-    mp_flag hdri_visible_in_background; /* Display HDRI dome in the background. */
-    const char *preset; /* Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
+    mp_vector background_color; /* Background, linear [r,g,b]. */
+    mp_number exposure_stops; /* Exposure in EV stops. */
+    mp_flag full_sky_light; /* Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies. */
+    mp_number hdri_background_blur; /* HDRI blur, 0 to 1. */
+    mp_number hdri_rotation_degrees; /* HDRI turn in degrees. */
+    mp_flag hdri_visible_in_background; /* Show the HDRI in the background. */
+    const char *preset; /* Lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent. */
     mp_flag soft_aurora; /* Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
-    mp_number water_light; /* Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33. */
+    mp_number water_light; /* Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33. */
 } mp_tool_environment_set_settings;
 /* Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun. */
 static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_environment_set_settings settings) {
@@ -4597,6 +4602,7 @@ static inline mp_tool_reply mp_tool_environment_set(mp_scene *scene, mp_tool_env
     mp_set_number(&w, "ambientIntensity", settings.ambient_intensity);
     mp_set_vector(&w, "backgroundColor", settings.background_color);
     mp_set_number(&w, "exposureStops", settings.exposure_stops);
+    mp_set_flag(&w, "fullSkyLight", settings.full_sky_light);
     mp_set_number(&w, "hdriBackgroundBlur", settings.hdri_background_blur);
     mp_set_number(&w, "hdriRotationDegrees", settings.hdri_rotation_degrees);
     mp_set_flag(&w, "hdriVisibleInBackground", settings.hdri_visible_in_background);
@@ -4689,6 +4695,7 @@ typedef struct {
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_doubles region; /* Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole. */
     mp_integer samples; /* For raster: 1 or 4 (default 1). */
+    mp_flag scene_glow; /* Path tracer: the scene's glow. Default from the project, or true. */
     const char *shading_mode; /* Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
     mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     const char *size; /* Instead of width and height. One of: HD, 4K, 8K, 16K. */
@@ -4716,6 +4723,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_text(&w, "quality", settings.quality);
     mp_set_numbers(&w, "region", settings.region);
     mp_set_integer(&w, "samples", settings.samples);
+    mp_set_flag(&w, "sceneGlow", settings.scene_glow);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_text(&w, "size", settings.size);
@@ -4728,10 +4736,10 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
 
 typedef struct {
     const char *clip; /* Clip name or UUID. */
-    mp_integer frame; /* Animation frame to render (default 0). */
+    mp_integer frame; /* Default 0. */
     mp_integer height; /* Whole height in pixels (default 1024). */
     mp_flag include_base64_image; /* Return the picture itself (default true). */
-    const char *output_path; /* Optional file path to save the contact sheet PNG. */
+    const char *output_path; /* File path for the PNG. */
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit. */
     mp_integer width; /* Whole width in pixels (default 1024). */
@@ -4765,6 +4773,7 @@ typedef struct {
     mp_flag overwrite; /* Overwrite existing output file (default true). */
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
+    mp_flag scene_glow; /* Path tracer: the scene's glow, as in the live view. Default from the project, or true. */
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit. */
     mp_number shutter; /* Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
@@ -4788,6 +4797,7 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
     mp_set_flag(&w, "overwrite", settings.overwrite);
     mp_set_text(&w, "quality", settings.quality);
     mp_set_integer(&w, "samples", settings.samples);
+    mp_set_flag(&w, "sceneGlow", settings.scene_glow);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_integer(&w, "spp", settings.spp);
@@ -4798,8 +4808,8 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
 
 typedef struct {
     const char *output_path; /* Required. Destination .glb file path. */
-    mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
-    mp_flag blinking; /* Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself. */
+    mp_texts allow_loss; /* Approved losses: lighting, optics, materials, animation, hierarchy or all. */
+    mp_flag blinking; /* Write automatic blinking into the clips (default true). False when the game blinks the eyes itself. */
     mp_flag motion_pivots; /* Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
     mp_flag overwrite; /* Overwrite existing file (default true). */
     mp_integer pose_frame; /* Export the finished shape at this frame, without animation or skins. */
@@ -4818,7 +4828,7 @@ static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_g
 
 typedef struct {
     const char *output_path; /* Required. Destination .obj file path. */
-    mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+    mp_texts allow_loss; /* Approved losses: lighting, optics, materials, animation, hierarchy or all. */
     mp_flag children; /* false writes the named object alone. Default true. */
     const char *object; /* Name or UUID of the object to export, with its children. Default the whole scene. */
     mp_flag overwrite; /* Overwrite existing file (default true). */
@@ -4840,7 +4850,7 @@ typedef struct {
     mp_flag include_animation; /* Include active animation clip timeSamples (default true). */
     mp_flag overwrite; /* Overwrite existing file (default true). */
 } mp_tool_export_usdz_settings;
-/* Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package. */
+/* Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit. */
 static inline mp_tool_reply mp_tool_export_usdz(mp_scene *scene, mp_tool_export_usdz_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
@@ -5843,7 +5853,7 @@ static inline mp_tool_reply mp_tool_scene_align_and_distribute(mp_scene *scene, 
 typedef struct {
     mp_number azimuth_degrees; /* Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32). */
     const char *camera; /* Camera to change, by name or UUID. Without it a new one is made. */
-    mp_number distance_scale; /* Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says. */
+    mp_number distance_scale; /* Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says. */
     mp_number elevation_degrees; /* Angle above the ground in degrees (-60 to 85, default 24). */
     mp_number focal_length_mm; /* Focal length in mm (default 50). */
     const char *name; /* Name of a new camera (default 'HeroCamera'). */

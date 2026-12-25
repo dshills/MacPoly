@@ -51,6 +51,7 @@ extension MCPToolRegistry {
                     "engine": S.string("For render: raster is Quick, pathtracer is Realistic. Default pathtracer.", enumValues: ["raster", "pathtracer"]),
                     "bounces": S.integer("Path tracer maximum bounces for render (1-16, default 6)."),
                     "denoise": S.boolean("Remove path tracer noise for render (default true)."),
+                    "sceneGlow": S.boolean("Path tracer: the scene's glow. Default from the project, or true."),
                     "shutter": shutterProperty, "region": regionProperty,
                     "transparent": S.boolean("For render: see-through background. Default false."),
                     "draft": S.boolean("For render: coarser surfaces, as the canvas shows while something is dragged. Default false.")
@@ -395,6 +396,7 @@ extension MCPToolRegistry {
         if args["draft"]?.boolValue == true { request.quality = .viewport }
         try renderEngine.compositor.png(graph, of: request, showing: node) { Task.isCancelled }.write(to: url, options: .atomic)
         return .json(.object(["path": .string(url.path), "node": .string(node.uuidString), "width": .int(Int64(width)), "height": .int(Int64(height)), "samples": .int(Int64(samples)), "engine": .string(isTraced ? "pathtracer" : "raster"),
-                              "note": .string("Colors look as in a render of the project. Masks and distances are shown plainly, without exposure and tone mapping.")]))
+                              "note": .string("Colors look as in a render of the project. Masks and distances are shown plainly, without exposure and tone mapping."
+                                                 + (request.region.flatMap { _ in isTraced ? glowRegionNote(snapshot, request.tracing).map { " " + $0 } : nil } ?? ""))]))
     }
 }

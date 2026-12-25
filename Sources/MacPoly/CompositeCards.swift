@@ -349,6 +349,8 @@ struct CompositePassRow: View {
         let reference: CompositeReference? = if case .input(let read)? = graph.node(id)?.operation { read } else { nil }
         let file = editor.compositing.file(of: graph.node(id), in: graph), part = reference.flatMap { file?.part(of: $0) }
         let now = file == nil ? passes.first { $0.pass == reference?.pass && $0.socket == reference?.socket } : nil
+        // The separate passes stay without it. Quick adds the glow after the last card.
+        let hasGlow = now?.pass == "Combined" && !isQuick && editor.pathTracerSettings.sceneGlow && editor.snapshot.environment.postProcess.bloomEnabled
         HStack(spacing: 6) {
             Text("Shows").frame(width: 48, alignment: .leading)
             Menu {
@@ -360,12 +362,13 @@ struct CompositePassRow: View {
                         if pass.needsRealistic, isQuick { Text("Needs Realistic") }
                     }
                 }
-            } label: { Text(part?.title ?? now?.title ?? reference?.pass ?? "").lineLimit(1) }
+            } label: { Text((part?.title ?? now?.title ?? reference?.pass ?? "") + (hasGlow ? ", with glow" : "")).lineLimit(1) }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .accessibilityLabel("Part of the source").accessibilityIdentifier("macpoly.compositing.pass")
         }
         .font(.system(size: 11)).controlSize(.small)
-        .help(now?.needsRealistic == true && isQuick ? "Needs Realistic. Quick renders have colors and distances only." : "Which part of the render or file this card reads")
+        .help(now?.needsRealistic == true && isQuick ? "Needs Realistic. Quick renders have colors and distances only."
+            : hasGlow ? "The glow of the scene is already in this picture. The other parts do not have it." : "Which part of the render or file this card reads")
     }
 }
 

@@ -329,7 +329,7 @@ public:
     mp_tool_reply mesh_sculpt_stroke(mp_tool_mesh_sculpt_stroke_settings settings) const { auto reply = mp_tool_mesh_sculpt_stroke(raw, settings); check(raw); return reply; }
     /// Inspect detailed mesh topology and metrics: vertex/edge/face/triangle counts, bounds, signed volume, surface area, watertightness, and issues.
     mp_tool_reply mesh_inspect(mp_tool_mesh_inspect_settings settings) const { auto reply = mp_tool_mesh_inspect(raw, settings); check(raw); return reply; }
-    /// Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
+    /// Add a non-destructive modifier to a mesh object. See kind.
     mp_tool_reply modifier_add(mp_tool_modifier_add_settings settings) const { auto reply = mp_tool_modifier_add(raw, settings); check(raw); return reply; }
     /// Remove a modifier from a mesh object by modifierID or modifierName.
     mp_tool_reply modifier_remove(mp_tool_modifier_remove_settings settings) const { auto reply = mp_tool_modifier_remove(raw, settings); check(raw); return reply; }
@@ -363,7 +363,7 @@ public:
     mp_tool_reply export_glb(mp_tool_export_glb_settings settings) const { auto reply = mp_tool_export_glb(raw, settings); check(raw); return reply; }
     /// Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
     mp_tool_reply export_obj(mp_tool_export_obj_settings settings) const { auto reply = mp_tool_export_obj(raw, settings); check(raw); return reply; }
-    /// Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+    /// Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
     mp_tool_reply export_usdz(mp_tool_export_usdz_settings settings) const { auto reply = mp_tool_export_usdz(raw, settings); check(raw); return reply; }
     /// Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result.
     mp_tool_reply mesh_boolean(mp_tool_mesh_boolean_settings settings) const { auto reply = mp_tool_mesh_boolean(raw, settings); check(raw); return reply; }
