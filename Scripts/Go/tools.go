@@ -4687,11 +4687,13 @@ type RenderFrameTool struct {
 	Denoise *bool `json:"denoise,omitempty"`
 	// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
 	Engine *string `json:"engine,omitempty"`
+	// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
+	EstimateOnly *bool `json:"estimateOnly,omitempty"`
 	// Focus distance in meters. Defaults to the camera's, then the project's.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
 	// Animation frame to render (default 0).
 	Frame *int `json:"frame,omitempty"`
-	// Render height in pixels (16-4096, default 512).
+	// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
 	Height *int `json:"height,omitempty"`
 	// Return the picture itself (default true).
 	IncludeBase64Image *bool `json:"includeBase64Image,omitempty"`
@@ -4703,13 +4705,15 @@ type RenderFrameTool struct {
 	Samples *int `json:"samples,omitempty"`
 	// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
 	ShadingMode *string `json:"shadingMode,omitempty"`
+	// Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K.
+	Size *string `json:"size,omitempty"`
 	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
 	Spp *int `json:"spp,omitempty"`
 	// Transparent background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
 	// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
 	ViewLight *string `json:"viewLight,omitempty"`
-	// Render width in pixels (16-4096, default 512).
+	// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
 	Width *int `json:"width,omitempty"`
 }
 

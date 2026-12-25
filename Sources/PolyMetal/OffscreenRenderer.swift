@@ -390,7 +390,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             return withExtendedLifetime(buffer) {
                 let source = UnsafeRawBufferPointer(start: buffer.contents(), count: buffer.length)
                 return color.displayRGBA8(linearRows: source, width: width, height: height,
-                                          rowBytes: rowBytes, halfPrecision: half)
+                                          rowBytes: rowBytes, halfPrecision: half, dither: FineDither(width: width))
             }
         }
 
@@ -410,7 +410,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 anamorphicGlare: pp.anamorphicGlare,
                 chromaticAberration: pp.chromaticAberration,
                 colorLook: pp.colorLook,
-                filmGrain: pp.filmGrain
+                filmGrain: pp.filmGrain,
+                fineDither: true
             )
             sceneEncoder.encodeFXAAPass(
                 commandBuffer: cmdBuf,
@@ -430,7 +431,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 anamorphicGlare: allowPost ? pp.anamorphicGlare : 0.0,
                 chromaticAberration: allowPost ? pp.chromaticAberration : 0.0,
                 colorLook: allowPost ? pp.colorLook : .neutral,
-                filmGrain: allowPost ? pp.filmGrain : 0.0
+                filmGrain: allowPost ? pp.filmGrain : 0.0,
+                fineDither: true
             )
         }
 

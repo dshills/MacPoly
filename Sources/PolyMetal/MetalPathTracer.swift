@@ -480,6 +480,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         let densePrototype = packet.instanceBatches.contains { batch in
             (packet.meshes[batch.prototype.contentKey]?.triangleCount ?? 0) >= 100_000
         }
+        // Telling noise from detail takes two samples that can be compared.
+        if settings.enableDenoiser, settings.samplesPerPixel > 1 {
+            return try withoutActuallyEscaping(isCancelled) { isCancelled in
+                try renderCleaned(packet: packet, width: width, height: height, settings: settings, transparentBackground: transparentBackground,
+                                  forRender: forRender, nextCameraViewProjMatrix: nextCameraViewProjMatrix, isCancelled: isCancelled)
+            }
+        }
         return try renderRows(packet: packet, width: width, height: height, settings: settings,
                        transparentBackground: transparentBackground, forRender: forRender,
                        nextCameraViewProjMatrix: nextCameraViewProjMatrix,
@@ -492,6 +499,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         let prepared: PreparedScene
         let shader: ShaderPassProgram
         let left, top: Int
+        /// Nil without the denoiser, and for a single sample.
+        let cleaner: (filter: FilmDenoiser, scale: FilmScale)?
     }
 
     /// All tiles of a frame share one prepared acceleration structure. Sampling and
@@ -524,14 +533,20 @@ public final class MetalPathTracer: @unchecked Sendable {
         metrics.blasReuses = previous.intersection(hashes).count
         metrics.blasBuilds = hashes.count - metrics.blasReuses
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime - start) * 1000
-        // Five à-trous passes read at most 2*(1+2+4+8+16) pixels either side.
+        // All tiles are cleaned by one brightness and distance, so that they fit together.
+        let cleaner = try settings.enableDenoiser && settings.samplesPerPixel > 1 ? withoutActuallyEscaping(isCancelled) { isCancelled in
+            try (filter: FilmDenoiser(device: device, recovery: recovery, simulatedFailure: simulatedFailure),
+                 scale: filmScale(packet: packet, prepared: prepared, settings: settings, plan: plan,
+                                  nextCameraViewProjMatrix: nextCameraViewProjMatrix, recovery: recovery, isCancelled: isCancelled))
+        } : nil
+        // Both filters read this many pixels either side. A single sample gets five à-trous passes: 2*(1+2+4+8+16).
         // Lens FX read the filtered image, so add rather than overlap that support.
         let fx = packet.environment.postProcess
         let maxX = 0.5 + Double(plan.overscan) / Double(plan.width)
         let maxY = 0.5 + Double(plan.overscan) / Double(plan.height)
         let extent = max(Double(plan.width) * maxX, Double(plan.height) * maxY)
         let shift = extent * (maxX * maxX + maxY * maxY) * min(1, max(0, fx.chromaticAberration)) * 0.024
-        let halo = (settings.enableDenoiser ? 62 : 0) + max(fx.anamorphicGlare > 0 ? 28 : 0, Int(ceil(shift)))
+        let halo = (cleaner != nil ? FilmDenoiserSettings().reach : settings.enableDenoiser ? 62 : 0) + max(fx.anamorphicGlare > 0 ? 28 : 0, Int(ceil(shift)))
         let dense = packet.instanceBatches.contains {
             (packet.meshes[$0.prototype.contentKey]?.triangleCount ?? 0) >= 100_000
         }
@@ -542,7 +557,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(cleaner == nil ? "" : "-film-v1")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -553,7 +568,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*(shader.outputs.count + groups.passes.count) : 0
             let auditBytes = settings.enableAOVExport && prepared.hasGeometry ? PrimaryVisibilityAudit.bytes(pixels) : 0
             let gpu = pixels * (80 + passBytes) + auditBytes + 512 * 1024
-            let cpu = pixels * (128 + 2 * passBytes)
+            let cpu = pixels * (128 + 2 * passBytes + (cleaner == nil ? 0 : 480)) // The filter keeps both halves and its own steps.
             guard width <= 16_384, height <= 16_384, gpu + cpu <= plan.memoryLimitBytes else {
                 throw PolyCoreError.invalidOperation("Filtered tile exceeds memory budget. Reduce tile or lens effect size.")
             }
@@ -561,7 +576,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let lease = try resourceCache.resourceBroker.acquire(.init(cpuScratchBytes: cpu, gpuResidencyBytes: gpu),
                 priority: .background, documentID: packet.documentID)
             defer { lease.release() }
-            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top)
+            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top, cleaner: cleaner)
             let calibrated = packet.calibratedLighting || plan.calibrated
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
             let resets = recovery.total
@@ -660,10 +675,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     tile: nil, recovery: TraceRecovery(wait: recoveryWait), isCancelled: isCancelled)
             }
         } catch let failure as TraceBatchFailure {
-            // Repeating did not help. The next picture starts with newly built structures and uploads.
-            blasLock.withLock { $0.entries.removeAll() }
-            packedGeometry.withLock { $0 = nil }
-            resourceCache.clearAll()
+            forgetUploads()
             throw failure
         }
         guard !isCancelled() else { throw CancellationError() }
@@ -671,6 +683,13 @@ public final class MetalPathTracer: @unchecked Sendable {
             throw PolyMetalError.commandExecutionFailed("Missing frame output.")
         }
         return frame
+    }
+
+    /// For when repeating did not help. The next picture starts with newly built structures and uploads.
+    func forgetUploads() {
+        blasLock.withLock { $0.entries.removeAll() }
+        packedGeometry.withLock { $0 = nil }
+        resourceCache.clearAll()
     }
 
     private func traceRegion(
@@ -796,6 +815,21 @@ public final class MetalPathTracer: @unchecked Sendable {
             buffer.commit()
             try finish(buffer) { "Checkpoint at \(width)×\(height): \($0)" }
         }
+        // The filter compares two halves of the samples. The second one is what the finished picture has more than the first.
+        let half = tile?.cleaner == nil ? 0 : spp - spp / 2
+        var firstHalf: FilmHalf?
+        func film() -> FilmHalf {
+            func read<T>(_ texture: any MTLTexture, _ zero: T) -> [T] {
+                var values = [T](repeating: zero, count: width * height)
+                values.withUnsafeMutableBytes {
+                    texture.getBytes($0.baseAddress!, bytesPerRow: width * MemoryLayout<T>.stride,
+                                     from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+                }
+                return values
+            }
+            return FilmHalf(color: read(accumBeauty, .zero), albedo: read(aovAlbedo, SIMD4<Float16>.zero).map { SIMD4<Float>($0) },
+                            normal: read(aovNormal, SIMD4<Float16>.zero).map { SIMD4<Float>($0) }, depth: read(aovDepth, 0))
+        }
         var sampleIdx = 0
         // One batch may still be running, so the lost sample is only certain two batches later.
         var repeatedUntil = 0
@@ -803,7 +837,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         while sampleIdx < spp {
             var due = false
             do {
-                let batchEnd = min(sampleIdx + batchSize, spp)
+                // Batches keep their places after the middle, where the filter needs a stop.
+                let batchEnd = min(sampleIdx - sampleIdx % batchSize + batchSize, sampleIdx < half ? half : spp)
                 for row in stride(from: 0, to: height, by: rows) {
                     guard !isCancelled() else { throw CancellationError() }
                     guard let cmdBuf = commandQueue.makeCommandBuffer() else {
@@ -854,7 +889,8 @@ public final class MetalPathTracer: @unchecked Sendable {
                     try audit.finish(expected: expected)
                 }
                 due = tile == nil && ProcessInfo.processInfo.systemUptime - saved >= checkpointInterval
-                if batchEnd == spp || due { try flight.drain() }
+                if batchEnd == spp || batchEnd == half || due { try flight.drain() }
+                if batchEnd == half { firstHalf = film() }
                 sampleIdx = batchEnd
                 if sampleIdx >= repeatedUntil { recovery.caughtUp() }
             } catch let failure as TraceBatchFailure {
@@ -880,6 +916,18 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Optional 5-pass Edge-Avoiding À-Trous Wavelet Denoiser + Final sRGB Resolve
         let postStart = ProcessInfo.processInfo.systemUptime
         recovery.progress()
+        var cleaned: (any MTLTexture)?
+        if let cleaner = tile?.cleaner, let first = firstHalf {
+            var second = film()
+            second.subtract(first, share: Float(half) / Float(spp))
+            let pixels = try cleaner.filter.denoise(first, second, width: width, height: height, scale: cleaner.scale, isCancelled: isCancelled)
+            let texture = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: .shaderRead, storage: .shared,
+                                          label: "MacPoly.PT.Cleaned")
+            pixels.withUnsafeBytes {
+                texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 16)
+            }
+            cleaned = texture
+        }
         // The filter only reads the traced textures, so after a reset it can simply run again.
         let finalLinearBeauty: any MTLTexture = try recovery.run(cancelled: isCancelled) {
             guard let postCmdBuf = commandQueue.makeCommandBuffer() else {
@@ -888,7 +936,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             postCmdBuf.label = "MacPoly.PT.DenoiseAndResolve"
 
             let finalLinearBeauty: any MTLTexture
-            if settings.enableDenoiser {
+            if let cleaned {
+                finalLinearBeauty = cleaned
+            } else if settings.enableDenoiser {
                 let denoiseA = try makeTexture(
                     pixelFormat: .rgba32Float,
                     width: width,
@@ -959,7 +1009,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 finalLinearBeauty.getBytes(bytes.baseAddress!,bytesPerRow:width*16,
                     from:MTLRegionMake2D(0,0,width,height),mipmapLevel:0)
             }
-            rgba8 = color.displayRGBA8(hdr,premultiplied:true)
+            rgba8 = color.displayRGBA8(hdr, premultiplied: true, dither: FineDither(width: width))
         }
         let pngData = try OffscreenRenderer.encodeSRGBPNG(
             rgba8Bytes: rgba8,
@@ -1252,7 +1302,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// Without `recovery`, as in the viewport, a failed build is thrown at once.
-    private func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(), groups: LightGroupPasses? = nil,
+    func prepareScene(packet: RenderPacket, forRender: Bool, transport: TransportOptions = .init(), groups: LightGroupPasses? = nil,
                               priority: ResourcePriority? = nil, recovery: TraceRecovery? = nil,
                               isCancelled: () -> Bool = { false }) throws -> PreparedScene {
         let uploadPriority = priority ?? (forRender ? .background : .foreground)
@@ -1742,7 +1792,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         return gpuLights
     }
 
-    private func buildFrameUniforms(
+    func buildFrameUniforms(
         packet: RenderPacket,
         prepared: PreparedScene,
         width: Int,
@@ -1865,7 +1915,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - Compute & Depth Projection Encoders
 
-    private func encodePathTraceSample(
+    func encodePathTraceSample(
         commandBuffer: any MTLCommandBuffer,
         prepared: PreparedScene,
         frameUniforms: PTFrameUniforms,
@@ -1950,7 +2000,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.endEncoding()
     }
 
-    func encodeAtrousDenoiser(
+    private func encodeAtrousDenoiser(
         commandBuffer: any MTLCommandBuffer,
         inputBeauty: any MTLTexture,
         pingTexture: any MTLTexture,
@@ -2087,7 +2137,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - AOV & 32-bit Linear Float HDR TIFF Encoding
 
-    private func encodeAOVBundle(
+    func encodeAOVBundle(
         linearBeautyTexture: any MTLTexture,
         albedoTexture: any MTLTexture,
         normalTexture: any MTLTexture,

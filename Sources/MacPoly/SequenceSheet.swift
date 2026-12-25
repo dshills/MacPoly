@@ -61,7 +61,11 @@ public struct SequenceSheet: View {
         self.editorState = editorState
         root = editorState.mediaDirectory?() ?? FileManager.default.homeDirectoryForCurrentUser
         let snapshot = editorState.snapshot
-        let blank = SequenceTimeline(width: snapshot.renderSettings.width, height: snapshot.renderSettings.height,
+        // Movies are smaller than the largest pictures.
+        let picture = snapshot.renderSettings
+        let fit = min(1, Double(RenderSettings.maxDimension) / Double(max(picture.width, picture.height)))
+        func side(_ pixels: Int) -> Int { max(RenderSettings.minDimension, Int((Double(pixels) * fit).rounded())) }
+        let blank = SequenceTimeline(width: side(picture.width), height: side(picture.height),
             rate: try! RationalRate(24000,1001), root: SequenceEdit(name: "Edit", duration: 240))
         _edit = State(initialValue: snapshot.sequenceTimeline ?? blank)
         _selected = State(initialValue: snapshot.sequenceTimeline?.root.strips.first?.id)

@@ -3209,11 +3209,13 @@ export interface RenderFrameTool {
   readonly denoise?: boolean;
   /** Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). */
   readonly engine?: "raster" | "pathtracer";
+  /** Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false). */
+  readonly estimateOnly?: boolean;
   /** Focus distance in meters. Defaults to the camera's, then the project's. */
   readonly focusDistance?: number;
   /** Animation frame to render (default 0). */
   readonly frame?: number;
-  /** Render height in pixels (16-4096, default 512). */
+  /** Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
   readonly height?: number;
   /** Return the picture itself (default true). */
   readonly includeBase64Image?: boolean;
@@ -3225,13 +3227,15 @@ export interface RenderFrameTool {
   readonly samples?: number;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
+  /** Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. */
+  readonly size?: "HD" | "4K" | "8K" | "16K";
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
   /** Transparent background (default false). */
   readonly transparent?: boolean;
   /** Light a scene that has no lights or sky of its own with one of the app's looks. */
   readonly viewLight?: "gallery" | "galleryNight" | "goldenHour" | "goldenHourNight" | "showroom" | "showroomNight";
-  /** Render width in pixels (16-4096, default 512). */
+  /** Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath. */
   readonly width?: number;
 }
 
