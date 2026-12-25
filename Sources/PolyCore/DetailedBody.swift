@@ -91,6 +91,9 @@ extension CharacterBody {
             }
         }
 
+        // The friendly look moves the corners of the mouth, which can fold a very small face over. Drawn faces are laid out exactly and stay as they are.
+        if !shape.face.isAnime { try figure.openFolds() }
+
         let slots = (shape.face.isAnime ? Part.allCases : Part.natural + [.nails]).filter { $0 != .nails || !nails.isEmpty }, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
         var mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
                                                faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh
@@ -227,7 +230,7 @@ extension DetailedBody {
 
         private var beside: [[Int]] {
             var result = [[Int]](repeating: [], count: points.count)
-            for face in faces { for k in 0..<4 { result[face[k]].append(face[(k + 1) % 4]); result[face[k]].append(face[(k + 3) % 4]) } }
+            for face in faces { let n = face.count; for k in 0..<n { result[face[k]].append(face[(k + 1) % n]); result[face[k]].append(face[(k + n - 1) % n]) } }
             return result
         }
 
@@ -280,11 +283,14 @@ extension DetailedBody {
             try unfold(all)
         }
 
+        /// Changes nothing when no face crosses itself.
+        mutating func openFolds() throws { try unfold(beside) }
+
         /// Opens faces that cross themselves. Points that are kept stay where they are for as long as that works.
         private mutating func unfold(_ all: [[Int]], keeping: Set<Int> = []) throws {
             for round in 0..<120 {
                 try Task.checkCancellation()
-                let bad = faces.filter { isFolded($0.map { points[$0] }) }
+                let bad = faces.filter { $0.count == 4 && isFolded($0.map { points[$0] }) }
                 if bad.isEmpty { break }
                 var near = Set(bad.joined())
                 // What does not open up at once gets more room.
