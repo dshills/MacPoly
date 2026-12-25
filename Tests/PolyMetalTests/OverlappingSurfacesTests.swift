@@ -106,7 +106,7 @@ final class OverlappingSurfacesTests: XCTestCase {
             ("cut-out", cutOut, sheet, 0), ("faint", faint, sheet, 0), ("glass sheet", glass, sheet, 0), ("glass block", glass, block, 0.2)]
         let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 6, enableDenoiser: false, enableAOVExport: true)
 
-        func picture(_ material: MaterialResource, _ mesh: MeshHandle, lift: Double, floorFirst: Bool, lit: Bool) throws -> [SIMD4<Float>] {
+        func scene(_ material: MaterialResource, _ mesh: MeshHandle, lift: Double, floorFirst: Bool, lit: Bool) throws -> RenderPacket {
             var doc = DocumentSnapshot.makeDefault()
             func add(_ mesh: MeshHandle, _ material: MaterialResource, y: Double) throws {
                 let object = SceneObject(name: material.name, collectionID: doc.rootCollectionID, transform: Transform(translation: [0, y, 0]),
@@ -123,10 +123,23 @@ final class OverlappingSurfacesTests: XCTestCase {
             let lamp = SceneObject(name: "Lamp", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, level - 1, 0]),
                                    kind: .light(LightData(kind: .point, color: [0, 1, 0], intensity: lit ? 400 : 0)))
             doc = try DocumentReducer.apply(command: .addObject(object: lamp, mesh: nil), to: doc, selection: SelectionState()).get().snapshot
-            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+            return SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+        }
+        // Every lamp is asked. Otherwise the lamp below takes part in the draw for one lamp, and other lamps get drawn, without any light from below.
+        let exact = try MetalPathTracer(device: device), quick = try MetalPathTracer(device: device)
+        exact.asksEveryLamp = true
+        func picture(_ material: MaterialResource, _ mesh: MeshHandle, lift: Double, floorFirst: Bool, lit: Bool) throws -> [SIMD4<Float>] {
             var pixels: [SIMD4<Float>] = []
-            _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: settings, plan: PathTraceTilePlan(width: 96, height: 96, transparentBackground: true)) { pixels += $0.beauty }
+            _ = try exact.renderTiles(packet: scene(material, mesh, lift: lift, floorFirst: floorFirst, lit: lit), settings: settings,
+                                      plan: PathTraceTilePlan(width: 96, height: 96, transparentBackground: true)) { pixels += $0.beauty }
             return pixels
+        }
+        /// Mean color of a long run that draws one lamp at a time, as ordinary pictures do.
+        func mean(_ material: MaterialResource, _ mesh: MeshHandle, lift: Double, floorFirst: Bool, lit: Bool) throws -> SIMD4<Float> {
+            let long = PathTracerSettings(samplesPerPixel: 1024, maxBounces: 6, enableDenoiser: false)
+            let beauty = try quick.cleanedPlanes(packet: scene(material, mesh, lift: lift, floorFirst: floorFirst, lit: lit), width: 64, height: 64,
+                                                 settings: long, transparentBackground: true, isCancelled: { false }).beauty
+            return beauty.reduce(.zero, +) / Float(beauty.count)
         }
 
         for (name, material, mesh, lift) in cases {
@@ -139,6 +152,11 @@ final class OverlappingSurfacesTests: XCTestCase {
                 // A ray that leaves glass within 1.5 mm of a floor can start below it. That happens in a stray pixel or two, also
                 // where nothing overlaps.
                 XCTAssertLessThanOrEqual(changed, mesh.meshID == block.meshID ? 3 : 0, "\(name), floor \(floorFirst ? "first" : "last"): \(changed) of \(dark.count) pixels show what is under the floor")
+                // Lamp and panel are pure green. Light that came through would raise green and leave red alone.
+                let below = try mean(material, mesh, lift: lift, floorFirst: floorFirst, lit: true) / mean(material, mesh, lift: lift, floorFirst: floorFirst, lit: false)
+                print("QUICK floor over a lamp, \(name), floor \(floorFirst ? "first" : "last"): red \(below.x), green \(below.y)")
+                XCTAssertEqual(below.x, 1, accuracy: 0.01, "\(name): red")
+                XCTAssertEqual(below.y, 1, accuracy: 0.01, "\(name): green")
             }
         }
     }
