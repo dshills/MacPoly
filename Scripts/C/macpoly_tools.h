@@ -3130,10 +3130,11 @@ typedef struct {
     const char *corner; /* How strips meet at a corner (default smooth). One of: smooth, flat, point. */
     mp_integers edge_i_ds; /* Explicit edge IDs to bevel. */
     const char *face_direction; /* Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
+    const char *part; /* Which part, in words, such as "top rim" or "vertical edges". mesh_select_faces explains the words. */
     mp_number profile; /* Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5). */
     mp_integer segments; /* Number of bevel profile segments, 1 to 32 (default 1). */
 } mp_tool_mesh_bevel_settings;
-/* Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
+/* Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection). */
 static inline mp_tool_reply mp_tool_mesh_bevel(mp_scene *scene, mp_tool_mesh_bevel_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -3142,6 +3143,7 @@ static inline mp_tool_reply mp_tool_mesh_bevel(mp_scene *scene, mp_tool_mesh_bev
     mp_set_text(&w, "corner", settings.corner);
     mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
     mp_set_text(&w, "faceDirection", settings.face_direction);
+    mp_set_text(&w, "part", settings.part);
     mp_set_number(&w, "profile", settings.profile);
     mp_set_integer(&w, "segments", settings.segments);
     return mp_tool(scene, "mesh_bevel", mp_end(&w));
@@ -3157,6 +3159,7 @@ typedef struct {
     mp_number distance; /* push_pull: Away from the center, or toward it with a negative value. Meters, default 0.1. */
     mp_integers edge_i_ds; /* Edges for push_pull, shear. Without IDs the current selection is used. */
     mp_integers face_i_ds; /* Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used. */
+    const char *part; /* Which part, in words, such as "top", "top rim" or "points of top". mesh_select_faces explains the words. */
     mp_number profile; /* bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5. */
     mp_integer segments; /* bevel_vertices: Faces across the curve. From 1 to 32, default 1. */
     mp_number thickness; /* solidify_faces: Inward, or outward with a negative value. Meters, default 0.05. wireframe_faces: Inward, or outward with a negative value. Meters, default 0.05. */
@@ -3175,6 +3178,7 @@ static inline mp_tool_reply mp_tool_mesh_reshape(mp_scene *scene, mp_tool_mesh_r
     mp_set_number(&w, "distance", settings.distance);
     mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
+    mp_set_text(&w, "part", settings.part);
     mp_set_number(&w, "profile", settings.profile);
     mp_set_integer(&w, "segments", settings.segments);
     mp_set_number(&w, "thickness", settings.thickness);
@@ -3192,6 +3196,7 @@ typedef struct {
     mp_integers face_i_ds; /* Faces for intersect. Without IDs the current selection is used. */
     mp_flag fill; /* rip: Close the gap with new faces. Default false. */
     const char *keep; /* intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. One of: cut, combine, subtract, keep overlap. */
+    const char *part; /* Which part, in words, such as "top", "top rim" or "points of top". mesh_select_faces explains the words. */
     mp_flag separate; /* intersect: Also open the surface along the cut. Works with Cut. Default false. */
     mp_integers vertex_i_ds; /* Vertices for rip. Without IDs the current selection is used. */
     mp_number width; /* offset_edge_loops: Distance from the selected edges to the new loops. Meters, default 0.05. */
@@ -3208,6 +3213,7 @@ static inline mp_tool_reply mp_tool_mesh_open(mp_scene *scene, mp_tool_mesh_open
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "fill", settings.fill);
     mp_set_text(&w, "keep", settings.keep);
+    mp_set_text(&w, "part", settings.part);
     mp_set_flag(&w, "separate", settings.separate);
     mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
     mp_set_number(&w, "width", settings.width);
@@ -3229,6 +3235,7 @@ typedef struct {
     mp_integers face_i_ds; /* Faces for collapse, dissolve_flat, triangles_to_quads, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, triangles_to_quads, reduce_subdivision. */
     mp_flag keep_borders; /* dissolve_flat: Keep edges between materials and UV islands, and seams, sharp and creased edges. Default true. */
     mp_integer levels; /* reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1. */
+    const char *part; /* Which part, in words, such as "top", "top rim" or "points of top". mesh_select_faces explains the words. */
     mp_number shape_angle; /* triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0. */
     mp_integers vertex_i_ds; /* Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
     mp_flag whole; /* delete_loop: Follow each selected edge around its loop. Default true. */
@@ -3249,6 +3256,7 @@ static inline mp_tool_reply mp_tool_mesh_simplify(mp_scene *scene, mp_tool_mesh_
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "keepBorders", settings.keep_borders);
     mp_set_integer(&w, "levels", settings.levels);
+    mp_set_text(&w, "part", settings.part);
     mp_set_number(&w, "shapeAngle", settings.shape_angle);
     mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
     mp_set_flag(&w, "whole", settings.whole);
@@ -3261,6 +3269,7 @@ typedef struct {
     mp_number crease; /* From 0 to 1. How sharp the edges stay under Subdivide. */
     mp_integers edge_i_ds; /* Edges to change. Without IDs the current edge selection is used. */
     mp_number length; /* Length of every edge in meters. Connected edges stay centered. */
+    const char *part; /* Which part, in words, such as "top rim" or "vertical edges". mesh_select_faces explains the words. */
 } mp_tool_edge_set_values_settings;
 /* Set the exact length, crease or bevel weight of several mesh edges at once. Use it for precise sizes and for edges that stay sharp or round. */
 static inline mp_tool_reply mp_tool_edge_set_values(mp_scene *scene, mp_tool_edge_set_values_settings settings) {
@@ -3270,6 +3279,7 @@ static inline mp_tool_reply mp_tool_edge_set_values(mp_scene *scene, mp_tool_edg
     mp_set_number(&w, "crease", settings.crease);
     mp_set_integers(&w, "edgeIDs", settings.edge_i_ds);
     mp_set_number(&w, "length", settings.length);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "edge_set_values", mp_end(&w));
 }
 
@@ -3485,6 +3495,26 @@ static inline mp_tool_reply mp_tool_mesh_budget(mp_scene *scene, mp_tool_mesh_bu
     mp_set_number(&w, "protection", settings.protection);
     mp_set_flag(&w, "symmetric", settings.symmetric);
     return mp_tool(scene, "mesh_budget", mp_end(&w));
+}
+
+typedef struct {
+    const char *object; /* Required. Mesh name or UUID. Its children are not included. */
+    mp_integer after; /* Go on behind this vertex ID, for long lists. */
+    mp_integer frame; /* Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it. */
+    mp_integer limit; /* 1 to 5000 points, default 500. */
+    const char *space; /* world (default), or object for its own coordinates. One of: world, object. */
+    mp_integers vertex_i_ds; /* Only these. Default all. */
+} mp_tool_mesh_points_settings;
+/* Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use. */
+static inline mp_tool_reply mp_tool_mesh_points(mp_scene *scene, mp_tool_mesh_points_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "after", settings.after);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_text(&w, "space", settings.space);
+    mp_set_integers(&w, "vertexIDs", settings.vertex_i_ds);
+    return mp_tool(scene, "mesh_points", mp_end(&w));
 }
 
 typedef struct {
@@ -3757,16 +3787,20 @@ static inline mp_tool_reply mp_tool_object_apply_transform(mp_scene *scene, mp_t
 }
 
 typedef struct {
-    const char *direction; /* Required. Normal direction selector. One of: +X, -X, +Y, -Y, +Z, -Z, all. */
     const char *object; /* Required. Mesh object name or UUID. */
     mp_number angle_tolerance_degrees; /* Max angle from target direction in degrees (default 35). */
+    const char *direction; /* Instead of words, all faces that look this way. One of: +X, -X, +Y, -Y, +Z, -Z, all. */
+    const char *kind; /* What to select. By default what the words name. One of: faces, edges, points. */
+    const char *part; /* The part in words. */
 } mp_tool_mesh_select_faces_settings;
-/* Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection. */
+/* Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes. */
 static inline mp_tool_reply mp_tool_mesh_select_faces(mp_scene *scene, mp_tool_mesh_select_faces_settings settings) {
     mp_writer w = mp_begin(scene);
-    mp_set_text(&w, "direction", settings.direction);
     mp_set_text(&w, "object", settings.object);
     mp_set_number(&w, "angleToleranceDegrees", settings.angle_tolerance_degrees);
+    mp_set_text(&w, "direction", settings.direction);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "mesh_select_faces", mp_end(&w));
 }
 
@@ -3778,8 +3812,9 @@ typedef struct {
     const char *face_direction; /* Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all. */
     mp_integers face_i_ds; /* Explicit face IDs to extrude. */
     mp_flag individual; /* Extrude each face separately along its own normal. Omit customDirection. Default false. */
+    const char *part; /* Which part, in words, such as "top" or "front and left". mesh_select_faces explains the words. */
 } mp_tool_mesh_extrude_settings;
-/* Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`. */
+/* Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`. */
 static inline mp_tool_reply mp_tool_mesh_extrude(mp_scene *scene, mp_tool_mesh_extrude_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_number(&w, "distance", settings.distance);
@@ -3789,6 +3824,7 @@ static inline mp_tool_reply mp_tool_mesh_extrude(mp_scene *scene, mp_tool_mesh_e
     mp_set_text(&w, "faceDirection", settings.face_direction);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "individual", settings.individual);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "mesh_extrude", mp_end(&w));
 }
 
@@ -3800,8 +3836,9 @@ typedef struct {
     const char *face_direction; /* AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all). */
     mp_integers face_i_ds; /* Explicit face IDs to inset. */
     mp_flag individual; /* Give each face its own border, so the faces need not lie in one plane. Default false. */
+    const char *part; /* Which part, in words, such as "top" or "front and left". mesh_select_faces explains the words. */
 } mp_tool_mesh_inset_settings;
-/* Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
+/* Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`. */
 static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_inset_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);
@@ -3811,6 +3848,7 @@ static inline mp_tool_reply mp_tool_mesh_inset(mp_scene *scene, mp_tool_mesh_ins
     mp_set_text(&w, "faceDirection", settings.face_direction);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_flag(&w, "individual", settings.individual);
+    mp_set_text(&w, "part", settings.part);
     return mp_tool(scene, "mesh_inset", mp_end(&w));
 }
 
@@ -4365,7 +4403,8 @@ static inline mp_tool_reply mp_tool_export_glb(mp_scene *scene, mp_tool_export_g
 typedef struct {
     const char *output_path; /* Required. Destination .obj file path. */
     mp_texts allow_loss; /* Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
-    const char *object; /* Optional single object name or UUID to export. */
+    mp_flag children; /* false writes the named object alone. Default true. */
+    const char *object; /* Name or UUID of the object to export, with its children. Default the whole scene. */
     mp_flag overwrite; /* Overwrite existing file (default true). */
 } mp_tool_export_obj_settings;
 /* Export the scene (or a specific object) to Wavefront .obj with explicit loss approval. */
@@ -4373,6 +4412,7 @@ static inline mp_tool_reply mp_tool_export_obj(mp_scene *scene, mp_tool_export_o
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_texts(&w, "allowLoss", settings.allow_loss);
+    mp_set_flag(&w, "children", settings.children);
     mp_set_text(&w, "object", settings.object);
     mp_set_flag(&w, "overwrite", settings.overwrite);
     return mp_tool(scene, "export_obj", mp_end(&w));
@@ -8647,9 +8687,20 @@ static inline mp_tool_reply mp_tool_scene_create_terrace_steps(mp_scene *scene, 
     return mp_tool(scene, "scene_create_terrace_steps", mp_end(&w));
 }
 
-/* Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene. */
-static inline mp_tool_reply mp_tool_scene_inspect_material_usage(mp_scene *scene) {
-    return mp_tool(scene, "scene_inspect_material_usage", NULL);
+typedef struct {
+    mp_integer limit; /* Most materials to list (1-200, default 100). */
+    const char *match; /* Only materials whose name contains this text. */
+    const char *object; /* Name or UUID. Only materials of this object and its children. */
+    mp_integer offset; /* Materials to skip, to read on (default 0). */
+} mp_tool_scene_inspect_material_usage_settings;
+/* List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses. */
+static inline mp_tool_reply mp_tool_scene_inspect_material_usage(mp_scene *scene, mp_tool_scene_inspect_material_usage_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_integer(&w, "limit", settings.limit);
+    mp_set_text(&w, "match", settings.match);
+    mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "offset", settings.offset);
+    return mp_tool(scene, "scene_inspect_material_usage", mp_end(&w));
 }
 
 typedef struct {

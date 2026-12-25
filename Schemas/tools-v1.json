@@ -9037,6 +9037,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "part" : {
+            "description" : "Which part, in words, such as \"top rim\" or \"vertical edges\". mesh_select_faces explains the words.",
+            "type" : "string"
+          },
           "profile" : {
             "description" : "Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).",
             "type" : "number"
@@ -9056,7 +9060,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection)."
+      "summary" : "Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection)."
     },
     {
       "changes" : true,
@@ -9124,6 +9128,10 @@
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "Which part, in words, such as \"top\", \"top rim\" or \"points of top\". mesh_select_faces explains the words.",
             "type" : "string"
           },
           "profile" : {
@@ -9210,6 +9218,10 @@
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "Which part, in words, such as \"top\", \"top rim\" or \"points of top\". mesh_select_faces explains the words.",
             "type" : "string"
           },
           "separate" : {
@@ -9310,6 +9322,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "part" : {
+            "description" : "Which part, in words, such as \"top\", \"top rim\" or \"points of top\". mesh_select_faces explains the words.",
+            "type" : "string"
+          },
           "shapeAngle" : {
             "description" : "triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.",
             "type" : "number"
@@ -9360,6 +9376,10 @@
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "Which part, in words, such as \"top rim\" or \"vertical edges\". mesh_select_faces explains the words.",
             "type" : "string"
           }
         },
@@ -9896,6 +9916,50 @@
         "type" : "object"
       },
       "summary" : "Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot."
+    },
+    {
+      "changes" : false,
+      "name" : "mesh_points",
+      "settings" : {
+        "properties" : {
+          "after" : {
+            "description" : "Go on behind this vertex ID, for long lists.",
+            "type" : "integer"
+          },
+          "frame" : {
+            "description" : "Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it.",
+            "type" : "integer"
+          },
+          "limit" : {
+            "description" : "1 to 5000 points, default 500.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Mesh name or UUID. Its children are not included.",
+            "type" : "string"
+          },
+          "space" : {
+            "description" : "world (default), or object for its own coordinates.",
+            "enum" : [
+              "world",
+              "object"
+            ],
+            "type" : "string"
+          },
+          "vertexIDs" : {
+            "description" : "Only these. Default all.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use."
     },
     {
       "changes" : false,
@@ -10599,7 +10663,7 @@
             "type" : "number"
           },
           "direction" : {
-            "description" : "Normal direction selector.",
+            "description" : "Instead of words, all faces that look this way.",
             "enum" : [
               "+X",
               "-X",
@@ -10611,18 +10675,30 @@
             ],
             "type" : "string"
           },
+          "kind" : {
+            "description" : "What to select. By default what the words name.",
+            "enum" : [
+              "faces",
+              "edges",
+              "points"
+            ],
+            "type" : "string"
+          },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words.",
             "type" : "string"
           }
         },
         "required" : [
-          "object",
-          "direction"
+          "object"
         ],
         "type" : "object"
       },
-      "summary" : "Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection."
+      "summary" : "Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in \"top rim\". \"vertical edges\", \"sharp edges\", \"open edges\", \"edges between top and sides\", \"faces facing up\", \"upper half\", \"above 80%\", \"material Oak\", \"group Lip\", \"bone Head\", \"near Handle within 0.02\". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes."
     },
     {
       "changes" : true,
@@ -10664,6 +10740,10 @@
           "object" : {
             "description" : "Mesh object name or UUID.",
             "type" : "string"
+          },
+          "part" : {
+            "description" : "Which part, in words, such as \"top\" or \"front and left\". mesh_select_faces explains the words.",
+            "type" : "string"
           }
         },
         "required" : [
@@ -10672,7 +10752,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`."
+      "summary" : "Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`."
     },
     {
       "changes" : true,
@@ -10706,6 +10786,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "part" : {
+            "description" : "Which part, in words, such as \"top\" or \"front and left\". mesh_select_faces explains the words.",
+            "type" : "string"
+          },
           "thickness" : {
             "description" : "Inset border thickness in meters.",
             "type" : "number"
@@ -10717,7 +10801,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`."
+      "summary" : "Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`."
     },
     {
       "changes" : true,
@@ -12490,8 +12574,12 @@
             },
             "type" : "array"
           },
+          "children" : {
+            "description" : "false writes the named object alone. Default true.",
+            "type" : "boolean"
+          },
           "object" : {
-            "description" : "Optional single object name or UUID to export.",
+            "description" : "Name or UUID of the object to export, with its children. Default the whole scene.",
             "type" : "string"
           },
           "outputPath" : {
@@ -22357,11 +22445,26 @@
       "name" : "scene_inspect_material_usage",
       "settings" : {
         "properties" : {
-
+          "limit" : {
+            "description" : "Most materials to list (1-200, default 100).",
+            "type" : "integer"
+          },
+          "match" : {
+            "description" : "Only materials whose name contains this text.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Name or UUID. Only materials of this object and its children.",
+            "type" : "string"
+          },
+          "offset" : {
+            "description" : "Materials to skip, to read on (default 0).",
+            "type" : "integer"
+          }
         },
         "type" : "object"
       },
-      "summary" : "Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene."
+      "summary" : "List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses."
     },
     {
       "changes" : true,

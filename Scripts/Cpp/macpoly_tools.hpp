@@ -245,7 +245,7 @@ public:
     mp_tool_reply game_asset_palette(mp_tool_game_asset_palette_settings settings = {}) const { auto reply = mp_tool_game_asset_palette(raw, settings); check(raw); return reply; }
     /// Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name.
     mp_tool_reply project_palette(mp_tool_project_palette_settings settings = {}) const { auto reply = mp_tool_project_palette(raw, settings); check(raw); return reply; }
-    /// Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection).
+    /// Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection).
     mp_tool_reply mesh_bevel(mp_tool_mesh_bevel_settings settings) const { auto reply = mp_tool_mesh_bevel(raw, settings); check(raw); return reply; }
     /// Move, slant, thicken or round selected parts of a mesh, or turn faces into bars. Use it to change form without redrawing faces.
     mp_tool_reply mesh_reshape(mp_tool_mesh_reshape_settings settings) const { auto reply = mp_tool_mesh_reshape(raw, settings); check(raw); return reply; }
@@ -269,6 +269,8 @@ public:
     mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
     mp_tool_reply mesh_budget(mp_tool_mesh_budget_settings settings) const { auto reply = mp_tool_mesh_budget(raw, settings); check(raw); return reply; }
+    /// Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use.
+    mp_tool_reply mesh_points(mp_tool_mesh_points_settings settings) const { auto reply = mp_tool_mesh_points(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
     /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
@@ -299,11 +301,11 @@ public:
     mp_tool_reply object_make_unique(mp_tool_object_make_unique_settings settings) const { auto reply = mp_tool_object_make_unique(raw, settings); check(raw); return reply; }
     /// Bake object rotation and/or scale directly into the base mesh geometry.
     mp_tool_reply object_apply_transform(mp_tool_object_apply_transform_settings settings) const { auto reply = mp_tool_object_apply_transform(raw, settings); check(raw); return reply; }
-    /// Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.
+    /// Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes.
     mp_tool_reply mesh_select_faces(mp_tool_mesh_select_faces_settings settings) const { auto reply = mp_tool_mesh_select_faces(raw, settings); check(raw); return reply; }
-    /// Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.
+    /// Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`.
     mp_tool_reply mesh_extrude(mp_tool_mesh_extrude_settings settings) const { auto reply = mp_tool_mesh_extrude(raw, settings); check(raw); return reply; }
-    /// Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.
+    /// Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`.
     mp_tool_reply mesh_inset(mp_tool_mesh_inset_settings settings) const { auto reply = mp_tool_mesh_inset(raw, settings); check(raw); return reply; }
     /// Insert one or more edge loop cuts across a quad ring starting at `edgeID`.
     mp_tool_reply mesh_loop_cut(mp_tool_mesh_loop_cut_settings settings) const { auto reply = mp_tool_mesh_loop_cut(raw, settings); check(raw); return reply; }
@@ -715,8 +717,8 @@ public:
     mp_tool_reply object_add_rope_bridge(mp_tool_object_add_rope_bridge_settings settings = {}) const { auto reply = mp_tool_object_add_rope_bridge(raw, settings); check(raw); return reply; }
     /// Parametric mountain/garden agricultural terrace builder: spawns `tiers` stacked retaining masonry terraces with emerald grass tops ascending smoothly along -Z in a single atomic transaction.
     mp_tool_reply scene_create_terrace_steps(mp_tool_scene_create_terrace_steps_settings settings = {}) const { auto reply = mp_tool_scene_create_terrace_steps(raw, settings); check(raw); return reply; }
-    /// Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.
-    mp_tool_reply scene_inspect_material_usage() const { auto reply = mp_tool_scene_inspect_material_usage(raw); check(raw); return reply; }
+    /// List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses.
+    mp_tool_reply scene_inspect_material_usage(mp_tool_scene_inspect_material_usage_settings settings = {}) const { auto reply = mp_tool_scene_inspect_material_usage(raw, settings); check(raw); return reply; }
     /// Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal).
     mp_tool_reply object_add_petra_treasury(mp_tool_object_add_petra_treasury_settings settings = {}) const { auto reply = mp_tool_object_add_petra_treasury(raw, settings); check(raw); return reply; }
     /// Create a royal Silk-Road Bedouin oasis pavilion tent with scalloped tapestry canopy, carved cedar poles, brass finials & glowing hanging lantern (3 material slots: 0=woven tapestry canopy & carpet, 1=cedar poles & brass finials, 2=glowing hanging lantern).

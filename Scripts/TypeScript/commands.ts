@@ -306,6 +306,7 @@ export interface MeshPositionsFields {
 export interface MeshEditFields {
   id: string;
   operation: string;
+  part?: string;
   vertices?: readonly number[];
   edges?: readonly number[];
   faces?: readonly number[];
@@ -1962,7 +1963,7 @@ export class Commands extends Session {
     await this.command("mesh.positions", fields);
   }
 
-  /** Runs one mesh operation, such as extrude or bevel, on part of a mesh. */
+  /** Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes. */
   async meshEdit(fields: MeshEditFields): Promise<MeshEditResult> {
     return (await this.command("mesh.edit", fields)) as unknown as MeshEditResult;
   }
@@ -2287,7 +2288,7 @@ export class Commands extends Session {
     return (await this.command("material.add", fields)) as unknown as MaterialAddResult;
   }
 
-  /** Renames a material or changes its settings. */
+  /** Renames a material or changes its settings. materials.list shows the IDs. */
   async materialSet(fields: MaterialSetFields): Promise<void> {
     await this.command("material.set", fields);
   }

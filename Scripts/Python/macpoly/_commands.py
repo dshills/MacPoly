@@ -132,9 +132,9 @@ class Commands:
         """Moves the points of a mesh without changing its faces."""
         return self.command('mesh.positions', **{"id": id, "positions": positions})
 
-    def mesh_edit(self, *, id: str, operation: str, vertices: Sequence[int] | None = None, edges: Sequence[int] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Runs one mesh operation, such as extrude or bevel, on part of a mesh."""
-        return self.command('mesh.edit', **{"id": id, "operation": operation, "vertices": vertices, "edges": edges, "faces": faces, "target": target, "settings": settings})
+    def mesh_edit(self, *, id: str, operation: str, part: str | None = None, vertices: Sequence[int] | None = None, edges: Sequence[int] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, settings: Mapping[str, Any] | None = None) -> dict:
+        """Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes."""
+        return self.command('mesh.edit', **{"id": id, "operation": operation, "part": part, "vertices": vertices, "edges": edges, "faces": faces, "target": target, "settings": settings})
 
     def mesh_reduce(self, *, id: str, triangles: int, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> dict:
         """Brings a mesh down to a number of triangles and keeps its outline, maps, materials and bone weights."""
@@ -389,7 +389,7 @@ class Commands:
         return self.command('material.add', **{"materialID": material_id, "name": name, "settings": settings})
 
     def material_set(self, *, material_id: str, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Renames a material or changes its settings."""
+        """Renames a material or changes its settings. materials.list shows the IDs."""
         return self.command('material.set', **{"materialID": material_id, "name": name, "settings": settings})
 
     def material_copy(self, *, material_id: str, new_material_id: str, name: str | None = None) -> dict:
@@ -486,196 +486,196 @@ class Commands:
 
 
 class MeshOperations:
-    """Mesh operations. Name the part with faces, edges or vertices, or use target="result" for what the
+    """Mesh operations. Say the part in words, such as part="top rim", name it with faces, edges or vertices, or use target="result" for what the
     last operation made. Without any of these, the operation works on the whole mesh."""
 
     def edit(self, operation: str, settings: Mapping[str, Any], faces: Sequence[int] | None, edges: Sequence[int] | None,
-             vertices: Sequence[int] | None, target: str | None) -> dict:
+             vertices: Sequence[int] | None, target: str | None, part: str | None = None) -> dict:
         raise NotImplementedError
 
-    def bevel(self, width: float, *, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def bevel(self, width: float, *, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat", "point"] | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Rounds or cuts off edges."""
-        return self.edit('bevel', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, edges, None, target)
+        return self.edit('bevel', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, edges, None, target, part)
 
-    def bridge(self, *, twist: int | None = None, cuts: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def bridge(self, *, twist: int | None = None, cuts: int | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Joins two open borders with new faces."""
-        return self.edit('bridge', {"twist": twist, "cuts": cuts}, None, edges, None, target)
+        return self.edit('bridge', {"twist": twist, "cuts": cuts}, None, edges, None, target, part)
 
-    def clear_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def clear_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Removes seam marks."""
-        return self.edit('clearSeam', {}, None, edges, None, target)
+        return self.edit('clearSeam', {}, None, edges, None, target, part)
 
-    def clear_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def clear_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Removes sharp marks."""
-        return self.edit('clearSharp', {}, None, edges, None, target)
+        return self.edit('clearSharp', {}, None, edges, None, target, part)
 
     def cut(self, points: Sequence[float], *, closed: bool | None = None, through: bool | None = None, direction: Vector | None = None) -> dict:
         """Cuts along points on the surface."""
         return self.edit('cut', {"points": points, "closed": closed, "through": through, "direction": direction}, None, None, None, None)
 
-    def delete(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def delete(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Deletes parts of the mesh."""
-        return self.edit('delete', {}, faces, edges, vertices, target)
+        return self.edit('delete', {}, faces, edges, vertices, target, part)
 
-    def dissolve(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def dissolve(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Removes edges and joins the faces beside them."""
-        return self.edit('dissolve', {}, None, edges, None, target)
+        return self.edit('dissolve', {}, None, edges, None, target, part)
 
-    def dissolve_vertices(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def dissolve_vertices(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Removes points and joins the faces around them."""
-        return self.edit('dissolveVertices', {}, None, None, vertices, target)
+        return self.edit('dissolveVertices', {}, None, None, vertices, target, part)
 
-    def extrude(self, distance: float, *, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def extrude(self, distance: float, *, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Pulls faces out or pushes them in."""
-        return self.edit('extrude', {"distance": distance, "individual": individual}, faces, None, None, target)
+        return self.edit('extrude', {"distance": distance, "individual": individual}, faces, None, None, target, part)
 
-    def fill(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def fill(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Closes an open border with a face."""
-        return self.edit('fill', {}, None, edges, None, target)
+        return self.edit('fill', {}, None, edges, None, target, part)
 
-    def flip_normals(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def flip_normals(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Turns faces inside out."""
-        return self.edit('flipNormals', {}, faces, None, None, target)
+        return self.edit('flipNormals', {}, faces, None, None, target, part)
 
-    def inset(self, thickness: float, *, depth: float | None = None, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def inset(self, thickness: float, *, depth: float | None = None, individual: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Makes smaller faces inside faces. Faces that lie in one plane share a border, or each gets its own with individual."""
-        return self.edit('inset', {"thickness": thickness, "depth": depth, "individual": individual}, faces, None, None, target)
+        return self.edit('inset', {"thickness": thickness, "depth": depth, "individual": individual}, faces, None, None, target, part)
 
-    def loop_cut(self, *, count: int | None = None, slide: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def loop_cut(self, *, count: int | None = None, slide: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Adds rings of edges across a strip of faces."""
-        return self.edit('loopCut', {"count": count, "slide": slide}, None, edges, None, target)
+        return self.edit('loopCut', {"count": count, "slide": slide}, None, edges, None, target, part)
 
-    def mark_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def mark_seam(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Marks edges as seams for unwrapping."""
-        return self.edit('markSeam', {}, None, edges, None, target)
+        return self.edit('markSeam', {}, None, edges, None, target, part)
 
-    def mark_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def mark_sharp(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Marks edges as sharp."""
-        return self.edit('markSharp', {}, None, edges, None, target)
+        return self.edit('markSharp', {}, None, edges, None, target, part)
 
-    def merge(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def merge(self, *, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Merges points into one."""
-        return self.edit('merge', {}, None, None, vertices, target)
+        return self.edit('merge', {}, None, None, vertices, target, part)
 
-    def poke(self, *, offset: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def poke(self, *, offset: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Splits faces into triangles around their centers."""
-        return self.edit('poke', {"offset": offset}, faces, None, None, target)
+        return self.edit('poke', {"offset": offset}, faces, None, None, target, part)
 
-    def recalculate_normals(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def recalculate_normals(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Points all faces outward."""
-        return self.edit('recalculateNormals', {}, faces, edges, vertices, target)
+        return self.edit('recalculateNormals', {}, faces, edges, vertices, target, part)
 
-    def rotate(self, degrees: float, *, axis: Vector | None = None, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def rotate(self, degrees: float, *, axis: Vector | None = None, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Turns part of a mesh, in scene space."""
-        return self.edit('rotate', {"degrees": degrees, "axis": axis, "pivot": pivot}, faces, edges, vertices, target)
+        return self.edit('rotate', {"degrees": degrees, "axis": axis, "pivot": pivot}, faces, edges, vertices, target, part)
 
-    def scale(self, factors: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def scale(self, factors: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Scales part of a mesh, in scene space."""
-        return self.edit('scale', {"factors": factors, "pivot": pivot}, faces, edges, vertices, target)
+        return self.edit('scale', {"factors": factors, "pivot": pivot}, faces, edges, vertices, target, part)
 
-    def shade_flat(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def shade_flat(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Shows faces flat."""
-        return self.edit('shadeFlat', {}, faces, None, None, target)
+        return self.edit('shadeFlat', {}, faces, None, None, target, part)
 
-    def shade_smooth(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def shade_smooth(self, *, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Shows faces smooth."""
-        return self.edit('shadeSmooth', {}, faces, None, None, target)
+        return self.edit('shadeSmooth', {}, faces, None, None, target, part)
 
-    def shrink_fatten(self, distance: float, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def shrink_fatten(self, distance: float, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Moves points along their normals."""
-        return self.edit('shrinkFatten', {"distance": distance}, faces, edges, vertices, target)
+        return self.edit('shrinkFatten', {"distance": distance}, faces, edges, vertices, target, part)
 
-    def smooth(self, *, factor: float | None = None, iterations: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def smooth(self, *, factor: float | None = None, iterations: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Evens out points."""
-        return self.edit('smooth', {"factor": factor, "iterations": iterations}, faces, edges, vertices, target)
+        return self.edit('smooth', {"factor": factor, "iterations": iterations}, faces, edges, vertices, target, part)
 
-    def sphere(self, *, factor: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def sphere(self, *, factor: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Moves points toward a sphere."""
-        return self.edit('sphere', {"factor": factor}, faces, edges, vertices, target)
+        return self.edit('sphere', {"factor": factor}, faces, edges, vertices, target, part)
 
-    def spin(self, *, axis: Literal["x", "y", "z"] | None = None, degrees: float | None = None, steps: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def spin(self, *, axis: Literal["x", "y", "z"] | None = None, degrees: float | None = None, steps: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Sweeps faces around an axis."""
-        return self.edit('spin', {"axis": axis, "degrees": degrees, "steps": steps}, faces, None, None, target)
+        return self.edit('spin', {"axis": axis, "degrees": degrees, "steps": steps}, faces, None, None, target, part)
 
-    def split(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def split(self, *, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Separates the faces along edges."""
-        return self.edit('split', {}, None, edges, None, target)
+        return self.edit('split', {}, None, edges, None, target, part)
 
-    def subdivide(self, *, cuts: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def subdivide(self, *, cuts: int | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Divides faces into smaller ones."""
-        return self.edit('subdivide', {"cuts": cuts}, faces, None, None, target)
+        return self.edit('subdivide', {"cuts": cuts}, faces, None, None, target, part)
 
-    def translate(self, offset: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def translate(self, offset: Vector, *, pivot: Vector | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Moves part of a mesh, in scene space."""
-        return self.edit('translate', {"offset": offset, "pivot": pivot}, faces, edges, vertices, target)
+        return self.edit('translate', {"offset": offset, "pivot": pivot}, faces, edges, vertices, target, part)
 
-    def triangulate(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def triangulate(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Splits faces into triangles."""
-        return self.edit('triangulate', {}, faces, edges, vertices, target)
+        return self.edit('triangulate', {}, faces, edges, vertices, target, part)
 
-    def uv_project(self, *, method: Literal["planar", "box", "cylindrical"] | None = None, scale: float | None = None, axis: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def uv_project(self, *, method: Literal["planar", "box", "cylindrical"] | None = None, scale: float | None = None, axis: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Projects texture coordinates onto faces."""
-        return self.edit('uvProject', {"method": method, "scale": scale, "axis": axis}, faces, None, None, target)
+        return self.edit('uvProject', {"method": method, "scale": scale, "axis": axis}, faces, None, None, target, part)
 
     def uv_unwrap(self, *, angle_degrees: float | None = None, texture_size: int | None = None, padding_pixels: int | None = None) -> dict:
         """Unwraps texture coordinates."""
         return self.edit('uvUnwrap', {"angleDegrees": angle_degrees, "textureSize": texture_size, "paddingPixels": padding_pixels}, None, None, None, None)
 
-    def weld(self, *, distance: float | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def weld(self, *, distance: float | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Merges points that are close together."""
-        return self.edit('weld', {"distance": distance}, None, None, vertices, target)
+        return self.edit('weld', {"distance": distance}, None, None, vertices, target, part)
 
-    def bevel_vertices(self, *, width: float | None = None, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat"] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def bevel_vertices(self, *, width: float | None = None, segments: int | None = None, profile: float | None = None, corner: Literal["smooth", "flat"] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Cut the points off, or round them."""
-        return self.edit('bevelVertices', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, None, vertices, target)
+        return self.edit('bevelVertices', {"width": width, "segments": segments, "profile": profile, "corner": corner}, None, None, vertices, target, part)
 
-    def rip(self, *, distance: float | None = None, direction: int | None = None, fill: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def rip(self, *, distance: float | None = None, direction: int | None = None, fill: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Tear the surface open along the edges, or at the points."""
-        return self.edit('rip', {"distance": distance, "direction": direction, "fill": fill}, faces, edges, vertices, target)
+        return self.edit('rip', {"distance": distance, "direction": direction, "fill": fill}, faces, edges, vertices, target, part)
 
-    def collapse(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def collapse(self, *, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Shrink each connected group of edges or faces to one point."""
-        return self.edit('collapse', {}, faces, edges, vertices, target)
+        return self.edit('collapse', {}, faces, edges, vertices, target, part)
 
-    def delete_loop(self, *, whole: bool | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def delete_loop(self, *, whole: bool | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Remove edge loops and join the faces on both sides."""
-        return self.edit('deleteLoop', {"whole": whole}, None, edges, None, target)
+        return self.edit('deleteLoop', {"whole": whole}, None, edges, None, target, part)
 
-    def dissolve_flat(self, *, angle: float | None = None, keep_borders: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def dissolve_flat(self, *, angle: float | None = None, keep_borders: bool | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Remove edges and points where the surface is nearly flat."""
-        return self.edit('dissolveFlat', {"angle": angle, "keepBorders": keep_borders}, faces, edges, vertices, target)
+        return self.edit('dissolveFlat', {"angle": angle, "keepBorders": keep_borders}, faces, edges, vertices, target, part)
 
-    def triangles_to_quads(self, *, face_angle: float | None = None, shape_angle: float | None = None, compare_uvs: bool | None = None, compare_colors: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_materials: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def triangles_to_quads(self, *, face_angle: float | None = None, shape_angle: float | None = None, compare_uvs: bool | None = None, compare_colors: bool | None = None, compare_seams: bool | None = None, compare_sharp: bool | None = None, compare_materials: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Pair adjoining triangles into quads."""
-        return self.edit('trianglesToQuads', {"faceAngle": face_angle, "shapeAngle": shape_angle, "compareUVs": compare_uvs, "compareColors": compare_colors, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareMaterials": compare_materials}, faces, None, None, target)
+        return self.edit('trianglesToQuads', {"faceAngle": face_angle, "shapeAngle": shape_angle, "compareUVs": compare_uvs, "compareColors": compare_colors, "compareSeams": compare_seams, "compareSharp": compare_sharp, "compareMaterials": compare_materials}, faces, None, None, target, part)
 
-    def reduce_subdivision(self, *, levels: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def reduce_subdivision(self, *, levels: int | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Undo even subdivision to get a coarser mesh."""
-        return self.edit('reduceSubdivision', {"levels": levels}, faces, edges, vertices, target)
+        return self.edit('reduceSubdivision', {"levels": levels}, faces, edges, vertices, target, part)
 
-    def push_pull(self, *, distance: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def push_pull(self, *, distance: float | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Move the selection the same distance away from its center, or toward it."""
-        return self.edit('pushPull', {"distance": distance}, faces, edges, vertices, target)
+        return self.edit('pushPull', {"distance": distance}, faces, edges, vertices, target, part)
 
-    def shear(self, *, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, across: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def shear(self, *, angle: float | None = None, axis: Literal["x", "y", "z"] | None = None, across: Literal["x", "y", "z"] | None = None, faces: Sequence[int] | None = None, edges: Sequence[int] | None = None, vertices: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Slant the selection along one axis."""
-        return self.edit('shear', {"angle": angle, "axis": axis, "across": across}, faces, edges, vertices, target)
+        return self.edit('shear', {"angle": angle, "axis": axis, "across": across}, faces, edges, vertices, target, part)
 
-    def offset_edge_loops(self, *, width: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def offset_edge_loops(self, *, width: float | None = None, edges: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Add an edge loop on both sides of the edges."""
-        return self.edit('offsetEdgeLoops', {"width": width}, None, edges, None, target)
+        return self.edit('offsetEdgeLoops', {"width": width}, None, edges, None, target, part)
 
-    def solidify_faces(self, *, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def solidify_faces(self, *, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Turn the faces into a panel with thickness."""
-        return self.edit('solidifyFaces', {"thickness": thickness}, faces, None, None, target)
+        return self.edit('solidifyFaces', {"thickness": thickness}, faces, None, None, target, part)
 
-    def wireframe_faces(self, *, width: float | None = None, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def wireframe_faces(self, *, width: float | None = None, thickness: float | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Turn the faces into bars along their edges."""
-        return self.edit('wireframeFaces', {"width": width, "thickness": thickness}, faces, None, None, target)
+        return self.edit('wireframeFaces', {"width": width, "thickness": thickness}, faces, None, None, target, part)
 
-    def intersect(self, *, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, within: bool | None = None, separate: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None) -> dict:
+    def intersect(self, *, keep: Literal["cut", "combine", "subtract", "keep overlap"] | None = None, within: bool | None = None, separate: bool | None = None, faces: Sequence[int] | None = None, target: Literal["all", "result"] | None = None, part: str | None = None) -> dict:
         """Cut the faces where they cross the rest of the mesh, or join the two."""
-        return self.edit('intersect', {"keep": keep, "within": within, "separate": separate}, faces, None, None, target)
+        return self.edit('intersect', {"keep": keep, "within": within, "separate": separate}, faces, None, None, target, part)
 
 
 class ModifierKinds:

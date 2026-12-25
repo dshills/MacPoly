@@ -346,6 +346,7 @@ mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields
     mp_writer w = mp_begin(scene);
     mp_put_text(&w, "id", fields.id, true);
     mp_put_text(&w, "operation", fields.operation, true);
+    mp_put_text(&w, "part", fields.part, false);
     mp_put_integers(&w, "vertices", fields.vertices, false);
     mp_put_integers(&w, "edges", fields.edges, false);
     mp_put_integers(&w, "faces", fields.faces, false);
@@ -1520,7 +1521,7 @@ void mp_cmd_graph_clear(mp_scene *scene, mp_graph_clear_fields fields) {
 
 static void edit(mp_object object, mp_parts parts, const char *operation, const char *settings) {
     mp_cmd_mesh_edit(object.scene, (mp_mesh_edit_fields){.id = object.id, .operation = operation, .vertices = parts.vertices, .edges = parts.edges,
-        .faces = parts.faces, .target = parts.target, .settings = settings});
+        .faces = parts.faces, .target = parts.target, .part = parts.part, .settings = settings});
 }
 
 void mp_bevel(mp_object object, mp_parts parts, mp_bevel_settings settings) {

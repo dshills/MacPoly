@@ -907,6 +907,7 @@ void mp_cmd_mesh_positions(mp_scene *scene, mp_mesh_positions_fields fields);
 typedef struct {
     const char *id;
     const char *operation;
+    const char *part; /* optional */
     mp_integers vertices; /* optional */
     mp_integers edges; /* optional */
     mp_integers faces; /* optional */
@@ -919,7 +920,7 @@ typedef struct {
     long face_count;
     long result_count;
 } mp_mesh_edit_result;
-/* Runs one mesh operation, such as extrude or bevel, on part of a mesh. */
+/* Runs one mesh operation, such as extrude or bevel, on part of a mesh. Pick the part in words with part. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes. */
 mp_mesh_edit_result mp_cmd_mesh_edit(mp_scene *scene, mp_mesh_edit_fields fields);
 
 typedef struct {
@@ -1711,7 +1712,7 @@ typedef struct {
     const char *name; /* optional */
     const char *settings; /* JSON, optional */
 } mp_material_set_fields;
-/* Renames a material or changes its settings. */
+/* Renames a material or changes its settings. materials.list shows the IDs. */
 void mp_cmd_material_set(mp_scene *scene, mp_material_set_fields fields);
 
 typedef struct {
