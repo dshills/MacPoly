@@ -19,7 +19,7 @@ extension CharacterBody {
         var plain = self
         plain.detail = .lowPoly; plain.face = .init()
         var rig = try plain.make(name: name).skeleton
-        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width), face: .init(face)), levels = detail.levels
+        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width, slim: face.style == .anime), face: .init(face)), levels = detail.levels
         for side in ["L", "R"] { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
         rig.recomputeInverseBindMatrices()
 
