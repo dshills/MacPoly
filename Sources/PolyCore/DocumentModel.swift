@@ -1485,6 +1485,12 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(pp.bloomEnabled); feedDouble(pp.bloomThreshold); feedDouble(pp.bloomIntensity)
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
+        if environment.atmosphere != AtmosphereSettings() {
+            let haze = environment.atmosphere
+            feedTag("haze.v1")
+            feedDouble(haze.fogDensity); feedVec3(haze.fogColor); feedDouble(haze.fogHeightFalloff)
+            feedDouble(haze.fogBaseHeight); feedDouble(haze.fogStartDistance); feedDouble(haze.fogMaxOpacity)
+        }
 
         if let sequenceTimeline {
             feedTag("sequence-timeline.v1")

@@ -1461,7 +1461,7 @@ public enum PackageCodec {
         "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
-        "postProcess"
+        "postProcess", "atmosphere"
     ]
 
     public static func encodeScene(
@@ -1685,6 +1685,9 @@ public enum PackageCodec {
                 ppDict["filmGrain"] = .double(pp.filmGrain)
             }
             envObj["postProcess"] = .object(ppDict)
+        }
+        if snapshot.environment.atmosphere != AtmosphereSettings() {
+            envObj["atmosphere"] = encodeHaze(snapshot.environment.atmosphere)
         }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
@@ -2407,7 +2410,8 @@ public enum PackageCodec {
             hdriRotationDegrees: hdriRotationDegrees,
             hdriBackgroundBlur: hdriBackgroundBlur,
             hdriVisibleInBackground: hdriVisibleInBackground,
-            postProcess: postProcess
+            postProcess: postProcess,
+            atmosphere: try decodeHaze(envObj["atmosphere"], member: member)
         )
 
         // Resources index

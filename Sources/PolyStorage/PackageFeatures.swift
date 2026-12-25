@@ -77,12 +77,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case outfits = "outfits.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
+    case haze = "haze.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
+        case .haze, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -119,6 +120,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .particles: return "Keep particle settings, force fields and the bonds of shattered pieces."
         case .hairStyles: return "Keep hairstyles adjustable."
         case .outfits: return "Keep clothes adjustable."
+        case .haze: return "Keep the haze and fog of the scene."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
@@ -297,6 +299,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if snapshot.calibratedLighting { features.append(.calibratedLighting) }
         if snapshot.realisticSurfaces { features.append(.realisticSurfaces) }
+        if snapshot.environment.atmosphere.isActive { features.append(.haze) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
         if snapshot.usesAnimationEditing { features.append(.animationEditing) }
