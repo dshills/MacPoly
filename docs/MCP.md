@@ -174,6 +174,13 @@ Agents use three tools for this: `session_status` says whether they may build an
 
 **Settings → Agents** turns this on or off and lists the connected agents.
 
+### Cancelled calls, timeouts and lost connections
+
+- **Cancel:** `notifications/cancelled` ends a call. When nothing of it is in the project yet, nothing will be, and the person sees it as stopped. When part of a change is in already, MacPoly finishes it, so that no half is left.
+- **Timeout or lost connection:** The work goes on. Send the same call again to get its answer, marked with a note. Nothing is done twice. Programs send the same notice for a cancel and for a timeout, so MacPoly goes by its `reason`: one that speaks of a timeout does not end the work.
+- **What counts as a repeat:** The same tool and settings, as the agent's next change, within five minutes of the end of the work, in the same project with no change since. After a restart MacPoly knows an agent only by the name its program gives, which is why the note is always there.
+- **One more on purpose:** An answer that arrived is never handed out again, so the same call makes a second copy.
+
 ### Scripts from agents
 
 An agent can also write a script for work with loops and math. This is off until you turn on **Let agents run scripts** in **Settings → Agents**.

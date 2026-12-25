@@ -18,6 +18,8 @@ import PolyStorage
 internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
+    /// Answers that never reached the agent.
+    let kept: KeptWork
     var physics = PhysicsService.live
     var effects = EffectsService.live
     var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
@@ -25,7 +27,8 @@ internal struct MCPToolRegistry: Sendable {
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
     let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
-    init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
+    init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine, kept: KeptWork = KeptWork()) {
+        self.kept = kept
         self.host = host
         self.renderEngine = renderEngine
         volumes = .live
