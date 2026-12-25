@@ -11,6 +11,8 @@ public struct HairLayerEdit: Decodable, Sendable {
     public var remove = false
     public var kind: HairLayer.Kind?
     public var guides: [[SIMD3<Double>]]?
+    /// Guides as lines over a picture, in pixels. `HairTrace` lays them on the head.
+    public var traced: [[[Double]]]?
     public var isMirrored: Bool?, hasRibbon: Bool?
     public var seed: Int?
     /// Values of `HairLayerSetting` by key.
@@ -26,7 +28,7 @@ public struct HairLayerEdit: Decodable, Sendable {
         init?(intValue: Int) { nil }
     }
 
-    static let keys = ["name", "rename", "like", "remove", "kind", "guides", "mirrored", "ribbon", "seed"] + HairLayerSetting.all.map(\.key)
+    static let keys = ["name", "rename", "like", "remove", "kind", "guides", "traced", "mirrored", "ribbon", "seed"] + HairLayerSetting.all.map(\.key)
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -50,6 +52,7 @@ public struct HairLayerEdit: Decodable, Sendable {
                 return SIMD3(point[0], point[1], point[2])
             } }
         }
+        traced = try value([[[Double]]].self, "traced")
         for setting in HairLayerSetting.all { if let number = try value(Double.self, setting.key) { numbers[setting.key] = number } }
     }
 }

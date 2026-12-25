@@ -43,7 +43,7 @@ For anime and game characters, choose **Twin Braids**, **Flowing**, **Layered** 
 | Ribbon | Ties the end of a braid, or the roots of locks such as a ponytail, with a bow |
 | On Both Sides | Also grows the layer on the other side of the head |
 
-**Swing** and **Stiffness** are for all layers together. Braids and long locks have bones of their own under the head bone, and these settings decide how the bones trail behind the motion of the head. The swing is written into the clips of the figure as ordinary keys, whenever the hair changes and when ready moves are added. A clip in which you keyed a bone of the hair yourself stays as it is. In a still pose the hair settles as well: when you turn the head, braids hang down beside the body and its clothes, in the same undo step. A strand that you posed yourself stays. With Swing at 0 the hair has no bones and follows the head and chest. When a figure wears two pieces of drawn hair, only the first has bones.
+**Swing** and **Stiffness** are for all layers together. Braids and long locks have bones of their own under the head bone, and these settings decide how the bones trail behind the motion of the head. The swing is written into the clips of the figure as ordinary keys, whenever the hair changes and when ready moves are added. A clip in which you keyed a bone of the hair yourself stays as it is. In a still pose the hair settles as well: when you turn the head, braids hang down beside the body and its clothes, in the same undo step. A strand that you posed yourself stays. With Swing at 0 the hair has no bones and follows the head and chest. When a figure wears two pieces of drawn hair, only the first has bones. The loose ends of a braid have a bone each: they fan out in fast air and lie together again at rest.
 
 Drawn hair starts with clean tones and ink lines, as in a hand-drawn film. Change or switch that off under **Anime Look** in the Surface panel. **Ribbon** picks the color of all ribbons, and scripts and agents set it with `ribbonColor`.
 
@@ -52,6 +52,8 @@ The band of light and the darker tone are materials of their own, **Hair Shine**
 Every lock also carries fine lines and quiet tones that run along it, as from a pen, and a darker root. They come from one small picture, **Hair Lines**, which takes on any hair color.
 
 Agents and scripts choose `twin_braids`, `flowing`, `layered` or `high_ponytail` as the style. The reply lists the layers. `layers` then changes them by name, for example `[{"name": "Fringe", "locks": 4, "width": 0.05}]`. A new name makes a layer, from `guides` or from the layer named in `like`. `character_hair` with only `character` lists the layers and changes nothing.
+
+To draw hair after a picture, agents and scripts say with `picture` where the head stands in it: `center` in pixels from the upper left corner, `size` in pixels from chin to crown, and `turn`, `nod` and `lean` in degrees. A layer then takes `traced` instead of `guides`: lines over the picture from root to tip. A point is `[x, y]`, which lies a little over the skin, or `[x, y, lift]`, where 1 is the height of the head, or `[x, y, lift, depth]` for hair that hangs free, with the depth toward the viewer from the middle of the head.
 
 ## Groomed hair and fur
 
