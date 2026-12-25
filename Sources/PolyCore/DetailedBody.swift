@@ -65,17 +65,21 @@ extension CharacterBody {
                                                faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh
             .smoothlyShaded()
         if shape.face.isAnime {
-            // A soft blush under the eyes. It is painted on the points, so anybody can paint over it.
-            let f = shape.face, skinSlot = place[.skin]!, middle = SIMD2(f.eye.x + 0.018, (f.eye.y - f.eye.low + f.noseY) / 2 + 0.012)
+            // A soft blush under the eyes, and irises that are dark above and bright below. It is painted on the points, so anybody can paint over it.
+            let f = shape.face, skinSlot = place[.skin]!, irisSlot = place[.eyes]!, middle = SIMD2(f.eye.x + 0.020, f.eye.y - f.eye.low - 0.048)
             let tones = figure.points.enumerated().map { i, p -> SIMD4<Float> in
+                if drawn.contains(where: { $0.1 == .iris && $0.0.contains(i) }) {
+                    let dark = Float(DetailedBody.ease(-0.45, 0.85, (p.y - shape.s.chin - f.eye.y * u) / (f.iris * f.irisTall * u)))
+                    return SIMD4(1 - 0.80 * dark, 1 - 0.78 * dark, 1 - 0.58 * dark, 1)
+                }
                 guard i < skin, p.z > u * 0.1 else { return .one }
                 let d = SIMD2(abs(p.x) / u, (p.y - shape.s.chin) / u) - middle, amount = exp(-(d.x * d.x / 0.0036 + d.y * d.y / 0.0011))
-                return amount < 0.02 ? .one : SIMD4(1, Float(1 - 0.26 * amount), Float(1 - 0.24 * amount), 1)
+                return amount < 0.02 ? .one : SIMD4(1, Float(1 - 0.48 * amount), Float(1 - 0.46 * amount), 1)
             }
             let tone = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), tones))
             var corners = [SIMD4<Float>](repeating: .one, count: mesh.corners.count)
-            for face in mesh.faces where face.materialSlot == skinSlot { for c in Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount) { corners[c] = tone[mesh.corners[c].vertexID] ?? .one } }
-            mesh = try mesh.addingColorLayer(name: "Blush", colors: corners)
+            for face in mesh.faces where face.materialSlot == skinSlot || face.materialSlot == irisSlot { for c in Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount) { corners[c] = tone[mesh.corners[c].vertexID] ?? .one } }
+            mesh = try mesh.addingColorLayer(name: "Face Paint", colors: corners)
             if let layer = mesh.colorLayers.first, !layer.render { mesh = try mesh.settingRenderColorLayer(layer.id) }
         }
         var weights = [UInt64: VertexSkinInfluence](minimumCapacity: figure.points.count)

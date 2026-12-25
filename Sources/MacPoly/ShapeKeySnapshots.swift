@@ -211,11 +211,11 @@ extension InterfacePicture {
     }
 
     /// A new anime hero with the Face section open, seen close from the front or from the side.
-    private static func anime(_ controller: StudioWindowController, look: FaceLook = .calm, sliders: [String: SIMD2<Double>] = [:], turned: Double = 0, whole: Bool = false) async throws {
+    private static func anime(_ controller: StudioWindowController, face: FaceShape.Preset = .classic, look: FaceLook = .calm, sliders: [String: SIMD2<Double>] = [:], turned: Double = 0, whole: Bool = false) async throws {
         let state = controller.macPolyDocument.editorState
         let old = state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }
         if !old.isEmpty { try expect(state.commit(.deleteObjects(objectIDs: old, keepChildren: false)), "the scene is empty") }
-        let body = CharacterBody(.hero, detail: .high, face: .init(.anime)), id = ObjectID()
+        let body = CharacterBody(.hero, detail: .high, face: face.face), id = ObjectID()
         let made = try state.committedSnapshot.characterCommand(body, name: "Anime Hero", objectID: id, moves: .init(moves: []))
         try expect(state.commit(.batch(commands: [made.command, .selectObjects(ids: [id])], label: "Add Anime Hero")), "the anime hero is added")
         try expect(state.commit(try state.committedSnapshot.faceLookCommand(look, on: id)), "she gets a look")
@@ -295,8 +295,9 @@ extension InterfacePicture {
             InterfacePicture("hero-brows-blond", size: large, settle: 6000) { try await hero($0, .high, look: raised, close: true, hair: [0.62, 0.40, 0.16]) },
             InterfacePicture("anime-front", size: large, settle: 6000) { try await anime($0) },
             InterfacePicture("anime-turned", size: large, settle: 6000) { try await anime($0, look: .smirk, turned: 0.7) },
+            InterfacePicture("anime-fighter", size: large, settle: 6000) { try await anime($0, face: .fighter, look: .smirk) },
             InterfacePicture("anime-closed", size: large, settle: 6000) { try await anime($0, sliders: ["Blink": [0, 1]]) },
-            InterfacePicture("anime-fierce-small-light", size: small, appearance: .light, settle: 6000) { try await anime($0, look: .fierce) },
+            InterfacePicture("anime-fighter-small-light", size: small, appearance: .light, settle: 6000) { try await anime($0, face: .fighter) },
             InterfacePicture("anime-whole", size: large, settle: 6000) { try await anime($0, whole: true) },
             InterfacePicture("hero-whole", size: large, settle: 4000) { try await hero($0, .lowPoly, close: false) },
             InterfacePicture("hero-whole-light", size: large, appearance: .light, settle: 4000) { try await hero($0, .lowPoly, close: false) },

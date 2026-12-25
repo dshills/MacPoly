@@ -1640,8 +1640,16 @@ type CharacterAddColors struct {
 	EyeWhites *string `json:"eyeWhites,omitempty"`
 	// Color of the eyes, such as #c98a5e.
 	Eyes *string `json:"eyes,omitempty"`
+	// Color of the glints, such as #c98a5e. Not for lowPoly.
+	Glints *string `json:"glints,omitempty"`
 	// Color of the hair, such as #c98a5e.
 	Hair *string `json:"hair,omitempty"`
+	// Color of the irisrims, such as #c98a5e. Not for lowPoly.
+	IrisRims *string `json:"irisRims,omitempty"`
+	// Color of the lashes, such as #c98a5e. Not for lowPoly.
+	Lashes *string `json:"lashes,omitempty"`
+	// Color of the lines, such as #c98a5e. Not for lowPoly.
+	Lines *string `json:"lines,omitempty"`
 	// Color of the lips, such as #c98a5e.
 	Lips *string `json:"lips,omitempty"`
 	// Color of the mouth, such as #c98a5e.
@@ -1669,6 +1677,8 @@ type CharacterAddTool struct {
 	Detail *string `json:"detail,omitempty"`
 	// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
 	Expressions *bool `json:"expressions,omitempty"`
+	// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
+	FaceStyle *string `json:"faceStyle,omitempty"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -1817,6 +1827,67 @@ type CharacterDressTool struct {
 // CharacterDress: Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
 func (t Tools) CharacterDress(settings CharacterDressTool) (*ToolReply, error) {
 	return t.scene.Tool("character_dress", settings)
+}
+
+// CharacterFaceTool holds the settings of Tools.CharacterFace.
+type CharacterFaceTool struct {
+	// Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+	Character string `json:"character"`
+	// How strong the look is, 0 to 1. Default 1.
+	Amount *float64 `json:"amount,omitempty"`
+	// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+	BrowHeight *float64 `json:"browHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Thinner or stronger brows.
+	BrowThickness *float64 `json:"browThickness,omitempty"`
+	// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+	BrowTilt *float64 `json:"browTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+	Cheeks *float64 `json:"cheeks,omitempty"`
+	// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+	Chin *float64 `json:"chin,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+	EyeHeight *float64 `json:"eyeHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+	EyeLevel *float64 `json:"eyeLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+	EyeSpacing *float64 `json:"eyeSpacing,omitempty"`
+	// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+	EyeTilt *float64 `json:"eyeTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider eyes.
+	EyeWidth *float64 `json:"eyeWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+	FaceLength *float64 `json:"faceLength,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+	FaceWidth *float64 `json:"faceWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
+	Highlight *float64 `json:"highlight,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger iris.
+	Iris *float64 `json:"iris,omitempty"`
+	// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+	Jaw *float64 `json:"jaw,omitempty"`
+	// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+	Lashes *float64 `json:"lashes,omitempty"`
+	// -1 to 1, 0 is the plain style. A thin line, or full lips.
+	Lips *float64 `json:"lips,omitempty"`
+	// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
+	Look *string `json:"look,omitempty"`
+	// -1 to 1, 0 is the plain style. The mouth lower or higher.
+	MouthLevel *float64 `json:"mouthLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or wider mouth.
+	MouthWidth *float64 `json:"mouthWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. The nose lower or higher.
+	NoseLevel *float64 `json:"noseLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger nose.
+	NoseSize *float64 `json:"noseSize,omitempty"`
+	// True starts from the plain style before the settings below are used. Default false: what is not named stays.
+	Reset *bool `json:"reset,omitempty"`
+	// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+	UpperLid *float64 `json:"upperLid,omitempty"`
+}
+
+// CharacterFace: Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+func (t Tools) CharacterFace(settings CharacterFaceTool) (*ToolReply, error) {
+	return t.scene.Tool("character_face", settings)
 }
 
 // MoveTransferMatches is one part of MoveTransferMatches.
