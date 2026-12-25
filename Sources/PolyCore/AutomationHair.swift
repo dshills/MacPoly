@@ -42,9 +42,8 @@ public extension HairStyle {
 }
 
 public extension DocumentSnapshot {
-    /// The color of the painted scalp of a ready character.
+    /// The color of the painted scalp of a ready character, or else the one that the palette names Hair.
     func hairColor(of wearer: ObjectID) -> SIMD3<Double>? {
-        let slots = objects[wearer]?.kind.meshData?.materialSlots.compactMap { $0.flatMap { materials[$0] } } ?? []
-        return slots.first { $0.name.lowercased().hasSuffix("hair") }.map { [$0.baseColorFactor.x, $0.baseColorFactor.y, $0.baseColorFactor.z] }
+        paintedHair(of: wearer).map { [$0.baseColorFactor.x, $0.baseColorFactor.y, $0.baseColorFactor.z] } ?? paletteColor(named: "Hair")
     }
 }

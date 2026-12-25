@@ -18,6 +18,14 @@ struct FilmSettingsView: View {
                      ? "Directional lights use W/m². Point, spot and area lights use watts."
                      : "Lights use simple brightness values.")
                     .font(.caption).foregroundStyle(.secondary)
+                Toggle("Realistic surfaces", isOn: Binding(
+                    get: { editor.snapshot.realisticSurfaces || editor.snapshot.calibratedLighting },
+                    set: { _ = editor.commit(.setRealisticSurfaces($0)) }))
+                    .disabled(editor.snapshot.calibratedLighting)
+                Text(editor.snapshot.calibratedLighting
+                     ? "Always on with real-world light units."
+                     : "Metal, cloth and glass reflect as much light as real ones in final pictures. Turn it off to keep the look of an older project.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if let film = editor.snapshot.filmColor {
                     Text("\(film.display) · \(film.view) · \(film.workingSpace)").font(.callout)
                     Stepper("Exposure \(film.exposure, specifier: "%.2f") EV", value: Binding(

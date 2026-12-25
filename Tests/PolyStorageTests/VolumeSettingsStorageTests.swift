@@ -35,7 +35,7 @@ final class VolumeSettingsStorageTests: XCTestCase {
                               burn: 2.25, emitters: [emitter], obstacles: [obstacle], openSides: [.left, .bottom], seed: 77)
         let fire = SceneVolume(kind: .fire, size: [1.5, 2.5, 1.25], look: look, simulation: gas)
         look.density = 0.4
-        let shape = FogShape(falloff: .height, height: 2.5, edge: 0.6, noise: 0.7, noiseSize: 3.5, drift: [0.1, 0.2, 0.3], seed: 78)
+        let shape = FogShape(falloff: .height, height: 2.5, edge: 0.6, noise: 0.7, noiseSize: 3.5, drift: [0.1, 0.2, 0.3], seed: 78, isShaped: true)
         let fog = SceneVolume(kind: .fog, size: [5, 4, 3], look: look, fog: shape)
 
         // A new setting has its usual value here until this test gives it another one, and so does one that nobody saves.

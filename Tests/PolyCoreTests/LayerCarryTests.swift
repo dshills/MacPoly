@@ -114,6 +114,32 @@ final class LayerCarryTests: XCTestCase {
         try check(try mesh.applySolidify(thickness: 0.2, offset: 0, createRim: true, within: some).get().mesh, "thickness in one place")
     }
 
+    /// The sides of a gutter that gets narrow cross over at that end when they are thick, so its floor crosses over too.
+    func testThicknessThatFoldsAFace() throws {
+        let positions: [SIMD3<Double>] = [[-1, 1, 0], [-0.05, 0, 0], [0.05, 0, 0], [1, 1, 0], [-1, 1, 1], [-0.5, 0, 1], [0.5, 0, 1], [1, 1, 1]]
+        let mesh = try painted(positions, [[0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3]], slots: [1, 2, 3])
+        let near = mesh.vertices.map { Float($0.position.z < 0.5 ? 1 : 0) }
+        for (name, weights, faces) in [("whole", nil, 14), ("a part", near, 11)] as [(String, [Float]?, Int)] {
+            func thick(_ size: Double) throws -> MeshHandle {
+                guard let weights else { return try mesh.applySolidify(thickness: size, offset: 1, createRim: true).get().mesh }
+                return try mesh.applySolidify(thickness: size, offset: 1, createRim: true, within: weights).get().mesh
+            }
+            // The same points, still next to where they come from.
+            let thin = try thick(0.001), folded = try thick(0.4)
+            XCTAssertEqual(thin.faceCount, faces, name)
+            XCTAssertEqual(thin.vertexCount, folded.vertexCount, name)
+            var origin: [SIMD3<Double>: SIMD3<Double>] = [:]
+            try withExtendedLifetime((thin, folded)) {
+                for vertex in folded.vertices {
+                    let start = SIMD3<Double>(pgVec3d: try XCTUnwrap(thin.findVertex(id: vertex.id)).position)
+                    origin[SIMD3<Double>(pgVec3d: vertex.position)] = positions.min { simd_distance($0, start) < simd_distance($1, start) }
+                }
+            }
+            // The floor and the end face below it are split.
+            try check(folded, faces: faces + 2, "folded, \(name)") { origin[$0] ?? $0 }
+        }
+    }
+
     /// Both shapes keep their own paint, also inside a cut.
     func testCuttingAndCombining() throws {
         let one = try box(), other = try box(from: [0.4, 0.3, 0.2], slot: 1)

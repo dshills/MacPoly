@@ -108,6 +108,22 @@ public:
     void volume_obstacle(mp_volume_obstacle_fields fields) const { mp_cmd_volume_obstacle(raw, fields); check(raw); }
     /// Takes a mesh out of the emitters and obstacles of smoke or fire.
     void volume_remove_source(mp_volume_remove_source_fields fields) const { mp_cmd_volume_remove_source(raw, fields); check(raw); }
+    /// Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further.
+    void particles_set(mp_particles_set_fields fields) const { mp_cmd_particles_set(raw, fields); check(raw); }
+    /// Stops a mesh from giving off particles.
+    void particles_remove(mp_particles_remove_fields fields) const { mp_cmd_particles_remove(raw, fields); check(raw); }
+    /// Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it.
+    mp_force_add_result force_add(mp_force_add_fields fields) const { auto result = mp_cmd_force_add(raw, fields); check(raw); return result; }
+    /// Changes a force, or turns an empty object into one.
+    void force_set(mp_force_set_fields fields) const { mp_cmd_force_set(raw, fields); check(raw); }
+    /// Makes a force a plain empty object again.
+    void force_remove(mp_force_remove_fields fields) const { mp_cmd_force_remove(raw, fields); check(raw); }
+    /// Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.
+    mp_shatter_break__result shatter_break_(mp_shatter_break__fields fields) const { auto result = mp_cmd_shatter_break_(raw, fields); check(raw); return result; }
+    /// Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.
+    void shatter_set(mp_shatter_set_fields fields) const { mp_cmd_shatter_set(raw, fields); check(raw); }
+    /// Deletes the pieces and brings the original back as it was.
+    mp_shatter_restore_result shatter_restore(mp_shatter_restore_fields fields) const { auto result = mp_cmd_shatter_restore(raw, fields); check(raw); return result; }
     /// Lists the armatures in the project.
     mp_rigs_list_result rigs_list() const { auto result = mp_cmd_rigs_list(raw); check(raw); return result; }
     /// Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.
@@ -140,8 +156,14 @@ public:
     mp_character_add_result character_add(mp_character_add_fields fields) const { auto result = mp_cmd_character_add(raw, fields); check(raw); return result; }
     /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
     mp_character_hair_result character_hair(mp_character_hair_fields fields) const { auto result = mp_cmd_character_hair(raw, fields); check(raw); return result; }
-    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.
+    /// Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.
+    mp_character_blink_result character_blink(mp_character_blink_fields fields) const { auto result = mp_cmd_character_blink(raw, fields); check(raw); return result; }
+    /// Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: trousers, shirt, boots, jacket, hat. What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.
+    mp_character_dress_result character_dress(mp_character_dress_fields fields) const { auto result = mp_cmd_character_dress(raw, fields); check(raw); return result; }
+    /// Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.
     mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
+    /// Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.
+    mp_character_gun_result character_gun(mp_character_gun_fields fields) const { auto result = mp_cmd_character_gun(raw, fields); check(raw); return result; }
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     mp_motion_check_result motion_check(mp_motion_check_fields fields) const { auto result = mp_cmd_motion_check(raw, fields); check(raw); return result; }
     /// Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.
@@ -192,6 +214,10 @@ public:
     mp_textures_combine_result textures_combine(mp_textures_combine_fields fields) const { auto result = mp_cmd_textures_combine(raw, fields); check(raw); return result; }
     /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
     mp_textures_bake_result textures_bake(mp_textures_bake_fields fields) const { auto result = mp_cmd_textures_bake(raw, fields); check(raw); return result; }
+    /// Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.
+    mp_textures_bake_light_result textures_bake_light(mp_textures_bake_light_fields fields) const { auto result = mp_cmd_textures_bake_light(raw, fields); check(raw); return result; }
+    /// Takes baked light and its UV map away again.
+    void textures_remove_light(mp_textures_remove_light_fields fields) const { mp_cmd_textures_remove_light(raw, fields); check(raw); }
     /// Lists the modifiers of an object, first to last.
     mp_modifiers_list_result modifiers_list(mp_modifiers_list_fields fields) const { auto result = mp_cmd_modifiers_list(raw, fields); check(raw); return result; }
     /// Adds a modifier to an object.

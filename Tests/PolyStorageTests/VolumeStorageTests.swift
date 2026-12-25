@@ -61,6 +61,21 @@ final class VolumeStorageTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: plain.appendingPathComponent("volumes").path))
     }
 
+    func testFogKeepsTheShapeOfAMeshAndNeedsTheNewReader() throws {
+        var (doc, _, _, fog) = try scene()
+        var volume = try XCTUnwrap(doc.objects[fog]?.volume)
+        volume.fog?.isShaped = true
+        doc = try run(doc, .setVolume(objectID: fog, volume))
+        doc = try run(doc, .setVolumeBake(objectID: fog, .synthetic(dimensions: [9, 9, 9]) { _, place in (place.x, 0, 0) }))
+        let url = root.appendingPathComponent("Shape.macpoly"), manifest = try PackageWriter().write(snapshot: doc, to: url).manifest
+        XCTAssertEqual(Set(manifest.requiredFeatures), ["scene-volumes.v1", "shaped-fog.v1"])
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
+        let opened = try PackageReader().read(at: url)
+        XCTAssertTrue(opened.diagnostics.isEmpty, "\(opened.diagnostics)")
+        XCTAssertEqual(opened.snapshot.objects[fog]?.volume, volume)
+        XCTAssertEqual(opened.snapshot.volumeBakes, doc.volumeBakes)
+    }
+
     private func editInventory(_ url: URL, _ path: String, _ change: (inout [String: CanonicalJSONValue]) -> Void) throws {
         let manifest = url.appendingPathComponent("manifest.json")
         var json = try CanonicalJSONParser.parseObject(data: Data(contentsOf: manifest))

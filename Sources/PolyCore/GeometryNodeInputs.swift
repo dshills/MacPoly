@@ -100,7 +100,7 @@ public extension GeometryNodeGraph {
     func value(of input: GeometryGraphInput) -> NodeValue { inputValues[input.id] ?? input.value }
 
     func validateInputs() throws {
-        guard !inputs.isEmpty || !inputValues.isEmpty else { return }
+        guard !inputs.isEmpty || !inputValues.isEmpty || !inputColors.isEmpty else { return }
         guard formatVersion >= 2, inputs.count <= Self.inputLimit else {
             throw inputFailure("Use at most \(Self.inputLimit) inputs on a version 2 graph.")
         }
@@ -140,6 +140,9 @@ public extension GeometryNodeGraph {
         for (id, value) in inputValues {
             guard let input = known[id] else { throw inputFailure("There is no input with the ID “\(id)”.") }
             guard narrowed(input).accepts(value) else { throw refusal(of: "value", for: input) }
+        }
+        for (id, slot) in inputColors where known[id]?.kind != .color || !(0..<ProjectPalette.maximumColors).contains(slot) {
+            throw inputFailure("The input “\(id)” cannot follow a palette color.")
         }
     }
 
@@ -190,6 +193,7 @@ public extension GeometryNodeGraph {
         var result = self
         result.inputs = []
         result.inputValues = [:]
+        result.inputColors = [:]
         var row: [NodeID: Int] = [:]
         for (i, node) in nodes.enumerated() { row[node.id] = i }
         for input in inputs {
@@ -369,6 +373,7 @@ public extension GeometryNodeGraph {
     func adoptingStructure(of other: GeometryNodeGraph) -> GeometryNodeGraph {
         var result = other
         result.inputValues = inputValues.filter { id, value in other.inputs.first { $0.id == id }.map(other.narrowed)?.accepts(value) == true }
+        result.inputColors = inputColors.filter { result.inputValues[$0.key] != nil }
         return result
     }
 
@@ -426,7 +431,7 @@ public extension GeometryNodeGraph {
         only.inputValues = inputValues.filter { $0.key == id }
         nodes = only.applyingInputs().nodes
         inputs.removeAll { $0.id == id }
-        inputValues[id] = nil
+        choose(nil, for: id)
     }
 
     /// Drop links to nodes or settings that are gone, and inputs left without any.
@@ -439,7 +444,7 @@ public extension GeometryNodeGraph {
         }
         let gone = Set(inputs.filter(\.targets.isEmpty).map(\.id))
         inputs.removeAll { gone.contains($0.id) }
-        for id in gone { inputValues[id] = nil }
+        for id in gone { choose(nil, for: id) }
     }
 }
 

@@ -19,6 +19,17 @@ enum AutomationCharacters {
         if let moves = a.moves { settings.moves = try moves.map { try choice(HumanMove.self, $0, "moves", a.op) } }
         if let style = a.style { settings.style = try choice(HumanMove.Style.self, style, "style", a.op) }
         do {
+            if a.op == "character.gun" {
+                guard scene.skeletons[rigID] != nil else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
+                guard let kind = a.gun else { throw AutomationError("\(a.op): 'gun' is missing.") }
+                guard let ids = a.ids else { throw AutomationError("\(a.op): 'ids' is missing.") }
+                guard let attach = services.attachments else { throw AutomationError("\(a.op) is not available here.") }
+                let gun = try choice(HumanGun.self, kind, "gun", a.op)
+                if a.moves == nil { settings.moves = gun.moves }
+                let made = try scene.gunCommand(GunRequest(gun, skeletonID: rigID, ids: ids, settings: settings), attach: attach)
+                return .init(output: ["gunID": made.gunID.uuidString, "boltID": made.pieces.bolt?.uuidString ?? "", "magazineID": made.pieces.magazine?.uuidString ?? "", "isNew": made.isNew,
+                                      "hidden": made.hidden.map(\.uuidString), "clips": made.moves.map(describe)], command: made.command)
+            }
             if a.op == "character.moves" {
                 guard scene.skeletons[rigID] != nil else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
                 let made = try scene.humanMovesCommand(settings, skeletonID: rigID, name: try a.name.map { try AutomationRegistry.name($0) })
@@ -84,12 +95,19 @@ enum AutomationCharacters {
     private static func reply(_ output: [String: Any], _ moves: [MadeMove], _ rigID: SkeletonID, _ scene: DocumentSnapshot) throws -> [String: Any] {
         func list(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
         var output = output
-        for isBow in [false, true] where moves.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.isBow == isBow }) {
+        for isBow in [false, true] where moves.contains(where: { $0.motion.move.handsOnWeapon > 0 && $0.motion.move.gun == nil && $0.motion.move.isBow == isBow }) {
             guard let grip = try scene.weaponGrip(skeletonID: rigID, isBow: isBow) else { continue }
             var item: [String: Any] = ["bone": grip.bone, "position": list(grip.position), "direction": list(grip.direction), "palm": list(grip.palm)]
             if isBow { item["arrow"] = list(grip.fingers) }
             output[isBow ? "bowGrip" : "grip"] = item
         }
+        let guns = try HumanGun.allCases.filter { gun in moves.contains { $0.motion.move.gun == gun } }.compactMap { gun -> [String: Any]? in
+            guard let grip = try scene.gunGrip(gun, skeletonID: rigID) else { return nil }
+            let m = grip.measure
+            return ["gun": gun.rawValue, "bone": grip.bone, "position": list(grip.position), "barrel": list(grip.barrel), "up": list(grip.up), "barrelHeight": m.barrelHeight,
+                    "back": m.back, "front": m.front, "support": list(m.support), "magazine": list(m.magazine), "bolt": list(m.bolt), "boltTravel": m.travel]
+        }
+        if !guns.isEmpty { output["gunGrip"] = guns }
         return output
     }
 

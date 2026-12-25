@@ -52,6 +52,7 @@ public enum AutomationRegistry {
         .merging(AutomationColors.fields) { first, _ in first }
         .merging(AutomationPalette.fields) { first, _ in first }
         .merging(AutomationVolumes.fields) { first, _ in first }
+        .merging(AutomationEffects.fields) { first, _ in first }
         .merging(AutomationSharing.fields) { first, _ in first }
         .merging(AutomationStage.fields) { first, _ in first }
         .merging(AutomationAnimation.fields) { first, _ in first }
@@ -83,7 +84,7 @@ public enum AutomationRegistry {
         let meshID: MeshID?
         let nodeID: NodeID?
         let ids: [ObjectID]?
-        let property, name, primitive: String?
+        let property, name, primitive, gun: String?
         let value: Double?
         let translation, rotation, scale, size: [Double]?
         let visible, renderVisible, locked, preserveWorld, muted: Bool?
@@ -112,6 +113,10 @@ public enum AutomationRegistry {
         let finish: String?
         let length, volume, parting, curl, mess, density: Double?
         let seed: Int?
+        let outfit: String?
+        let pieces, takeOff: [String]?
+        let looseness, sleeves: Double?
+        let trim: [Double]?
         let fps: Int?
         let replace: Bool?
         let clipID: ClipID?
@@ -144,6 +149,9 @@ public enum AutomationRegistry {
         // Smoke, fire and fog
         let sourceID: ObjectID?
         let keep: [String]?
+        // Particles and forces
+        let starter: String?
+        let nearID: ObjectID?
         // Keys, curves, markers and clips
         let ownerID, elementID, markerID: UUID?
         let cameraID, toObjectID: ObjectID?
@@ -495,6 +503,7 @@ public enum AutomationRegistry {
                     ?? AutomationColors.perform(a, scene: scene, cancelled: cancelled)
                     ?? AutomationPalette.perform(a, scene: scene)
                     ?? AutomationVolumes.perform(a, scene: scene)
+                    ?? AutomationEffects.perform(a, scene: scene, services: services)
                     ?? AutomationSharing.perform(a, scene: scene)
                     ?? AutomationStage.perform(a, scene: scene)
                     ?? AutomationAnimation.perform(a, scene: scene)

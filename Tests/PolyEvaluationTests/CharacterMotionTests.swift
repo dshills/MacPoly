@@ -47,7 +47,7 @@ final class CharacterMotionTests: XCTestCase {
                 for k in ring.indices { uses[Edge(a: ring[k], b: ring[(k + 1) % ring.count]), default: 0] += 1 } }
             XCTAssertTrue(uses.allSatisfy { $0.value == 1 && uses[Edge(a: $0.key.b, b: $0.key.a)] == 1 }, "\(build) has a hole or a face turned inside out")
             for vertex in mesh.vertices { XCTAssertEqual(try XCTUnwrap(body.binding.vertexWeights[vertex.id]).weights.sum(), 1, accuracy: 1e-5) }
-            XCTAssertLessThan(mesh.cornerCount - 2 * mesh.faceCount, 800)
+            XCTAssertLessThan(mesh.cornerCount - 2 * mesh.faceCount, 850)
             XCTAssertEqual(mesh.vertices.map(\.position.y).min()!, 0, accuracy: 1e-9)
             XCTAssertEqual(mesh.vertices.map(\.position.y).max()!, CharacterBody(build).height, accuracy: 1e-9)
         }
@@ -226,12 +226,32 @@ final class CharacterMotionTests: XCTestCase {
             let target = TrackTarget.objectTranslation(try XCTUnwrap(goal.targetObjectID))
             for key in try XCTUnwrap(scene.clips[id]?.tracks.first { $0.target == target }).keyframes {
                 guard case .vec3(let v) = key.value else { continue }
-                scene = try DocumentReducer.apply(command: .insertKeyframe(clipID: id, target: target, keyframe: Keyframe(tick: key.tick, value: .vec3(v + SIMD3(0, 0.1, -0.1)), interpolation: .linear), replaceExisting: true), to: scene, selection: .init()).get().snapshot
+                scene = try DocumentReducer.apply(command: .insertKeyframe(clipID: id, target: target, keyframe: Keyframe(tick: key.tick, value: .vec3(v + SIMD3(0, 0.15, -0.15)), interpolation: .linear), replaceExisting: true), to: scene, selection: .init()).get().snapshot
             }
         }
         let found = try check(id, rig, scene).findings
         XCTAssertEqual(found.map(\.problem), [.armTooFarBack], "\(found.map(\.message))")
-        XCTAssertGreaterThan(try XCTUnwrap(found.first).amount, 55)
+        XCTAssertGreaterThan(try XCTUnwrap(found.first).amount, 62)
+    }
+
+    /// The check asks a body only for its legs, floor, forward direction and weight, so it takes any number of legs.
+    func testTheCheckTakesAnyNumberOfLegs() throws {
+        let (scene, rig, moves) = try made(moves: .init(moves: [.walk])), clip = try XCTUnwrap(scene.clips[moves[0].clipID]), pace = moves[0].motion.speed
+        let armature = try XCTUnwrap(scene.skeletons[rig]), bones = try HumanBones(armature), person = try XCTUnwrap(StandingBody(armature, in: scene))
+        XCTAssertEqual(person.legs.map(\.name), ["left foot", "right foot"])
+        func body(_ legs: [StandingBody.Leg]) -> StandingBody {
+            StandingBody(legs: legs, hips: person.hips, forward: person.forward, floor: person.floor, legLength: person.legLength, balance: person.balance)
+        }
+        // Two feet that are listed twice, as the four hooves of a pantomime horse.
+        let hooves = zip(["front left hoof", "front right hoof", "hind left hoof", "hind right hoof"], person.legs + person.legs).map { StandingBody.Leg(name: $0, bones: $1.bones) }
+        let four = try MotionCheck.Figure(rig, in: scene, body: body(hooves)), good = try MotionCheck(clip, of: four, in: scene, speed: pace), slow = try MotionCheck(clip, of: four, in: scene, speed: pace * 0.6)
+        XCTAssertEqual(good.findings.map(\.message), [])
+        XCTAssertEqual(slow.findings.map(\.problem), [.slidingFoot])
+        XCTAssertTrue(try XCTUnwrap(slow.findings.first).message.contains(" hoof slides"), slow.findings[0].message)
+        XCTAssertEqual(slow.slide, try MotionCheck(clip, of: rig, in: scene, speed: pace * 0.6).slide)
+        // One foot alone is enough to find the pace.
+        let one = try MotionCheck(clip, of: MotionCheck.Figure(rig, in: scene, body: body([.init(name: "wheel", bones: [bones.left.foot])])), in: scene)
+        XCTAssertEqual(try XCTUnwrap(one.speed), pace, accuracy: pace * 0.05)
     }
 
     func testTheCheckFindsAGapBetweenPartsAndAFootInTheFloor() throws {

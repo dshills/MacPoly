@@ -82,6 +82,51 @@ final class SteadyExportTests: XCTestCase {
         return doc
     }
 
+    /// Two characters as the app makes them: with sliders for the face, hair of cards and of locks, and one palette that both follow in its second look.
+    /// Their faces move in their walks.
+    private func characters() throws -> DocumentSnapshot {
+        var doc = DocumentSnapshot.makeEmpty(name: "Characters")
+        func run(_ command: DocumentCommand) throws { doc = try DocumentReducer.apply(command: command, to: doc, selection: .init()).get().snapshot }
+        func add(_ name: String, _ build: CharacterBody.Build, _ style: HairStyle, at place: SIMD3<Double>, moves: [HumanMove]) throws -> (id: ObjectID, walk: ClipID) {
+            let id = ObjectID(), made = try doc.characterCommand(CharacterBody(build), name: name, objectID: id, at: place, moves: .init(moves: moves))
+            try run(made.command)
+            try run(doc.hairCommand(style, on: id).command)
+            return (id, try XCTUnwrap(made.moves.first { $0.name.hasSuffix("Walk") }).clipID)
+        }
+        let hero = try add("Hero", .hero, HairStyle(.braid, finish: .cards, length: 1.4, curl: 0.3), at: .zero, moves: HumanMove.basic)
+        try run(doc.collectingPalette().command)
+        // She finds a palette in the project and takes its colors.
+        let mira = try add("Mira", .small, HairStyle(.curly), at: [1.5, 0, 0], moves: [.idle, .walk])
+        if let more = try? doc.collectingPalette() { try run(more.command) }
+
+        var palette = try XCTUnwrap(doc.palette)
+        XCTAssertGreaterThan(palette.links.count, palette.colors.count, "Both characters follow the palette.")
+        let evening = try palette.addLook("Evening")
+        for swatch in palette.colors {
+            guard var paint = palette.paint(slot: swatch.slot) else { continue }
+            paint.color *= [0.6, 0.5, 0.9]
+            palette.set(slot: swatch.slot, paint, look: evening)
+        }
+        palette.choose(look: evening)
+        try run(doc.paletteCommand(palette, label: "Use Evening Look"))
+
+        for (id, walk) in [hero, mira] {
+            var render = doc.renderSettings
+            render.activeClipID = walk
+            try run(.updateRenderSettings(render))
+            let sliders = try XCTUnwrap(doc.objects[id]?.kind.meshData?.faceControls)
+            XCTAssertEqual(sliders.map(\.name), ["Brows", "Blink", "Smile", "Open Mouth"])
+            for (i, slider) in sliders.enumerated() {
+                for (frame, value) in [(0, SIMD2<Double>.zero), (6 + i, [0.5, slider.name == "Open Mouth" ? -0.8 : 0.7]), (18, .zero)] {
+                    try run(doc.movingFaceControl(slider.id, of: id, to: value, key: (walk, TimeClock.frameToTicks(frame: frame, fps: 30))))
+                }
+            }
+        }
+        XCTAssertEqual(doc.skeletons.count, 2)
+        XCTAssertEqual(doc.objects.values.filter { $0.hair != nil }.count, 2)
+        return doc
+    }
+
     /// The same without the nodes, which most formats can only show in one pose.
     private func movable(_ doc: DocumentSnapshot) -> DocumentSnapshot {
         var doc = doc
@@ -89,6 +134,18 @@ final class SteadyExportTests: XCTestCase {
             guard case .mesh(var data) = object.kind, data.geometryGraph != nil else { continue }
             data.geometryGraph = nil
             doc.objects[id]?.kind = .mesh(data)
+        }
+        return doc
+    }
+
+    /// The same with nothing that holds the feet, set the way the inspector does it. A moving USD file cannot hold them.
+    private func loose(_ doc: DocumentSnapshot) throws -> DocumentSnapshot {
+        var doc = doc
+        for rig in doc.skeletons.values {
+            for var hold in rig.ikConstraints {
+                hold.weight = 0
+                doc = try DocumentReducer.apply(command: .setIKConstraint(skeletonID: rig.id, constraint: hold), to: doc, selection: .init()).get().snapshot
+            }
         }
         return doc
     }
@@ -140,10 +197,23 @@ final class SteadyExportTests: XCTestCase {
     }
 
     func testTwoProcessesWriteTheSameBytes() throws {
+        let rich = try scene()
+        try compare(rich, movable(rich), motionOf: "Arm")
+    }
+
+    func testTwoProcessesWriteTheSameCharacters() throws {
+        let doc = try characters(), made = try compare(doc, doc, motionOf: "Hero")
+        // The files hold what the test is about.
+        let text = try XCTUnwrap(made["gltf, moving"]?.first { $0.key.hasSuffix(".gltf") }.map { String(decoding: $0.value, as: UTF8.self) })
+        for word in ["jawOpen", "browInnerUp", "Hero Hair", "Mira Hair", "Hero Walk", "Mira Walk"] { XCTAssertTrue(text.contains(word), word) }
+    }
+
+    /// Exports both projects in every format in two processes each time, and returns the files of the first round.
+    @discardableResult
+    private func compare(_ rich: DocumentSnapshot, _ moving: DocumentSnapshot, motionOf mover: String) throws -> [String: [String: Data]] {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("MacPolySteady-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let rich = try scene(), moving = movable(rich)
         let posed = folder.appendingPathComponent("Posed.macpoly"), animated = folder.appendingPathComponent("Animated.macpoly")
         _ = try PackageWriter().write(snapshot: rich, to: posed)
         _ = try PackageWriter().write(snapshot: moving, to: animated)
@@ -157,7 +227,10 @@ final class SteadyExportTests: XCTestCase {
         }
         let bare = folder.appendingPathComponent("PosedBare.macpoly"), bareMoving = folder.appendingPathComponent("AnimatedBare.macpoly")
         _ = try PackageWriter().write(snapshot: unpainted(rich), to: bare)
-        _ = try PackageWriter().write(snapshot: unpainted(moving), to: bareMoving)
+        let holds = moving.skeletons.values.contains { $0.ikConstraints.contains { $0.weight > 0 } }
+        let free = holds ? try loose(moving) : moving, freed = holds ? folder.appendingPathComponent("AnimatedFree.macpoly") : animated
+        if holds { _ = try PackageWriter().write(snapshot: free, to: freed) }
+        _ = try PackageWriter().write(snapshot: unpainted(free), to: bareMoving)
 
         var jobs = [(name: String, arguments: (URL) -> [String])]()
         var left = [ExchangeFormat]()
@@ -172,21 +245,26 @@ final class SteadyExportTests: XCTestCase {
                         + (frame.map { ["--frame", String($0)] } ?? []) + (losses.isEmpty ? [] : ["--allow-loss", losses]) + extra
                 }))
             }
+            let isUSD = [.usd, .usda, .usdc, .usdz].contains(format)
+            if isUSD, holds {
+                let errors = ExchangeRegistry.preflight(format, snapshot: moving, frame: nil, sidecars: false).errors
+                XCTAssertTrue(errors.contains { $0.message.contains("IK deformation") && $0.suggestedAction != nil }, "\(format.rawValue) says why it cannot hold the feet: \(errors)")
+            }
             switch format {
-            case .abc: add("abc, blocks that disappear", posed, rich, frame: nil)
+            case .abc: if rich != moving { add("abc, blocks that disappear", posed, rich, frame: nil) }
             // This one takes only density grids.
             case .vdb: left.append(format)
             case .usdc:
                 add("usdc, one pose", bare, unpainted(rich), frame: 1)
-                add("usdc, moving", bareMoving, unpainted(moving), frame: nil)
+                add("usdc, moving", bareMoving, unpainted(free), frame: nil)
             default: add("\(format.rawValue), one pose", posed, rich, frame: 1)
             }
-            if [.glb, .gltf, .usd, .usda, .usdz, .fbx, .abc].contains(format) { add("\(format.rawValue), moving", animated, moving, frame: nil) }
+            if [.glb, .gltf, .usd, .usda, .usdz, .fbx, .abc].contains(format) { add("\(format.rawValue), moving", isUSD ? freed : animated, isUSD ? free : moving, frame: nil) }
             if format == .obj { add("obj with materials", posed, rich, frame: 1, ["--sidecars"]) }
         }
         jobs.append(("blend", { ["blend", "save", animated.path, $0.appendingPathComponent("Scene.blend").path, "--accept-losses"] }))
         for cache in ["pc2", "mdd"] {
-            jobs.append((cache, { ["exchange", "motion-save", animated.path, "--object", "Arm", "--output", $0.appendingPathComponent("Arm." + cache).path] }))
+            jobs.append((cache, { ["exchange", "motion-save", animated.path, "--object", mover, "--output", $0.appendingPathComponent("Motion." + cache).path] }))
         }
         // SPZ is only read, and binary USD needs a tool of the system.
         XCTAssertTrue(Set(left).isSubset(of: [.spz, .vdb, .usdc]), "\(left)")
@@ -216,5 +294,6 @@ final class SteadyExportTests: XCTestCase {
                 XCTFail("\(job.name): \(name) differs from byte \(at) of \(data.count) and \(other.count). \(near)")
             }
         }
+        return rounds[0]
     }
 }

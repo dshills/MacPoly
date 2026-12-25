@@ -15,12 +15,12 @@ final class VolumePipelines: @unchecked Sendable {
     let volumes, averaged, rested: any MTLRenderPipelineState
     let pointColors: PointColorPipelines
 
-    init(device: any MTLDevice) throws {
+    init(device: any MTLDevice, source: String = VolumeShaderSource.raster()) throws {
         let options = MTLCompileOptions()
         options.mathMode = .safe
         options.languageVersion = .version2_4
         let library: any MTLLibrary
-        do { library = try device.makeLibrary(source: VolumeShaderSource.raster(), options: options) } catch {
+        do { library = try device.makeLibrary(source: source, options: options) } catch {
             throw PolyMetalError.shaderLibraryCompilationFailed("Smoke and fog: \(error.localizedDescription)")
         }
         func function(_ name: String) throws -> any MTLFunction {
@@ -206,6 +206,8 @@ final class VolumeRasterPass: @unchecked Sendable {
 
     private let cache: GPUResourceCache
     private let last = OSAllocatedUnfairLock<VolumeOpenness?>(uncheckedState: nil)
+    /// Other shaders than the shared ones, so that tests can compare two versions.
+    var replacement: VolumePipelines?
     init(cache: GPUResourceCache) { self.cache = cache }
 
     /// Nil when the picture shows no volumes, so that the caller keeps its usual shaders.
@@ -214,7 +216,7 @@ final class VolumeRasterPass: @unchecked Sendable {
         guard !packet.volumes.isEmpty, frame.diagnosticMode == 0, shadingMode != .wireframe,
               let binding = VolumeBinding(packet: packet, forRender: forRender, cache: cache) else { return nil }
         let pipelines: VolumePipelines
-        do { pipelines = try SharedShaders.volumes(device: cache.device) } catch {
+        do { pipelines = try replacement ?? SharedShaders.volumes(device: cache.device) } catch {
             cache.recordFailure(error.localizedDescription)
             return nil
         }

@@ -125,7 +125,7 @@ public struct PaletteEdit: Decodable, Sendable {
         if collect {
             let made = try scene.collectedPalette()
             now = made.after
-            if !made.left.isEmpty { notes.append("The palette is full. These materials stay on their own: \(made.left.joined(separator: ", ")).") }
+            if !made.left.isEmpty { notes.append("The palette is full. These stay on their own: \(made.left.joined(separator: ", ")).") }
         }
         var palette = now.palette ?? ProjectPalette()
         func find(look name: String) throws -> UUID {
@@ -152,6 +152,7 @@ public struct PaletteEdit: Decodable, Sendable {
             if let name = item.rename { palette.renameLook(id, to: name) }
         }
         if let look { palette.choose(look: try find(look: look)) }
+        let before = Set(palette.colors.map(\.slot))
         for item in colors {
             if item.remove == true { palette.remove(slot: try find(color: item.name)); continue }
             func changed(_ paint: ProjectPalette.Paint, _ color: String?, _ roughness: Double?, _ metallic: Double?) throws -> ProjectPalette.Paint {
@@ -164,7 +165,7 @@ public struct PaletteEdit: Decodable, Sendable {
             } else {
                 guard item.color != nil || item.looks?.contains(where: { $0.color != nil }) == true else { throw refuse("Give the new color '\(item.name.prefix(60))' a color such as #6b4a2f.") }
                 let first = try item.color ?? item.looks!.first { $0.color != nil }!.color!
-                slot = try palette.add(item.name, changed(.init(color: .one), first, item.roughness, item.metallic))
+                slot = try palette.add(item.name, changed(.init(color: .one), first, item.roughness, item.metallic), avoiding: before)
             }
             for variant in item.looks ?? [] {
                 let id = try find(look: variant.look)

@@ -160,19 +160,22 @@ public enum GeometryGroupPlacement: String, CaseIterable, Sendable {
 public extension DocumentSnapshot {
     /// The groups of this project and the ready ones it does not use yet.
     func geometryGroupsToAdd() -> (project: [GeometryNodeGroup], ready: [GeometryReadyGroup]) {
-        let mine = geometryGroups, known = Set(mine.map(\.id))
+        // Groups that only wait inside one of the library are not offered by themselves.
+        let marked = Set(markedGroupIDs), used = Set(objects.values.flatMap { $0.kind.meshData?.geometryGraph?.groups.map(\.id) ?? [] })
+        let mine = geometryGroups.filter { marked.contains($0.id) || used.contains($0.id) }, known = Set(mine.map(\.id))
         return (mine, GeometryReadyGroup.allCases.filter { !known.contains($0.groupID) })
     }
 
     /// The definitions behind `geometryGroupsToAdd`.
     func geometryGroupSource() -> [GeometryNodeGroup] {
-        let choices = geometryGroupsToAdd()
-        return choices.project + choices.ready.compactMap { try? $0.group() }
+        let all = geometryGroups, known = Set(all.map(\.id))
+        return all + GeometryReadyGroup.allCases.filter { !known.contains($0.groupID) }.compactMap { try? $0.group() }
     }
 
     /// The graph of an object with a group at its end, connected so that it shows something at once.
+    /// `arriving` holds groups that are not in this project yet. `plainPath` leaves curves of the scene alone.
     func addingGeometryGroup(_ id: NodeGroupID, to object: ObjectID, placement: GeometryGroupPlacement? = nil, values: [String: NodeValue] = [:],
-                             node: NodeID = .init()) throws -> GeometryNodeGraph {
+                             node: NodeID = .init(), from arriving: [GeometryNodeGroup] = [], plainPath: Bool = false) throws -> GeometryNodeGraph {
         guard let host = objects[object], let data = host.kind.meshData else { throw PolyCoreError.invalidOperation("Choose an object with geometry.") }
         let isCurve = curveSource(for: object) != nil
         var graph = data.geometryGraph ?? {
@@ -183,7 +186,7 @@ public extension DocumentSnapshot {
         }()
         guard let end = graph.nodes.firstIndex(where: { $0.kind == .groupOutput }) else { throw PolyCoreError.invalidOperation("Add an output to the graph first.") }
         let place = graph.nodes[end].canvasPosition
-        try graph.addGroup(id, from: geometryGroupSource(), at: place, node: node)
+        try graph.addGroup(id, from: arriving + geometryGroupSource(), at: place, node: node)
         guard let group = graph.group(id), let result = group.outgoing.first(where: { $0.type == .geometry }) ?? group.outgoing.first(where: { $0.type == .curve }) else {
             throw PolyCoreError.invalidOperation("This group makes points. Add it in the node editor and put something on them.")
         }
@@ -214,7 +217,7 @@ public extension DocumentSnapshot {
         for (i, port) in group.incoming.filter({ $0.type == .curve }).enumerated() {
             // Its own curve, the first other one in the scene, or a straight line that can be swapped.
             var path = GeometryNode.fresh(isCurve ? .objectCurve : .curveLine, at: place + SIMD2(-262, 250 * Double(i + 1)))
-            if !isCurve, let other = objectOrder.first(where: { $0 != object && curveSource(for: $0) != nil }) {
+            if !isCurve, !plainPath, let other = objectOrder.first(where: { $0 != object && curveSource(for: $0) != nil }) {
                 path = .fresh(.objectCurve, at: path.canvasPosition)
                 path.parameters["object"] = .string(other.uuidString)
             } else if !isCurve {

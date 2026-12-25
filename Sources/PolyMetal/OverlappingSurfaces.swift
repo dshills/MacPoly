@@ -8,11 +8,15 @@ struct OverlappingSurfaces {
     struct Part {
         let vertices: [PTVertex]
         let indices: ArraySlice<UInt32>
-        let placements: [simd_float4x4]
+        var placements: [simd_float4x4]
+        /// Particles touch each other by chance, and only a short while.
+        var isCrowd = false
     }
 
     /// Beyond this many triangles nothing is searched, because it would take too long.
     static let limit = 24_000_000
+    /// Beyond this many triangles of particles, only the other surfaces are searched. The search runs for every rendered frame.
+    static let crowdLimit = 1_000_000
 
     private struct Entry { var key: UInt64, part: UInt32, placement: UInt32, triangle: UInt32 }
     private struct Flat { var a, b, c, low, high: SIMD2<Float>; var entry: Entry, marked = false }
@@ -24,6 +28,14 @@ struct OverlappingSurfaces {
 
     /// One bit for each triangle that another one overlaps, for each part. Empty for a part without any.
     static func marks(_ parts: [Part]) -> [[UInt32]] {
+        var parts = parts
+        if parts.reduce(0, { $1.isCrowd ? $0 + $1.indices.count / 3 * $1.placements.count : $0 }) > crowdLimit {
+            for i in parts.indices where parts[i].isCrowd { parts[i].placements = [] }
+        }
+        return search(parts)
+    }
+
+    private static func search(_ parts: [Part]) -> [[UInt32]] {
         let total = parts.reduce(0) { $0 + $1.indices.count / 3 * $1.placements.count }
         guard total > 1, total <= limit else { return parts.map { _ in [] } }
 

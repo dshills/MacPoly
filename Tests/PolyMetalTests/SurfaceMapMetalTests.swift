@@ -138,6 +138,7 @@ final class SurfaceMapMetalTests: XCTestCase {
         XCTAssertFalse(isPlain { $0.sheenColor = [0, 0, 0.1] })
         XCTAssertFalse(isPlain { $0.subsurfaceFactor = 0.1 })
         XCTAssertFalse(isPlain { $0.surfacePattern = .marble })
+        XCTAssertFalse(isPlain { $0.bakedLight = BakedLight(texture: TextureBinding(imageID: ImageID()), strength: 1) })
         XCTAssertFalse(isPlain([0.1, 0, 0, 0]), "Stretched highlights")
         XCTAssertFalse(isPlain([0, 0, 0, 1]), "A real size")
     }
@@ -173,8 +174,8 @@ final class SurfaceMapMetalTests: XCTestCase {
     }
 
     func testSurfaceCoverageAndColorService() throws {
-        XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 112)
-        XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 240)
+        XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 128)
+        XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 256)
         for byte in 0...255 {
             XCTAssertEqual(ColorService.linearToSRGB8(ColorService.sRGBToLinear(Float(byte) / 255)), UInt8(byte))
         }

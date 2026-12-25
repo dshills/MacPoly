@@ -1,0 +1,142 @@
+import Foundation
+import simd
+
+/// Finds places where something that lies under clothes at rest comes through them in a pose.
+public struct OutfitProbe: Sendable {
+    public struct Hole: Sendable, Equatable {
+        /// The piece that something comes through, and what comes through it.
+        public let piece: ObjectID, under: ObjectID
+        public let bone: Int
+        /// How far it sticks out, in meters of the figure's own space, and where.
+        public let depth: Double, point: SIMD3<Double>
+    }
+
+    private struct Layer: Sendable {
+        let id: ObjectID
+        var rest = [SIMD3<Double>](), bones = [SIMD4<Int>](), share = [SIMD4<Double>](), faces = [[Int]]()
+
+        func posed(_ skin: [simd_double4x4]) -> [SIMD3<Double>] {
+            rest.indices.map { i in
+                var sum = SIMD3<Double>.zero
+                for k in 0..<4 where share[i][k] > 0 { sum += skin[bones[i][k]].transformPoint(rest[i]) * share[i][k] }
+                return sum
+            }
+        }
+    }
+    /// A point or the middle of a face that is out of sight at rest.
+    private struct Spot: Sendable { let layer: Int, face: Int, point: Int?, over: Int, normal: SIMD3<Double> }
+
+    private var layers = [Layer](), spots = [Spot]()
+    private let height: Double
+    /// How many places are looked at.
+    public var count: Int { spots.count }
+
+    /// Nil when the figure wears nothing.
+    public init?(_ wearer: ObjectID, in scene: DocumentSnapshot) {
+        guard let id = scene.objects[wearer]?.kind.meshData?.skinBinding?.skeletonID, let rig = scene.skeletons[id] else { return nil }
+        let worn = scene.garments(on: wearer)
+        guard !worn.isEmpty else { return nil }
+        var tall = (low: Double.infinity, high: -Double.infinity)
+        // A chin that rests on a collar is no hole.
+        let head = (try? HumanBones(rig)).flatMap { bones in rig.joints.firstIndex { $0.id == bones.head } }
+        var skin = [[Int]]()
+        for object in [wearer] + worn {
+            guard let data = scene.objects[object]?.kind.meshData, let mesh = scene.meshes[data.meshID], let binding = data.skinBinding else { continue }
+            let world = scene.matrix(of: object, asSeenBy: rig), hidden = data.coveredPoints
+            var layer = Layer(id: object), place = [UInt64: Int]()
+            for vertex in mesh.vertices {
+                guard let pull = binding.vertexWeights[vertex.id] else { continue }
+                place[vertex.id] = layer.rest.count
+                layer.rest.append(world.transformPoint(SIMD3(pgVec3d: vertex.position)))
+                layer.bones.append(SIMD4<Int>((0..<4).map { min(Int(pull.jointIndices[$0]), rig.joints.count - 1) }))
+                layer.share.append(SIMD4<Double>(pull.weights))
+                tall = (min(tall.low, layer.rest.last!.y), max(tall.high, layer.rest.last!.y))
+            }
+            let corners = mesh.corners
+            for face in mesh.faces {
+                let ids = (0..<Int(face.cornerCount)).map { corners[Int(face.cornerStart) + $0].vertexID }
+                if layers.isEmpty { skin.append(ids.compactMap { place[$0] }) }
+                guard 2 * ids.count(where: hidden.contains) < ids.count || hidden.isEmpty else { continue }
+                layer.faces.append(ids.compactMap { place[$0] })
+            }
+            layers.append(layer)
+        }
+        height = max(tall.high - tall.low, 1e-9)
+        guard layers.count > 1 else { return nil }
+        let points = layers.map(\.rest)
+        let body = ClothSearch([(points[0], skin)], cell: height * 0.025)
+        for over in 1..<layers.count {
+            let cloth = search(over, points), isHat = scene.objects[layers[over].id]?.garment?.kind == .hat
+            for (l, layer) in layers[..<over].enumerated() {
+                /// Whether a place is covered at rest. The side of a cuff or collar that looks at the skin is never seen.
+                func isUnder(_ p: SIMD3<Double>, _ way: SIMD3<Double>, _ i: Int) -> Bool {
+                    if l == 0 { if !isHat, layer.bones[i][0] == head { return false } } else if body.reach(from: p, along: way, within: height * 0.012) > 0 { return false }
+                    return cloth.reach(from: p, along: way, within: height * 0.05) > 0
+                }
+                let normals = FittingBody.normals(points[l], layer.faces)
+                var seen = Set<Int>()
+                for (f, face) in layer.faces.enumerated() {
+                    for i in face where seen.insert(i).inserted {
+                        if isUnder(points[l][i], normals[i], i) { spots.append(Spot(layer: l, face: f, point: i, over: over, normal: normals[i])) }
+                    }
+                    let (middle, way) = Self.middle(face, points[l])
+                    if isUnder(middle, way, face[0]) { spots.append(Spot(layer: l, face: f, point: nil, over: over, normal: way)) }
+                }
+            }
+        }
+    }
+
+    private static func middle(_ face: [Int], _ points: [SIMD3<Double>]) -> (SIMD3<Double>, SIMD3<Double>) {
+        var way = SIMD3<Double>.zero
+        for k in 1..<max(1, face.count - 1) { way += simd_cross(points[face[k]] - points[face[0]], points[face[k + 1]] - points[face[0]]) }
+        return (face.reduce(.zero) { $0 + points[$1] } / Double(max(face.count, 1)), way.normalized() ?? [0, 1, 0])
+    }
+
+    /// Whether a face of the cloth belongs to this place at rest. An arm that rests against the neck brings its sleeve along, which is no hole.
+    private func isNear(_ face: Int, _ spot: Spot, _ over: Int) -> Bool {
+        let layer = layers[spot.layer], p = spot.point.map { layer.rest[$0] } ?? Self.middle(layer.faces[spot.face], layer.rest).0, cloth = layers[over], ring = cloth.faces[face]
+        // The underside of a cuff is seen on purpose.
+        guard simd_dot(Self.middle(ring, cloth.rest).1, spot.normal) > 0.35 else { return false }
+        return ring.contains { simd_distance(cloth.rest[$0], p) < height * 0.09 } || simd_distance(Self.middle(ring, cloth.rest).0, p) < height * 0.09
+    }
+
+    private func search(_ layer: Int, _ points: [[SIMD3<Double>]]) -> ClothSearch { ClothSearch([(points[layer], layers[layer].faces)], cell: height * 0.025) }
+
+    /// `skin` moves each bone from rest to the pose. Deeper than `least`, a share of the height, counts.
+    public func holes(_ skin: [simd_double4x4], least: Double = 0.0015) -> [Hole] {
+        let points = layers.map { $0.posed(skin) }, normals = zip(layers, points).map { FittingBody.normals($1, $0.faces) }
+        var found = [Hole]()
+        for over in 1..<layers.count {
+            let cloth = search(over, points)
+            for spot in spots where spot.over == over {
+                let (middle, flat) = Self.middle(layers[spot.layer].faces[spot.face], points[spot.layer])
+                let p = spot.point.map { points[spot.layer][$0] } ?? middle, way = spot.point.map { normals[spot.layer][$0] } ?? flat
+                guard cloth.reach(from: p, along: way, within: height * 0.05) == 0, let deep = cloth.nearest(from: p, along: -way, within: height * 0.02, where: { isNear($0, spot, over) }), deep > height * least else { continue }
+                let i = spot.point ?? layers[spot.layer].faces[spot.face][0]
+                found.append(Hole(piece: layers[over].id, under: layers[spot.layer].id, bone: layers[spot.layer].bones[i][0], depth: deep, point: p))
+            }
+        }
+        return found
+    }
+}
+
+extension MeshObjectData {
+    static let coveredTitle = "Under Clothes"
+
+    /// The points that clothes leave out.
+    var coveredPoints: Set<UInt64> {
+        guard let group = coveredBy.flatMap({ modifier -> VertexGroup? in
+            guard case .group(let id)? = modifier.reach?.source else { return nil }
+            return vertexGroups.first { $0.id == id }
+        }) else { return [] }
+        return Set(group.weights.dictionary.filter { $0.value >= 0.5 }.keys)
+    }
+
+    /// The modifier that leaves them out.
+    var coveredBy: ModifierSpec? {
+        modifiers.first { modifier in
+            guard case .hide? = modifier.kind.shaping, case .group(let group)? = modifier.reach?.source else { return false }
+            return vertexGroups.contains { $0.id == group && $0.name == Self.coveredTitle }
+        }
+    }
+}

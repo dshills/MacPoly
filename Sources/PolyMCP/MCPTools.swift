@@ -19,6 +19,7 @@ internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
     var physics = PhysicsService.live
+    var effects = EffectsService.live
     var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
     private(set) var volumeJobs: VolumeBakeJobs
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
@@ -99,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -1181,7 +1182,8 @@ internal struct MCPToolRegistry: Sendable {
                     "chromaticAberration": MCPSchemaBuilder.number("Radial edge lateral chromatic aberration strength [0..1] (default 0.0)."),
                     "colorLook": MCPSchemaBuilder.string("V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral').", enumValues: ["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"]),
                     "filmGrain": MCPSchemaBuilder.number("Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0)."),
-                    "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6].")
+                    "exposureStops": MCPSchemaBuilder.number("Optional camera exposure compensation in EV stops [-6..6]."),
+                    "realisticSurfaces": MCPSchemaBuilder.boolean("Physically right reflections in final pictures. New scenes have it on.")
                 ]
             )
         ),
@@ -4338,7 +4340,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "object_add_particle_emitter",
-            description: "Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object.",
+            description: "Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Emitter mesh object name or UUID."),
@@ -4640,12 +4642,14 @@ internal struct MCPToolRegistry: Sendable {
             case "mesh_quad_remesh": return try await handleMeshQuadRemesh(arguments)
             case "mesh_decimate": return try await handleMeshDecimate(arguments)
             case "mesh_budget": return try await handleTriangleBudget(arguments)
+            case "volume_convert": return try await handleVolumeConvert(arguments)
             case "object_add_curve_sweep": return try await handleObjectAddCurveSweep(arguments)
             case "object_add_lathe": return try await handleObjectAddLathe(arguments)
             case "object_add_3d_text": return try await handleObjectAdd3DText(arguments)
             case "bake_maps": return try await handleBakeMaps(arguments)
             case "texture_set": return try await handleTextureSet(arguments)
             case "detail_bake": return try await handleDetailBake(arguments)
+            case "light_bake": return try await handleLightBake(arguments)
 
             // V1.5 Character Rigging, Skinning, IK & Shape Keys
             case "rig_create_skeleton": return try await handleRigCreateSkeleton(arguments)
@@ -4657,8 +4661,9 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_shape_weights", "rig_weight_tool", "rig_weight_stroke", "rig_pose_edit", "rig_bone_relation", "rig_add_human", "rig_animate", "motion_trails":
                 return try await handleRigging(name, arguments)
             case "character_hair": return try await handleHair(arguments)
+            case "character_dress": return try await handleDress(arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
-            case "character_add", "character_moves", "motion_check": return try await handleCharacter(name, arguments)
+            case "character_add", "character_moves", "character_gun", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_edit": return try await handleShapeKeyEdit(arguments)
             case "face_slider_edit": return try await handleFaceSliderEdit(arguments)
@@ -4693,11 +4698,15 @@ internal struct MCPToolRegistry: Sendable {
             case "rig_paint_weights": return try await handleRigPaintWeights(arguments)
 
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
+            case "object_particles": return try await handleObjectParticles(arguments)
+            case "force_field": return try await handleForceField(arguments)
+            case "object_shatter": return try await handleObjectShatter(arguments)
             case "object_physics": return try await handleObjectPhysics(arguments)
             case "camera_edit": return try await handleCameraEdit(arguments)
             case "mesh_paint_colors": return try await handleColorPaint(arguments)
             case "image_add": return try await handleImageAdd(arguments)
             case "game_asset_set": return try await handleGameAssetSet(arguments)
+            case "game_asset_hollow": return try await handleHollowCollision(arguments)
             case "project_palette": return try await handleProjectPalette(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
             case "game_asset_check": return try await handleGameAssetCheck(arguments)
@@ -5124,9 +5133,9 @@ internal struct MCPToolRegistry: Sendable {
         let snapshot: DocumentSnapshot
         switch template {
         case "default":
-            snapshot = DocumentSnapshot.makeDefault(name: name)
+            snapshot = DocumentSnapshot.makeDefault(name: name).asNewScene()
         case "empty":
-            snapshot = DocumentSnapshot.makeEmpty(name: name)
+            snapshot = DocumentSnapshot.makeEmpty(name: name).asNewScene()
         default:
             throw MCPToolError(
                 code: "INVALID_TEMPLATE",
@@ -7197,7 +7206,7 @@ internal struct MCPToolRegistry: Sendable {
         let outPath = try requireString("outputPath", in: args)
         let outURL = resolvePathURL(outPath)
         for key in ["motionPivots", "overwrite", "blinking"] {
-            if let value = args[key], !value.isNull, value.boolValue == nil {
+            if let value = args[key], value.boolValue == nil {
                 throw MCPToolError(code: "INVALID_PARAM", message: "\(key) must be a boolean.")
             }
         }
@@ -9524,7 +9533,10 @@ internal struct MCPToolRegistry: Sendable {
         if let v = args["filmGrain"]?.doubleValue { env.postProcess.filmGrain = max(0.0, min(1.0, v)) }
         if let ev = args["exposureStops"]?.doubleValue { env.exposureStops = max(-6.0, min(6.0, ev)) }
 
-        let (updatedSnap, _, _) = try await host.applyCommand(.updateEnvironment(env), label: "Configure Post-Process")
+        let realistic = args["realisticSurfaces"]?.boolValue ?? snapshot.realisticSurfaces
+        let change = realistic == snapshot.realisticSurfaces ? DocumentCommand.updateEnvironment(env)
+            : .batch(commands: [.updateEnvironment(env), .setRealisticSurfaces(realistic)], label: "Configure Post-Process")
+        let (updatedSnap, _, _) = try await host.applyCommand(change, label: "Configure Post-Process")
         let hist = await host.readHistorySummary()
         let pp = env.postProcess
         return .json(.object([
@@ -9543,6 +9555,7 @@ internal struct MCPToolRegistry: Sendable {
             "colorLook": .string(pp.colorLook.rawValue),
             "filmGrain": .double(pp.filmGrain),
             "exposureStops": .double(env.exposureStops),
+            "realisticSurfaces": .bool(updatedSnap.realisticSurfaces),
             "revision": .int(Int64(updatedSnap.revision)),
             "history": historySummaryJSON(hist)
         ]))
