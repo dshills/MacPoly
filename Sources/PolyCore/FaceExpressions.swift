@@ -152,7 +152,7 @@ struct FaceExpressions {
         let side = expression.side ?? (q.x < 0 ? -1 : 1)
         switch expression {
         case .eyeBlinkLeft, .eyeBlinkRight: return drawnLids(q, side, region, 1, 1)
-        case .eyeSquintLeft, .eyeSquintRight: return drawnLids(q, side, region, 0.26, 0.42)
+        case .eyeSquintLeft, .eyeSquintRight: return drawnLids(q, side, region, 0.36, 0.50)
         case .eyeLookUpLeft, .eyeLookUpRight: return look(q, side, region, [0, 0.10])
         case .eyeLookDownLeft, .eyeLookDownRight: return look(q, side, region, [0, -0.13])
         case .eyeLookInLeft, .eyeLookInRight: return look(q, side, region, [-0.26, 0])
@@ -162,11 +162,11 @@ struct FaceExpressions {
             guard region == .skin, q.z > 0.08 else { return .zero }
             let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.02, 0.02, q.x * side)
             let corner = bump(q.x * side - face.mouth.x - 0.004, q.y - face.mouth.y, 0.034, 0.036), cheek = bump(q.x * side - 0.125, q.y - (face.mouth.y + face.eye.y) / 2, 0.055, 0.050)
-            let way = smiles ? V(side * 0.013, 0.019, -0.006) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.016, 0) * corner
+            let way = smiles ? V(side * 0.014, 0.024, -0.007) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.019, 0) * corner
             return way * own
         default:
             let share = region == .brow ? 1 : region == .skin && q.z > 0.1 ? 0.4 * bump(0, q.y - face.brow.inner.y, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) : 0
-            return share > 0 ? brow(expression, q, inner: face.brow.inner.x + 0.02, outer: face.brow.outer.x - 0.02, lift: 0.032) * share : .zero
+            return share > 0 ? brow(expression, q, inner: face.brow.inner.x + 0.02, outer: face.brow.outer.x - 0.02, lift: expression == .browDownLeft || expression == .browDownRight ? 0.050 : 0.036) * share : .zero
         }
     }
 
@@ -179,9 +179,9 @@ struct FaceExpressions {
         let down = (meet - (closes ? 0.003 * (1 - s * s) : 0) - top) * upper, up = (meet - bottom) * lower
         let move: Double
         switch region {
-        case .upperLash: move = down * (1 - ease(0.03, 0.09, y - top))
+        case .upperLash: move = down * (1 - ease(0.06, 0.13, y - top))
         case .lowerLash: move = up
-        default: move = y >= (top + bottom) / 2 ? down * (1 - ease(0.004, 0.075, y - top)) : up * (1 - ease(0.004, 0.045, bottom - y))
+        default: move = y >= (top + bottom) / 2 ? down * (1 - ease(0.004, min(0.075, max(0.024, face.brow.inner.y - e.y - top - 0.014)), y - top)) : up * (1 - ease(0.004, 0.045, bottom - y))
         }
         guard abs(move) > 1e-6 else { return .zero }
         // Around the middle of the ball, with a little room for the bend of the lid.
@@ -235,19 +235,26 @@ struct FaceExpressions {
 }
 
 extension CharacterBody {
-    /// The expressions of a made figure as shape keys, and four sliders beside its face that move them.
+    /// The expressions of a made figure as shape keys, and the sliders beside its face that move them. A drawn face also has sliders for the look of the eyes and for ready looks.
     func face(_ made: Made) -> (keys: [ShapeKey], sliders: [FaceControl]) {
         let keys = made.expressions.map { ShapeKey(name: $0.expression.rawValue, vertexDeltas: $0.deltas) }
         let ids = Dictionary(uniqueKeysWithValues: zip(made.expressions.map(\.expression), keys.map(\.id))), u = height * head
         func link(_ expression: FaceExpression, _ direction: FaceControl.Direction) -> FaceControl.Link { .init(ids[expression]!, direction) }
         /// Up moves both sides, sideways only the half on that side as somebody sees it who looks at the face.
         func pad(_ left: FaceExpression, _ right: FaceExpression) -> [FaceControl.Link] { [link(right, .up), link(left, .up), link(right, .left), link(left, .right)] }
-        let sliders: [(String, [FaceControl.Link])] = [
+        var sliders: [(String, [FaceControl.Link])] = [
             ("Brows", [.browInnerUp, .browOuterUpLeft, .browOuterUpRight].map { link($0, .up) } + [.browDownLeft, .browDownRight].map { link($0, .down) }),
             ("Blink", pad(.eyeBlinkLeft, .eyeBlinkRight)), ("Smile", pad(.mouthSmileLeft, .mouthSmileRight)), ("Open Mouth", [link(.jawOpen, .down)])
         ]
+        if ids[.eyeSquintLeft] != nil {
+            sliders[2] = ("Smile", pad(.mouthSmileLeft, .mouthSmileRight) + [link(.mouthFrownLeft, .down), link(.mouthFrownRight, .down)])
+            let ways: [(FaceExpression, FaceControl.Direction)] = [(.eyeLookUpLeft, .up), (.eyeLookUpRight, .up), (.eyeLookDownLeft, .down), (.eyeLookDownRight, .down),
+                                                                   (.eyeLookOutLeft, .right), (.eyeLookInRight, .right), (.eyeLookInLeft, .left), (.eyeLookOutRight, .left)]
+            sliders += [("Look", ways.map { link($0.0, $0.1) }), ("Squint", pad(.eyeSquintLeft, .eyeSquintRight))]
+            sliders += FaceLook.allCases.dropFirst().map { look in (look.title, look.amounts.map { .init(ids[$0.0]!, .up, amount: $0.1) }) }
+        }
         return (keys, sliders.enumerated().map { i, slider in
-            FaceControl(name: slider.0, position: [u * 0.85, height - u * (0.12 + 0.28 * Double(i)), u * 0.2], links: slider.1)
+            FaceControl(name: slider.0, position: [u * (0.85 + 0.32 * Double(i / 4)), height - u * (0.12 + 0.28 * Double(i % 4)), u * 0.2], links: slider.1)
         })
     }
 }

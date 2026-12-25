@@ -153,8 +153,9 @@ extension DetailedBody {
             // Ear: a cup that opens to the side and a little to the front.
             let hole2 = [nose[col(4)], nose[col(5)], e0[col(5)], e1[col(5)], e1[col(4)], e0[col(4)]], root = c.middle(hole2)
             func ear(_ grow: Double, _ away: Double, _ back: Double, hold: Double) -> [Int] {
+                let grow = face.isAnime ? grow * 0.74 : grow, away = face.isAnime ? away * 0.62 : away
                 // Lobe in front, lobe behind, rim behind, top behind, top in front, front.
-                [(0.020, -0.098), (-0.024, -0.090), (-0.066, 0.015), (-0.048, 0.098), (0.012, 0.100), (0.022, 0.0)].map { z, y in
+                return [(0.020, -0.098), (-0.024, -0.090), (-0.066, 0.015), (-0.048, 0.098), (0.012, 0.100), (0.022, 0.0)].map { z, y in
                     c.add([root.x + sign * u * (away - 0.35 * min(0, z) * (away > 0.02 ? 1 : 0)), root.y + u * (y * grow + 0.012), root.z + u * (z * grow - back)], only, hold: hold) }
             }
             var ring = hole2

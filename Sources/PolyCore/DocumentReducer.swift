@@ -250,6 +250,7 @@ public indirect enum DocumentCommand: Sendable {
     /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
     case setHairStyle(objectID: ObjectID, HairStyle?)
     case setGarment(objectID: ObjectID, Garment?)
+    case setFigure(objectID: ObjectID, FigureShape?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
     /// Replace physics settings. Nil takes the object out of physics.
@@ -393,6 +394,7 @@ public indirect enum DocumentCommand: Sendable {
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
         case .setGarment(_, let garment): return garment == nil ? "Keep Clothes as Mesh" : "Edit Clothes"
+        case .setFigure(_, let figure): return figure == nil ? "Keep Figure as Mesh" : "Shape Face"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
         case .setScenePhysics: return "Edit Physics Scene"
@@ -702,7 +704,8 @@ public enum DocumentReducer {
                         particles: src.particles?.remapping(oldToNewObject),
                         forceField: src.forceField,
                         hair: src.hair,
-                        garment: src.garment
+                        garment: src.garment,
+                        figure: src.figure
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -2336,6 +2339,13 @@ public enum DocumentReducer {
                 try ensureUnlocked(objectID, in: next)
                 if let problem = garment?.problem { throw PolyCoreError.invalidOperation(problem) }
                 next.objects[objectID]?.garment = garment
+                affectedObjectIDs = [objectID]
+
+            case .setFigure(let objectID, let figure):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("A figure needs a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = figure?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.figure = figure
                 affectedObjectIDs = [objectID]
 
             case .setObjectPhysics(let settings):
