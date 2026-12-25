@@ -172,10 +172,18 @@ extension ViewportMTKView {
         sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
     }
 
+    /// Who would wear clothes that are dropped here.
+    private func dressed(_ sender: any NSDraggingInfo) -> ObjectID? {
+        guard let controller = dropController, controller.window?.attachedSheet == nil else { return nil }
+        return OutfitDrag.wearer(dropTarget(at: convert(sender.draggingLocation, from: nil))?.objectID, in: controller.macPolyDocument.editorState.snapshot)
+    }
+
     public override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
     public override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
         if let drag = assetDrag(sender) { return assetDragMoved(drag, sender) }
+        if OutfitDrag.pieces(sender.draggingPasteboard) != nil { return dressed(sender) == nil ? [] : .copy }
+        guard !files(sender).isEmpty else { return [] }
         guard let controller = dropController, controller.acceptsDrops else { return [] }
         if !controller.chrome.isDropTarget { controller.chrome.isDropTarget = true }
         return .copy
@@ -191,6 +199,11 @@ extension ViewportMTKView {
 
     public override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         if let drag = assetDrag(sender) { return assetDropped(drag, sender) }
+        if let pieces = OutfitDrag.pieces(sender.draggingPasteboard) {
+            guard let person = dressed(sender), let editor = dropController?.macPolyDocument.editorState else { return false }
+            OutfitDrag.drop(pieces, on: person, in: editor)
+            return true
+        }
         return dropController?.receiveDrop(files(sender), on: dropTarget(at: convert(sender.draggingLocation, from: nil))) ?? false
     }
 }
