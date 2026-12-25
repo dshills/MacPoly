@@ -25,6 +25,9 @@ final class ObjectSizeTests: XCTestCase {
         object.forceField = ForceField()
         object.hair = HairStyle(.short)
         object.garment = Garment(.shirt)
+        object.strap = Strap(route: .init(around: .waist))
+        object.figure = FigureShape(CharacterBody())
+        object.ruffle = Ruffle(.waist)
         let data = try JSONEncoder().encode(object)
         keys = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
         // A new property of SceneObject needs a line in its `encode(to:)`.
