@@ -14,27 +14,57 @@ public enum ReliefDirection: String, Sendable, Codable, CaseIterable {
     /// That holds only when green is read the right way. Flat pictures and straight grooves fit both ways.
     public static func shown(by rgba: [UInt8], width: Int, height: Int) -> Self? {
         guard width > 4, height > 4, rgba.count == width * height * 4 else { return nil }
+        // Slopes of the surface along the picture. Steep places are cut off, because there a rounded blue says little.
+        var slopes = [SIMD2<Float>](unsafeUninitializedCapacity: width * height) { out, count in
+            rgba.withUnsafeBufferPointer { p in
+                for i in 0..<width * height {
+                    (out.baseAddress! + i).initialize(to: SIMD2(Float(p[i * 4]) - 127.5, Float(p[i * 4 + 1]) - 127.5) / max(20, Float(p[i * 4 + 2]) - 127.5))
+                }
+            }
+            count = width * height
+        }
+        // The noise of a JPEG hides faint relief. Averaging four places at a time removes the noise first.
+        var w = width, h = height, best: (down: Double, up: Double)?
+        while w > 16, h > 16 {
+            if let found = mismatch(slopes, w, h), best.map({ min(found.down, found.up) / max(found.down, found.up) < min($0.down, $0.up) / max($0.down, $0.up) }) ?? true { best = found }
+            slopes = halved(slopes, w, h)
+            (w, h) = (w / 2, h / 2)
+        }
+        guard let best else { return nil }
+        return best.down < best.up * 0.7 ? .down : best.up < best.down * 0.7 ? .up : nil
+    }
+
+    /// How badly the slopes fit together with green pointing down and up. Nothing when there is hardly any relief.
+    private static func mismatch(_ slopes: [SIMD2<Float>], _ width: Int, _ height: Int) -> (down: Double, up: Double)? {
         // About a quarter of a million places are plenty.
         let step = max(1, Int((Double(width * height) / 262_144).squareRoot()))
-        return rgba.withUnsafeBufferPointer { p in
-            func slope(_ x: Int, _ y: Int) -> SIMD2<Double>? {
-                let i = (y * width + x) * 4, z = Double(p[i + 2]) - 127.5
-                return z < 20 ? nil : SIMD2(Double(p[i]) - 127.5, Double(p[i + 1]) - 127.5) / z
-            }
+        return slopes.withUnsafeBufferPointer { p in
             var down = 0.0, up = 0.0, count = 0
             for y in stride(from: 1, to: height - 1, by: step) {
                 for x in stride(from: 1, to: width - 1, by: step) {
-                    guard let left = slope(x - 1, y), let right = slope(x + 1, y), let above = slope(x, y - 1), let below = slope(x, y + 1) else { continue }
-                    let across = right.y - left.y, along = below.x - above.x
+                    let i = y * width + x, across = p[i + 1].y - p[i - 1].y, along = p[i + width].x - p[i - width].x
                     // One hard edge must not outvote a whole surface.
-                    down += min(1, abs(along - across))
-                    up += min(1, abs(along + across))
+                    down += Double(min(1, abs(along - across)))
+                    up += Double(min(1, abs(along + across)))
                     count += 1
                 }
             }
-            // Rounding to 256 steps alone gives both sums about this much.
-            guard count > 64, max(down, up) > Double(count) * 0.004 else { return nil }
-            return down < up * 0.75 ? .down : up < down * 0.75 ? .up : nil
+            return count > 64 && max(down, up) > Double(count) * 0.003 ? (down, up) : nil
+        }
+    }
+
+    private static func halved(_ v: [SIMD2<Float>], _ width: Int, _ height: Int) -> [SIMD2<Float>] {
+        let w = width / 2, h = height / 2
+        return v.withUnsafeBufferPointer { p in
+            [SIMD2<Float>](unsafeUninitializedCapacity: w * h) { out, count in
+                for y in 0..<h {
+                    for x in 0..<w {
+                        let i = y * 2 * width + x * 2
+                        (out.baseAddress! + y * w + x).initialize(to: (p[i] + p[i + 1] + p[i + width] + p[i + width + 1]) / 4)
+                    }
+                }
+                count = w * h
+            }
         }
     }
 
