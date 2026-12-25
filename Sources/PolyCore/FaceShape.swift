@@ -319,16 +319,18 @@ extension DetailedBody {
             let y = mixd(f.eye.y - 0.010, tip - 0.010, t), x = mixd(0.013, 0.005, ease(0, 1, t)), from = 0.9 * (1 - f.noseShade), wide = (0.0125 + 0.008 * t * t) * big * ease(from, from + 0.45, t) * (1 - 0.75 * ease(0.86, 1, t)) * ease(0, 0.3, f.noseShade) + 0.0002
             return (SIMD2(x, y), SIMD2(x + wide, y))
         }
-        mark(.lines, 0.0022, tone: [0.45, 0.24, 0.27]) { t in
-            let x = mixd(-0.007, 0.021, t) * big, y = tip - 0.019 + 0.012 * pow(t, 3), half = 0.0017 * lens(t)
+        // Without shading it is one short stroke that runs back from the tip.
+        let bare = 1 - ease(0.05, 0.35, f.noseShade)
+        mark(.lines, 0.0022, tone: [0.40, 0.29, 0.27]) { t in
+            let x = mixd(mixd(-0.007, 0.001, bare), mixd(0.021, 0.015, bare), t) * big, y = tip - 0.019 + mixd(0.012 * pow(t, 3), 0.015 * t, bare), half = 0.0017 * lens(t)
             return (SIMD2(x, y - half), SIMD2(x, y + half))
         }
-        mark(.glints, 0.0022) { t in
-            let y = tip + mixd(0.004, 0.022, t), half = 0.0040 * lens(t) * big
+        mark(.glints, bare > 0.95 ? -0.004 : 0.0022) { t in
+            let y = tip + mixd(0.004, 0.022, t), half = 0.0040 * lens(t) * big * (1 - bare) + 0.0001
             return (SIMD2(-0.004 - half, y), SIMD2(-0.004 + half, y))
         }
         mark(.mouth, 0.0030) { t in
-            let s = 2 * t - 1, y = f.mouth.y + 0.0012 + 0.0035 * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0021 * (0.45 + 0.55 * lens(t)) * (1 + 0.8 * f.lipColor * exp(-pow(s / 0.30, 2))) + 0.0010 * exp(-pow((abs(s) - 0.95) / 0.05, 2))
+            let s = 2 * t - 1, y = f.mouth.y + 0.0012 + 0.0035 * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0021 * (0.45 + 0.55 * lens(t)) * (1 + 0.8 * f.lipColor * exp(-pow(s / 0.30, 2))) + 0.0017 * exp(-pow((abs(s) - 0.94) / 0.05, 2))
             return (SIMD2(s * f.mouth.x * 1.08, y - half), SIMD2(s * f.mouth.x * 1.08, y + half))
         }
         mark(.glints, 0.0034) { t in
@@ -380,7 +382,7 @@ extension DetailedBody {
             return c + (V(0.05, 0.07, 0.22) - c) * (ease(0.84, 0.93, d) * (0.65 + 0.35 * ease(-0.6, 0.3, h)))
         }
         let middle = world(e.ball)
-        disc(&parts.iris, at, iris, [(0.20, .pupils), (0.40, .pupils)], 1.012)
+        disc(&parts.iris, at, iris, [(0.18, .pupils), (0.36, .pupils)], 1.012)
         do {
             // Seen from the front, the lights lie on the same side in both eyes.
             let g = f.iris * f.glint
@@ -400,7 +402,7 @@ extension DetailedBody {
         let above = (0...steps * 2).map { i -> (low: V, high: V) in
             let s = mixd(-1.06, 1.28, Double(i) / Double(steps * 2)), on = min(s, 1), out = max(0, s - 1)
             let base = SIMD2(s * e.wide, e.top(on) + out * e.wide * (0.50 + 0.12 * f.lash))
-            let thick = f.lash * (mixd(0.0060, 0.0180, ease(-0.95, 0.62, s)) * ease(-1.12, -0.72, s) * (1 - ease(0.55, 1.30, s)) + 0.0002)
+            let thick = f.lash * (mixd(0.0055, 0.0200, ease(-0.80, 0.70, s)) * ease(-1.12, -0.72, s) * (1 - ease(0.55, 1.30, s)) + 0.0002)
             return (skin(base.x, base.y - 0.0012, 1.056), skin(base.x + thick * 0.25 * ease(0.2, 1, s), base.y + thick, 1.090))
         }
         ribbon(&parts.upperLash, above, .lashes, from: middle, thick: u * 0.004)
@@ -415,12 +417,12 @@ extension DetailedBody {
         }
         // The fold of the lid runs along above it.
         let fold = (0...steps).map { i -> (low: V, high: V) in
-            let t = Double(i) / Double(steps), s = mixd(-0.62, 0.90, t), y = e.top(s) + 0.0070 + max(0.010, f.lash * mixd(0.0060, 0.0180, ease(-0.95, 0.62, s)) * (1 - ease(0.55, 1.30, s))) + 0.0040 * ease(-0.6, 0.9, s), half = 0.0014 * pow(sin(.pi * min(max(t, 0.02), 0.98)), 0.6)
+            let t = Double(i) / Double(steps), s = mixd(-0.62, 0.90, t), y = e.top(s) + 0.0070 + max(0.010, f.lash * mixd(0.0055, 0.0200, ease(-0.80, 0.70, s)) * (1 - ease(0.55, 1.30, s))) + 0.0040 * ease(-0.6, 0.9, s), half = 0.0014 * pow(sin(.pi * min(max(t, 0.02), 0.98)), 0.6)
             return (skin(s * e.wide, y - half, 1.076), skin(s * e.wide, y + half, 1.077))
         }
         let creased = parts.upperLash.points.count
         ribbon(&parts.upperLash, fold, .lines, from: middle, thick: u * 0.004)
-        for i in creased..<parts.upperLash.points.count { parts.upperLash.tones[i] = [0.55, 0.32, 0.33] }
+        for i in creased..<parts.upperLash.points.count { parts.upperLash.tones[i] = [0.46, 0.33, 0.28] }
         // Below: a thin line at the outer half.
         let below = (0...steps).map { i -> (low: V, high: V) in
             let t = Double(i) / Double(steps), s = mixd(-0.45, 0.99, t), y = e.bottom(s), thick = f.lower * (0.0044 * ease(0, 0.85, t)) + 0.0002
