@@ -80,6 +80,8 @@ public enum USDExporter {
         })
         let evaluator = options.evaluator ?? SceneEvaluator()
         var characters = USDCharacters()
+        /// Moving meshes that no skeleton can carry. Their finished shape is written for each frame.
+        var unrigged = [ObjectID: USDCharacters.Obstacle]()
         if frame == nil {
             // Solved cloth and soft bodies go out as moving points, with their bones already in them.
             let cloth = MeshMotionExport.moving(snapshot, ids: payloadIDs, clipID: clip?.id)
@@ -87,31 +89,24 @@ public enum USDExporter {
             let faces = activeClip == nil ? [] : USDCharacters.faces(of: snapshot, in: payloadIDs.subtracting(cloth))
             errors.append(contentsOf: ConstrainedMotion.unsupportedMotion(snapshot, ids: payloadIDs.subtracting(figures)))
             let obstacles = ConstrainedMotion.obstacles(snapshot, ids: figures, sampledJoints: true, basePose: true)
-            var missing = Dictionary(uniqueKeysWithValues: obstacles.map { ($0.id, "\($0.reason) cannot be written as motion. Apply that first, or export a single pose.") })
+            unrigged = Dictionary(uniqueKeysWithValues: obstacles.map { ($0.id, .init(cause: "a skeleton cannot carry \($0.reason)".trimmingCharacters(in: .punctuationCharacters), remedy: "apply that first")) })
             do {
-                characters = try USDCharacters(snapshot, ids: figures.subtracting(missing.keys), faces: faces, clip: activeClip, evaluator: evaluator)
+                characters = try USDCharacters(snapshot, ids: figures.subtracting(unrigged.keys), faces: faces, clip: activeClip, evaluator: evaluator)
             } catch is CancellationError { return (ExchangeConversionReport(errors: errors), nil) } catch {
                 errors.append(DiagnosticItem(code: "exchange.usd.character", severity: .error, message: "Unable to write the motion of the characters. \(error.localizedDescription)"))
             }
             errors += characters.errors
             losses += characters.losses
             notes += characters.notes
-            missing.merge(characters.refused) { first, _ in first }
-            // One character that cannot be written does not hold back the others. Alone, it stops the export.
-            let isAlone = payloadIDs.allSatisfy { snapshot.objects[$0]?.kind.meshData == nil || missing[$0] != nil }
-            for (id, reason) in missing.sorted(by: { $0.key < $1.key }) {
-                guard let name = snapshot.objects[id]?.name else { continue }
-                if isAlone {
-                    errors.append(DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error, message: "‘\(name)’ cannot be written: \(reason)",
-                                                 targetEntity: id.uuidString, suggestedAction: "Export a single evaluated pose."))
-                } else {
-                    losses.append(.init(code: .hierarchy, message: "‘\(name)’ is left out: \(reason)", affectedEntities: [name]))
-                }
+            unrigged.merge(characters.refused) { first, _ in first }
+            // Without a clip there is no motion to lose, and the one shape is written as before.
+            if activeClip == nil {
+                unrigged = [:]
+                errors += ConstrainedMotion.unsupportedMotion(snapshot, ids: figures, sampledJoints: true, basePose: true)
             }
-            if !isAlone { payloadIDs.subtract(missing.keys) }
         }
         let frozenSkins = payloadIDs.compactMap { id -> String? in
-            guard characters.figures[id] == nil else { return nil }
+            guard characters.figures[id] == nil, unrigged[id] == nil else { return nil }
             guard let obj = snapshot.objects[id], let mesh = obj.kind.meshData,
                   mesh.skinBinding != nil || !mesh.shapeKeys.isEmpty else { return nil }
             return obj.name
@@ -181,15 +176,38 @@ public enum USDExporter {
             if packet.hasBlockingErrors {
                 errors.append(contentsOf: packet.diagnostics.filter { $0.severity == .error })
             } else if let activeClip {
-                let tracks = try MeshMotionExport.sample(snapshot, solved, clip: activeClip, first: packet, evaluator: evaluator, writing: writing)
+                let tracks = try MeshMotionExport.sample(snapshot, solved + unrigged.keys.sorted(), everyFrame: Set(unrigged.keys), clip: activeClip, first: packet, evaluator: evaluator, writing: writing)
                 shapes = tracks.samples
                 errors += tracks.diagnostics
-                let still = Set(tracks.frozen), names = MeshMotionExport.names(solved.filter { !still.contains($0) }, snapshot)
+                let still = Set(tracks.frozen), stillSolved = solved.filter(still.contains), names = MeshMotionExport.names(solved.filter { !still.contains($0) }, snapshot)
                 if !names.isEmpty { notes.append("The motion of cloth, soft bodies and motion caches is written as point samples for \(names.joined(separator: ", ")).") }
-                if !still.isEmpty {
+                if !stillSolved.isEmpty {
                     losses.append(.init(code: .animation, message: "USD keeps only the first frame of this solved motion. It is too large, drawn as placements, or its number of points changes. Shorten the clip or export one frame at a time.",
-                                        affectedEntities: MeshMotionExport.names(tracks.frozen, snapshot)))
+                                        affectedEntities: MeshMotionExport.names(stillSolved, snapshot)))
                 }
+                let lost = unrigged.filter { still.contains($0.key) }
+                // One character that cannot be written does not hold back the others. Alone, it stops the export.
+                let isAlone = payloadIDs.allSatisfy { snapshot.objects[$0]?.kind.meshData == nil || lost[$0] != nil }
+                for (id, obstacle) in unrigged.sorted(by: { $0.key < $1.key }) where tracks.diagnostics.isEmpty {
+                    guard let name = snapshot.objects[id]?.name else { continue }
+                    let hasBones = snapshot.objects[id]?.kind.meshData?.skinBinding != nil
+                    if lost[id] == nil {
+                        losses.append(.init(code: .animation, message: hasBones
+                            ? "‘\(name)’ moves correctly, but without its skeleton: its finished shape is written for each frame, because \(obstacle.cause). To keep the skeleton, \(obstacle.remedy)."
+                            : "‘\(name)’ moves correctly, but without its shape keys: its finished shape is written for each frame, because \(obstacle.cause). To keep the shape keys, \(obstacle.remedy).",
+                            affectedEntities: [name]))
+                        continue
+                    }
+                    let reason = "\(obstacle.cause), and its finished shape has too many points for this clip, or a changing number of them. Shorten the clip, \(obstacle.remedy), or export a single pose."
+                    if isAlone {
+                        errors.append(DiagnosticItem(code: "EXCHANGE_UNBAKED_MOTION", severity: .error, message: "‘\(name)’ cannot be written, because \(reason)",
+                                                     targetEntity: id.uuidString, suggestedAction: "Export a single evaluated pose."))
+                    } else {
+                        losses.append(.init(code: .hierarchy, message: "‘\(name)’ is left out, because \(reason)", affectedEntities: [name]))
+                    }
+                }
+                // Its place stays in the file, without a shape.
+                payloadIDs.subtract(lost.keys)
                 let flying = try ParticleExport.sample(snapshot, ids: payloadIDs, clip: activeClip, packet: packet, writing: writing)
                 particles = flying.tracks
                 packet = packet.withoutPlacements(of: Set(particles.map(\.emitter)))
@@ -244,8 +262,9 @@ public enum USDExporter {
 
         if let clip = activeClip, targets.contains(where: { target in
             switch target {
-            case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): return characters.rigs[rig] == nil
-            case .shapeKeyWeight(let id, _): return characters.figures[id] == nil
+            case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _):
+                return characters.rigs[rig] == nil && !unrigged.keys.contains { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
+            case .shapeKeyWeight(let id, _): return characters.figures[id] == nil && unrigged[id] == nil
             default: return false
             }
         }) {

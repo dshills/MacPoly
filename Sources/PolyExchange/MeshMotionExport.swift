@@ -68,7 +68,8 @@ enum MeshMotionExport {
 
     /// Evaluates every frame of the motion with modifiers, skins and shape keys. `first` holds the geometry of the first frame.
     /// Text is only made for `writing`. Preflight needs just the frozen objects.
-    static func sample(_ snapshot: DocumentSnapshot, _ ids: [ObjectID], clip: AnimationClip, first: RenderPacket, evaluator: SceneEvaluator,
+    /// Those in `everyFrame` move for another reason than solved points and are sampled over the whole clip.
+    static func sample(_ snapshot: DocumentSnapshot, _ ids: [ObjectID], everyFrame: Set<ObjectID> = [], clip: AnimationClip, first: RenderPacket, evaluator: SceneEvaluator,
                        limit: Int = maximumPoints, writing: Bool) throws -> Tracks {
         var tracks = Tracks()
         guard !ids.isEmpty else { return tracks }
@@ -79,12 +80,14 @@ enum MeshMotionExport {
         let rest = geometry(first), last = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
         var ranges = [ObjectID: ClosedRange<Int>](), points = 0
         for id in ids {
-            guard let played = snapshot.pointMotion(for: id, clipID: clip.id), let mesh = rest[id], !mesh.vertices.isEmpty else { tracks.frozen.append(id); continue }
+            guard let mesh = rest[id], !mesh.vertices.isEmpty else { tracks.frozen.append(id); continue }
+            let isWhole = everyFrame.contains(id), played = isWhole ? nil : snapshot.pointMotion(for: id, clipID: clip.id)
+            guard isWhole || played != nil else { tracks.frozen.append(id); continue }
             func frame(_ seconds: Double, _ rule: FloatingPointRoundingRule) -> Int {
                 let ticks = max(-1e6, min(1e6, seconds)) * Double(TimeClock.ticksPerSecond)
                 return Int(clip.frame(atTick: Int64(ticks.rounded())).rounded(rule))
             }
-            let span = played.span, loops = played.cache?.repeats == true
+            let span = played?.span ?? 0...0, loops = isWhole || played?.cache?.repeats == true
             let start = loops ? clip.startFrame : min(last, max(clip.startFrame, frame(span.lowerBound, .down)))
             let end = loops ? last : max(start, min(last, frame(span.upperBound, .up)))
             let (size, overflow) = (end - start + 1).multipliedReportingOverflow(by: mesh.vertices.count)
@@ -95,7 +98,7 @@ enum MeshMotionExport {
         guard let start = ranges.values.map(\.lowerBound).min(), let end = ranges.values.map(\.upperBound).max() else { return tracks }
         for frame in start...end where ranges.values.contains(where: { $0.contains(frame) }) {
             try Task.checkCancellation()
-            let packet = evaluator.evaluate(snapshot: try posed(snapshot, ids, clip: clip, frame: frame), clipID: clip.id, frame: frame, quality: .full)
+            let packet = evaluator.evaluate(snapshot: try posed(snapshot, ids.filter { !everyFrame.contains($0) }, clip: clip, frame: frame), clipID: clip.id, frame: frame, quality: .full)
             if packet.hasBlockingErrors {
                 tracks.diagnostics = packet.diagnostics.filter { $0.severity == .error }
                 return tracks
