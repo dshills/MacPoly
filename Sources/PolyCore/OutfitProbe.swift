@@ -27,6 +27,8 @@ public struct OutfitProbe: Sendable {
     private struct Spot: Sendable { let layer: Int, face: Int, point: Int?, over: Int, normal: SIMD3<Double> }
 
     private var layers = [Layer](), spots = [Spot]()
+    /// The faces of the body that clothes leave out.
+    private var left = [[Int]]()
     private let height: Double
     /// How many places are looked at.
     public var count: Int { spots.count }
@@ -56,7 +58,10 @@ public struct OutfitProbe: Sendable {
             for face in mesh.faces {
                 let ids = (0..<Int(face.cornerCount)).map { corners[Int(face.cornerStart) + $0].vertexID }
                 if layers.isEmpty { skin.append(ids.compactMap { place[$0] }) }
-                guard hidden.isEmpty || ids.reduce(Float(0), { $0 + (hidden[$1] ?? 0) }) / Float(ids.count) < 0.5 else { continue }
+                guard hidden.isEmpty || ids.reduce(Float(0), { $0 + (hidden[$1] ?? 0) }) / Float(ids.count) < 0.5 else {
+                    if layers.isEmpty { left.append(ids.compactMap { place[$0] }) }
+                    continue
+                }
                 layer.faces.append(ids.compactMap { place[$0] })
             }
             layers.append(layer)
@@ -101,6 +106,34 @@ public struct OutfitProbe: Sendable {
     }
 
     private func search(_ layer: Int, _ points: [[SIMD3<Double>]]) -> ClothSearch { ClothSearch([(points[layer], layers[layer].faces)], cell: height * 0.025) }
+
+    /// Places at rest where the body is left out and nothing covers it, so that one looks right through the figure.
+    public func gaps() -> [SIMD3<Double>] {
+        let cover = ClothSearch(layers.map { ($0.rest, $0.faces) }, cell: height * 0.025), rest = layers[0].rest, step = height * 0.012, floor = rest.map(\.y).min() ?? 0
+        // The whole body stands in the way of a look from outside too, such as the other leg.
+        let all = ClothSearch(layers.map { ($0.rest, $0.faces) } + [(rest, left)], cell: height * 0.05)
+        func isSeen(_ p: SIMD3<Double>, _ way: SIMD3<Double>) -> Bool {
+            let side = (abs(way.y) < 0.9 ? simd_cross(way, [0, 1, 0]) : simd_cross(way, [1, 0, 0])).normalized() ?? [1, 0, 0], other = simd_cross(way, side)
+            let looks = [way] + (0..<8).map { k in let a = Double(k) * .pi / 4; return simd_normalize(way + (side * cos(a) + other * sin(a)) * 0.7) }
+            return looks.count { all.reach(from: p + way * (height * 0.001), along: $0, within: height * 0.6) == 0 } >= 5
+        }
+        var found = [SIMD3<Double>]()
+        for face in left where face.count > 2 {
+            let (middle, way) = Self.middle(face, rest)
+            // Nobody sees the soles.
+            if way.y < -0.7, middle.y < floor + height * 0.02 { continue }
+            for k in 1..<(face.count - 1) {
+                let a = rest[face[0]], b = rest[face[k]], c = rest[face[k + 1]]
+                let n = max(2, min(24, Int((max(simd_distance(a, b), simd_distance(b, c), simd_distance(c, a)) / step).rounded(.up))))
+                for i in 0..<n { for j in 0..<(n - i) {
+                    let p = a + (b - a) * ((Double(i) + 1.0 / 3) / Double(n)) + (c - a) * ((Double(j) + 1.0 / 3) / Double(n))
+                    // It starts inside. A strip of skin that a piece brings along lies exactly here, and cloth cuts the corners of a coarse body.
+                    if cover.reach(from: p - way * (height * 0.03), along: way, within: height * 0.126) == 0, isSeen(p, way) { found.append(p) }
+                } }
+            }
+        }
+        return found
+    }
 
     /// `skin` moves each bone from rest to the pose. Deeper than `least`, a share of the height, counts.
     public func holes(_ skin: [simd_double4x4], least: Double = 0.0015) -> [Hole] {

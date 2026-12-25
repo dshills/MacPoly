@@ -60,6 +60,7 @@ final class DressImportedTests: XCTestCase {
                         let open = try holes(file.id, scene), usual = try holes(own.id, native)
                         print("DRESSED", title, made.pieces.map { "\($0.kind) \($0.triangles)" }, "own", same.pieces.map(\.triangles), "holes", open.count, usual.count)
                         XCTAssertEqual(open.count, 0, "\(title) \((open.max() ?? 0) * 1000) mm, straight from MacPoly \(usual.count)")
+                        XCTAssertEqual(try XCTUnwrap(OutfitProbe(file.id, in: scene)).gaps().count, 0, "\(title): one looks through the figure.")
                         // The figure itself is as it came, with its hard edges, seams and weights.
                         let after = try XCTUnwrap(scene.objects[file.id]?.kind.meshData)
                         XCTAssertEqual(scene.meshes[after.meshID]?.contentHashHex, mesh.contentHashHex, title)
@@ -200,5 +201,16 @@ final class DressImportedTests: XCTestCase {
         XCTAssertEqual(Garment.crossing(even, within: 0.02, hem), 0.8, accuracy: 1e-5)
         XCTAssertEqual(Garment.crossing(1 - even, within: 0.02) { hem(1 - $0) }, 0.2, accuracy: 1e-5, "The same from the other end.")
         XCTAssertEqual(Garment.crossing(0.79, within: 0.02, hem), 0.79, "A good guess stays.")
+    }
+
+    func testTheProbeSeesWhereNothingCoversHiddenSkin() throws {
+        let (scene, id) = try figures(.hero, .lowPoly).own
+        var dressed = try run(scene.dressCommand(Outfit.everyday.pieces, on: id).command, scene)
+        XCTAssertEqual(try XCTUnwrap(OutfitProbe(id, in: dressed)).gaps().count, 0)
+        // The shirt goes, and the skin that it hid stays hidden.
+        let shirt = try XCTUnwrap(dressed.garments(on: id).first { dressed.objects[$0]?.garment?.kind == .shirt })
+        dressed.objects[shirt] = nil
+        dressed.objectOrder.removeAll { $0 == shirt }
+        XCTAssertGreaterThan(try XCTUnwrap(OutfitProbe(id, in: dressed)).gaps().count, 50)
     }
 }
