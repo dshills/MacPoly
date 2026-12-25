@@ -25,9 +25,11 @@ Result wood(int n, float size, const Wood& w, uint32_t seed) {
     Field fibers = strokes(n, {int(26000 * size * size), 0.05f / size, 0.00035f / size, 1.5708f, 0.012f, 0.02f, 0.7f}, seed + 1);
     Field pores = strokes(n, {int(60000 * size * size), 0.007f / size, 0.0004f / size, 1.5708f, 0.02f, 0, 0.7f}, seed + 2);
     Field rays = w.fleck > 0 ? strokes(n, {int(9000 * size * size), 0.006f / size, 0.0007f / size, 1.45f, 0.25f, 0, 0.7f}, seed + 3) : Field(1);
+    // Fine lines along the grain, darker and lighter than the wood around them.
+    Field lines = strokes(n, {int(42000 * size * size), 0.028f / size, 0.0005f / size, 1.5708f, 0.015f, 0.03f, 0.8f}, seed + 21);
     Field cracks = w.worn > 0 ? strokes(n, {int(420 * size * size), 0.16f / size, 0.0011f / size, 1.5708f, 0.03f, 0.05f, 0.8f}, seed + 4) : Field(1);
     float board = size / w.boards;
-    return paint(n, [=, &fibers, &pores, &rays, &cracks](float u, float v, int px, int py) {
+    return paint(n, [=, &fibers, &pores, &rays, &lines, &cracks](float u, float v, int px, int py) {
         int k = std::min(w.boards - 1, int(u * w.boards));
         auto r = [&](int i) { return rnd(uint32_t(k), uint32_t(i), seed); };
         float across = (u * w.boards - k - 0.5f) * board, edge = board * 0.5f - std::fabs(across);
@@ -62,20 +64,24 @@ Result wood(int n, float size, const Wood& w, uint32_t seed) {
         float fiber = fibers.at(px, py), pore = pores.at(px, py) * (0.35f + 0.65f * early) * w.pores;
         float streak = clouds(u, v, int(170 * size), std::max(1, int(3 * size)), 3, seed + 17 + own, 0.65f);
         float patch = clouds(u, v, int(5 * size) + 1, std::max(1, int(2 * size)), 3, seed + 18 + own);
-        float t = clamp01(0.16f + w.late * late + 0.17f * streak + 0.12f * patch + 0.12f * fiber);
+        float line = lines.at(px, py), grain = clouds(u, v, int(620 * size), std::max(1, int(9 * size)), 2, seed + 22 + own, 0.6f);
+        float t = clamp01(0.14f + w.late * late + 0.26f * streak + 0.16f * patch + 0.14f * fiber + 0.2f * line + 0.16f * grain);
         Color c = mix(w.light, w.dark, t);
+        // Dry fibers scatter white light. Without them wood is one saturated color, like plastic.
+        float gray = (c.r + c.g + c.b) / 3, dry = clamp01(0.2f + 0.22f * grain - 0.18f * late + 0.1f * patch);
+        c = mix(c, Color{gray * 1.1f, gray * 1.03f, gray * 0.94f}, dry);
         c = c * (1 + w.tint * 2 * (q(10) - 0.5f));
         c = mix(c, c * Color{1.08f, 0.98f, 0.86f}, q(11) * 0.6f);
         if (w.ripple > 0) c = c * (1 + w.ripple * hills(u, v, int(7 * size) + 1, int(75 * size), seed + 19 + own));
-        c = mix(c, w.pore, 0.72f * pore);
+        c = mix(c, w.pore, 0.85f * pore);
         float ray = w.fleck > 0 ? w.fleck * rays.at(px, py) : 0;
         c = mix(c, w.light * 1.12f, 0.45f * ray);
         if (knot > 0) {
             float rings = 0.5f + 0.5f * std::sin(radius * 5200);
             c = mix(c, mix(w.dark * 0.55f, w.dark * 0.28f, rings), knot * 0.9f);
         }
-        float height = -0.00006f * late - 0.00016f * pore + 0.00002f * streak + 0.00001f * fiber;
-        float rough = w.gloss + 0.07f * streak + 0.16f * pore - 0.05f * late + 0.04f * patch;
+        float height = 0.00005f * late - 0.00026f * pore + 0.00004f * streak + 0.00003f * grain - 0.00003f * line + 0.00002f * fiber;
+        float rough = w.gloss + 0.1f * streak + 0.24f * pore - 0.1f * late + 0.07f * patch + 0.09f * grain + 0.08f * line;
         if (w.worn > 0) {
             float gray = w.worn * clamp01(0.75f + 0.4f * patch + 0.25f * streak), split = cracks.at(px, py);
             float light = 0.6f + 0.55f * (1 - late) + 0.25f * streak;
@@ -177,14 +183,14 @@ void addWood(std::vector<Kind>& all) {
     auto add = [&](const char* id, float size, Wood w, uint32_t seed, float shift = 1) {
         all.push_back({id, size, [=](int n) { return wood(n, size, w, seed); }, {Placement::lanes, w.boards, 0}});
     };
-    add("oak-natural", 1.0f, {rgb(0xc9a06c), rgb(0x8f6338), rgb(0x5a3b20), 0.0042f, 0.62f, 0.8f, 0.8f, 0.05f, 6}, 101);
+    add("oak-natural", 1.0f, {rgb(0xc9a06c), rgb(0x8f6338), rgb(0x5a3b20), 0.0042f, 0.62f, 0.8f, 0.8f, 0.05f, 6, 0, 0.54f}, 101);
     add("oak-planks-worn", 1.6f, {rgb(0xa67c4d), rgb(0x5d3c20), rgb(0x24160c), 0.0045f, 0.75f, 1, 0.4f, 0.35f, 10, 0.0022f, 0.62f, 0.12f, 0.34f, 0, 1}, 102);
-    add("walnut", 1.0f, {rgb(0x7f5638), rgb(0x3d2416), rgb(0x1d100a), 0.0052f, 0.8f, 0.7f, 0, 0.05f, 5, 0, 0.4f, 0, 0.22f, 0.05f}, 103);
-    add("pine-knotty", 1.0f, {rgb(0xe3bd80), rgb(0xb57a3a), rgb(0x9a672f), 0.0060f, 0.95f, 0.12f, 0, 0.75f, 7, 0.0006f, 0.5f, 0, 0.12f}, 104);
-    add("cherry", 1.0f, {rgb(0xb5693d), rgb(0x7c3a1d), rgb(0x59270f), 0.0048f, 0.45f, 0.25f, 0.35f, 0.03f, 5, 0, 0.32f, 0, 0.14f, 0.05f}, 105);
-    add("maple", 1.0f, {rgb(0xe8cda3), rgb(0xc39a65), rgb(0xa67c4c), 0.0050f, 0.36f, 0.15f, 0.25f, 0.03f, 6, 0, 0.36f, 0, 0.09f, 0.07f}, 106);
-    add("mahogany", 1.0f, {rgb(0x8c4526), rgb(0x4c1e10), rgb(0x260d06), 0.0062f, 0.45f, 0.85f, 0.2f, 0, 4, 0, 0.24f, 0, 0.12f, 0.12f}, 107);
-    add("ebony", 0.8f, {rgb(0x3a2d26), rgb(0x130e0c), rgb(0x070505), 0.0040f, 0.7f, 0.5f, 0, 0, 5, 0, 0.26f, 0, 0.2f}, 108);
+    add("walnut", 1.0f, {rgb(0x7f5638), rgb(0x3d2416), rgb(0x1d100a), 0.0052f, 0.8f, 0.7f, 0, 0.05f, 5, 0, 0.52f, 0, 0.22f, 0.05f}, 103);
+    add("pine-knotty", 1.0f, {rgb(0xdcbd8c), rgb(0xae7c48), rgb(0x8f6335), 0.0060f, 0.9f, 0.2f, 0, 0.75f, 7, 0.0006f, 0.6f, 0, 0.14f}, 104);
+    add("cherry", 1.0f, {rgb(0xb67a54), rgb(0x7d4a30), rgb(0x4d2a1a), 0.0048f, 0.55f, 0.45f, 0.35f, 0.03f, 5, 0, 0.52f, 0, 0.18f, 0.05f}, 105);
+    add("maple", 1.0f, {rgb(0xdfc8a4), rgb(0xb8936a), rgb(0x8d6a48), 0.0050f, 0.42f, 0.3f, 0.25f, 0.03f, 6, 0, 0.54f, 0, 0.12f, 0.05f}, 106);
+    add("mahogany", 1.0f, {rgb(0x87492f), rgb(0x4a2418), rgb(0x220e08), 0.0062f, 0.55f, 0.85f, 0.2f, 0, 4, 0, 0.46f, 0, 0.16f, 0.09f}, 107);
+    add("ebony", 0.8f, {rgb(0x3a2d26), rgb(0x130e0c), rgb(0x070505), 0.0040f, 0.7f, 0.5f, 0, 0, 5, 0, 0.44f, 0, 0.22f}, 108);
     add("teak-deck", 1.2f, {rgb(0xb27f4a), rgb(0x7a4b25), rgb(0x3f2612), 0.0050f, 0.6f, 0.7f, 0, 0, 12, 0.0052f, 0.55f, 0.18f, 0.2f, 0, 1}, 109);
     add("barn-wood", 1.6f, {rgb(0x95795a), rgb(0x4f3a28), rgb(0x1f1610), 0.0048f, 0.9f, 0.6f, 0, 0.55f, 9, 0.005f, 0.85f, 0.92f, 0.4f}, 110);
     auto plain = [&](const char* id, float size, std::function<Result(int)> make) { all.push_back({id, size, make, {Placement::blend, 0, 0}}); };
