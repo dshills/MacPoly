@@ -12,6 +12,7 @@ extension DocumentSnapshot {
             do {
                 try data.shapeKeys.validateShapeKeys()
                 try data.validateFaceControls()
+                try data.validateShapeAreas()
             } catch {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Object '\(object.name)': \(error.localizedDescription)")
             }
@@ -29,6 +30,31 @@ extension DocumentSnapshot {
     }
 }
 
+extension DocumentSnapshot {
+    /// Whether the project needs a version of MacPoly that blinks faces by itself.
+    func validateBlinking() throws -> Bool {
+        for object in objects.values where object.kind.meshData?.blinking != nil {
+            do { try object.kind.meshData?.validateBlinking() } catch {
+                throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Object '\(object.name)': \(error.localizedDescription)")
+            }
+        }
+        return hasBlinking
+    }
+}
+
+extension Blinking {
+    var packed: CanonicalJSONValue { .object(["keys": .array(keys.map { .string($0.uuidString) })]) }
+
+    static func unpack(_ value: CanonicalJSONValue?, member: String) throws -> Blinking? {
+        guard let value, !value.isNull else { return nil }
+        guard let list = value.objectValue?["keys"]?.arrayValue else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid automatic blinking.") }
+        return Blinking(keys: try list.map {
+            guard let id = $0.stringValue.flatMap(ShapeKeyID.init(uuidString:)) else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid automatic blinking.") }
+            return id
+        })
+    }
+}
+
 extension ShapeKey {
     /// Settings at their default are left out, so projects without them keep their bytes.
     func packTools(into result: inout [String: CanonicalJSONValue]) {
@@ -37,10 +63,11 @@ extension ShapeKey {
         if isMuted { result["muted"] = .bool(true) }
         if isSolo { result["solo"] = .bool(true) }
         if let basis { result["basis"] = .string(basis.uuidString) }
+        if let area { result["area"] = .object(["group": .string(area.group.uuidString), "inverted": .bool(area.inverted)]) }
     }
 
     static func unpackTools(_ object: [String: CanonicalJSONValue], member: String) throws
-        -> (range: ClosedRange<Double>, muted: Bool, solo: Bool, basis: ShapeKeyID?) {
+        -> (range: ClosedRange<Double>, muted: Bool, solo: Bool, basis: ShapeKeyID?, area: ShapeKeyArea?) {
         func fail(_ field: String) -> StorageError { .schemaValidationFailed(member: member, detail: "ShapeKey has invalid '\(field)'.") }
         func number(_ field: String, _ fallback: Double) throws -> Double {
             guard let value = object[field] else { return fallback }
@@ -59,7 +86,13 @@ extension ShapeKey {
             guard let id = value.stringValue.flatMap(ShapeKeyID.init(uuidString:)) else { throw fail("basis") }
             basis = id
         }
-        return (low...high, try flag("muted"), try flag("solo"), basis)
+        var area: ShapeKeyArea?
+        if let value = object["area"] {
+            guard let fields = value.objectValue, let group = fields["group"]?.stringValue.flatMap(VertexGroupID.init(uuidString:)),
+                  let inverted = fields["inverted"]?.boolValue else { throw fail("area") }
+            area = ShapeKeyArea(group, inverted: inverted)
+        }
+        return (low...high, try flag("muted"), try flag("solo"), basis, area)
     }
 }
 

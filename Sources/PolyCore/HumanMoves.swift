@@ -7,23 +7,34 @@ public enum HumanMove: String, Sendable, CaseIterable, Codable, Identifiable {
     case idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip
     case swordReady, swordSlash, twoHandReady, twoHandChop
     case bowReady, bowShot, staffReady, staffStrike
+    case rifleReady, rifleAim, rifleFire, rifleReload, rifleRun
+    case pistolReady, pistolAim, pistolFire, pistolReload, pistolRun
     public var id: String { rawValue }
     /// “backFlip” becomes “Back Flip”.
     public var title: String { rawValue.reduce(into: "") { $0 += $1.isUppercase ? " \($1)" : $0.isEmpty ? $1.uppercased() : String($1) } }
     /// What a new character gets when nothing else is asked for.
     public static let basic: [HumanMove] = [.idle, .walk, .run, .jump, .attack]
     public var isFlip: Bool { self == .frontFlip || self == .backFlip || self == .sideFlip }
-    public var loops: Bool { [.idle, .walk, .run, .swordReady, .twoHandReady, .bowReady, .staffReady].contains(self) }
+    public var loops: Bool { [.idle, .walk, .run, .swordReady, .twoHandReady, .bowReady, .staffReady, .rifleReady, .rifleAim, .rifleRun, .pistolReady, .pistolAim, .pistolRun].contains(self) }
     /// The moves that hold something, and in how many hands.
     public var handsOnWeapon: Int {
         switch self {
         case .swordReady, .swordSlash, .bowReady, .bowShot: 1
         case .twoHandReady, .twoHandChop, .staffReady, .staffStrike: 2
-        default: 0
+        case .pistolRun: 1
+        default: gun == nil ? 0 : 2
         }
     }
     /// A bow is held in the left hand, and everything else in the right one.
     public var isBow: Bool { self == .bowReady || self == .bowShot }
+    /// The gun that a move holds.
+    public var gun: HumanGun? {
+        switch self {
+        case .rifleReady, .rifleAim, .rifleFire, .rifleReload, .rifleRun: .rifle
+        case .pistolReady, .pistolAim, .pistolFire, .pistolReload, .pistolRun: .pistol
+        default: nil
+        }
+    }
 
     public enum Style: String, Sendable, CaseIterable, Codable, Identifiable {
         case natural, bouncy, heavy
@@ -45,6 +56,8 @@ public struct HumanMotion: Sendable {
     /// How high a jump lifts the body, in meters.
     public let height: Double?
     public let poses: [(frame: Int, change: PoseChange)]
+    /// Where the moving parts of a gun are, one for each pose. Empty for moves without a gun.
+    public var gun: [HumanGun.Parts] = []
 }
 
 /// What a move says about one moment, in units of the body. Angles are in degrees.
@@ -66,6 +79,12 @@ struct Moment {
     var handle = 0.0
     /// How far each elbow is lifted out and back, from 0 to 1, as when a bow is drawn.
     var elbows = [0.0, 0.0]
+    /// Where the barrel of a gun in the right hand points: to the left, up and forward. Zero means there is no gun.
+    var barrel = SIMD3<Double>.zero
+    /// How far the gun leans over to the left, in degrees.
+    var cant = 0.0
+    /// The left hand holds this spot of the gun, from the grip to the left, up and along the barrel, in arm lengths. At 0 it goes its own way.
+    var support = 0.0, spot = SIMD3<Double>.zero
 
     struct Step {
         /// Where the ankle is, measured from where it rests, in leg lengths: outward, up and forward.
@@ -84,6 +103,7 @@ struct Moment {
             func three(_ v: SIMD3<Double>) -> [Double] { [v.x, v.y, v.z] }
             return three(hips) + three(hipTurn) + three(chestTurn) + three(headTurn)
                 + feet.flatMap { three($0.ankle) + [$0.pitch, $0.toesFlat, $0.out] } + hands.flatMap(three) + blades.flatMap(three) + grips + [handle] + elbows
+                + three(barrel) + [cant, support] + three(spot)
         }
         set {
             var at = 0
@@ -96,6 +116,7 @@ struct Moment {
             for i in 0..<2 { grips[i] = one() }
             handle = one()
             for i in 0..<2 { elbows[i] = one() }
+            barrel = three(); cant = one(); support = one(); spot = three()
         }
     }
 }
@@ -191,24 +212,7 @@ struct Mover {
     /// Turns that carry a limb from rest so that it ends at `goal`, bent toward the pole as the armature's own IK does.
     private func limb(_ a: JointID, _ b: JointID, _ c: JointID, from root: SIMD3<Double>, to goal: SIMD3<Double>, pole: (rest: SIMD3<Double>, now: SIMD3<Double>))
         -> (upper: Quatd, lower: Quatd, end: SIMD3<Double>) {
-        let l1 = simd_distance(rest(a), rest(b)), l2 = simd_distance(rest(b), rest(c))
-        func bend(_ root: SIMD3<Double>, _ dir: SIMD3<Double>, _ pole: SIMD3<Double>) -> SIMD3<Double> {
-            let out = (pole - root) - dir * simd_dot(pole - root, dir)
-            return out.normalized() ?? body.forward
-        }
-        func frame(_ bone: SIMD3<Double>, _ hinge: SIMD3<Double>) -> Quatd {
-            let y = bone.normalized() ?? body.up, x = (hinge - y * simd_dot(hinge, y)).normalized() ?? body.side
-            return .fromRotationMatrix(simd_double3x3(columns: (x, y, simd_cross(x, y))))
-        }
-        let toGoal = goal - root, dir = toGoal.normalized() ?? -body.up
-        let d = min(max(simd_length(toGoal), abs(l1 - l2) * 1.001 + 1e-9), (l1 + l2) * 0.99999)
-        let way = bend(root, dir, pole.now), cosine = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)
-        let joint = root + dir * (l1 * cosine) + way * (l1 * max(0, 1 - cosine * cosine).squareRoot()), end = root + dir * d
-        let hinge = simd_cross(dir, way)
-        let home = (rest(c) - rest(a)).normalized() ?? -body.up, still = simd_cross(home, bend(rest(a), home, pole.rest))
-        let upper = frame(joint - root, hinge) * frame(rest(b) - rest(a), still).inverse
-        let lower = frame(end - joint, hinge) * frame(rest(c) - rest(b), still).inverse
-        return (upper, lower, end)
+        LimbSolver(root: rest(a), middle: rest(b), end: rest(c), side: body.side, up: body.up, forward: body.forward).solve(from: root, to: goal, pole: pole)
     }
 
     func change(_ m: Moment) -> PoseChange { pose(m).change }
@@ -225,6 +229,7 @@ struct Mover {
 
     /// The bones for a moment, and where each joint is then.
     func pose(_ m: Moment) -> (change: PoseChange, places: [JointID: SIMD3<Double>]) {
+        if m.barrel != .zero { let p = withGun(m); return (p.change, p.places) }
         guard m.handle > 0.01 else { let p = place(m, left: nil); return (p.change, p.places) }
         // The left hand goes where the right hand has the handle. Its own turn moves its wrist, so it takes a few looks.
         // When that is out of reach, the handle comes closer.
@@ -253,7 +258,7 @@ struct Mover {
         return (made.change, made.places)
     }
 
-    private func place(_ m: Moment, left: SIMD3<Double>?) -> (change: PoseChange, places: [JointID: SIMD3<Double>], turns: [JointID: Quatd]) {
+    func place(_ m: Moment, left: SIMD3<Double>?) -> (change: PoseChange, places: [JointID: SIMD3<Double>], turns: [JointID: Quatd]) {
         let rig = body.skeleton, hips = turn(m.hipTurn), chest = turn(m.chestTurn), head = turn(m.headTurn)
         // How each part is turned from rest, in the world. Bones that are not named go along with their parent.
         var turned = [body.hips: hips, body.chest: chest, body.head: head]
@@ -290,7 +295,14 @@ struct Mover {
                     turned[side.forearm] = arm.lower
                     goals[side.hand] = arm.end
                     let hold = hold(isLeft: isLeft)
-                    if let blade = world(m.blades[isLeft && m.handle > 0.01 ? 1 : i]).normalized() {
+                    if !isLeft, m.barrel != .zero {
+                        // A gun says how the whole hand is turned. Half of the roll happens in the forearm.
+                        let full = gunTurn(m) * gunHand.inverse, along = arm.lower.rotate(hold.fingers), thumb = arm.lower.rotate(hold.thumb), wanted = full.rotate(hold.thumb)
+                        let flat = (wanted - along * simd_dot(wanted, along)).normalized() ?? thumb
+                        let roll = atan2(simd_dot(simd_cross(thumb, flat), along), simd_dot(thumb, flat)) * 180 / .pi
+                        turned[side.forearm] = Quatd(axis: along, angleDegrees: roll / 2) * arm.lower
+                        turned[side.hand] = full
+                    } else if let blade = world(m.blades[isLeft && m.handle > 0.01 ? 1 : i]).normalized() {
                         // The forearm rolls until the thumb lies toward the blade, and the wrist bends the rest of the way, as far as a wrist can.
                         let along = arm.lower.rotate(hold.fingers), thumb = arm.lower.rotate(hold.thumb)
                         // A blade in line with the forearm says nothing about the roll, so there the hand turns back to how it rests.
@@ -331,7 +343,7 @@ func ease(_ x: Double) -> Double { let t = min(max(x, 0), 1); return t * t * (3 
 private func wave(_ phase: Double, peak: Double = 0) -> Double { cos(2 * .pi * (phase - peak)) }
 
 /// Numbers for a walk or a run. Lengths are in legs.
-private struct Gait {
+struct Gait {
     /// Ground covered by one full cycle, and how fast. A speed of one covers a leg in the time a leg takes to swing.
     var stride: Double, pace: Double
     /// Share of a cycle that a foot stands on the ground.
@@ -400,6 +412,8 @@ public extension HumanBones {
         case .swordSlash, .twoHandChop: return strike(move, style, speed, mover, fps)
         case .bowReady, .bowShot: return bow(move, style, speed, mover, fps)
         case .staffReady, .staffStrike: return staff(move, style, speed, mover, fps)
+        case .rifleRun, .pistolRun: return try gunRun(move, .run(style), speed, mover, fps)
+        case .rifleReady, .rifleAim, .rifleFire, .rifleReload, .pistolReady, .pistolAim, .pistolFire, .pistolReload: return gunMove(move, style, speed, mover, fps)
         }
     }
 
@@ -413,7 +427,8 @@ public extension HumanBones {
         return long > 0.985 ? out * (0.985 / long) : out
     }
 
-    private func gait(_ move: HumanMove, _ g: Gait, _ speed: Double, _ mover: Mover, _ fps: Int) throws -> HumanMotion {
+    /// `carry` places the hands when they hold something.
+    internal func gait(_ move: HumanMove, _ g: Gait, _ speed: Double, _ mover: Mover, _ fps: Int, carry: ((inout Moment, Double) -> Void)? = nil) throws -> HumanMotion {
         let leg = mover.size.leg, gravity = 9.81
         // A faster walk takes longer steps as well as quicker ones, as people do.
         let stride = g.stride * min(speed.squareRoot(), 1.25), pace = g.pace * speed * (gravity * leg).squareRoot()
@@ -466,6 +481,7 @@ public extension HumanBones {
                 hand.y -= (move == .run ? 0.13 : 0.06) * sin(.pi * s)
                 m.hands[i] = clear(hand, mover.size)
             }
+            carry?(&m, t)
             return m
         }
         // The hips ride as high as both legs allow at every moment of the cycle.

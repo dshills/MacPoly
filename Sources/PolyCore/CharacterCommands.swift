@@ -30,7 +30,7 @@ public struct MadeMove: Sendable {
 public extension DocumentSnapshot {
     /// Adds a figure with bones, weights, colors and ready moves in one undo step. It stands on the floor at `place` and faces +Z, turned by `turn` degrees.
     func characterCommand(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), skeletonID: SkeletonID = SkeletonID(), at place: SIMD3<Double> = .zero, turn: Double = 0,
-                          expressions: Bool = true, moves: HumanMoveSettings = .init()) throws -> (command: DocumentCommand, skeletonID: SkeletonID, moves: [MadeMove]) {
+                          expressions: Bool = true, blinks: Bool = true, moves: HumanMoveSettings = .init()) throws -> (command: DocumentCommand, skeletonID: SkeletonID, moves: [MadeMove]) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw PolyCoreError.invalidOperation("Give the character a name.") }
         guard !objects.values.contains(where: { $0.name.lowercased() == name.lowercased() }) else {
@@ -47,14 +47,16 @@ public extension DocumentSnapshot {
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = [], ownColors = Set<MaterialID>()
         for part in made.slots {
             let color = body.colors[part] ?? .one
-            let material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
+            var material = MaterialResource(name: "\(name) \(part.title)", baseColorFactor: [color.x, color.y, color.z, 1], metallicFactor: 0, roughnessFactor: part.roughness)
+            if part == .brows, body.browsFollowHair, let hair = made.slots.firstIndex(of: .hair), slots.indices.contains(hair), let source = slots[hair] { material.colorLink = ColorLink(source, shade: ColorLink.brows) }
             commands.append(.createMaterial(material: material))
             slots.append(material.id)
-            if color != CharacterBody.ordinaryColor(part, body.detail) { ownColors.insert(material.id) }
+            if color != CharacterBody.ordinaryColor(part, body.detail), material.colorLink == nil { ownColors.insert(material.id) }
         }
         let face = expressions ? body.face(made) : ([], [])
-        let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, 
-                                 kind: .mesh(.init(meshID: made.mesh.meshID, materialSlots: slots, shapeKeys: face.0, faceControls: face.1)))
+        var data = MeshObjectData(meshID: made.mesh.meshID, materialSlots: slots, shapeKeys: face.0, faceControls: face.1)
+        if blinks, expressions { data.blinking = Blinking(keys: data.blinkKeys) }
+        let object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(data))
         commands += [.addObject(object: object, mesh: made.mesh, meshName: name), .createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: objectID, binding: MeshSkinBinding(skeletonID: skeletonID, vertexWeights: made.binding.vertexWeights))]
         var clips = [MadeMove]()
         if !moves.moves.isEmpty {
@@ -67,7 +69,8 @@ public extension DocumentSnapshot {
             // The figure takes the skin, hair and clothes of the palette, unless it was given colors of its own.
             var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: self, selection: .init()).get().snapshot
             scene.revision = revision
-            for case let id? in slots { if let material = scene.materials[id] { shared.join(material, owner: name, adopts: !ownColors.contains(id)) } }
+            // Brows go with the hair, unless the palette has a color named Brows.
+            for case let id? in slots { if let material = scene.materials[id], material.colorLink == nil || shared.swatch(named: "Brows") != nil { shared.join(material, owner: name, adopts: !ownColors.contains(id)) } }
             // One change from here to the finished figure. Binding gives new IDs each time, so these steps cannot run twice.
             let done = try scene.applying(shared)
             return (.batch(commands: [.applyLibrary(LibraryTransition(before: self, after: done, label: "Add \(name)")), .selectObjects(ids: [objectID])], label: "Add \(name)"), rig.id, clips)
@@ -76,22 +79,24 @@ public extension DocumentSnapshot {
     }
 
     /// Gives an armature of a person ready moves, one clip for each, in one undo step. Clips are named after `name`, such as "Hero Walk".
-    func humanMovesCommand(_ settings: HumanMoveSettings, skeletonID: SkeletonID, name: String? = nil) throws -> (command: DocumentCommand, moves: [MadeMove]) {
+    /// The pieces of a gun move along in the clips that use it. Without `gun`, that is the one the character holds.
+    func humanMovesCommand(_ settings: HumanMoveSettings, skeletonID: SkeletonID, name: String? = nil, gun: GunObjects? = nil) throws -> (command: DocumentCommand, moves: [MadeMove]) {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         guard !settings.moves.isEmpty else { throw PolyCoreError.invalidOperation("Name at least one move: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")).") }
         guard Set(settings.moves).count == settings.moves.count else { throw PolyCoreError.invalidOperation("Name each move once.") }
         let body = try HumanBones(rig), size = BodyMeasure(body, in: self), owner = name ?? moveOwner(of: rig)
+        let guns = gun.map { [$0] } ?? heldGuns(skeletonID: skeletonID).map(\.pieces)
         var scene = self, commands = [DocumentCommand](), made = [MadeMove]()
         func add(_ command: DocumentCommand) throws {
             scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
             commands.append(command)
         }
         for move in settings.moves {
-            let title = "\(owner) \(move.title)", old = clips.values.filter { $0.name.lowercased() == title.lowercased() }
+            let gun = guns.first { $0.gun == move.gun }, title = "\(owner) \(move.title)", old = clips.values.filter { $0.name.lowercased() == title.lowercased() }
             var id = ClipID()
             if let first = old.first {
                 guard settings.replaces else { throw PolyCoreError.invalidOperation("The project already has a clip named “\(first.name)”. Ask to replace it, or rename it.") }
-                guard old.count == 1, onlyMoves(rig, in: first) else {
+                guard old.count == 1, onlyMoves(rig, gun, in: first) else {
                     throw PolyCoreError.invalidOperation("“\(first.name)” also moves other things, so it was not replaced. Rename it first.")
                 }
                 id = first.id
@@ -99,7 +104,13 @@ public extension DocumentSnapshot {
             }
             let motion = try body.motion(move, style: settings.style, speed: settings.speed, size: size, fps: settings.fps)
             let keys = PoseKeys(poses: motion.poses, isSmooth: true, loopFrame: move.loops ? motion.frames : nil)
-            try add(try scene.poseKeysCommand(keys, skeletonID: skeletonID, clip: AnimationClip(id: id, name: title, fps: settings.fps, startFrame: 0, endFrame: 0), label: title))
+            let clip = AnimationClip(id: id, name: title, fps: settings.fps, startFrame: 0, endFrame: 0)
+            try add(try scene.poseKeysCommand(keys, skeletonID: skeletonID, clip: clip, label: title))
+            if let gun {
+                let places = Dictionary(uniqueKeysWithValues: [gun.bolt, gun.magazine].compactMap { $0 }.compactMap { id in scene.objects[id].map { (id, $0.transform) } })
+                let keys = gun.keys(motion, clip: clip, size: size, places: places)
+                if !keys.isEmpty { try add(.batch(commands: keys, label: title)) }
+            }
             made.append(MadeMove(clipID: id, name: title, motion: motion))
         }
         // Replacing the clip that is showing keeps it showing.
@@ -122,6 +133,12 @@ public extension DocumentSnapshot {
         return (bone.name, place.transformPoint(hold.place), way(hold.blade), way(hold.palm), way(hold.fingers))
     }
 
+    /// How a gun lies in the right hand at rest, in world space, and how large it has to be for these arms. Lengths are in meters.
+    func gunGrip(_ gun: HumanGun, skeletonID: SkeletonID) throws -> (bone: String, position: SIMD3<Double>, barrel: SIMD3<Double>, up: SIMD3<Double>, measure: HumanGun.Measure)? {
+        guard let rig = skeletons[skeletonID], let hold = try weaponGrip(skeletonID: skeletonID) else { return nil }
+        return (hold.bone, hold.position, hold.fingers, hold.direction, gun.measure(BodyMeasure(try HumanBones(rig), in: self)))
+    }
+
     /// The figure that follows this armature, or the armature's own name without "Rig".
     private func moveOwner(of rig: SkeletonResource) -> String {
         let followers = objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == rig.id }
@@ -131,13 +148,14 @@ public extension DocumentSnapshot {
     }
 
     /// Cues for picking up and letting go are curves in the clip as well.
-    internal func onlyMoves(_ rig: SkeletonResource, in clip: AnimationClip) -> Bool {
+    internal func onlyMoves(_ rig: SkeletonResource, _ gun: GunObjects? = nil, in clip: AnimationClip) -> Bool {
         guard propertyAnimation?.curves.contains(where: { $0.clipID == clip.id }) != true else { return false }
         let goals = Set(rig.ikConstraints.flatMap(\.objectIDs))
         return clip.action?.layers.isEmpty ?? true && clip.tracks.allSatisfy { track in
             switch track.target {
             case .jointRotation(let id, _), .jointTranslation(let id, _), .jointScale(let id, _): id == rig.id
-            case .objectTranslation(let id): goals.contains(id)
+            case .objectTranslation(let id): goals.contains(id) || id == gun?.bolt || id == gun?.magazine
+            case .objectRotation(let id): id == gun?.magazine
             default: false
             }
         }

@@ -37,7 +37,7 @@ struct QuadRemeshSheet: View {
         let work = Task.detached(priority: .userInitiated) {
             defer { report.finish() }
             let source = destination == .newObject
-                ? try SceneEvaluator().evaluatedMesh(objectID: id, in: scene)
+                ? try SceneEvaluator(particles: .hidden).evaluatedMesh(objectID: id, in: scene)
                 : scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }
             guard let source else { throw PolyCoreError.objectNotFound(id) }
             try Task.checkCancellation()

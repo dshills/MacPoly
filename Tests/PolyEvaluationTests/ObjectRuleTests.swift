@@ -465,9 +465,9 @@ final class ObjectRuleTests: XCTestCase {
     // MARK: - Cost
 
     func testObjectsDoNotGrow() {
-        // Both numbers were measured in the version before there were rules.
+        // The first number was measured in the version before there were rules. The second is the limit for every feature together.
         XCTAssertEqual(MemoryLayout<ObjectConstraintKind>.size, 82, "Other constraints stay as small as they were.")
-        XCTAssertEqual(MemoryLayout<SceneObject>.size, 432, "So do objects.")
+        XCTAssertLessThanOrEqual(MemoryLayout<SceneObject>.size, 432, "So do objects.")
     }
 
     /// Twenty objects on 100,000 triangles. The ground is prepared once, also when it moves as a whole.

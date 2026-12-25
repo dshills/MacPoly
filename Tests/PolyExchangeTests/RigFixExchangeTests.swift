@@ -52,11 +52,23 @@ enum OldRigProject {
 
     static func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
+    /// The file as it was before clips noted their frame rate, so that the baseline still covers everything else.
+    static func withoutRate(_ glb: Data) throws -> Data {
+        let bytes = Data(glb), old = bytes.dropFirst(12).prefix(4).enumerated().reduce(0) { $0 + Int($1.element) << (8 * $1.offset) }
+        var json = Data(bytes[20..<20 + old])
+        let note = try XCTUnwrap(json.range(of: Data(#""extras":{"macpolyFramesPerSecond":24},"#.utf8)), "The clip notes its rate.")
+        json.removeSubrange(note)
+        while json.last == 0x20 { json.removeLast() }
+        while json.count % 4 != 0 { json.append(0x20) }
+        func word(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
+        return bytes[0..<8] + word(bytes.count - old + json.count) + word(json.count) + bytes[16..<20] + json + bytes[(20 + old)...]
+    }
+
     /// Name and hash of each exported file and each member of the saved package.
     static func digests(_ doc: DocumentSnapshot) throws -> [(name: String, hash: String)] {
         var result = [(name: String, hash: String)]()
         let report = GLBExporter.preflightGLBExport(snapshot: doc)
-        result.append(("glb", hash(try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes)).data)))
+        result.append(("glb", hash(try withoutRate(GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: report.requiredLossCodes)).data))))
         result.append(("fbx", hash(try FBXExporter(doc, options: .init()).scene.encoded())))
         let place = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
         defer { try? FileManager.default.removeItem(at: place) }

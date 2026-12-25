@@ -955,6 +955,7 @@ public struct SceneTreeView: View {
 
     private func iconName(for object: SceneObject) -> String {
         if let volume = object.volume { return volume.kind.symbol }
+        if let force = object.forceField { return force.kind.symbol }
         switch object.kind {
         case .mesh: return "cube.fill"
         case .empty: return "plus.viewfinder"
@@ -974,6 +975,7 @@ public struct SceneTreeView: View {
 
     private func kindLabel(for object: SceneObject) -> String {
         if let volume = object.volume { return volume.kind.title }
+        if object.forceField != nil { return "Force" }
         switch object.kind {
         case .mesh: return "Mesh"
         case .empty: return "Empty"

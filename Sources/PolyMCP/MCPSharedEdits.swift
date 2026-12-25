@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 
 extension MCPToolRegistry {
     static let sharingSchemas: [MCPToolSchema] = {
@@ -54,7 +55,7 @@ extension MCPToolRegistry {
                                         "documentID": .string(scene.documentID.uuidString), "revision": .int(Int64(scene.revision))])
         let plan: AutomationPlan
         do {
-            plan = try AutomationRegistry.prepare(JSONEncoder().encode(request), snapshot: scene, selection: await host.readSelection(), services: .evaluated(), cancelled: { Task.isCancelled })
+            plan = try AutomationRegistry.prepare(JSONEncoder().encode(request), snapshot: scene, selection: await host.readSelection(), services: .traced(), cancelled: { Task.isCancelled })
         } catch let error as CancellationError { throw error } catch {
             throw MCPToolError(code: "INVALID_ARGUMENTS", message: "\(error.localizedDescription) Nothing was changed.", suggestedAction: "Correct the value and call the tool again.")
         }

@@ -141,11 +141,14 @@ public struct InspectorView: View {
                             case .mesh(let mData):
                                 let hair = HairSection(editor: editorState, object: obj)
                                 if hair.isOnCharacter { hair.onlyActive(in: editorState) }
+                                OutfitSection(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
                                 ShapeSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 SelectedEdgesSection(editor: editorState, object: obj)
                                 modifierStackSection(obj: obj, meshData: mData)
                                 VertexGroupsSection(editor: editorState, object: obj, data: mData).onlyActive(in: editorState)
                                 PhysicsSection(editor: editorState)
+                                ParticleSection(editor: editorState)
+                                ShatterSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 MotionCacheSection(editor: editorState, object: obj).onlyActive(in: editorState)
                                 sharedMeshSection(obj: obj, meshData: mData)
                                 ShapeKeyPanel(editor: editorState, object: obj).id(obj.id).onlyActive(in: editorState)
@@ -160,6 +163,7 @@ public struct InspectorView: View {
                                 lightSection(obj: obj, light: light).environment(\.shared, editorState.sharing.context(.settings, in: editorState))
                             case .empty:
                                 if let volume = obj.volume { VolumeSection(editor: editorState, id: obj.id, volume: volume).onlyActive(in: editorState) }
+                                else { ForceSection(editor: editorState) }
                             }
                             if obj.kind.meshData != nil { GameAssetSection(editor: editorState, object: obj).onlyActive(in: editorState) }
                             objectConstraintsSection(obj).onlyActive(in: editorState).id("macpoly.rules")
@@ -340,6 +344,8 @@ public struct InspectorView: View {
                     MeshToolControls(editor: editorState, tool: tool, values: values)
                 case .budget(let budget):
                     TriangleBudgetControls(editor: editorState, session: budget)
+                case .volumeMesh(let session):
+                    VolumeMeshControls(editor: editorState, session: session)
                 case .knife(let first, let active):
                     editFactor("First", first, range: 0.001...0.999) { editorState.updateKnifePreview(first: $0, active: active) }
                     editFactor("Active", active, range: 0.001...0.999) { editorState.updateKnifePreview(first: first, active: $0) }
@@ -542,6 +548,7 @@ public struct InspectorView: View {
             case .camera: return ("video.fill", AppleStudioPalette.cameraTint, "Camera")
             case .empty:
                 if let kind = obj.volume?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, kind.title) }
+                if let kind = obj.forceField?.kind { return (kind.symbol, AppleStudioPalette.emptyTint, "Force") }
                 return ("point.topleft.down.curvedto.point.bottomright.up", AppleStudioPalette.emptyTint, "Empty")
             }
         }()
@@ -1425,6 +1432,7 @@ public struct InspectorView: View {
             .font(.caption)
 
         case .particleEmitter(let preset, let count, let speed, let spreadDegrees, let gravity, let particleSize, let lifetime, let seed, let keepBase):
+            StudioHint("A ready-made loop that ignores forces and obstacles. For particles that react to the scene, use Particles further down.")
             Picker("Preset", selection: Binding(
                 get: { preset },
                 set: { p in
@@ -1634,7 +1642,21 @@ public struct InspectorView: View {
 
                     Divider()
 
-                    // 5. High-to-Low Map Baker
+                    // 5. Fog in the shape of the mesh
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Into Fog")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Button("Turn into Fog…") { editorState.executeCommand(id: "volume.fromMesh") }
+                            .controlSize(.small)
+                            .buttonStyle(.bordered)
+                            .help("Turns the selected meshes into fog of the same shape. You see it at once.")
+                            .accessibilityIdentifier("macpoly.inspector.meshToFog")
+                    }
+
+                    Divider()
+
+                    // 6. High-to-Low Map Baker
                     VStack(alignment: .leading, spacing: 5) {
                         Text("High-to-Low Map Baker")
                             .font(.caption.weight(.semibold))

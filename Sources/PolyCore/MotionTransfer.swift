@@ -111,7 +111,7 @@ public enum MotionTransfer {
 
     static func flat(_ v: SIMD3<Double>) -> SIMD3<Double> { [v.x, 0, v.z] }
     static func ease(_ x: Double) -> Double { let t = min(max(x, 0), 1); return t * t * (3 - 2 * t) }
-    static func median(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.sorted()[values.count / 2] }
+    public static func median(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.sorted()[values.count / 2] }
 
     /// Works `motion` out for `target`. Nothing here knows about documents or files.
     /// `outline` holds points of the skin around each bone at rest, in the world, so that a figure that lies down lies on the floor.

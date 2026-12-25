@@ -8,9 +8,9 @@ struct ExchangeOptions: Sendable, Equatable {
     static let help = """
     Usage: macpoly exchange profiles [--json]
            macpoly exchange preflight <scene.macpoly> --format <extension> [--frame N] [--sidecars | --draco-bits N]
-                   [--engine gltf|unreal|unity|godot] [--json]
+                   [--engine gltf|unreal|unity|godot] [--join-colors] [--no-blinking] [--json]
            macpoly exchange export <scene.macpoly> --format <extension> --output <file>
-                   [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot]
+                   [--frame N] [--sidecars | --draco-bits N] [--engine gltf|unreal|unity|godot] [--join-colors] [--no-blinking]
                    [--allow-loss code,code] [--overwrite] [--json]
            macpoly exchange import <file> --output <new.macpoly> [--root <directory> | --svg-curves]
                    [--static] [--unit meters|centimeters|millimeters] [--choose part=version] [--json]
@@ -24,7 +24,7 @@ struct ExchangeOptions: Sendable, Equatable {
 
            macpoly exchange game-asset <scene.macpoly> --object <name|UUID> --output <new.macpoly>
                    [--lods 0.5,0.25 | --lod-objects name,name] [--screen 0.5,0.25] [--cull 0.02]
-                   [--collision box,sphere,capsule,convex,mesh] [--collision-objects name,name] [--json]
+                   [--collision hollow,box,sphere,capsule,convex,mesh] [--collision-objects name,name] [--json]
 
     Use --sidecars for OBJ material libraries and --root to authorize referenced assets.
     Use --draco-bits 8...20 for lossy sequential Draco position and UV0 compression in GLB or glTF.
@@ -33,9 +33,13 @@ struct ExchangeOptions: Sendable, Equatable {
     Use --choose once for each version of a USD part, such as --choose "/Car{color}=red". The notes of an import list them.
     motion-save writes where every point of a mesh goes during the active clip. motion-open plays such a file on the mesh.
     Use --svg-curves for editable Bézier models at 90 px/in with the origin at bottom left.
+    Use --no-blinking when the game blinks the eyes of characters itself.
     Use --engine for the detail level and collision names an engine expects. GLB and glTF default
     to MSFT_lod and OMI physics. FBX defaults to Unreal Engine.
+    Use --join-colors to put plain colors into one small picture, so that they share one material
+    in GLB, glTF and FBX files. The scene stays as it is.
     game-asset replaces the object's detail levels and collision. Omit both to remove them.
+    Use --collision hollow for an arch, a hut or a chair. It fits several hulls and keeps the openings free.
     Collision objects act as convex hulls placed where they stand around the object.
     Import always creates a verified new package. Export requires explicit loss codes.
     """
@@ -54,6 +58,8 @@ struct ExchangeOptions: Sendable, Equatable {
     var frame: Int?
     var approved = Set<ExchangeLossCode>()
     var sidecars = false
+    var joinsColors = false
+    var blinking = true
     var dracoBits: Int?
     var engine: GameAssetConvention?
     var asset = GameAssetRequest()
@@ -82,6 +88,8 @@ struct ExchangeOptions: Sendable, Equatable {
             guard seen.insert(token).inserted || token == "--choose" else { throw invalid }
             if token == "--json" { continue }
             if token == "--sidecars", op == .export || op == .preflight { sidecars = true; continue }
+            if token == "--join-colors", op == .export || op == .preflight { joinsColors = true; continue }
+            if token == "--no-blinking", op == .export || op == .preflight { blinking = false; continue }
             if token == "--svg-curves", op == .import { svgCurves = true; continue }
             if token == "--static", op == .import { staticOnly = true; continue }
             if token == "--overwrite", op == .export { overwrite = true; continue }
@@ -141,6 +149,7 @@ struct ExchangeOptions: Sendable, Equatable {
         let isUSD = [ExchangeFormat.usd, .usda, .usdc, .usdz].contains { $0 == format }
         guard let format, dracoBits == nil || format == .glb || format == .gltf,
               engine.map({ GameAssetConvention.supported(by: format).contains($0) }) ?? true,
+              !joinsColors || !GameAssetConvention.supported(by: format).isEmpty,
               !sidecars || format == .obj, !svgCurves || (format == .svg && root == nil), !staticOnly || format == .fbx || format == .abc || isUSD, unit == nil || format == .abc, versions.isEmpty || isUSD,
               op != .export || output?.pathExtension.lowercased() == format.rawValue else { throw invalid }
     }
@@ -264,13 +273,14 @@ enum ExchangeCommand {
                 let doc = try PackageReader().read(at: input)
                 guard !doc.requiresRepair else { throw ExchangeError.invalidInput("Repair the package before exporting.") }
                 hash = doc.snapshot.semanticHash()
-                let check = ExchangeRegistry.preflight(format, snapshot: doc.snapshot, frame: options.frame, sidecars: options.sidecars, dracoBits: options.dracoBits, gameAssets: options.engine)
+                let scene = options.blinking ? doc.snapshot : doc.snapshot.withoutBlinking()
+                let check = ExchangeRegistry.preflight(format, snapshot: scene, frame: options.frame, sidecars: options.sidecars, dracoBits: options.dracoBits, gameAssets: options.engine, joinsColors: options.joinsColors)
                 report = check
                 if check.isBlocked { throw ExchangeError.blocked(check) }
                 if options.operation == .export, let dest = options.output, let kind = CLIOutputKind(rawValue: format.rawValue) {
-                    report = try ExchangeRegistry.write(format, snapshot: doc.snapshot, to: dest, frame: options.frame,
+                    report = try ExchangeRegistry.write(format, snapshot: scene, to: dest, frame: options.frame,
                         approved: options.approved, sidecars: options.sidecars, overwrite: options.overwrite,
-                        dracoBits: options.dracoBits, gameAssets: options.engine)
+                        dracoBits: options.dracoBits, gameAssets: options.engine, joinsColors: options.joinsColors)
                     outputs = [.init(path: dest.path, kind: kind)]
                 }
             }

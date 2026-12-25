@@ -18,7 +18,7 @@ struct StudioGuide: Equatable {
         }
     }
 
-    enum Subject: Equatable { case nothing, mesh, curve, camera, light, picture, lockedPicture, joint, spring, fog, smoke, other }
+    enum Subject: Equatable { case nothing, mesh, curve, camera, light, picture, lockedPicture, joint, spring, fog, smoke, force(turns: Bool), other }
 
     enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), area(gradient: Bool), human }
 
@@ -34,6 +34,8 @@ struct StudioGuide: Equatable {
         var toolPreview: String?
         /// False for a tool without a number to drag or type.
         var toolTakesValue = true
+        /// What dragging in the canvas does, for tools that take no typed value.
+        var toolDrag: String?
         /// The tool has choices in the panel.
         var toolHasChoices = false
         /// The number of points clicked while the knife is out.
@@ -62,6 +64,8 @@ struct StudioGuide: Equatable {
         /// Set while a brush paints color onto the object.
         var isPainting = false
         var isUnwrapping = false
+        /// The object whose breaking point the next click chooses.
+        var breaking: String?
         var tool = "Move"
         /// What pressing Simulate would do for the scene. Nil when there is no need to.
         var physicsRun: String?
@@ -85,13 +89,15 @@ struct StudioGuide: Equatable {
         func command(_ text: String, _ id: String) -> Step { Step(text, key: now.shortcut(id), command: id) }
 
         if let tool = now.toolPreview {
-            steps = [Step(now.toolTakesValue ? "Move the pointer or type a value to set \(tool)"
-                : now.toolHasChoices ? "Choose what \(tool) does in the panel" : "This is what \(tool) does"), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
+            steps = [Step(now.toolDrag ?? (now.toolTakesValue ? "Move the pointer or type a value to set \(tool)"
+                : now.toolHasChoices ? "Choose what \(tool) does in the panel" : "This is what \(tool) does")), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
         } else if let points = now.knifePoints {
             let text = points == 0 ? "Click a point, edge or face where the cut starts"
                 : points < 3 ? "Click where the cut goes next" : "Click where the cut goes next, or the first point to close the loop"
             steps = [Step(text)] + (points > 1 ? [Step("Apply", key: "↩")] : [])
                 + (points > 0 ? [Step("Remove Last", key: "⌫")] : []) + [Step("Cancel", key: "⎋")]
+        } else if let object = now.breaking {
+            steps = [Step("Click \(object) where it should break the most"), Step("Cancel", key: "⎋")]
         } else if let result = now.sculptOutline {
             steps = [Step("Draw an outline over the sculpt to \(result). Hold Option and drag to look around"), Step("Done", key: "⎋")]
         } else if let names = now.followerNames {
@@ -159,6 +165,10 @@ struct StudioGuide: Equatable {
             case .spring:
                 steps = [Step(now.tool == "Move" ? "Drag the arrows to move this end, or click the other end" : "Choose Move on the left to place its two ends"),
                          Step("Remove Joint", key: "⌫"), Step("Done", key: "⎋")]
+            case .force(let turns):
+                let verb = ["Move": "Drag the arrows to move the force", "Rotate": turns ? "Drag the rings to aim the force" : nil][now.tool] ?? nil
+                steps = [Step(verb ?? (turns ? "Choose Move or Rotate on the left to place and aim the force" : "Choose Move on the left to place the force")),
+                         Step("Set its strength and reach on the right"), command("Play", "animate.playPause")]
             case .fog: steps = [Step("Drag the dots to resize the fog, or set how thick it is on the right"), command("Frame", "viewport.frameSelection")]
             case .smoke:
                 steps = now.hasVolumeOffer

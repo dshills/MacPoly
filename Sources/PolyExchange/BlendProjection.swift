@@ -100,6 +100,9 @@ struct BlendProjection {
         // A constraint without its target cannot be evaluated in either app.
         // Leave it out, so that the rest of the scene still evaluates.
         var source = original.deliveringShapeKeys()
+        for object in original.objects.values where object.kind.meshData?.shapeKeys.contains(where: { $0.area != nil }) == true {
+            losses.insert("Object \(object.name): shape keys that are limited to an area are written as they show. The areas stay in MacPoly.")
+        }
         for (id,object) in original.objects {
             for item in object.constraints {
                 // What follows bones, or several things, is there as long as one of them is.
@@ -211,6 +214,11 @@ struct BlendProjection {
                     losses.insert("Object \(object.name) gets its own mesh copy, because Blender stores weights and shape keys on the mesh.")
                 }
                 if !data.faceControls.isEmpty { forced[.shapes(id)] = "face sliders" }
+                if data.blinking != nil {
+                    // The samples come from the scene itself. This copy must not blink a second time.
+                    data.blinking = nil
+                    if !source.clips.isEmpty { forced[.shapes(id)] = "automatic blinking" }
+                }
                 if data.shapeKeys.contains(where: { $0.basis != nil }) {
                     losses.insert("Object \(object.name): shape keys that build on another key are written as their own differences.")
                 }

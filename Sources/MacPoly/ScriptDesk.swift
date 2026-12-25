@@ -103,13 +103,16 @@ final class ScriptDesk {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let libraries: URL?
     @ObservationIgnored private let isSafeMode: @MainActor () -> Bool
+    @ObservationIgnored private let services: AutomationServices
     /// The tools for one run. Short paths in it start in the given folder.
     @ObservationIgnored private let tools: (URL?) -> (any ScriptTools)?
 
     init(editor: DocumentEditorState, defaults: UserDefaults, libraries: URL? = Bundle.main.resourceURL?.appending(path: "Scripting"),
+         services: AutomationServices = .evaluated(),
          isSafeMode: @escaping @MainActor () -> Bool = { ExtensionHost.shared.safeMode },
          tools: @escaping (URL?) -> (any ScriptTools)? = { _ in nil }) {
         self.tools = tools
+        self.services = services
         self.editor = editor
         self.defaults = defaults
         self.libraries = libraries
@@ -393,7 +396,7 @@ final class ScriptDesk {
     private func launch(_ editor: DocumentEditorState, granted: Set<ExtensionPermission> = []) {
         if file != nil, isEdited, !save() { return }
         let snapshot = editor.committedSnapshot
-        let run = ScriptRun(project: snapshot.documentID)
+        let run = ScriptRun(project: snapshot.documentID, services: services)
         run.changed = { [weak self, weak run] in
             guard let self, let run, self.run === run else { return }
             self.output = run.output()
@@ -536,7 +539,9 @@ private final class ScriptRun: @unchecked Sendable {
     private var log = ScriptLog(limit: shownBytes)
     private var isTold = false
 
-    init(project: DocumentID) { self.project = project }
+    private let services: AutomationServices
+
+    init(project: DocumentID, services: AutomationServices) { (self.project, self.services) = (project, services) }
 
     func stop() { lock.withLock { stopped = true; lock.broadcast() } }
     func answer(_ yes: Bool) { lock.withLock { reply = yes; lock.broadcast() } }
@@ -566,7 +571,7 @@ private final class ScriptRun: @unchecked Sendable {
         }
         let program = try ScriptProgram(script: script!, libraries: libraries, python: python)
         return try ScriptRunner.run(program, snapshot: snapshot, selection: selection,
-                                    label: (name as NSString).deletingPathExtension, services: .evaluated(), tools: tools, needs: needs,
+                                    label: (name as NSString).deletingPathExtension, services: services, tools: tools, needs: needs,
                                     approve: approve, output: note, cancelled: { self.lock.withLock { self.stopped } })
     }
 

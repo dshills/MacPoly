@@ -43,13 +43,39 @@ final class ShapeKeyToolTests: XCTestCase {
         _ = await call("face_slider_edit", ["action": .string("move"), "slider": slider, "y": .double(1), "clip": .string("Main"), "frame": .int(12)])
         _ = await call("face_slider_edit", ["action": .string("move"), "slider": slider, "y": .double(0.5)])
         _ = await call("face_slider_edit", ["action": .string("rename"), "slider": slider, "name": .string("Grin")])
+        // Blinking needs a shape that closes the eyes.
+        _ = await call("face_slider_edit", ["action": .string("blink"), "on": .bool(true)], fails: true)
+        _ = await call("shape_key_add", ["name": .string("Blink"), "vertexDeltas": .object([:])])
+        for on in [true, false] {
+            let reply = await call("face_slider_edit", ["action": .string("blink"), "on": .bool(on)])
+            XCTAssertEqual(reply["blinksByItself"]?.boolValue, on)
+            let blinking = await host.readSnapshot().hasBlinking
+            XCTAssertEqual(blinking, on)
+        }
+        _ = await call("shape_key_edit", ["shapeKey": .string("Blink"), "action": .string("remove")])
         let grin = await call("shape_key_edit", ["shapeKey": left, "action": .string("range"), "minimum": .double(-1)])
         XCTAssertEqual(grin["shapeKeys"]?.arrayValue?.first?["maximum"]?.doubleValue, 2, "What is left out stays as it is.")
+        // One area by place, softened, inverted by name, and taken away again.
+        let limited = await call("shape_key_edit", ["shapeKey": left, "action": .string("limit"), "center": v(-1, 1, 1), "radius": .double(0.5)])
+        XCTAssertEqual(limited["shapeKeys"]?.arrayValue?.first?["area"]?["group"]?.stringValue, "Smile Left")
+        XCTAssertEqual(limited["shapeKeys"]?.arrayValue?.first?["area"]?["vertexCount"]?.intValue, 1)
+        let softened = await call("group_edit", ["action": .string("soften"), "group": left, "width": .double(3)])
+        XCTAssertGreaterThan(softened["groups"]?.arrayValue?.first?["vertexCount"]?.intValue ?? 0, 1)
+        let outside = await call("shape_key_edit", ["shapeKey": left, "action": .string("limit"), "group": left, "inverted": .bool(true)])
+        XCTAssertEqual(outside["shapeKeys"]?.arrayValue?.first?["area"]?["inverted"]?.boolValue, true)
+        _ = await call("shape_key_edit", ["shapeKey": left, "action": .string("limit"), "on": .bool(false)])
+        _ = await call("shape_key_edit", ["shapeKey": left, "action": .string("limit"), "group": left])
+        _ = await call("group_edit", ["action": .string("remove"), "group": left])
+        let freed = await host.readSnapshot().objects[object.id]?.kind.meshData
+        XCTAssertEqual(freed?.vertexGroups.isEmpty, true)
+        XCTAssertEqual(freed?.shapeKeys.allSatisfy { $0.area == nil }, true, "a key whose group is removed works everywhere again")
         // Mistakes change nothing and say what to do.
         let before = await host.readSnapshot().revision
         _ = await call("shape_key_edit", ["shapeKey": left, "action": .string("mirror"), "amount": .double(1)], fails: true)
         _ = await call("shape_key_edit", ["shapeKey": .string("Frown"), "action": .string("mirror")], fails: true)
         _ = await call("shape_key_edit", ["shapeKey": left, "action": .string("explode")], fails: true)
+        _ = await call("shape_key_edit", ["shapeKey": left, "action": .string("limit")], fails: true)
+        _ = await call("shape_key_edit", ["shapeKey": left, "action": .string("limit"), "group": .string("Nose")], fails: true)
         _ = await call("face_slider_edit", ["action": .string("move"), "slider": .string("Grin"), "y": .double(-1)], fails: true)
         let after = await host.readSnapshot()
         XCTAssertEqual(after.revision, before)

@@ -51,10 +51,11 @@ struct GeometryValueControl: View {
         case .color(let c):
             row {
                 ColorPicker(title, selection: Binding(
-                    get: { Color(.sRGB, red: c.x, green: c.y, blue: c.z, opacity: c.w) },
+                    get: { Color(.sRGBLinear, red: c.x, green: c.y, blue: c.z, opacity: c.w) },
                     set: { picked in
                         guard let rgb = NSColor(picked).usingColorSpace(.sRGB) else { return }
-                        change(.color(SIMD4(rgb.redComponent, rgb.greenComponent, rgb.blueComponent, rgb.alphaComponent)), false)
+                        // Points show linear colors, so the well has to match them.
+                        change(.color(SIMD4(ColorPaintTool.linear(SIMD3(rgb.redComponent, rgb.greenComponent, rgb.blueComponent)), rgb.alphaComponent)), false)
                     })).labelsHidden()
                 Spacer(minLength: 0)
             }

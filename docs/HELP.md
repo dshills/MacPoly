@@ -169,7 +169,8 @@ A palette holds a few named colors that materials, painted shapes and characters
 - Click a color to paint with it, or on **Materials** to put it on the selected shapes. Double-click a color to change it everywhere.
 - **New Look** starts as a copy of the look that shows. Change its colors, then click the looks to compare them. Each change is one undo step, and going back to a look brings the same colors back.
 - Soft edges between two palette colors change along with both. Colors painted from outside the palette stay as they are.
-- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette.
+- Color settings of buildings and other geometry nodes can follow the palette too. Select the object and choose a color with the small palette button beside its color, such as **Walls**. Choose a color by hand or **Stop Following** to let go. **Collect from Project** ties the buildings you already have, and new buildings take colors named Walls, Ground Floor, and Frames and Trim.
+- New characters take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes from the palette. Hairstyles follow the color Hair, and choosing another hair color lets go of it. Brows follow the hair, unless the palette has a color named Brows.
 - A material that follows the palette says so under **Color and Finish**. **Let Go** makes it independent again.
 
 ### Sculpt with stamps and face sets
@@ -184,6 +185,8 @@ Place a human rig by dragging dots into the joints, turn bones on the canvas and
 
 Select a character and choose a hairstyle under **Hair** in the inspector. Length, volume, part, curl and color stay adjustable. See [Hair](HAIR.md).
 
+Click clothes under **Outfit**. They fit every build, bend with the character and go into game files with it. See [Outfits](OUTFITS.md).
+
 ### Make and animate faces
 
 Add a shape under **Shape Keys**, move its points, mirror it to the other side and animate it with sliders beside the face. See [Shape keys and faces](SHAPE_KEYS.md).
@@ -195,6 +198,8 @@ Combine patterns, pictures and colors in the node editor, and the material chang
 ### Share textures between objects
 
 Give several objects one material and one set of images, or draw a detailed model onto its light copy. See [Shared textures](TEXTURE_SETS.md).
+
+Bake light and shadow into a second UV map, so that a low-poly model looks lit in a game. See [Baked light](BAKED_LIGHT.md).
 
 ### Scripts
 
@@ -464,7 +469,7 @@ MacPoly never silently drops scene features on export. Every export runs a prefl
 | `hierarchy` | Parent-child transform hierarchy is flattened into baked world geometry. | `.obj` |
 
 - **Informational Conversions** (modifier evaluation, stripping UV pins/edit cages) do not require loss approval.
-- **Game engines:** add detail levels and collision under **Game Asset** in the Object inspector, then export GLB or FBX from File → Exchange Profiles. See [Game assets](PARITY_GAME_ASSETS.md).
+- **Game engines:** add detail levels and collision under **Game Asset** in the Object inspector (**Keep Openings Free** suits arches, huts and chairs), then export GLB or FBX from File → Exchange Profiles. **Join plain colors into one material** in the export window gives the game less to draw. See [Game assets](PARITY_GAME_ASSETS.md).
 - **Draco mesh compression** is optional in File → Exchange Profiles for glTF and GLB. Review [precision and supported streams](PARITY_EXCHANGE.md#draco-mesh-compression) before delivery.
 - **Unsupported imports** such as Draco Edgebreaker streams, unauthorized external references, cubic quaternion tracks and malformed OBJ indices produce diagnostics and leave your active document unchanged.
 - See [COMPATIBILITY.md](COMPATIBILITY.md) for the complete `.glb` and `.obj` feature tables.

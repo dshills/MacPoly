@@ -11,6 +11,8 @@ public struct LostObjectLink: Sendable, Hashable {
         case mixMember
         /// These work on without the object, so only the link goes.
         case modifierCenter, bonePole, nodes
+        /// Particles that look like the object. They keep the other looks, and become balls when none is left.
+        case particleLook
         /// Nodes that read a curve. An empty field would mean their own object, so they keep the link and show it as missing.
         case curveNodes
         /// A goal of an armature that its figure carries becomes a fixed point where the object was.
@@ -25,7 +27,7 @@ public struct LostObjectLink: Sendable, Hashable {
     /// The object or rig that held the link.
     public let owner: UUID
     public let ownerName: String
-    /// The name of the constraint, modifier, bone goal or node graph.
+    /// The name of the constraint, modifier, bone goal or node graph, or “Particles”.
     public let name: String
     public let element: UUID
 
@@ -122,6 +124,7 @@ public extension DocumentSnapshot {
                 case .modifierCenter: return count == 1 ? "‘\(first.name)’ on \(owner) no longer starts at \(what)." : "\(count) modifiers no longer start at \(what)."
                 case .bonePole: return count == 1 ? "\(owner) no longer bends toward \(what)." : "\(count) rigs no longer bend toward \(what)."
                 case .nodes: return "The nodes on \(count == 1 ? owner : "\(count) objects") no longer read \(what)."
+                case .particleLook: return "The particles of \(count == 1 ? owner : "\(count) objects") no longer look like \(what)."
                 case .curveNodes: return "The nodes on \(count == 1 ? owner : "\(count) objects") have no effect without \(what)."
                 case .boneAnchor:
                     return "\(count == 1 ? "\(owner) keeps" : "\(count) rigs keep") reaching for the place where \(what) \(isMany || names.count > 1 ? "were" : "was")."
@@ -142,7 +145,7 @@ public extension DocumentSnapshot {
 extension DocumentSnapshot {
     /// Takes every link to these objects off what stays, so that the picture is the one without them. Call it while they are still there.
     ///
-    /// Not here: parents, focus, markers, game assets, joints, cloth pins and armatures that a figure carries are cleaned up beside their own rules. Smoke sources and the
+    /// Not here: parents, focus, markers, game assets, joints, cloth pins, bonds of shattered pieces and armatures that a figure carries are cleaned up beside their own rules. Smoke sources and the
     /// shape that a material follows keep the name of what is gone. Child Of, Follow Curve, bone constraints, strips and drivers refuse the deletion,
     /// and so does what a bone still holds, so holds are only found here when somebody asks beforehand.
     mutating func removeLinks(to gone: Set<ObjectID>) -> [LostObjectLink] {
@@ -170,6 +173,11 @@ extension DocumentSnapshot {
                 note(.constraint, target, id.rawValue, object.name, constraint.shownName, constraint.id)
                 return true
             }
+            if case .objects(let looks)? = object.particles?.look, looks.contains(where: gone.contains) {
+                for target in looks where gone.contains(target) { note(.particleLook, target, id.rawValue, object.name, "Particles", id.rawValue) }
+                let left = looks.filter { !gone.contains($0) }
+                object.particles?.look = left.isEmpty ? .ball : .objects(left)
+            }
             if var data = object.kind.meshData {
                 data.modifiers.removeAll { modifier in
                     guard modifier.isUseless(without: gone.contains) else { return false }
@@ -195,6 +203,17 @@ extension DocumentSnapshot {
                 if lost.count > before { object.kind = .mesh(data) }
             }
             if lost.count > before { objects[id] = object }
+        }
+        if !nodeGroups.isEmpty {
+            let library = groupLibrary, named = library.namedObjects()
+            for group in nodeGroups {
+                let own = GeometryNodeGraph(groups: [group]).namedObjects()
+                for target in objectOrder where gone.contains(target) {
+                    if own.others.contains(target) { note(.nodes, target, group.id.rawValue, group.name, group.name, group.id.rawValue) }
+                    if own.curves.contains(target) { note(.curveNodes, target, group.id.rawValue, group.name, group.name, group.id.rawValue) }
+                }
+            }
+            if !named.others.isDisjoint(with: gone) { nodeGroups = library.clearingObjects(gone.contains).groups }
         }
         for id in skeletons.keys.sorted() {
             guard var rig = skeletons[id] else { continue }

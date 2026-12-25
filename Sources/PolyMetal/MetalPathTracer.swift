@@ -351,8 +351,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         var sampleCount: Int = 0
         var completed = 0
         private(set) var accumulation = LiveAccumulation()
-        /// How much of a picture with smoke goes into one band. Follows the measured time, unless a test sets it.
+        /// How much of a picture goes into one band. Follows the measured time, unless a test sets it.
         var bandPixels = 256 * 1024
+        var tracesSmoke = false
         var adaptsBands = true
 
         var lastPacketIdentity: UUID?
@@ -531,7 +532,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v6" : "v2")-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v7" : (packet.realisticSurfaces ? "v7-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -676,7 +677,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let storage: MTLStorageMode = tile != nil || settings.enableAOVExport || packet.filmColor != nil ? .shared : .private
         let passes = try tile.map { resident in
             try PTTransportPasses(device: device, width: width, height: height, enabled: settings.enableAOVExport,
-                                  calibrated: packet.calibratedLighting || resident.plan.calibrated,
+                                  calibrated: packet.calibratedLighting || resident.plan.calibrated, surfaces: packet.realisticSurfaces,
                                   shader: resident.shader)
         }
 
@@ -1052,12 +1053,15 @@ public final class MetalPathTracer: @unchecked Sendable {
         )
         frameUniforms.sampleIndex = UInt32(state.sampleCount)
 
-        // Bands give the GPU a place to pause for other work while smoke is traced. With `submitBand` each one is a command buffer
-        // of its own, committed before `commandBuffer` on the same queue, so the order stays the same.
-        let band = prepared.volumes == nil ? height : state.rowsPerBand(width: width, height: height)
+        // Bands give the GPU a place to pause for other work. One pass of a heavy scene can take more than 100 ms.
+        // With `submitBand` each band is a command buffer of its own, committed before `commandBuffer` on the same queue, so the
+        // order stays the same.
+        state.tracesSmoke = prepared.volumes != nil
+        let hasBands = submitBand != nil || prepared.volumes != nil
+        let band = hasBands ? state.rowsPerBand(width: width, height: height) : height
         for row in stride(from: 0, to: height, by: band) {
             var target = commandBuffer
-            if submitBand != nil, prepared.volumes != nil {
+            if submitBand != nil {
                 guard let own = commandBuffer.commandQueue.makeCommandBuffer() else {
                     throw PolyMetalError.commandExecutionFailed("Failed to create a command buffer for a band.")
                 }
@@ -1072,7 +1076,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 aovAlbedo: aovAlbedo,
                 aovNormal: aovNormal,
                 aovDepth: aovDepth,
-                rowRange: prepared.volumes == nil ? nil : row..<min(height, row + band),
+                rowRange: hasBands ? row..<min(height, row + band) : nil,
                 interactive: true
             )
             if target !== commandBuffer { submitBand?(target) }
@@ -1278,13 +1282,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         let materialIDs = Dictionary(uniqueKeysWithValues: packet.materials.keys.sorted().enumerated().map {
             ($0.element, UInt32($0.offset + 1))
         })
-        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none) }
-            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements)) }
+        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none, false) }
+            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements), $0.isParticles) }
         func visible(_ host: RenderInstance) -> Bool { forRender ? host.renderVisible : host.viewportVisible }
         var capacity = 0
         var geometryKeys: [String] = []
         var seen = Set<String>()
-        for (host, placements) in hosts where visible(host) && placements?.isEmpty != true {
+        for (host, placements, _) in hosts where visible(host) && placements?.isEmpty != true {
             guard let mesh = packet.meshes[host.contentKey] else { continue }
             capacity += placements?.count ?? 1
             if seen.insert(mesh.renderCacheKey).inserted { geometryKeys.append(mesh.renderCacheKey) }
@@ -1366,7 +1370,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             return newIdx
         }
 
-        for (instance, placements) in hosts where visible(instance) && placements?.isEmpty != true {
+        for (instance, placements, isParticles) in hosts where visible(instance) && placements?.isEmpty != true {
             guard let evalMesh = packet.meshes[instance.contentKey] else { continue }
             guard let blasEntry = try cachedOrBuildBLAS(for: evalMesh, build: build) else { continue }
 
@@ -1406,7 +1410,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 if forRender {
                     let first = sm.indexOffset, end = min(first + sm.indexCount / 3 * 3, blasEntry.indices.count)
                     surfaces.append(.init(vertices: blasEntry.vertices, indices: blasEntry.indices[first..<max(first, end)],
-                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix]))
+                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix], isCrowd: isParticles))
                 }
             }
 
@@ -1841,7 +1845,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             seed: seed,
             hasAlphaMask: prepared.hasAlphaMask,
             tileInfo: SIMD4(0, 0, UInt32(width), UInt32(height)),
-            passInfo: SIMD4(0, 0, 0, packet.calibratedLighting ? 1 : 0),
+            passInfo: SIMD4(0, 0, 0, PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)),
             cameraWorld: SIMD4(SIMD3<Float>(packet.cameraPositionWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse
         )

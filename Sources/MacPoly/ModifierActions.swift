@@ -119,7 +119,16 @@ extension DocumentEditorState {
         _ = commit(.setVertexGroups(objectID: object, groups: groups, label: weight > 0 ? "Add to Group" : "Remove from Group"))
     }
 
-    /// Takes a group away. Modifiers that it limited work on the whole mesh again, in the same undo step.
+    /// Lets the edge of a group fade out, and further each time.
+    func softenGroup(_ group: VertexGroupID, of object: ObjectID) {
+        guard let data = snapshot.objects[object]?.kind.meshData, let mesh = committedSnapshot.objects[object]?.kind.meshData.flatMap({ committedSnapshot.meshes[$0.meshID] }),
+              let place = data.vertexGroups.firstIndex(where: { $0.id == group }) else { return }
+        var groups = data.vertexGroups
+        groups[place].weights = groups[place].weights.softer(on: mesh)
+        _ = commit(.setVertexGroups(objectID: object, groups: groups, label: "Soften Edge"))
+    }
+
+    /// Takes a group away. Modifiers and shape keys that it limited work on the whole mesh again, in the same undo step.
     func removeGroup(_ group: VertexGroupID, of object: ObjectID) {
         guard let data = snapshot.objects[object]?.kind.meshData else { return }
         var commands = data.modifiers.filter { $0.reach?.source == .group(group) }.map { modifier -> DocumentCommand in
@@ -127,6 +136,7 @@ extension DocumentEditorState {
             free.reach = nil
             return .updateModifier(objectID: object, modifier: free)
         }
+        if let keys = data.shapeKeys(leaving: group) { commands.append(.setShapeKeys(objectID: object, keys: keys, label: "Remove Group")) }
         commands.append(.setVertexGroups(objectID: object, groups: data.vertexGroups.filter { $0.id != group }))
         _ = commit(.batch(commands: commands, label: "Remove Group"))
     }

@@ -23,7 +23,9 @@ final class ObjectReferenceCoverageTests: XCTestCase {
         "only the link goes (removeLinks and DocumentReducer)": [
             "WaveSettings.center", "SceneObject.parentID", "CameraFocus.objectID", "RenderSettings.activeCameraID", "ActionMarker.camera",
             "CollisionGeometry.convexHull", "CollisionGeometry.mesh", "DetailLevel.Source.authored", "PhysicsFabric.pinTarget", "PhysicsJoint.first",
-            "PhysicsJoint.second", "RigCarrier.objectID"],
+            "PhysicsJoint.second", "RigCarrier.objectID", "ParticleEmitter.Look.objects"],
+        "the bond goes, and pieces without their original stay as they are (DocumentSnapshot.pruneEffects)": [
+            "ShatterGroup.original", "ShatterGroup.Bond.a", "ShatterGroup.Bond.b"],
         "refuses the deletion": ["ObjectConstraintKind.childOf", "ObjectConstraintKind.followCurve", "ActionSlot.source", "ActionSlot.target",
                                  "BoneTarget.object", "BoneRelation.Kind.splineIK"],
         "stays on purpose, and the panel names what is gone": ["GasEmitter.objectID", "GasObstacle.objectID", "ShaderNodeMaps.Surface.objectID"],

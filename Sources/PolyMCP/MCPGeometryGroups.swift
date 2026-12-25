@@ -10,7 +10,7 @@ extension MCPToolRegistry {
         let group = S.string("Group name or UUID, from geo_group_list.")
         let removeKeys = S.boolean("Also remove keys and drivers of settings that this edit takes away. Without it such an edit is refused.")
         return [
-            MCPToolSchema(name: "geo_group_list", description: "List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof.",
+            MCPToolSchema(name: "geo_group_list", description: "List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof.",
                 inputSchema: S.object(properties: [:])),
             MCPToolSchema(name: "geo_group_get", description: "Read the inside of a geometry node group: its nodes, links, settings, and what goes in and comes out.",
                 inputSchema: S.object(properties: ["group": group], required: ["group"])),
@@ -110,10 +110,15 @@ extension MCPToolRegistry {
                     } catch { throw graphProblem("Step \(i + 1): \(error.localizedDescription)") }
                 }
             }
-            let users = snapshot.objects(usingGeometryGroup: group.id)
+            let users = snapshot.objects(sharing: group), apart = snapshot.objects(partingFrom: group)
             let after = try await commit(command, label: "Edit Group", checking: users, since: snapshot)
             guard let made = after.geometryGroups.first(where: { $0.id == group.id }) else { return .json(.null) }
-            return .json(describe(made, in: after))
+            guard case .object(var item) = describe(made, in: after) else { return .json(.null) }
+            if !apart.isEmpty {
+                item["unchanged"] = .array(apart.compactMap { snapshot.objects[$0].map { .string($0.name) } })
+                item["note"] = .string("The objects under unchanged have a version of their own, from a linked project. This edit does not reach them.")
+            }
+            return .json(.object(item))
         case "geo_group_use":
             guard let names = args["objects"]?.arrayValue, (1...4096).contains(names.count) else { throw graphProblem("List at least one object.") }
             let source = snapshot.geometryGroupSource(), group = try geometryGroup(try requireString("group", in: args), among: source)
@@ -217,6 +222,7 @@ extension MCPToolRegistry {
                 if let heading = body.heading(of: input) { item["heading"] = .string(heading) }
                 return .object(item)
             }),
+            "inLibrary": .bool(snapshot.asset(.group(group.id)) != nil),
             "usedBy": .array(snapshot.objects(usingGeometryGroup: group.id).compactMap { snapshot.objects[$0].map { .string($0.name) } })
         ])
     }
