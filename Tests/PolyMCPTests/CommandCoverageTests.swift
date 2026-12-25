@@ -270,7 +270,7 @@ final class CommandCoverageTests: XCTestCase {
     }
 
     /// Edits that nobody can reach. Lower this when a gap closes. Never raise it.
-    private let mayBeMissing = 19
+    private let mayBeMissing = 18
     /// Edits that scripts reach only through `scene.tools`, and that `build_steps` cannot do.
     /// It rose from 37 to 38 with the cameras: `updateCamera` was missing, and `camera_edit` sets a camera's lens, focus and guides.
     /// Isolating objects adds one to that, and `visibility_change` does it.
