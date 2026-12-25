@@ -178,7 +178,8 @@ STONES = ((-.50, .52, .085, 1), (-.39, .60, .050, 3), (.63, .56, .095, 0), (.76,
 
 def set_stone(i):
     """Mesh, place, turn and size of one of the larger stones by the water."""
-    x, b, r, _ = STONES[i]; return pebble(80 + i, 110 if r < .12 else 330), add(ground(beside(x, b)), (0, r * .16, 0)), (4 * sin(i * 3), i * 77, 4 * cos(i * 2)), r
+    x, b, r, _ = STONES[i]; big = i == 11                     # the big one at the right is rounder and turned, so that its shadow side begins softly
+    return pebble(80 + i, 110 if r < .12 else 330, 7 if big else 16), add(ground(beside(x, b)), (0, r * .16, 0)), (4 * sin(i * 3), i * 77 + 180 * big, 4 * cos(i * 2)), r
 
 
 def outlines():
@@ -361,9 +362,9 @@ def water(s):
     k = 14; s.mesh("Stage Far Bank", sheet([[from_camera(FAR * .995, angle(i / n), -.05 + TALL * (1 - j / k) ** 1.7) for i in range(n + 1)] for j in range(k + 1)], [[(inside(i / n), inside(j / k)) for i in range(n + 1)] for j in range(k + 1)], mul(AHEAD, -1)), "Stage Far Bank")
 
 
-def pebble(seed, goal):
+def pebble(seed, goal, soft=16):
     q = random.Random(seed); planes = [(unit((q.gauss(0, 1), q.gauss(0, 1), q.gauss(0, 1))), q.uniform(.76, .86)) for _ in range(3)]
-    return G.stone(G.Shape((1, q.uniform(.42, .62), q.uniform(.66, .92)), planes, seed), goal, n=7)
+    return G.stone(G.Shape((1, q.uniform(.42, .62), q.uniform(.66, .92)), planes, seed, 2.15, soft), goal, n=7)
 
 
 def pebbles(s):
@@ -562,31 +563,35 @@ def butterfly(s):
     m.take(body, [[swatch(15, .5)] * len(f) for f in body.faces]); s.mesh("Stage Butterfly Body", m, "Stage Green"); s.tool("object_reparent", object="Stage Butterfly Body", parent="Stage Butterfly", preserveWorld=False)
 
 
+FEELERS = ("Feelers In", "Feeler Out")                    # the shape keys of the snail
+
+
 # ---- The golem -------------------------------------------------------------------------------------
 def golem(s):
     m, uv, owns, fields = G.whole(); m.clean = lambda: m; m.corner_uvs = lambda: (x / G.SIZE for f in uv for p in f for x in p)
     s.mesh("Moss Golem", m, "Golem")
     s.tool("rig_create_skeleton", name=RIG, preset="custom", joints=G.joints())
     s.tool("rig_set_weights", object="Moss Golem", skeleton=RIG, weights=[{"bones": {b: 1}, "vertexIDs": ids} for b, ids in owns.items()])
-    q, shy = G.snail(), G.snail(1); spots = [G.place_in(fields, G.LOOKS[id(q), i]) for i in range(len(q.faces))]; q.clean = lambda: q; q.corner_uvs = lambda: (x / G.SIZE for f in spots for p in f for x in p)
+    q = G.snail(); spots = [G.place_in(fields, G.LOOKS[id(q), i]) for i in range(len(q.faces))]; q.clean = lambda: q; q.corner_uvs = lambda: (x / G.SIZE for f in spots for p in f for x in p)
     s.mesh("Snail", q, "Golem")
-    s.tool("shape_key_add", object="Snail", name="Feelers In", weight=0, vertexDeltas=[{"vertexID": i + 1, "delta": [round(v, 6) for v in sub(b, a)]} for i, (a, b) in enumerate(zip(q.points, shy.points)) if length(sub(a, b)) > 1e-7])
+    for name, other in zip(FEELERS, (G.snail(1), G.snail(0, 1))): s.tool("shape_key_add", object="Snail", name=name, weight=0, vertexDeltas=[{"vertexID": i + 1, "delta": [round(v, 6) for v in sub(b, a)]} for i, (a, b) in enumerate(zip(q.points, other.points)) if length(sub(a, b)) > 1e-7])
 
 
-def animate(s, key):
+def animate(s, ids):
     rest = G.bones(**G.STAND)
     for clip, (frames, at) in G.CLIPS.items():
         keys = []
         for f in range(frames):
-            where, shy = at(f); keys.append({"frame": f, "moves": G.moves(where, rest)})
+            where = at(f)[0]; keys.append({"frame": f, "moves": G.moves(where, rest)})
         s.tool("rig_animate", skeleton=RIG, clip=clip, fps=24, loopFrame=frames, smooth=False, keys=keys)
-        shut = [round(at(f % frames)[1], 3) for f in range(0, frames + 1, 2)]
-        for i, v in enumerate(shut):
-            if i in (0, len(shut) - 1) or v != shut[i - 1] or v != shut[i + 1]: s.tool("animation_edit", operation="insert", object="Snail", channel="shapeWeight", element=key, frame=2 * i, newValue=v, interpolation="linear", clip=clip)
+        for k, key in enumerate(ids, 1):
+            much = [round(at(f % frames)[k], 3) for f in range(0, frames + 1, 2)]
+            for i, v in enumerate(much):
+                if i in (0, len(much) - 1) or v != much[i - 1] or v != much[i + 1]: s.tool("animation_edit", operation="insert", object="Snail", channel="shapeWeight", element=key, frame=2 * i, newValue=v, interpolation="linear", clip=clip)
         for f in range(0, frames + 1, 2):                                   # four beats a second, wings a little longer up than down
             a = tau * f / 24 * 4 if frames % 6 == 0 else tau * f / frames * round(frames / 6); up = 34 + 40 * sin(a)
             for side, label in ((1, "Left"), (-1, "Right")): s.tool("keyframe_insert", object=f"Stage Butterfly {label} Wing", channel="rotation", frame=f, value=[0, 0, round(side * up, 2)], interpolation="linear", clip=clip)
-        home = add(BUTTERFLY, add(mul(RIGHT, .17), (0, .03, 0))) if clip == "Wave" else BUTTERFLY          # out of the way of the waving hand
+        home = add(BUTTERFLY, add(mul(RIGHT, .25), (0, .045, 0))) if clip == "Wave" else BUTTERFLY          # out of the way of the waving hand
         for f in range(0, frames + 1, 4 if frames < 40 else 8):
             a = tau * f / frames; s.tool("keyframe_insert", object="Stage Butterfly", channel="translation", frame=f, value=[round(v, 4) for v in add(home, (.012 * sin(a), .010 * sin(2 * a), .010 * cos(a) - .010))], interpolation="cubicHermite", clip=clip)
     s.tool("animation_clip", clip="Look at the Snail", activate=True)
@@ -622,7 +627,7 @@ def build(s):
     s.calls = []; s.tool("scene_open", path=str(package))
     s.tool("object_attach_to_bone", action="attach", object="Snail", bone="Perch", character=RIG, place="bone")
     bank(s); water(s); pebbles(s); green(s); small_life(s); log(s); reeds(s); butterfly(s)
-    animate(s, next(k["id"] for k in keys if k["name"] == "Feelers In"))
+    animate(s, [next(k["id"] for k in keys if k["name"] == n) for n in FEELERS])
     s.tool("game_asset_set", objects=["Moss Golem"], levels=[{"triangles": .5, "below": .30}, {"triangles": .25, "below": .12}], collision=[{"shape": "capsule", "radius": .19, "height": .46, "center": [0, .23, 0]}])
     s.tool("game_asset_set", objects=["Snail"], levels=[{"triangles": .62, "below": .04}, {"triangles": .40, "below": .015}], collision=[{"shape": "sphere"}])
     s.tool("environment_set", preset="daylight", backgroundColor=[.62, .70, .62], exposureStops=0, ambientIntensity=.60, hdriVisibleInBackground=False)

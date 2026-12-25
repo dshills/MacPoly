@@ -18,6 +18,7 @@ def apply(r, p): return (dot(r[0], p), dot(r[1], p), dot(r[2], p))
 def both(a, b): return tuple(tuple(sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)) for i in range(3))
 def turn(pitch=0, yaw=0, roll=0): return both(spin((0, 1, 0), yaw), both(spin((1, 0, 0), pitch), spin((0, 0, 1), roll)))
 SAME = turn()
+def turned_back(r): return tuple(zip(*r))
 
 
 def along(down, front):
@@ -335,12 +336,14 @@ def curve_(points, steps):
 SNAIL = 1.66                                    # its size
 
 
-def snail(hidden=0.0):
-    """The tiny thing in its hand. Looks along +Z. hidden: how far its feelers are drawn in, 0 to 1."""
+def snail(hidden=0.0, reach=0.0):
+    """The tiny thing in its hand. Looks along +Z. hidden: how far its feelers are drawn in. reach: how far the left one stretches ahead. Both 0 to 1."""
     m = Mesh(); k = SNAIL
     m.join(tube([(0, .0062, -.024), (0, .0062, -.004), (0, .0068, .014), (0, .015, .024)], [.002, .0062, .0062, .0048], 6)); body = len(m.faces)
     m.join(lathe([(0, -.0085), (.010, -.007), (.0145, 0), (.010, .007), (0, .0085)], 10), (0, .0205, -.004), (0, 0, 90)); shell = len(m.faces)
-    for s in (-1, 1): m.join(tube([(s * .002, .0138, .0225), (s * lerp(.006, .0025, hidden), lerp(.031, .0185, hidden), lerp(.032, .0262, hidden))], [.0021, .0028], 5))
+    for s in (-1, 1):
+        tip = (s * lerp(.006, .0025, hidden), lerp(.031, .0185, hidden), lerp(.032, .0262, hidden)); tip = add(tip, mul((-.001, .0025, .0130), reach if s > 0 else 0))
+        m.join(tube([(s * .002, .0138, .0225), tip], [.0021, .0028], 5))
     m.points = [mul(p, k) for p in m.points]
     for i, f in enumerate(m.faces):
         if body <= i < shell: LOOKS[id(m), i] = ("shell", tuple((.5 + (m.points[c][2] / k + .004) / .031, .5 - (m.points[c][1] / k - .0205) / .031) for c in f))
@@ -499,14 +502,26 @@ def idle(f):
     """Breathing, hovering, a look around and two blinks."""
     t = f / 96; a = tau * t; side = .30 * sin(a) * smoothstep(0, .25, abs(sin(a)))
     p = dict(REST, body=(.003 * sin(a), .0035 * sin(2 * a) + .002, 0), lean=(1.5 + 1.2 * sin(2 * a - .6), 6 * sin(a), 1.2 * sin(a)), stalk=(4 * sin(2 * a - 1.4), 5 * sin(2 * a - 2.2)), look=(1.6 * sin(a), .30 + .1 * cos(a), 1.4))
-    return lids(drift(bones(**p), t), blink(f, 34, 78, 84)), 0
+    return lids(drift(bones(**p), t), blink(f, 34, 78, 84)), 0, 0
+
+
+SEAT = []
+
+
+def carried(where):
+    """The finger carries the snail: it keeps the place that it has on the finger in frame 0."""
+    r, p = where["fingers.L"]; back = turned_back(r)
+    if not SEAT: SEAT.append((both(back, where["snail"][0]), apply(back, sub(where["snail"][1], p))))
+    where["snail"] = (both(r, SEAT[0][0]), add(p, apply(r, SEAT[0][1]))); return where
 
 
 def look(f):
-    """It studies the snail. The snail gets shy, draws in its feelers, and trusts it again."""
+    """It studies the snail. The snail gets shy and draws in its feelers. It waits, the snail trusts it again and stretches a feeler out to it, and it answers with a small nod."""
+    if f and not SEAT: look(0)
     t = f / 120; a = tau * t; shy = smoothstep(34, 40, f) * (1 - smoothstep(66, 88, f)); near = smoothstep(26, 42, f) * (1 - smoothstep(48, 74, f))
-    p = dict(LOOK, body=(.004 * near, .006 + .002 * sin(2 * a), .010 + .008 * near), lean=(17 + 3.5 * near + .7 * sin(2 * a), 14 + 2 * near, -7 - 3 * near), stalk=(4 + 4 * sin(2 * a), 10 + 7 * sin(2 * a - .9) - 7 * sin(-.9)))
-    return lids(drift(bones(**p), t, .5), blink(f, 58, 104)), shy
+    hello = smoothstep(84, 95, f) * (1 - smoothstep(107, 118, f)); nod = smoothstep(92, 100, f) * (1 - smoothstep(102, 115, f))
+    p = dict(LOOK, body=(.004 * near, .006 + .002 * sin(2 * a), .010 + .008 * near), lean=(17 + 3.5 * near + 2.6 * nod + .7 * sin(2 * a), 14 + 2 * near + 1.3 * nod, -7 - 3 * near - 3.0 * nod), stalk=(4 + 4 * sin(2 * a), 10 + 7 * sin(2 * a - .9) - 7 * sin(-.9)))
+    return lids(carried(drift(bones(**p), t, .5)), blink(f, 58, 104)), shy, hello
 
 
 def wave(f):
@@ -516,10 +531,10 @@ def wave(f):
     p = between(REST, goal, up); wrist, elbow, fingers, palm = p["hands"][1]
     p["hands"][1] = (add(wrist, (.05 * mid + .020 * w, 0, .05 * mid)), elbow, add(fingers, (1.0 * mid + .42 * w, 0, .3 * mid)), add(palm, (0, -.8 * mid, 0)))
     p["lean"] = add(p["lean"], (0, 5 * up, 1.6 * w)); p["stalk"] = (p["stalk"][0], p["stalk"][1] + 9 * w); p["look"] = (.3 * up, .32, 1.5)
-    return lids(drift(bones(**p), f / 72, .6), blink(f, 8, 62)), 0
+    return lids(drift(bones(**p), f / 72, .6), blink(f, 8, 62)), 0, 0
 
 
-def stroll(f): return lids(drift(bones(**walk(f / 32)), f / 32, .5), blink(f, 21)), 0
+def stroll(f): return lids(drift(bones(**walk(f / 32)), f / 32, .5), blink(f, 21)), 0, 0
 
 
 CLIPS = {"Look at the Snail": (120, look), "Idle": (96, idle), "Walk": (32, stroll), "Wave": (72, wave)}
@@ -548,7 +563,6 @@ TITLE = {"body": "Hips", "bell": "Flower", "snail": "Perch", "arm.L": "UpperArm.
 
 
 def title(bone): return TITLE.get(bone, bone[0].upper() + bone[1:])
-def turned_back(r): return tuple(zip(*r))
 
 
 def joints():
