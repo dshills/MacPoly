@@ -430,6 +430,32 @@ final class MotionKeysTests: XCTestCase {
         XCTAssertThrowsError(try MotionKeys.make([.physics], in: moved)) { XCTAssertTrue($0.localizedDescription.contains("out of date")) }
     }
 
+    /// A plate glides over the hills because of its rule, and a box lands on it. Both turn into keys together.
+    func testPhysicsOnAPlateThatStandsOnTheGround() throws {
+        var s = Stage()
+        let ground = s.add("Hills"), mesh = try XCTUnwrap(s.doc.objects[ground]?.kind.meshData?.meshID)
+        s.doc.meshes[mesh] = try Self.hills()
+        let plate = s.add("Plate", Transform(scale: [2, 0.2, 2]), rules: [Self.rule(.surface(.init(gap: 0.05), on: ground))])
+        s.key(.objectTranslation(plate), [(0, .vec3([0, 0, 0])), (47, .vec3([0.5, 0, 0]))])
+        let box = s.add("Box", Transform(translation: [0, 3.5, 0], rotation: .fromEulerXYZDegrees([10, 0, 15])))
+        s.doc.objects[plate]?.physics = ObjectPhysics(kind: .obstacle)
+        s.doc.objects[box]?.physics = ObjectPhysics()
+        s.doc.physics = ScenePhysics(world: .init(endFrame: 40))
+        let bake = try PhysicsRun.bake(s.doc), doc = try apply(.setPhysicsResult(bake), s.doc)
+        let last = SceneEvaluator().evaluate(snapshot: doc, clipID: bake.clip.id, frame: 40).worldMatrices
+        XCTAssertGreaterThan(try XCTUnwrap(last[plate]).columns.3.y, 0.5, "The plate is up on the hills.")
+        XCTAssertGreaterThan(try XCTUnwrap(last[box]).columns.3.y, try XCTUnwrap(last[plate]).columns.3.y + 0.3, "The box lies on the plate.")
+        let sources = Set(MotionKeys.sources(of: [plate, box], in: doc).map(\.source))
+        XCTAssertEqual(sources, [.rules(plate), .physics])
+        for tolerance in [nil, 0.001] as [Double?] {
+            let limit = tolerance == nil ? 1.1e-5 : 0.00101
+            let after = try apply(try MotionKeys.make(sources, in: doc, options: .init(tolerance: tolerance)).command, doc), clip = try XCTUnwrap(after.renderSettings.activeClipID)
+            XCTAssertNil(after.physics?.result)
+            XCTAssertLessThan(try distance(doc, bake.clip.id, after, clip, frames: 0...40), limit)
+            XCTAssertLessThan(try distance(s.doc, s.clip.id, after, s.clip.id, frames: 0...47), limit, "The animation that physics started from looks the same, too.")
+        }
+    }
+
     // MARK: The command
 
     func testKeysForUnknownOrLockedThingsAreRefused() throws {
