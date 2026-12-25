@@ -1178,7 +1178,8 @@ type CharacterAddFields struct {
 	Head        *float64 `json:"head,omitempty"`
 	Legs        *float64 `json:"legs,omitempty"`
 	Width       *float64 `json:"width,omitempty"`
-	Detail      *string  `json:"detail,omitempty"` // lowPoly, medium, high, highest
+	Detail      *string  `json:"detail,omitempty"`    // lowPoly, medium, high, highest
+	FaceStyle   *string  `json:"faceStyle,omitempty"` // natural, anime
 	Skin        *Color   `json:"skin,omitempty"`
 	Hair        *Color   `json:"hair,omitempty"`
 	Top         *Color   `json:"top,omitempty"`
@@ -1212,7 +1213,7 @@ type CharacterAddResult struct {
 	GunGrip     []map[string]any `json:"gunGrip,omitempty"`
 }
 
-// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.
+// CharacterAdd: Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.
 func (s *Scene) CharacterAdd(fields CharacterAddFields) (CharacterAddResult, error) {
 	var result CharacterAddResult
 	err := s.Command("character.add", fields, &result)
@@ -1245,6 +1246,30 @@ type CharacterHairResult struct {
 func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, error) {
 	var result CharacterHairResult
 	err := s.Command("character.hair", fields, &result)
+	return result, err
+}
+
+// CharacterFaceFields are the fields of character.face.
+type CharacterFaceFields struct {
+	ID       string   `json:"id"`
+	Preset   *string  `json:"preset,omitempty"` // classic, fighter, gentle
+	Settings any      `json:"settings,omitempty"`
+	Look     *string  `json:"look,omitempty"` // calm, smirk, fierce
+	Amount   *float64 `json:"amount,omitempty"`
+	Reset    *bool    `json:"reset,omitempty"`
+}
+
+// CharacterFaceResult is what character.face returns.
+type CharacterFaceResult struct {
+	ID       string         `json:"id"`
+	Look     string         `json:"look"`
+	Settings map[string]any `json:"settings"`
+}
+
+// CharacterFace: Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.
+func (s *Scene) CharacterFace(fields CharacterFaceFields) (CharacterFaceResult, error) {
+	var result CharacterFaceResult
+	err := s.Command("character.face", fields, &result)
 	return result, err
 }
 

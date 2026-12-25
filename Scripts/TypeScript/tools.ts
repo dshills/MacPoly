@@ -509,6 +509,97 @@ export interface MaterialReliefTool {
   readonly turn?: boolean;
 }
 
+export interface MaterialAnimeTool {
+  /** Operation */
+  readonly action: "set" | "remove" | "inspect";
+  /** The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
+  readonly accentColor?: readonly number[];
+  /** Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
+  readonly accentEdge?: number;
+  /** With figures and set: start afresh on parts that are drawn already. */
+  readonly again?: boolean;
+  /** A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light. */
+  readonly backLight?: boolean;
+  /** Draw a line where this material meets another one on the same object. Both materials have to allow it. */
+  readonly borders?: boolean;
+  /** Warm light from the ground on the shadow side. From 0.0 to 1.0. */
+  readonly bounce?: number;
+  /** Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
+  readonly calm?: number;
+  /** Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0. */
+  readonly contact?: number;
+  /** How far the soft shade reaches, in meters. From 0.001 to 10.0. */
+  readonly contactSize?: number;
+  /** Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
+  readonly fade?: number;
+  /** Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings. */
+  readonly figures?: readonly string[];
+  /** Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
+  readonly foldShade?: number;
+  /** How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
+  readonly foldSize?: number;
+  /** How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
+  readonly folds?: number;
+  /** How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0. */
+  readonly frame?: number;
+  /** Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. */
+  readonly glow?: number;
+  /** A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
+  readonly gradient?: number;
+  /** The color of the lines. Linear red, green and blue, 0 to 1. */
+  readonly inkColor?: readonly number[];
+  /** Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
+  readonly innerLine?: number;
+  /** 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0. */
+  readonly innerTint?: number;
+  /** How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. */
+  readonly lampLight?: number;
+  /** Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
+  readonly line?: number;
+  /** The materials to change or look at. */
+  readonly materials?: readonly string[];
+  /** How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0. */
+  readonly ownHue?: number;
+  /** A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
+  readonly paper?: number;
+  /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. */
+  readonly preset?: "cloth" | "skin" | "face" | "eyes" | "hair" | "leather" | "wood" | "metal" | "scenery" | "stone" | "flat";
+  /** How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
+  readonly receivedShadow?: number;
+  /** A bright edge on the side away from the main light. From 0.0 to 1.0. */
+  readonly rim?: number;
+  /** How far the rim light reaches in. From 0.0 to 1.0. */
+  readonly rimWidth?: number;
+  /** Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is. */
+  readonly roundFaces?: boolean;
+  /** Draw an inner line along every edge that is marked as a seam. */
+  readonly seamLines?: boolean;
+  /** The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
+  readonly shadowColor?: readonly number[];
+  /** Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0. */
+  readonly shadowEdge?: number;
+  /** Draw an inner line along every edge that is marked as sharp. */
+  readonly sharpLines?: boolean;
+  /** Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. */
+  readonly shine?: "none" | "spot" | "band" | "metal";
+  /** How large the spot or how wide the band is. From 0.0 to 1.0. */
+  readonly shineSize?: number;
+  /** How bright the stepped shine is. From 0.0 to 1.0. */
+  readonly shineStrength?: number;
+  /** 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0. */
+  readonly softness?: number;
+  /** Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0. */
+  readonly speckle?: number;
+  /** How large one fleck is, in meters. From 0.0001 to 10.0. */
+  readonly speckleSize?: number;
+  /** 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
+  readonly tones?: number;
+  /** Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0. */
+  readonly wear?: number;
+  /** How wide the worn edge is, in meters. From 0.0001 to 10.0. */
+  readonly wearSize?: number;
+}
+
 export interface MaterialNodesCatalogTool {
   /** Words that the node's name, purpose or group must contain. */
   readonly search?: string;
@@ -1187,11 +1278,13 @@ export interface CharacterAddTool {
   readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly glints?: string; readonly hair?: string; readonly irisRims?: string; readonly lashes?: string; readonly lines?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
   /** lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
   readonly expressions?: boolean;
+  /** natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. */
+  readonly faceStyle?: "natural" | "anime";
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
@@ -1305,6 +1398,75 @@ export interface CharacterDressTool {
   readonly triangles?: number;
   /** The color of collars, cuffs, soles and hat bands. */
   readonly trim?: string;
+}
+
+export interface CharacterFaceTool {
+  /** Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
+  readonly character: string;
+  /** How strong the look is, 0 to 1. Default 1. */
+  readonly amount?: number;
+  /** -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
+  readonly blush?: number;
+  /** -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch. */
+  readonly browArch?: number;
+  /** -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
+  readonly browHeight?: number;
+  /** -1 to 1, 0 is the plain style. Thinner or stronger brows. */
+  readonly browThickness?: number;
+  /** -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
+  readonly browTilt?: number;
+  /** -1 to 1, 0 is the plain style. Flatter or fuller cheeks. */
+  readonly cheeks?: number;
+  /** -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
+  readonly chin?: number;
+  /** -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
+  readonly eyeHeight?: number;
+  /** -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */
+  readonly eyeLevel?: number;
+  /** -1 to 1, 0 is the plain style. Eyes closer together, or farther apart. */
+  readonly eyeSpacing?: number;
+  /** -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp. */
+  readonly eyeTilt?: number;
+  /** -1 to 1, 0 is the plain style. Narrower or wider eyes. */
+  readonly eyeWidth?: number;
+  /** -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up. */
+  readonly faceLength?: number;
+  /** -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
+  readonly faceWidth?: number;
+  /** -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris. */
+  readonly highlight?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or larger iris. */
+  readonly iris?: number;
+  /** -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
+  readonly jaw?: number;
+  /** -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */
+  readonly lashTips?: number;
+  /** -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
+  readonly lashes?: number;
+  /** -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones. */
+  readonly lipColor?: number;
+  /** -1 to 1, 0 is the plain style. A thin line, or full lips. */
+  readonly lips?: number;
+  /** An expression, set with the face sliders. calm puts every slider back to its middle. */
+  readonly look?: "calm" | "smirk" | "fierce";
+  /** -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes. */
+  readonly lowerLashes?: number;
+  /** -1 to 1, 0 is the plain style. The mouth lower or higher. */
+  readonly mouthLevel?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or wider mouth. */
+  readonly mouthWidth?: number;
+  /** -1 to 1, 0 is the plain style. The nose lower or higher. */
+  readonly noseLevel?: number;
+  /** -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
+  readonly noseShade?: number;
+  /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
+  readonly noseSize?: number;
+  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. */
+  readonly preset?: "classic" | "fighter" | "gentle";
+  /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
+  readonly reset?: boolean;
+  /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
+  readonly upperLid?: number;
 }
 
 export interface MoveTransferTool {
@@ -2078,6 +2240,8 @@ export interface MeshPaintColorsTool {
   readonly faceIDs?: readonly number[];
   /** For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
   readonly hardness?: number;
+  /** 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color. */
+  readonly lineWeight?: number;
   /** For stroke: paint the other side too, across the object's X axis (default false). */
   readonly mirror?: boolean;
   /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */
@@ -3707,12 +3871,14 @@ export interface ConfigurePostProcessTool {
   readonly bloomEnabled?: boolean;
   /** Bloom blend strength [0..2]. */
   readonly bloomIntensity?: number;
+  /** How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern. */
+  readonly bloomSpread?: number;
   /** Linear HDR luminance threshold for bloom [0.1..10]. */
   readonly bloomThreshold?: number;
   /** Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
   readonly chromaticAberration?: number;
   /** V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). */
-  readonly colorLook?: "neutral" | "kodak2383" | "bleachBypass" | "cyberNoir" | "vintageSepia" | "fujiVelvia" | "moonlightTeal" | "goldenHour";
+  readonly colorLook?: "neutral" | "kodak2383" | "bleachBypass" | "cyberNoir" | "vintageSepia" | "fujiVelvia" | "moonlightTeal" | "goldenHour" | "storybook";
   /** Optional camera exposure compensation in EV stops [-6..6]. */
   readonly exposureStops?: number;
   /** Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
@@ -3729,6 +3895,8 @@ export interface ConfigurePostProcessTool {
   readonly ssaoIntensity?: number;
   /** SSAO world-space hemisphere radius in meters [0.05..4]. */
   readonly ssaoRadius?: number;
+  /** Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do. */
+  readonly ssaoSurroundingsOnly?: boolean;
   /** View transform / filmic tone mapper (default 'aces'). */
   readonly toneMapper?: "aces" | "agx" | "neutral";
   /** Subtle radial studio vignette [0..1]. */
@@ -7653,6 +7821,11 @@ export class Tools {
     return this.session.tool("material_relief", settings);
   }
 
+  /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
+  materialAnime(settings: MaterialAnimeTool): Promise<ToolReply> {
+    return this.session.tool("material_anime", settings);
+  }
+
   /** List every material node with its purpose, sockets, settings, ranges and choices. */
   materialNodesCatalog(settings: MaterialNodesCatalogTool = {}): Promise<ToolReply> {
     return this.session.tool("material_nodes_catalog", settings);
@@ -7851,6 +8024,11 @@ export class Tools {
   /** Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step. */
   characterDress(settings: CharacterDressTool): Promise<ToolReply> {
     return this.session.tool("character_dress", settings);
+  }
+
+  /** Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step. */
+  characterFace(settings: CharacterFaceTool): Promise<ToolReply> {
+    return this.session.tool("character_face", settings);
   }
 
   /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */

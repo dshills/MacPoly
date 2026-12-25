@@ -97,6 +97,7 @@ enum MCPToolGuide {
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
         "rig_set_weights": ["weights", "exact", "skin", "vertex", "bone", "influence", "bind"], "rig_get_weights": ["weights", "skin", "vertex", "bone", "influence"],
         "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe"],
+        "character_face": ["face", "anime", "eyes", "eyelashes", "lashes", "jaw", "chin", "cheeks", "brows", "eyebrows", "nose", "mouth", "lips", "expression", "smirk", "fierce", "iris", "manga"],
         "character_dress": ["clothes", "clothing", "outfit", "dress", "wear", "shirt", "jacket", "coat", "trousers", "pants", "jeans", "boots", "shoes", "hat", "costume", "garment", "undress"],
         "character_gun": ["gun", "rifle", "pistol", "handgun", "shoot", "shooter", "fire", "reload", "magazine", "slide", "bolt", "aim", "weapon", "soldier"],
         "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset"],
@@ -208,6 +209,7 @@ enum MCPToolGuide {
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check", "game_asset_hollow", "game_asset_textures", "game_asset_far_picture": return "Preparing game assets"
         case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_face": return "Shaping \(settings["character"]?.stringValue ?? "a character")’s face"
         case "character_dress": return "Dressing \(settings["character"]?.stringValue ?? "a character")"
         case "character_hair": return "Styling \(settings["character"]?.stringValue ?? "a character")’s hair"
         case "character_gun": return "Giving \(settings["skeleton"]?.stringValue ?? "a character") a \(settings["gun"]?.stringValue ?? "gun")"

@@ -197,10 +197,13 @@ struct EffectsPanel: View {
                         if post.ssaoEnabled {
                             slider("Strength", post.ssaoIntensity, 0...1.8) { value in edit { $0.ssaoIntensity = value } }
                             slider("Reach (m)", post.ssaoRadius, 0.1...2) { value in edit { $0.ssaoRadius = value } }
+                            toggle("Keep sunlit places bright", post.ssaoSurroundingsOnly) { value in edit { $0.ssaoSurroundingsOnly = value } }
+                                .help("Darkens only the soft light of the surroundings. Off darkens sun and lamps too, as in projects saved earlier.")
                         }
                         toggle("Glow around bright areas", post.bloomEnabled) { value in edit { $0.bloomEnabled = value } }
                         if post.bloomEnabled {
                             slider("Strength", post.bloomIntensity, 0...1.5) { value in edit { $0.bloomIntensity = value } }
+                            slider("Reach", post.bloomSpread, 0...0.3) { value in edit { $0.bloomSpread = value } }
                             slider("Starts at", post.bloomThreshold, 0.2...4) { value in edit { $0.bloomThreshold = value } }
                         }
                         slider("Lens streaks", post.anamorphicGlare, 0...1) { value in edit { $0.anamorphicGlare = value } }

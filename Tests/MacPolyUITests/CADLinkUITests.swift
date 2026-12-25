@@ -64,10 +64,11 @@ final class CADLinkUITests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: 10))
     }
 
-    /// A floating panel, which is not among the windows.
+    /// A floating panel, which is not among the windows. Menu items and buttons can have the same title, but no close button.
     @MainActor
     private func panel(_ title: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "title == %@", title)).firstMatch
+        app.descendants(matching: .any).matching(NSPredicate(format: "title == %@", title))
+            .containing(.button, identifier: XCUIIdentifierCloseWindow).firstMatch
     }
 
     @MainActor
@@ -255,7 +256,24 @@ final class CADLinkUITests: XCTestCase {
         add(item)
         preview.buttons[XCUIIdentifierCloseWindow].click()
         XCTAssertTrue(preview.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(studio.exists, "The studio is still set up.")
         menu("Edit", "Undo", in: app)
         XCTAssertTrue(studio.waitForExistence(timeout: 20), "Undo must remove the whole studio.")
+    }
+
+    /// A file that is no snapshot is refused in plain words, and no empty window stays behind.
+    @MainActor
+    func testABrokenFileOpensNoWindow() throws {
+        let (app, folder, _) = try prepare()
+        defer { app.terminate() }
+        let broken = folder.appendingPathComponent("broken.cadlink"), windows = app.windows.count
+        try Data("{\"version\":1}".utf8).write(to: broken)
+        menu("File", "MacCad Live Link", in: app)
+        choose(broken, in: app)
+        XCTAssertTrue(words("isn’t a MacCad snapshot", in: app).waitForExistence(timeout: 20))
+        app.buttons["OK"].firstMatch.click()
+        XCTAssertTrue(words("isn’t a MacCad snapshot", in: app).waitForNonExistence(timeout: 10))
+        XCTAssertFalse(panel("MacCad Live Link", in: app).waitForExistence(timeout: 2))
+        XCTAssertEqual(app.windows.count, windows, "No window may open for a broken file.")
     }
 }

@@ -24,6 +24,8 @@ struct StageUniforms {
     var gridColor: SIMD4<Float>
     /// x = 1 when the panorama is the sky, y = number of its stars, z = its turn, w = the angle one pixel covers.
     var dome: SIMD4<Float>
+    /// The same three as in `FrameUniforms`.
+    var shadowWindow0, shadowWindow1, shadowUse: SIMD4<Float>
 }
 
 /// Compiled on first use, so that a window without the stage never waits for it.
@@ -48,6 +50,7 @@ enum StageShaderSource {
         float4 cameraWorld; // xz = camera position modulo 10 m for the grid, y = turn of the shadow's pattern, w = depth range of the shadow map in meters
         float4 gridColor;   // w = size of one shadow map pixel
         float4 dome;        // x = 1 when the panorama is the sky, y = number of its stars, z = its turn, w = the angle of one pixel
+        float4 shadowWindows[2], shadowUse; // As in FrameUniforms.
     };
 
     struct StageVaryings { float4 position [[position]]; float2 ndc; };
@@ -74,34 +77,57 @@ enum StageShaderSource {
     static float stageNoise(float2 p) { return fract(52.9829189f * fract(dot(p, float2(0.06711056f, 0.00583715f)))); }
 
     // The edge gets softer the farther the object is above the ground.
-    static float stageShadow(constant StageUniforms& s, float3 point, float2 pixel,
-                             depth2d<float> map, sampler compare, sampler plain) {
+    static float3 stageShadow(constant StageUniforms& s, float3 point, float2 pixel, depth2d_array<float> map,
+                              texture2d_array<float> clearLight, texture2d_array<float> clearDepth, sampler compare, sampler plain) {
         if (s.toKey.w < 0.5f) return 1.0f;
         float4 clip = s.lightViewProj * float4(point, 1.0f);
         float3 ndc = clip.xyz / clip.w;
         float2 uv = float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f);
         if (any(uv < 0.0f) || any(uv > 1.0f) || ndc.z < 0.0f || ndc.z > 1.0f) return 1.0f;
-        float turn = (stageNoise(pixel) + s.cameraWorld.y) * 2.0f * M_PI_F, here = ndc.z - 0.0012f;
-        float search = max(s.glow.w * s.cameraWorld.w * 0.25f, s.gridColor.w * 3.0f);
+        float2 border = smoothstep(0.0f, 0.06f, min(uv, 1.0f - uv));
+        float softness = s.glow.w, search = max(softness * s.cameraWorld.w * 0.25f, s.gridColor.w * 3.0f), size = s.shadowUse.y;
+        uint layer = 0u;
+        for (uint i = 0u; i < 2u; ++i) {
+            float4 one = s.shadowWindows[i];
+            float wide = max(s.glow.w * one.z * s.cameraWorld.w * 0.25f, s.gridColor.w * 3.0f);
+            float2 at = (uv - one.xy) * one.z;
+            if (one.z > 0.0f && all(abs(at - 0.5f) < 0.5f - max(wide, s.gridColor.w * 8.0f))) {
+                uv = at;
+                softness *= one.z;
+                search = wide;
+                size = one.w;
+                layer = i + 1u;
+                break;
+            }
+        }
+        // The samples spread over the ground, which is steep to a low light.
+        float away = length(s.toKey.xyz), steep = min(length(s.toKey.xz) / max(abs(s.toKey.y), 0.05f * away), 8.0f);
+        float turn = (stageNoise(pixel) + s.cameraWorld.y) * 2.0f * M_PI_F;
+        float here = ndc.z - min(0.0012f, s.shadowUse.x * size * (1.0f + 3.0f * steep));
+        float3 passes = float3(1.0f);
+        if (s.shadowUse.z > 0.5f) {
+            float2 at = uv * float(clearLight.get_width());
+            uint2 texel = uint2(clamp(at, 0.0f, float(clearLight.get_width()) - 1.0f));
+            if (clearDepth.read(texel, layer).x < here) passes = clearLight.read(texel, layer).rgb;
+        }
         const int looks = 12, taps = s.toKey.w > 1.5f ? 10 : 20;
         float blockers = 0.0f, total = 0.0f;
         // Fewer looks would miss thin shapes, and their shadow would turn grainy and too light. Unrolled, this loop is slower.
         #pragma clang loop unroll(disable)
         for (int i = 0; i < looks; ++i) {
             float r = sqrt((float(i) + 0.5f) / float(looks)), a = float(i) * 2.39996323f + turn;
-            float depth = map.sample(plain, uv + float2(cos(a), sin(a)) * r * search);
+            float depth = map.sample(plain, uv + float2(cos(a), sin(a)) * r * search, layer);
             if (depth < here) { blockers += depth; total += 1.0f; }
         }
-        if (total < 0.5f) return 1.0f;
+        if (total < 0.5f) return mix(float3(1.0f), passes, border.x * border.y);
         float gap = max(here - blockers / total, 0.0f) * s.cameraWorld.w;
-        float width = clamp(gap * s.glow.w, s.gridColor.w * 1.5f, search);
+        float width = clamp(gap * softness, s.gridColor.w * 1.5f, search);
         float lit = 0.0f;
         for (int i = 0; i < taps; ++i) {
             float r = sqrt((float(i) + 0.5f) / float(taps)), a = float(i) * 2.39996323f + turn;
-            lit += map.sample_compare(compare, uv + float2(cos(a), sin(a)) * r * width, here);
+            lit += map.sample_compare(compare, uv + float2(cos(a), sin(a)) * r * width, layer, here);
         }
-        float2 border = smoothstep(0.0f, 0.06f, min(uv, 1.0f - uv));
-        return mix(1.0f, lit / float(taps), border.x * border.y);
+        return mix(float3(1.0f), passes * (lit / float(taps)), border.x * border.y);
     }
 
     static float stageLine(float2 place, float2 width, float step) {
@@ -112,7 +138,8 @@ enum StageShaderSource {
     }
 
     fragment float4 stage_fragment(StageVaryings in [[stage_in]], constant StageUniforms& s [[buffer(0)]],
-                                   depth2d<float> shadowMap [[texture(0)]], texture2d<float> panorama [[texture(1)]],
+                                   depth2d_array<float> shadowMap [[texture(0)]], texture2d<float> panorama [[texture(1)]],
+                                   texture2d_array<float> clearLight [[texture(2)]], texture2d_array<float> clearDepth [[texture(3)]],
                                    sampler compare [[sampler(0)]], sampler plain [[sampler(1)]]) {
         float4 a = s.invViewProj * float4(in.ndc, 0.0f, 1.0f), b = s.invViewProj * float4(in.ndc, 1.0f, 1.0f);
         float3 start = a.xyz / a.w, dir = normalize(b.xyz / b.w - start);
@@ -126,7 +153,7 @@ enum StageShaderSource {
             float reach = length(point.xz - s.center.xz) / max(s.center.w, 0.5f);
             float3 level = stageSky(s, normalize(float3(dir.x, 0.0f, dir.z)), panorama);
             float3 floorColor = s.ground.rgb * mix(1.0f, 1.6f * exp(-0.22f * reach * reach), s.zenith.w);
-            float shadow = stageShadow(s, point, in.position.xy, shadowMap, compare, plain);
+            float3 shadow = stageShadow(s, point, in.position.xy, shadowMap, clearLight, clearDepth, compare, plain);
             floorColor *= mix(s.shadowTint.rgb, float3(1.0f), shadow);
             float glance = pow(1.0f - saturate(-dir.y), 5.0f);
             floorColor = mix(floorColor, stageSky(s, float3(dir.x, -dir.y, dir.z), panorama), s.horizon.w * glance);
