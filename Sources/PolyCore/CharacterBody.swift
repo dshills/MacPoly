@@ -78,7 +78,7 @@ public struct CharacterBody: Sendable, Equatable {
     }
 
     /// Drawn brows are much darker than the hair, so that they still carry the look under a fringe.
-    static let drawnBrows = 0.16
+    static let drawnBrows = 0.115
 
     static func ordinaryColor(_ part: Part, _ detail: Detail) -> SIMD3<Double> { CharacterBody(detail: detail).colors[part] ?? .one }
 

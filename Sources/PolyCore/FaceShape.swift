@@ -94,7 +94,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
         public var face: FaceShape {
             switch self {
             case .classic: FaceShape(.anime)
-            case .fighter: FaceShape(.anime, [.faceLength: -0.15, .chin: 0.25, .blush: -0.25, .eyeTilt: 0.45, .eyeWidth: 0.40, .eyeHeight: 0.45, .upperLid: 0.55, .lashes: 0.40, .lashTips: 0.2, .lowerLashes: -0.2, .iris: 0.30,
+            case .fighter: FaceShape(.anime, [.faceLength: -0.15, .chin: 0.25, .blush: -0.25, .eyeTilt: 0.45, .eyeWidth: 0.40, .eyeHeight: 0.65, .upperLid: 0.35, .lashes: 0.25, .lashTips: 0.2, .lowerLashes: -0.4, .iris: 0.40,
                                               .browTilt: 0.30, .browArch: -0.35, .browThickness: -0.15, .browHeight: -0.25, .noseSize: -0.2, .noseLevel: 0.25, .noseShade: -0.4, .mouthWidth: 0.50, .mouthLevel: 0.25, .lips: -0.6, .lipColor: -0.5])
             case .gentle: FaceShape(.anime, [.eyeTilt: -0.5, .eyeHeight: 0.55, .upperLid: -0.4, .iris: 0.45, .highlight: 0.5, .browTilt: -0.35, .browThickness: -0.35, .browHeight: 0.35, .jaw: -0.35, .noseSize: -0.4, .mouthWidth: -0.2])
             }
@@ -249,7 +249,7 @@ extension DetailedBody {
 
         /// The outline at rest: height, half the width, front and back.
         private static let outline: [(Double, Double, Double, Double)] = [
-            (0, 0.032, 0.274, 0.188), (0.03, 0.068, 0.285, 0.132), (0.07, 0.120, 0.286, 0.068), (0.12, 0.180, 0.288, 0.005), (0.18, 0.230, 0.291, -0.060),
+            (0, 0.032, 0.274, 0.188), (0.03, 0.068, 0.285, 0.132), (0.07, 0.120, 0.286, 0.068), (0.12, 0.174, 0.288, 0.005), (0.18, 0.228, 0.291, -0.060),
             (0.25, 0.267, 0.298, -0.100), (0.33, 0.298, 0.306, -0.140), (0.42, 0.311, 0.312, -0.160), (0.52, 0.312, 0.330, -0.180), (0.72, 0.270, 0.335, -0.180)]
         /// A smooth curve through one column of the outline.
         private static func along(_ y: Double, _ column: Int) -> Double {
@@ -272,7 +272,7 @@ extension DetailedBody {
             face = smax(face, 0.006 - 0.012 * chin - p.y, 0.045)
             face = smax(face, p.y - 0.70, 0.10)
             d = smin(d, face, 0.07)
-            d = smin(d, Egg(c: [0.168 + 0.010 * cheeks, mixd(noseY, e.y, 0.16), 0.180], r: [0.088, 0.108, 0.112 + 0.012 * cheeks]).d(p), 0.105)
+            d = smin(d, Egg(c: [0.173 + 0.012 * cheeks, mixd(noseY, e.y, 0.16), 0.180], r: [0.088, 0.108, 0.112 + 0.012 * cheeks]).d(p), 0.105)
             // Room around the eyes, and a soft surface that carries the lids.
             d = smax(d, -Egg(c: [e.x, e.y + 0.012, 0.425], r: [0.124, 0.078, 0.122]).d(p), 0.07)
             d = smin(d, simd_length(p - e.ball) - e.radius * 1.045, 0.028)
@@ -428,7 +428,7 @@ extension DetailedBody {
         }
         ribbon(&parts.lowerLash, below, .lashes, from: middle, thick: u * 0.004)
         // Too small to see, they hide under the skin.
-        let lift = f.lower > 0.2 ? 1.074 : 1.0
+        let lift = 1.0 + 0.074 * ease(0.35, 0.52, f.lower)
         for (s, way) in [(0.60, SIMD2(0.009, -0.014)), (0.82, SIMD2(0.015, -0.012))] {
             let root = SIMD2(s * e.wide, e.bottom(s) - 0.001), across = simd_normalize(SIMD2(-way.y, way.x))
             ribbon(&parts.lowerLash, (0...3).map { i in
