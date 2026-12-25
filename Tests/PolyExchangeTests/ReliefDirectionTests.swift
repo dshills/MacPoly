@@ -142,7 +142,9 @@ final class ReliefDirectionTests: XCTestCase {
     /// One broken picture must not hold back a whole scene. It travels as it is, and the report names it.
     func testAnUnreadablePictureTravelsUnchangedWithAWarning() throws {
         var doc = try scene()
-        let id = try XCTUnwrap(doc.images.keys.first), broken = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4])
+        let id = try XCTUnwrap(doc.images.keys.first)
+        // The header is whole, so only someone who looks at the contents notices.
+        let broken = try XCTUnwrap(doc.images[id]).encodedBytes.prefix(33) + Data(repeating: 7, count: 64)
         doc.images[id] = PolyCore.ImageResource(id: id, name: "Torn", format: .png, width: Self.side, height: Self.side, encodedBytes: broken)
         func check(_ report: ExchangeConversionReport, _ what: String) {
             XCTAssertEqual(report.warnings.filter { $0.code == "exchange.relief" && $0.message.contains("Torn") }.count, 1, what)
