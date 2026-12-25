@@ -100,12 +100,19 @@ public struct EditorCameraState: Sendable, Equatable {
     }
 
     /// A free view from where a scene camera stands, orbiting whatever it looks at.
-    init?(from world: simd_double4x4, camera: CameraData, subject: SIMD3<Double>) {
+    init?(from world: simd_double4x4, camera: CameraData, subject: SIMD3<Double>, focus: Double? = nil, in packet: RenderPacket? = nil) {
         let eye = SIMD3(world.columns.3.x, world.columns.3.y, world.columns.3.z)
         let back = simd_normalize(SIMD3(world.columns.2.x, world.columns.2.y, world.columns.2.z))
         guard back.x.isFinite, back.y.isFinite, back.z.isFinite else { return nil }
-        // The point on the line of sight that is level with the subject.
-        let reach = simd_dot(eye - subject, back)
+        // A camera with depth blur knows what matters. Otherwise it is what stands in the middle of the picture, and
+        // without anything there, the point on the line of sight that is level with the subject.
+        var reach = simd_dot(eye - subject, back)
+        if let focus {
+            reach = focus
+        } else if case .perspective(let focal) = camera.projection, let packet, let place = ViewSubject.Place(eye: eye, back: back, focalLengthMM: focal),
+           let found = ViewSubject.find(from: place, in: packet) {
+            reach = found.depth
+        }
         let distance = min(max(reach > 0.1 ? reach : 5, Self.minDistance), Self.maxDistance)
         self.init(target: eye - back * distance, yaw: atan2(back.x, back.z), pitch: asin(min(max(back.y, -1), 1)), distance: distance)
         switch camera.projection {
@@ -114,6 +121,24 @@ public struct EditorCameraState: Sendable, Equatable {
             isOrthographic = true
             orthoWidth = width
         }
+    }
+
+    private var place: ViewSubject.Place? {
+        let away = eyePosition - target
+        guard !isOrthographic, activeSceneCameraID == nil, simd_length(away) > 0 else { return nil }
+        return ViewSubject.Place(eye: eyePosition, back: simd_normalize(away), focalLengthMM: focalLengthMM)
+    }
+
+    /// The same view of a scene as when it was left. Views remembered before 2026-12-25 may turn around a point far behind
+    /// or in front of what they show, so that point moves. Nil when such a view flew past everything and shows only the sky.
+    func resumed(in packet: RenderPacket) -> EditorCameraState? {
+        guard let place else { return self }
+        guard !ViewSubject.isLost(at: place, in: packet) else { return nil }
+        guard let found = ViewSubject.find(from: place, in: packet), !found.isBackdrop, !(0.5...2).contains(distance / found.depth) else { return self }
+        var view = self
+        view.distance = min(max(found.depth, Self.minDistance), Self.maxDistance)
+        view.target = eyePosition - simd_normalize(eyePosition - target) * view.distance
+        return view
     }
 
     public var persisted: PersistedEditorCamera {

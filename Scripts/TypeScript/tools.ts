@@ -2622,6 +2622,8 @@ export interface MeshBevelTool {
   readonly edgeIDs?: readonly number[];
   /** Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges. */
   readonly faceDirection?: string;
+  /** The part in words, such as "top rim" or "vertical edges". See mesh_select_faces. */
+  readonly part?: string;
   /** Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5). */
   readonly profile?: number;
   /** Number of bevel profile segments, 1 to 32 (default 1). */
@@ -2647,6 +2649,8 @@ export interface MeshReshapeTool {
   readonly edgeIDs?: readonly number[];
   /** Faces for push_pull, shear, solidify_faces, wireframe_faces. Without IDs the current selection is used. */
   readonly faceIDs?: readonly number[];
+  /** The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces. */
+  readonly part?: string;
   /** bevel_vertices: 0 is hollow, 0.25 straight, 0.5 round and 1 square. Default 0.5. */
   readonly profile?: number;
   /** bevel_vertices: Faces across the curve. From 1 to 32, default 1. */
@@ -2676,6 +2680,8 @@ export interface MeshOpenTool {
   readonly fill?: boolean;
   /** intersect: Only cut edges, join both parts, take the selected part away, or keep what lies in both. All but Cut need closed parts. Default cut. */
   readonly keep?: "cut" | "combine" | "subtract" | "keep overlap";
+  /** The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces. */
+  readonly part?: string;
   /** intersect: Also open the surface along the cut. Works with Cut. Default false. */
   readonly separate?: boolean;
   /** Vertices for rip. Without IDs the current selection is used. */
@@ -2713,6 +2719,8 @@ export interface MeshSimplifyTool {
   readonly keepBorders?: boolean;
   /** reduce_subdivision: How many subdivision steps to undo. From 1 to 8, default 1. */
   readonly levels?: number;
+  /** The part in words, such as "top", "top rim" or "points of top". See mesh_select_faces. */
+  readonly part?: string;
   /** triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0. */
   readonly shapeAngle?: number;
   /** Vertices for collapse, dissolve_flat, reduce_subdivision. Without IDs the current selection is used, or else the whole mesh for dissolve_flat, reduce_subdivision. */
@@ -2732,6 +2740,8 @@ export interface EdgeSetValuesTool {
   readonly edgeIDs?: readonly number[];
   /** Length of every edge in meters. Connected edges stay centered. */
   readonly length?: number;
+  /** The part in words, such as "top rim" or "vertical edges". See mesh_select_faces. */
+  readonly part?: string;
 }
 
 export interface ObjectSetShapeTool {
@@ -3042,7 +3052,7 @@ export interface CharacterHandsTool {
   readonly frame?: number;
   /** Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
   readonly grip?: string;
-  /** The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
+  /** The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
   readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
   /** Which hand. Default both. With grip, a hand that is not near the object only takes the pose. */
   readonly side?: "left" | "right" | "both";
@@ -3052,7 +3062,7 @@ export interface CharacterHandsTool {
   readonly thumb?: number;
   /** A second pose to blend with. */
   readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
-  /** With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
+  /** With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers. */
   readonly wrist?: boolean;
 }
 
@@ -3065,6 +3075,8 @@ export interface CharacterRuffleTool {
   readonly bloomers?: boolean;
   /** The cloth, such as #f0e6d2. */
   readonly color?: string;
+  /** Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0. */
+  readonly creases?: number;
   /** How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
   readonly depth?: number;
   /** plain, a folded hem, or lace with holes. */
@@ -3079,6 +3091,8 @@ export interface CharacterRuffleTool {
   readonly fullness?: number;
   /** Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0. */
   readonly gathers?: number;
+  /** How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5. */
+  readonly laceDepth?: number;
   /** Tiers above each other, 1 to 8. */
   readonly layers?: number;
   /** How long it is, where 1 is usual for the place. 0.3 to 2.0. */
@@ -3169,13 +3183,13 @@ export interface CharacterStrapTool {
   /** For a corset: 4 to 32. */
   readonly panels?: number;
   /** The part of the body it goes around, or up along with span. */
-  readonly part?: "neck" | "chest" | "waist" | "hips" | "left_upper_arm" | "right_upper_arm" | "left_forearm" | "right_forearm" | "left_shoulder" | "right_shoulder" | "left_foot" | "right_foot" | "left_thigh" | "right_thigh" | "left_shin" | "right_shin";
+  readonly part?: "neck" | "chest" | "waist" | "hips" | "corset" | "left_upper_arm" | "right_upper_arm" | "left_forearm" | "right_forearm" | "left_shoulder" | "right_shoulder" | "left_foot" | "right_foot" | "left_thigh" | "right_thigh" | "left_shin" | "right_shin";
   /** Instead of a part: places on the surface that it runs along, in the space of the character. */
   readonly points?: readonly (readonly number[])[];
   /** True takes off the named strap, or all of them when none is named. */
   readonly remove?: boolean;
-  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. */
-  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "boots";
+  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps. */
+  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "bracers" | "boots";
   /** 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
   readonly span?: number;
   /** A line of stitches along both edges. */
@@ -3194,6 +3208,21 @@ export interface CharacterStrapTool {
   readonly turn?: number;
   /** Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height. */
   readonly width?: number;
+}
+
+export interface MeshPointsTool {
+  /** Mesh name or UUID. Its children are not included. */
+  readonly object: string;
+  /** Go on behind this vertex ID, for long lists. */
+  readonly after?: number;
+  /** Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it. */
+  readonly frame?: number;
+  /** 1 to 5000 points, default 500. */
+  readonly limit?: number;
+  /** world (default), or object for its own coordinates. */
+  readonly space?: "world" | "object";
+  /** Only these. Default all. */
+  readonly vertexIDs?: readonly number[];
 }
 
 export interface CollectionExportAllTool {
@@ -3390,12 +3419,16 @@ export interface ObjectApplyTransformTool {
 }
 
 export interface MeshSelectFacesTool {
-  /** Normal direction selector. */
-  readonly direction: "+X" | "-X" | "+Y" | "-Y" | "+Z" | "-Z" | "all";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** Max angle from target direction in degrees (default 35). */
   readonly angleToleranceDegrees?: number;
+  /** Instead of words, all faces that look this way. */
+  readonly direction?: "+X" | "-X" | "+Y" | "-Y" | "+Z" | "-Z" | "all";
+  /** What to select. By default what the words name. */
+  readonly kind?: "faces" | "edges" | "points";
+  /** The part in words. */
+  readonly part?: string;
 }
 
 export interface MeshExtrudeTool {
@@ -3413,6 +3446,8 @@ export interface MeshExtrudeTool {
   readonly faceIDs?: readonly number[];
   /** Extrude each face separately along its own normal. Omit customDirection. Default false. */
   readonly individual?: boolean;
+  /** The part in words, such as "top" or "front and left". See mesh_select_faces. */
+  readonly part?: string;
 }
 
 export interface MeshInsetTool {
@@ -3430,6 +3465,8 @@ export interface MeshInsetTool {
   readonly faceIDs?: readonly number[];
   /** Give each face its own border, so the faces need not lie in one plane. Default false. */
   readonly individual?: boolean;
+  /** The part in words, such as "top" or "front and left". See mesh_select_faces. */
+  readonly part?: string;
 }
 
 export interface MeshLoopCutTool {
@@ -3596,7 +3633,7 @@ export interface ModifierAddTool {
   readonly segments?: number;
   /** Solidify: offset in [-1, 1] (default 0). */
   readonly solidifyOffset?: number;
-  /** curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end. */
+  /** curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. */
   readonly spacing?: "count" | "distance" | "fit";
   /** Spin (screw): steps, 3 to 128 (default 24). */
   readonly steps?: number;
@@ -3701,7 +3738,7 @@ export interface MaterialCreateTool {
   readonly subsurfaceColor?: Vector;
   /** Built-in surface pattern that needs no texture (default 'none'). */
   readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield";
-  /** How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0). */
+  /** How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0). */
   readonly tintDepth?: number;
   /** Light through glass, 0 to 1. */
   readonly transmission?: number;
@@ -3731,8 +3768,10 @@ export interface EnvironmentSetTool {
   readonly hdriVisibleInBackground?: boolean;
   /** Environment lighting preset. */
   readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
-  /** Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much. */
+  /** Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
   readonly softAurora?: boolean;
+  /** Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33. */
+  readonly waterLight?: number;
 }
 
 export interface ClipActionTool {
@@ -3909,7 +3948,9 @@ export interface ExportObjTool {
   readonly outputPath: string;
   /** Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
   readonly allowLoss?: readonly string[];
-  /** Optional single object name or UUID to export. */
+  /** false writes the named object alone. Default true. */
+  readonly children?: boolean;
+  /** Name or UUID of the object to export, with its children. Default the whole scene. */
   readonly object?: string;
   /** Overwrite existing file (default true). */
   readonly overwrite?: boolean;
@@ -4695,7 +4736,7 @@ export interface CameraFrameSubjectTool {
   readonly azimuthDegrees?: number;
   /** Camera to change, by name or UUID. Without it a new one is made. */
   readonly camera?: string;
-  /** Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says. */
+  /** Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says. */
   readonly distanceScale?: number;
   /** Angle above the ground in degrees (-60 to 85, default 24). */
   readonly elevationDegrees?: number;
@@ -7258,6 +7299,17 @@ export interface SceneCreateTerraceStepsTool {
   readonly wallMaterial?: string;
 }
 
+export interface SceneInspectMaterialUsageTool {
+  /** Most materials to list (1-200, default 100). */
+  readonly limit?: number;
+  /** Only materials whose name contains this text. */
+  readonly match?: string;
+  /** Name or UUID. Only materials of this object and its children. */
+  readonly object?: string;
+  /** Materials to skip, to read on (default 0). */
+  readonly offset?: number;
+}
+
 export interface ObjectAddPetraTreasuryTool {
   /** Total facade height in meters (default 11.8). */
   readonly height?: number;
@@ -8689,7 +8741,7 @@ export class Tools {
     return this.session.tool("project_palette", settings);
   }
 
-  /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
+  /** Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection). */
   meshBevel(settings: MeshBevelTool): Promise<ToolReply> {
     return this.session.tool("mesh_bevel", settings);
   }
@@ -8774,6 +8826,11 @@ export class Tools {
     return this.session.tool("character_strap", settings);
   }
 
+  /** Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use. */
+  meshPoints(settings: MeshPointsTool): Promise<ToolReply> {
+    return this.session.tool("mesh_points", settings);
+  }
+
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */
   collectionExportAll(settings: CollectionExportAllTool): Promise<ToolReply> {
     return this.session.tool("collection_export_all", settings);
@@ -8849,17 +8906,17 @@ export class Tools {
     return this.session.tool("object_apply_transform", settings);
   }
 
-  /** Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection. */
+  /** Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in "top rim". "vertical edges", "sharp edges", "open edges", "edges between top and sides", "faces facing up", "upper half", "above 80%", "material Oak", "group Lip", "bone Head", "near Handle within 0.02". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes. */
   meshSelectFaces(settings: MeshSelectFacesTool): Promise<ToolReply> {
     return this.session.tool("mesh_select_faces", settings);
   }
 
-  /** Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`. */
+  /** Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`. */
   meshExtrude(settings: MeshExtrudeTool): Promise<ToolReply> {
     return this.session.tool("mesh_extrude", settings);
   }
 
-  /** Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`. */
+  /** Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`. */
   meshInset(settings: MeshInsetTool): Promise<ToolReply> {
     return this.session.tool("mesh_inset", settings);
   }
@@ -8914,7 +8971,7 @@ export class Tools {
     return this.session.tool("material_assign", settings);
   }
 
-  /** Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset. */
+  /** Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun. */
   environmentSet(settings: EnvironmentSetTool = {}): Promise<ToolReply> {
     return this.session.tool("environment_set", settings);
   }
@@ -9194,7 +9251,7 @@ export class Tools {
     return this.session.tool("scene_align_and_distribute", settings);
   }
 
-  /** Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field. */
+  /** Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field. */
   cameraFrameSubject(settings: CameraFrameSubjectTool = {}): Promise<ToolReply> {
     return this.session.tool("camera_frame_subject", settings);
   }
@@ -9889,9 +9946,9 @@ export class Tools {
     return this.session.tool("scene_create_terrace_steps", settings);
   }
 
-  /** Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene. */
-  sceneInspectMaterialUsage(): Promise<ToolReply> {
-    return this.session.tool("scene_inspect_material_usage");
+  /** List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses. */
+  sceneInspectMaterialUsage(settings: SceneInspectMaterialUsageTool = {}): Promise<ToolReply> {
+    return this.session.tool("scene_inspect_material_usage", settings);
   }
 
   /** Create the iconic Al-Khazneh Petra rose-red rock-cut Nabataean Treasury facade with 6 Corinthian columns, triangular pediment, broken upper pediment & circular tholos urn finial (3 material slots: 0=rose Petra sandstone, 1=carved frieze/capitals, 2=glowing sanctuary portal). */

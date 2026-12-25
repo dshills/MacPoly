@@ -254,6 +254,7 @@ extension MCPToolRegistry {
             guard wait else { return await report() }
             do {
                 try await withTaskCancellationHandler { try await work.value } onCancel: { Task { try? await bakes.cancel(id, in: snapshot) } }
+                ServedCall.current?.didApply()
             } catch let error as PhysicsRefusal { throw Self.volumeProblem(error, in: snapshot)
             } catch let error as SimulationCacheError { throw Self.volumeError(error.localizedDescription, code: "BAKE_FAILED") }
             return .json(volumeReport([id], in: await host.readSnapshot()))

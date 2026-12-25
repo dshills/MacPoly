@@ -234,4 +234,13 @@ final class GarmentTests: XCTestCase {
             }
         }
     }
+
+    /// Chance folds happen at odd values between two that work, and at other ones on every body. So this goes in fine steps.
+    func testGlovesCanBeMadeAtEveryLooseness() throws {
+        let slim = HandModel.Look(size: 0.95, fingerLength: 0.94, fingerThickness: 1.04, knuckles: 1, nails: 0.6)
+        for (body, steps) in [(CharacterBody(.hero, detail: .medium), 0...100), (CharacterBody(.hero, width: 0.65, detail: .medium, hand: slim), 0...100), (CharacterBody(.hero, width: 0.8, detail: .high), 50...55)] {
+            let empty = DocumentSnapshot.makeEmpty(), id = ObjectID(), bare = try run(try empty.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [])).command, empty)
+            for step in steps { XCTAssertNoThrow(try bare.dressCommand([Garment(.gloves, looseness: Double(step) / 100, length: 1.2)], on: id), "\(body.width) \(body.detail) looseness \(step)") }
+        }
+    }
 }

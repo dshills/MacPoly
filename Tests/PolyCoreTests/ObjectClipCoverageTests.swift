@@ -16,6 +16,7 @@ final class ObjectClipCoverageTests: XCTestCase {
         "cadBinding": "The project owns the assembly link. Copies keep independent geometry and materials.",
         "textBlocks": "Notes of the project.", "referencePictures": "Pictures beside the scene, not part of an object.",
         "palettes": "The project's own. A copy keeps its colors and no longer follows a palette.",
+        "keySets": "The project's own. A set names values of certain objects, and a copy does not join it.",
         "nodeGroups": "Groups the project offers in its library. An object's own nodes carry every group they use.",
         "assets": "Marks what the project offers to others. A copy is not offered twice.", "drawing": "Drawings lie beside the objects.",
         "shaderAOVs": "Passes of the render settings.", "filmColor": "The look of the whole picture.", "calibratedLighting": "Light units of the project.",

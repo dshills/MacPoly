@@ -18,12 +18,14 @@ public enum AgentControl: String, Sendable, Equatable {
 
 /// One thing the agent did, for the list beside the canvas.
 public struct AgentStep: Sendable, Identifiable, Equatable {
-    public enum State: Sendable, Equatable { case running, done, failed }
+    public enum State: Sendable, Equatable { case running, done, failed, stopped }
     public let id: Int
     public var text: String
     public var state: State
     /// The agent's own words, not something MacPoly saw happen.
     public var isRemark = false
+    /// The text with what became of it, where a mark alone could be missed.
+    public var line: String { state == .stopped ? "Stopped: \(text)" : text }
 }
 
 /// One agent at work in one project: who has control, what the agent did, and what it already knows.
@@ -182,12 +184,15 @@ public struct AgentSession: Sendable {
     /// The agent undid or repeated its own step.
     public mutating func didStep(to scene: DocumentSnapshot) { planned = scene }
 
+    /// The agent cancelled the call before it changed anything.
+    public mutating func didStop() { current?.state = .stopped }
+
     /// Ends the call. Returns what the person did meanwhile, for the agent to read.
     public mutating func end(failed: Bool) -> [String] {
         if var step = current {
-            step.state = failed ? .failed : .done
+            if step.state != .stopped { step.state = failed ? .failed : .done }
             if stepsMade > 0, let atStart, let planned, let text = SceneChanges(from: atStart, to: planned).headline { step.text = text }
-            if stepsMade > 0 || failed { remember(step) }
+            if stepsMade > 0 || failed || step.state == .stopped { remember(step) }
         }
         current = nil
         if let planned { seen = planned }

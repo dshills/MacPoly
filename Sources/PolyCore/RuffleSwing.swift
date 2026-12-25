@@ -9,6 +9,15 @@ extension Ruffle {
     /// The same ruffle with another swing.
     public func swinging(_ swing: Double, _ stiffness: Double) -> Ruffle { var next = self; (next.swing, next.stiffness) = (swing, stiffness); return next }
 
+    /// Whether only colors, prints, stitches, the edge, how it swings or the number of triangles change, so that the cloth keeps its shape.
+    func differsOnlyInLook(from other: Ruffle) -> Bool {
+        guard (moving == nil) == (other.moving == nil) else { return false }
+        var plain = self
+        (plain.color, plain.trim, plain.print, plain.symbols, plain.symbolSize, plain.symbolRows) = (other.color, other.trim, other.print, other.symbols, other.symbolSize, other.symbolRows)
+        (plain.edge, plain.laceDepth, plain.isStitched, plain.triangles, plain.swing, plain.stiffness) = (other.edge, other.laceDepth, other.isStitched, other.triangles, other.swing, other.stiffness)
+        return plain == other
+    }
+
     /// Bones around the wearer.
     static let directions = 8
 
@@ -165,13 +174,19 @@ public extension DocumentSnapshot {
 
     /// The visible points of a ruffle in the space of its wearer, without the lining. `world` is the place of the wearer.
     internal func layer(of id: ObjectID, on rig: SkeletonResource, world: simd_double4x4) -> [(point: SIMD3<Double>, pull: VertexSkinInfluence)] {
+        layer(of: id, on: rig, world: world, all: false).map { ($0.point, $0.pull) }
+    }
+
+    /// With `all`, every point counts, whatever it hangs on.
+    internal func layer(of id: ObjectID, on rig: SkeletonResource, world: simd_double4x4, all: Bool) -> [(point: SIMD3<Double>, pull: VertexSkinInfluence, isLining: Bool)] {
         guard let data = objects[id]?.kind.meshData, let mesh = meshes[data.meshID], let pulls = data.skinBinding?.vertexWeights else { return [] }
         let into = world.inverse * matrix(of: id, asSeenBy: rig), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix(HairSwing.clothName) })
         let hips = (try? HumanBones.found(in: rig)).flatMap { body in rig.joints.firstIndex { $0.id == body.hips } }
+        let lining = Set(data.vertexGroups.first { $0.name == MeshObjectData.bloomersGroup }?.weights.ids ?? [])
         return mesh.vertices.compactMap { vertex in
             // The seam counts too, though it hangs on the hips alone. Without it, the belt of what lies over it would leave its place.
-            guard let pull = pulls[vertex.id], (0..<4).contains(where: { pull.weights[$0] > 0 && own.contains(Int(pull.jointIndices[$0])) || pull.weights[$0] > 0.999 && Int(pull.jointIndices[$0]) == hips }) else { return nil }
-            return (into.transformPoint(SIMD3(pgVec3d: vertex.position)), pull)
+            guard let pull = pulls[vertex.id], all || (0..<4).contains(where: { pull.weights[$0] > 0 && own.contains(Int(pull.jointIndices[$0])) || pull.weights[$0] > 0.999 && Int(pull.jointIndices[$0]) == hips }) else { return nil }
+            return (into.transformPoint(SIMD3(pgVec3d: vertex.position)), pull, lining.contains(vertex.id))
         }
     }
 
@@ -180,6 +195,13 @@ public extension DocumentSnapshot {
         guard objects[id]?.ruffle != nil, let binding = objects[id]?.kind.meshData?.skinBinding, binding.skeletonID == rig.id else { return [] }
         let used = binding.vertexWeights.values.reduce(into: Set<Int>()) { all, pull in for k in 0..<4 where pull.weights[k] > 0 { all.insert(Int(pull.jointIndices[k])) } }
         return Set(used.filter { rig.joints.indices.contains($0) && rig.joints[$0].name.hasPrefix(HairSwing.clothName) }.map { rig.joints[$0].id })
+    }
+
+    /// The weights of a ruffle for cloth that has the same points in the same order. Nil when it has others.
+    internal func samePulls(of id: ObjectID, on cloth: MeshHandle, rig: SkeletonResource) -> [VertexSkinInfluence]? {
+        guard let data = objects[id]?.kind.meshData, let mesh = meshes[data.meshID], let binding = data.skinBinding, binding.skeletonID == rig.id, mesh.vertices.count == cloth.vertices.count else { return nil }
+        let pulls = mesh.vertices.compactMap { binding.vertexWeights[$0.id] }
+        return pulls.count == mesh.vertices.count ? pulls : nil
     }
 
     /// Takes a ruffle away together with its bones and their keys.

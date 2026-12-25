@@ -522,6 +522,7 @@ public final class MockFrameRenderBackend: FrameRenderBackend {
         // Environment
         feedString(packet.environment.preset.rawValue)
         if packet.environment.softAurora { feedString("soft-aurora") }
+        if packet.environment.waterLight != 0 { feedString("water-light"); feedDouble(packet.environment.waterLight) }
         feedDouble(packet.environment.backgroundColor.x)
         feedDouble(packet.environment.backgroundColor.y)
         feedDouble(packet.environment.backgroundColor.z)

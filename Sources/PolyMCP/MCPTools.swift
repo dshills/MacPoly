@@ -18,6 +18,8 @@ import PolyStorage
 internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
+    /// Answers that never reached the agent.
+    let kept: KeptWork
     var physics = PhysicsService.live
     var effects = EffectsService.live
     var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
@@ -25,7 +27,8 @@ internal struct MCPToolRegistry: Sendable {
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
     let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
-    init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
+    init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine, kept: KeptWork = KeptWork()) {
+        self.kept = kept
         self.host = host
         self.renderEngine = renderEngine
         volumes = .live
@@ -100,7 +103,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + poseToolSchemas + fewerBonesSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + compositingSchemas + deliverySchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + poseToolSchemas + fewerBonesSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + compositingSchemas + deliverySchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + meshPointSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -320,24 +323,14 @@ internal struct MCPToolRegistry: Sendable {
         ),
 
         // 21-27: Mesh & Topology Editing
-        MCPToolSchema(
-            name: "mesh_select_faces",
-            description: "Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection.",
-            inputSchema: MCPSchemaBuilder.object(
-                properties: [
-                    "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
-                    "direction": MCPSchemaBuilder.string("Normal direction selector.", enumValues: ["+X", "-X", "+Y", "-Y", "+Z", "-Z", "all"]),
-                    "angleToleranceDegrees": MCPSchemaBuilder.number("Max angle from target direction in degrees (default 35).")
-                ],
-                required: ["object", "direction"]
-            )
-        ),
+        selectFacesSchema,
         MCPToolSchema(
             name: "mesh_extrude",
-            description: "Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`.",
+            description: "Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "part": partSetting("\"top\" or \"front and left\""),
                     "faceIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit face IDs to extrude."),
                     "faceDirection": MCPSchemaBuilder.string("Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all."),
                     "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
@@ -350,10 +343,11 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "mesh_inset",
-            description: "Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`.",
+            description: "Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
+                    "part": partSetting("\"top\" or \"front and left\""),
                     "faceIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit face IDs to inset."),
                     "faceDirection": MCPSchemaBuilder.string("AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all)."),
                     "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
@@ -456,7 +450,7 @@ internal struct MCPToolRegistry: Sendable {
                     "weldTolerance": MCPSchemaBuilder.number("Mirror: how close points join, in meters (default 0.001)."),
                     "bisect": MCPSchemaBuilder.boolean("Mirror: cut off the negative side first (default true)."),
                     "count": MCPSchemaBuilder.integer("Array: copies in all (default 3). curveArray: with count spacing (default 8)."),
-                    "spacing": MCPSchemaBuilder.string("curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.", enumValues: ["count", "distance", "fit"]),
+                    "spacing": MCPSchemaBuilder.string("curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.", enumValues: ["count", "distance", "fit"]),
                     "distance": MCPSchemaBuilder.number("curveArray: meters between copies with distance spacing (default 1)."),
                     "gap": MCPSchemaBuilder.number("curveArray: meters between fitted copies (default 0). Negative overlaps them."),
                     "curveOffset": MCPSchemaBuilder.number("curve and curveArray: meters along the curve before the start (default 0)."),
@@ -548,7 +542,7 @@ internal struct MCPToolRegistry: Sendable {
                 "clearcoatRoughness": MCPSchemaBuilder.number("Clearcoat roughness in [0, 1]."),
                 "transmission": MCPSchemaBuilder.number("Light through glass, 0 to 1."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
-                "tintDepth": MCPSchemaBuilder.number("How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0)."),
+                "tintDepth": MCPSchemaBuilder.number("How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0)."),
                 "dispersion": MCPSchemaBuilder.number("Rainbow fire, as in a diamond, 0 to 1 (default 0)."),
                 "iridescence": MCPSchemaBuilder.number("Thin-film color shift, as on a soap bubble, 0 to 1 (default 0)."),
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("Thin-film thickness in nanometers [100..1200] (default 420.0)."),
@@ -577,7 +571,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "environment_set",
-            description: "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset.",
+            description: "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.",
             inputSchema: MCPSchemaBuilder.object(properties: [
                 "preset": MCPSchemaBuilder.string("Environment lighting preset.", enumValues: ["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"]),
                 "backgroundColor": MCPSchemaBuilder.vec3("Linear RGB background color [r,g,b]."),
@@ -586,7 +580,8 @@ internal struct MCPToolRegistry: Sendable {
                 "hdriRotationDegrees": MCPSchemaBuilder.number("HDRI dome azimuth rotation in degrees."),
                 "hdriBackgroundBlur": MCPSchemaBuilder.number("HDRI skybox blur factor in [0, 1]."),
                 "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Display HDRI dome in the background."),
-                "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.")
+                "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light."),
+                "waterLight": MCPSchemaBuilder.number("Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.")
             ])
         ),
 
@@ -734,7 +729,8 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .obj file path."),
-                    "object": MCPSchemaBuilder.string("Optional single object name or UUID to export."),
+                    "object": MCPSchemaBuilder.string("Name or UUID of the object to export, with its children. Default the whole scene."),
+                    "children": MCPSchemaBuilder.boolean("false writes the named object alone. Default true."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
@@ -1484,7 +1480,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "camera_frame_subject",
-            description: "Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field.",
+            description: "Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "camera": MCPSchemaBuilder.string("Camera to change, by name or UUID. Without it a new one is made."),
@@ -1493,7 +1489,7 @@ internal struct MCPToolRegistry: Sendable {
                     "azimuthDegrees": MCPSchemaBuilder.number("Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32)."),
                     "elevationDegrees": MCPSchemaBuilder.number("Angle above the ground in degrees (-60 to 85, default 24)."),
                     "focalLengthMM": MCPSchemaBuilder.number("Focal length in mm (default 50)."),
-                    "distanceScale": MCPSchemaBuilder.number("Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says."),
+                    "distanceScale": MCPSchemaBuilder.number("Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says."),
                     "setActive": MCPSchemaBuilder.boolean("Render through it (default true).")
                 ]
             )
@@ -3646,8 +3642,13 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_inspect_material_usage",
-            description: "Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.",
-            inputSchema: MCPSchemaBuilder.object(properties: [:])
+            description: "List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "object": MCPSchemaBuilder.string("Name or UUID. Only materials of this object and its children."),
+                "match": MCPSchemaBuilder.string("Only materials whose name contains this text."),
+                "limit": MCPSchemaBuilder.integer("Most materials to list (1-200, default 100)."),
+                "offset": MCPSchemaBuilder.integer("Materials to skip, to read on (default 0).")
+            ])
         ),
         // V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger, Siq Canyon Builder & 54-Shader Suite (228 Native MCP Tools!)
         MCPToolSchema(
@@ -4626,6 +4627,7 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
+            case "mesh_points": return try await handleMeshPoints(arguments)
             case "mesh_inspect": return try await handleMeshInspect(arguments)
 
             // Modifiers
@@ -5010,7 +5012,7 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_inca_sun_temple": return try await handleObjectAddIncaSunTemple(arguments)
             case "object_add_rope_bridge": return try await handleObjectAddRopeBridge(arguments)
             case "scene_create_terrace_steps": return try await handleSceneCreateTerraceSteps(arguments)
-            case "scene_inspect_material_usage": return await handleSceneInspectMaterialUsage()
+            case "scene_inspect_material_usage": return try await handleMaterialList(arguments)
 
             // V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger, Siq Canyon Builder & 54-Shader Suite (228 Native MCP Tools!)
             case "object_add_petra_treasury": return try await handleObjectAddPetraTreasury(arguments)
@@ -5454,7 +5456,8 @@ internal struct MCPToolRegistry: Sendable {
                 "hdriRotationDegrees": .double(snapshot.environment.hdriRotationDegrees),
                 "hdriBackgroundBlur": .double(snapshot.environment.hdriBackgroundBlur),
                 "hdriVisibleInBackground": .bool(snapshot.environment.hdriVisibleInBackground),
-                "softAurora": .bool(snapshot.environment.softAurora)
+                "softAurora": .bool(snapshot.environment.softAurora),
+                "waterLight": .double(snapshot.environment.waterLight)
             ]),
             "renderSettings": .object([
                 "width": .int(Int64(snapshot.renderSettings.width)),
@@ -5739,13 +5742,13 @@ internal struct MCPToolRegistry: Sendable {
             parentID: nil,
             childOrder: snapshot.objectOrder.count,
             transform: lightTransform,
-            kind: .light(LightData(
+            kind: .light(snapshot.asNewLight(LightData(
                 kind: lightKind,
                 color: color,
                 intensity: intensity,
                 range: range,
                 castsShadows: castsShadows
-            ))
+            )))
         )
 
         _ = try await host.applyCommand(.addObject(object: lightObj), label: "Add Light")
@@ -5968,32 +5971,8 @@ internal struct MCPToolRegistry: Sendable {
 
     // MARK: - 21-27: Mesh & Topology Editing Handlers
 
-    private func handleMeshSelectFaces(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        let (obj, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
-        let direction = try requireString("direction", in: args)
-        let tolerance = args["angleToleranceDegrees"]?.doubleValue ?? 35.0
-        let matched = try selectFacesByDirection(mesh: mesh, direction: direction, angleToleranceDegrees: tolerance)
-
-        var sel = await host.readSelection()
-        sel.mode = .edit
-        sel.domain = .face
-        sel.selectedObjectIDs = [obj.id]
-        sel.activeObjectID = obj.id
-        sel.clearComponentSelection()
-        sel.selectedFaceIDs = Set(matched)
-        sel.activeElementID = matched.first
-        await host.setSelection(sel)
-
-        return .json(.object([
-            "objectID": .string(obj.id.uuidString),
-            "direction": .string(direction),
-            "count": .int(Int64(matched.count)),
-            "faceIDs": .array(matched.map { .int(Int64($0)) })
-        ]))
-    }
-
     private func handleMeshExtrude(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let args = try await withPart(args, domains: [.face])
         let snapshot = await host.readSnapshot()
         let selection = await host.readSelection()
         let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
@@ -6055,6 +6034,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private func handleMeshInset(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let args = try await withPart(args, domains: [.face])
         let snapshot = await host.readSnapshot()
         let selection = await host.readSelection()
         let (obj, meshID, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
@@ -6700,6 +6680,9 @@ internal struct MCPToolRegistry: Sendable {
         if let soft = args["softAurora"]?.boolValue {
             env.softAurora = soft
         }
+        if let water = args["waterLight"]?.doubleValue {
+            env.waterLight = min(max(water, 0), 1)
+        }
 
         _ = try await host.applyCommand(snapshot.settingEnvironment(env), label: nil)
         return .json(.object([
@@ -6710,7 +6693,8 @@ internal struct MCPToolRegistry: Sendable {
             "hdriRotationDegrees": .double(env.hdriRotationDegrees),
             "hdriBackgroundBlur": .double(env.hdriBackgroundBlur),
             "hdriVisibleInBackground": .bool(env.hdriVisibleInBackground),
-            "softAurora": .bool(env.softAurora)
+            "softAurora": .bool(env.softAurora),
+            "waterLight": .double(env.waterLight)
         ]))
     }
 
@@ -7275,7 +7259,10 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         let approvedLosses = parseLossCodes(args["allowLoss"])
-        let options = OBJExportOptions(selectedObjectIDs: selectedIDs, approvedLosses: approvedLosses, evaluator: renderEngine.evaluator)
+        guard selectedIDs != nil || args["children"] == nil else { throw MCPToolError(code: "MISSING_PARAM", message: "'children' goes with 'object'. Nothing was written.") }
+        var options = OBJExportOptions(selectedObjectIDs: selectedIDs, approvedLosses: approvedLosses, evaluator: renderEngine.evaluator)
+        options.expandObjectSelection = args["children"]?.boolValue ?? true
+        let below = options.expandObjectSelection ? selectedIDs?.first.map { snapshot.descendantObjectIDs(of: $0).filter { snapshot.objects[$0]?.kind.meshData != nil }.count } ?? 0 : 0
         let report = try OBJExchange.exportOBJ(snapshot: snapshot, to: outURL, options: options)
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
 
@@ -7283,7 +7270,7 @@ internal struct MCPToolRegistry: Sendable {
             "outputPath": .string(outURL.path),
             "bytes": .int(fileSize),
             "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
-            "notes": .array(report.informationalNotes.map { .string($0) }),
+            "notes": .array((report.informationalNotes + (below > 0 ? ["The file also holds the shown meshes among the \(below) below this object. children: false writes it alone."] : [])).map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
         ]))
     }
@@ -13913,37 +13900,6 @@ internal struct MCPToolRegistry: Sendable {
             "topElevation": .double(Double(tiers) * tierH),
             "createdWalls": .array(createdNames),
             "revision": .int(Int64(updated.revision))
-        ]))
-    }
-
-    private func handleSceneInspectMaterialUsage() async -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        var refCounts: [MaterialID: Int] = [:]
-        for obj in snapshot.objects.values {
-            if case .mesh(let m) = obj.kind {
-                for slot in m.materialSlots {
-                    if let mid = slot { refCounts[mid, default: 0] += 1 }
-                }
-            }
-        }
-        var items: [JSONValue] = []
-        var unusedNames: [JSONValue] = []
-        for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {
-            let count = refCounts[mat.id] ?? 0
-            if count == 0 { unusedNames.append(.string(mat.name)) }
-            let isEmissive = (mat.emissiveFactor.x + mat.emissiveFactor.y + mat.emissiveFactor.z) > 1e-4
-            items.append(.object([
-                "name": .string(mat.name),
-                "referenceCount": .int(Int64(count)),
-                "surfacePattern": .string(mat.surfacePattern.rawValue),
-                "isEmissive": .bool(isEmissive)
-            ]))
-        }
-        return .json(.object([
-            "totalMaterials": .int(Int64(snapshot.materials.count)),
-            "unusedMaterialCount": .int(Int64(unusedNames.count)),
-            "unusedMaterials": .array(unusedNames),
-            "materials": .array(items)
         ]))
     }
 

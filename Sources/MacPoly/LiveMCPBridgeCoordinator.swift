@@ -51,6 +51,8 @@ public final class LiveMCPBridgeCoordinator {
         stop()
 
         let bridge = MCPLiveBridgeServer(socketPath: socketPath) { [weak self] (rawJSON: String, process: Int32) in
+            // News about an earlier call may come after the program has ended, and must not bring its agent back.
+            if MacPolyMCPServer.isNotice(rawJSON) { return await LiveAgents.shared.known(process)?.answer(rawJSON) }
             let toolName = LiveMCPBridgeCoordinator.extractToolName(from: rawJSON)
             let agent = await MainActor.run {
                 let agent = LiveAgents.shared.agent(for: process)

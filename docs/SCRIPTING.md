@@ -34,6 +34,34 @@ A script can also hold the list itself, as the examples below do. Then it gets e
 - A name that is taken gets a number: a second `Crate` becomes `Crate.001`. The reply holds the name. When two things already share a name, use the ID.
 - Every language has the same names, written the way it writes names: `set_material` in Python, Rust and C++, `setMaterial` in TypeScript and `SetMaterial` in Go. Settings follow the same rule, such as `base_color` and `baseColor`.
 
+## Parts of a mesh in words
+
+`mesh.edit` and the mesh operations take a `part` in words. The words are looked up on the shape as it is at that step, so a script still works after an earlier size or step changed. Numbers from `mesh.read` would then point somewhere else.
+
+| Words | What they mean |
+| --- | --- |
+| `top`, `bottom`, `left`, `right`, `front`, `back` | The faces that look that way and reach the end of the mesh there. In a cup, `top` is the rim and not the floor inside. |
+| `sides` | Faces that look neither up nor down |
+| `facing up`, `facing front` and so on | All faces that look that way, within 35 degrees |
+| `top rim`, `outer rim of top`, `inner rim of top` | The edges around a part, or only around its outside or its holes |
+| `vertical edges`, `horizontal edges`, `sharp edges`, `smooth edges`, `open edges`, `seams` | Edges by direction or kind. Vertical and horizontal mean corners. With `all` in front, lines inside a flat or round surface count too. |
+| `edges between top and sides` | Edges where two parts meet |
+| `upper half`, `left third`, `above 80%`, `below 0.3` | A place in the mesh. A number without % is a height in meters. |
+| `material Oak`, `group Lip`, `bone Head` | Faces by name. The name alone is enough when only one thing has it. |
+| `near Handle within 0.02` | Where another object is close. Without a distance it is 2% of the mesh. |
+| `result` | What the previous operation on the object made |
+
+Join parts with `and`, narrow them with `on`, and leave something out with `except`: `vertical edges on the left`, `sides except front`. `edges of`, `points of` and `faces` say what kind you want. Directions are those of the object itself, with the front at +Z.
+
+Words that could mean several things are refused, and the message lists what works on this mesh, such as `"top rim" (48 edges)` or `"all top edges" (72 edges)`.
+
+```python
+crate.mesh.inset(thickness=0.08, part="sides")
+crate.mesh.bevel(width=0.01, part="top rim")
+```
+
+The other languages have `Parts::Named("top rim")` in Rust, `Part("top rim")` in Go, `part("top rim")` in TypeScript and C++, and `mp_part("top rim")` in C.
+
 ## What everything can do
 
 | Thing | How you get one | What it can do |

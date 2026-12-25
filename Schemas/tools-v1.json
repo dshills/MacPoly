@@ -9467,6 +9467,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "part" : {
+            "description" : "The part in words, such as \"top rim\" or \"vertical edges\". See mesh_select_faces.",
+            "type" : "string"
+          },
           "profile" : {
             "description" : "Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5).",
             "type" : "number"
@@ -9486,7 +9490,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection)."
+      "summary" : "Bevel mesh edges (by part, edgeIDs, faceDirection, 'all' or the current edge selection)."
     },
     {
       "changes" : true,
@@ -9554,6 +9558,10 @@
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words, such as \"top\", \"top rim\" or \"points of top\". See mesh_select_faces.",
             "type" : "string"
           },
           "profile" : {
@@ -9640,6 +9648,10 @@
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words, such as \"top\", \"top rim\" or \"points of top\". See mesh_select_faces.",
             "type" : "string"
           },
           "separate" : {
@@ -9740,6 +9752,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "part" : {
+            "description" : "The part in words, such as \"top\", \"top rim\" or \"points of top\". See mesh_select_faces.",
+            "type" : "string"
+          },
           "shapeAngle" : {
             "description" : "triangles_to_quads: How far a quad corner may be from square. Degrees from 0 to 180, default 40.0.",
             "type" : "number"
@@ -9790,6 +9806,10 @@
           },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words, such as \"top rim\" or \"vertical edges\". See mesh_select_faces.",
             "type" : "string"
           }
         },
@@ -10813,7 +10833,7 @@
             "type" : "string"
           },
           "pose" : {
-            "description" : "The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.",
+            "description" : "The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.",
             "enum" : [
               "rest",
               "relaxed",
@@ -10856,7 +10876,7 @@
             "type" : "string"
           },
           "wrist" : {
-            "description" : "With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.",
+            "description" : "With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers.",
             "type" : "boolean"
           }
         },
@@ -10894,6 +10914,10 @@
             "description" : "The cloth, such as #f0e6d2.",
             "type" : "string"
           },
+          "creases" : {
+            "description" : "Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.",
+            "type" : "number"
+          },
           "depth" : {
             "description" : "How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.",
             "type" : "number"
@@ -10925,6 +10949,10 @@
           },
           "gathers" : {
             "description" : "Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "laceDepth" : {
+            "description" : "How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge. 0.2 to 1.5.",
             "type" : "number"
           },
           "layers" : {
@@ -11192,6 +11220,7 @@
               "chest",
               "waist",
               "hips",
+              "corset",
               "left_upper_arm",
               "right_upper_arm",
               "left_forearm",
@@ -11224,13 +11253,14 @@
             "type" : "boolean"
           },
           "set" : {
-            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.",
+            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps.",
             "enum" : [
               "corset",
               "shoulders",
               "belt",
               "thigh",
               "cuffs",
+              "bracers",
               "boots"
             ],
             "type" : "string"
@@ -11278,6 +11308,50 @@
         "type" : "object"
       },
       "summary" : "Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step."
+    },
+    {
+      "changes" : false,
+      "name" : "mesh_points",
+      "settings" : {
+        "properties" : {
+          "after" : {
+            "description" : "Go on behind this vertex ID, for long lists.",
+            "type" : "integer"
+          },
+          "frame" : {
+            "description" : "Points as they show at this frame, with pose, shape keys and modifiers. Leave out for the mesh as you edit it.",
+            "type" : "integer"
+          },
+          "limit" : {
+            "description" : "1 to 5000 points, default 500.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Mesh name or UUID. Its children are not included.",
+            "type" : "string"
+          },
+          "space" : {
+            "description" : "world (default), or object for its own coordinates.",
+            "enum" : [
+              "world",
+              "object"
+            ],
+            "type" : "string"
+          },
+          "vertexIDs" : {
+            "description" : "Only these. Default all.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Read where the points of one mesh object are, such as one part of a character. Changes nothing. Vertex IDs are the ones other mesh tools use."
     },
     {
       "changes" : false,
@@ -11981,7 +12055,7 @@
             "type" : "number"
           },
           "direction" : {
-            "description" : "Normal direction selector.",
+            "description" : "Instead of words, all faces that look this way.",
             "enum" : [
               "+X",
               "-X",
@@ -11993,18 +12067,30 @@
             ],
             "type" : "string"
           },
+          "kind" : {
+            "description" : "What to select. By default what the words name.",
+            "enum" : [
+              "faces",
+              "edges",
+              "points"
+            ],
+            "type" : "string"
+          },
           "object" : {
             "description" : "Mesh object name or UUID.",
+            "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words.",
             "type" : "string"
           }
         },
         "required" : [
-          "object",
-          "direction"
+          "object"
         ],
         "type" : "object"
       },
-      "summary" : "Select faces on a mesh by normal direction (+X,-X,+Y,-Y,+Z,-Z, or all) and update active face selection."
+      "summary" : "Find a part of a mesh by what it is, tell its IDs and light it up for the person. The other mesh tools and build_steps take the same words in 'part'. Which part, in words: top, bottom, left, right, front, back or sides, also with rim, as in \"top rim\". \"vertical edges\", \"sharp edges\", \"open edges\", \"edges between top and sides\", \"faces facing up\", \"upper half\", \"above 80%\", \"material Oak\", \"group Lip\", \"bone Head\", \"near Handle within 0.02\". Join with and, narrow with on, leave out with except. Front is +Z in the object's own axes."
     },
     {
       "changes" : true,
@@ -12046,6 +12132,10 @@
           "object" : {
             "description" : "Mesh object name or UUID.",
             "type" : "string"
+          },
+          "part" : {
+            "description" : "The part in words, such as \"top\" or \"front and left\". See mesh_select_faces.",
+            "type" : "string"
           }
         },
         "required" : [
@@ -12054,7 +12144,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Extrude selected faces (by faceIDs, faceDirection, or current face selection) by `distance`."
+      "summary" : "Extrude faces (by part, faceIDs, faceDirection or the current selection) by `distance`."
     },
     {
       "changes" : true,
@@ -12088,6 +12178,10 @@
             "description" : "Mesh object name or UUID.",
             "type" : "string"
           },
+          "part" : {
+            "description" : "The part in words, such as \"top\" or \"front and left\". See mesh_select_faces.",
+            "type" : "string"
+          },
           "thickness" : {
             "description" : "Inset border thickness in meters.",
             "type" : "number"
@@ -12099,7 +12193,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Inset selected faces (by faceIDs, faceDirection, or current selection) by `thickness` and optional `depth`."
+      "summary" : "Inset faces (by part, faceIDs, faceDirection or the current selection) by `thickness` and optional `depth`."
     },
     {
       "changes" : true,
@@ -12607,7 +12701,7 @@
             "type" : "number"
           },
           "spacing" : {
-            "description" : "curveArray: count spreads copies evenly, distance places as many as fit that far apart, fit fills the curve end to end.",
+            "description" : "curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.",
             "enum" : [
               "count",
               "distance",
@@ -12941,7 +13035,7 @@
             "type" : "string"
           },
           "tintDepth" : {
-            "description" : "How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).",
+            "description" : "How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).",
             "type" : "number"
           },
           "transmission" : {
@@ -13042,13 +13136,17 @@
             "type" : "string"
           },
           "softAurora" : {
-            "description" : "Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.",
+            "description" : "Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.",
             "type" : "boolean"
+          },
+          "waterLight" : {
+            "description" : "Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.",
+            "type" : "number"
           }
         },
         "type" : "object"
       },
-      "summary" : "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows that sky, and the untouched key light of a new project becomes its sun, so a sunset needs no more than its preset."
+      "summary" : "Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun."
     },
     {
       "changes" : true,
@@ -13925,8 +14023,12 @@
             },
             "type" : "array"
           },
+          "children" : {
+            "description" : "false writes the named object alone. Default true.",
+            "type" : "boolean"
+          },
           "object" : {
-            "description" : "Optional single object name or UUID to export.",
+            "description" : "Name or UUID of the object to export, with its children. Default the whole scene.",
             "type" : "string"
           },
           "outputPath" : {
@@ -16457,7 +16559,7 @@
             "type" : "string"
           },
           "distanceScale" : {
-            "description" : "Distance from the subject as a multiple of its size. By default as close as shows all of it with a little room, and at least 3.1. Smaller is a close-up that may cut parts off, which the reply then says.",
+            "description" : "Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.",
             "type" : "number"
           },
           "elevationDegrees" : {
@@ -16486,7 +16588,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Point a camera at chosen objects, or at all visible meshes, from any angle. Everything named is inside the picture unless you pass a smaller distanceScale. Returns the focusDistance for depth of field."
+      "summary" : "Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field."
     },
     {
       "changes" : false,
@@ -23792,11 +23894,26 @@
       "name" : "scene_inspect_material_usage",
       "settings" : {
         "properties" : {
-
+          "limit" : {
+            "description" : "Most materials to list (1-200, default 100).",
+            "type" : "integer"
+          },
+          "match" : {
+            "description" : "Only materials whose name contains this text.",
+            "type" : "string"
+          },
+          "object" : {
+            "description" : "Name or UUID. Only materials of this object and its children.",
+            "type" : "string"
+          },
+          "offset" : {
+            "description" : "Materials to skip, to read on (default 0).",
+            "type" : "integer"
+          }
         },
         "type" : "object"
       },
-      "summary" : "Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene."
+      "summary" : "List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses."
     },
     {
       "changes" : true,

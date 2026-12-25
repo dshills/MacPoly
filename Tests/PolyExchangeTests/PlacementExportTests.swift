@@ -127,7 +127,7 @@ final class PlacementExportTests: XCTestCase {
         let batch = try XCTUnwrap(packet.instanceBatches.first)
         let terrain = try XCTUnwrap(packet.meshes[host.contentKey])
         let tree = try XCTUnwrap(packet.meshes[batch.prototype.contentKey])
-        XCTAssertEqual(lines.filter { $0.hasPrefix("f ") }.count, terrain.triangleCount + 4 * tree.triangleCount)
+        XCTAssertEqual(lines.filter { $0.hasPrefix("f ") }.count, terrain.meshHandle.faceCount + 4 * tree.meshHandle.faceCount)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".stl")
         defer { try? FileManager.default.removeItem(at: url) }
         XCTAssertThrowsError(try STLExchange.exportSTL(snapshot: doc, to: url))

@@ -740,7 +740,7 @@ public final class SceneEvaluator: Sendable {
                     continue
                 }
 
-                let built = EvaluatedRenderMesh(
+                var built = EvaluatedRenderMesh(
                     contentKey: stackKey,
                     evaluatedMeshHash: evaluatedMeshHash,
                     meshHandle: stackResult.mesh,
@@ -750,6 +750,7 @@ public final class SceneEvaluator: Sendable {
                     vertexCount: stackResult.mesh.vertexCount,
                     isReadOnlyPreview: stackResult.mesh.isReadOnlyPreview
                 )
+                if evaluatedMeshHash.hasPrefix(EvaluatedRenderMesh.positionNamespace) { built.rest = baseMesh }
                 packetMeshes[stackKey] = built
                 renderMesh = built
             }
