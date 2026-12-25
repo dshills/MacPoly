@@ -119,8 +119,8 @@ final class FaceShapeTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(FaceShape.self, from: Data(#"{"style":"anime","settings":{"ears":1}}"#.utf8)))
         let copy = try DocumentReducer.apply(command: .duplicateObjects(objectIDs: [id], linked: false), to: shaped, selection: .init()).get().snapshot
         XCTAssertEqual(copy.objects.values.filter { $0.figure == object.figure }.count, 2)
-        let plain = try DocumentSnapshot.makeEmpty(name: "B").characterCommand(CharacterBody(.hero), name: "Hero", moves: .init(moves: []))
-        let other = try apply(plain.command, .makeEmpty(name: "B")), hero = try XCTUnwrap(other.objects.values.first { $0.kind.meshData != nil })
+        let empty = DocumentSnapshot.makeEmpty(name: "B"), plain = try empty.characterCommand(CharacterBody(.hero), name: "Hero", moves: .init(moves: []))
+        let other = try apply(plain.command, empty), hero = try XCTUnwrap(other.objects.values.first { $0.kind.meshData != nil })
         XCTAssertNil(hero.figure)
         XCTAssertThrowsError(try other.faceCommand(.init(.anime), on: hero.id))
     }
