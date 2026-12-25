@@ -86,8 +86,15 @@ final class SceneImportPictures {
             }
             var corners = [SIMD3<Double>]()
             for frame in frames {
-                for instance in evaluator.evaluate(snapshot: scene, clipID: clip?.id, frame: frame).instances where instance.renderVisible && instance.worldBounds.isValid {
+                let packet = evaluator.evaluate(snapshot: scene, clipID: clip?.id, frame: frame)
+                let repeated = Set(packet.instanceBatches.map(\.prototype.objectID))
+                for instance in packet.instances where instance.renderVisible && instance.worldBounds.isValid {
                     let box = instance.worldBounds
+                    // The box around a bent or turned shape can be much larger than the shape.
+                    if !repeated.contains(instance.objectID), let mesh = packet.meshes[instance.contentKey]?.displayMesh, !mesh.vertices.isEmpty {
+                        corners += Self.outermost(mesh, at: instance.worldMatrix)
+                        continue
+                    }
                     for corner in 0..<8 {
                         corners.append(SIMD3(corner & 1 == 0 ? box.min.x : box.max.x, corner & 2 == 0 ? box.min.y : box.max.y, corner & 4 == 0 ? box.min.z : box.max.z))
                     }
@@ -97,11 +104,36 @@ final class SceneImportPictures {
             return Plan(frames: frames, seconds: seconds, eye: place.eye, target: place.target)
         }
 
-        /// The closest place that still sees every point, with a little room around them.
+        /// Across and up in the picture, and how fast the view widens each way, with a little room around everything.
+        private static let view = {
+            let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), toEye)), aspect = Double(size.width) / Double(size.height)
+            let tall = tan(CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2) * 0.93
+            return (right: right, up: simd_cross(toEye, right), wide: tall * aspect, tall: tall)
+        }()
+
+        /// The points of a shape that decide where the camera stands: one for each side of the picture, and the nearest.
+        private static func outermost(_ mesh: DisplayMeshHandle, at place: simd_double4x4) -> [SIMD3<Double>] {
+            let (right, up, wide, tall) = view
+            let ways = [toEye * wide + right, toEye * wide - right, toEye * tall + up, toEye * tall - up, toEye]
+            // In the space of the mesh, so that each point is only looked at once.
+            let turned = ways.map { way in
+                let way = place.transpose * SIMD4(way, 0)
+                return SIMD3(way.x, way.y, way.z)
+            }
+            var most = [Double](repeating: -.infinity, count: ways.count), found = [SIMD3<Double>](repeating: .zero, count: ways.count)
+            withExtendedLifetime(mesh) {
+                for vertex in mesh.vertices {
+                    let p = SIMD3(Double(vertex.position.x), Double(vertex.position.y), Double(vertex.position.z))
+                    for k in turned.indices { let reach = simd_dot(turned[k], p); if reach > most[k] { (most[k], found[k]) = (reach, p) } }
+                }
+            }
+            return found.map(place.transformPoint)
+        }
+
+        /// The closest place that still sees every point.
         private static func place(seeing points: [SIMD3<Double>]) -> (eye: SIMD3<Double>, target: SIMD3<Double>)? {
             guard let first = points.first else { return nil }
-            let right = simd_normalize(simd_cross(SIMD3(0, 1, 0), toEye)), up = simd_cross(toEye, right), aspect = Double(size.width) / Double(size.height)
-            let tall = tan(CameraMath.verticalFOVRadians(focalLengthMM: lens, aspectRatio: aspect) / 2) * 0.86, wide = tall * aspect
+            let (right, up, wide, tall) = view
             // Each point keeps the eye behind a line on either side. Where the two outermost lines meet is the closest place.
             func fit(_ axis: SIMD3<Double>, _ slope: Double) -> (offset: Double, distance: Double) {
                 var high = -Double.infinity, low = -Double.infinity
