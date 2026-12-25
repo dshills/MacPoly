@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**418 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**419 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -99,6 +99,8 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 ### Mesh Topology, Booleans, Curves, Remesh, Baking & Modifiers
 - **Parts in words:** `mesh_extrude`, `mesh_inset`, `mesh_bevel`, `mesh_reshape`, `mesh_open`, `mesh_simplify`, `edge_set_values` and the build step `mesh.edit` take a `part`, such as `"top rim"` or `"vertical edges on the left"`. See [Parts of a mesh in words](SCRIPTING.md#parts-of-a-mesh-in-words). Words with more than one meaning change nothing, and the answer lists the choices with how much each would pick. `mesh_select_faces` finds a part, tells its IDs and selects it in the app, so the person sees what is meant.
+- **Materials:** `scene_inspect_material_usage` lists every material with its ID, main values and the objects that use it, for the whole scene or one object with its children.
+- **Points of one part:** `mesh_points` reads where the points of one mesh are, up to 5000 per call, in world or object coordinates. With `frame` they follow the pose and modifiers at that frame. `export_obj` with `object` writes its children too, unless `children` is false.
 - **Half-edge mesh operations:** Inspect mesh topology statistics and bounds, run deterministic `PolyGeometry` modeling operations (extrude, inset, bevel, loop cut, merge/weld, triangulate, recalculate/flip normals, join/separate).
 - **Advanced V1.3–V1.9 modeling, sculpting & repair:** Exact CSG Booleans (`mesh_boolean`), plane bisect (`mesh_bisect`), curve sweep & lathe (`object_add_curve_sweep`, `object_add_lathe`), drawing and editing curve objects (`curve_draw`, `curve_edit`, see [Editing Curves](CURVE_EDITING.md)), 3D extruded beveled text (`object_add_3d_text`), SDF voxel remesh (`mesh_voxel_remesh`), quad remesh that follows edge flow (`mesh_quad_remesh`, see [Retopology](RETOPOLOGY.md)), worn edges and crevice dirt baked from the shape (`object_wear`, see [Wear and Dirt](WEAR_AND_DIRT.md)), layered texture painting on the surface (`object_paint`, see [Texture Painting](TEXTURE_PAINTING.md)), QEM decimation (`mesh_decimate`), **One-Click Mesh Auto-Repair (`mesh_auto_repair`)**, sculpt strokes with stamps and automatic protection (`mesh_sculpt_stroke`), face sets (`mesh_face_sets`), mask tools and extraction (`mesh_sculpt_mask`), trimming with an outline (`mesh_sculpt_trim`, see [Sculpt Tools](SCULPT_TOOLS.md)), and BVH high-to-low map baking (`bake_maps`).
 - **Colors on points and faces (`mesh_paint_colors`):** `fill` colors whole meshes or the given `faceIDs`, `stroke` paints along world points with `radius`, and `inspect` reports layers and common colors. `wholeFaces` gives each face one flat color. No image or UV map is needed. The first paint moves the plain color of the material into the mesh and turns the material white, so new paint has exactly the given color. Shapes that share the material keep theirs. `color` is sRGB here, and `paletteColor` names a color of the palette instead. The script commands `mesh.paintColors` and `mesh.fillColors` take linear colors, as other script commands do.
@@ -174,6 +176,13 @@ When an agent starts, its project opens in a window that shows only the work. A 
 Agents use three tools for this: `session_status` says whether they may build and what changed, `session_say` shows the person one line, and `session_wait` waits for the person.
 
 **Settings → Agents** turns this on or off and lists the connected agents.
+
+### Cancelled calls, timeouts and lost connections
+
+- **Cancel:** `notifications/cancelled` ends a call. When nothing of it is in the project yet, nothing will be, and the person sees it as stopped. When part of a change is in already, MacPoly finishes it, so that no half is left.
+- **Timeout or lost connection:** The work goes on. Send the same call again to get its answer, marked with a note. Nothing is done twice. Programs send the same notice for a cancel and for a timeout, so MacPoly goes by its `reason`: one that speaks of a timeout does not end the work.
+- **What counts as a repeat:** The same tool and settings, as the agent's next change, within five minutes of the end of the work, in the same project with no change since. After a restart MacPoly knows an agent only by the name its program gives, which is why the note is always there.
+- **One more on purpose:** An answer that arrived is never handed out again, so the same call makes a second copy.
 
 ### Scripts from agents
 

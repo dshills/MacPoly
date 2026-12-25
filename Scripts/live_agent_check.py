@@ -720,7 +720,47 @@ def closed_input_takes_the_question_back(agent, folder):
     folder.action("deny4", "allowScripts off")
 
 
-CHECKS = [two_agents_share_one_project, closed_input_takes_the_question_back, closing_takes_nothing_back, one_undo_takes_one_step, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told, scripts_ask_first, allowed_scripts_run_until_they_change]
+def given_up_calls_are_done_once(agent, folder):
+    """A cancelled call leaves nothing. After a timeout or a lost connection a repeat gets the finished answer."""
+    path = str(folder / "s")
+
+    def attempt(give_up):
+        agent.call("scene_new", template="empty", name="Given Up")
+        agent.call("object_add_primitive", kind="uvSphere", name="Rock")
+        settings = {"action": "run", "object": "Rock", "pieces": 300, "seed": 3}
+        slow = Agent(path)
+        slow.number = 9000
+        slow.line.sendall((json.dumps({"jsonrpc": "2.0", "id": 9001, "method": "tools/call", "params": {"name": "object_shatter", "arguments": settings}}) + "\n").encode())
+        time.sleep(0.15)
+        if give_up is None:
+            slow.reader.close()
+            slow.line.close()
+        else:
+            notice = Agent(path)
+            notice.line.sendall((json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 9001, "reason": give_up}}) + "\n").encode())
+            notice.line.shutdown(socket.SHUT_WR)
+            assert notice.reader.readline() == ""
+            slow.line.shutdown(socket.SHUT_WR)
+            assert slow.reader.readline() == "", "a call the agent gave up on got an answer"
+        limit = time.time() + 60
+        while give_up is None and len(names(agent)) < 2:
+            assert time.time() < limit, "the work did not go on"
+            time.sleep(0.1)
+        time.sleep(0.5)
+        before = len(names(agent))
+        text = agent.send("tools/call", name="object_shatter", arguments=settings)["content"]
+        after, groups = len(names(agent)), agent.call("object_shatter", action="inspect")["groups"]
+        assert len(groups) == 1 and after == 1 + len(groups[0]["pieces"]), f"{before} objects, then {after}, in {len(groups)} groups"
+        return before, any("already done" in part.get("text", "") for part in text)
+
+    before, was_done = attempt("The user pressed Stop")
+    # A very quick Mac may finish before the cancel arrives. Then the answer has to be kept.
+    assert was_done == (before > 1), f"{before} objects after the cancel, kept {was_done}"
+    assert attempt("McpError: MCP error -32001: Request timed out")[1], "the answer was lost after a timeout"
+    assert attempt(None)[1], "the answer was lost with the connection"
+
+
+CHECKS = [two_agents_share_one_project, closed_input_takes_the_question_back, closing_takes_nothing_back, one_undo_takes_one_step, view_follows_one_step, open_projects_are_kept, closed_project_stays_closed, closed_between_calls, restarted_agent_joins_nothing, cabin_at_sunset, closed_app_is_told, scripts_ask_first, allowed_scripts_run_until_they_change, given_up_calls_are_done_once]
 
 
 class App:

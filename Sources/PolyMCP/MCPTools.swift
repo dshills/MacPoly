@@ -18,6 +18,8 @@ import PolyStorage
 internal struct MCPToolRegistry: Sendable {
     let host: any MCPDocumentHost
     let renderEngine: MCPRenderEngine
+    /// Answers that never reached the agent.
+    let kept: KeptWork
     var physics = PhysicsService.live
     var effects = EffectsService.live
     var volumes: VolumeService { didSet { volumeJobs = VolumeBakeJobs(host: host, service: volumes) } }
@@ -25,7 +27,8 @@ internal struct MCPToolRegistry: Sendable {
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
     let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
-    init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine) {
+    init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine, kept: KeptWork = KeptWork()) {
+        self.kept = kept
         self.host = host
         self.renderEngine = renderEngine
         volumes = .live
@@ -100,7 +103,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + moveTransferSchemas + poseKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + meshPointSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -719,7 +722,8 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Destination .obj file path."),
-                    "object": MCPSchemaBuilder.string("Optional single object name or UUID to export."),
+                    "object": MCPSchemaBuilder.string("Name or UUID of the object to export, with its children. Default the whole scene."),
+                    "children": MCPSchemaBuilder.boolean("false writes the named object alone. Default true."),
                     "allowLoss": MCPSchemaBuilder.array(items: .object(["type": .string("string")]), description: "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing file (default true).")
                 ],
@@ -3628,8 +3632,13 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "scene_inspect_material_usage",
-            description: "Audit all materials in the active scene: reports exact slot reference counts, 3D procedural shader codes, emissive status, and flags unused orphan materials for clean scene hygiene.",
-            inputSchema: MCPSchemaBuilder.object(properties: [:])
+            description: "List the materials of the scene, or of one object, with their IDs, main values and the objects that use them. Also names materials that nothing uses.",
+            inputSchema: MCPSchemaBuilder.object(properties: [
+                "object": MCPSchemaBuilder.string("Name or UUID. Only materials of this object and its children."),
+                "match": MCPSchemaBuilder.string("Only materials whose name contains this text."),
+                "limit": MCPSchemaBuilder.integer("Most materials to list (1-200, default 100)."),
+                "offset": MCPSchemaBuilder.integer("Materials to skip, to read on (default 0).")
+            ])
         ),
         // V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger, Siq Canyon Builder & 54-Shader Suite (228 Native MCP Tools!)
         MCPToolSchema(
@@ -4601,6 +4610,7 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)
+            case "mesh_points": return try await handleMeshPoints(arguments)
             case "mesh_inspect": return try await handleMeshInspect(arguments)
 
             // Modifiers
@@ -4980,7 +4990,7 @@ internal struct MCPToolRegistry: Sendable {
             case "object_add_inca_sun_temple": return try await handleObjectAddIncaSunTemple(arguments)
             case "object_add_rope_bridge": return try await handleObjectAddRopeBridge(arguments)
             case "scene_create_terrace_steps": return try await handleSceneCreateTerraceSteps(arguments)
-            case "scene_inspect_material_usage": return await handleSceneInspectMaterialUsage()
+            case "scene_inspect_material_usage": return try await handleMaterialList(arguments)
 
             // V7.7 Petra Nabataean Wonders, Caravan Tent, Orphan Material Purger, Siq Canyon Builder & 54-Shader Suite (228 Native MCP Tools!)
             case "object_add_petra_treasury": return try await handleObjectAddPetraTreasury(arguments)
@@ -7241,7 +7251,10 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         let approvedLosses = parseLossCodes(args["allowLoss"])
-        let options = OBJExportOptions(selectedObjectIDs: selectedIDs, approvedLosses: approvedLosses, evaluator: renderEngine.evaluator)
+        guard selectedIDs != nil || args["children"] == nil else { throw MCPToolError(code: "MISSING_PARAM", message: "'children' goes with 'object'. Nothing was written.") }
+        var options = OBJExportOptions(selectedObjectIDs: selectedIDs, approvedLosses: approvedLosses, evaluator: renderEngine.evaluator)
+        options.expandObjectSelection = args["children"]?.boolValue ?? true
+        let below = options.expandObjectSelection ? selectedIDs?.first.map { snapshot.descendantObjectIDs(of: $0).filter { snapshot.objects[$0]?.kind.meshData != nil }.count } ?? 0 : 0
         let report = try OBJExchange.exportOBJ(snapshot: snapshot, to: outURL, options: options)
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
 
@@ -7249,7 +7262,7 @@ internal struct MCPToolRegistry: Sendable {
             "outputPath": .string(outURL.path),
             "bytes": .int(fileSize),
             "approvedLosses": .array(report.requiredLossCodes.map(\.rawValue).sorted().map { .string($0) }),
-            "notes": .array(report.informationalNotes.map { .string($0) }),
+            "notes": .array((report.informationalNotes + (below > 0 ? ["The file also holds the shown meshes among the \(below) below this object. children: false writes it alone."] : [])).map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
         ]))
     }
@@ -13861,37 +13874,6 @@ internal struct MCPToolRegistry: Sendable {
             "topElevation": .double(Double(tiers) * tierH),
             "createdWalls": .array(createdNames),
             "revision": .int(Int64(updated.revision))
-        ]))
-    }
-
-    private func handleSceneInspectMaterialUsage() async -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
-        var refCounts: [MaterialID: Int] = [:]
-        for obj in snapshot.objects.values {
-            if case .mesh(let m) = obj.kind {
-                for slot in m.materialSlots {
-                    if let mid = slot { refCounts[mid, default: 0] += 1 }
-                }
-            }
-        }
-        var items: [JSONValue] = []
-        var unusedNames: [JSONValue] = []
-        for mat in snapshot.materials.values.sorted(by: { $0.name < $1.name }) {
-            let count = refCounts[mat.id] ?? 0
-            if count == 0 { unusedNames.append(.string(mat.name)) }
-            let isEmissive = (mat.emissiveFactor.x + mat.emissiveFactor.y + mat.emissiveFactor.z) > 1e-4
-            items.append(.object([
-                "name": .string(mat.name),
-                "referenceCount": .int(Int64(count)),
-                "surfacePattern": .string(mat.surfacePattern.rawValue),
-                "isEmissive": .bool(isEmissive)
-            ]))
-        }
-        return .json(.object([
-            "totalMaterials": .int(Int64(snapshot.materials.count)),
-            "unusedMaterialCount": .int(Int64(unusedNames.count)),
-            "unusedMaterials": .array(unusedNames),
-            "materials": .array(items)
         ]))
     }
 

@@ -270,7 +270,7 @@ public struct OBJExportOptions: Sendable {
     public var clipID: ClipID?
     public var selectedObjectIDs: Set<ObjectID>?
     // Collection exports resolve membership themselves, independent of the object parent chain.
-    var expandObjectSelection = true
+    public var expandObjectSelection = true
     public var approvedLosses: Set<ExchangeLossCode>
     public var axisProfile: OBJAxisProfile
     public var includeHiddenRenderEnabled: Bool

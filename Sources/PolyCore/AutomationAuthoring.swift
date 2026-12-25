@@ -118,7 +118,7 @@ enum AutomationAuthoring {
         }
         func material() throws -> MaterialResource {
             guard let id = a.materialID, let material = scene.materials[id] else {
-                throw AutomationError("\(a.op): 'materialID' must name an existing material.")
+                throw AutomationError("\(a.op): 'materialID' must name an existing material. materials.list shows them.")
             }
             return material
         }
