@@ -29,7 +29,7 @@ public extension DocumentSnapshot {
             let index = Dictionary(uniqueKeysWithValues: vertices.enumerated().map { ($1.id, $0) })
             layers.append(.init(points: vertices.map { place.transformPoint(SIMD3(pgVec3d: $0.position)) },
                                 faces: mesh.faces.map { face in (0..<Int(face.cornerCount)).map { index[corners[Int(face.cornerStart) + $0].vertexID]! } },
-                                arm: vertices.map { skin.vertexWeights[$0.id].map { body.shares($0).arm } ?? 0 }, index: try mesh.makeSurfaceIndex(targetToSource: place.inverse).get(), pulls: skin.vertexWeights))
+                                arm: vertices.map { skin.vertexWeights[$0.id].map { body.shares($0).arm } ?? 0 }, leg: vertices.map { skin.vertexWeights[$0.id].map { body.shares($0).leg } ?? 0 }, index: try mesh.makeSurfaceIndex(targetToSource: place.inverse).get(), pulls: skin.vertexWeights))
         }
         let size = simd_length(world.transformDirection(body.up))
         return StrapSurface(body: body, layers: layers, meter: size > 0 ? 1 / size : 1)

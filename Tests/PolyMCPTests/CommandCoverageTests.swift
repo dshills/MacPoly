@@ -189,7 +189,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setGroom: .toolOnly("mesh_groom")
             case .setHairStyle: .shared("character.hair")
             case .setGarment: .shared("character.dress")
-            case .setStrap: .shared("character.gear")
+            case .setStrap: .shared("character.strap")
             case .reparentCollection: .shared("collection.set")
             case .renameCollection: .shared("collection.set")
             case .setCollectionFlags: .shared("collection.set")

@@ -283,7 +283,7 @@ struct StrapMesh {
         defer { hooks.append(Hook(kind: kind, place: base, end: f.at([0, -long, 0]), points: first..<points.count, pull: s.pull)) }
         func ring(_ middle: V, _ size: SIMD2<Double>, _ r: Double, _ stuff: Stuff = .metal) { bar(Self.round(turns).map { middle + V($0.x * size.x, $0.y * size.y, 0) }, r, f, stuff, sides: 4, closed: true) }
         /// The hook that goes over the lower edge of the strap.
-        func hook() { ring([0, -w * 0.22, w * 0.05], [w * 0.13, w * 0.36], w * 0.035) }
+        func hook() { ring([0, -w * 0.10, w * 0.05], [w * 0.13, w * 0.46], w * 0.035) }
         switch kind {
         case .ring: ring([0, -w * 0.45, w * 0.06], [w * 0.52, w * 0.52], w * 0.07)
         case .pouch:

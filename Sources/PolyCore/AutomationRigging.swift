@@ -18,6 +18,7 @@ enum AutomationRigging {
         "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color"],
         "character.blink": ["id", "enabled"],
         "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "color", "trim", "triangles", "replace"],
+        "character.strap": ["skeletonID", "id", "strapSet", "strap", "remove"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "character.gun": ["skeletonID", "ids", "gun", "moves", "style", "speed", "fps", "replace"],
         "motion.check": ["skeletonID", "clipID", "speed"],
         "object.attachToBone": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"], "object.pickUp": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"],
@@ -74,6 +75,7 @@ enum AutomationRigging {
         }
         if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
         if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
+        if a.op == "character.strap" { return try AutomationStrap.perform(a, scene: scene) }
         if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene) }
         if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
 

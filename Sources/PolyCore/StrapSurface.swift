@@ -6,8 +6,8 @@ struct StrapSurface {
     typealias V = SIMD3<Double>
     struct Layer {
         var points: [V], faces: [[Int]]
-        /// How much each point follows an arm.
-        var arm: [Double]
+        /// How much each point follows an arm, and a leg.
+        var arm: [Double], leg: [Double]
         var index: MeshSurfaceIndex
         /// What moves each point, by its ID.
         var pulls: [UInt64: VertexSkinInfluence]
@@ -67,6 +67,7 @@ struct StrapSurface {
         let ahead = (body.forward - limb.up * simd_dot(body.forward, limb.up)).normalized() ?? body.across, side = simd_normalize(simd_cross(limb.up, ahead))
         let up = turned(turned(limb.up, route.tilt, ahead), route.lean, side)
         let front = simd_normalize(ahead - up * simd_dot(ahead, up)), left = simd_cross(up, front)
+        let isLeg = [.leftThigh, .rightThigh, .leftShin, .rightShin].contains(part)
         /// The outline of everything at this height, pulled tight.
         func outline(_ lift: Double) throws -> [SIMD2<Double>] {
             var cut = [SIMD2<Double>]()
@@ -80,7 +81,9 @@ struct StrapSurface {
                         if (a < 0) != (b < 0) {
                             let share = a / (a - b), p = layer.points[before] + (layer.points[now] - layer.points[before]) * share
                             let arm = layer.arm[before] + (layer.arm[now] - layer.arm[before]) * share
-                            if simd_distance(p, level) < limb.limit, limb.keeps(p, arm) { cut.append([simd_dot(p - level, front), simd_dot(p - level, left)]) }
+                            // A shirt that hangs over the thigh does not belong under a strap around the thigh.
+                            let follows = !isLeg || layer.leg[before] + (layer.leg[now] - layer.leg[before]) * share > 0.6
+                            if follows, simd_distance(p, level) < limb.limit, limb.keeps(p, arm) { cut.append([simd_dot(p - level, front), simd_dot(p - level, left)]) }
                         }
                         before = now
                     }
@@ -124,7 +127,7 @@ struct StrapSurface {
                     for (hull, points) in all {
                         let p = SIMD2(cos(a), sin(a)) * reach(hull, a), q = SIMD2(cos(b), sin(b)) * reach(hull, b), side = q - p, long = simd_length(side)
                         guard long > 1e-12 else { continue }
-                        for corner in points where corner.angle > a + 1e-4 && corner.angle < b - 1e-4 {
+                        for corner in points where corner.angle > a + 0.02 && corner.angle < b - 0.02 {
                             let c = SIMD2(cos(corner.angle), sin(corner.angle)) * corner.far - p, out = (c.x * side.y - c.y * side.x) / long
                             if out > worst.0 { worst = (out, corner.angle) }
                         }

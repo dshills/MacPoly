@@ -28,7 +28,7 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
                                    fittings: [.init(.buckle, size: 1.1), .init(.loop, at: 0.055), .init(.rivet, at: 0.30, count: 4, spacing: 0.1),
                                               .init(.pouch, at: 0.78), .init(.vial, at: 0.865), .init(.key, at: 0.90), .init(.watch, at: 0.94)]))]
         case .thigh:
-            return [0.62, 0.78].enumerated().map { i, height in
+            return [0.50, 0.66].enumerated().map { i, height in
                 ("Thigh Strap \(i + 1)", Strap(route: .init(around: .leftThigh, height: height, tilt: 4, turn: 25), width: 0.026, thickness: 0.003, overlap: 0.07, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.08)]))
             }
         case .cuffs:
