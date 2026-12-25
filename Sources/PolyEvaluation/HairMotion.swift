@@ -30,7 +30,7 @@ public enum HairMotion {
         return after == next ? command : scene.change(to: after, label: command.undoLabel)
     }
 
-    /// A change of poses, with the hair settled in them, as one undo step. Any other command comes back as it is.
+    /// A change of poses, with the hair settled in them and in the clips that show them, as one undo step. Any other command comes back as it is.
     public static func settling(_ command: DocumentCommand, in scene: DocumentSnapshot) -> DocumentCommand {
         var posed: [SkeletonID] = []
         // Hands and feet follow goals, and a goal can be an object. Moving it poses the figure just the same.
@@ -52,6 +52,11 @@ public enum HairMotion {
         guard !posed.isEmpty, posed.contains(where: { id in scene.objects.values.contains { ($0.hair?.moving ?? $0.ruffle?.moving) != nil && $0.kind.meshData?.skinBinding?.skeletonID == id } }),
               case .success(let done) = DocumentReducer.apply(command: command, to: scene, selection: .init()) else { return command }
         let settled = Set(posed).sorted().compactMap { try? done.snapshot.settlingHair(on: $0, from: scene) }
+        // A clip shows the new pose wherever it has no keys of its own, so what hangs swings anew in it. Otherwise the keys from the old pose would hold it back.
+        var base = done.snapshot
+        for rig in settled { base.skeletons[rig.id] = rig }
+        let after = Set(posed).sorted().reduce(base) { all, id in (try? swinging(id, in: all) { $0.tracks.contains(where: \.isSwing) }) ?? all }
+        if after.clips != base.clips { return scene.change(to: after, label: command.undoLabel) }
         return settled.isEmpty ? command : .batch(commands: [command] + settled.map { .updateSkeleton(skeleton: $0) }, label: command.undoLabel)
     }
 
