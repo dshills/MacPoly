@@ -361,9 +361,9 @@ public struct HairSwing: Sendable, Hashable, Codable {
             func held(_ way: SIMD3<Double>, _ goal: SIMD3<Double>, at: SIMD3<Double>, _ ends: [(SIMD3<Double>, SIMD3<Double>)]) -> SIMD3<Double> {
                 var way = simd_length(way) > 1e-9 ? simd_normalize(way) : goal
                 let along = simd_dot(way, goal)
-                if along < 0.5 {
+                if along < 0.8 {
                     let aside = way - goal * along, off = simd_length(aside) > 1e-9 ? simd_normalize(aside) : simd_normalize(simd_cross(goal, abs(goal.x) < 0.8 ? [1, 0, 0] : [0, 0, 1]))
-                    way = goal * 0.5 + off * 0.75.squareRoot()
+                    way = goal * 0.8 + off * 0.6
                 }
                 for _ in 0..<6 {
                     var isFree = true
