@@ -480,8 +480,10 @@ final class MissingTargetTests: XCTestCase {
     func testBoneConstraintsWithoutTheirObjectAreSkipped() throws {
         var arm = SkeletonResource.makeTwoBoneRig()
         let gone = ObjectID(), bone = arm.joints[1].id
-        for kind in [BoneRelation.Kind.dampedTrack(target: .object(gone), axis: .posY), .stretchTo(target: .object(gone), keepVolume: true),
-                     .splineIK(curve: gone, chainLength: 2, stretch: false, twistDegrees: 0)] {
+        // The report uses the names on screen, not the stored ones.
+        for (kind, shown) in [(BoneRelation.Kind.dampedTrack(target: .object(gone), axis: .posY), "Aim At"),
+                              (.stretchTo(target: .object(gone), keepVolume: true), "Stretch To"),
+                              (.splineIK(curve: gone, chainLength: 2, stretch: false, twistDegrees: 0), "Follow a Curve")] {
             let relation = BoneRelation(jointID: bone, kind: kind)
             var rig = RigAuthoring(mode: .pose)
             rig.relations = [relation]
@@ -490,7 +492,7 @@ final class MissingTargetTests: XCTestCase {
             let packet = look(doc)
             XCTAssertEqual(packet.skeletons.first?.bones.count, 3, relation.name)
             XCTAssertEqual(packet.instances.count, 2)
-            expectReport(packet, relation.name, on: arm.id.uuidString)
+            expectReport(packet, shown, on: arm.id.uuidString)
         }
     }
 
