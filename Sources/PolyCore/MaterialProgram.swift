@@ -217,7 +217,9 @@ public extension MaterialResource {
             guard light.strength.isFinite, BakedLight.strengths.contains(light.strength), light.texture.udimTiles == nil else {
                 throw PolyCoreError.invalidOperation("Invalid baked light.")
             }
+            try light.record?.validate()
         }
+        try detailBake?.validate()
         try realSize?.validate()
         try colorLink?.validate()
         for binding in allTextureBindings {

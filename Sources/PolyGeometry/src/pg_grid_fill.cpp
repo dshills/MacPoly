@@ -69,22 +69,22 @@ PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, ui
             db.flush(diagnostics);
             return code;
         };
-        if (mesh->readOnlyPreview) return fail(PG_ERR_UNSUPPORTED_OPERATION,"Cannot edit a read-only mesh.");
+        if (mesh->readOnlyPreview) return fail(PG_ERR_UNSUPPORTED_OPERATION,"This shape can only be looked at. Repair it first, then edit it.");
         if (count < 4 || count%2 || count > mesh->edges.size() || span >= count/2)
-            return fail(PG_ERR_INVALID_ARGUMENT,"Select one even boundary of at least four edges. Span must be less than half the count.");
+            return fail(PG_ERR_INVALID_ARGUMENT,"Select an opening with an even number of edges, at least four, and use fewer columns than half of them.");
         // Bound the quadratic crossing test before allocating the candidate.
-        if (count > 8192) return fail(PG_ERR_LIMIT_EXCEEDED,"The boundary exceeds 8192 edges.");
+        if (count > 8192) return fail(PG_ERR_LIMIT_EXCEEDED,"This opening has more than 8,192 edges. Fill it with one face instead.");
         std::unordered_map<uint64_t,uint32_t> next;
         uint64_t current = UINT64_MAX;
         for (size_t i=0; i<count; ++i) {
             const auto edge = mesh->edgeIndex.find(ids[i]);
             if (edge == mesh->edgeIndex.end() || mesh->edgeCorners[edge->second].size() != 1)
-                return fail(PG_ERR_INVALID_ARGUMENT,"Choose only boundary edges with one adjacent face.");
+                return fail(PG_ERR_INVALID_ARGUMENT,"Select only edges around an opening, not edges between two faces.");
             const auto ci = mesh->edgeCorners[edge->second][0];
             // Reverse the existing face use to orient every new quad.
             const auto from = mesh->corners[mesh->cornerNext[ci]].vertexID;
             if (!next.emplace(from,ci).second)
-                return fail(PG_ERR_TOPOLOGY_INVARIANT,"The boundary branches or contains duplicate edges.");
+                return fail(PG_ERR_TOPOLOGY_INVARIANT,"The selected edges fork. Select the edges around one opening.");
             current = std::min(current,from);
         }
         const auto start = current;
@@ -92,16 +92,16 @@ PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, ui
         std::vector<PGVec3d> points;
         for (size_t i=0; i<count; ++i) {
             const auto it = next.find(current);
-            if (it == next.end()) return fail(PG_ERR_TOPOLOGY_INVARIANT,"Select one continuous boundary loop.");
+            if (it == next.end()) return fail(PG_ERR_TOPOLOGY_INVARIANT,"The selected edges are not connected. Select the edges around one opening.");
             rim.push_back(mesh->cornerNext[it->second]);
             points.push_back(mesh->vertices[mesh->vertIndex.at(current)].position);
             current = mesh->corners[it->second].vertexID;
             next.erase(it);
         }
-        if (current != start) return fail(PG_ERR_TOPOLOGY_INVARIANT,"Close the boundary before grid fill.");
+        if (current != start) return fail(PG_ERR_TOPOLOGY_INVARIANT,"The selected edges do not go all the way around. Select every edge of the opening.");
         const auto normal = computeNewellNormal(points);
         if (lengthSq(normal)<0.5 || isPolygonSelfCrossing2D(points,normal,mesh->tolerance))
-            return fail(PG_ERR_DEGENERATE_GEOMETRY,"The boundary must project to a simple loop.");
+            return fail(PG_ERR_DEGENERATE_GEOMETRY,"This opening is too twisted for a grid. Fill it with one face instead.");
 
         const uint32_t n = uint32_t(count), half = n/2;
         uint32_t anchor = 0;
@@ -130,7 +130,7 @@ PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, ui
         if (cells*2 > kDefaultMaxTriangles || corners >= kInvalidIdx ||
             mesh->vertices.size()+cells >= kInvalidIdx || mesh->edges.size()+cells*2 >= kInvalidIdx ||
             mesh->nextID >= UINT64_MAX-8*cells || (mesh->layers && !mesh->layers->withinBudget(corners)))
-            return fail(PG_ERR_LIMIT_EXCEEDED,"Grid fill exceeds the topology or attribute budget.");
+            return fail(PG_ERR_LIMIT_EXCEEDED,"This opening is too large for a grid. Fill it with one face instead.");
         const uint32_t shift = (int64_t(anchor) - int64_t(offset)%n + n)%n;
         auto rimCorner = [&](uint32_t i) { return rim[(i+shift)%n]; };
         auto point = [&](uint32_t i) { return points[(i+shift)%n]; };
@@ -191,7 +191,7 @@ PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, ui
             const std::array<uint32_t,4> quad = {i,i+1,i+1+pitch,i+pitch};
             auto pos = [&](int k){ return dst->vertices[vertices[quad[k]]].position; };
             if (dot(cross(sub(pos(2),pos(0)),sub(pos(3),pos(1))),normal) <= 0)
-                return fail(PG_ERR_DEGENERATE_GEOMETRY,"A grid cell folds back. Adjust span, offset or interpolation.");
+                return fail(PG_ERR_DEGENERATE_GEOMETRY,"The grid would fold over itself. Change Columns or Turn, or turn off following the curve around it.");
             const auto faceID = dst->allocID();
             dst->faces.push_back({faceID,uint32_t(dst->corners.size()),4,donor.materialSlot,donor.flags});
             remap.createdFaces.push_back(faceID);

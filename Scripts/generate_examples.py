@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Generates MacPoly's curated showcase examples via `macpoly mcp`:
-1. Examples/MechanicalShowcase.macpoly (+ .usdz + 64-spp Path-Traced .png)
-2. Examples/SculptedVaseStudio.macpoly (+ .usdz + 64-spp Path-Traced .png)
-3. Examples/PhysicsDominoDrop.macpoly  (+ .usdz + 64-spp Path-Traced .png)
+1. Examples/SculptedVaseStudio.macpoly (+ .usdz + 64-spp Path-Traced .png)
+2. Examples/PhysicsDominoDrop.macpoly  (+ .usdz + 64-spp Path-Traced .png)
 """
 import json
 import os
@@ -55,31 +54,6 @@ def run_mcp_session(title: str, calls: list[tuple[str, dict]]):
             sys.exit(1)
         if rid and rid == len(reqs):
             print(f"[{title}] OK -> {res['content'][0]['text']}")
-
-
-def build_mechanical_showcase():
-    macpoly_path = os.path.join(EXAMPLES, "MechanicalShowcase.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "MechanicalShowcase.usdz")
-    png_path = os.path.join(EXAMPLES, "MechanicalShowcase.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "MechanicalShowcase"}),
-        ("material_create", {"name": "AnodizedTitanium", "baseColor": [0.58, 0.62, 0.68, 1.0], "metallic": 0.92, "roughness": 0.28}),
-        ("material_create", {"name": "MachinedGold", "baseColor": [0.95, 0.72, 0.24, 1.0], "metallic": 0.96, "roughness": 0.18}),
-        ("material_create", {"name": "ClearcoatCrimson", "baseColor": [0.68, 0.04, 0.06, 1.0], "metallic": 0.12, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.05}),
-        ("material_create", {"name": "SapphireGlass", "baseColor": [0.22, 0.64, 0.98, 1.0], "metallic": 0.0, "roughness": 0.06, "transmission": 0.88, "ior": 1.52}),
-        ("object_add_rounded_box", {"name": "ChassisBase", "width": 2.4, "height": 0.42, "depth": 1.6, "bevelRadius": 0.14, "segments": 4, "translation": [0.0, 0.21, 0.0], "material": "AnodizedTitanium"}),
-        ("object_add_gear", {"name": "PrecisionGear", "teeth": 18, "outerRadius": 0.62, "innerRadius": 0.48, "thickness": 0.22, "boreRadius": 0.18, "translation": [-0.46, 0.53, 0.08], "material": "MachinedGold"}),
-        ("object_add_helix", {"name": "CoilSpring", "radius": 0.24, "pitch": 0.22, "turns": 4.0, "wireRadius": 0.042, "translation": [0.62, 0.42, 0.22], "material": "ClearcoatCrimson"}),
-        ("object_add_primitive", {"kind": "cube", "name": "TwistedCrystal", "size": [0.46, 1.15, 0.46], "translation": [0.18, 0.99, -0.26], "material": "SapphireGlass"}),
-        ("modifier_add", {"object": "TwistedCrystal", "kind": "subdivide", "levels": 2}),
-        ("modifier_add", {"object": "TwistedCrystal", "kind": "simpleDeform", "deformMode": "twist", "axis": "y", "angleDegrees": 150.0}),
-        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
-        ("animation_create_turntable", {"mode": "spinObject", "object": "PrecisionGear", "frameCount": 72, "fps": 24, "clipName": "GearDrive360"}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("MechanicalShowcase", calls)
 
 
 def build_sculpted_vase_studio():
@@ -142,41 +116,6 @@ def build_physics_domino_drop():
         ("render_frame", {"engine": "pathtracer", "frame": 16, "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
     ]
     run_mcp_session("PhysicsDominoDrop", calls)
-
-
-def build_modern_pavilion():
-    macpoly_path = os.path.join(EXAMPLES, "ModernPavilion.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "ModernPavilion.usdz")
-    png_path = os.path.join(EXAMPLES, "ModernPavilion.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "ModernPavilion"}),
-        ("material_create", {"name": "TravertineStone", "baseColor": [0.84, 0.79, 0.71, 1.0], "metallic": 0.0, "roughness": 0.62}),
-        ("material_create", {"name": "BrushedBrass", "baseColor": [0.88, 0.68, 0.28, 1.0], "metallic": 0.94, "roughness": 0.22}),
-        ("material_create", {"name": "DarkSlate", "baseColor": [0.16, 0.17, 0.20, 1.0], "metallic": 0.05, "roughness": 0.35, "clearcoat": 0.4, "clearcoatRoughness": 0.15}),
-        ("material_create", {"name": "OliveBark", "baseColor": [0.28, 0.19, 0.12, 1.0], "metallic": 0.0, "roughness": 0.88}),
-        ("material_create", {"name": "CypressFoliage", "baseColor": [0.16, 0.44, 0.20, 1.0], "metallic": 0.0, "roughness": 0.68}),
-        ("material_create", {"name": "ReflectiveWater", "baseColor": [0.12, 0.42, 0.56, 1.0], "metallic": 0.0, "roughness": 0.04, "transmission": 0.75, "ior": 1.33}),
-        # Stepped travertine & slate courtyard terrace
-        ("object_add_rounded_box", {"name": "TerraceDeck", "width": 7.4, "height": 0.36, "depth": 5.6, "bevelRadius": 0.06, "segments": 3, "translation": [0.0, 0.18, 0.0], "material": "DarkSlate"}),
-        ("object_add_rounded_box", {"name": "ReflectingPool", "width": 2.4, "height": 0.06, "depth": 3.4, "bevelRadius": 0.02, "segments": 2, "translation": [2.0, 0.37, 0.2], "material": "ReflectiveWater"}),
-        # Upper mezzanine canopy slab
-        ("object_add_rounded_box", {"name": "RoofCanopy", "width": 5.2, "height": 0.28, "depth": 4.2, "bevelRadius": 0.05, "segments": 2, "translation": [-0.9, 3.70, -0.3], "material": "TravertineStone"}),
-        # 4 classical fluted travertine columns supporting the canopy
-        ("object_add_fluted_column", {"name": "ColumnFL", "height": 3.2, "radius": 0.22, "fluteCount": 20, "translation": [-3.0, 0.36, 1.3], "material": "TravertineStone"}),
-        ("object_add_fluted_column", {"name": "ColumnBL", "height": 3.2, "radius": 0.22, "fluteCount": 20, "translation": [-3.0, 0.36, -1.9], "material": "TravertineStone"}),
-        ("object_add_fluted_column", {"name": "ColumnBR", "height": 3.2, "radius": 0.22, "fluteCount": 20, "translation": [1.1, 0.36, -1.9], "material": "TravertineStone"}),
-        ("object_add_fluted_column", {"name": "ColumnFR", "height": 3.2, "radius": 0.22, "fluteCount": 20, "translation": [1.1, 0.36, 1.3], "material": "TravertineStone"}),
-        # Hero brass spiral staircase ascending neatly under the pavilion canopy
-        ("object_add_spiral_staircase", {"name": "PavilionStaircase", "stepCount": 14, "totalHeight": 2.45, "outerRadius": 1.15, "innerRadius": 0.20, "totalTurns": 1.0, "includeHandrail": True, "translation": [-0.95, 0.36, -0.3], "material": "BrushedBrass"}),
-        # Sculptural procedural courtyard tree beside the reflecting pool (clearing roof canopy)
-        ("object_add_procedural_tree", {"name": "CourtyardTree", "height": 3.4, "trunkRadius": 0.15, "branchDepth": 2, "seed": 707, "translation": [2.75, 0.36, -1.65], "barkMaterial": "OliveBark", "foliageMaterial": "CypressFoliage"}),
-        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
-        ("animation_create_turntable", {"mode": "orbitCamera", "frameCount": 72, "fps": 24, "elevationDegrees": 16.0, "clipName": "PavilionOrbit360"}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "StudioStage_HeroCamera", "width": 960, "height": 600, "spp": 64, "bounces": 6, "denoise": True, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("ModernPavilion", calls)
 
 
 def build_alpine_landscape():
@@ -390,119 +329,6 @@ def build_misty_lantern_garden():
     run_mcp_session("MistyLanternGarden", calls)
 
 
-def build_jewelers_atelier():
-    macpoly_path = os.path.join(EXAMPLES, "JewelersAtelier.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "JewelersAtelier.usdz")
-    png_path = os.path.join(EXAMPLES, "JewelersAtelier.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "JewelersAtelier"}),
-        # Luxury horology & gemology PBR 2.0 materials
-        ("material_create", {"name": "RoyalVelvet", "baseColor": [0.05, 0.08, 0.16, 1.0], "metallic": 0.0, "roughness": 0.88, "sheenColor": [0.22, 0.34, 0.58], "sheenRoughness": 0.42}),
-        ("material_create", {"name": "RoseGold18k", "baseColor": [0.95, 0.68, 0.52, 1.0], "metallic": 0.98, "roughness": 0.14}),
-        ("material_create", {"name": "Platinum950", "baseColor": [0.88, 0.90, 0.94, 1.0], "metallic": 0.98, "roughness": 0.12}),
-        ("material_create", {"name": "BrilliantDiamond", "baseColor": [0.98, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.012, "transmission": 0.96, "ior": 2.417, "dispersion": 0.92, "clearcoat": 1.0, "clearcoatRoughness": 0.01}),
-        ("material_create", {"name": "RoyalSapphire", "baseColor": [0.08, 0.28, 0.92, 1.0], "metallic": 0.0, "roughness": 0.02, "transmission": 0.92, "ior": 1.77, "clearcoat": 1.0, "clearcoatRoughness": 0.015}),
-        ("material_create", {"name": "PigeonBloodRuby", "baseColor": [0.90, 0.06, 0.18, 1.0], "metallic": 0.0, "roughness": 0.02, "transmission": 0.90, "ior": 1.77, "clearcoat": 1.0, "clearcoatRoughness": 0.015}),
-        ("material_create", {"name": "EmeraldCutGreen", "baseColor": [0.06, 0.72, 0.34, 1.0], "metallic": 0.0, "roughness": 0.025, "transmission": 0.88, "ior": 1.58, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
-        ("material_create", {"name": "CrystalClocheGlass", "baseColor": [0.95, 0.98, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 1.48}),
-        ("material_create", {"name": "IvoryMarble", "baseColor": [0.76, 0.72, 0.66, 1.0], "metallic": 0.0, "roughness": 0.32, "clearcoat": 0.25}),
-        ("material_create", {"name": "WarmSparkle", "baseColor": [1.0, 0.86, 0.58, 1.0], "metallic": 0.0, "roughness": 0.1, "emissive": [1.6, 1.1, 0.45]}),
-        # Royal navy velvet display plinth with brushed 18k Rose Gold trim ring
-        ("object_add_primitive", {"kind": "cylinder", "name": "VelvetPlinth", "radius": 1.38, "height": 0.28, "segments": 48, "translation": [0.0, 0.14, 0.0], "material": "RoyalVelvet"}),
-        ("object_add_primitive", {"kind": "torus", "name": "PlinthGoldTrim", "majorRadius": 1.39, "minorRadius": 0.032, "majorSegments": 64, "minorSegments": 16, "translation": [0.0, 0.28, 0.0], "material": "RoseGold18k"}),
-        # Elevated velvet ring cushion + sculpted 18k Rose Gold Solitaire Ring holding the Hero Round Brilliant Diamond!
-        ("object_add_rounded_box", {"name": "RingCushion", "width": 0.82, "height": 0.16, "depth": 0.82, "bevelRadius": 0.06, "segments": 3, "translation": [0.0, 0.35, 0.0], "material": "RoyalVelvet"}),
-        ("object_add_primitive", {"kind": "torus", "name": "GoldRingBand", "majorRadius": 0.36, "minorRadius": 0.055, "majorSegments": 48, "minorSegments": 18, "translation": [0.0, 0.56, 0.0], "rotationDegrees": [72.0, 14.0, 0.0], "material": "RoseGold18k"}),
-        ("object_add_gemstone", {"name": "HeroBrilliantDiamond", "cut": "brilliant", "radius": 0.32, "crownHeight": 0.13, "pavilionDepth": 0.28, "facets": 16, "restOnY0": False, "translation": [0.0, 0.92, -0.04], "rotationDegrees": [14.0, 18.0, 0.0], "material": "BrilliantDiamond"}),
-        # Companion faceted gemstones resting gracefully on the velvet plinth
-        ("object_add_gemstone", {"name": "RoyalSapphireGem", "cut": "emerald", "radius": 0.24, "crownHeight": 0.10, "pavilionDepth": 0.18, "restOnY0": True, "translation": [-0.72, 0.28, 0.46], "rotationDegrees": [0.0, 32.0, 0.0], "material": "RoyalSapphire"}),
-        ("object_add_gemstone", {"name": "CrimsonRubyGem", "cut": "brilliant", "radius": 0.23, "crownHeight": 0.10, "pavilionDepth": 0.18, "facets": 16, "restOnY0": True, "translation": [0.76, 0.28, 0.40], "rotationDegrees": [0.0, -24.0, 0.0], "material": "PigeonBloodRuby"}),
-        # Emerald Step-Cut Gem showcased INSIDE the thin-walled Crystal Geodesic Cloche Dome!
-        ("object_add_gemstone", {"name": "EmeraldStepGem", "cut": "emerald", "radius": 0.20, "crownHeight": 0.09, "pavilionDepth": 0.16, "restOnY0": True, "translation": [-0.72, 0.28, -0.46], "rotationDegrees": [0.0, 48.0, 0.0], "material": "EmeraldCutGreen"}),
-        ("object_add_geodesic_dome", {"name": "CrystalCloche", "radius": 0.44, "subdivisions": 2, "hemisphere": True, "wallThickness": 0.02, "translation": [-0.72, 0.28, -0.46], "material": "CrystalClocheGlass"}),
-        # Classical Gothic Marble Showcase Archway framing the atelier behind the plinth
-        ("object_add_archway", {"name": "AtelierGothicArch", "style": "gothic", "span": 2.1, "height": 2.35, "depth": 0.34, "archThickness": 0.22, "segments": 22, "translation": [0.0, 0.0, -1.75], "material": "IvoryMarble"}),
-        # Warm bokeh accent orbs peeking through the Gothic arch opening for 7-blade cinema bokeh sparkle
-        ("object_add_primitive", {"kind": "uvSphere", "name": "BokehGold1", "radius": 0.11, "translation": [-0.55, 1.35, -3.4], "material": "WarmSparkle"}),
-        ("object_add_primitive", {"kind": "uvSphere", "name": "BokehGold2", "radius": 0.09, "translation": [0.60, 1.55, -3.6], "material": "WarmSparkle"}),
-        ("object_add_primitive", {"kind": "uvSphere", "name": "BokehGold3", "radius": 0.10, "translation": [0.08, 1.85, -3.8], "material": "WarmSparkle"}),
-        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
-        ("object_add_camera", {"name": "AtelierMacroCam", "position": [0.85, 1.58, 3.85], "target": [0.0, 0.88, -0.25], "focalLengthMM": 50.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "AtelierMacroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.4, "focusDistance": 4.0, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("JewelersAtelier", calls)
-
-
-def build_cosmic_observatory():
-    macpoly_path = os.path.join(EXAMPLES, "CosmicObservatory.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "CosmicObservatory.usdz")
-    png_path = os.path.join(EXAMPLES, "CosmicObservatory.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "CosmicObservatory"}),
-        # Astral Observatory PBR 2.0 materials (including V3.1 Spectral Dispersion Prism Crystal!)
-        ("material_create", {"name": "ObsidianFloor", "baseColor": [0.05, 0.06, 0.09, 1.0], "metallic": 0.15, "roughness": 0.16, "clearcoat": 0.85, "clearcoatRoughness": 0.06}),
-        ("material_create", {"name": "StarlightMarble", "baseColor": [0.78, 0.76, 0.72, 1.0], "metallic": 0.0, "roughness": 0.34}),
-        ("material_create", {"name": "AntiquedBrass", "baseColor": [0.88, 0.68, 0.30, 1.0], "metallic": 0.96, "roughness": 0.22}),
-        ("material_create", {"name": "DomeCopper", "baseColor": [0.22, 0.44, 0.40, 1.0], "metallic": 0.78, "roughness": 0.30}),
-        ("material_create", {"name": "AlpineCliff", "baseColor": [0.18, 0.20, 0.24, 1.0], "metallic": 0.0, "roughness": 0.82}),
-        ("material_create", {"name": "SnowCap", "baseColor": [0.82, 0.88, 0.96, 1.0], "metallic": 0.0, "roughness": 0.55}),
-        ("material_create", {"name": "AstralPrism", "baseColor": [0.96, 0.98, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 2.417, "dispersion": 0.95, "clearcoat": 1.0, "clearcoatRoughness": 0.01}),
-        ("material_create", {"name": "SunCoreGlow", "baseColor": [1.0, 0.78, 0.35, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [4.2, 2.4, 0.65]}),
-        ("material_create", {"name": "NebulaCyan", "baseColor": [0.30, 0.88, 1.0, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [0.85, 2.4, 3.6]}),
-        # Rocky mountain peaks receding into the twilight blue-hour mist
-        ("object_add_terrain", {"name": "SummitMountains", "preset": "alpinePeaks", "size": 28.0, "heightScale": 4.8, "resolution": 44, "seed": 512, "translation": [0.0, -2.1, -12.0], "valleyMaterial": "AlpineCliff", "cliffMaterial": "AlpineCliff", "peakMaterial": "SnowCap"}),
-        # Elevated circular obsidian & brass observatory terrace
-        ("object_add_primitive", {"kind": "cylinder", "name": "ObservatoryDeck", "radius": 4.2, "height": 0.45, "segments": 48, "translation": [0.0, -0.22, 0.0], "material": "ObsidianFloor"}),
-        ("object_add_primitive", {"kind": "torus", "name": "DeckBrassRing", "majorRadius": 4.22, "minorRadius": 0.07, "majorSegments": 64, "minorSegments": 16, "translation": [0.0, 0.01, 0.0], "material": "AntiquedBrass"}),
-        # Rear Main Observatory Drum + Geodesic Verdigris Copper Dome + Brass Refracting Telescope
-        ("object_add_primitive", {"kind": "cylinder", "name": "ObservatoryDrum", "radius": 2.05, "height": 1.75, "segments": 36, "translation": [-1.25, 0.87, -2.0], "material": "StarlightMarble"}),
-        ("object_add_geodesic_dome", {"name": "ObservatoryDome", "radius": 2.08, "subdivisions": 2, "hemisphere": True, "wallThickness": 0.08, "translation": [-1.25, 1.72, -2.0], "material": "DomeCopper"}),
-        ("object_add_primitive", {"kind": "cylinder", "name": "TelescopeTube", "radius": 0.24, "height": 2.6, "segments": 24, "translation": [-0.35, 3.15, -1.65], "rotationDegrees": [0.0, 0.0, -48.0], "material": "AntiquedBrass"}),
-        ("object_add_primitive", {"kind": "torus", "name": "TelescopeLensRim", "majorRadius": 0.26, "minorRadius": 0.05, "majorSegments": 28, "minorSegments": 12, "translation": [0.62, 4.02, -1.65], "rotationDegrees": [0.0, 0.0, -48.0], "material": "NebulaCyan"}),
-        # Classical Marble Observatory Archway & Fluted Columns framing the right terrace
-        ("object_add_archway", {"name": "TerraceArch", "style": "semicircular", "span": 1.85, "height": 2.75, "depth": 0.44, "archThickness": 0.28, "segments": 20, "translation": [2.25, 0.0, -1.35], "rotationDegrees": [0.0, -28.0, 0.0], "material": "StarlightMarble"}),
-        ("object_add_fluted_column", {"name": "ColLeft", "radius": 0.18, "height": 2.55, "flutes": 16, "translation": [-3.15, 0.0, 0.45], "material": "StarlightMarble"}),
-        ("object_add_fluted_column", {"name": "ColRight", "radius": 0.18, "height": 2.55, "flutes": 16, "translation": [3.20, 0.0, 0.85], "material": "StarlightMarble"}),
-        # Centerpiece Celestial Armillary Orrery: Pedestal + Interlocking Gold Rings + Spectral Dispersion Diamond Core + Moons
-        ("object_add_primitive", {"kind": "cylinder", "name": "OrreryPedestal", "radius": 0.56, "height": 0.62, "segments": 24, "translation": [0.45, 0.31, 0.85], "material": "StarlightMarble"}),
-        ("object_add_primitive", {"kind": "torus", "name": "ArmillaryOuter", "majorRadius": 0.82, "minorRadius": 0.036, "majorSegments": 48, "minorSegments": 14, "translation": [0.45, 1.55, 0.85], "rotationDegrees": [22.0, 15.0, 0.0], "material": "AntiquedBrass"}),
-        ("object_add_primitive", {"kind": "torus", "name": "ArmillaryMid", "majorRadius": 0.64, "minorRadius": 0.032, "majorSegments": 48, "minorSegments": 14, "translation": [0.45, 1.55, 0.85], "rotationDegrees": [72.0, -32.0, 18.0], "material": "AntiquedBrass"}),
-        ("object_add_primitive", {"kind": "torus", "name": "ArmillaryInner", "majorRadius": 0.46, "minorRadius": 0.026, "majorSegments": 48, "minorSegments": 12, "translation": [0.45, 1.55, 0.85], "rotationDegrees": [-42.0, 50.0, 28.0], "material": "AntiquedBrass"}),
-        ("object_add_gemstone", {"name": "SpectralOrreryCore", "cut": "brilliant", "radius": 0.28, "crownHeight": 0.14, "pavilionDepth": 0.24, "facets": 16, "translation": [0.45, 1.55, 0.85], "rotationDegrees": [18.0, 22.0, 10.0], "material": "AstralPrism"}),
-        ("object_add_primitive", {"kind": "uvSphere", "name": "MoonSun", "radius": 0.11, "translation": [1.22, 1.72, 0.72], "material": "SunCoreGlow"}),
-        ("object_add_primitive", {"kind": "uvSphere", "name": "MoonCyan", "radius": 0.085, "translation": [-0.12, 1.98, 1.15], "material": "NebulaCyan"}),
-        # Twilight sky + warm orrery key + moonlight rim + V2.9 Exponential Blue-Hour Height Fog
-        ("environment_set", {
-            "preset": "sunset",
-            "backgroundColor": [0.03, 0.05, 0.11],
-            "exposureStops": -0.30,
-            "ambientIntensity": 0.28,
-            "hdriRotationDegrees": 135.0,
-            "hdriBackgroundBlur": 0.18,
-            "hdriVisibleInBackground": True
-        }),
-        ("object_add_light", {"name": "OrreryWarmKey", "kind": "point", "position": [1.35, 2.05, 1.45], "color": [1.0, 0.72, 0.34], "intensity": 26.0, "range": 12.0, "castsShadows": True}),
-        ("object_add_light", {"name": "StarlightRim", "kind": "directional", "position": [-8.0, 10.0, 6.0], "target": [0.0, 1.5, -1.5], "color": [0.58, 0.76, 1.0], "intensity": 1.65, "castsShadows": True}),
-        ("configure_post_process", {"preset": "cinema"}),
-        ("configure_atmosphere", {
-            "fogDensity": 0.068,
-            "fogColor": [0.10, 0.16, 0.30],
-            "fogHeightFalloff": 0.34,
-            "fogBaseHeight": -0.35,
-            "fogStartDistance": 3.0,
-            "fogMaxOpacity": 0.86
-        }),
-        ("object_add_camera", {"name": "ObservatoryHeroCam", "position": [1.85, 2.35, 6.45], "target": [-0.15, 1.75, -0.85], "focalLengthMM": 35.0, "setActive": True}),
-        ("animation_create_turntable", {"mode": "spinObject", "object": "ArmillaryMid", "frameCount": 96, "fps": 24, "clipName": "CelestialOrbit"}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "ObservatoryHeroCam", "width": 960, "height": 600, "spp": 80, "bounces": 8, "denoise": True, "apertureFStop": 3.2, "focusDistance": 5.8, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("CosmicObservatory", calls)
-
-
 def build_venetian_canal_bridge():
     macpoly_path = os.path.join(EXAMPLES, "VenetianCanalBridge.macpoly")
     usdz_path = os.path.join(EXAMPLES, "VenetianCanalBridge.usdz")
@@ -654,49 +480,6 @@ def build_midcentury_lounge():
         ("render_frame", {"engine": "pathtracer", "camera": "LoungeHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 3.2, "focusDistance": 3.4, "outputPath": png_path, "includeBase64Image": False}),
     ]
     run_mcp_session("MidCenturyLounge", calls)
-
-
-def build_iridescent_art_gallery():
-    macpoly_path = os.path.join(EXAMPLES, "IridescentArtGallery.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "IridescentArtGallery.usdz")
-    png_path = os.path.join(EXAMPLES, "IridescentArtGallery.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "IridescentArtGallery"}),
-        # Contemporary Museum PBR 2.0 + V3.4 Physical Thin-Film Airy Iridescence materials
-        ("material_create", {"name": "GalleryBasalt", "baseColor": [0.06, 0.065, 0.075, 1.0], "metallic": 0.08, "roughness": 0.16, "clearcoat": 0.75, "clearcoatRoughness": 0.08}),
-        ("material_create", {"name": "GalleryStone", "baseColor": [0.76, 0.75, 0.72, 1.0], "metallic": 0.0, "roughness": 0.55}),
-        ("material_create", {"name": "AnodizedRibbon", "baseColor": [0.84, 0.86, 0.90, 1.0], "metallic": 0.98, "roughness": 0.12, "iridescence": 1.0, "iridescenceThicknessNM": 430.0}),
-        ("material_create", {"name": "OilSlickTitanium", "baseColor": [0.78, 0.80, 0.85, 1.0], "metallic": 0.98, "roughness": 0.14, "iridescence": 1.0, "iridescenceThicknessNM": 590.0}),
-        ("material_create", {"name": "SoapBubbleCrystal", "baseColor": [0.98, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.95, "ior": 1.40, "dispersion": 0.55, "iridescence": 1.0, "iridescenceThicknessNM": 520.0, "clearcoat": 1.0}),
-        ("material_create", {"name": "IridescentPearl", "baseColor": [0.94, 0.92, 0.96, 1.0], "metallic": 0.18, "roughness": 0.10, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "iridescence": 0.96, "iridescenceThicknessNM": 470.0}),
-        ("material_create", {"name": "GalleryBrass", "baseColor": [0.92, 0.72, 0.34, 1.0], "metallic": 0.96, "roughness": 0.18}),
-        # Honed basalt museum pedestals
-        ("object_add_rounded_box", {"name": "CenterPedestal", "width": 1.10, "height": 0.72, "depth": 1.10, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 0.36, 0.0], "material": "GalleryBasalt"}),
-        ("object_add_rounded_box", {"name": "LeftPedestal", "width": 0.86, "height": 0.54, "depth": 0.86, "bevelRadius": 0.03, "segments": 2, "translation": [-1.85, 0.27, 0.25], "material": "GalleryBasalt"}),
-        ("object_add_rounded_box", {"name": "RightPedestal", "width": 0.86, "height": 0.54, "depth": 0.86, "bevelRadius": 0.03, "segments": 2, "translation": [1.85, 0.27, 0.25], "material": "GalleryBasalt"}),
-        # Centerpiece: Twisted Anodized Titanium Infinity Ribbon Sculpture + Floating Iridescent Pearl Orb!
-        ("object_add_rounded_box", {"name": "TwistedMonolith", "width": 0.42, "height": 1.65, "depth": 0.42, "bevelRadius": 0.08, "segments": 3, "translation": [0.0, 1.56, 0.0], "material": "AnodizedRibbon"}),
-        ("modifier_add", {"object": "TwistedMonolith", "kind": "subdivide", "levels": 1}),
-        ("modifier_add", {"object": "TwistedMonolith", "kind": "simpleDeform", "deformMode": "twist", "axis": "y", "factor": 2.4}),
-        ("object_add_primitive", {"kind": "torus", "name": "CenterHaloRing", "majorRadius": 0.78, "minorRadius": 0.042, "majorSegments": 56, "minorSegments": 18, "translation": [0.0, 1.62, 0.0], "rotationDegrees": [68.0, 22.0, 0.0], "material": "OilSlickTitanium"}),
-        # Left Sculpture: Soap-Bubble Iridescent Crystal Sphere nestled on a brushed-brass cradle ring!
-        ("object_add_primitive", {"kind": "torus", "name": "BubbleCradle", "majorRadius": 0.26, "minorRadius": 0.028, "majorSegments": 40, "minorSegments": 14, "translation": [-1.85, 0.57, 0.25], "material": "GalleryBrass"}),
-        ("object_add_primitive", {"kind": "uvSphere", "name": "IridescentBubbleSphere", "radius": 0.42, "segments": 40, "rings": 28, "translation": [-1.85, 0.99, 0.25], "material": "SoapBubbleCrystal"}),
-        # Right Sculpture: Iridescent Pearl Torus Knot / Helical Coil + Oil-Slick Spur Gear!
-        ("object_add_helix", {"name": "IridescentHelixSculpture", "radius": 0.30, "pitch": 0.24, "turns": 3.0, "wireRadius": 0.068, "translation": [1.85, 0.62, 0.25], "material": "IridescentPearl"}),
-        ("object_add_gear", {"name": "AnodizedGearHalo", "teeth": 20, "outerRadius": 0.44, "innerRadius": 0.35, "thickness": 0.08, "boreRadius": 0.18, "translation": [1.85, 1.25, -0.15], "rotationDegrees": [90.0, 18.0, 0.0], "material": "OilSlickTitanium"}),
-        # Architectural Gallery Archway & Fluted Columns behind the sculptures
-        ("object_add_archway", {"name": "GalleryArch", "style": "semicircular", "span": 3.6, "height": 3.8, "depth": 0.46, "archThickness": 0.34, "segments": 24, "translation": [0.0, 0.0, -2.2], "material": "GalleryStone"}),
-        ("object_add_fluted_column", {"name": "GalleryCol_L", "radius": 0.22, "height": 3.6, "flutes": 18, "translation": [-3.0, 0.0, -2.0], "material": "GalleryStone"}),
-        ("object_add_fluted_column", {"name": "GalleryCol_R", "radius": 0.22, "height": 3.6, "flutes": 18, "translation": [3.0, 0.0, -2.0], "material": "GalleryStone"}),
-        ("studio_stage_scene", {"style": "darkDramatic", "includeCyclorama": True}),
-        ("object_add_camera", {"name": "GalleryHeroCam", "position": [0.0, 1.60, 6.15], "target": [0.0, 1.35, 0.0], "focalLengthMM": 36.0, "setActive": True}),
-        ("animation_create_turntable", {"mode": "spinObject", "object": "TwistedMonolith", "frameCount": 96, "fps": 24, "clipName": "MonolithSpin"}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "GalleryHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.8, "focusDistance": 6.15, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("IridescentArtGallery", calls)
 
 
 def build_grand_chess_atelier():
@@ -860,99 +643,6 @@ def build_coastal_lighthouse_storm():
         ("render_frame", {"engine": "pathtracer", "camera": "LighthouseHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 6, "denoise": True, "apertureFStop": 4.0, "focusDistance": 20.5, "outputPath": png_path, "includeBase64Image": False}),
     ]
     run_mcp_session("CoastalLighthouseStorm", calls)
-
-
-def build_renaissance_cathedral():
-    macpoly_path = os.path.join(EXAMPLES, "RenaissanceCathedral.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "RenaissanceCathedral.usdz")
-    png_path = os.path.join(EXAMPLES, "RenaissanceCathedral.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "RenaissanceCathedral"}),
-        # All 5 V3.8 Zero-Texture 3D Procedural Surface Shaders in one monumental nave!
-        ("material_create", {"name": "NaveCheckerMarble", "baseColor": [0.90, 0.88, 0.84, 1.0], "metallic": 0.0, "roughness": 0.06, "clearcoat": 0.95, "clearcoatRoughness": 0.03, "surfacePattern": "checker", "patternScale": 0.95}),
-        ("material_create", {"name": "CarraraMarble", "baseColor": [0.92, 0.90, 0.86, 1.0], "metallic": 0.0, "roughness": 0.16, "clearcoat": 0.45, "clearcoatRoughness": 0.08, "surfacePattern": "marble", "patternScale": 0.85}),
-        ("material_create", {"name": "NeroMarquina", "baseColor": [0.055, 0.06, 0.072, 1.0], "metallic": 0.0, "roughness": 0.14, "clearcoat": 0.72, "clearcoatRoughness": 0.05, "surfacePattern": "marble", "patternScale": 0.95}),
-        ("material_create", {"name": "SanctuaryTerrazzo", "baseColor": [0.84, 0.79, 0.72, 1.0], "metallic": 0.0, "roughness": 0.16, "clearcoat": 0.55, "clearcoatRoughness": 0.07, "surfacePattern": "terrazzo", "patternScale": 1.65}),
-        ("material_create", {"name": "ChoirWalnut", "baseColor": [0.30, 0.16, 0.075, 1.0], "metallic": 0.0, "roughness": 0.30, "clearcoat": 0.50, "clearcoatRoughness": 0.12, "surfacePattern": "woodGrain", "patternScale": 2.4}),
-        ("material_create", {"name": "BrushedAltarGold", "baseColor": [0.96, 0.78, 0.34, 1.0], "metallic": 0.98, "roughness": 0.18, "surfacePattern": "brushedMetal", "patternScale": 4.2}),
-        ("material_create", {"name": "ReliquaryDiamond", "baseColor": [0.97, 0.99, 1.0, 1.0], "metallic": 0.0, "roughness": 0.015, "transmission": 0.96, "ior": 2.417, "dispersion": 0.92}),
-        # Richly saturated glowing stained glass (avoid clipping to white!)
-        ("material_create", {"name": "RoseGlassGold", "baseColor": [1.0, 0.74, 0.20, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [2.8, 1.65, 0.25]}),
-        ("material_create", {"name": "RoseGlassRuby", "baseColor": [0.88, 0.08, 0.12, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [2.4, 0.14, 0.18]}),
-        ("material_create", {"name": "RoseGlassSapphire", "baseColor": [0.08, 0.26, 0.92, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [0.18, 0.62, 2.8]}),
-        ("material_create", {"name": "CandleFlame", "baseColor": [1.0, 0.80, 0.36, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [4.5, 2.4, 0.55]}),
-        # Polished checkerboard Italian marble nave floor + enclosing side nave walls
-        ("object_add_rounded_box", {"name": "NaveFloor", "width": 16.0, "height": 0.20, "depth": 26.0, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, -0.10, -2.0], "material": "NaveCheckerMarble"}),
-        ("object_add_rounded_box", {"name": "NaveWall_L", "width": 0.45, "height": 10.5, "depth": 22.0, "bevelRadius": 0.03, "segments": 2, "translation": [-6.2, 5.25, -1.0], "material": "NeroMarquina"}),
-        ("object_add_rounded_box", {"name": "NaveWall_R", "width": 0.45, "height": 10.5, "depth": 22.0, "bevelRadius": 0.03, "segments": 2, "translation": [6.2, 5.25, -1.0], "material": "NeroMarquina"}),
-        ("object_add_rounded_box", {"name": "NaveVaultCeiling", "width": 13.5, "height": 0.40, "depth": 22.0, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 9.6, -1.0], "material": "NeroMarquina"}),
-        # Stepped Venetian Terrazzo sanctuary dais
-        ("object_add_rounded_box", {"name": "ChancelStep1", "width": 8.4, "height": 0.24, "depth": 6.4, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 0.12, -5.6], "material": "SanctuaryTerrazzo"}),
-        ("object_add_rounded_box", {"name": "ChancelStep2", "width": 6.2, "height": 0.24, "depth": 4.4, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 0.36, -6.0], "material": "SanctuaryTerrazzo"}),
-        # Soaring Gothic pointed Carrara marble nave arches elevated onto vaulted piers
-        ("object_add_archway", {"name": "NaveArch_Front", "style": "gothic", "span": 7.6, "openingHeight": 6.6, "thickness": 0.70, "depth": 0.85, "segments": 32, "translation": [0.0, 0.0, 2.0], "material": "CarraraMarble"}),
-        ("object_add_archway", {"name": "NaveArch_Mid", "style": "gothic", "span": 7.6, "openingHeight": 6.6, "thickness": 0.70, "depth": 0.85, "segments": 32, "translation": [0.0, 0.0, -2.6], "material": "CarraraMarble"}),
-        ("object_add_archway", {"name": "NaveArch_Apse", "style": "gothic", "span": 7.6, "openingHeight": 6.6, "thickness": 0.70, "depth": 0.90, "segments": 32, "translation": [0.0, 0.0, -7.2], "material": "CarraraMarble"}),
-        # Flanking Carrara fluted nave colonnade
-        ("object_add_fluted_column", {"name": "NaveCol_L1", "height": 5.2, "radius": 0.34, "flutes": 20, "translation": [-4.25, 0.0, -0.3], "material": "CarraraMarble"}),
-        ("object_add_fluted_column", {"name": "NaveCol_R1", "height": 5.2, "radius": 0.34, "flutes": 20, "translation": [4.25, 0.0, -0.3], "material": "CarraraMarble"}),
-        ("object_add_fluted_column", {"name": "NaveCol_L2", "height": 5.2, "radius": 0.34, "flutes": 20, "translation": [-4.25, 0.0, -4.9], "material": "CarraraMarble"}),
-        ("object_add_fluted_column", {"name": "NaveCol_R2", "height": 5.2, "radius": 0.34, "flutes": 20, "translation": [4.25, 0.0, -4.9], "material": "CarraraMarble"}),
-        # Dark gold-veined Nero Marquina apse wall housing the stained-glass rose window with gold tracery spokes
-        ("object_add_rounded_box", {"name": "ApseWall", "width": 13.5, "height": 10.5, "depth": 0.55, "bevelRadius": 0.04, "segments": 2, "translation": [0.0, 5.25, -9.8], "material": "NeroMarquina"}),
-        ("object_add_primitive", {"kind": "torus", "name": "RoseFrameOuter", "majorRadius": 1.88, "minorRadius": 0.14, "segments": 40, "translation": [0.0, 4.15, -9.45], "rotationDegrees": [90.0, 0.0, 0.0], "material": "CarraraMarble"}),
-        ("object_add_primitive", {"kind": "cylinder", "name": "RoseGlassDiscOuter", "radius": 1.78, "height": 0.08, "segments": 36, "translation": [0.0, 4.15, -9.49], "rotationDegrees": [90.0, 0.0, 0.0], "material": "RoseGlassSapphire"}),
-        ("object_add_primitive", {"kind": "cylinder", "name": "RoseGlassDiscMid", "radius": 1.18, "height": 0.10, "segments": 32, "translation": [0.0, 4.15, -9.47], "rotationDegrees": [90.0, 0.0, 0.0], "material": "RoseGlassRuby"}),
-        ("object_add_primitive", {"kind": "cylinder", "name": "RoseGlassDiscCore", "radius": 0.56, "height": 0.12, "segments": 28, "translation": [0.0, 4.15, -9.45], "rotationDegrees": [90.0, 0.0, 0.0], "material": "RoseGlassGold"}),
-        ("object_add_primitive", {"kind": "torus", "name": "RoseTraceryRing1", "majorRadius": 1.18, "minorRadius": 0.06, "segments": 32, "translation": [0.0, 4.15, -9.38], "rotationDegrees": [90.0, 0.0, 0.0], "material": "BrushedAltarGold"}),
-        ("object_add_primitive", {"kind": "torus", "name": "RoseTraceryRing2", "majorRadius": 0.56, "minorRadius": 0.05, "segments": 28, "translation": [0.0, 4.15, -9.36], "rotationDegrees": [90.0, 0.0, 0.0], "material": "BrushedAltarGold"}),
-        ("object_add_rounded_box", {"name": "RoseMullionV", "width": 0.08, "height": 3.55, "depth": 0.08, "bevelRadius": 0.015, "segments": 2, "translation": [0.0, 4.15, -9.37], "material": "BrushedAltarGold"}),
-        ("object_add_rounded_box", {"name": "RoseMullionH", "width": 3.55, "height": 0.08, "depth": 0.08, "bevelRadius": 0.015, "segments": 2, "translation": [0.0, 4.15, -9.37], "material": "BrushedAltarGold"}),
-        ("object_add_rounded_box", {"name": "RoseMullionD1", "width": 3.55, "height": 0.07, "depth": 0.07, "bevelRadius": 0.015, "segments": 2, "translation": [0.0, 4.15, -9.37], "rotationDegrees": [0.0, 0.0, 45.0], "material": "BrushedAltarGold"}),
-        ("object_add_rounded_box", {"name": "RoseMullionD2", "width": 3.55, "height": 0.07, "depth": 0.07, "bevelRadius": 0.015, "segments": 2, "translation": [0.0, 4.15, -9.37], "rotationDegrees": [0.0, 0.0, -45.0], "material": "BrushedAltarGold"}),
-        # Carved Walnut High Altar Table & Flanking Sanctuary Choir Pews
-        ("object_add_rounded_box", {"name": "AltarBase", "width": 2.9, "height": 0.92, "depth": 1.18, "bevelRadius": 0.04, "segments": 2, "translation": [0.0, 0.94, -5.85], "material": "ChoirWalnut"}),
-        ("object_add_rounded_box", {"name": "AltarMensa", "width": 3.25, "height": 0.13, "depth": 1.38, "bevelRadius": 0.03, "segments": 2, "translation": [0.0, 1.46, -5.85], "material": "CarraraMarble"}),
-        ("object_add_rounded_box", {"name": "Pew_L1", "width": 2.25, "height": 0.72, "depth": 0.54, "bevelRadius": 0.04, "segments": 2, "translation": [-2.45, 0.36, 0.2], "material": "ChoirWalnut"}),
-        ("object_add_rounded_box", {"name": "Pew_R1", "width": 2.25, "height": 0.72, "depth": 0.54, "bevelRadius": 0.04, "segments": 2, "translation": [2.45, 0.36, 0.2], "material": "ChoirWalnut"}),
-        ("object_add_rounded_box", {"name": "Pew_L2", "width": 2.25, "height": 0.72, "depth": 0.54, "bevelRadius": 0.04, "segments": 2, "translation": [-2.45, 0.36, -1.6], "material": "ChoirWalnut"}),
-        ("object_add_rounded_box", {"name": "Pew_R2", "width": 2.25, "height": 0.72, "depth": 0.54, "bevelRadius": 0.04, "segments": 2, "translation": [2.45, 0.36, -1.6], "material": "ChoirWalnut"}),
-        # Brushed-Gold Reliquary Pedestal + Brilliant Spectral Diamond Crown + Symmetrical Gold Sanctuary Candelabras
-        ("object_add_primitive", {"kind": "cylinder", "name": "ReliquaryPedestal", "radius": 0.22, "height": 0.26, "segments": 32, "translation": [0.0, 1.65, -5.85], "material": "BrushedAltarGold"}),
-        ("object_add_gemstone", {"name": "SanctuaryRelicGem", "cut": "brilliant", "radius": 0.34, "crownHeight": 0.17, "pavilionDepth": 0.32, "translation": [0.0, 1.80, -5.85], "material": "ReliquaryDiamond"}),
-        ("object_add_primitive", {"kind": "torus", "name": "RelicHalo", "majorRadius": 0.58, "minorRadius": 0.04, "segments": 36, "translation": [0.0, 2.22, -5.85], "rotationDegrees": [90.0, 0.0, 0.0], "material": "BrushedAltarGold"}),
-        ("object_add_lantern_post", {"name": "SanctuaryCandelabra_L", "height": 2.55, "baseRadius": 0.15, "armReach": 0.36, "translation": [-2.35, 0.48, -5.6], "ironMaterial": "BrushedAltarGold", "glassMaterial": "CandleFlame"}),
-        ("object_add_lantern_post", {"name": "SanctuaryCandelabra_R", "height": 2.55, "baseRadius": 0.15, "armReach": 0.36, "translation": [2.35, 0.48, -5.6], "rotationDegrees": [0.0, 180.0, 0.0], "ironMaterial": "BrushedAltarGold", "glassMaterial": "CandleFlame"}),
-        # Dramatic Chiaroscuro Cathedral Lighting + Subtle Golden Incense Mist
-        ("environment_set", {
-            "preset": "sunset",
-            "backgroundColor": [0.015, 0.014, 0.022],
-            "exposureStops": -0.45,
-            "ambientIntensity": 0.12,
-            "hdriRotationDegrees": 45.0,
-            "hdriBackgroundBlur": 0.30,
-            "hdriVisibleInBackground": False
-        }),
-        ("object_add_light", {"name": "AltarSanctuarySpot", "kind": "spot", "position": [0.0, 6.2, -3.2], "target": [0.0, 1.5, -5.85], "color": [1.0, 0.86, 0.58], "intensity": 165.0, "range": 18.0, "innerConeDegrees": 18.0, "outerConeDegrees": 42.0, "castsShadows": True}),
-        ("add_area_light", {"name": "ClerestoryKey_L", "position": [-4.8, 5.8, -0.5], "target": [0.6, 1.2, -4.5], "width": 2.4, "height": 1.6, "color": [1.0, 0.88, 0.66], "intensity": 10.5, "castsShadows": True}),
-        ("add_area_light", {"name": "ClerestoryFill_R", "position": [4.8, 4.8, 1.8], "target": [-0.6, 1.2, -3.5], "width": 2.2, "height": 1.6, "color": [0.45, 0.66, 1.0], "intensity": 4.2, "castsShadows": False}),
-        ("object_add_light", {"name": "CandleGlow_L", "kind": "point", "position": [-2.0, 2.75, -5.5], "color": [1.0, 0.72, 0.30], "intensity": 8.5, "range": 9.0, "castsShadows": False}),
-        ("object_add_light", {"name": "CandleGlow_R", "kind": "point", "position": [2.0, 2.75, -5.5], "color": [1.0, 0.72, 0.30], "intensity": 8.5, "range": 9.0, "castsShadows": False}),
-        ("configure_post_process", {"preset": "cinema"}),
-        ("configure_atmosphere", {
-            "fogDensity": 0.020,
-            "fogColor": [0.14, 0.10, 0.07],
-            "fogHeightFalloff": 0.16,
-            "fogBaseHeight": 0.6,
-            "fogStartDistance": 4.2,
-            "fogMaxOpacity": 0.42
-        }),
-        ("object_add_camera", {"name": "CathedralNaveCam", "position": [0.35, 1.68, 5.2], "target": [0.0, 2.45, -6.5], "focalLengthMM": 26.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "CathedralNaveCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 11.0, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("RenaissanceCathedral", calls)
 
 
 def build_botanical_conservatory():
@@ -1324,67 +1014,6 @@ def build_highland_castle_keep():
         ("render_frame", {"engine": "pathtracer", "camera": "HighlandHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 25.5, "outputPath": png_path, "includeBase64Image": False}),
     ]
     run_mcp_session("HighlandCastleKeep", calls)
-
-
-def build_leica_optical_atelier():
-    macpoly_path = os.path.join(EXAMPLES, "LeicaOpticalAtelier.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "LeicaOpticalAtelier.usdz")
-    png_path = os.path.join(EXAMPLES, "LeicaOpticalAtelier.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "LeicaOpticalAtelier"}),
-        # Precision German Optical Atelier PBR 2.0 + Twill Carbon + Iridescent Anti-Reflective Lens Coating!
-        ("material_create", {"name": "SatinTitaniumPlate", "baseColor": [0.80, 0.81, 0.83, 1.0], "metallic": 0.96, "roughness": 0.20, "surfacePattern": "brushedMetal", "patternScale": 7.5}),
-        ("material_create", {"name": "TwillCarbonGrip", "baseColor": [0.055, 0.06, 0.068, 1.0], "metallic": 0.20, "roughness": 0.26, "clearcoat": 0.68, "clearcoatRoughness": 0.08, "surfacePattern": "carbonWeave", "patternScale": 5.5}),
-        ("material_create", {"name": "AnodizedBlackBarrel", "baseColor": [0.04, 0.042, 0.048, 1.0], "metallic": 0.88, "roughness": 0.25, "surfacePattern": "brushedMetal", "patternScale": 9.0}),
-        ("material_create", {"name": "MachinedBrassCollar", "baseColor": [0.94, 0.74, 0.30, 1.0], "metallic": 0.98, "roughness": 0.15, "surfacePattern": "brushedMetal", "patternScale": 6.5}),
-        ("material_create", {"name": "CrimsonDotBadge", "baseColor": [0.80, 0.035, 0.045, 1.0], "metallic": 0.15, "roughness": 0.10, "clearcoat": 1.0}),
-        ("material_create", {"name": "MultiCoatedLensGlass", "baseColor": [0.05, 0.16, 0.26, 1.0], "metallic": 0.48, "roughness": 0.018, "clearcoat": 1.0, "clearcoatRoughness": 0.01, "transmission": 0.24, "ior": 1.72, "dispersion": 0.55, "iridescence": 1.0, "iridescenceThicknessNM": 485.0}),
-        ("material_create", {"name": "ViewfinderGlass", "baseColor": [0.04, 0.10, 0.16, 1.0], "metallic": 0.65, "roughness": 0.018, "clearcoat": 1.0, "clearcoatRoughness": 0.01, "iridescence": 0.95, "iridescenceThicknessNM": 420.0}),
-        ("material_create", {"name": "ArtisanWalnutDesk", "baseColor": [0.22, 0.12, 0.055, 1.0], "metallic": 0.0, "roughness": 0.24, "clearcoat": 0.55, "clearcoatRoughness": 0.10, "surfacePattern": "woodGrain", "patternScale": 2.4}),
-        ("material_create", {"name": "DarkSlateBackdrop", "baseColor": [0.03, 0.036, 0.046, 1.0], "metallic": 0.0, "roughness": 0.52, "surfacePattern": "marble", "patternScale": 0.9}),
-        ("material_create", {"name": "AmberFilmReel", "baseColor": [0.86, 0.42, 0.06, 1.0], "metallic": 0.0, "roughness": 0.20, "clearcoat": 0.72, "subsurface": 0.82, "subsurfaceColor": [1.0, 0.46, 0.08]}),
-        ("material_create", {"name": "WarmBokehAccent", "baseColor": [1.0, 0.82, 0.46, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [11.0, 6.8, 2.0]}),
-        ("material_create", {"name": "CoolBokehAccent", "baseColor": [0.55, 0.80, 1.0, 1.0], "metallic": 0.0, "roughness": 0.10, "emissive": [3.2, 6.0, 11.0]}),
-        # Micro-Bumped Walnut Optical Workbench + Dark Marble Studio Backdrop
-        ("object_add_rounded_box", {"name": "WalnutWorkbench", "width": 9.0, "height": 0.20, "depth": 6.5, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, -0.10, 0.0], "material": "ArtisanWalnutDesk"}),
-        ("object_add_rounded_box", {"name": "AtelierBackdrop", "width": 9.0, "height": 4.6, "depth": 0.16, "bevelRadius": 0.02, "segments": 2, "translation": [0.0, 2.2, -2.9], "material": "DarkSlateBackdrop"}),
-        # Hero Leica-Style Satin-Titanium & 2x2 Twill Carbon Rangefinder Camera Body!
-        ("object_add_vintage_camera", {"name": "RangefinderHero", "width": 1.46, "height": 0.82, "depth": 0.36, "segments": 28, "translation": [-0.22, 0.0, 0.0], "rotationDegrees": [0.0, 18.0, 0.0], "metalMaterial": "SatinTitaniumPlate", "gripMaterial": "TwillCarbonGrip", "glassMaterial": "ViewfinderGlass"}),
-        # Coaxially Mounted 50mm f/1.4 Prime Cinema Lens extending cleanly along camera's rotated +Z axis (Ry=+18 * Rx=+90)!
-        ("object_add_camera_lens", {"name": "Mounted50mmLens", "radius": 0.275, "length": 0.56, "segments": 40, "translation": [-0.162, 0.353, 0.180], "rotationDegrees": [90.0, 18.0, 0.0], "barrelMaterial": "AnodizedBlackBarrel", "ringMaterial": "MachinedBrassCollar", "glassMaterial": "MultiCoatedLensGlass"}),
-        # Iconic Crimson Red Dot Badge flush on front upper-left of camera body
-        ("object_add_primitive", {"kind": "sphere", "name": "SignatureRedDot", "radius": 0.044, "segments": 20, "translation": [-0.605, 0.505, 0.304], "material": "CrimsonDotBadge"}),
-        # Secondary Upright 90mm Telephoto Prime Lens displaying its shimmering iridescent multi-coated front element!
-        ("object_add_camera_lens", {"name": "Telephoto90mmLens", "radius": 0.29, "length": 0.78, "segments": 40, "translation": [1.06, 0.0, 0.02], "barrelMaterial": "AnodizedBlackBarrel", "ringMaterial": "SatinTitaniumPlate", "glassMaterial": "MultiCoatedLensGlass"}),
-        # Vintage 35mm Amber Subsurface-Scattering Film Canister with Machined Brass Cap
-        ("object_add_primitive", {"kind": "cylinder", "name": "FilmCanister35mm", "radius": 0.145, "height": 0.42, "segments": 28, "translation": [-1.32, 0.21, 0.28], "material": "AmberFilmReel"}),
-        ("object_add_primitive", {"kind": "cylinder", "name": "FilmCanisterCap", "radius": 0.158, "height": 0.06, "segments": 28, "translation": [-1.32, 0.43, 0.28], "material": "MachinedBrassCollar"}),
-        # Background warm & cool atelier bokeh orbs (create dreamy 7-blade f/2.2 optical bokeh!)
-        ("object_add_primitive", {"kind": "sphere", "name": "BokehBulb_L", "radius": 0.08, "segments": 16, "translation": [-1.65, 1.15, -2.45], "material": "WarmBokehAccent"}),
-        ("object_add_primitive", {"kind": "sphere", "name": "BokehBulb_CL", "radius": 0.06, "segments": 16, "translation": [-0.55, 1.38, -2.55], "material": "CoolBokehAccent"}),
-        ("object_add_primitive", {"kind": "sphere", "name": "BokehBulb_C", "radius": 0.075, "segments": 16, "translation": [0.48, 1.25, -2.50], "material": "WarmBokehAccent"}),
-        ("object_add_primitive", {"kind": "sphere", "name": "BokehBulb_R", "radius": 0.085, "segments": 16, "translation": [1.72, 1.05, -2.40], "material": "WarmBokehAccent"}),
-        # Dramatic Leica Product-Photography Studio Lighting + V4.2 AgX Cinema Filmic View Transform!
-        ("environment_set", {
-            "preset": "keyFillRim",
-            "backgroundColor": [0.015, 0.018, 0.024],
-            "exposureStops": -0.20,
-            "ambientIntensity": 0.20,
-            "hdriRotationDegrees": 55.0,
-            "hdriBackgroundBlur": 0.35,
-            "hdriVisibleInBackground": False
-        }),
-        ("add_area_light", {"name": "OpticalKeySoftbox", "position": [1.35, 1.95, 2.20], "target": [0.0, 0.42, 0.15], "width": 1.8, "height": 1.2, "color": [1.0, 0.96, 0.90], "intensity": 9.5, "castsShadows": True}),
-        ("add_area_light", {"name": "FrontLensGlintCard", "position": [-0.65, 1.15, 2.35], "target": [0.15, 0.45, 0.35], "width": 1.4, "height": 0.7, "color": [0.82, 0.94, 1.0], "intensity": 4.2, "castsShadows": False}),
-        ("add_area_light", {"name": "CoolTitaniumRim", "position": [-2.4, 1.55, -1.0], "target": [0.0, 0.45, 0.0], "width": 1.8, "height": 1.0, "color": [0.60, 0.80, 1.0], "intensity": 8.0, "castsShadows": False}),
-        ("add_area_light", {"name": "WarmDeskAccent", "position": [2.0, 0.95, -1.4], "target": [0.4, 0.35, -0.1], "width": 1.2, "height": 0.8, "color": [1.0, 0.76, 0.42], "intensity": 5.5, "castsShadows": False}),
-        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx"}),
-        ("object_add_camera", {"name": "OpticalMacroCam", "position": [0.36, 1.04, 3.68], "target": [-0.05, 0.44, 0.05], "focalLengthMM": 42.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "OpticalMacroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 2.2, "focusDistance": 3.68, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("LeicaOpticalAtelier", calls)
 
 
 def build_stradivarius_luthier_atelier():
@@ -2114,114 +1743,6 @@ def build_victorian_clocktower_fog():
     run_mcp_session("VictorianClocktowerFog", calls)
 
 
-def build_cosmic_biplane_odyssey():
-    macpoly_path = os.path.join(EXAMPLES, "CosmicBiplaneOdyssey.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "CosmicBiplaneOdyssey.usdz")
-    png_path = os.path.join(EXAMPLES, "CosmicBiplaneOdyssey.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "CosmicBiplaneOdyssey"}),
-        # V5.6 36th Flagship Showcase! Aerobatic Crimson Biplane banking over a Starlight Mirror Sea & Art-Nouveau Tiffany Beacon beneath MacPoly's Hubble Cosmic Nebula HDRI Dome!
-        ("material_create", {"name": "StarlightMirrorSea", "baseColor": [0.010, 0.015, 0.032, 1.0], "metallic": 0.14, "roughness": 0.018, "clearcoat": 1.0, "clearcoatRoughness": 0.01, "surfacePattern": "waterRipples", "patternScale": 0.48}),
-        ("material_create", {"name": "CrimsonEnamelWing", "baseColor": [0.76, 0.05, 0.09, 1.0], "metallic": 0.30, "roughness": 0.14, "clearcoat": 1.0, "clearcoatRoughness": 0.02}),
-        ("material_create", {"name": "PolishedRadialAlum", "baseColor": [0.88, 0.90, 0.94, 1.0], "metallic": 0.98, "roughness": 0.12, "surfacePattern": "brushedMetal", "patternScale": 3.2}),
-        ("material_create", {"name": "NavBeaconAmber", "baseColor": [1.0, 0.88, 0.50, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [22.0, 14.0, 4.5]}),
-        ("material_create", {"name": "AntiqueBronzeBase", "baseColor": [0.22, 0.16, 0.10, 1.0], "metallic": 0.92, "roughness": 0.28, "surfacePattern": "hammeredMetal", "patternScale": 3.6}),
-        ("material_create", {"name": "TiffanyJewelShade", "baseColor": [0.86, 0.56, 0.88, 1.0], "metallic": 0.06, "roughness": 0.08, "clearcoat": 1.0, "subsurface": 0.36, "subsurfaceColor": [1.0, 0.72, 0.42], "surfacePattern": "stainedGlass", "patternScale": 1.85}),
-        ("material_create", {"name": "ObsidianSkyIsland", "baseColor": [0.09, 0.10, 0.14, 1.0], "metallic": 0.08, "roughness": 0.72, "surfacePattern": "marble", "patternScale": 0.42}),
-        ("material_create", {"name": "SanctuaryMarble", "baseColor": [0.80, 0.78, 0.84, 1.0], "metallic": 0.0, "roughness": 0.18, "clearcoat": 0.65, "surfacePattern": "marble", "patternScale": 1.4}),
-        # Shimmering Starlight Mirror Cloud-Sea reflecting the Hubble Cosmic Nebula!
-        ("object_add_primitive", {"kind": "plane", "name": "StarlightSea", "size": 180.0, "translation": [0.0, 0.0, -20.0], "material": "StarlightMirrorSea"}),
-        # Astral Basalt Promontory Island on Right holding the Giant Art-Nouveau Tiffany Lantern Beacon!
-        ("object_add_cliff_island", {"name": "AstralPromontory", "radius": 8.5, "height": 3.4, "plateauRadius": 3.2, "seed": 709, "segments": 36, "translation": [5.8, -0.2, -7.2], "material": "ObsidianSkyIsland"}),
-        ("object_add_primitive", {"kind": "cylinder", "name": "BeaconPlinth", "radius": 1.85, "height": 0.36, "segments": 32, "translation": [5.4, 3.36, -6.8], "material": "SanctuaryMarble"}),
-        # V5.6 HERO 2: Monumental Art-Nouveau Tiffany Stained-Glass Lantern Beacon atop the island!
-        ("object_add_tiffany_lamp", {"name": "TiffanySkyBeacon", "height": 3.4, "shadeRadius": 1.32, "translation": [5.4, 3.54, -6.8], "bronzeMaterial": "AntiqueBronzeBase", "shadeMaterial": "TiffanyJewelShade", "bulbMaterial": "NavBeaconAmber"}),
-        # Distant twin basalt sea stacks framing the horizon beneath the Milky Way Nebula
-        ("object_add_cliff_island", {"name": "HorizonSpire_L", "radius": 9.0, "height": 7.5, "plateauRadius": 1.2, "seed": 419, "segments": 32, "translation": [-14.5, -0.4, -26.0], "material": "ObsidianSkyIsland"}),
-        ("object_add_cliff_island", {"name": "HorizonSpire_R", "radius": 10.5, "height": 8.2, "plateauRadius": 1.5, "seed": 521, "segments": 32, "translation": [17.5, -0.4, -30.0], "material": "ObsidianSkyIsland"}),
-        # V5.6 HERO 1: Crimson & Brushed-Aluminum 1920s Aerobatic Biplane banking majestically through the cosmic dusk!
-        ("object_add_biplane", {"name": "CrimsonNebulaBiplane", "wingSpan": 7.6, "length": 6.0, "translation": [-1.85, 3.65, -2.4], "rotationDegrees": [-9.0, 52.0, -18.0], "bodyMaterial": "CrimsonEnamelWing", "metalMaterial": "PolishedRadialAlum", "lightMaterial": "NavBeaconAmber"}),
-        # V5.6 Hubble Cosmic Nebula & Milky Way HDRI Sky Dome + Warm Tiffany Beacon Glow + Rim Sunlight!
-        ("environment_set", {
-            "preset": "cosmicNebula",
-            "backgroundColor": [0.004, 0.005, 0.014],
-            "exposureStops": -0.38,
-            "ambientIntensity": 0.18,
-            "hdriRotationDegrees": 110.0,
-            "hdriBackgroundBlur": 0.0,
-            "hdriVisibleInBackground": True
-        }),
-        ("object_add_light", {"name": "NebulaKeyLight", "kind": "directional", "position": [14.0, 12.0, 12.0], "target": [-1.5, 4.0, -3.0], "color": [1.0, 0.84, 0.72], "intensity": 2.6, "castsShadows": True}),
-        ("object_add_light", {"name": "SapphireRimLight", "kind": "directional", "position": [-16.0, 8.0, -18.0], "target": [-1.5, 4.0, -2.5], "color": [0.36, 0.68, 1.0], "intensity": 1.8, "castsShadows": False}),
-        ("object_add_light", {"name": "TiffanyBeaconCoreLight", "kind": "point", "position": [5.4, 5.65, -6.8], "color": [1.0, 0.76, 0.34], "intensity": 16.0, "range": 14.0, "castsShadows": True}),
-        ("object_add_light", {"name": "TiffanyShadeFill", "kind": "point", "position": [4.0, 6.2, -4.4], "color": [1.0, 0.88, 0.72], "intensity": 11.0, "range": 10.0, "castsShadows": False}),
-        # AgX Cinema + Kodak 2383 + Silky Panavision Anamorphic Flares!
-        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.10, "anamorphicGlare": 0.56, "chromaticAberration": 0.14, "vignetteIntensity": 0.22}),
-        ("object_add_camera", {"name": "CosmicOdysseyCam", "position": [1.4, 3.2, 8.6], "target": [0.8, 4.4, -4.5], "focalLengthMM": 25.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "CosmicOdysseyCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 11.2, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("CosmicBiplaneOdyssey", calls)
-
-
-def build_celestial_harp_observatory():
-    macpoly_path = os.path.join(EXAMPLES, "CelestialHarpObservatory.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "CelestialHarpObservatory.usdz")
-    png_path = os.path.join(EXAMPLES, "CelestialHarpObservatory.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "CelestialHarpObservatory"}),
-        # V5.7 37th Flagship Showcase celebrating 150 NATIVE MCP TOOLS! Gilded Concert Grand Harp + Copper Observatory Dome + Tiffany Stained-Glass Lamp + Hubble Cosmic Nebula!
-        ("material_create", {"name": "TerraceCarraraMarble", "baseColor": [0.86, 0.84, 0.82, 1.0], "metallic": 0.0, "roughness": 0.10, "clearcoat": 0.90, "clearcoatRoughness": 0.04, "surfacePattern": "marble", "patternScale": 0.85}),
-        ("material_create", {"name": "InlaidOakHerringbone", "baseColor": [0.38, 0.22, 0.10, 1.0], "metallic": 0.0, "roughness": 0.18, "clearcoat": 0.85, "clearcoatRoughness": 0.05, "surfacePattern": "herringbone", "patternScale": 2.2}),
-        ("material_create", {"name": "GildedHarpGold", "baseColor": [0.98, 0.78, 0.30, 1.0], "metallic": 0.98, "roughness": 0.13, "surfacePattern": "hammeredMetal", "patternScale": 4.5}),
-        ("material_create", {"name": "ConcertSpruceWood", "baseColor": [0.58, 0.34, 0.14, 1.0], "metallic": 0.0, "roughness": 0.20, "clearcoat": 0.85, "surfacePattern": "woodGrain", "patternScale": 3.2}),
-        ("material_create", {"name": "HarpGoldStrings", "baseColor": [1.0, 0.88, 0.48, 1.0], "metallic": 0.99, "roughness": 0.06}),
-        ("material_create", {"name": "ObservatoryLimestone", "baseColor": [0.64, 0.60, 0.54, 1.0], "metallic": 0.0, "roughness": 0.68, "surfacePattern": "brick", "patternScale": 0.85}),
-        ("material_create", {"name": "ScaledCopperDome", "baseColor": [0.22, 0.54, 0.46, 1.0], "metallic": 0.72, "roughness": 0.24, "clearcoat": 0.55, "iridescence": 0.25, "surfacePattern": "scales", "patternScale": 1.35}),
-        ("material_create", {"name": "BrassTelescopeTube", "baseColor": [0.92, 0.70, 0.24, 1.0], "metallic": 0.97, "roughness": 0.14, "surfacePattern": "brushedMetal", "patternScale": 2.6}),
-        ("material_create", {"name": "TiffanyShadeGlass", "baseColor": [0.78, 0.44, 0.82, 1.0], "metallic": 0.04, "roughness": 0.10, "clearcoat": 1.0, "subsurface": 0.24, "subsurfaceColor": [0.95, 0.58, 0.26], "surfacePattern": "stainedGlass", "patternScale": 4.2}),
-        ("material_create", {"name": "AntiqueLampBronze", "baseColor": [0.18, 0.12, 0.07, 1.0], "metallic": 0.92, "roughness": 0.28}),
-        ("material_create", {"name": "WarmBulbFlame", "baseColor": [1.0, 0.86, 0.50, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [5.5, 3.4, 1.1]}),
-        ("material_create", {"name": "StarlightMountainPool", "baseColor": [0.008, 0.012, 0.026, 1.0], "metallic": 0.14, "roughness": 0.018, "clearcoat": 1.0, "surfacePattern": "waterRipples", "patternScale": 0.55}),
-        # Stargazing Marble Terrace overlooking Rippled Starlight Mountain Lake!
-        ("object_add_primitive", {"kind": "plane", "name": "MountainStarlightLake", "size": 160.0, "translation": [0.0, -0.45, -25.0], "material": "StarlightMountainPool"}),
-        ("object_add_primitive", {"kind": "cube", "name": "MarbleTerraceDeck", "size": 1.0, "translation": [0.0, -0.20, 0.5], "scale": [11.5, 0.40, 8.0], "material": "TerraceCarraraMarble"}),
-        ("object_add_primitive", {"kind": "cylinder", "name": "HarpOakStagePlinth", "radius": 1.08, "height": 0.12, "segments": 36, "translation": [-0.95, 0.06, 0.35], "material": "InlaidOakHerringbone"}),
-        # Classical Fluted Marble Columns framing the Celestial Terrace
-        ("object_add_fluted_column", {"name": "TerraceCol_L", "radius": 0.24, "height": 4.4, "flutes": 18, "translation": [-4.4, 0.0, -2.6], "material": "TerraceCarraraMarble"}),
-        ("object_add_fluted_column", {"name": "TerraceCol_R", "radius": 0.24, "height": 4.4, "flutes": 18, "translation": [4.4, 0.0, -2.6], "material": "TerraceCarraraMarble"}),
-        # V5.7 HERO 1: Gilded Lyon & Healy Concert Grand Harp with 24 gleaming gold strings on oak herringbone plinth!
-        ("object_add_concert_harp", {"name": "CelestialConcertHarp", "height": 2.05, "width": 1.08, "translation": [-0.95, 0.12, 0.35], "rotationDegrees": [0.0, 58.0, 0.0], "frameMaterial": "GildedHarpGold", "soundboardMaterial": "ConcertSpruceWood", "stringMaterial": "HarpGoldStrings"}),
-        # Companion Art-Nouveau Tiffany Stained-Glass Table Lamp on a Marble Pedestal beside the Harp!
-        ("object_add_primitive", {"kind": "cylinder", "name": "LampPedestal", "radius": 0.34, "height": 0.88, "segments": 28, "translation": [-2.55, 0.44, 0.55], "material": "TerraceCarraraMarble"}),
-        ("object_add_tiffany_lamp", {"name": "TerraceTiffanyLamp", "height": 0.84, "shadeRadius": 0.34, "translation": [-2.55, 0.88, 0.55], "bronzeMaterial": "AntiqueLampBronze", "shadeMaterial": "TiffanyShadeGlass", "bulbMaterial": "WarmBulbFlame"}),
-        # V5.7 HERO 2: Grand Astronomical Observatory Rotunda & Split-Slit Copper Dome with Brass Telescope aimed at the Milky Way!
-        ("object_add_observatory_dome", {"name": "CelestialObservatory", "radius": 3.0, "height": 6.0, "translation": [3.0, -0.35, -12.4], "rotationDegrees": [0.0, -52.0, 0.0], "masonryMaterial": "ObservatoryLimestone", "domeMaterial": "ScaledCopperDome", "telescopeMaterial": "BrassTelescopeTube"}),
-        # Hubble Cosmic Nebula Sky Dome + Warm Stage Key + Tiffany Lamp Glow + Sapphire Rim!
-        ("environment_set", {
-            "preset": "cosmicNebula",
-            "backgroundColor": [0.003, 0.004, 0.012],
-            "exposureStops": -0.78,
-            "ambientIntensity": 0.10,
-            "hdriRotationDegrees": 105.0,
-            "hdriBackgroundBlur": 0.0,
-            "hdriVisibleInBackground": True
-        }),
-        ("object_add_light", {"name": "WarmConcertKey", "kind": "area", "position": [-3.4, 3.2, 4.4], "target": [-1.0, 1.0, 0.3], "color": [1.0, 0.82, 0.56], "intensity": 18.0, "areaWidth": 2.0, "areaHeight": 1.8, "castsShadows": True}),
-        ("object_add_light", {"name": "ObservatoryStarRim", "kind": "directional", "position": [12.0, 10.0, 8.0], "target": [1.0, 2.5, -6.0], "color": [0.54, 0.74, 1.0], "intensity": 1.9, "castsShadows": True}),
-        ("object_add_light", {"name": "TiffanyWarmGlow", "kind": "point", "position": [-2.55, 1.40, 0.55], "color": [1.0, 0.70, 0.28], "intensity": 4.2, "range": 5.5, "castsShadows": False}),
-        ("object_add_light", {"name": "ObservatoryWarmUpLight", "kind": "point", "position": [0.8, 2.6, -8.8], "color": [1.0, 0.74, 0.36], "intensity": 34.0, "range": 16.0, "castsShadows": False}),
-        # V5.1 Kodak 2383 + AgX Cinema + Silky Panavision Anamorphic Flares!
-        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.12, "anamorphicGlare": 0.50, "chromaticAberration": 0.12, "vignetteIntensity": 0.26}),
-        ("object_add_camera", {"name": "CelestialHeroCam", "position": [-0.35, 1.68, 5.45], "target": [0.30, 2.20, -4.5], "focalLengthMM": 22.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "CelestialHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.0, "focusDistance": 5.1, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("CelestialHarpObservatory", calls)
-
-
 def build_arctic_airship_galleon():
     macpoly_path = os.path.join(EXAMPLES, "ArcticAirshipGalleon.macpoly")
     usdz_path = os.path.join(EXAMPLES, "ArcticAirshipGalleon.usdz")
@@ -2421,67 +1942,6 @@ def build_alhambra_zellige_courtyard():
         ("render_frame", {"engine": "pathtracer", "camera": "AlhambraHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.5, "focusDistance": 9.8, "outputPath": png_path, "includeBase64Image": False}),
     ]
     run_mcp_session("AlhambraZelligeCourtyard", calls)
-
-
-def build_volcanic_mayan_sanctuary():
-    macpoly_path = os.path.join(EXAMPLES, "VolcanicMayanSanctuary.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "VolcanicMayanSanctuary.usdz")
-    png_path = os.path.join(EXAMPLES, "VolcanicMayanSanctuary.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "VolcanicMayanSanctuary"}),
-        # V6.1 41st Flagship Showcase! Self-Illuminated Volcanic Magma Caldera (`obsidianLava` #21) casting REAL ray-traced incandescent firelight up a 7-Tier Chichen Itza Mayan Temple Pyramid (`aztecCarving` #22) beneath the 1024px Cosmic Nebula sky & Moonlight Teal LUT!
-        ("material_create", {"name": "VolcanicMagmaFlow", "baseColor": [0.22, 0.20, 0.22, 1.0], "metallic": 0.12, "roughness": 0.68, "surfacePattern": "obsidianLava", "patternScale": 0.34}),
-        ("material_create", {"name": "MayanCarvedLimestone", "baseColor": [0.58, 0.52, 0.42, 1.0], "metallic": 0.0, "roughness": 0.72, "surfacePattern": "aztecCarving", "patternScale": 0.65}),
-        ("material_create", {"name": "AztecJadeGoldTrim", "baseColor": [0.74, 0.56, 0.26, 1.0], "metallic": 0.58, "roughness": 0.34, "surfacePattern": "aztecCarving", "patternScale": 0.95}),
-        ("material_create", {"name": "SacredAltarFlame", "baseColor": [1.0, 0.88, 0.45, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [28.0, 14.0, 2.8]}),
-        ("material_create", {"name": "ObsidianBasaltRock", "baseColor": [0.10, 0.09, 0.11, 1.0], "metallic": 0.12, "roughness": 0.78, "surfacePattern": "hammeredMetal", "patternScale": 0.65}),
-        ("material_create", {"name": "CausewayCobbles", "baseColor": [0.32, 0.30, 0.28, 1.0], "metallic": 0.05, "roughness": 0.50, "surfacePattern": "cobblestone", "patternScale": 1.1}),
-        ("material_create", {"name": "JungleCanopy", "baseColor": [0.09, 0.28, 0.14, 1.0], "metallic": 0.0, "roughness": 0.62, "subsurface": 0.28, "subsurfaceColor": [0.30, 0.65, 0.22]}),
-        ("material_create", {"name": "JungleBark", "baseColor": [0.22, 0.14, 0.08, 1.0], "metallic": 0.0, "roughness": 0.84, "surfacePattern": "woodGrain", "patternScale": 2.0}),
-        # Self-Illuminated Volcanic Magma Caldera Floor (zero point lights needed for the glowing fissures — real procedural ray-traced emission!)
-        ("object_add_primitive", {"kind": "plane", "name": "VolcanicMagmaCaldera", "size": 160.0, "translation": [0.0, 0.0, -10.0], "material": "VolcanicMagmaFlow"}),
-        # Elevated Cobblestone Temple Sanctuary Island & Ceremonial Causeway bridging across the glowing magma fissures!
-        ("object_add_primitive", {"kind": "cube", "name": "SanctuaryBasaltPlinth", "size": 1.0, "translation": [0.0, 0.28, -5.5], "scale": [13.2, 0.65, 13.2], "material": "CausewayCobbles"}),
-        ("object_add_primitive", {"kind": "cube", "name": "CeremonialCauseway", "size": 1.0, "translation": [0.0, 0.22, 4.8], "scale": [3.2, 0.50, 9.0], "material": "CausewayCobbles"}),
-        # V6.1 HERO: Monumental 7-Tier Chichen Itza Mayan Temple Pyramid (`object_add_mayan_pyramid`) with `aztecCarving` relief & blazing sacred summit fire!
-        ("object_add_mayan_pyramid", {"name": "ElCastilloSanctuary", "baseWidth": 11.4, "height": 8.0, "tiers": 7, "translation": [0.0, 0.60, -5.5], "rotationDegrees": [0.0, 14.0, 0.0], "stoneMaterial": "MayanCarvedLimestone", "carvingMaterial": "AztecJadeGoldTrim", "fireMaterial": "SacredAltarFlame"}),
-        # Flanking Volcanic Obsidian Basalt Crags & Rainforest Silhouette Trees
-        ("object_add_cliff_island", {"name": "VolcanicCrag_L", "radius": 8.0, "height": 6.8, "plateauRadius": 0.35, "seed": 401, "segments": 32, "translation": [-13.5, -0.2, -16.5], "material": "ObsidianBasaltRock"}),
-        ("object_add_cliff_island", {"name": "VolcanicCrag_R", "radius": 8.5, "height": 7.6, "plateauRadius": 0.30, "seed": 503, "segments": 32, "translation": [14.2, -0.2, -18.0], "material": "ObsidianBasaltRock"}),
-        ("object_add_obelisk", {"name": "CausewayMonolith_L", "baseWidth": 0.85, "height": 3.4, "translation": [-2.2, 0.45, 2.2], "stoneMaterial": "MayanCarvedLimestone", "goldMaterial": "AztecJadeGoldTrim"}),
-        ("object_add_obelisk", {"name": "CausewayMonolith_R", "baseWidth": 0.85, "height": 3.4, "translation": [2.2, 0.45, 2.2], "stoneMaterial": "MayanCarvedLimestone", "goldMaterial": "AztecJadeGoldTrim"}),
-        ("object_add_procedural_tree", {"name": "CalderaTree_L", "height": 4.4, "trunkRadius": 0.16, "branchDepth": 2, "seed": 811, "translation": [-7.4, 0.1, -1.8], "barkMaterial": "JungleBark", "foliageMaterial": "JungleCanopy"}),
-        ("object_add_procedural_tree", {"name": "CalderaTree_R", "height": 4.8, "trunkRadius": 0.17, "branchDepth": 2, "seed": 823, "translation": [7.6, 0.1, -1.2], "barkMaterial": "JungleBark", "foliageMaterial": "JungleCanopy"}),
-        # 1024px Cosmic Nebula Nocturnal Sky + Silver-Blue Moonlight Rim + Warm Temple Firelight + Volcanic Mist + V6.0 `moonlightTeal` Film LUT!
-        ("environment_set", {
-            "preset": "cosmicNebula",
-            "backgroundColor": [0.004, 0.006, 0.015],
-            "exposureStops": -0.45,
-            "ambientIntensity": 0.10,
-            "hdriRotationDegrees": 95.0,
-            "hdriBackgroundBlur": 0.0,
-            "hdriVisibleInBackground": True
-        }),
-        ("object_add_light", {"name": "ArcticMoonRim", "kind": "directional", "position": [16.0, 14.0, 10.0], "target": [0.0, 4.0, -5.5], "color": [0.48, 0.78, 1.0], "intensity": 2.2, "castsShadows": True}),
-        ("object_add_light", {"name": "SummitAltarFireLight", "kind": "point", "position": [0.0, 7.6, -5.5], "color": [1.0, 0.56, 0.16], "intensity": 65.0, "range": 18.0, "castsShadows": True}),
-        ("object_add_light", {"name": "MagmaUpBounce_L", "kind": "point", "position": [-5.2, 1.4, 2.5], "color": [1.0, 0.34, 0.06], "intensity": 38.0, "range": 14.0, "castsShadows": False}),
-        ("object_add_light", {"name": "MagmaUpBounce_R", "kind": "point", "position": [5.2, 1.4, 2.5], "color": [1.0, 0.34, 0.06], "intensity": 38.0, "range": 14.0, "castsShadows": False}),
-        # V6.0 `moonlightTeal` Film Look LUT + AgX + 6-Point Starburst Diffraction on Summit Braziers + Volcanic Caldera Haze!
-        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "moonlightTeal", "filmGrain": 0.12, "anamorphicGlare": 0.56, "chromaticAberration": 0.12, "vignetteIntensity": 0.26}),
-        ("configure_atmosphere", {
-            "fogDensity": 0.009,
-            "fogColor": [0.22, 0.10, 0.08],
-            "fogHeightFalloff": 0.16,
-            "fogBaseHeight": 0.8,
-            "fogStartDistance": 10.0,
-            "fogMaxOpacity": 0.48
-        }),
-        ("object_add_camera", {"name": "MayanCalderaCam", "position": [-1.2, 3.3, 10.8], "target": [0.0, 3.8, -5.2], "focalLengthMM": 23.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "MayanCalderaCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 4.5, "focusDistance": 15.8, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("VolcanicMayanSanctuary", calls)
 
 
 def build_gatsby_jazz_lounge():
@@ -2745,66 +2205,6 @@ def build_emerald_forest_viking_fjord():
     run_mcp_session("EmeraldForestVikingFjord", calls)
 
 
-def build_kintsugi_celestial_sanctuary():
-    macpoly_path = os.path.join(EXAMPLES, "KintsugiCelestialSanctuary.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "KintsugiCelestialSanctuary.usdz")
-    png_path = os.path.join(EXAMPLES, "KintsugiCelestialSanctuary.png")
-    calls = [
-        ("scene_new", {"template": "empty", "name": "KintsugiCelestialSanctuary"}),
-        # V6.6 46th Flagship Showcase (180 NATIVE MCP TOOLS MILESTONE · 32 Built-In 3D Metal Shaders!)
-        # Nocturnal Belle-Époque Starlight Courtyard featuring Japanese `porcelainKintsugi` (#31) cobalt-and-24k-gold floor,
-        # Self-Illuminated `bioluminescentRunes` (#32) monoliths, Monumental Celestial Brass Astrolabe & Parisian Grand Carousel!
-        ("material_create", {"name": "KintsugiCobaltFloor", "baseColor": [0.05, 0.11, 0.24, 1.0], "metallic": 0.22, "roughness": 0.08, "clearcoat": 1.0, "clearcoatRoughness": 0.02, "surfacePattern": "porcelainKintsugi", "patternScale": 0.48}),
-        ("material_create", {"name": "KintsugiIvoryPlinth", "baseColor": [0.88, 0.86, 0.82, 1.0], "metallic": 0.14, "roughness": 0.12, "clearcoat": 1.0, "clearcoatRoughness": 0.03, "surfacePattern": "porcelainKintsugi", "patternScale": 1.35}),
-        ("material_create", {"name": "ArcaneRuneMonolith", "baseColor": [0.10, 0.12, 0.18, 1.0], "metallic": 0.28, "roughness": 0.56, "surfacePattern": "bioluminescentRunes", "patternScale": 0.85}),
-        ("material_create", {"name": "MirrorCelestialBrass", "baseColor": [0.98, 0.78, 0.28, 1.0], "metallic": 0.99, "roughness": 0.09, "surfacePattern": "brushedMetal", "patternScale": 2.6}),
-        ("material_create", {"name": "SolarCoreGoldGlow", "baseColor": [1.0, 0.84, 0.36, 1.0], "metallic": 0.0, "roughness": 0.04, "emissive": [6.8, 4.2, 1.2]}),
-        ("material_create", {"name": "CarouselCrimsonVelvet", "baseColor": [0.62, 0.05, 0.10, 1.0], "metallic": 0.08, "roughness": 0.34, "clearcoat": 0.65, "surfacePattern": "goldFiligree", "patternScale": 1.35}),
-        ("material_create", {"name": "CarouselEdisonBulbs", "baseColor": [1.0, 0.84, 0.44, 1.0], "metallic": 0.0, "roughness": 0.05, "emissive": [5.5, 3.3, 0.95]}),
-        ("material_create", {"name": "NightSandstoneArch", "baseColor": [0.24, 0.22, 0.28, 1.0], "metallic": 0.04, "roughness": 0.62, "surfacePattern": "brick", "patternScale": 1.2}),
-        # Mirror-Polished Cobalt & 24k Gold Japanese Kintsugi Courtyard Floor!
-        ("object_add_primitive", {"kind": "plane", "name": "KintsugiSanctuaryFloor", "size": 120.0, "translation": [0.0, 0.0, -14.0], "material": "KintsugiCobaltFloor"}),
-        # V6.6 HERO 1: Monumental Brass Celestial Astrolabe & Planetary Orrery in foreground left!
-        ("object_add_celestial_astrolabe", {"name": "GrandCelestialAstrolabe", "radius": 1.32, "height": 3.35, "translation": [-1.85, 0.0, 0.65], "rotationDegrees": [0.0, 22.0, 0.0], "pedestalMaterial": "KintsugiIvoryPlinth", "brassMaterial": "MirrorCelestialBrass", "coreMaterial": "SolarCoreGoldGlow"}),
-        # V6.6 HERO 2: Ornate Parisian Belle-Époque Grand Carousel glowing with 24 carnival Edison bulbs in mid-right!
-        ("object_add_victorian_carousel", {"name": "BelleEpoqueCarousel", "radius": 3.15, "height": 4.95, "translation": [2.85, 0.0, -4.4], "rotationDegrees": [0.0, -18.0, 0.0], "canopyMaterial": "CarouselCrimsonVelvet", "goldMaterial": "MirrorCelestialBrass", "glowMaterial": "CarouselEdisonBulbs"}),
-        # Flanking Self-Illuminated `bioluminescentRunes` (#32) Arcane Monoliths casting real ray-traced sapphire & gold light!
-        ("object_add_primitive", {"kind": "cube", "name": "ArcaneRunePillar_L", "size": 1.0, "translation": [-5.2, 2.4, -3.6], "scale": [1.1, 4.8, 1.1], "rotationDegrees": [0.0, 18.0, 0.0], "material": "ArcaneRuneMonolith"}),
-        ("object_add_primitive", {"kind": "cube", "name": "ArcaneRunePillar_BackL", "size": 1.0, "translation": [-4.4, 2.8, -9.8], "scale": [1.2, 5.6, 1.2], "rotationDegrees": [0.0, 12.0, 0.0], "material": "ArcaneRuneMonolith"}),
-        ("object_add_primitive", {"kind": "cube", "name": "ArcaneRunePillar_R", "size": 1.0, "translation": [7.2, 2.5, -5.2], "scale": [1.1, 5.0, 1.1], "rotationDegrees": [0.0, -20.0, 0.0], "material": "ArcaneRuneMonolith"}),
-        # Classical Starlight Archway framing the back horizon beneath the Cosmic Nebula!
-        ("object_add_archway", {"name": "StarlightSanctuaryArch", "style": "gothic", "width": 5.6, "height": 6.4, "depth": 0.9, "translation": [-1.2, 0.0, -10.8], "material": "NightSandstoneArch"}),
-        # 1024x512 Hubble Cosmic Nebula Night Sky + Warm Carousel Carnival Spill + Solar Core Glow + Moonlight Teal/Kodak Grade!
-        ("environment_set", {
-            "preset": "cosmicNebula",
-            "backgroundColor": [0.004, 0.006, 0.016],
-            "exposureStops": -0.32,
-            "ambientIntensity": 0.14,
-            "hdriRotationDegrees": 115.0,
-            "hdriBackgroundBlur": 0.02,
-            "hdriVisibleInBackground": True
-        }),
-        ("object_add_light", {"name": "AstrolabeSolarBounce", "kind": "point", "position": [-1.85, 2.35, 0.65], "color": [1.0, 0.80, 0.36], "intensity": 18.0, "range": 9.5, "castsShadows": True}),
-        ("object_add_light", {"name": "CarouselCarnivalWarmth", "kind": "point", "position": [2.85, 2.85, -3.2], "color": [1.0, 0.76, 0.34], "intensity": 34.0, "range": 14.0, "castsShadows": True}),
-        ("object_add_light", {"name": "SanctuaryCoolRim", "kind": "area", "position": [-4.5, 5.2, 5.0], "target": [0.5, 1.8, -2.5], "color": [0.48, 0.76, 1.0], "intensity": 16.0, "areaWidth": 3.5, "areaHeight": 2.5, "castsShadows": False}),
-        # Kodak 2383 + AgX + 6-Point Starburst Optical Diffraction + Panavision Anamorphic Glare + Starlight Mist!
-        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.12, "anamorphicGlare": 0.52, "chromaticAberration": 0.12, "vignetteIntensity": 0.26}),
-        ("configure_atmosphere", {
-            "fogDensity": 0.011,
-            "fogColor": [0.05, 0.08, 0.16],
-            "fogHeightFalloff": 0.09,
-            "fogBaseHeight": 2.0,
-            "fogStartDistance": 9.5,
-            "fogMaxOpacity": 0.52
-        }),
-        ("object_add_camera", {"name": "KintsugiHeroCam", "position": [-0.35, 2.10, 6.85], "target": [0.35, 2.15, -3.2], "focalLengthMM": 25.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "KintsugiHeroCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 7.5, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("KintsugiCelestialSanctuary", calls)
-
-
 def build_santorini_sunset_villa():
     macpoly_path = os.path.join(EXAMPLES, "SantoriniSunsetVilla.macpoly")
     usdz_path = os.path.join(EXAMPLES, "SantoriniSunsetVilla.usdz")
@@ -3040,143 +2440,6 @@ def build_taj_mahal_alpenglow_palace():
         ("render_frame", {"engine": "pathtracer", "camera": "TajAlpenglowCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 12.0, "outputPath": png_path, "includeBase64Image": False}),
     ]
     run_mcp_session("TajMahalAlpenglowPalace", calls)
-
-
-def build_golden_gate_twilight_bay():
-    """Example 51 (V7.1): Golden Gate Twilight Bay — 204 Native MCP Tools · 42 Built-In 3D Shaders · Universal 3x Voronoi Bump Speedup!
-    Showcases V7.0 `imperialTwilight` (#12) 1024px indigo-copper twilight sky, vermilion Art-Deco Twin-Tower Suspension Bridge,
-    V7.1 Shader #41 `patinaCopper` (verdigris oxidized bronze), V7.1 Shader #42 `japaneseSeigaiha` (Edo gold-indigo silk wave),
-    V7.1 `object_add_crystal_fountain`, V7.1 `scene_duplicate_along_line` harbor lanterns, Luxury Sailing Yacht & Coastal Lighthouse!"""
-    macpoly_path = os.path.join(EXAMPLES, "GoldenGateTwilightBay.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "GoldenGateTwilightBay.usdz")
-    png_path = os.path.join(EXAMPLES, "GoldenGateTwilightBay.png")
-
-    calls = [
-        ("scene_new", {"template": "empty", "name": "GoldenGateTwilightBay"}),
-        # V7.1 Shader #41: Verdigris Patinated Copper & Oxidized Bronze!
-        ("material_create", {"name": "VerdigrisBronze", "baseColor": [0.74, 0.42, 0.22, 1.0], "metallic": 0.72, "roughness": 0.36, "clearcoat": 0.15, "surfacePattern": "patinaCopper", "patternScale": 1.4}),
-        # V7.1 Shader #42: Edo Seigaiha Gold-and-Indigo Wave Silk Brocade!
-        ("material_create", {"name": "EdoSeigaihaGold", "baseColor": [0.06, 0.14, 0.36, 1.0], "metallic": 0.42, "roughness": 0.24, "clearcoat": 0.40, "surfacePattern": "japaneseSeigaiha", "patternScale": 1.6}),
-        # International Orange Art-Deco Bridge Steel & Brushed Suspension Cables
-        ("material_create", {"name": "GoldenGateVermilion", "baseColor": [0.76, 0.16, 0.08, 1.0], "metallic": 0.58, "roughness": 0.30, "clearcoat": 0.45, "surfacePattern": "brushedMetal", "patternScale": 1.2}),
-        ("material_create", {"name": "SteelSuspensionCable", "baseColor": [0.80, 0.82, 0.86, 1.0], "metallic": 0.94, "roughness": 0.20, "surfacePattern": "brushedMetal", "patternScale": 2.4}),
-        ("material_create", {"name": "BridgeDeckAsphalt", "baseColor": [0.10, 0.11, 0.13, 1.0], "metallic": 0.05, "roughness": 0.62}),
-        # Shimmering Rippled Twilight Bay Ocean
-        ("material_create", {"name": "TwilightBayWater", "baseColor": [0.03, 0.08, 0.16, 1.0], "metallic": 0.16, "roughness": 0.04, "clearcoat": 1.0, "clearcoatRoughness": 0.015, "surfacePattern": "waterRipples", "patternScale": 0.45}),
-        # Granite Harbor Promenade & Cobblestone Quay
-        ("material_create", {"name": "HarborCobblestone", "baseColor": [0.34, 0.33, 0.32, 1.0], "metallic": 0.04, "roughness": 0.44, "clearcoat": 0.32, "clearcoatRoughness": 0.14, "surfacePattern": "cobblestone", "patternScale": 0.85}),
-        ("material_create", {"name": "CarvedGranite", "baseColor": [0.72, 0.70, 0.66, 1.0], "metallic": 0.02, "roughness": 0.42, "surfacePattern": "marble", "patternScale": 0.8}),
-        ("material_create", {"name": "PolishedBrass", "baseColor": [0.96, 0.76, 0.28, 1.0], "metallic": 0.98, "roughness": 0.14}),
-        # Illuminated Crystal Fountain Water & Warm Harbor Lantern Glow
-        ("material_create", {"name": "AquaticCrystalGlow", "baseColor": [0.16, 0.82, 0.96, 1.0], "metallic": 0.0, "roughness": 0.05, "transmission": 0.78, "ior": 1.38, "emissive": [0.18, 0.88, 1.0], "emissiveStrength": 1.65}),
-        ("material_create", {"name": "WarmHarborLantern", "baseColor": [1.0, 0.84, 0.48, 1.0], "metallic": 0.0, "roughness": 0.18, "emissive": [1.0, 0.68, 0.24], "emissiveStrength": 8.5}),
-        ("material_create", {"name": "YachtHullWhite", "baseColor": [0.95, 0.95, 0.94, 1.0], "metallic": 0.08, "roughness": 0.14, "clearcoat": 0.9}),
-        ("material_create", {"name": "YachtSailCream", "baseColor": [0.98, 0.94, 0.84, 1.0], "metallic": 0.0, "roughness": 0.55, "subsurface": 0.45, "subsurfaceColor": [1.0, 0.82, 0.54]}),
-        ("material_create", {"name": "DarkSlateHill", "baseColor": [0.10, 0.12, 0.15, 1.0], "metallic": 0.0, "roughness": 0.86, "surfacePattern": "crackedEarth", "patternScale": 0.28}),
-
-        # Wide Rippled Twilight Bay Ocean + Foreground Granite Harbor Quay
-        ("object_add_primitive", {"kind": "plane", "name": "TwilightBayOcean", "size": 160.0, "translation": [0.0, 0.0, -32.0], "material": "TwilightBayWater"}),
-        ("object_add_primitive", {"kind": "cube", "name": "HarborPromenadeDeck", "size": 1.0, "translation": [0.0, -0.35, 6.2], "scale": [26.0, 0.85, 8.2], "material": "HarborCobblestone"}),
-        ("object_add_primitive", {"kind": "cube", "name": "PromenadeSeawallCap", "size": 1.0, "translation": [0.0, 0.11, 2.25], "scale": [26.0, 0.16, 0.55], "material": "CarvedGranite"}),
-
-        # Distant Marin Headlands Silhouettes flanking the Bridge Towers
-        ("object_add_primitive", {"kind": "uvSphere", "name": "HeadlandLeft", "radius": 1.0, "translation": [-26.0, -2.5, -36.0], "scale": [18.0, 7.2, 11.0], "material": "DarkSlateHill"}),
-        ("object_add_primitive", {"kind": "uvSphere", "name": "HeadlandRight", "radius": 1.0, "translation": [27.0, -2.8, -38.0], "scale": [19.0, 6.5, 11.0], "material": "DarkSlateHill"}),
-
-        # Iconic Midground Centerpiece: Art-Deco Twin-Tower Suspension Bridge across the Twilight Bay!
-        ("object_add_suspension_bridge", {
-            "name": "GoldenGateBridge",
-            "span": 34.0,
-            "towerHeight": 9.6,
-            "steelMaterial": "GoldenGateVermilion",
-            "deckMaterial": "BridgeDeckAsphalt",
-            "lampMaterial": "WarmHarborLantern",
-            "translation": [0.0, 0.0, -23.5],
-            "rotationDegrees": [0.0, -4.0, 0.0]
-        }),
-
-        # Left Foreground Hero: Imperial Harbor Pavilion Gate in Verdigris Patina Copper (#41) + Edo Seigaiha Gold-Indigo Wave (#42)!
-        ("object_add_imperial_gate", {
-            "name": "VerdigrisHarborGate",
-            "width": 4.2,
-            "height": 4.0,
-            "pillarMaterial": "VerdigrisBronze",
-            "roofMaterial": "EdoSeigaihaGold",
-            "lanternMaterial": "WarmHarborLantern",
-            "translation": [-4.4, 0.08, 4.3],
-            "rotationDegrees": [0.0, 26.0, 0.0]
-        }),
-
-        # Right Foreground Hero: V7.1 Illuminated Tiered Crystal Fountain!
-        ("object_add_crystal_fountain", {
-            "name": "HarborCrystalFountain",
-            "radius": 1.85,
-            "height": 2.85,
-            "stoneMaterial": "VerdigrisBronze",
-            "brassMaterial": "PolishedBrass",
-            "waterMaterial": "AquaticCrystalGlow",
-            "translation": [3.5, 0.08, 4.5]
-        }),
-
-        # Mid-Bay Luxury Sailing Yacht gliding past the shimmering bridge reflection
-        ("object_add_sailing_yacht", {
-            "name": "TwilightBayYacht",
-            "length": 5.2,
-            "hullMaterial": "YachtHullWhite",
-            "mastMaterial": "SteelSuspensionCable",
-            "sailMaterial": "YachtSailCream",
-            "translation": [-0.8, 0.02, -11.5],
-            "rotationDegrees": [0.0, 56.0, 0.0]
-        }),
-
-        # Distant Point Bonita Lighthouse on the right headland
-        ("object_add_lighthouse", {
-            "name": "BayBeaconLighthouse",
-            "height": 6.4,
-            "whiteMaterial": "CarvedGranite",
-            "redMaterial": "GoldenGateVermilion",
-            "beaconMaterial": "WarmHarborLantern",
-            "translation": [14.5, 0.1, -29.0]
-        }),
-
-        # Linear Colonnade of Warm Promenade Bollard Lanterns via V7.1 `scene_duplicate_along_line`!
-        ("object_add_primitive", {"kind": "cylinder", "name": "QuayBollardBase", "radius": 0.13, "height": 0.92, "translation": [-8.0, 0.56, 2.35], "material": "VerdigrisBronze"}),
-        ("scene_duplicate_along_line", {"object": "QuayBollardBase", "count": 5, "start": [-5.2, 0.56, 2.35], "end": [6.8, 0.56, 2.35], "namePrefix": "HarborPost"}),
-        ("object_add_primitive", {"kind": "uvSphere", "name": "QuayLanternOrb", "radius": 0.15, "translation": [-8.0, 1.08, 2.35], "material": "WarmHarborLantern"}),
-        ("scene_duplicate_along_line", {"object": "QuayLanternOrb", "count": 5, "start": [-5.2, 1.08, 2.35], "end": [6.8, 1.08, 2.35], "namePrefix": "HarborGlow"}),
-
-        # V7.0 `imperialTwilight` (#12) 1024x512 Indigo & Copper Dusk Sky with Crescent Moon + Pinpoint Stars!
-        ("environment_set", {
-            "preset": "imperialTwilight",
-            "backgroundColor": [0.06, 0.08, 0.18],
-            "exposureStops": -0.35,
-            "ambientIntensity": 0.28,
-            "hdriRotationDegrees": 18.0,
-            "hdriBackgroundBlur": 0.0,
-            "hdriVisibleInBackground": True
-        }),
-        # Warm Sunset Rim + Bridge Tower Accent Uplights + Fountain Soft Key
-        ("object_add_light", {"name": "TwilightCopperHorizon", "kind": "directional", "position": [-26.0, 7.5, -22.0], "target": [0.0, 3.0, -10.0], "color": [1.0, 0.58, 0.30], "intensity": 4.2, "castsShadows": True}),
-        ("object_add_light", {"name": "BridgeTowerGlowLeft", "kind": "point", "position": [-8.5, 5.5, -21.0], "color": [1.0, 0.66, 0.30], "intensity": 120.0, "castsShadows": False}),
-        ("object_add_light", {"name": "BridgeTowerGlowRight", "kind": "point", "position": [8.5, 5.5, -21.0], "color": [1.0, 0.66, 0.30], "intensity": 120.0, "castsShadows": False}),
-        ("object_add_light", {"name": "FountainAquaFill", "kind": "point", "position": [3.5, 2.6, 4.3], "color": [0.24, 0.88, 1.0], "intensity": 16.0, "castsShadows": False}),
-        ("object_add_light", {"name": "GateWarmKey", "kind": "area", "position": [-1.2, 3.6, 8.5], "target": [-4.0, 2.0, 4.0], "color": [1.0, 0.82, 0.56], "intensity": 16.0, "areaWidth": 2.4, "areaHeight": 1.8, "castsShadows": False}),
-        # AgX + Kodak 2383 Cinema Print + Anamorphic Glare + Soft Bay Dusk Haze
-        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.10, "anamorphicGlare": 0.46, "chromaticAberration": 0.08, "vignetteIntensity": 0.24}),
-        ("configure_atmosphere", {
-            "fogDensity": 0.0085,
-            "fogColor": [0.18, 0.16, 0.28],
-            "fogHeightFalloff": 0.09,
-            "fogBaseHeight": 2.2,
-            "fogStartDistance": 14.0,
-            "fogMaxOpacity": 0.48
-        }),
-        ("object_add_camera", {"name": "TwilightBayCam", "position": [-0.30, 2.55, 13.0], "target": [-0.15, 2.35, -14.0], "focalLengthMM": 26.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "TwilightBayCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 14.0, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("GoldenGateTwilightBay", calls)
 
 
 def build_dutch_windmill_tulip_canals():
@@ -3605,114 +2868,6 @@ def build_venetian_carnival_gondola_piazza():
         ("render_frame", {"engine": "pathtracer", "camera": "VeniceGrandCanalCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 14.0, "outputPath": png_path, "includeBase64Image": False}),
     ]
     run_mcp_session("VenetianCarnivalGondolaPiazza", calls)
-
-
-def build_parisian_astral_portal_eiffel():
-    """Example 55 (V7.5 GRAND MILESTONE!): Parisian Astral Portal & Eiffel Tower — 220 Native MCP Tools · 50 BUILT-IN 3D METAL SHADERS · 14 Procedural HDRI Domes!
-    Showcases the soaring Parisian V7.5 `object_add_eiffel_tower` with golden champagne deck lights & summit beacon rising behind
-    a Champ de Mars reflecting pool under MacPoly's 1024px `imperialTwilight` starry dusk sky, framed in the foreground by a
-    monumental V7.5 `object_add_astral_portal` clad in V7.5 Shader #49 `gildedArtNouveau` gold vine filigree and housing
-    MacPoly's 50TH BUILT-IN 3D METAL SHADER (#50 `auroraPlasmaCore`, 8th self-illuminated shader!) quantum aurora energy vortex!"""
-    macpoly_path = os.path.join(EXAMPLES, "ParisianAstralPortalEiffel.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "ParisianAstralPortalEiffel.usdz")
-    png_path = os.path.join(EXAMPLES, "ParisianAstralPortalEiffel.png")
-
-    calls = [
-        ("scene_new", {"template": "empty", "name": "ParisianAstralPortalEiffel"}),
-        # V7.5 Shader #49: Alphonse Mucha Gilded Art-Nouveau Botanical Gold Filigree Mosaic!
-        ("material_create", {"name": "MuchaArtNouveauPortal", "baseColor": [0.06, 0.28, 0.34, 1.0], "metallic": 0.72, "roughness": 0.20, "clearcoat": 0.85, "surfacePattern": "gildedArtNouveau", "patternScale": 1.35}),
-        # V7.5 50TH BUILT-IN 3D METAL SHADER MILESTONE (8th Self-Illuminated Shader!): Quantum Aurora Plasma Vortex Core!
-        ("material_create", {"name": "QuantumAuroraVortex", "baseColor": [0.06, 0.72, 0.64, 1.0], "metallic": 0.0, "roughness": 0.04, "clearcoat": 1.0, "iridescence": 0.55, "doubleSided": True, "surfacePattern": "auroraPlasmaCore", "patternScale": 1.15}),
-        # Parisian Eiffel Tower Bronze-Brown Wrought Iron, Gilded Trim & Champagne Lights
-        ("material_create", {"name": "EiffelBronzeIron", "baseColor": [0.34, 0.26, 0.20, 1.0], "metallic": 0.86, "roughness": 0.32, "surfacePattern": "brushedMetal", "patternScale": 1.4}),
-        ("material_create", {"name": "Parisian24kGold", "baseColor": [0.98, 0.78, 0.28, 1.0], "metallic": 0.98, "roughness": 0.14, "surfacePattern": "goldFiligree", "patternScale": 1.8}),
-        ("material_create", {"name": "EiffelChampagneBeacon", "baseColor": [1.0, 0.88, 0.52, 1.0], "metallic": 0.0, "roughness": 0.14, "emissive": [1.0, 0.74, 0.26], "emissiveStrength": 9.5}),
-        # Champ de Mars Wet Mirror Esplanade & Reflecting Pool
-        ("material_create", {"name": "ParisianWetCobbles", "baseColor": [0.22, 0.22, 0.24, 1.0], "metallic": 0.08, "roughness": 0.20, "clearcoat": 0.85, "clearcoatRoughness": 0.06, "surfacePattern": "cobblestone", "patternScale": 0.78}),
-        ("material_create", {"name": "EsplanadeMirrorPool", "baseColor": [0.02, 0.06, 0.14, 1.0], "metallic": 0.18, "roughness": 0.03, "clearcoat": 1.0, "clearcoatRoughness": 0.01, "surfacePattern": "waterRipples", "patternScale": 0.45}),
-        ("material_create", {"name": "HaussmannLimestone", "baseColor": [0.84, 0.80, 0.72, 1.0], "metallic": 0.02, "roughness": 0.36, "surfacePattern": "marble", "patternScale": 0.9}),
-        ("material_create", {"name": "ParisIronLamp", "baseColor": [0.08, 0.11, 0.10, 1.0], "metallic": 0.88, "roughness": 0.34}),
-
-        # Rain-Kissed Parisian Champ de Mars Esplanade
-        ("object_add_primitive", {"kind": "plane", "name": "ChampDeMarsPlaza", "size": 160.0, "translation": [0.0, 0.0, -24.0], "material": "ParisianWetCobbles"}),
-
-        # Soaring Centerpiece Landmark: V7.5 Parisian Eiffel Tower glowing in Champagne Gold!
-        ("object_add_eiffel_tower", {
-            "name": "ParisEiffelTower",
-            "height": 18.5,
-            "ironMaterial": "EiffelBronzeIron",
-            "trimMaterial": "Parisian24kGold",
-            "beaconMaterial": "EiffelChampagneBeacon",
-            "translation": [0.0, 0.0, -24.5],
-            "rotationDegrees": [0.0, 16.0, 0.0]
-        }),
-
-        # Symmetrical Reflecting Pool mirroring BOTH the Eiffel Tower & the Quantum Aurora Portal!
-        ("scene_create_reflection_pool", {
-            "targetObject": "ParisEiffelTower",
-            "width": 5.8,
-            "length": 14.5,
-            "waterMaterial": "EsplanadeMirrorPool",
-            "rimMaterial": "HaussmannLimestone"
-        }),
-
-        # Foreground Left-Center Hero: V7.5 Monumental Astral Portal Ring Gate in `gildedArtNouveau` (#49) + 50TH SHADER `auroraPlasmaCore` (#50)!
-        ("object_add_astral_portal", {
-            "name": "GrandAstralPortal",
-            "radius": 2.45,
-            "ringMaterial": "MuchaArtNouveauPortal",
-            "chevronMaterial": "Parisian24kGold",
-            "vortexMaterial": "QuantumAuroraVortex",
-            "translation": [-3.45, 0.0, 0.6],
-            "rotationDegrees": [0.0, 28.0, 0.0]
-        }),
-
-        # Foreground Right Balance: Classic Parisian Haussmann Lamp Boulevard + Ornate Art-Nouveau Gazebo Pavilion!
-        ("object_add_gazebo", {
-            "name": "ChampDeMarsPavilion",
-            "radius": 2.2,
-            "height": 4.4,
-            "stoneMaterial": "HaussmannLimestone",
-            "ironMaterial": "MuchaArtNouveauPortal",
-            "roofMaterial": "Parisian24kGold",
-            "translation": [5.1, 0.0, -2.0]
-        }),
-
-        # Symmetric Boulevard of Classic Parisian Street Lanterns via V7.2 `scene_create_boulevard`!
-        ("object_add_lantern_post", {"name": "ParisLampSource", "height": 3.4, "baseRadius": 0.16, "armReach": 0.42, "translation": [-8.2, 0.0, -3.0], "ironMaterial": "ParisIronLamp", "glassMaterial": "EiffelChampagneBeacon"}),
-        ("scene_create_boulevard", {"object": "ParisLampSource", "pairs": 3, "halfWidth": 8.4, "startZ": -3.0, "stepZ": -7.2, "y": 0.0, "faceInward": True, "namePrefix": "ParisStreetLamp"}),
-
-        # Starry Royal Indigo & Copper `imperialTwilight` (#12) 1024px Dusk Sky Dome!
-        ("environment_set", {
-            "preset": "imperialTwilight",
-            "backgroundColor": [0.04, 0.06, 0.16],
-            "exposureStops": -0.40,
-            "ambientIntensity": 0.24,
-            "hdriRotationDegrees": 14.0,
-            "hdriBackgroundBlur": 0.0,
-            "hdriVisibleInBackground": True
-        }),
-        # Eiffel Champagne Uplights + Real Emerald-Cyan Portal Spill Light + Soft Golden Rim!
-        ("object_add_light", {"name": "ParisDuskRim", "kind": "directional", "position": [22.0, 10.0, -16.0], "target": [0.0, 5.0, -18.0], "color": [1.0, 0.66, 0.36], "intensity": 3.2, "castsShadows": True}),
-        ("object_add_light", {"name": "EiffelTowerUplight", "kind": "point", "position": [0.0, 5.5, -21.0], "color": [1.0, 0.72, 0.32], "intensity": 180.0, "castsShadows": False}),
-        ("object_add_light", {"name": "PortalAuroraSpill", "kind": "point", "position": [-2.6, 3.2, 3.0], "color": [0.16, 0.94, 0.80], "intensity": 42.0, "castsShadows": False}),
-        ("object_add_light", {"name": "PortalRingKey", "kind": "area", "position": [-0.5, 4.2, 8.2], "target": [-3.6, 2.8, 1.6], "color": [1.0, 0.88, 0.68], "intensity": 16.0, "areaWidth": 2.6, "areaHeight": 2.0, "castsShadows": False}),
-        # AgX + Kodak 2383 + Panavision Anamorphic Glare + 6-Point Starburst + Parisian Blue-Hour Mist
-        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.11, "anamorphicGlare": 0.48, "chromaticAberration": 0.09, "vignetteIntensity": 0.24}),
-        ("configure_atmosphere", {
-            "fogDensity": 0.008,
-            "fogColor": [0.14, 0.14, 0.28],
-            "fogHeightFalloff": 0.08,
-            "fogBaseHeight": 2.4,
-            "fogStartDistance": 14.0,
-            "fogMaxOpacity": 0.48
-        }),
-        ("object_add_camera", {"name": "ParisMilestoneCam", "position": [0.35, 2.55, 12.2], "target": [-0.25, 4.45, -14.0], "focalLengthMM": 24.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "ParisMilestoneCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 12.5, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("ParisianAstralPortalEiffel", calls)
 
 
 def build_machu_picchu_andean_condor_temple():
@@ -4179,107 +3334,6 @@ def build_neuschwanstein_winter_fairytale():
     run_mcp_session("NeuschwansteinWinterFairytale", calls)
 
 
-def build_pandora_floating_crystal_citadel():
-    """60TH FLAGSHIP GRAND MILESTONE SHOWCASE (MacPoly V8.0 — 240 NATIVE MCP TOOLS · 60 BUILT-IN 3D METAL SHADERS · 18 PROCEDURAL HDRI SKY DOMES!):
-    Mystical Pandora twilight sky (`bioluminescentTwilight` #17) featuring a giant luminous ringed gas-giant moon and teal-magenta aurora veils
-    above a shimmering mirror lagoon reflecting the levitating V8.0 `FloatingCrystalCitadel` infused with MacPoly's 60th Shader `#60 galaxyNebulaCrystal`
-    (10th self-illuminated 3D shader!), orbiting `scene_create_floating_islands` archipelago, foreground marble viewing dais draped in `#59 damaskRoyalSilk`
-    royal crimson-gold banners, and glowing bioluminescent lagoon coral clusters!"""
-    macpoly_path = os.path.join(EXAMPLES, "PandoraFloatingCrystalCitadel.macpoly")
-    usdz_path = os.path.join(EXAMPLES, "PandoraFloatingCrystalCitadel.usdz")
-    png_path = os.path.join(EXAMPLES, "PandoraFloatingCrystalCitadel.png")
-
-    calls = [
-        ("scene_new", {"template": "empty", "name": "PandoraFloatingCrystalCitadel"}),
-
-        # V8.0 Shaders #59 Royal Damask Silk & #60 Galaxy Nebula Crystal (60th Shader · 10th Self-Illuminated!)
-        ("material_create", {"name": "GalaxyNebulaCore", "baseColor": [0.22, 0.56, 0.98, 1.0], "metallic": 0.08, "roughness": 0.10, "clearcoat": 0.90, "clearcoatRoughness": 0.05, "iridescence": 0.45, "surfacePattern": "galaxyNebulaCrystal", "patternScale": 0.92}),
-        ("material_create", {"name": "RoyalDamaskBanner", "baseColor": [0.58, 0.08, 0.18, 1.0], "metallic": 0.14, "roughness": 0.52, "sheenColor": [0.98, 0.80, 0.40], "sheenRoughness": 0.35, "surfacePattern": "damaskRoyalSilk", "patternScale": 1.35}),
-        ("material_create", {"name": "LevitatingBasaltCrag", "baseColor": [0.16, 0.19, 0.26, 1.0], "metallic": 0.04, "roughness": 0.74, "surfacePattern": "incaPolygonalStone", "patternScale": 1.05}),
-        ("material_create", {"name": "CitadelPearlMarble", "baseColor": [0.88, 0.90, 0.95, 1.0], "metallic": 0.0, "roughness": 0.24, "clearcoat": 0.35, "surfacePattern": "marble", "patternScale": 1.4}),
-        ("material_create", {"name": "AstralCrownGold", "baseColor": [0.98, 0.78, 0.30, 1.0], "metallic": 0.96, "roughness": 0.16}),
-        ("material_create", {"name": "PandoraLagoonWater", "baseColor": [0.03, 0.12, 0.22, 1.0], "metallic": 0.08, "roughness": 0.020, "clearcoat": 0.96, "surfacePattern": "waterRipples", "patternScale": 0.90}),
-        ("material_create", {"name": "BioCoralCyan", "baseColor": [0.08, 0.88, 0.92, 1.0], "metallic": 0.0, "roughness": 0.32, "surfacePattern": "bioluminescentCoral", "patternScale": 1.6}),
-        ("material_create", {"name": "RunicObsidianStone", "baseColor": [0.12, 0.14, 0.20, 1.0], "metallic": 0.12, "roughness": 0.42, "surfacePattern": "bioluminescentRunes", "patternScale": 1.1}),
-
-        # Shimmering Pandora twilight mirror sea reflecting the levitating citadel & giant gas moon!
-        ("object_add_primitive", {"name": "PandoraMirrorLagoon", "kind": "plane", "size": 90.0, "translation": [0.0, 0.0, -12.0], "material": "PandoraLagoonWater"}),
-
-        # HERO: V8.0 Floating Crystal Citadel suspended majestically above the mirror lagoon!
-        ("object_add_floating_citadel", {
-            "name": "PandoraCrystalCitadel",
-            "scaleFactor": 1.0,
-            "rockMaterial": "LevitatingBasaltCrag",
-            "marbleMaterial": "CitadelPearlMarble",
-            "crystalMaterial": "GalaxyNebulaCore",
-            "goldMaterial": "AstralCrownGold",
-            "translation": [0.0, 6.2, -13.2],
-            "rotationDegrees": [0.0, 14.0, 0.0]
-        }),
-
-        # Orbiting Levitating Sky-Island Archipelago framing the backdrop cleanly (`scene_create_floating_islands`)!
-        ("scene_create_floating_islands", {
-            "center": [0.0, 7.6, -21.0],
-            "count": 8,
-            "innerRadius": 11.5,
-            "outerRadius": 22.0,
-            "minElevation": -2.2,
-            "maxElevation": 4.2,
-            "seed": 84,
-            "rockMaterial": "LevitatingBasaltCrag",
-            "crystalMaterial": "GalaxyNebulaCore"
-        }),
-
-        # Foreground Marble Sanctuary Pier & Twin Royal Damask Silk Ceremonial Banners (`#59 damaskRoyalSilk`)!
-        ("object_add_primitive", {"name": "SanctuaryPierDeck", "kind": "cube", "size": 1.0, "translation": [0.0, 0.22, 3.8], "scale": [10.6, 0.44, 3.4], "material": "CitadelPearlMarble"}),
-        ("object_add_primitive", {"name": "RunicAltarStep", "kind": "cylinder", "size": 1.0, "translation": [0.0, 0.56, 3.4], "scale": [2.2, 0.28, 2.2], "material": "RunicObsidianStone"}),
-
-        # Twin foreground ceremonial banners on clean flanking gold masts + crossbars showcasing V8.0 Shader #59 `damaskRoyalSilk`!
-        ("object_add_primitive", {"name": "BannerPoleLeft", "kind": "cylinder", "size": 1.0, "translation": [-4.65, 2.22, 3.2], "scale": [0.09, 3.60, 0.09], "material": "AstralCrownGold"}),
-        ("object_add_primitive", {"name": "BannerCrossbarLeft", "kind": "cube", "size": 1.0, "translation": [-4.05, 3.92, 3.38], "scale": [1.35, 0.09, 0.09], "rotationDegrees": [0.0, 18.0, 0.0], "material": "AstralCrownGold"}),
-        ("object_add_primitive", {"name": "RoyalDamaskBannerLeft", "kind": "cube", "size": 1.0, "translation": [-4.05, 2.55, 3.38], "scale": [1.18, 2.65, 0.06], "rotationDegrees": [0.0, 18.0, 0.0], "material": "RoyalDamaskBanner"}),
-
-        ("object_add_primitive", {"name": "BannerPoleRight", "kind": "cylinder", "size": 1.0, "translation": [4.65, 2.22, 3.2], "scale": [0.09, 3.60, 0.09], "material": "AstralCrownGold"}),
-        ("object_add_primitive", {"name": "BannerCrossbarRight", "kind": "cube", "size": 1.0, "translation": [4.05, 3.92, 3.38], "scale": [1.35, 0.09, 0.09], "rotationDegrees": [0.0, -18.0, 0.0], "material": "AstralCrownGold"}),
-        ("object_add_primitive", {"name": "RoyalDamaskBannerRight", "kind": "cube", "size": 1.0, "translation": [4.05, 2.55, 3.38], "scale": [1.18, 2.65, 0.06], "rotationDegrees": [0.0, -18.0, 0.0], "material": "RoyalDamaskBanner"}),
-
-        # Centerpiece Faceted Nebula Crystal Relic hovering above the foreground runic pedestal!
-        ("object_add_gemstone", {"name": "ForegroundAstralCrystal", "cut": "brilliant", "radius": 0.62, "material": "GalaxyNebulaCore", "translation": [0.0, 1.38, 3.4]}),
-
-        # Bioluminescent Coral Reefs glowing along the shallow lagoon waters!
-        ("object_add_coral_reef", {"name": "LagoonCoralLeft", "radius": 2.0, "height": 2.1, "coralMaterial": "LevitatingBasaltCrag", "polypMaterial": "BioCoralCyan", "translation": [-7.2, -0.1, -2.8]}),
-        ("object_add_coral_reef", {"name": "LagoonCoralRight", "radius": 2.0, "height": 2.1, "coralMaterial": "LevitatingBasaltCrag", "polypMaterial": "BioCoralCyan", "translation": [7.4, -0.1, -2.6]}),
-
-        # V8.0 #17 `bioluminescentTwilight` 1024x512 FP16 Sky Dome (Giant Gas Moon + Bioluminescent Veils + Starfield!)
-        ("environment_set", {
-            "preset": "bioluminescentTwilight",
-            "backgroundColor": [0.02, 0.05, 0.14],
-            "exposureStops": -0.36,
-            "ambientIntensity": 0.24,
-            "hdriRotationDegrees": 14.0,
-            "hdriBackgroundBlur": 0.0,
-            "hdriVisibleInBackground": True
-        }),
-        ("object_add_light", {"name": "GasMoonRimKey", "kind": "directional", "position": [-18.0, 18.0, 10.0], "target": [0.0, 6.0, -13.2], "color": [0.68, 0.88, 1.0], "intensity": 4.2, "castsShadows": True}),
-        ("object_add_light", {"name": "CitadelNebulaBounce", "kind": "point", "position": [0.0, 7.6, -9.8], "color": [0.85, 0.42, 1.0], "intensity": 44.0, "castsShadows": False}),
-        ("object_add_light", {"name": "PierWarmAccent", "kind": "point", "position": [0.0, 2.8, 6.2], "color": [1.0, 0.84, 0.62], "intensity": 24.0, "castsShadows": False}),
-        ("configure_post_process", {"preset": "cinema", "toneMapper": "agx", "colorLook": "kodak2383", "filmGrain": 0.08, "anamorphicGlare": 0.46, "chromaticAberration": 0.08, "vignetteIntensity": 0.22}),
-        ("configure_atmosphere", {
-            "fogDensity": 0.0068,
-            "fogColor": [0.10, 0.20, 0.38],
-            "fogHeightFalloff": 0.075,
-            "fogBaseHeight": 3.0,
-            "fogStartDistance": 14.0,
-            "fogMaxOpacity": 0.42
-        }),
-        ("object_add_camera", {"name": "PandoraCitadelCam", "position": [0.0, 2.85, 11.8], "target": [0.0, 6.1, -13.2], "focalLengthMM": 23.0, "setActive": True}),
-        ("scene_save", {"path": macpoly_path}),
-        ("export_usdz", {"outputPath": usdz_path, "allowLoss": ["all"]}),
-        ("render_frame", {"engine": "pathtracer", "camera": "PandoraCitadelCam", "width": 960, "height": 600, "spp": 96, "bounces": 8, "denoise": True, "apertureFStop": 5.6, "focusDistance": 16.0, "outputPath": png_path, "includeBase64Image": False}),
-    ]
-    run_mcp_session("PandoraFloatingCrystalCitadel", calls)
-
-
 def build_bora_bora_coral_atoll_bungalows():
     """61st Flagship Showcase (MacPoly V8.1 — 244 Native MCP Tools · 62 Built-In 3D Metal Shaders · 14-Core Parallel HDRI Engine!):
     Crystal-clear Polynesian paradise under V8.0 `#18 sunlitCoralAtoll` zenith sky featuring a Bora Bora Overwater Bungalow resort boardwalk
@@ -4371,30 +3425,23 @@ def build_bora_bora_coral_atoll_bungalows():
 if __name__ == "__main__":
     os.makedirs(EXAMPLES, exist_ok=True)
     builders = [
-        ("MechanicalShowcase", build_mechanical_showcase),
         ("SculptedVaseStudio", build_sculpted_vase_studio),
         ("PhysicsDominoDrop", build_physics_domino_drop),
-        ("ModernPavilion", build_modern_pavilion),
         ("AlpineLandscape", build_alpine_landscape),
         ("ArticulatedRobot", build_articulated_robot),
         ("CinematicWatchMacro", build_cinematic_watch_macro),
         ("SciFiSpacecraft", build_scifi_spacecraft),
         ("MistyLanternGarden", build_misty_lantern_garden),
-        ("JewelersAtelier", build_jewelers_atelier),
-        ("CosmicObservatory", build_cosmic_observatory),
         ("VenetianCanalBridge", build_venetian_canal_bridge),
         ("MidCenturyLounge", build_midcentury_lounge),
-        ("IridescentArtGallery", build_iridescent_art_gallery),
         ("GrandChessAtelier", build_grand_chess_atelier),
         ("ConcertGrandPiano", build_concert_grand_piano),
         ("CoastalLighthouseStorm", build_coastal_lighthouse_storm),
-        ("RenaissanceCathedral", build_renaissance_cathedral),
         ("BotanicalConservatory", build_botanical_conservatory),
         ("KyotoAutumnTemple", build_kyoto_autumn_temple),
         ("JadeTeaCeremony", build_jade_tea_ceremony),
         ("HypercarStudioReveal", build_hypercar_studio_reveal),
         ("HighlandCastleKeep", build_highland_castle_keep),
-        ("LeicaOpticalAtelier", build_leica_optical_atelier),
         ("StradivariusLuthierAtelier", build_stradivarius_luthier_atelier),
         ("MediterraneanSailingSunset", build_mediterranean_sailing_sunset),
         ("ArtDecoStarportNoir", build_art_deco_starport_noir),
@@ -4406,31 +3453,24 @@ if __name__ == "__main__":
         ("SamuraiDojoArmory", build_samurai_dojo_armory),
         ("LunarCraterOutpost", build_lunar_crater_outpost),
         ("VictorianClocktowerFog", build_victorian_clocktower_fog),
-        ("CosmicBiplaneOdyssey", build_cosmic_biplane_odyssey),
-        ("CelestialHarpObservatory", build_celestial_harp_observatory),
         ("ArcticAirshipGalleon", build_arctic_airship_galleon),
         ("NotreDamePipeOrgan", build_notre_dame_pipe_organ),
         ("AlhambraZelligeCourtyard", build_alhambra_zellige_courtyard),
-        ("VolcanicMayanSanctuary", build_volcanic_mayan_sanctuary),
         ("GatsbyJazzLounge", build_gatsby_jazz_lounge),
         ("NeoTokyoCyberAlley", build_neo_tokyo_cyber_alley),
         ("RedPlanetColonyOutpost", build_red_planet_colony_outpost),
         ("EmeraldForestVikingFjord", build_emerald_forest_viking_fjord),
-        ("KintsugiCelestialSanctuary", build_kintsugi_celestial_sanctuary),
         ("SantoriniSunsetVilla", build_santorini_sunset_villa),
         ("AtlantisBioluminescentTemple", build_atlantis_bioluminescent_temple),
         ("SwissAlpineChaletMotorcycle", build_swiss_alpine_chalet_motorcycle),
         ("TajMahalAlpenglowPalace", build_taj_mahal_alpenglow_palace),
-        ("GoldenGateTwilightBay", build_golden_gate_twilight_bay),
         ("DutchWindmillTulipCanals", build_dutch_windmill_tulip_canals),
         ("CyberRainStormSkyline", build_cyber_rain_storm_skyline),
         ("VenetianCarnivalGondolaPiazza", build_venetian_carnival_gondola_piazza),
-        ("ParisianAstralPortalEiffel", build_parisian_astral_portal_eiffel),
         ("MachuPicchuAndeanCondorTemple", build_machu_picchu_andean_condor_temple),
         ("PetraRoseCityTreasuryCanyon", build_petra_rose_city_treasury_canyon),
         ("KyotoSakuraTeahouseKoiBridge", build_kyoto_sakura_teahouse_koi_bridge),
         ("NeuschwansteinWinterFairytale", build_neuschwanstein_winter_fairytale),
-        ("PandoraFloatingCrystalCitadel", build_pandora_floating_crystal_citadel),
         ("BoraBoraCoralAtollBungalows", build_bora_bora_coral_atoll_bungalows),
     ]
     requested = set(sys.argv[1:])

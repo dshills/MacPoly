@@ -87,7 +87,7 @@ final class PastedAttachmentTests: XCTestCase {
     private func copyAndPaste(_ ids: [ObjectID], from scene: DocumentSnapshot, to other: DocumentSnapshot? = nil, at moment: Moment? = nil, offset: SIMD3<Double>? = nil, line: UInt = #line) throws
         -> (scene: DocumentSnapshot, copies: [ObjectID: ObjectID], notes: [String]) {
         let clip = try BoneAttachmentMotion.copy(ids, in: scene, at: moment ?? .first(of: scene))
-        XCTAssertEqual(Set(clip.objects), scene.objectSubtrees(rootedAt: Set(ids)), "With the goals of hands and feet, and nothing else.", line: line)
+        XCTAssertEqual(Set(clip.objects), scene.objectSubtrees(rootedAt: Set(scene.withCompanions(ids))), "With what belongs to a figure, and nothing else.", line: line)
         return try paste(clip, ids, in: other ?? scene, offset: offset, line: line)
     }
 
@@ -214,20 +214,20 @@ final class PastedAttachmentTests: XCTestCase {
         assertSamePlace(try world(blade, hero.clip, middle, late.scene), try world(sword, hero.clip, middle, scene), 1e-6, "beside the cart that stayed")
     }
 
-    func testHeroWithoutTheSwordHasEmptyHands() throws {
+    func testAHeroBringsItsSword() throws {
         let (scene, hero, sword) = try story()
-        let made = try copyAndPaste([hero.id], from: scene), second = try twin(of: hero, (made.scene, made.copies), from: scene)
-        XCTAssertFalse(made.scene.objects.values.contains { $0.constraints.contains { $0.bone?.skeletonID == second.rig } })
-        XCTAssertEqual(made.scene.objects[sword], scene.objects[sword])
-        XCTAssertEqual(made.scene.influenceCurves(of: [sword]), scene.influenceCurves(of: [sword]))
-        for frame in frames {
-            assertSamePlace(try world(sword, hero.clip, frame, made.scene), try world(sword, hero.clip, frame, scene), 1e-12)
-            assertSamePlace(try hand(second, frame, made.scene), beside(try hand(hero, frame, scene)), 1e-8, "frame \(frame)")
+        for other in [nil, DocumentSnapshot.makeEmpty()] {
+            let made = try copyAndPaste([hero.id], from: scene, to: other), blade = try XCTUnwrap(made.copies[sword]), was = other ?? scene
+            let id = try XCTUnwrap(made.copies[hero.id]), rig = try XCTUnwrap(made.scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID), clip = try XCTUnwrap(made.scene.skeletons[rig]?.carrier?.clipID)
+            XCTAssertEqual(made.scene.objects.count, was.objects.count + scene.objects.count)
+            XCTAssertEqual(made.scene.objects[blade]?.constraints.first?.bone?.characterID, id)
+            XCTAssertEqual(made.scene.influenceCurves(of: [blade]).map(\.clipID), [clip])
+            for frame in all { assertSamePlace(try world(blade, clip, frame, made.scene), beside(try world(sword, hero.clip, frame, scene)), 1e-6, "frame \(frame)") }
+            guard other == nil else { continue }
+            XCTAssertEqual(made.scene.objects[sword], scene.objects[sword])
+            XCTAssertEqual(made.scene.influenceCurves(of: [sword]), scene.influenceCurves(of: [sword]))
+            for frame in all { assertSamePlace(try world(sword, hero.clip, frame, made.scene), try world(sword, hero.clip, frame, scene), 1e-12) }
         }
-        let away = try copyAndPaste([hero.id], from: scene, to: .makeEmpty())
-        XCTAssertEqual(away.scene.objects.count, scene.objectSubtrees(rootedAt: [hero.id]).count)
-        XCTAssertFalse(away.scene.objects.values.contains { $0.name.hasPrefix("Sword") })
-        XCTAssertNil(away.scene.propertyAnimation)
     }
 
     /// One clip moves the horse and its rider, who gets off at frame 14.
@@ -314,16 +314,14 @@ final class PastedAttachmentTests: XCTestCase {
         let armed = try paste(blade, [sword], in: bare, offset: .zero)
         for frame in all { assertSamePlace(try world(armed.copies[sword]!, hero.clip, frame, armed.scene), try world(sword, hero.clip, frame, scene), 1e-9, "armed, frame \(frame)") }
 
-        // Only the hero: the sword stays free where it was, and the hero comes back with empty hands.
-        let figure = try BoneAttachmentMotion.copy([hero.id], in: scene, at: now), left = try cut([hero.id], in: scene, at: now)
-        XCTAssertEqual(left.objects[sword]?.constraints, [])
-        XCTAssertTrue(left.influenceCurves(of: [sword]).isEmpty)
-        assertSamePlace(try world(sword, hero.clip, 9, left), try world(sword, hero.clip, 9, scene), 1e-6)
-        let returned = try paste(figure, [hero.id], in: left, offset: .zero)
-        for frame in frames {
-            assertSamePlace(try hand(hero, frame, returned.scene), try hand(hero, frame, scene), 1e-9)
-            assertSamePlace(try world(sword, hero.clip, frame, returned.scene), try world(sword, hero.clip, frame, left), 1e-12)
-        }
+        // Only the hero is chosen: the sword goes along, and there is one of each again.
+        let figure = try BoneAttachmentMotion.copy([hero.id], in: scene, at: now), gone = try cut([hero.id], in: scene, at: now)
+        XCTAssertTrue(gone.objects.isEmpty)
+        let returned = try paste(figure, [hero.id], in: gone, offset: .zero)
+        XCTAssertEqual(returned.scene.objects.count, scene.objects.count)
+        XCTAssertEqual(returned.scene.skeletons.count, 1)
+        for frame in all { assertSamePlace(try world(returned.copies[sword]!, hero.clip, frame, returned.scene), try world(sword, hero.clip, frame, scene), 1e-9, "returned, frame \(frame)") }
+        let left = try apply(BoneAttachmentMotion.releasing(.deleteObjects(objectIDs: [hero.id], keepChildren: false), in: scene, at: now), to: scene)
         // A sword that was copied before its hero went has no hand to go back to.
         let lone = try paste(blade, [sword], in: left, offset: .zero)
         XCTAssertEqual(lone.scene.objects[lone.copies[sword]!]?.constraints, [])
@@ -331,7 +329,7 @@ final class PastedAttachmentTests: XCTestCase {
         assertSamePlace(lone.scene.worldMatrix(objectID: lone.copies[sword]!), try world(sword, hero.clip, 9, scene), 1e-6)
     }
 
-    /// Without its hero, the sword stands free where it was, whether the hero was deleted or cut.
+    /// Without its hero, the sword stands free where it was, when the hero is deleted.
     func testAHeroThatLeavesWithoutItsSword() throws {
         let (scene, hero, sword) = try story()
         var held = DocumentSnapshot.makeEmpty()
@@ -340,7 +338,7 @@ final class PastedAttachmentTests: XCTestCase {
         for (scene, hero, sword) in [(scene, hero, sword), (held, knight, blade)] {
             for frame in [0, 9, 20] {
                 let now = Moment(clipID: hero.clip, frame: frame)
-                for command in [DocumentCommand.deleteObjects(objectIDs: [hero.id], keepChildren: false), try scene.cutObjects([hero.id])] {
+                for command in [DocumentCommand.deleteObjects(objectIDs: [hero.id], keepChildren: false)] {
                     let history = TransactionHistory(initialSnapshot: scene)
                     let result = history.commit(command: BoneAttachmentMotion.releasing(command, in: scene, at: now))
                     XCTAssertTrue(result.isCommitted, "\(result)")

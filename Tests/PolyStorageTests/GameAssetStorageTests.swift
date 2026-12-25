@@ -66,6 +66,41 @@ final class FittedHullStorageTests: XCTestCase {
         XCTAssertEqual(reopened.objects[owner]?.gameAsset, spec)
         XCTAssertEqual(reopened.semanticHash(), scene.semanticHash())
 
+        // Shapes that follow the mesh, and the mark on hulls, survive as well.
+        var following = scene
+        following.objects[owner]?.gameAsset = GameAssetSpec(collisions: spec.collisions + [try .fitting(.box, to: corners)], hullsFittedTo: "8-6-24-abc")
+        let second = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: second) }
+        let needs = try PackageWriter().write(snapshot: following, to: second).manifest.requiredFeatures
+        XCTAssertEqual(Set(needs), ["game-assets.v1", "hollow-collision.v1", "following-collision.v1"])
+        let kept = try PackageReader().read(at: second).snapshot
+        XCTAssertEqual(kept.objects[owner]?.gameAsset, following.objects[owner]?.gameAsset)
+        XCTAssertFalse(kept.isReadOnly)
+
+        // The size on screen survives on its own.
+        var sized = scene
+        sized.objects[owner]?.gameAsset = GameAssetSpec(screenPixels: 256)
+        let third = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: third) }
+        XCTAssertEqual(Set(try PackageWriter().write(snapshot: sized, to: third).manifest.requiredFeatures), ["game-assets.v1", "screen-size.v1"])
+        XCTAssertEqual(try PackageReader().read(at: third).snapshot.objects[owner]?.gameAsset?.screenPixels, 256)
+
+        // So does how a far-away picture was drawn.
+        var far = scene
+        var cards = SceneObject(name: "Far", collectionID: far.rootCollectionID, kind: try XCTUnwrap(far.objects[owner]).kind)
+        cards.renderVisible = false
+        far.objects[cards.id] = cards
+        far.objectOrder.append(cards.id)
+        far.collections[cards.collectionID]?.objectIDs.append(cards.id)
+        let picture = FarPicture(cards: 3, fromAbove: true, pixels: 108, madeFrom: "abc 1+ 2-")
+        far.objects[owner]?.gameAsset = GameAssetSpec(levels: [.init(source: .authored(cards.id), screenCoverage: 0.1, picture: picture)])
+        let fourth = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: fourth) }
+        XCTAssertEqual(Set(try PackageWriter().write(snapshot: far, to: fourth).manifest.requiredFeatures), ["game-assets.v1", "far-pictures.v1"])
+        XCTAssertEqual(try PackageReader().read(at: fourth).snapshot.objects[owner]?.gameAsset?.levels.first?.picture, picture)
+        far.objects[owner]?.gameAsset?.levels[0].source = .reduced(ratio: 0.5)
+        XCTAssertThrowsError(try PackageFeature.requirements(for: far, limits: .default), "a generated level is no picture")
+
         let flat: [SIMD3<Double>] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]
         let line: [SIMD3<Double>] = (0..<4).map { SIMD3(Double($0), 0, 0) }
         let many: [SIMD3<Double>] = (0..<65).map { (n: Int) -> SIMD3<Double> in

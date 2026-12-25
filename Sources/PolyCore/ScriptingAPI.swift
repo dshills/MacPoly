@@ -252,8 +252,8 @@ public enum ScriptingAPI {
               "id:id! skeletonID:id! style:" + HairStyle.styleNames.joined(separator: "|") + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color layers:records picture:settings swing:number stiffness:number overEyes:number ribbonColor:color",
               returns: "id:id! triangles:integer! layers:records swing:number stiffness:number overEyes:number"),
         .init("character.face", .edit, "Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. "
-                  + "The settings are \(FaceShape.Setting.allCases.map(\.rawValue).joined(separator: ", ")). What is not named stays, unless reset is true. The amount of a look goes from 0 to 1.",
-              "id:id! settings:settings look:" + choice(FaceLook.self) + " amount:number reset:flag", returns: "id:id! look:text! settings:record!"),
+                  + "The settings are \(FaceShape.Setting.allCases.map(\.rawValue).joined(separator: ", ")). A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.",
+              "id:id! preset:" + choice(FaceShape.Preset.self) + " settings:settings look:" + choice(FaceLook.self) + " amount:number reset:flag", returns: "id:id! look:text! settings:record!"),
         .init("character.blink", .edit, "Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already.",
               "id:id! enabled:flag", returns: "id:id! enabled:flag!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
@@ -312,13 +312,15 @@ public enum ScriptingAPI {
               + "swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. "
               + "links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.",
               "collect:flag swatches:records looks:records look:text links:records fills:records remove:flag", returns: "notes:texts!"),
-        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.",
+        .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.",
               "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
-        .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",
+        .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.",
               "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("textures.bakeLight", .materialEdit, "Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.",
               "ids:ids! name:text settings:settings", returns: "imageID:id! materialIDs:ids! width:integer! height:integer! notes:texts!"),
-        .init("textures.removeLight", .materialEdit, "Takes baked light and its UV map away again.", "ids:ids!"),
+        .init("textures.bakePointLight", .materialEdit, "Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.",
+              "ids:ids! settings:settings", returns: "ids:ids! points:integer! notes:texts!"),
+        .init("textures.removeLight", .materialEdit, "Takes baked light away again, from images with their UV map and from points.", "ids:ids!"),
         .init("modifiers.list", .modifierRead, "Lists the modifiers of an object, first to last.", "id:id!", returns: "modifiers:records!"),
         .init("modifier.add", .modifierEdit, "Adds a modifier to an object.",
               "id:id! modifierID:id! kind:text! name:text enabled:flag index:integer settings:settings", returns: "modifierID:id!"),
@@ -426,7 +428,7 @@ public enum ScriptingAPI {
 
     static let materialSettings = Field.list("""
         baseColor:color metallic:number roughness:number normalScale:number occlusionStrength:number emissive:vector3 doubleSided:flag \
-        clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number dispersion:number \
+        clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number tintDepth:number dispersion:number \
         iridescence:number iridescenceThicknessNM:number surfacePattern:\(choice(ProceduralSurfacePattern.self)) patternScale:number \
         subsurface:number subsurfaceColor:vector3 alphaMode:opaque|mask|blend alphaCutoff:number
         """)

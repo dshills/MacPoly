@@ -663,6 +663,7 @@ extension PackageCodec.DecodedScenePayload {
             collections: self.collections,
             sceneLayout: self.sceneLayout,
             libraryLinks: self.libraryLinks,
+            cadBinding: self.cadBinding,
             textBlocks: self.textBlocks,
             referencePictures: self.referencePictures,
             assets: self.assets,
@@ -704,6 +705,7 @@ extension PackageCodec.DecodedScenePayload {
             try snapshot.compositeGraph?.validate()
             for cache in snapshot.meshCaches.values { try cache.validate() }
             try snapshot.validateLibraryLinks()
+            try snapshot.validateCADBinding()
             try snapshot.propertyAnimation?.validate(in: snapshot)
             try snapshot.validatePhysics()
             try snapshot.validateVolumes()

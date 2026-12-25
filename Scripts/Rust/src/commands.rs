@@ -1906,12 +1906,6 @@ pub struct CharacterHairFields<'a> {
     pub density: Option<f64>,
     pub seed: Option<i64>,
     pub color: Option<Color>,
-    pub layers: Option<&'a [Json]>,
-    pub picture: Option<&'a dyn Fields>,
-    pub swing: Option<f64>,
-    pub stiffness: Option<f64>,
-    pub over_eyes: Option<f64>,
-    pub ribbon_color: Option<Color>,
 }
 
 impl Fields for CharacterHairFields<'_> {
@@ -1928,12 +1922,6 @@ impl Fields for CharacterHairFields<'_> {
         out.optional("density", &self.density);
         out.optional("seed", &self.seed);
         out.optional("color", &self.color);
-        out.optional("layers", &self.layers);
-        out.optional("picture", &self.picture);
-        out.optional("swing", &self.swing);
-        out.optional("stiffness", &self.stiffness);
-        out.optional("overEyes", &self.over_eyes);
-        out.optional("ribbonColor", &self.ribbon_color);
     }
 }
 
@@ -1942,10 +1930,6 @@ impl Fields for CharacterHairFields<'_> {
 pub struct CharacterHairResult {
     pub id: String,
     pub triangles: i64,
-    pub layers: Option<Vec<Json>>,
-    pub swing: Option<f64>,
-    pub stiffness: Option<f64>,
-    pub over_eyes: Option<f64>,
 }
 
 impl FromJson for CharacterHairResult {
@@ -1953,10 +1937,6 @@ impl FromJson for CharacterHairResult {
         Some(CharacterHairResult {
             id: needed(json, "id")?,
             triangles: needed(json, "triangles")?,
-            layers: maybe(json, "layers")?,
-            swing: maybe(json, "swing")?,
-            stiffness: maybe(json, "stiffness")?,
-            over_eyes: maybe(json, "overEyes")?,
         })
     }
 }
@@ -1965,6 +1945,8 @@ impl FromJson for CharacterHairResult {
 #[derive(Clone, Copy, Default)]
 pub struct CharacterFaceFields<'a> {
     pub id: &'a str,
+    /// classic, fighter, gentle
+    pub preset: Option<&'a str>,
     pub settings: Option<&'a dyn Fields>,
     /// calm, smirk, fierce
     pub look: Option<&'a str>,
@@ -1975,6 +1957,7 @@ pub struct CharacterFaceFields<'a> {
 impl Fields for CharacterFaceFields<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("id", &self.id);
+        out.optional("preset", &self.preset);
         out.optional("settings", &self.settings);
         out.optional("look", &self.look);
         out.optional("amount", &self.amount);
@@ -2937,6 +2920,38 @@ impl FromJson for TexturesBakeLightResult {
     }
 }
 
+/// The fields of textures.bakePointLight.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakePointLightFields<'a> {
+    pub ids: &'a [&'a str],
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakePointLightFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bakePointLight returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakePointLightResult {
+    pub ids: Vec<String>,
+    pub points: i64,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesBakePointLightResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakePointLightResult {
+            ids: needed(json, "ids")?,
+            points: needed(json, "points")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of textures.removeLight.
 #[derive(Clone, Copy, Default)]
 pub struct TexturesRemoveLightFields<'a> {
@@ -3501,12 +3516,12 @@ impl Scene {
         self.command("character.add", &fields)
     }
 
-    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, roundness, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. overEyes is how much of the eyes the hair may cover: at 0 every lock ends above them or bends around them, also on a head with other eyes, and 1 lets it fall as drawn. A new drawn style has 0.3. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. roundness: How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. tuft: How long the loose end of a braid is. 1 is the height of the head.
+    /// Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.
     pub fn character_hair(&self, fields: CharacterHairFields) -> Result<CharacterHairResult> {
         self.command("character.hair", &fields)
     }
 
-    /// Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1.
+    /// Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.
     pub fn character_face(&self, fields: CharacterFaceFields) -> Result<CharacterFaceResult> {
         self.command("character.face", &fields)
     }
@@ -3646,12 +3661,12 @@ impl Scene {
         self.command("palette.edit", &fields)
     }
 
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
     pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
         self.command("textures.combine", &fields)
     }
 
-    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
     pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
         self.command("textures.bake", &fields)
     }
@@ -3661,7 +3676,12 @@ impl Scene {
         self.command("textures.bakeLight", &fields)
     }
 
-    /// Takes baked light and its UV map away again.
+    /// Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.
+    pub fn textures_bake_point_light(&self, fields: TexturesBakePointLightFields) -> Result<TexturesBakePointLightResult> {
+        self.command("textures.bakePointLight", &fields)
+    }
+
+    /// Takes baked light away again, from images with their UV map and from points.
     pub fn textures_remove_light(&self, fields: TexturesRemoveLightFields) -> Result<()> {
         self.command("textures.removeLight", &fields).map(|_: Json| ())
     }
@@ -5284,6 +5304,7 @@ pub struct MaterialSettings<'a> {
     pub sheen_roughness: Option<f64>,
     pub transmission: Option<f64>,
     pub ior: Option<f64>,
+    pub tint_depth: Option<f64>,
     pub dispersion: Option<f64>,
     pub iridescence: Option<f64>,
     pub iridescence_thickness_nm: Option<f64>,
@@ -5311,6 +5332,7 @@ impl Fields for MaterialSettings<'_> {
         out.optional("sheenRoughness", &self.sheen_roughness);
         out.optional("transmission", &self.transmission);
         out.optional("ior", &self.ior);
+        out.optional("tintDepth", &self.tint_depth);
         out.optional("dispersion", &self.dispersion);
         out.optional("iridescence", &self.iridescence);
         out.optional("iridescenceThicknessNM", &self.iridescence_thickness_nm);

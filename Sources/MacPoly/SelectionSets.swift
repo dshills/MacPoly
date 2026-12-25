@@ -292,11 +292,10 @@ private struct SelectionSetsPopover: View {
                     perform { try editor.deleteSelectionSet(entry.id) }
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.circle").accessibilityLabel("Actions for \(entry.name)")
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .accessibilityLabel("Actions for \(entry.name)")
         }
         .padding(.horizontal, 8)
         .frame(height: 31)

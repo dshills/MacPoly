@@ -18,12 +18,16 @@ final class LivePass: Sendable {
         let isGood: Bool
         /// GPU time of the slowest band, or 0 without bands.
         let slowestBand: Double
+        /// GPU time from the start of the first command buffer to the end of the last, in seconds.
+        let duration: Double
     }
 
     private struct State {
         var open = 0
         var failure: TraceBatchFailure?
         var slowestBand = 0.0
+        var start = Double.infinity
+        var end = 0.0
         var done: (@Sendable (Outcome) -> Void)?
     }
 
@@ -65,11 +69,14 @@ final class LivePass: Sendable {
                 accumulation.lose()
             }
             let ownFailure = failure
-            let seconds = isBand ? buffer.gpuEndTime - buffer.gpuStartTime : 0
+            let start = buffer.gpuStartTime, end = buffer.gpuEndTime
+            let seconds = isBand ? end - start : 0
             let finished = state.withLock { state -> State? in
                 state.open -= 1
                 state.failure = state.failure ?? ownFailure
                 state.slowestBand = max(state.slowestBand, seconds)
+                state.start = min(state.start, start)
+                state.end = max(state.end, end)
                 guard state.open == 0, state.done != nil else { return nil }
                 let result = state
                 // `done` may hold this pass and its drawable, so letting go of it here frees both.
@@ -78,7 +85,8 @@ final class LivePass: Sendable {
             }
             guard let finished else { return }
             if let failure = finished.failure { TraceBatchFailure.report(failure) }
-            finished.done?(Outcome(failure: finished.failure, isGood: !accumulation.isLost, slowestBand: finished.slowestBand))
+            finished.done?(Outcome(failure: finished.failure, isGood: !accumulation.isLost, slowestBand: finished.slowestBand,
+                                   duration: max(0, finished.end - finished.start)))
         }
     }
 }

@@ -18,6 +18,12 @@ final class SurfaceBinding: @unchecked Sendable {
     let isCutout: Bool
     /// Whether the material uses none of the parts that `kPlain` leaves out of the shader. A new optional part belongs in both places.
     let isPlain: Bool
+    /// Glass and water, which the live view draws after everything solid. See `LiveGlass`.
+    let isClear: Bool
+    /// Glass, water and see-through surfaces take only some of the light. See `ClearShadows`.
+    var letsLight: Bool { isBlend || isClear }
+    /// Clear, but not perfectly smooth.
+    let isFrosted: Bool
 
     static let defaultMaterial = MaterialResource(name: "Default")
 
@@ -30,8 +36,18 @@ final class SurfaceBinding: @unchecked Sendable {
         if case .mask = material.alphaMode { isCutout = true } else { isCutout = false }
         uniforms = Self.uniforms(material, layout: layout, roles: MapRole.allCases)
         isPlain = layout.closure.w <= 0 && layout.closure.x <= 0 && material.surfacePattern.shaderCode == 0 && material.clearcoatFactor <= 0
-            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil && layout.pointColor.z == 0
+            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil && layout.drawn.x == 0
+        isClear = Self.isClear(material)
+        isFrosted = isClear && (material.roughnessFactor > 0.02 || material.realSize != nil || material.surfacePattern != .none)
         baseColorUniforms = Self.uniforms(material, layout: layout, roles: [.base])
+    }
+
+    func part(glassApart: Bool) -> SurfacePart { isBlend ? .blended : glassApart && isClear ? .clear : .solid }
+
+    static func isClear(_ material: MaterialResource) -> Bool {
+        if case .blend = material.alphaMode { return false }
+        // A drawn surface keeps its tones and lets no light through.
+        return material.anime == nil && material.transmissionFactor > 0.01 && material.metallicFactor < 1
     }
 
     private static func uniforms(_ material: MaterialResource, layout: SurfaceMapUniforms, roles: [MapRole]) -> MaterialUniforms {
@@ -184,7 +200,7 @@ final class MaterialBinder {
 
     func bind(_ surface: SurfaceBinding) {
         guard surface !== current else { return }
-        if let pipelines = surface.layout.pointColor.x == .max ? pipelines : painted ?? pipelines {
+        if let pipelines = surface.layout.pointColor.x == .max && surface.layout.pointColor.z == 0 ? pipelines : painted ?? pipelines {
             // Shadows also drop fully transparent parts of blended surfaces.
             let tested = surface.isCutout || (baseColorOnly && surface.isBlend)
             let wanted = tested ? pipelines.tested : surface.isPlain ? pipelines.plain : pipelines.opaque

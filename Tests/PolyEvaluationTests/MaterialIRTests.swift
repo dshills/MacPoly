@@ -83,4 +83,31 @@ final class MaterialIRTests: XCTestCase {
         XCTAssertThrowsError(try ShaderGraphCompiler.bakeMaterial(.init(shaderGraph: MaterialPreset.glass.graph()),
                                                                     images: [:], width: Int.max))
     }
+
+    /// What the live view can't show exactly stays in the report, but a scene with glass or fog opens without a warning.
+    func testLimitsOfTheLiveViewAreNoWarnings() {
+        func check(_ material: MaterialResource) -> [DiagnosticItem] {
+            var scene = DocumentSnapshot.makeDefault()
+            scene.materials[material.id] = material
+            for (id, object) in scene.objects {
+                guard case .mesh(var mesh) = object.kind else { continue }
+                mesh.materialSlots = [material.id]
+                scene.objects[id]?.kind = .mesh(mesh)
+            }
+            return SceneEvaluator().evaluate(snapshot: scene, aspectRatio: 1).diagnostics
+        }
+        let glass = MaterialResource(name: "Glass", baseColorFactor: [1, 1, 1, 0.3], alphaMode: .blend)
+        var fog = MaterialResource(name: "Fog")
+        fog.volumeDensity = 0.5
+        for material in [glass, fog] {
+            let found = check(material)
+            XCTAssertEqual(found.map(\.code), [SurfacePreflight.limitCode], material.name)
+            XCTAssertEqual(found.map(\.severity), [.warning], "Reports keep listing it.")
+            XCTAssertTrue(SurfacePreflight.sceneWarnings(found).isEmpty, material.name)
+        }
+        let lost = MaterialResource(alphaMode: .blend, baseColorTexture: .init(imageID: ImageID(), uvLayerID: 77))
+        let found = check(lost)
+        XCTAssertTrue(found.contains { $0.code == SurfacePreflight.limitCode })
+        XCTAssertTrue(SurfacePreflight.sceneWarnings(found).contains { $0.code == "MATERIAL_UV_MISSING" }, "A real mistake still counts.")
+    }
 }

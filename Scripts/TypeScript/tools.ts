@@ -1,6 +1,48 @@
 // Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
 import type { Json, Session, ToolReply, Vector } from "./connection.ts";
 
+export interface CadLinkLoadTool {
+  /** Local .cadlink file from MacCad. */
+  readonly path: string;
+}
+
+export interface CadLinkRefreshTool {
+  /** Local .cadlink file from MacCad. */
+  readonly path: string;
+}
+
+export interface CadLinkFinishTool {
+  /** MacCad part UUID from cad_link_status. */
+  readonly id: string;
+  /** sRGB [red, green, blue], each from 0 to 1. */
+  readonly color?: Vector;
+  /** Metallic factor from 0 to 1. */
+  readonly metallic?: number;
+  /** Opacity from 0 to 1. */
+  readonly opacity?: number;
+  /** Roughness from 0 to 1. */
+  readonly roughness?: number;
+}
+
+export interface CadLinkStudioTool {
+  /** Composition. Defaults to hero. */
+  readonly view?: "hero" | "square" | "profile";
+}
+
+export interface CadLinkSculptTool {
+  /** MacCad part UUID from cad_link_status. */
+  readonly id: string;
+  /** Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape. */
+  readonly amountMM?: number;
+  /** Lower left, lower right, upper left, upper right in mm, each within ±limitMM. */
+  readonly controlsMM?: readonly [number, number, number, number];
+}
+
+export interface CadLinkReturnTool {
+  /** New local file ending in .cadreturn. Existing files are protected. */
+  readonly path: string;
+}
+
 export interface GeoNodesCreateForestTool {
   /** Host mesh object name or UUID. */
   readonly object: string;
@@ -178,16 +220,22 @@ export interface BuildingAddTool {
   readonly balconies?: number;
   /** Depth in meters. By default 8. */
   readonly depth?: number;
+  /** Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1]. */
+  readonly doorColor?: readonly [number, number, number, number];
   /** Number of floors. By default 5. */
   readonly floors?: number;
   /** Windows in a row on the front and back. By default 5. */
   readonly front?: number;
+  /** Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1]. */
+  readonly glassColor?: readonly [number, number, number, number];
   /** Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1]. */
   readonly groundColor?: readonly [number, number, number, number];
   /** Height of one floor in meters. By default 3.2. */
   readonly height?: number;
   /** Share of the windows that are lit, 0 to 1. By default 0.35. */
   readonly lights?: number;
+  /** Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1]. */
+  readonly litColor?: readonly [number, number, number, number];
   /** Name of the new object. By default Building. */
   readonly name?: string;
   /** Panes of glass side by side in a window. By default 2. */
@@ -196,6 +244,8 @@ export interface BuildingAddTool {
   readonly panesDown?: number;
   /** Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin. */
   readonly position?: Vector;
+  /** Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1]. */
+  readonly roofColor?: readonly [number, number, number, number];
   /** Another number puts balconies and lights elsewhere. By default 4. */
   readonly seed?: number;
   /** Windows in a row on each side. By default 3. */
@@ -452,33 +502,48 @@ export interface MaterialRealSizeTool {
   readonly uvMeters?: number;
 }
 
+export interface MaterialReliefTool {
+  /** Leave out to check every material with bumps. Required with turn. */
+  readonly materials?: readonly string[];
+  /** Turn the bumps of these materials around, whatever their pictures show. */
+  readonly turn?: boolean;
+}
+
 export interface MaterialAnimeTool {
   /** Operation */
   readonly action: "set" | "remove" | "inspect";
-  /** The materials to change or look at. */
-  readonly materials: readonly string[];
   /** The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
   readonly accentColor?: readonly number[];
   /** Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
   readonly accentEdge?: number;
+  /** With figures and set: start afresh on parts that are drawn already. */
+  readonly again?: boolean;
+  /** A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light. */
+  readonly backLight?: boolean;
   /** Draw a line where this material meets another one on the same object. Both materials have to allow it. */
   readonly borders?: boolean;
   /** Warm light from the ground on the shadow side. From 0.0 to 1.0. */
   readonly bounce?: number;
   /** Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
   readonly calm?: number;
-  /** Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0. */
+  /** Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0. */
   readonly contact?: number;
   /** How far the soft shade reaches, in meters. From 0.001 to 10.0. */
   readonly contactSize?: number;
   /** Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
   readonly fade?: number;
+  /** Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings. */
+  readonly figures?: readonly string[];
   /** Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
   readonly foldShade?: number;
   /** How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
   readonly foldSize?: number;
   /** How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
   readonly folds?: number;
+  /** How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0. */
+  readonly frame?: number;
+  /** Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. */
+  readonly glow?: number;
   /** A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
   readonly gradient?: number;
   /** The color of the lines. Linear red, green and blue, 0 to 1. */
@@ -491,16 +556,22 @@ export interface MaterialAnimeTool {
   readonly lampLight?: number;
   /** Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
   readonly line?: number;
+  /** The materials to change or look at. */
+  readonly materials?: readonly string[];
+  /** How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0. */
+  readonly ownHue?: number;
   /** A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
   readonly paper?: number;
-  /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. */
-  readonly preset?: "cloth" | "skin" | "face" | "hair" | "leather" | "metal" | "scenery" | "stone" | "flat";
+  /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. */
+  readonly preset?: "cloth" | "skin" | "face" | "eyes" | "hair" | "leather" | "wood" | "metal" | "scenery" | "stone" | "flat";
   /** How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
   readonly receivedShadow?: number;
   /** A bright edge on the side away from the main light. From 0.0 to 1.0. */
   readonly rim?: number;
   /** How far the rim light reaches in. From 0.0 to 1.0. */
   readonly rimWidth?: number;
+  /** Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is. */
+  readonly roundFaces?: boolean;
   /** Draw an inner line along every edge that is marked as a seam. */
   readonly seamLines?: boolean;
   /** The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
@@ -523,6 +594,10 @@ export interface MaterialAnimeTool {
   readonly speckleSize?: number;
   /** 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
   readonly tones?: number;
+  /** Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0. */
+  readonly wear?: number;
+  /** How wide the worn edge is, in meters. From 0.0001 to 10.0. */
+  readonly wearSize?: number;
 }
 
 export interface MaterialNodesCatalogTool {
@@ -814,7 +889,7 @@ export interface ObjectsEditTool {
   /** Lock them against changes. */
   readonly locked?: boolean;
   /** Material of one slot. A material changes on every object that uses it. */
-  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
+  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly tintDepth?: number; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
   /** One modifier that they already have. */
   readonly modifier?: { readonly kind: string; readonly enabled?: boolean; readonly index?: number; readonly settings?: Json; };
   /** Objects to change. Default: the selection. */
@@ -934,6 +1009,8 @@ export interface TextureSetTool {
 }
 
 export interface DetailBakeTool {
+  /** Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings. */
+  readonly again?: string;
   /** Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is. */
   readonly cut?: boolean;
   /** How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size. */
@@ -946,7 +1023,7 @@ export interface DetailBakeTool {
   readonly name?: string;
   /** Rays for each occlusion pixel, 4 to 256 (default 32). */
   readonly occlusionSamples?: number;
-  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. */
+  /** Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names. */
   readonly pack?: boolean;
   /** Pixels kept free around each piece, 1 to 64 (default 8). */
   readonly padding?: number;
@@ -961,8 +1038,12 @@ export interface DetailBakeTool {
 export interface LightBakeTool {
   /** 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
   readonly objects: readonly string[];
+  /** Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false). */
+  readonly again?: boolean;
   /** How often light passes on from surface to surface, 0 to 16 (default 3). */
   readonly bounces?: number;
+  /** Where the light goes (default image). Points take only samples and bounces. */
+  readonly into?: "image" | "points";
   /** Name of the image and the UV map (default Light). */
   readonly name?: string;
   /** Pixels kept free around each piece (default 4). */
@@ -1280,27 +1361,16 @@ export interface CharacterHairTool {
   readonly density?: number;
   /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
   readonly finish?: "locks" | "cards" | "strands";
-  /** Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
-  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid"; readonly length?: number; readonly like?: string; readonly lines?: number; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly roundness?: number; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly traced?: readonly (readonly (readonly number[])[])[]; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
   /** 0.3 to 3, where 1 is usual for the style. */
   readonly length?: number;
   /** 0 tidy to 1 wild. */
   readonly mess?: number;
-  /** For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3. */
-  readonly overEyes?: number;
   /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
   readonly part?: number;
-  readonly picture?: { readonly center: readonly [number, number]; readonly size: number; readonly lean?: number; readonly nod?: number; readonly turn?: number; };
-  /** For drawn styles: the color of the ribbons, such as #8c0f1e. */
-  readonly ribbonColor?: string;
   /** Another number lays the locks a little differently. */
   readonly seed?: number;
-  /** For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
-  readonly stiffness?: number;
-  /** The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. */
-  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid" | "twin_braids" | "flowing" | "layered" | "high_ponytail";
-  /** For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
-  readonly swing?: number;
+  /** The cut. Default short. Another style brings its own curl, mess and part. */
+  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
   /** 0.3 to 2.5, where 1 is usual for the style. */
   readonly volume?: number;
 }
@@ -1335,6 +1405,10 @@ export interface CharacterFaceTool {
   readonly character: string;
   /** How strong the look is, 0 to 1. Default 1. */
   readonly amount?: number;
+  /** -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
+  readonly blush?: number;
+  /** -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch. */
+  readonly browArch?: number;
   /** -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher. */
   readonly browHeight?: number;
   /** -1 to 1, 0 is the plain style. Thinner or stronger brows. */
@@ -1359,26 +1433,36 @@ export interface CharacterFaceTool {
   readonly faceLength?: number;
   /** -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
   readonly faceWidth?: number;
-  /** -1 to 1, 0 is the plain style. No lights in the eyes, or large ones. */
+  /** -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris. */
   readonly highlight?: number;
   /** -1 to 1, 0 is the plain style. A smaller or larger iris. */
   readonly iris?: number;
   /** -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
   readonly jaw?: number;
+  /** -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */
+  readonly lashTips?: number;
   /** -1 to 1, 0 is the plain style. No lashes, or long and thick ones. */
   readonly lashes?: number;
+  /** -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones. */
+  readonly lipColor?: number;
   /** -1 to 1, 0 is the plain style. A thin line, or full lips. */
   readonly lips?: number;
   /** An expression, set with the face sliders. calm puts every slider back to its middle. */
   readonly look?: "calm" | "smirk" | "fierce";
+  /** -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes. */
+  readonly lowerLashes?: number;
   /** -1 to 1, 0 is the plain style. The mouth lower or higher. */
   readonly mouthLevel?: number;
   /** -1 to 1, 0 is the plain style. A smaller or wider mouth. */
   readonly mouthWidth?: number;
   /** -1 to 1, 0 is the plain style. The nose lower or higher. */
   readonly noseLevel?: number;
+  /** -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
+  readonly noseShade?: number;
   /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
   readonly noseSize?: number;
+  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. */
+  readonly preset?: "classic" | "fighter" | "gentle";
   /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
   readonly reset?: boolean;
   /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
@@ -1860,6 +1944,95 @@ export interface ObjectShatterTool {
   readonly strength?: number;
 }
 
+export interface LightEditTool {
+  /** set changes the light. inspect only reports it. */
+  readonly action: "set" | "inspect";
+  /** Light name or UUID. */
+  readonly light: string;
+  /** Whether objects block this light. */
+  readonly castsShadows?: boolean;
+  /** Linear RGB color. The temperature multiplies it. */
+  readonly color?: Vector;
+  /** The light falls on everything but these. An empty list means everything. */
+  readonly exceptObjects?: readonly string[];
+  /** Stops, -20 to 20. Each step up doubles the light. */
+  readonly exposure?: number;
+  /** Name shared by lights that are mixed together after rendering. null leaves the group. */
+  readonly group?: string | null;
+  /** Height of an area light in meters. */
+  readonly height?: number;
+  /** Half angle in degrees where a spot light starts to fade. */
+  readonly innerCone?: number;
+  /** Strength before exposure. 0 or more. */
+  readonly intensity?: number;
+  /** The light falls on these objects only. An empty list means none. */
+  readonly onlyObjects?: readonly string[];
+  /** Half angle in degrees where a spot light ends, up to 90. */
+  readonly outerCone?: number;
+  /** Outline of an area light. */
+  readonly outline?: "rectangle" | "ellipse";
+  /** Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it. */
+  readonly picturePath?: string;
+  /** How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. */
+  readonly profile?: string | null;
+  /** Path to an .ies file from a lamp maker, instead of profile. */
+  readonly profilePath?: string;
+  /** Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard. */
+  readonly size?: number;
+  /** Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard. */
+  readonly sunAngle?: number;
+  /** Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. */
+  readonly temperature?: number | null;
+  /** Width of an area light in meters. */
+  readonly width?: number;
+}
+
+export interface SkyEditTool {
+  /** set uses this sky. remove goes back to the preset sky. inspect only reports it. */
+  readonly action: "set" | "remove" | "inspect";
+  /** Direction of the sun in degrees clockwise from north. 90 is east, 270 is west. */
+  readonly azimuth?: number;
+  /** Date there, as YYYY-MM-DD. */
+  readonly date?: string;
+  /** Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth. */
+  readonly elevation?: number;
+  /** 0 is mountain air, 1 a milky summer day. The default is 0.25. */
+  readonly haze?: number;
+  /** Place in degrees, positive to the north. Use with longitude, utcOffset, date and time. */
+  readonly latitude?: number;
+  /** Place in degrees, positive to the east. */
+  readonly longitude?: number;
+  /** Turns north clockwise from -Z, in degrees. East is +X at 0. */
+  readonly north?: number;
+  /** Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. */
+  readonly sunLight?: string | null;
+  /** Time on clocks there, as HH:MM from 00:00 to 23:59. */
+  readonly time?: string;
+  /** Hours that clocks there are ahead of UTC, with daylight saving time. */
+  readonly utcOffset?: number;
+}
+
+export interface LightMixTool {
+  /** inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. */
+  readonly action: "inspect" | "picture" | "apply";
+  /** Camera name or UUID. The shot camera by default. */
+  readonly camera?: string;
+  /** Frame. The first by default. */
+  readonly frame?: number;
+  /** Height in pixels. */
+  readonly height?: number;
+  /** Return the picture in the reply too. */
+  readonly includeImage?: boolean;
+  /** Changes, one for each group. Groups that are left out stay as they are. */
+  readonly mixes?: readonly ({ readonly group: string; readonly on?: boolean; readonly stops?: number; readonly tint?: Vector; })[];
+  /** Path of a .png or .exr file for the picture. An .exr also holds each light group. */
+  readonly outputPath?: string;
+  /** Samples for each pixel, 1 to 4096. More gives less grain. */
+  readonly samples?: number;
+  /** Width in pixels. */
+  readonly width?: number;
+}
+
 export interface SceneVolumeTool {
   /** Operation */
   readonly action: "add" | "update" | "remove" | "inspect";
@@ -2090,8 +2263,14 @@ export interface ImportSceneTool {
   readonly paths: readonly string[];
   /** Default import. inspect reads the files and changes nothing. */
   readonly action?: "import" | "inspect";
+  /** With earlier replace, also add objects that only the file has now (default true). */
+  readonly addNew?: boolean;
   /** What one unit of an Alembic file is (default meters). */
   readonly alembicUnit?: "meters" | "centimeters" | "millimeters";
+  /** What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. */
+  readonly earlier?: "add" | "replace";
+  /** With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. */
+  readonly editedHere?: "ask" | "keep" | "replace";
   /** Replace the current document instead of adding to it (default false). */
   readonly replaceScene?: boolean;
   /** Folder that linked images and layers may be read from. */
@@ -2190,12 +2369,19 @@ export interface ObjectAttachToBoneTool {
 export interface GameAssetSetTool {
   /** Mesh objects to set up alike. */
   readonly objects: readonly string[];
-  /** Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
+  /** Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
   readonly collision?: readonly ({ readonly shape: "box" | "sphere" | "capsule" | "convex" | "mesh"; readonly center?: Vector; readonly height?: number; readonly object?: string; readonly radius?: number; readonly rotationDegrees?: Vector; readonly size?: Vector; })[];
   /** Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
   readonly hideBelow?: number;
   /** LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}]. */
   readonly levels?: readonly ({ readonly below?: number; readonly keepBorders?: boolean; readonly object?: string; readonly triangles?: number; })[];
+  /** How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080. */
+  readonly screenPixels?: number;
+}
+
+export interface GameAssetTexturesTool {
+  /** Mesh objects whose images to bring down, each with everything below it. */
+  readonly objects: readonly string[];
 }
 
 export interface GameAssetCheckTool {
@@ -2205,7 +2391,7 @@ export interface GameAssetCheckTool {
   readonly engine?: "gltf" | "unreal" | "unity" | "godot";
   /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
   readonly format?: "fbx" | "glb" | "gltf";
-  /** Objects to check, each with everything below it. By default all objects with detail levels or collision. */
+  /** Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked. */
   readonly objects?: readonly string[];
 }
 
@@ -2236,6 +2422,19 @@ export interface GameAssetExportTool {
   readonly outputPath?: string;
   /** Replace files that are already there. Default false. */
   readonly overwrite?: boolean;
+  /** Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false. */
+  readonly unlit?: boolean;
+}
+
+export interface GameAssetFarPictureTool {
+  /** Mesh objects, each drawn on its own. */
+  readonly objects: readonly string[];
+  /** Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images. */
+  readonly below?: number;
+  /** Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round. */
+  readonly cards?: number;
+  /** Add a card for a camera that looks down. Default false. */
+  readonly fromAbove?: boolean;
 }
 
 export interface GameAssetHollowTool {
@@ -2723,7 +2922,7 @@ export interface ObjectTransformTool {
 export interface ObjectDuplicateTool {
   /** Object name or UUID to duplicate. */
   readonly object: string;
-  /** List what belongs to it, such as a held sword or a horse, so the copies stay together. */
+  /** More objects to copy in the same step, such as a horse beside its rider, so the copies stay together. */
   readonly alongside?: readonly string[];
   /** Share base mesh data with source object (default false). */
   readonly linked?: boolean;
@@ -3039,7 +3238,7 @@ export interface UVProjectTool {
 export interface UVUnwrapAndPackTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Automatically mark UV seams if none exist (default true). */
+  /** Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap. */
   readonly autoMarkSeams?: boolean;
   /** Island gutter padding in pixels (default 4). */
   readonly paddingPixels?: number;
@@ -3082,6 +3281,8 @@ export interface MaterialCreateTool {
   readonly subsurfaceColor?: Vector;
   /** Built-in surface pattern that needs no texture (default 'none'). */
   readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield";
+  /** How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0). */
+  readonly tintDepth?: number;
   /** Light through glass, 0 to 1. */
   readonly transmission?: number;
 }
@@ -3192,6 +3393,8 @@ export interface RenderFrameTool {
   readonly spp?: number;
   /** Transparent background (default false). */
   readonly transparent?: boolean;
+  /** Light a scene that has no lights or sky of its own with one of the app's looks. */
+  readonly viewLight?: "gallery" | "galleryNight" | "goldenHour" | "goldenHourNight" | "showroom" | "showroomNight";
   /** Render width in pixels (16-4096, default 512). */
   readonly width?: number;
 }
@@ -3668,6 +3871,8 @@ export interface ConfigurePostProcessTool {
   readonly bloomEnabled?: boolean;
   /** Bloom blend strength [0..2]. */
   readonly bloomIntensity?: number;
+  /** How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern. */
+  readonly bloomSpread?: number;
   /** Linear HDR luminance threshold for bloom [0.1..10]. */
   readonly bloomThreshold?: number;
   /** Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
@@ -3690,6 +3895,8 @@ export interface ConfigurePostProcessTool {
   readonly ssaoIntensity?: number;
   /** SSAO world-space hemisphere radius in meters [0.05..4]. */
   readonly ssaoRadius?: number;
+  /** Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do. */
+  readonly ssaoSurroundingsOnly?: boolean;
   /** View transform / filmic tone mapper (default 'aces'). */
   readonly toneMapper?: "aces" | "agx" | "neutral";
   /** Subtle radial studio vignette [0..1]. */
@@ -7454,6 +7661,41 @@ export class Tools {
     this.session = session;
   }
 
+  /** Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */
+  cadLinkLoad(settings: CadLinkLoadTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_load", settings);
+  }
+
+  /** Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work. */
+  cadLinkRefresh(settings: CadLinkRefreshTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_refresh", settings);
+  }
+
+  /** Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters. */
+  cadLinkStatus(): Promise<ToolReply> {
+    return this.session.tool("cad_link_status");
+  }
+
+  /** Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged. */
+  cadLinkFinish(settings: CadLinkFinishTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_finish", settings);
+  }
+
+  /** Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values. */
+  cadLinkStudio(settings: CadLinkStudioTool = {}): Promise<ToolReply> {
+    return this.session.tool("cad_link_studio", settings);
+  }
+
+  /** Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped. */
+  cadLinkSculpt(settings: CadLinkSculptTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_sculpt", settings);
+  }
+
+  /** Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged. */
+  cadLinkReturn(settings: CadLinkReturnTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_return", settings);
+  }
+
   /** Attach a seeded tree prototype with editable density and coverage fields. */
   geoNodesCreateForest(settings: GeoNodesCreateForestTool): Promise<ToolReply> {
     return this.session.tool("geo_nodes_create_forest", settings);
@@ -7574,7 +7816,12 @@ export class Tools {
     return this.session.tool("material_real_size", settings);
   }
 
-  /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. */
+  /** Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit. */
+  materialRelief(settings: MaterialReliefTool = {}): Promise<ToolReply> {
+    return this.session.tool("material_relief", settings);
+  }
+
+  /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
   materialAnime(settings: MaterialAnimeTool): Promise<ToolReply> {
     return this.session.tool("material_anime", settings);
   }
@@ -7684,17 +7931,17 @@ export class Tools {
     return this.session.tool("uv_layout_image", settings);
   }
 
-  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step. */
+  /** Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step. */
   textureSet(settings: TextureSetTool): Promise<ToolReply> {
     return this.session.tool("texture_set", settings);
   }
 
-  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+  /** Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step. */
   detailBake(settings: DetailBakeTool = {}): Promise<ToolReply> {
     return this.session.tool("detail_bake", settings);
   }
 
-  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
   lightBake(settings: LightBakeTool): Promise<ToolReply> {
     return this.session.tool("light_bake", settings);
   }
@@ -7859,6 +8106,21 @@ export class Tools {
     return this.session.tool("object_shatter", settings);
   }
 
+  /** Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes. */
+  lightEdit(settings: LightEditTool): Promise<ToolReply> {
+    return this.session.tool("light_edit", settings);
+  }
+
+  /** Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together. */
+  skyEdit(settings: SkyEditTool): Promise<ToolReply> {
+    return this.session.tool("sky_edit", settings);
+  }
+
+  /** Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
+  lightMix(settings: LightMixTool): Promise<ToolReply> {
+    return this.session.tool("light_mix", settings);
+  }
+
   /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
   sceneVolume(settings: SceneVolumeTool): Promise<ToolReply> {
     return this.session.tool("scene_volume", settings);
@@ -7894,7 +8156,7 @@ export class Tools {
     return this.session.tool("mesh_paint_colors", settings);
   }
 
-  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
+  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene. */
   importScene(settings: ImportSceneTool): Promise<ToolReply> {
     return this.session.tool("import_scene", settings);
   }
@@ -7919,7 +8181,12 @@ export class Tools {
     return this.session.tool("game_asset_set", settings);
   }
 
-  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
+  /** Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step. */
+  gameAssetTextures(settings: GameAssetTexturesTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_textures", settings);
+  }
+
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
   gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_check", settings);
   }
@@ -7929,7 +8196,12 @@ export class Tools {
     return this.session.tool("game_asset_export", settings);
   }
 
-  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step. */
+  /** Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step. */
+  gameAssetFarPicture(settings: GameAssetFarPictureTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_far_picture", settings);
+  }
+
+  /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step. */
   gameAssetHollow(settings: GameAssetHollowTool): Promise<ToolReply> {
     return this.session.tool("game_asset_hollow", settings);
   }
@@ -8049,7 +8321,7 @@ export class Tools {
     return this.session.tool("object_transform", settings);
   }
 
-  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands. */
+  /** Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword. */
   objectDuplicate(settings: ObjectDuplicateTool): Promise<ToolReply> {
     return this.session.tool("object_duplicate", settings);
   }
@@ -8129,7 +8401,7 @@ export class Tools {
     return this.session.tool("uv_project", settings);
   }
 
-  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly. */
+  /** Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts. */
   uvUnwrapAndPack(settings: UVUnwrapAndPackTool): Promise<ToolReply> {
     return this.session.tool("uv_unwrap_and_pack", settings);
   }
@@ -8389,7 +8661,7 @@ export class Tools {
     return this.session.tool("animation_create_turntable", settings);
   }
 
-  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding. */
+  /** One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding. */
   uvSmartUnwrap(settings: UVSmartUnwrapTool): Promise<ToolReply> {
     return this.session.tool("uv_smart_unwrap", settings);
   }

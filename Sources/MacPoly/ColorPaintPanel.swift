@@ -277,9 +277,9 @@ struct ColorPaintPanel: View {
             Menu {
                 Button("Rename") { newName = layer.name; renaming = layer.id; nameFocused = true }
                 Button("Delete", role: .destructive) { paint.removeLayer(layer.id, editor: editor) }
-            } label: { Image(systemName: "ellipsis").frame(width: 22, height: 22) }
+            } label: { Image(systemName: "ellipsis").accessibilityLabel("More for \(layer.name)").frame(width: 22, height: 22) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("More for this layer").accessibilityLabel("More for \(layer.name)")
+            .help("More for this layer")
         }
         .padding(.horizontal, 6)
         .background(layer.active ? colors.accent.opacity(0.18) : Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 7, style: .continuous))

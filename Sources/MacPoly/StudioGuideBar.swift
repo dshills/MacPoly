@@ -189,7 +189,7 @@ struct StudioGuideBar: View {
 
     private var problems: some View {
         let errors = editor.diagnostics.count { $0.severity == .error }
-        let warnings = editor.diagnostics.count { $0.severity == .warning }
+        let warnings = SurfacePreflight.sceneWarnings(editor.diagnostics).count
         return Button { chrome.toggle(.problems) } label: {
             HStack(spacing: 5) {
                 Image(systemName: errors > 0 ? "xmark.octagon.fill" : warnings > 0 ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")

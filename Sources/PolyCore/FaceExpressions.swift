@@ -11,7 +11,7 @@ public enum FaceLook: String, Sendable, CaseIterable, Codable, Identifiable {
     var amounts: [(FaceExpression, Double)] {
         switch self {
         case .calm: []
-        case .smirk: [(.mouthSmileLeft, 1), (.mouthFrownRight, 0.15), (.eyeSquintLeft, 0.6), (.eyeSquintRight, 0.85), (.browOuterUpLeft, 1), (.browInnerUp, 0.15), (.browDownRight, 0.45)]
+        case .smirk: [(.mouthSmileLeft, 0.80), (.eyeSquintLeft, 0.45), (.eyeSquintRight, 0.55), (.browOuterUpLeft, 0.80), (.browDownRight, 0.15)]
         case .fierce: [(.browDownLeft, 1), (.browDownRight, 1), (.eyeSquintLeft, 0.9), (.eyeSquintRight, 0.9), (.mouthFrownLeft, 0.9), (.mouthFrownRight, 0.9)]
         }
     }
@@ -176,13 +176,20 @@ struct FaceExpressions {
         case .jawOpen: return region == .skin ? drawnJaw(q) : .zero
         case .mouthSmileLeft, .mouthSmileRight, .mouthFrownLeft, .mouthFrownRight:
             guard region == .skin, q.z > 0.08 else { return .zero }
-            let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.02, 0.02, q.x * side)
-            let corner = bump(q.x * side - face.mouth.x - 0.004, q.y - face.mouth.y, 0.034, 0.036), cheek = bump(q.x * side - 0.125, q.y - (face.mouth.y + face.eye.y) / 2, 0.055, 0.050)
+            let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.004, max(0.030, face.mouth.x * 0.8), q.x * side)
+            // The line bends in one curve from its middle to the corner.
+            let r = max(0, q.x * side / face.mouth.x), dy = (q.y - face.mouth.y) / 0.040, corner = pow(min(1, r), 1.45) * (1 - ease(1.05, 1.9, r)) * exp(-dy * dy), cheek = bump(q.x * side - 0.125, q.y - (face.mouth.y + face.eye.y) / 2, 0.055, 0.050)
             let way = smiles ? V(side * 0.016, 0.031, -0.008) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.019, 0) * corner
             return way * own
         default:
-            let share = region == .brow ? 1 : region == .skin && q.z > 0.1 ? 0.4 * bump(0, q.y - face.brow.inner.y, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) : 0
-            return share > 0 ? brow(expression, q, inner: face.brow.inner.x + 0.02, outer: face.brow.outer.x - 0.02, lift: expression == .browDownLeft || expression == .browDownRight ? 0.050 : 0.036) * share : .zero
+            // The skin of the lid stays with its lashes.
+            let e = face.eye, clear = ease(0.012, 0.034, q.y - e.y - e.top(min(1, max(-1, (abs(q.x) - e.x) / e.wide))))
+            let share = region == .brow ? 1 : region == .skin && q.z > 0.1 ? 0.4 * bump(0, q.y - face.brow.inner.y, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) * clear : 0
+            guard share > 0 else { return .zero }
+            let inner = face.brow.inner.x, outer = face.brow.outer.x, up = expression == .browOuterUpLeft || expression == .browOuterUpRight, down = expression == .browDownLeft || expression == .browDownRight
+            let bow = q.x * (expression == .browOuterUpLeft || expression == .browDownLeft ? 1 : -1) > 0 ? sin(.pi * min(1, max(0, (abs(q.x) - inner) / (outer - inner)))) : 0
+            // A raised brow becomes a round arch, and a lowered one a straight stroke.
+            return (brow(expression, q, inner: inner + 0.02, outer: outer - 0.02, lift: down ? 0.054 : 0.036) + V(0, up ? 0.018 * bow : down ? -0.007 * bow : 0, up && region == .brow ? 0.009 * max(bow, ease(inner, inner + 0.03, abs(q.x))) : 0)) * share
         }
     }
 
@@ -202,6 +209,7 @@ struct FaceExpressions {
         guard abs(move) > 1e-6 else { return .zero }
         // Around the middle of the ball, with a little room for the bend of the lid.
         let dy = q.y - e.ball.y, dz = q.z - e.ball.z, around = (dy * dy + dz * dz).squareRoot() + min(1, abs(move) / 0.02) * (closes ? 0.0025 : 0.001)
+            + (region == .upperLash ? 0.008 * min(1, abs(move) / 0.04) : 0)
         return V(0, move, max(0, around * around - (dy + move) * (dy + move)).squareRoot() - dz)
     }
 

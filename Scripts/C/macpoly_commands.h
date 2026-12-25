@@ -564,6 +564,7 @@ typedef struct {
     mp_number sheen_roughness; /* optional */
     mp_number transmission; /* optional */
     mp_number ior; /* optional */
+    mp_number tint_depth; /* optional */
     mp_number dispersion; /* optional */
     mp_number iridescence; /* optional */
     mp_number iridescence_thickness_nm; /* optional */
@@ -1402,26 +1403,17 @@ typedef struct {
     mp_number density; /* optional */
     mp_integer seed; /* optional */
     mp_color color; /* optional */
-    const char *layers; /* JSON, optional */
-    const char *picture; /* JSON, optional */
-    mp_number swing; /* optional */
-    mp_number stiffness; /* optional */
-    mp_number over_eyes; /* optional */
-    mp_color ribbon_color; /* optional */
 } mp_character_hair_fields;
 typedef struct {
     const char *id;
     long triangles;
-    const mp_json *layers; /* optional */
-    mp_number swing; /* optional */
-    mp_number stiffness; /* optional */
-    mp_number over_eyes; /* optional */
 } mp_character_hair_result;
-/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, roundness, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. overEyes is how much of the eyes the hair may cover: at 0 every lock ends above them or bends around them, also on a head with other eyes, and 1 lets it fall as drawn. A new drawn style has 0.3. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. roundness: How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. tuft: How long the loose end of a braid is. 1 is the height of the head. */
+/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
 mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields);
 
 typedef struct {
     const char *id;
+    const char *preset; /* classic, fighter, gentle, optional */
     const char *settings; /* JSON, optional */
     const char *look; /* calm, smirk, fierce, optional */
     mp_number amount; /* optional */
@@ -1432,7 +1424,7 @@ typedef struct {
     const char *look;
     const mp_json *settings;
 } mp_character_face_result;
-/* Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1. */
+/* Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1. */
 mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_face_fields fields);
 
 typedef struct {
@@ -1797,7 +1789,7 @@ typedef struct {
     mp_texts notes;
     const mp_json *sets;
 } mp_textures_combine_result;
-/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
+/* Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object. */
 mp_textures_combine_result mp_cmd_textures_combine(mp_scene *scene, mp_textures_combine_fields fields);
 
 typedef struct {
@@ -1812,7 +1804,7 @@ typedef struct {
     mp_texts notes;
     const mp_json *sets;
 } mp_textures_bake_result;
-/* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+/* Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}. */
 mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
 
 typedef struct {
@@ -1832,8 +1824,20 @@ mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_tex
 
 typedef struct {
     mp_texts ids;
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_point_light_fields;
+typedef struct {
+    mp_texts ids;
+    long points;
+    mp_texts notes;
+} mp_textures_bake_point_light_result;
+/* Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces. */
+mp_textures_bake_point_light_result mp_cmd_textures_bake_point_light(mp_scene *scene, mp_textures_bake_point_light_fields fields);
+
+typedef struct {
+    mp_texts ids;
 } mp_textures_remove_light_fields;
-/* Takes baked light and its UV map away again. */
+/* Takes baked light away again, from images with their UV map and from points. */
 void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields);
 
 typedef struct {

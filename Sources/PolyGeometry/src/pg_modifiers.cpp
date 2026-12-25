@@ -94,8 +94,8 @@ void parallelReplicaRanges(size_t tasks, size_t corners, Work&& work) {
     for (size_t i = 0; i < tasks; ++i) work(i);
 }
 
-// Strict sufficient test for convex triangles and quads. Other cases take the
-// full reference validator, including n-gons, concavity and numerical ties.
+// Strict sufficient test for convex triangles and quads. Other faces take the
+// validator's own test, including n-gons, concavity and numerical ties.
 template <uint32_t n>
 bool isRegularFace(const PGMeshOpaque& mesh, uint32_t start, double tol) {
     static_assert(n == 3 || n == 4);
@@ -146,6 +146,27 @@ bool isRegularTriangleOrQuad(const PGMeshOpaque& mesh, const PGFaceRecord& face,
     return false;
 }
 
+// One face the quick test cannot judge must not send the whole mesh through the validator, which is about thirty times slower.
+// Callers have proven the topology. When this returns false they still run the validator, which then reports the reason.
+bool isSoundFace(const PGMeshOpaque& mesh, const PGFaceRecord& face, double tol) noexcept {
+    if (isRegularTriangleOrQuad(mesh, face, tol)) return true;
+    if (face.cornerCount < 3) return false;
+    try {
+        std::vector<PGVec3d> points(face.cornerCount);
+        for (uint32_t k = 0; k < face.cornerCount; ++k) {
+            const auto& corner = mesh.corners[face.cornerStart + k];
+            if ((corner.flags & PG_CORNER_HAS_SPLIT_NORMAL) &&
+                (!isFinite(corner.splitNormal) || length(toVec3d(corner.splitNormal)) < 1e-6)) return false;
+            points[k] = mesh.vertices[mesh.cornerVert[face.cornerStart + k]].position;
+            if (!isFinite(points[k])) return false;
+        }
+        std::vector<std::array<uint32_t, 3>> triangles;
+        return !findFaceFault(points, tol, triangles);
+    } catch (...) {
+        return false;
+    }
+}
+
 using ReplicaEndpoints = PGReplicaPlan::Endpoints;
 
 // Only called by replicateMesh on disjoint copies of a validated immutable source.
@@ -192,7 +213,7 @@ PGStatus validateReplicasAndPublish(std::unique_ptr<PGMeshOpaque> candidate,
             }
         }
         for (size_t i = lo(dst.faces.size()); i < hi(dst.faces.size()); ++i) {
-            if (!isRegularTriangleOrQuad(dst, dst.faces[i], tol)) { regular.store(false); return; }
+            if (!isSoundFace(dst, dst.faces[i], tol)) { regular.store(false); return; }
         }
     });
     if (!regular.load()) return validateAndPublish(candidate.release(), outMesh, diagnostics);
@@ -1293,7 +1314,7 @@ bool regularSubdivision(const PGMeshOpaque& out) {
                 return;
             }
         }
-        if (!isRegularTriangleOrQuad(out, face, out.tolerance)) valid.store(false, std::memory_order_relaxed);
+        if (!isSoundFace(out, face, out.tolerance)) valid.store(false, std::memory_order_relaxed);
     });
     return valid.load();
 }

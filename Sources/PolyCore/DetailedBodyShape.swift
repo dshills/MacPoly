@@ -38,14 +38,16 @@ enum DetailedBody {
     /// The measures of a figure, in meters, from the same rules as the low-poly bodies.
     struct Size: Sendable {
         var h = 1.0, head = 0.135, legs = 0.5, w = 0.95
+        /// The drawn figures have finer limbs than their width alone would give.
+        var slim = false
         var chin: Double { h * (1 - head) }
         var hip: Double { h * legs }
         var neck: Double { chin - h * 0.022 }
         var trunk: Double { neck - hip }
         var hh: Double { h * head }
         var bulk: Double { w.squareRoot() }
-        var armR: Double { h * 0.030 * bulk }
-        var legR: Double { h * 0.050 * bulk }
+        var armR: Double { h * (slim ? 0.0245 : 0.030) * bulk }
+        var legR: Double { h * (slim ? 0.0445 : 0.050) * bulk }
         var half: Double { min(h * 0.112 * w, trunk * 0.62) }
         var sx: Double { half * 0.92 }
         var sy: Double { neck - trunk * 0.135 }
@@ -57,7 +59,7 @@ enum DetailedBody {
         var wx: Double { sx + arm }
         var kx: Double { ax * 0.98 }
         var ky: Double { ay + (hip - ay) * 0.5 }
-        var palm: Double { h * 0.0215 * (1 + head) }
+        var palm: Double { h * (slim ? 0.0195 : 0.0215) * (1 + head) }
     }
 
     /// The smooth shape of a clothed person. Negative inside.
@@ -80,16 +82,17 @@ enum DetailedBody {
 
         func trunk(_ q: V) -> Double {
             let p = V(abs(q.x), q.y, q.z), h = s.h, w = s.w, b = s.bulk, t = s.trunk, hip = s.hip
-            var d = Egg(c: [0, hip + t * 0.72, -h * 0.002], r: [s.half * 0.94, t * 0.36, h * 0.066 * b]).d(p)                       // rib cage
-            d = smin(d, Egg(c: [0, hip + t * 0.34, h * 0.002], r: [h * 0.074 * w, t * 0.30, h * 0.052 * b]).d(p), h * 0.05)           // waist
-            d = smin(d, Egg(c: [0, hip + t * 0.02, 0], r: [h * 0.092 * w, h * 0.075, h * 0.060 * b]).d(p), h * 0.05)                 // pelvis
+            var d = Egg(c: [0, hip + t * 0.72, -h * 0.002], r: [s.half * (s.slim ? 0.90 : 0.94), t * (s.slim ? 0.32 : 0.36), h * 0.066 * b]).d(p)                       // rib cage
+            let slim = s.slim
+            d = smin(d, Egg(c: [0, hip + t * (slim ? 0.44 : 0.34), h * 0.002], r: [h * (slim ? 0.062 : 0.074) * w, t * 0.30, h * (slim ? 0.047 : 0.052) * b]).d(p), h * (slim ? 0.035 : 0.05))           // waist
+            // On a slim figure the hips begin at the waist and widen in one slope down to the thighs.
+            d = smin(d, slim ? Egg(c: [0, hip + h * 0.002, 0], r: [h * 0.112 * w, h * 0.100, h * 0.062 * b]).d(p) : Egg(c: [0, hip + t * 0.02, 0], r: [h * 0.092 * w, h * 0.075, h * 0.060 * b]).d(p), h * 0.05)                 // pelvis
             d = smin(d, Egg(c: [h * 0.042 * w, hip - h * 0.012, -h * 0.034 * b], r: [h * 0.047, h * 0.052, h * 0.042]).d(p), h * 0.03) // seat
-            d = smin(d, Egg(c: [s.half * 0.46, hip + t * 0.76, h * 0.042 * b], r: [s.half * 0.50, t * 0.135, h * 0.030]).d(p), h * 0.022) // chest
+            d = smin(d, Egg(c: [s.half * 0.46, hip + t * 0.76, h * 0.042 * b], r: [s.half * 0.50, t * 0.135, h * 0.030]).d(p), h * (s.slim ? 0.036 : 0.022)) // chest
             d = smin(d, Egg(c: [s.half * 0.50, hip + t * 0.76, -h * 0.040 * b], r: [s.half * 0.44, t * 0.20, h * 0.026]).d(p), h * 0.03)  // shoulder blade
-            let slim = face.isAnime
-            d = smin(d, Limb(a: [s.sx * 0.05, s.neck - h * (slim ? 0.022 : 0.004), -h * 0.014], b: [s.sx * 0.98, s.sy + s.armR * 0.32, -h * 0.004], ra: h * (slim ? 0.023 : 0.030) * b, rb: s.armR * 0.80).d(p), h * 0.030) // trapezius
+            d = smin(d, Limb(a: [s.sx * 0.05, s.neck - h * (slim ? 0.030 : 0.004), -h * 0.014], b: [s.sx * 0.98, s.sy + s.armR * 0.32, -h * 0.004], ra: h * (slim ? 0.018 : 0.030) * b, rb: s.armR * 0.80).d(p), h * 0.030) // trapezius
             // A groove down the middle of the chest and of the back.
-            d += h * 0.0035 * exp(-pow(p.x / (h * 0.010), 2)) * (ease(hip + t * 0.25, hip + t * 0.5, p.y) * (1 - ease(hip + t * 0.85, hip + t * 0.95, p.y)))
+            d += h * (slim ? 0.0010 : 0.0035) * exp(-pow(p.x / (h * (slim ? 0.016 : 0.010)), 2)) * (ease(hip + t * 0.25, hip + t * 0.5, p.y) * (1 - ease(hip + t * 0.85, hip + t * 0.95, p.y)))
             return d
         }
         func throat(_ p: V) -> Double {
@@ -221,7 +224,7 @@ enum DetailedBody {
                     if q.y < s.ay + h * 0.07 { l = smin(l, foot(q), h * 0.012) }
                     return l
                 }
-                d = smin(d, smin(one(q), one([-q.x, q.y, q.z]), h * 0.004), h * 0.012)
+                d = smin(d, smin(one(q), one([-q.x, q.y, q.z]), h * (s.slim ? 0.004 + 0.016 * ease(s.hip - h * 0.09, s.hip - h * 0.02, q.y) : 0.004)), h * (s.slim ? 0.022 : 0.012))
             }
             if q.y > s.neck - h * 0.03 { d = smin(d, head(q), s.hh * 0.035) }
             return d

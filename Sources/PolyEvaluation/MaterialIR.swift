@@ -59,16 +59,16 @@ public struct MaterialIR: Sendable {
         let ops = Set(instructions.map(\.op))
         var notes: [String] = []
         let portal = try program.rayPortal()
-        if portal != nil { notes.append("Only path tracing redirects rays. Raster and exported surfaces show the portal tint.") }
+        if portal != nil { notes.append("Only realistic pictures look through the portal. The live view and exports show its tint.") }
         if portal == nil && !program.baked && !ops.isDisjoint(with: [.uv, .position, .normal, .imageColor, .imageData]) {
-            notes.append("Unbaked preview samples the center. Bake maps for spatial variation.")
+            notes.append("Until the maps are baked, pictures show one color from the middle of the pattern. Bake them to see all of it.")
         }
-        if ops.contains(.layer) { notes.append("Layers interpolate closure parameters before lighting.") }
-        if ops.contains(.volume) { notes.append("Volume density uses a homogeneous medium approximation.") }
-        if ops.contains(.hair) { notes.append("Hair uses a rough surface lobe.") }
-        if ops.contains(.displacement) { notes.append("Displacement is evaluated without tessellation.") }
-        if ops.contains(.surfaceNormal) { notes.append("Perturbed normals are available in the reference sample only.") }
-        if ops.contains(.world) { notes.append("A world output previews as emissive geometry.") }
+        if ops.contains(.layer) { notes.append("Layers are mixed into one surface before the light is added.") }
+        if ops.contains(.volume) { notes.append("Fog in this material is equally thick everywhere.") }
+        if ops.contains(.hair) { notes.append("Hair is shaded like a rough surface.") }
+        if ops.contains(.displacement) { notes.append("Displacement does not move the surface yet.") }
+        if ops.contains(.surfaceNormal) { notes.append("Bumps from this graph show only in the sample picture.") }
+        if ops.contains(.world) { notes.append("A world output shows as a glowing surface.") }
         return Self(rayPortal: portal, instructions: instructions, output: output, approximations: notes, baked: program.baked)
     }
 

@@ -406,8 +406,8 @@ struct AssetSheet: View {
                             .accessibilityLabel("Catalog").accessibilityIdentifier("macpoly.asset.catalog")
                         let known = AssetCatalog.catalogs(of: AssetShelf.shared.entries + AssetCatalog.assets(in: editor.snapshot, url: nil))
                         if !known.isEmpty {
-                            Menu { ForEach(known, id: \.self) { path in Button(path) { mark.catalog = path } } } label: { Image(systemName: "chevron.down") }
-                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Existing Catalogs")
+                            Menu { ForEach(known, id: \.self) { path in Button(path) { mark.catalog = path } } } label: { Image(systemName: "chevron.down").accessibilityLabel("Existing Catalogs") }
+                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         }
                     }
                     TextField("Tags", text: $tags, prompt: Text("wood, dining")).accessibilityLabel("Tags").accessibilityIdentifier("macpoly.asset.tags")

@@ -790,7 +790,7 @@ export interface CharacterAddResult {
 export interface CharacterHairFields {
   id: string;
   skeletonID: string;
-  style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid" | "twin_braids" | "flowing" | "layered" | "high_ponytail";
+  style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
   finish?: "locks" | "cards" | "strands";
   length?: number;
   volume?: number;
@@ -800,27 +800,18 @@ export interface CharacterHairFields {
   density?: number;
   seed?: number;
   color?: Color;
-  layers?: Json[];
-  picture?: object;
-  swing?: number;
-  stiffness?: number;
-  overEyes?: number;
-  ribbonColor?: Color;
 }
 
 /** What character.hair returns. */
 export interface CharacterHairResult {
   id: string;
   triangles: number;
-  layers?: Json[];
-  swing?: number;
-  stiffness?: number;
-  overEyes?: number;
 }
 
 /** The fields of character.face. */
 export interface CharacterFaceFields {
   id: string;
+  preset?: "classic" | "fighter" | "gentle";
   settings?: object;
   look?: "calm" | "smirk" | "fierce";
   amount?: number;
@@ -1231,6 +1222,19 @@ export interface TexturesBakeLightResult {
   notes: string[];
 }
 
+/** The fields of textures.bakePointLight. */
+export interface TexturesBakePointLightFields {
+  ids: readonly string[];
+  settings?: object;
+}
+
+/** What textures.bakePointLight returns. */
+export interface TexturesBakePointLightResult {
+  ids: string[];
+  points: number;
+  notes: string[];
+}
+
 /** The fields of textures.removeLight. */
 export interface TexturesRemoveLightFields {
   ids: readonly string[];
@@ -1334,6 +1338,7 @@ export interface MaterialSettings {
   sheenRoughness?: number;
   transmission?: number;
   ior?: number;
+  tintDepth?: number;
   dispersion?: number;
   iridescence?: number;
   iridescenceThicknessNM?: number;
@@ -2165,12 +2170,12 @@ export class Commands extends Session {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
 
-  /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids. The reply lists their layers, and layers changes them: {name, rename, like, remove, kind: locks or braid, guides, traced, mirrored, ribbon, seed, locks, length, width, thickness, taper, bend, twist, curl, split, strays, spread, bunch, mess, depth, shine, plaits, lines, roundness, tuft}. A new name makes a layer from guides, or from the layer named in like. Braids and long locks get bones of their own. swing goes from 0, fixed to the head, to 1, and stiffness from 0, loose, to 1, springy. overEyes is how much of the eyes the hair may cover: at 0 every lock ends above them or bends around them, also on a head with other eyes, and 1 lets it fall as drawn. A new drawn style has 0.3. ribbonColor colors the ribbons. Drawn hair starts with clean tones and ink lines, which material settings can change. A guide is a list of points [x, y, z] from root to tip. 1 is the height of the head, 0 its middle, x goes to its left, y up and z to the face. To draw hair after a picture, say in picture where its head stands: {center: [x, y] in pixels from the upper left corner, size: pixels from chin to crown, turn, nod, lean in degrees}. Then traced takes lines over the picture instead of guides, with points [x, y], [x, y, lift] or [x, y, lift, depth]. They lie lift over the skin, 0.1 unless given, or at a depth toward whoever looks, counted from the middle of the head, for hair that hangs free. locks: How many locks follow each guide. length: How long the hair is, as a share of its guides. 1 ends where they end. width: Half the width of a lock or of a whole braid. 1 is the height of the head. thickness: How thick a lock or a braid is. 1 is the height of the head. taper: 0 stays wide and closes in a short point, 1 narrows all the way. bend: How far a lock swings to one side and back on its way. twist: How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. curl: 0 is straight, 1 winds in ringlets. split: Into how many points the tip of a lock divides. strays: Fine strands that leave each guide and go their own way. spread: How far the locks of a guide lie apart at the root. bunch: How far the locks of a guide come together at the tip. mess: How far the locks differ in length and place. depth: How much of the hair takes the darker tone: roots, undersides and locks below others. shine: How tall the band of light across the locks is. 0 leaves it out. plaits: How often the strands of a braid cross. lines: How densely fine drawn lines run along each strand of a braid. They add no triangles. roundness: How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. tuft: How long the loose end of a braid is. 1 is the height of the head. */
+  /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
   async characterHair(fields: CharacterHairFields): Promise<CharacterHairResult> {
     return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
   }
 
-  /** Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1. */
+  /** Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1. */
   async characterFace(fields: CharacterFaceFields): Promise<CharacterFaceResult> {
     return (await this.command("character.face", fields)) as unknown as CharacterFaceResult;
   }
@@ -2310,12 +2315,12 @@ export class Commands extends Session {
     return (await this.command("palette.edit", fields)) as unknown as PaletteEditResult;
   }
 
-  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
+  /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object. */
   async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
     return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
   }
 
-  /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+  /** Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}. */
   async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
     return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
   }
@@ -2325,7 +2330,12 @@ export class Commands extends Session {
     return (await this.command("textures.bakeLight", fields)) as unknown as TexturesBakeLightResult;
   }
 
-  /** Takes baked light and its UV map away again. */
+  /** Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces. */
+  async texturesBakePointLight(fields: TexturesBakePointLightFields): Promise<TexturesBakePointLightResult> {
+    return (await this.command("textures.bakePointLight", fields)) as unknown as TexturesBakePointLightResult;
+  }
+
+  /** Takes baked light away again, from images with their UV map and from points. */
   async texturesRemoveLight(fields: TexturesRemoveLightFields): Promise<void> {
     await this.command("textures.removeLight", fields);
   }

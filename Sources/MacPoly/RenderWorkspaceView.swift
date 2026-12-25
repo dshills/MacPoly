@@ -22,6 +22,7 @@ struct RenderWorkspaceView: View {
     @State private var showTimeline = false
     @State private var showingShaderPasses = false
     @State private var showingCompositorStudio: Bool = false
+    @State private var showingLightMix = false
 
     private var settings: RenderSettings { editorState.snapshot.renderSettings }
 
@@ -74,6 +75,7 @@ struct RenderWorkspaceView: View {
             if let clip = editorState.activeClip { configureSequence(for: clip) }
         }
         .sheet(isPresented: $showingShaderPasses) { ShaderAOVPanel(editor: editorState) }
+        .sheet(isPresented: $showingLightMix) { LightMixSheet(editor: editorState) }
         .sheet(isPresented: $showingCompositorStudio) { CompositorStudioSheetView(editorState: editorState) }
         .sheet(isPresented: $showTracking) { TrackingWorkspaceView(editor: editorState) }
         .sheet(isPresented: $showTimeline) { SequenceSheet(editorState: editorState) }
@@ -233,6 +235,7 @@ struct RenderWorkspaceView: View {
                 StudioHint("Follows real light for true shadows, glass and reflections. Takes longer.")
                 pathSampling
             }
+            ViewLightToggle(editor: editorState)
         }
     }
 
@@ -374,6 +377,9 @@ struct RenderWorkspaceView: View {
     private var finishingControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             if editorState.renderEngine == .pathTracer {
+                Button("Mix Lights…") { showingLightMix = true }
+                    .help("Change the strength and color of lights in a finished picture")
+                    .accessibilityIdentifier("macpoly.render.mixLights")
                 Button("Combine Render Layers…") { showingCompositorStudio = true }
                     .accessibilityIdentifier("macpoly.render.openCompositorButton")
             }
@@ -582,7 +588,7 @@ struct RenderWorkspaceView: View {
         panel.nameFieldStringValue = "\(baseName).\(ext)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        let snapshot = editorState.committedSnapshot
+        let snapshot = editorState.inViewLight(editorState.committedSnapshot)
         let overwrite = collisionPolicy == .overwrite
         let clipID = snapshot.renderSettings.activeClipID
         let fps = clipID.flatMap { snapshot.clips[$0]?.fps } ?? 24
@@ -656,7 +662,7 @@ struct RenderWorkspaceView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         let request = RenderJobRequest(
-            snapshot: editorState.committedSnapshot,
+            snapshot: editorState.inViewLight(editorState.committedSnapshot),
             target: .singleFrame(frame: editorState.currentFrame, outputURL: url),
             collisionPolicy: collisionPolicy == .resume ? .refuseExisting : collisionPolicy
         )
@@ -697,7 +703,7 @@ struct RenderWorkspaceView: View {
         guard panel.runModal() == .OK, let dirURL = panel.url else { return }
 
         let request = RenderJobRequest(
-            snapshot: editorState.committedSnapshot,
+            snapshot: editorState.inViewLight(editorState.committedSnapshot),
             target: .sequence(
                 startFrame: min(rangeStart, rangeEnd),
                 endFrame: max(rangeStart, rangeEnd),

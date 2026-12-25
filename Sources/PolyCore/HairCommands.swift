@@ -58,9 +58,10 @@ public extension DocumentSnapshot {
     }
 
     /// Lays hair that reaches the shoulders out again, after what its wearer has on has changed. Hair that was shaped by hand stays as it is.
-    func layingHair(_ id: ObjectID, from before: HairHead, to after: HairHead) throws -> [DocumentCommand] {
+    /// `isShort` takes shorter hair as well, for a head that changed itself.
+    func layingHair(_ id: ObjectID, from before: HairHead, to after: HairHead, isShort: Bool = false) throws -> [DocumentCommand] {
         guard let object = objects[id], let style = object.hair, let data = object.kind.meshData, let old = meshes[data.meshID], let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else { return [] }
-        guard style.reachesShoulders, try style.make(on: before, meshID: data.meshID).mesh.contentHashHex == old.contentHashHex else { return [] }
+        guard isShort || style.reachesShoulders, try style.make(on: before, meshID: data.meshID).mesh.contentHashHex == old.contentHashHex else { return [] }
         let made = try style.make(on: after, meshID: data.meshID)
         guard made.mesh.contentHashHex != old.contentHashHex || made.groom != nil else { return [] }
         var commands: [DocumentCommand] = grooms[id] != nil ? [.setGroom(objectID: id, groom: nil)] : []

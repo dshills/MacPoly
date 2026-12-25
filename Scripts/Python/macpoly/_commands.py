@@ -316,6 +316,10 @@ class Commands:
         """Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1."""
         return self.command('character.face', **{"id": id, "settings": settings, "look": look, "amount": amount, "reset": reset})
 
+    def character_face(self, *, id: str, preset: Literal["classic", "fighter", "gentle"] | None = None, settings: Mapping[str, Any] | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, amount: float | None = None, reset: bool | None = None) -> dict:
+        """Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight, browHeight, browTilt, browArch, browThickness, noseSize, noseLevel, noseShade, mouthWidth, mouthLevel, lips, lipColor, blush. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1."""
+        return self.command('character.face', **{"id": id, "preset": preset, "settings": settings, "look": look, "amount": amount, "reset": reset})
+
     def character_blink(self, *, id: str, enabled: bool | None = None) -> dict:
         """Lets a face blink by itself about every four seconds, or stops it with enabled set to false. The mesh needs a shape that closes the eyes, with blink in its name. New characters blink already."""
         return self.command('character.blink', **{"id": id, "enabled": enabled})
@@ -425,19 +429,23 @@ class Commands:
         return self.command('palette.edit', **{"collect": collect, "swatches": swatches, "looks": looks, "look": look, "links": links, "fills": fills, "remove": remove})
 
     def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."""
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object."""
         return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
 
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
+        """Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}."""
         return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
 
     def textures_bake_light(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
         """Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are."""
         return self.command('textures.bakeLight', **{"ids": ids, "name": name, "settings": settings})
 
+    def textures_bake_point_light(self, *, ids: Sequence[str], settings: Mapping[str, Any] | None = None) -> dict:
+        """Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces."""
+        return self.command('textures.bakePointLight', **{"ids": ids, "settings": settings})
+
     def textures_remove_light(self, *, ids: Sequence[str]) -> dict:
-        """Takes baked light and its UV map away again."""
+        """Takes baked light away again, from images with their UV map and from points."""
         return self.command('textures.removeLight', **{"ids": ids})
 
     def modifiers_list(self, *, id: str) -> dict:
@@ -803,6 +811,7 @@ MATERIAL_SETTINGS = {
     'sheen_roughness': 'sheenRoughness',
     'transmission': 'transmission',
     'ior': 'ior',
+    'tint_depth': 'tintDepth',
     'dispersion': 'dispersion',
     'iridescence': 'iridescence',
     'iridescence_thickness_nm': 'iridescenceThicknessNM',

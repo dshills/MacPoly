@@ -10,9 +10,13 @@ enum AutomationFace {
                 now = try DocumentReducer.apply(command: command, to: now, selection: .init()).get().snapshot
                 commands.append(command)
             }
-            if a.settings != nil || a.reset == true {
+            if a.settings != nil || a.reset == true || a.preset != nil {
                 guard let figure = object.figure else { throw AutomationError("\(a.op): this face cannot be shaped. Add a character with faceStyle anime.") }
                 var face = a.reset == true ? FaceShape(figure.face.style) : figure.face
+                if let word = a.preset {
+                    guard let preset = FaceShape.Preset(rawValue: word) else { throw AutomationError("\(a.op): 'preset' is one of \(FaceShape.Preset.allCases.map(\.rawValue).joined(separator: ", ")).") }
+                    face = preset.face
+                }
                 for (name, value) in a.settings ?? [:] {
                     guard let setting = FaceShape.Setting(rawValue: name) else {
                         throw AutomationError("\(a.op): there is no face setting '\(name)'. Use \(FaceShape.Setting.allCases.map(\.rawValue).joined(separator: ", ")).")

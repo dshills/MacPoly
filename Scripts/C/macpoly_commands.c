@@ -944,6 +944,24 @@ mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_fac
     return result;
 }
 
+mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_face_fields fields) {
+    mp_character_face_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "preset", fields.preset, false);
+    mp_put_json(&w, "settings", fields.settings);
+    mp_put_text(&w, "look", fields.look, false);
+    if (fields.amount.set) mp_put_double(&w, "amount", fields.amount.value);
+    if (fields.reset.set) mp_put_bool(&w, "reset", fields.reset.value);
+    const mp_json *reply = mp_command(scene, "character.face", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.look = mp_text(mp_get(reply, "look"));
+    result.settings = mp_get(reply, "settings");
+    return result;
+}
+
 mp_character_blink_result mp_cmd_character_blink(mp_scene *scene, mp_character_blink_fields fields) {
     mp_character_blink_result result = {0};
     if (mp_failed(scene)) return result;
@@ -1387,6 +1405,20 @@ mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_tex
     result.material_i_ds = mp_take_texts(scene, mp_get(reply, "materialIDs"));
     result.width = (long)mp_value(mp_get(reply, "width"));
     result.height = (long)mp_value(mp_get(reply, "height"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
+mp_textures_bake_point_light_result mp_cmd_textures_bake_point_light(mp_scene *scene, mp_textures_bake_point_light_fields fields) {
+    mp_textures_bake_point_light_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "textures.bakePointLight", mp_end(&w));
+    if (!reply) return result;
+    result.ids = mp_take_texts(scene, mp_get(reply, "ids"));
+    result.points = (long)mp_value(mp_get(reply, "points"));
     result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
     return result;
 }
@@ -2153,6 +2185,7 @@ static const char *surface(mp_scene *scene, mp_material_settings settings) {
     if (settings.sheen_roughness.set) mp_put_double(&w, "sheenRoughness", settings.sheen_roughness.value);
     if (settings.transmission.set) mp_put_double(&w, "transmission", settings.transmission.value);
     if (settings.ior.set) mp_put_double(&w, "ior", settings.ior.value);
+    if (settings.tint_depth.set) mp_put_double(&w, "tintDepth", settings.tint_depth.value);
     if (settings.dispersion.set) mp_put_double(&w, "dispersion", settings.dispersion.value);
     if (settings.iridescence.set) mp_put_double(&w, "iridescence", settings.iridescence.value);
     if (settings.iridescence_thickness_nm.set) mp_put_double(&w, "iridescenceThicknessNM", settings.iridescence_thickness_nm.value);
