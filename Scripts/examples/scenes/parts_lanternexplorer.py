@@ -362,7 +362,7 @@ def head():
         n = unit(sub(p, C))
         k = 0
         for s in (-1, 1): k += .62 * bump(n, (.60 * s, -.30, .75), .30)
-        k += .55 * bump(n, (0, -.19, 1), .13) + .12 * bump(n, (0, -.95, .5), .3)
+        k += .26 * bump(n, (0, -.19, 1), .13) + .12 * bump(n, (0, -.95, .5), .3)
         c = mix(SKIN, BLUSH, clamp(k))
         return mix(c, mul(c, .72), .5 * (bump(n, (.40, .10, .92), .20) + bump(n, (-.40, .10, .92), .20)))
     m.paint(tone)
@@ -669,7 +669,7 @@ def backpack():
         m.join(tube(sp, .0024, 4), slot=3)
         m.now = dark
         m.join(torus(r * 1.0, .0052, 16, 5), (s * .285 * long, y, z + .012), (0, 0, 90), slot=1)
-    # A tin mug, a map and a coil of rope.
+    # A tin mug and a map.
     m.now = (.60, .58, .53)
     mug = lathe([(0, 0), (.019, 0), (.021, .003), (.0225, .040), (.0215, .040), (.020, .005), (0, .004)], 16)
     m.join(mug, (.142, .545, z - .010), (0, 0, 168), slot=4)
@@ -677,8 +677,6 @@ def backpack():
     m.now = (.66, .52, .32)
     m.join(tube([(-.106, .55, z), (-.128, .80, z - .014)], .0125, 12), slot=5)
     m.join(tube([(-.1275, .795, z - .0135), (-.1282, .801, z - .0141)], [.009, .008], 12), slot=5)
-    m.now = (.42, .28, .13)
-    for k in range(3): m.join(torus(.030 - .002 * k, .0042, 14, 5), (-.128 - .006 * k, .520, z - .004), (0, 0, 90 + 8 * k), slot=5)
     return m
 
 

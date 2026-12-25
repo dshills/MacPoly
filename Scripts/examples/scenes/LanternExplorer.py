@@ -139,6 +139,15 @@ def build(s):
         if i < 2: put(s, f"Leafy Branch {i + 1}", spray(i + 1), ["Mossy Bark", "Leaf"], (x, y, z), (0, turn, 0), (k,) * 3)
         else: s.instance(f"Leafy Branch {1 + i % 2}", f"Leafy Branch {i + 1}", (x, y, z), (rng.uniform(-25, 25), turn, rng.uniform(-12, 12)), k)
 
+    def lit_front(x, y, z, a, k):
+        """Does the shadow of a crown fall on the open ground between the camera and the explorer?"""
+        for i in range(7):
+            r = .33 * i * k
+            p = (x + r * cos(a * pi / 180), y, z - r * sin(a * pi / 180))
+            t = p[1] / SUN[1]
+            sx, sz = p[0] - SUN[0] * t, p[2] - SUN[2] * t
+            if -2.6 < sx < 1.6 and -1.0 < sz < 3.2: return True
+        return False
     # Crowns high above, seen when the view turns up.
     crowns = [(2.35, -2.6, 1.15), (-2.5, -3.6, 1.1)] + [(x, z, k) for _, x, z, _, k in far]
     for i, (x, z, k) in enumerate(crowns):
@@ -146,6 +155,7 @@ def build(s):
         for j in range(2):
             a = 180 * j + 47 * i
             if not sunny(x + 2 * cos(a * pi / 180), ground(x, z) + 6 * k, z - 2 * sin(a * pi / 180), 2.6): continue
+            if z < -12 and lit_front(x, ground(x, z) + (6.6 + .8 * j) * k, z, a, 3.0 * k): continue  # one huge far leaf would draw a hard triangle on the ground in front
             s.instance(f"Leafy Branch {1 + (i + j) % 2}", f"Crown {i + 1}.{j + 1}", (x, ground(x, z) + (6.6 + .8 * j) * k, z), (20 * j - 10, a, 14), 3.0 * k)
 
     # Light: sheets of sun between the trunks, a glow behind the ruin, and dust that drifts in it.
@@ -161,6 +171,8 @@ def build(s):
     hx, hy, hz = HAND
     s.tool("object_add_light", name="Lantern Light", kind="point", position=[hx, hy - .25, hz + .20], color=[1, .33, .05], intensity=3.0, range=5.0, castsShadows=False)
     s.tool("object_add_light", name="Lantern Pool", kind="point", position=[hx, hy - .40, hz + .36], color=[1, .33, .05], intensity=1.75, range=3.0, castsShadows=False)
+    # The lantern lights her from below. A little warm light from above keeps her nose from turning gray.
+    s.tool("object_add_light", name="Face Glow", kind="point", position=[.12, 1.32, .52], color=[1, .72, .46], intensity=.55, range=1.2, castsShadows=False)
     for name in ("Lantern Light", "Lantern Pool"): s.tool("object_reparent", object=name, parent="Lantern", preserveWorld=True)
     # Trees and the far wall keep most of the sky out of final pictures, while the live view lights every nook with it.
     # So half of the sky comes from soft lights without shadows, which reach both views alike.
