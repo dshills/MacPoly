@@ -3970,6 +3970,7 @@ typedef struct {
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_flag transparent; /* Transparent background (default false). */
+    const char *view_light; /* Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
     mp_integer width; /* Render width in pixels (16-4096, default 512). */
 } mp_tool_render_frame_settings;
 /* Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
@@ -3992,6 +3993,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_text(&w, "shadingMode", settings.shading_mode);
     mp_set_integer(&w, "spp", settings.spp);
     mp_set_flag(&w, "transparent", settings.transparent);
+    mp_set_text(&w, "viewLight", settings.view_light);
     mp_set_integer(&w, "width", settings.width);
     return mp_tool(scene, "render_frame", mp_end(&w));
 }

@@ -133,6 +133,8 @@ A figure also remembers the clip that was last shown for it, and plays it by its
 
 Hair made from a hairstyle keeps its settings, and the project then has the required feature `hair-styles.v1`. Groomed hair with curl, frizz or a braid has `groom-shape.v1`. Earlier versions of MacPoly refuse to open such a project. Groomed hair without them is written as before.
 
+A project can remember whether its pictures use the light of the view. It then has the required feature `view-light.v1`, and earlier versions of MacPoly refuse to open it. New projects that start with a look have it. Projects made before are written as before, and their pictures look the same. A scene with lights or a sky of its own always keeps them.
+
 Haze and fog of the air are saved with the project, which then has the required feature `haze.v1`. Earlier versions of MacPoly refuse to open such a project. They lost the haze on saving without a word, so it has to be set again in projects saved by them. Projects without haze are written as before.
 
 Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.

@@ -5478,6 +5478,8 @@ pub struct RenderFrameTool<'a> {
     pub spp: Option<i64>,
     /// Transparent background (default false).
     pub transparent: Option<bool>,
+    /// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+    pub view_light: Option<&'a str>,
     /// Render width in pixels (16-4096, default 512).
     pub width: Option<i64>,
 }
@@ -5500,6 +5502,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("shadingMode", &self.shading_mode);
         out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
+        out.optional("viewLight", &self.view_light);
         out.optional("width", &self.width);
     }
 }

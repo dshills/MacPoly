@@ -83,13 +83,14 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case outfits = "outfits.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
+    case viewLight = "view-light.v1"
     case haze = "haze.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .cadLink, .haze, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .cadLink, .haze, .viewLight, .projectPalette, .hairStyles, .outfits, .colorLinks, .groomShape, .realSize, .tintDepth, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -129,6 +130,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .outfits: return "Keep clothes adjustable."
         case .haze: return "Keep the haze and fog of the scene."
         case .groomShape: return "Curl, fray and braid groomed hair."
+        case .viewLight: return "Keep whether pictures use the light of the view."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .tintDepth: return "Color clear materials by how deep the light goes, as in honey."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
@@ -389,6 +391,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             for id in snapshot.cameraBackdropImageIDs where snapshot.images[id] == nil { throw PolyCoreError.imageNotFound(id) }
             features.append(.cameraOptics)
         }
+        if snapshot.renderSettings.viewLight != nil { features.append(.viewLight) }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }

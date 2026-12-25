@@ -1530,6 +1530,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
             feedDouble(realistic.motionBlurShutter)
         }
+        if let light = renderSettings.viewLight { feedTag("view-light.v1"); feedBool(light) }
 
         // Unknown optional JSON members sorted by key
         feedTag("unknownOptionalJSON")

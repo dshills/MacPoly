@@ -3208,6 +3208,8 @@ export interface RenderFrameTool {
   readonly spp?: number;
   /** Transparent background (default false). */
   readonly transparent?: boolean;
+  /** Light a scene that has no lights or sky of its own with one of the app's looks. */
+  readonly viewLight?: "gallery" | "galleryNight" | "goldenHour" | "goldenHourNight" | "showroom" | "showroomNight";
   /** Render width in pixels (16-4096, default 512). */
   readonly width?: number;
 }

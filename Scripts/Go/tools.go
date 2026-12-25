@@ -4680,6 +4680,8 @@ type RenderFrameTool struct {
 	Spp *int `json:"spp,omitempty"`
 	// Transparent background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
+	// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+	ViewLight *string `json:"viewLight,omitempty"`
 	// Render width in pixels (16-4096, default 512).
 	Width *int `json:"width,omitempty"`
 }

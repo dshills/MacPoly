@@ -668,6 +668,7 @@ internal struct MCPToolRegistry: Sendable {
                 "focusDistance": MCPSchemaBuilder.number("Focus distance in meters. Defaults to the camera's, then the project's."),
                 "aovDir": MCPSchemaBuilder.string("Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff)."),
                 "transparent": MCPSchemaBuilder.boolean("Transparent background (default false)."),
+                "viewLight": MCPSchemaBuilder.string("Light a scene that has no lights or sky of its own with one of the app's looks.", enumValues: ViewLight.names),
                 "outputPath": MCPSchemaBuilder.string("Optional file path to save the rendered PNG."),
                 "includeBase64Image": MCPSchemaBuilder.boolean("Return the picture itself (default true).")
             ])
@@ -6886,7 +6887,14 @@ internal struct MCPToolRegistry: Sendable {
     // MARK: - 39-43: Visual Feedback, Rendering & Exchange Handlers
 
     private func handleRenderFrame(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let snapshot = await host.readSnapshot()
+        var snapshot = await host.readSnapshot()
+        if let light = args["viewLight"]?.stringValue {
+            guard let lit = ViewLight.lit(snapshot, named: light) else {
+                throw MCPToolError(code: "INVALID_VIEW_LIGHT", message: "Unknown light '\(light)'.",
+                                   suggestedAction: "Use one of: \(ViewLight.names.joined(separator: ", ")).")
+            }
+            snapshot = lit
+        }
         let width = args["width"]?.intValue ?? 512
         let height = args["height"]?.intValue ?? 512
         let samples = args["samples"]?.intValue ?? 1

@@ -11505,6 +11505,18 @@
             "description" : "Transparent background (default false).",
             "type" : "boolean"
           },
+          "viewLight" : {
+            "description" : "Light a scene that has no lights or sky of its own with one of the app's looks.",
+            "enum" : [
+              "gallery",
+              "galleryNight",
+              "goldenHour",
+              "goldenHourNight",
+              "showroom",
+              "showroomNight"
+            ],
+            "type" : "string"
+          },
           "width" : {
             "description" : "Render width in pixels (16-4096, default 512).",
             "type" : "integer"
