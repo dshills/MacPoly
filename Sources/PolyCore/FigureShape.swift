@@ -36,22 +36,6 @@ public struct FigureShape: Sendable, Hashable, Codable {
     }
 }
 
-/// Looks that a face takes with one click. Each is a slider beside the face, so that it blends with everything else and can be animated.
-public enum FaceLook: String, Sendable, CaseIterable, Codable, Identifiable {
-    case calm, smirk, fierce
-    public var id: String { rawValue }
-    public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
-
-    /// How far each expression goes. Left and right are the character's own.
-    var amounts: [(FaceExpression, Double)] {
-        switch self {
-        case .calm: []
-        case .smirk: [(.mouthSmileLeft, 1), (.mouthSmileRight, 0.25), (.eyeSquintLeft, 0.7), (.eyeSquintRight, 0.5), (.browOuterUpLeft, 0.5)]
-        case .fierce: [(.browDownLeft, 1), (.browDownRight, 1), (.eyeSquintLeft, 0.9), (.eyeSquintRight, 0.9), (.mouthFrownLeft, 0.9), (.mouthFrownRight, 0.9)]
-        }
-    }
-}
-
 public extension DocumentSnapshot {
     /// Shapes the face of a figure that is there already, in one undo step. Everything that was changed by hand stays: each point only moves by what the new settings change.
     func faceCommand(_ face: FaceShape, on id: ObjectID) throws -> DocumentCommand {
