@@ -40,6 +40,13 @@ final class ScriptToolsTests: XCTestCase {
         XCTAssertTrue(saved == built, "The text differs.")
     }
 
+    /// The guide for agents says how many tools there are.
+    func testTheGuideCountsTheTools() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appending(path: "docs/MCP.md")
+        let said = try XCTUnwrap(String(contentsOf: file, encoding: .utf8).firstMatch(of: /(\d+) Native MCP Tools/)).1
+        XCTAssertEqual(Int(said), MCPToolRegistry.allSchemas.count, "Write the new number at the top of docs/MCP.md.")
+    }
+
     /// The reply of one tool, or a failed test.
     @discardableResult
     private func tool(_ session: inout ScriptSession, _ name: String, _ settings: String = "{}", line: UInt = #line) throws -> [String: Any] {
@@ -293,7 +300,7 @@ final class ScriptToolsTests: XCTestCase {
         for (name, settings) in [("render_frame", #"{"outputPath":"a.png"}"#), ("mesh_sculpt_stroke", #"{"object":"A","brush":"draw","points":[[0,0,0]],"stampPath":"/etc/hosts"}"#),
                                  ("light_edit", #"{"action":"set","light":"Key","profilePath":"/etc/lamp.ies"}"#), ("light_edit", #"{"action":"set","light":"Key","picturePath":"a.png"}"#),
                                  ("scene_reference_picture", #"{"action":"add","path":"~/Pictures/a.png"}"#),
-                                 ("move_transfer", #"{"to":"A","path":"~/Downloads/a.bvh"}"#)] {
+                                 ("move_transfer", #"{"to":"A","path":"~/Downloads/a.bvh"}"#), ("move_transfer", #"{"to":"A","path":"~/Movies/a.mov"}"#)] {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data(settings.utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }
         XCTAssertEqual(try tools.prepare("object_add_light", settings: Data("{}".utf8)).folders, [])

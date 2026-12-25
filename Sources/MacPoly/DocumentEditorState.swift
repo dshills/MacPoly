@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -69,7 +70,7 @@ public enum ModalToolSession: Sendable, Equatable {
         proportionalRadius: Double
     )
     case extrude(objectID: ObjectID, faceIDs: [UInt64], distance: Double, individual: Bool = false)
-    case inset(objectID: ObjectID, faceIDs: [UInt64], thickness: Double, depth: Double)
+    case inset(objectID: ObjectID, faceIDs: [UInt64], thickness: Double, depth: Double, individual: Bool = false)
     case bevel(objectID: ObjectID, edgeIDs: [UInt64], width: Double, segments: Int)
     case loopCut(objectID: ObjectID, startEdgeID: UInt64, cutCount: Int, slide: Double)
     case knife(first: Double, active: Double)
@@ -78,6 +79,7 @@ public enum ModalToolSession: Sendable, Equatable {
     /// `field` counts through the values that dragging and typing change.
     case tool(MeshTool, values: MeshToolValues, field: Int)
     case budget(TriangleBudgetSession)
+    case volumeMesh(VolumeMeshSession)
 
     public var title: String {
         switch self {
@@ -91,6 +93,7 @@ public enum ModalToolSession: Sendable, Equatable {
         case .vertexSlide: return "Vertex Slide"
         case .tool(let tool, _, _): return tool.title
         case .budget: return "Triangle Budget"
+        case .volumeMesh(let session): return session.title
         }
     }
 
@@ -161,10 +164,13 @@ public final class DocumentEditorState {
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
     var quadRemeshRequest: QuadRemeshRequest?
-    @ObservationIgnored var budgetJob: Task<Void, Never>?
+    @ObservationIgnored var previewJob: Task<Void, Never>?
+    /// The scene as it was when a mesh began to turn into fog.
+    @ObservationIgnored var fogSource: RenderPacket?
     public var workspaceSplit = WorkspaceSplit()
     public let evaluator: SceneEvaluator
     @ObservationIgnored private lazy var previews = ScenePreviewSession(evaluator: evaluator)
+    @ObservationIgnored private var particleUpdates: AnyCancellable?
     @ObservationIgnored private var playbackEvaluation: Task<Void, Never>?
     public let preferences: UserPreferences
     public weak var undoManager: UndoManager?
@@ -187,7 +193,9 @@ public final class DocumentEditorState {
     public var isTurntableActive: Bool = false
     public var isPieMenuOpen: Bool = false
     public var pieMenuOrigin: CGPoint? = nil
-    public var shadingMode: ShadingMode = .solid
+    public var shadingMode: ShadingMode = .solid {
+        didSet { if shadingMode == .pathTraced, oldValue == .pathTraced, tracingStopped { onRetryTracing?() } }
+    }
     @ObservationIgnored var viewSwitch = ViewSwitch()
     /// Whether the scene stood on the stage when it was last shown. Nil before the first time.
     @ObservationIgnored var stoodOnStage: Bool?
@@ -207,11 +215,18 @@ public final class DocumentEditorState {
     public var pathTraceSampleCount: Int = 0
     /// The view shows its normal picture because ray tracing failed again and again.
     public var tracingStopped = false
+    /// It stopped because the graphics chip was reset again and again.
+    var tracingStoppedByResets = false
+    let tracingReset = GraphicsResetNotice(GraphicsResetNotice.liveView, isLive: true)
     // Keep the export default independent of the automatic preview choice.
     private(set) var chosenRenderEngine: RenderEngineKind?
     public var renderEngine: RenderEngineKind {
         get { chosenRenderEngine ?? .raster }
-        set { chosenRenderEngine = newValue }
+        set {
+            let isAgain = chosenRenderEngine == newValue
+            chosenRenderEngine = newValue
+            if isAgain, newValue == .pathTracer, tracingStopped { onRetryTracing?() }
+        }
     }
     var hasTransientRenderChanges: Bool {
         hasActivePreview || sculptPreviewMeshOverride != nil || activePaintStroke != nil
@@ -228,16 +243,23 @@ public final class DocumentEditorState {
     }
     public var xRayEnabled: Bool = false
     public var overlayOptions: OverlayOptions = OverlayOptions()
+    /// Shows baked light instead of the lamps, in the view with scene light.
+    var showsBakedLight = false
     /// Nothing is drawn over the work while an agent builds and the person watches.
     var shownOverlays: OverlayOptions {
         if agent?.isQuiet == true { return .none }
-        guard case .budget(let session) = modalSession else { return overlayOptions }
+        let showsTriangles: Bool
+        switch modalSession {
+        case .budget(let session): showsTriangles = session.showsTriangles
+        case .volumeMesh(let session): showsTriangles = session.showsTriangles
+        default: return overlayOptions
+        }
         // The shape is what counts here, so bones and handles make room for the triangles.
         var options = overlayOptions
         options.showIcons = false
         options.showOutlines = false
         options.showGizmos = false
-        options.showWireframeOverlay = session.showsTriangles
+        options.showWireframeOverlay = showsTriangles
         return options
     }
     public var snapSettings: SnapSettings = SnapSettings() {
@@ -345,6 +367,7 @@ public final class DocumentEditorState {
     public var isTexturePaintModeEnabled: Bool { paint.isOn || colorPaint.isOn }
     var activePaintStroke: (any PaintPreviewSource)? { paint.activeStroke }
     let physicsCanvas = PhysicsCanvas()
+    let effectsCanvas = EffectsCanvas()
     let volumeCanvas = VolumeCanvas()
     /// The joint that the canvas handles and Delete act on, with its settings open in the inspector. Choosing objects lets go of it.
     public var selectedPhysicsJointID: UUID? {
@@ -357,6 +380,7 @@ public final class DocumentEditorState {
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
     let textureSets = TextureSetSession()
+    let lightBakes = LightBakeSession()
     @ObservationIgnored private var showedPaint = false
     /// The copy an agent's script is working on. The canvas shows it, and the project stays as it is.
     @ObservationIgnored var scriptDraft: DocumentSnapshot? {
@@ -366,6 +390,7 @@ public final class DocumentEditorState {
         }
     }
     let physics = PhysicsController()
+    let effects = EffectsController()
     let volumes = VolumeController()
     let motionCache = MotionCacheController()
     let materialNodes = MaterialNodeSession()
@@ -494,7 +519,8 @@ public final class DocumentEditorState {
         let history = TransactionHistory(initialSnapshot: initialSnapshot)
         self.history = history
         self.sessionReports = history.enableReports()
-        self.evaluator = SceneEvaluator()
+        // The canvas never waits for particles. Renders and exports have evaluators of their own, which do.
+        self.evaluator = SceneEvaluator(particles: .nearest)
         self.snapshot = initialSnapshot
         self.selection = initialSnapshot.defaultInitialSelection
         self.editorCamera = EditorCameraState(persisted: preferences.lastEditorCamera)
@@ -512,6 +538,10 @@ public final class DocumentEditorState {
         }
 
         materialNodes.editor = self
+        particleUpdates = NotificationCenter.default.publisher(for: ParticleStore.didChange).sink { [weak self] _ in
+            // Always posted on the main queue.
+            MainActor.assumeIsolated { self?.showSolvedParticles() }
+        }
         reevaluateScene()
     }
 
@@ -699,7 +729,9 @@ public final class DocumentEditorState {
         cancelMapBake()
         wear.cancel()
         textureSets.cancel()
+        lightBakes.cancel()
         physics.close()
+        effects.close()
         volumes.close()
         materialNodes.close()
         rig.close()
@@ -708,7 +740,16 @@ public final class DocumentEditorState {
         previews.close()
         playbackEvaluation?.cancel()
         playbackEvaluation = nil
+        particleUpdates = nil
+        ParticleStore.shared.forget(history.committedSnapshot.documentID)
         evaluator.clearCaches()
+    }
+
+    /// Particles are solved in the background, and more of them are ready now.
+    private func showSolvedParticles() {
+        // Playback asks for its next frame anyway, and a paint stroke is not interrupted: its end draws the scene again.
+        guard !isPlaying, activePaintStroke == nil, currentPacket?.awaitsParticles == true else { return }
+        refreshScene(deferred: true)
     }
 
     @ObservationIgnored private let visibleParts = VisiblePartCache()
@@ -904,6 +945,8 @@ public final class DocumentEditorState {
                     worldMatrix: worldMat,
                     isSelected: isSel
                 ))
+            case .empty where obj.forceField != nil && overlayOptions.showPhysics:
+                break // Its own symbol is drawn with the physics shapes.
             // The outline of its box stands for smoke, fire and fog.
             case .empty where obj.volume != nil && showsVolumeBoxes: break
             case .empty:
@@ -2665,12 +2708,18 @@ public final class DocumentEditorState {
         activeTool = .inset
         modalSession = .inset(objectID: activeID, faceIDs: faces, thickness: initialThickness, depth: depth)
         updateInsetPreview(thickness: initialThickness, depth: depth)
+        // Faces around a corner have no common border, but each can have its own.
+        if editPreviewError != nil, selection.componentCount(in: .face) > 1 {
+            updateInsetPreview(thickness: initialThickness, depth: depth, individual: true)
+            if editPreviewError != nil { updateInsetPreview(thickness: initialThickness, depth: depth, individual: false) }
+        }
     }
 
-    public func updateInsetPreview(thickness: Double, depth: Double) {
-        guard case .inset(let oid, let faceIDs, _, _) = modalSession else { return }
-        modalSession = .inset(objectID: oid, faceIDs: faceIDs, thickness: thickness, depth: depth)
-        previewMeshEdit(.inset(thickness: thickness, depth: depth))
+    public func updateInsetPreview(thickness: Double, depth: Double, individual: Bool? = nil) {
+        guard case .inset(let oid, let faceIDs, _, _, let before) = modalSession else { return }
+        let each = individual ?? before
+        modalSession = .inset(objectID: oid, faceIDs: faceIDs, thickness: thickness, depth: depth, individual: each)
+        previewMeshEdit(.inset(thickness: thickness, depth: depth, individual: each))
     }
 
     public func beginBevelPreview(initialWidth: Double = 0.08, segments: Int = 2) {
@@ -2829,7 +2878,7 @@ public final class DocumentEditorState {
     public func commitModalSession() -> Bool {
         if curve.isAdjusting { return curve.finishAdjusting(editor: self) }
         guard modalSession != nil else { return false }
-        if holdsTriangleBudget() { return false }
+        if holdsTriangleBudget() || holdsVolumeMesh() { return false }
         if let editPreviewError {
             reportTransientError(editPreviewError)
             return false
@@ -2844,6 +2893,7 @@ public final class DocumentEditorState {
         let result = history.commitPreview(policy: .warn)
         if result.isCommitted {
             modalSession = nil
+            fogSource = nil
             defer { rememberPreview() }
             let ok = handleHistoryCommitResult(result, retryCommand: nil)
             if ok, !moved.isEmpty { noteMove(of: moved) }
@@ -2879,7 +2929,8 @@ public final class DocumentEditorState {
             return
         }
         guard modalSession != nil || history.hasActivePreview else { return }
-        budgetJob?.cancel()
+        previewJob?.cancel()
+        fogSource = nil
         resetEditInput()
         modalSession = nil
         lastAction.preview = nil
@@ -4159,7 +4210,12 @@ public final class DocumentEditorState {
         guard !graphs.isEmpty else { return false }
         let lost = snapshot.geometryKeysLost(to: snapshot.followingGroupEdits(graphs))
         if let lost, !confirmRemovingKeys(lost.names) { return false }
-        return commit(snapshot.settingGeometryGraphs(graphs, label: label, removingKeys: lost != nil))
+        let before = snapshot
+        guard commit(snapshot.settingGeometryGraphs(graphs, label: label, removingKeys: lost != nil)) else { return false }
+        if let name = before.libraryGroupLeftBehind(by: graphs) {
+            statusBannerMessage = "This object has its own version of “\(name)”. The one in the library stays as it was."
+        }
+        return true
     }
 
     private func confirmRemovingKeys(_ names: [String]) -> Bool {
@@ -4522,6 +4578,7 @@ public final class DocumentEditorState {
             if let id = selection.activeObjectID ?? selection.selectedObjectIDs.first { editAsset(.object(id)) }
         case "asset.addPose": addPoseAsset()
         case "asset.addNodes": addNodesAsset()
+        case "asset.addGroup": addGroupAsset()
         case "asset.browse": onBrowseAssets?()
         case "edit.batchRename":
             Task { @MainActor [weak self] in
@@ -4625,8 +4682,10 @@ public final class DocumentEditorState {
         case "render.currentFrame": setWorkspace(.render)
         case _ where id.hasPrefix("camera."): runCameraCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("colors."): colorPaint.run(String(id.dropFirst(7)), editor: self)
+        case _ where id.hasPrefix("palette."): PaletteActions.command(String(id.dropFirst(8)), self)
         case _ where id.hasPrefix("motion."): runMotionCommand(String(id.dropFirst(7)))
         case _ where id.hasPrefix("physics."): runPhysicsCommand(String(id.dropFirst(8)))
+        case _ where id.hasPrefix("effects."): runEffectCommand(String(id.dropFirst(8)))
         case _ where id.hasPrefix("volume."): runVolumeCommand(String(id.dropFirst(7)))
         default: break
         }

@@ -492,6 +492,8 @@ public struct RenderPacket: Sendable {
     /// Shared only by camera reprojections of this exact immutable scene.
     /// Screen-space resources and picks must still use packetIdentity.
     public internal(set) var sceneIdentity: UUID
+    /// True while a nearby frame of some particles stands in for this one. `ParticleStore.didChange` tells when to evaluate again.
+    public internal(set) var awaitsParticles = false
     public let documentID: DocumentID
     public let documentRevision: UInt64
     public let packetSerial: UInt64
@@ -504,11 +506,12 @@ public struct RenderPacket: Sendable {
     public let shaderAOVs: [ShaderAOV]
     public let filmColor: FilmColorConfiguration?
     public let calibratedLighting: Bool
+    public let realisticSurfaces: Bool
     public let environment: EnvironmentSettings
     public let meshes: [String: EvaluatedRenderMesh]
     public let instances: [RenderInstance]
     /// Contiguous, nonoverlapping pick ranges in ascending emission order.
-    public let instanceBatches: [RenderInstanceBatch]
+    public internal(set) var instanceBatches: [RenderInstanceBatch]
     public let realizedSources: [ObjectID: [RealizedGeometry.Source]]
     public let pickIDToObjectID: [UInt32: ObjectID]
     public let materials: [MaterialID: MaterialResource]
@@ -539,6 +542,7 @@ public struct RenderPacket: Sendable {
         shaderAOVs: [ShaderAOV] = [],
         filmColor: FilmColorConfiguration? = nil,
         calibratedLighting: Bool = false,
+        realisticSurfaces: Bool = false,
         meshes: [String: EvaluatedRenderMesh],
         instances: [RenderInstance],
         pickIDToObjectID: [UInt32: ObjectID],
@@ -568,6 +572,7 @@ public struct RenderPacket: Sendable {
         self.lights = lights
         self.environment = environment
         self.calibratedLighting = calibratedLighting
+        self.realisticSurfaces = realisticSurfaces
         self.shaderAOVs = shaderAOVs
         self.filmColor = filmColor
         self.meshes = meshes

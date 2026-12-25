@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import PolyCore
 
 public enum ExchangeFormat: String, Sendable, CaseIterable, Codable {
     case glb, gltf, obj, usd, usda, usdc, usdz, stl, ply, abc, fbx, svg, vdb, spz
@@ -126,19 +127,32 @@ public struct ExchangeRoot: Sendable {
         }
         guard !names.isEmpty, names.count <= 128 else { throw invalid }
         var fd = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { throw invalid }
+        guard fd >= 0 else {
+            let code = errno
+            FileFault.record("open", path: root.path, code: code)
+            throw invalid
+        }
         defer { if fd >= 0 { Darwin.close(fd) } }
         var url = root
         for (i, name) in names.enumerated() {
             let flags = O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK | (i+1 == names.count ? 0 : O_DIRECTORY)
             let next = Darwin.openat(fd, name, flags)
-            guard next >= 0 else { throw invalid }
+            guard next >= 0 else {
+                let code = errno
+                FileFault.record("openat", path: url.appendingPathComponent(name).path, code: code)
+                throw invalid
+            }
             Darwin.close(fd)
             fd = next
             url.appendPathComponent(name)
         }
         var info = stat()
-        guard Darwin.fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw invalid }
+        guard Darwin.fstat(fd, &info) == 0 else {
+            let code = errno
+            FileFault.record("fstat", path: url.path, code: code)
+            throw invalid
+        }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw invalid }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         fd = -1
         return (handle, url, Int(info.st_size))

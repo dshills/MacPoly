@@ -393,6 +393,7 @@ export interface MeshPaintColorsFields {
   wholeFaces?: boolean;
   mirror?: boolean;
   faces?: readonly number[];
+  paletteColor?: string;
 }
 
 /** What mesh.paintColors returns. */
@@ -510,6 +511,72 @@ export interface VolumeObstacleFields {
 export interface VolumeRemoveSourceFields {
   id: string;
   sourceID: string;
+}
+
+/** The fields of particles.set. */
+export interface ParticlesSetFields {
+  id: string;
+  starter?: "sparks" | "droplets" | "snow" | "bubbles" | "embers" | "burst";
+  settings?: object;
+}
+
+/** The fields of particles.remove. */
+export interface ParticlesRemoveFields {
+  id: string;
+}
+
+/** The fields of force.add. */
+export interface ForceAddFields {
+  id: string;
+  name: string;
+  kind: "wind" | "vortex" | "attraction" | "turbulence";
+  nearID?: string;
+  settings?: object;
+}
+
+/** What force.add returns. */
+export interface ForceAddResult {
+  id: string;
+}
+
+/** The fields of force.set. */
+export interface ForceSetFields {
+  id: string;
+  kind?: "wind" | "vortex" | "attraction" | "turbulence";
+  settings?: object;
+}
+
+/** The fields of force.remove. */
+export interface ForceRemoveFields {
+  id: string;
+}
+
+/** The fields of shatter.break. */
+export interface ShatterBreakFields {
+  id: string;
+  settings?: object;
+}
+
+/** What shatter.break returns. */
+export interface ShatterBreakResult {
+  pieces: string[];
+  mass: number;
+}
+
+/** The fields of shatter.set. */
+export interface ShatterSetFields {
+  id: string;
+  settings: object;
+}
+
+/** The fields of shatter.restore. */
+export interface ShatterRestoreFields {
+  id: string;
+}
+
+/** What shatter.restore returns. */
+export interface ShatterRestoreResult {
+  id: string;
 }
 
 /** What rigs.list returns. */
@@ -667,6 +734,10 @@ export interface CharacterAddFields {
   belt?: Color;
   eyeWhites?: Color;
   pupils?: Color;
+  brows?: Color;
+  mouth?: Color;
+  expressions?: boolean;
+  blinks?: boolean;
   translation?: Vector;
   turnDegrees?: number;
   moves?: readonly string[];
@@ -681,7 +752,31 @@ export interface CharacterAddResult {
   name: string;
   skeletonID: string;
   clips: Json[];
+  expressions: string[];
   grip?: Json;
+  gunGrip?: Json[];
+}
+
+/** The fields of character.hair. */
+export interface CharacterHairFields {
+  id: string;
+  skeletonID: string;
+  style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
+  finish?: "locks" | "cards" | "strands";
+  length?: number;
+  volume?: number;
+  parting?: number;
+  curl?: number;
+  mess?: number;
+  density?: number;
+  seed?: number;
+  color?: Color;
+}
+
+/** What character.hair returns. */
+export interface CharacterHairResult {
+  id: string;
+  triangles: number;
 }
 
 /** The fields of character.moves. */
@@ -699,6 +794,29 @@ export interface CharacterMovesFields {
 export interface CharacterMovesResult {
   clips: Json[];
   grip?: Json;
+  gunGrip?: Json[];
+}
+
+/** The fields of character.gun. */
+export interface CharacterGunFields {
+  skeletonID: string;
+  ids: readonly string[];
+  gun: "rifle" | "pistol";
+  moves?: readonly string[];
+  style?: "natural" | "bouncy" | "heavy";
+  speed?: number;
+  fps?: number;
+  replace?: boolean;
+}
+
+/** What character.gun returns. */
+export interface CharacterGunResult {
+  gunID: string;
+  boltID: string;
+  magazineID: string;
+  isNew: boolean;
+  hidden: string[];
+  clips: Json[];
 }
 
 /** The fields of motion.check. */
@@ -953,6 +1071,31 @@ export interface MaterialClearTextureFields {
   channel: "baseColor" | "normal" | "occlusion" | "metallicRoughness" | "emissive";
 }
 
+/** What palette.get returns. */
+export interface PaletteGetResult {
+  hasPalette: boolean;
+  look?: string;
+  looks: string[];
+  colors: Json[];
+  paintedObjects?: string[];
+}
+
+/** The fields of palette.edit. */
+export interface PaletteEditFields {
+  collect?: boolean;
+  swatches?: Json[];
+  looks?: Json[];
+  look?: string;
+  links?: Json[];
+  fills?: Json[];
+  remove?: boolean;
+}
+
+/** What palette.edit returns. */
+export interface PaletteEditResult {
+  notes: string[];
+}
+
 /** The fields of textures.combine. */
 export interface TexturesCombineFields {
   ids: readonly string[];
@@ -982,6 +1125,27 @@ export interface TexturesBakeResult {
   images: Json;
   notes: string[];
   sets: Json[];
+}
+
+/** The fields of textures.bakeLight. */
+export interface TexturesBakeLightFields {
+  ids: readonly string[];
+  name?: string;
+  settings?: object;
+}
+
+/** What textures.bakeLight returns. */
+export interface TexturesBakeLightResult {
+  imageID: string;
+  materialIDs: string[];
+  width: number;
+  height: number;
+  notes: string[];
+}
+
+/** The fields of textures.removeLight. */
+export interface TexturesRemoveLightFields {
+  ids: readonly string[];
 }
 
 /** The fields of modifiers.list. */
@@ -1718,7 +1882,7 @@ export class Commands extends Session {
     await this.command("mesh.removeLayer", fields);
   }
 
-  /** Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+  /** Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color. */
   async meshPaintColors(fields: MeshPaintColorsFields): Promise<MeshPaintColorsResult> {
     return (await this.command("mesh.paintColors", fields)) as unknown as MeshPaintColorsResult;
   }
@@ -1781,6 +1945,46 @@ export class Commands extends Session {
   /** Takes a mesh out of the emitters and obstacles of smoke or fire. */
   async volumeRemoveSource(fields: VolumeRemoveSourceFields): Promise<void> {
     await this.command("volume.removeSource", fields);
+  }
+
+  /** Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further. */
+  async particlesSet(fields: ParticlesSetFields): Promise<void> {
+    await this.command("particles.set", fields);
+  }
+
+  /** Stops a mesh from giving off particles. */
+  async particlesRemove(fields: ParticlesRemoveFields): Promise<void> {
+    await this.command("particles.remove", fields);
+  }
+
+  /** Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it. */
+  async forceAdd(fields: ForceAddFields): Promise<ForceAddResult> {
+    return (await this.command("force.add", fields)) as unknown as ForceAddResult;
+  }
+
+  /** Changes a force, or turns an empty object into one. */
+  async forceSet(fields: ForceSetFields): Promise<void> {
+    await this.command("force.set", fields);
+  }
+
+  /** Makes a force a plain empty object again. */
+  async forceRemove(fields: ForceRemoveFields): Promise<void> {
+    await this.command("force.remove", fields);
+  }
+
+  /** Breaks a closed mesh into solid pieces that are ready for physics, and hides the original. */
+  async shatterBreak(fields: ShatterBreakFields): Promise<ShatterBreakResult> {
+    return (await this.command("shatter.break", fields)) as unknown as ShatterBreakResult;
+  }
+
+  /** Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original. */
+  async shatterSet(fields: ShatterSetFields): Promise<void> {
+    await this.command("shatter.set", fields);
+  }
+
+  /** Deletes the pieces and brings the original back as it was. */
+  async shatterRestore(fields: ShatterRestoreFields): Promise<ShatterRestoreResult> {
+    return (await this.command("shatter.restore", fields)) as unknown as ShatterRestoreResult;
   }
 
   /** Lists the armatures in the project. */
@@ -1853,14 +2057,24 @@ export class Commands extends Session {
     await this.command("rig.driveShape", fields);
   }
 
-  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear. */
+  /** Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear. */
   async characterAdd(fields: CharacterAddFields): Promise<CharacterAddResult> {
     return (await this.command("character.add", fields)) as unknown as CharacterAddResult;
   }
 
-  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+  /** Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
+  async characterHair(fields: CharacterHairFields): Promise<CharacterHairResult> {
+    return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
+  }
+
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */
   async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
     return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
+  }
+
+  /** Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden. */
+  async characterGun(fields: CharacterGunFields): Promise<CharacterGunResult> {
+    return (await this.command("character.gun", fields)) as unknown as CharacterGunResult;
   }
 
   /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */
@@ -1968,6 +2182,16 @@ export class Commands extends Session {
     await this.command("material.clearTexture", fields);
   }
 
+  /** Reads the palette of the project: its colors, its looks and what follows them. */
+  async paletteGet(): Promise<PaletteGetResult> {
+    return (await this.command("palette.get")) as unknown as PaletteGetResult;
+  }
+
+  /** Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away. */
+  async paletteEdit(fields: PaletteEditFields = {}): Promise<PaletteEditResult> {
+    return (await this.command("palette.edit", fields)) as unknown as PaletteEditResult;
+  }
+
   /** Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own. */
   async texturesCombine(fields: TexturesCombineFields): Promise<TexturesCombineResult> {
     return (await this.command("textures.combine", fields)) as unknown as TexturesCombineResult;
@@ -1976,6 +2200,16 @@ export class Commands extends Session {
   /** Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
   async texturesBake(fields: TexturesBakeFields): Promise<TexturesBakeResult> {
     return (await this.command("textures.bake", fields)) as unknown as TexturesBakeResult;
+  }
+
+  /** Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are. */
+  async texturesBakeLight(fields: TexturesBakeLightFields): Promise<TexturesBakeLightResult> {
+    return (await this.command("textures.bakeLight", fields)) as unknown as TexturesBakeLightResult;
+  }
+
+  /** Takes baked light and its UV map away again. */
+  async texturesRemoveLight(fields: TexturesRemoveLightFields): Promise<void> {
+    await this.command("textures.removeLight", fields);
   }
 
   /** Lists the modifiers of an object, first to last. */

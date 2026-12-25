@@ -86,6 +86,7 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `objects.set` | `ids`, [`visible`, `renderVisible`, `locked`], and [`part`: `place`, `light` or `camera`, with `settings`]. Gives back the `ids` that changed and those `skipped`. |
 | `objects.material` | `ids`, [`slot`], and `materialID` to assign or `settings` to change the materials they have |
 | `objects.modifier` | `ids`, `kind`, [`index` among those of this kind, `enabled`, `settings`] |
+| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`] |
 | `scene.arrange` | [`ids`, `collectionIDs`], `place` (`inside`, `before`, `after`), and `toObjectID` or `toCollectionID` |
 | `modifier.remove`, `modifier.apply` | `id`, `modifierID`. Apply also bakes every modifier above it. |
 | `volume.add` | `id`, `name`, `kind` (`smoke`, `fire`, `fog`), [`translation`, `settings`] |
@@ -93,12 +94,20 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `volume.emitter` | `id`, `sourceID`, [`enabled`, `settings`] |
 | `volume.obstacle` | `id`, `sourceID`, [`enabled`] |
 | `volume.removeSource` | `id`, `sourceID` |
+| `particles.set` | `id`, [`starter` (`sparks`, `droplets`, `snow`, `bubbles`, `embers`, `burst`), `settings`] |
+| `force.add` | `id`, `name`, `kind` (`wind`, `vortex`, `attraction`, `turbulence`), [`nearID`, `settings`] |
+| `force.set` | `id`, [`kind`, `settings`] |
+| `shatter.break` | `id`, [`settings`] |
+| `shatter.set` | `id` of a piece or the original, `settings`: `strength`, `mass` |
+| `particles.remove`, `force.remove`, `shatter.restore` | `id` |
 | `key.move`, `key.scale`, `key.handle`, `key.remove` | Keys by [`clipID`, `ownerID`, `curves`, `keys`, `fromFrame`, `toFrame`], and [`frames`, `value`, `axes`] to move, `pivotFrame` and `factor` to scale, or `side`, `slope`, [`axis`, `weight`, `aligned`] to turn a handle |
 | `curve.edit` | `operation`: `insert`, `interpolation`, `ease`, `copy`, `cut`, `duplicate`, `extrapolation`, `addModifier` or `clearModifiers`, with keys chosen the same way |
 | `marker.edit` | `operation` (`add`, `update`, `remove`), `markerID`, [`clipID`, `name`, `frame`, `cameraID`, `clearCamera`] |
 | `clip.set` | [`clipID`, `name`, `startFrame`, `endFrame`] |
-| `mesh.paintColors` | `id`, `positions` (three numbers for each place in the world), `radius`, [`strength`, `hardness`, `color` (linear), `mode`: `paint`, `erase` or `smooth`, `wholeFaces`, `mirror`, `faces`] |
+| `mesh.paintColors` | `id`, `positions` (three numbers for each place in the world), `radius`, [`strength`, `hardness`, `color` (linear), `mode`: `paint`, `erase` or `smooth`, `wholeFaces`, `mirror`, `faces`, `paletteColor` in place of `color`] |
 | `mesh.fillColors` | `id`, `color` (linear), [`faces`] |
+| `palette.get` | none |
+| `palette.edit` | [`look`, `looks` (`name`, `like`, `rename`, `remove`), `swatches` (`name`, `color` as `#6b4a2f`, `roughness`, `metallic`, `looks`, `rename`, `remove`), `links` (`material`, `color`), `fills` (`object`, `color`, `faces`), `collect`, `remove`] |
 | `document.export` | `stem`, `format`, [`ids`, `frame`, `sidecars`] |
 
 Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and `emissive`.
@@ -118,6 +127,8 @@ Texture channels are `baseColor`, `normal`, `occlusion`, `metallicRoughness` and
 Material settings are `baseColor` (RGBA), `metallic`, `roughness`, `normalScale`, `occlusionStrength`, `emissive`, `doubleSided`, `clearcoat`, `clearcoatRoughness`, `sheenColor`, `sheenRoughness`, `transmission`, `ior`, `dispersion`, `iridescence`, `iridescenceThicknessNM`, `surfacePattern`, `patternScale`, `subsurface`, `subsurfaceColor`, `alphaMode` (`opaque`, `mask`, `blend`) and `alphaCutoff` (mask only).
 
 Settings of smoke, fire and fog have the names of the MCP `scene_volume` tool, and the app checks both in the same place. An emitter takes `smoke`, `heat`, `fuel`, `speed`, `inheritsMotion`, `startFrame` and `endFrame`. Smoke and fire show after a bake, which only the tool `volume_bake` makes.
+
+Settings of particles, forces and shattering have the names of the MCP tools `object_particles`, `force_field` and `object_shatter`, and the app checks both in the same place. `sizeOverLife` and `colorOverLife` are one flat list of numbers: life and factor, or life, red, green, blue and opacity, for each point.
 
 Modifier kinds and settings use the names of the MCP `modifier_add` tool.
 

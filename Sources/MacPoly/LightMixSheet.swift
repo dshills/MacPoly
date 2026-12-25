@@ -217,7 +217,7 @@ struct LightMixSheet: View {
     }
 
     private func detail(_ name: String) -> String {
-        if name == LightGroupPasses.other { return "Sky, glowing surfaces and lights without a group" }
+        if name == LightGroupPasses.other { return "The sky and everything else" }
         let lamps = (groups[name] ?? []).compactMap { editor.committedSnapshot.objects[$0]?.name }
         return lamps.count == 1 ? lamps[0] : "\(lamps.count) lights"
     }

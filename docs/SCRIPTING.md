@@ -8,7 +8,7 @@ Choose **Edit → Scripts…**. The window stays beside your scene.
 
 1. Pick a new script or an example from the file name menu.
 2. Click **Run** (⌘R).
-3. Read what the script asks for, then click **Allow**.
+3. Read what the script asks for, then click **Allow**. A new script that you have not changed runs right away.
 
 MacPoly tells you what changed and offers **Undo**. If a script stops with an error, nothing in the project changes, and **Show Line** takes you to the problem. **Stop** (⌘.) ends a script that takes too long.
 
@@ -71,7 +71,7 @@ camera = scene.add_camera("Picture", position=(0, 2, 6), look_at=(0, 1, 0), foca
 
 ## All of MacPoly's tools
 
-Commands cover objects, lights, cameras, meshes, materials, modifiers, smoke, fire and fog, and the keys, curves and markers of animation. For everything else, such as animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
+Commands cover objects, lights, cameras, meshes, materials, modifiers, smoke, fire and fog, particles, forces, shattering, and the keys, curves and markers of animation. For everything else, such as animation strips, physics, sculpting, paint, rigs, UV maps, nodes and rendering, a script can use the same tools as AI agents. Every language has a typed function for each one:
 
 ```python
 with macpoly.script("Light the room", needs=["tools.run"]) as scene:

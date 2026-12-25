@@ -1,0 +1,162 @@
+import Foundation
+import simd
+
+public extension DocumentSnapshot {
+    /// The figure that wears this hair: of the meshes that follow the same armature, the one that uses the most bones.
+    func wearer(ofHair id: ObjectID) -> ObjectID? {
+        guard let rig = objects[id]?.kind.meshData?.skinBinding?.skeletonID else { return nil }
+        return wearer(following: rig)
+    }
+
+    func wearer(following rig: SkeletonID) -> ObjectID? {
+        objectOrder.filter { objects[$0]?.hair == nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
+            .map { id in (id, Set((objects[id]?.kind.meshData?.skinBinding?.vertexWeights.values).map { $0.flatMap { w in (0..<4).filter { w.weights[$0] > 0 }.map { w.jointIndices[$0] } } } ?? []).count) }
+            .max { $0.1 < $1.1 }?.0
+    }
+
+    /// The hair that follows the same armature as this figure.
+    func hair(on id: ObjectID) -> [ObjectID] {
+        guard let rig = objects[id]?.kind.meshData?.skinBinding?.skeletonID else { return [] }
+        return objectOrder.filter { objects[$0]?.hair != nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
+    }
+
+    /// Measures the head of a figure.
+    func hairHead(of id: ObjectID) throws -> HairHead {
+        guard let object = objects[id], let data = object.kind.meshData, let mesh = meshes[data.meshID] else { throw PolyCoreError.invalidOperation("Choose a character to give it hair.") }
+        guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
+            throw PolyCoreError.invalidOperation("“\(object.name)” follows no armature. Hair needs a character with a Head bone.")
+        }
+        let bones = try HumanBones(rig), world = matrix(of: id, asSeenBy: rig)
+        // Everything that hangs from the head bone counts as head, such as a jaw.
+        var all = Set([bones.head])
+        for _ in 0..<8 { for bone in rig.joints { if let parent = bone.parentJointID, all.contains(parent) { all.insert(bone.id) } } }
+        let head = Set(rig.joints.indices.filter { all.contains(rig.joints[$0].id) })
+        let back = world.inverse
+        func axis(_ v: SIMD3<Double>) -> SIMD3<Double> { simd_normalize(back.transformDirection(v)) }
+        func slots(_ endings: String...) -> Set<UInt32> {
+            Set(data.materialSlots.indices.filter { i in data.materialSlots[i].flatMap { materials[$0]?.name.lowercased() }.map { name in endings.contains { name.hasSuffix($0) } } ?? false }.map(UInt32.init))
+        }
+        let painted = slots("hair"), eyes = slots("eyes", "eye whites", "pupils"), brows = slots("brows"), up = axis(bones.up)
+        let raising = data.shapeKeys.filter { [.browInnerUp, .browOuterUpLeft, .browOuterUpRight].contains(FaceExpression(rawValue: $0.name)) }
+        return try HairHead(mesh, isHead: { vertex in
+            guard let pull = binding.vertexWeights[vertex] else { return false }
+            return (0..<4).reduce(Float(0)) { head.contains(Int(pull.jointIndices[$1])) ? $0 + pull.weights[$1] : $0 } > 0.6
+        }, isPainted: { painted.contains($0) }, isEye: { eyes.contains($0) }, isBrow: { brows.contains($0) },
+           rise: { vertex in raising.reduce(0) { $0 + max(0, simd_dot($1.vertexDeltas[vertex] ?? .zero, up)) } }, side: axis(bones.side), up: up, forward: axis(bones.forward))
+    }
+
+    /// Hair mirrors less light than most things, or dark hair would look gray.
+    private static let hairShine = 1.2
+
+    /// Gives a figure hair, or changes the hair it has, in one undo step. Its color follows the palette until another one is chosen.
+    func hairCommand(_ wanted: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
+        let head = try hairHead(of: wearer)
+        guard let figure = objects[wearer], let body = figure.kind.meshData, let binding = body.skinBinding, let rig = skeletons[binding.skeletonID] else { throw PolyCoreError.objectNotFound(wearer) }
+        let before = old.flatMap { objects[$0] }, id = old ?? objectID
+        if let old, before?.hair == nil || before?.kind.meshData == nil { throw PolyCoreError.invalidOperation("“\(objects[old]?.name ?? "This object")” is not hair with settings.") }
+        // Hair that follows the palette has the color of the look that shows. Only a new choice of color changes what it follows.
+        let used = before?.kind.meshData?.materialSlots.first ?? nil, isChosen = before == nil || before?.hair?.color != wanted.color
+        let follows = isChosen ? hairSlot(for: wanted.color, on: wearer, now: used) : used.flatMap { palette?.slot(of: $0) }
+        var style = wanted
+        if let paint = follows.flatMap({ palette?.paint(slot: $0) }) { style.color = paint.color }
+        let made = try style.make(on: head, meshID: before?.kind.meshData?.meshID ?? MeshID()), pulls = try Self.hairPulls(made, on: rig)
+        var commands: [DocumentCommand] = [], slots = before?.kind.meshData?.materialSlots ?? []
+        let tint = SIMD4(style.color.x, style.color.y, style.color.z, 1)
+
+        // The painted scalp of a ready character has the color of its hair, and shaped locks share its material.
+        let painted = paintedHair(of: wearer)
+        func own(_ slot: Int) -> MaterialResource? { slots.indices.contains(slot) ? slots[slot].flatMap { materials[$0] } : nil }
+        let isCard = style.finish == .cards, current = own(0)
+        let sharesPainted = !isCard && painted != nil && (current == nil || current?.id == painted?.id || current?.baseColorTexture != nil)
+        // A scalp that follows the palette by itself keeps doing so, unless a new color was chosen or the hair has its material.
+        let tints = isChosen || sharesPainted || painted.flatMap { palette?.slot(of: $0.id) } == nil
+        if var painted, tints && painted.baseColorFactor != tint || painted.ior == 1.5 {
+            if tints { painted.baseColorFactor = tint }
+            painted.ior = Self.hairShine
+            commands.append(.updateMaterial(material: painted))
+        }
+        var hair: MaterialID?
+        if sharesPainted { hair = painted?.id }
+        else if var current, current.id != painted?.id, (current.baseColorTexture != nil) == isCard {
+            if current.baseColorFactor != tint {
+                current.baseColorFactor = tint
+                commands.append(.updateMaterial(material: current))
+            }
+            hair = current.id
+        } else {
+            var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.8 : 0.85, ior: Self.hairShine)
+            if isCard {
+                guard let picture = HairPicture.image else { throw PolyCoreError.invalidOperation("The picture of strands could not be drawn.") }
+                let known = images.values.filter { $0.sha256 == picture.sha256 }.min { $0.id.uuidString < $1.id.uuidString }
+                let image = known ?? ImageResource(name: picture.name, sha256: picture.sha256, format: picture.format, width: picture.width, height: picture.height, encodedBytes: picture.encodedBytes)
+                if known == nil { commands.append(.addImage(image: image)) }
+                material.baseColorTexture = TextureBinding(imageID: image.id)
+                material.alphaMode = .mask(cutoff: 0.4)
+                material.doubleSided = true
+            }
+            commands.append(.createMaterial(material: material))
+            hair = material.id
+        }
+        slots = [hair] + slots.dropFirst()
+        if made.hasBand, own(1) == nil {
+            let band = MaterialResource(name: "\(figure.name) Hair Tie", baseColorFactor: [0.45, 0.04, 0.05, 1], metallicFactor: 0, roughnessFactor: 0.7)
+            commands.append(.createMaterial(material: band))
+            slots = [hair, band.id] + slots.dropFirst(2)
+        }
+        if made.hasRoots {
+            let dark = SIMD4(style.color * ColorLink.roots, 1), link = hair.map { ColorLink($0, shade: ColorLink.roots) }
+            if var roots = own(2) {
+                // Roots that were given a color of their own keep it.
+                if roots.colorLink != nil, roots.colorLink != link {
+                    (roots.baseColorFactor, roots.colorLink) = (dark, link)
+                    commands.append(.updateMaterial(material: roots))
+                }
+            } else {
+                // The live view lays a gray haze over rough surfaces, so roots are smooth and mirror almost nothing.
+                var roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.4, ior: 1.05)
+                roots.colorLink = link
+                commands.append(.createMaterial(material: roots))
+                slots = [hair, slots.count > 1 ? slots[1] : nil, roots.id]
+            }
+        }
+        let weights = MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)
+        if let before, let meshID = before.kind.meshData?.meshID {
+            if grooms[id] != nil { commands.append(.setGroom(objectID: id, groom: nil)) }
+            commands.append(.replaceMesh(meshID: meshID, newMesh: made.mesh, label: "Edit Hair"))
+            if slots != before.kind.meshData?.materialSlots {
+                for (i, slot) in slots.enumerated() { commands.append(.assignMaterial(objectID: id, slotIndex: i, materialID: slot)) }
+            }
+        } else {
+            guard objects[id] == nil else { throw PolyCoreError.invalidOperation("This ID is already in use.") }
+            let title = "\(figure.name) Hair", names = Set(objects.values.map { $0.name.lowercased() })
+            let name = names.contains(title.lowercased()) ? (2...).lazy.map { "\(title) \($0)" }.first { !names.contains($0.lowercased()) } ?? title : title
+            // It hangs from the figure, so that it goes along when the figure is moved, copied or deleted.
+            let object = SceneObject(id: id, name: name, collectionID: figure.collectionID, parentID: wearer, transform: .identity, kind: .mesh(.init(meshID: made.mesh.meshID, materialSlots: slots)))
+            commands.append(.addObject(object: object, mesh: made.mesh, meshName: name))
+        }
+        commands += [.bindMeshToSkeleton(objectID: id, binding: weights), .setHairStyle(objectID: id, style)]
+        if let groom = made.groom { commands.append(.setGroom(objectID: id, groom: groom)) }
+        let label = before == nil ? "Add Hair" : "Edit Hair", triangles = made.groom.map { $0.segmentCount * 6 } ?? made.triangles
+        var shared = palette
+        for case let material? in Set([hair, isChosen ? painted?.id : nil]) where shared?.slot(of: material) != follows { shared?.link(material, to: follows) }
+        if let shared, shared != palette {
+            // One change from here to the finished hair, as for new figures.
+            var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: self, selection: .init()).get().snapshot
+            scene.revision = revision
+            return (.batch(commands: [.applyLibrary(LibraryTransition(before: self, after: try scene.applying(shared), label: label))], label: label), id, triangles)
+        }
+        return (.batch(commands: commands, label: label), id, triangles)
+    }
+
+    /// Hair follows the head. What hangs below the chin goes over to the chest, so that long hair lies on the back.
+    private static func hairPulls(_ made: HairStyle.Made, on rig: SkeletonResource) throws -> [UInt64: VertexSkinInfluence] {
+        let bones = try HumanBones(rig), back = made.place.inverse
+        guard let head = rig.joints.firstIndex(where: { $0.id == bones.head }), let chest = rig.joints.firstIndex(where: { $0.id == bones.chest }) else { throw PolyCoreError.invalidOperation("The armature has no head.") }
+        var pulls = [UInt64: VertexSkinInfluence]()
+        for vertex in made.mesh.vertices {
+            let low = max(0, min(1, (-0.55 - back.transformPoint(SIMD3(pgVec3d: vertex.position)).y) / 0.7)), share = Float(low * low * (3 - 2 * low)) * 0.85
+            pulls[vertex.id] = VertexSkinInfluence(jointIndices: [UInt16(head), share > 0 ? UInt16(chest) : 0, 0, 0], weights: [1 - share, share, 0, 0])
+        }
+        return pulls
+    }
+}

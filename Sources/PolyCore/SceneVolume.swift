@@ -14,9 +14,12 @@ public struct SceneVolume: Codable, Hashable, Sendable {
     /// The shape of fog. Nil for smoke and fire.
     public var fog: FogShape?
 
-    public init(kind: Kind, size: SIMD3<Double> = [2, 3, 2], look: VolumeLook? = nil, simulation: GasSettings? = nil, fog: FogShape? = nil) {
+    /// The box of a new volume. Smoke and fire that swirl need more room at the sides than fog, or they touch them within a few seconds.
+    public static func defaultSize(for kind: Kind) -> SIMD3<Double> { kind == .fog ? [2, 3, 2] : [2.5, 3, 2.5] }
+
+    public init(kind: Kind, size: SIMD3<Double>? = nil, look: VolumeLook? = nil, simulation: GasSettings? = nil, fog: FogShape? = nil) {
         self.kind = kind
-        self.size = size
+        self.size = size ?? Self.defaultSize(for: kind)
         self.look = look ?? VolumeLook(for: kind)
         self.simulation = kind == .fog ? nil : simulation ?? GasSettings(for: kind)
         self.fog = kind == .fog ? fog ?? FogShape() : nil
@@ -33,6 +36,8 @@ public struct SceneVolume: Codable, Hashable, Sendable {
     /// Cells along each side of the box. Nil for fog.
     public var dimensions: SIMD3<Int32>? { simulation?.dimensions(for: size) }
     public var needsBake: Bool { simulation != nil }
+    /// Smoke, fire, and fog in the shape of a mesh are stored cell by cell.
+    public var holdsCells: Bool { simulation != nil || fog?.isShaped == true }
 
     func validate(owner: ObjectID, in snapshot: DocumentSnapshot) throws {
         let name = snapshot.objects[owner]?.name ?? "?"
@@ -147,8 +152,9 @@ public struct GasSettings: Codable, Hashable, Sendable {
     }
 
     public init(for kind: SceneVolume.Kind) {
-        self.init()
-        if kind == .fire { (buoyancy, fade, cooling, burn, swirl) = (7, 0.6, 1.2, 3, 0.5) }
+        // Calmer smoke rises as a straight column, and wilder smoke fills its box within seconds. Saved objects carry their own values.
+        self.init(swirl: 0.8, turbulence: 1)
+        if kind == .fire { (buoyancy, fade, cooling, burn, swirl, turbulence) = (7, 0.6, 1.2, 3, 1.5, 2) }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -281,9 +287,11 @@ public struct FogShape: Codable, Hashable, Sendable {
     /// How the noise moves through the box, in metres per second.
     public var drift: SIMD3<Double>
     public var seed: UInt32
+    /// The fog has the shape of a mesh, which is stored like one baked frame. Height and patches still apply.
+    public var isShaped: Bool
 
     public init(falloff: Falloff = .uniform, height: Double = 1, edge: Double = 0.2, noise: Double = 0, noiseSize: Double = 1,
-                drift: SIMD3<Double> = .zero, seed: UInt32 = 1) {
+                drift: SIMD3<Double> = .zero, seed: UInt32 = 1, isShaped: Bool = false) {
         self.falloff = falloff
         self.height = height
         self.edge = edge
@@ -291,6 +299,30 @@ public struct FogShape: Codable, Hashable, Sendable {
         self.noiseSize = noiseSize
         self.drift = drift
         self.seed = seed
+        self.isShaped = isShaped
+    }
+
+    private enum CodingKeys: String, CodingKey { case falloff, height, edge, noise, noiseSize, drift, seed, isShaped }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(falloff: try c.decode(Falloff.self, forKey: .falloff), height: try c.decode(Double.self, forKey: .height),
+                  edge: try c.decode(Double.self, forKey: .edge), noise: try c.decode(Double.self, forKey: .noise),
+                  noiseSize: try c.decode(Double.self, forKey: .noiseSize), drift: try c.decode(SIMD3<Double>.self, forKey: .drift),
+                  seed: try c.decode(UInt32.self, forKey: .seed), isShaped: try c.decodeIfPresent(Bool.self, forKey: .isShaped) ?? false)
+    }
+
+    /// Fog without a shape is written as it always was, so earlier versions still open it.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(falloff, forKey: .falloff)
+        try c.encode(height, forKey: .height)
+        try c.encode(edge, forKey: .edge)
+        try c.encode(noise, forKey: .noise)
+        try c.encode(noiseSize, forKey: .noiseSize)
+        try c.encode(drift, forKey: .drift)
+        try c.encode(seed, forKey: .seed)
+        if isShaped { try c.encode(true, forKey: .isShaped) }
     }
 
     var problem: String? {
@@ -322,8 +354,8 @@ extension DocumentSnapshot {
     /// A missing emitter or obstacle is not an error here. `VolumeRun.problems` names it before a bake.
     public func validateVolumes() throws {
         for id in objects.keys.sorted() { try objects[id]?.volume?.validate(owner: id, in: self) }
-        for id in volumeBakes.keys.sorted() where objects[id]?.volume?.needsBake != true {
-            throw PolyCoreError.invalidOperation("Baked smoke needs a smoke or fire object.")
+        for id in volumeBakes.keys.sorted() where objects[id]?.volume?.holdsCells != true {
+            throw PolyCoreError.invalidOperation("Baked smoke needs a smoke or fire object, or fog in the shape of a mesh.")
         }
         guard volumeBytes <= VolumeBake.maximumBytes else {
             throw PolyCoreError.invalidOperation("Baked smoke and fire would take more than 1 GB in this project. Clear another bake, or use fewer cells or frames.")
@@ -332,7 +364,12 @@ extension DocumentSnapshot {
 
     /// Drops bakes without their smoke, and keeps the names of emitters and obstacles that `before` still had.
     mutating func pruneVolumes(before: DocumentSnapshot) {
-        volumeBakes = volumeBakes.filter { objects[$0.key]?.volume?.needsBake == true }
+        volumeBakes = volumeBakes.filter { id, bake in
+            guard let volume = objects[id]?.volume, volume.holdsCells else { return false }
+            // The shape of fog is no smoke, and smoke is no shape for fog.
+            guard let old = before.objects[id]?.volume, (old.fog == nil) != (volume.fog == nil) else { return true }
+            return before.volumeBakes[id] != bake
+        }
         for (id, object) in objects {
             guard var settings = object.volume?.simulation else { continue }
             func name(_ source: ObjectID, _ known: String?) -> String? { objects[source] == nil ? before.objects[source]?.name ?? known : nil }

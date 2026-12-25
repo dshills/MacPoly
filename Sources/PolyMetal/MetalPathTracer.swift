@@ -353,8 +353,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         var sampleCount: Int = 0
         var completed = 0
         private(set) var accumulation = LiveAccumulation()
-        /// How much of a picture with smoke goes into one band. Follows the measured time, unless a test sets it.
+        /// How much of a picture goes into one band. Follows the measured time, unless a test sets it.
         var bandPixels = 256 * 1024
+        var tracesSmoke = false
         var adaptsBands = true
 
         var lastPacketIdentity: UUID?
@@ -447,6 +448,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Without a recovery the first loss is thrown at once, for callers on the main thread, which must not wait here.
         let build = { try Self.buildDummyAccelerationStructures(device: dev, queue: queue, simulatedFailure: simulatedFailure) }
         let (dBLAS, dTLAS) = try recovery.map { try $0.run(cancelled: { false }, build) } ?? build()
+        recovery?.progress()
         self.dummyPasses = try PTTransportPasses(device: dev, width: 1, height: 1, enabled: false, calibrated: false)
         self.dummyBLAS = dBLAS
         self.dummyTLAS = dTLAS
@@ -533,7 +535,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v6" : "v2")-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v7" : (packet.realisticSurfaces ? "v7-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -678,7 +680,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let storage: MTLStorageMode = tile != nil || settings.enableAOVExport || packet.filmColor != nil ? .shared : .private
         let passes = try tile.map { resident in
             try PTTransportPasses(device: device, width: width, height: height, enabled: settings.enableAOVExport,
-                                  calibrated: packet.calibratedLighting || resident.plan.calibrated,
+                                  calibrated: packet.calibratedLighting || resident.plan.calibrated, surfaces: packet.realisticSurfaces,
                                   shader: resident.shader, groups: LightGroupPasses(packet: packet, enabled: settings.enableAOVExport))
         }
 
@@ -788,6 +790,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             try finish(buffer) { "Checkpoint at \(width)×\(height): \($0)" }
         }
         var sampleIdx = 0
+        // One batch may still be running, so the lost sample is only certain two batches later.
+        var repeatedUntil = 0
         var saved = ProcessInfo.processInfo.systemUptime
         while sampleIdx < spp {
             var due = false
@@ -845,8 +849,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                 due = tile == nil && ProcessInfo.processInfo.systemUptime - saved >= checkpointInterval
                 if batchEnd == spp || due { try flight.drain() }
                 sampleIdx = batchEnd
+                if sampleIdx >= repeatedUntil { recovery.caughtUp() }
             } catch let failure as TraceBatchFailure {
                 guard let checkpoint else { throw failure }
+                repeatedUntil = max(repeatedUntil, sampleIdx + 2 * batchSize)
                 flight.close()
                 try recovery.pause(after: failure, cancelled: isCancelled)
                 try recovery.run(cancelled: isCancelled) { try checkpoint.restore(submit: copy) }
@@ -860,6 +866,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 recovery.progress()
             }
         }
+        recovery.caughtUp() // After a loss in the last batches nothing follows that could say it.
         checkpoint = nil // Its memory is needed by the filter below.
         guard !isCancelled() else { throw CancellationError() }
 
@@ -1049,12 +1056,15 @@ public final class MetalPathTracer: @unchecked Sendable {
         )
         frameUniforms.sampleIndex = UInt32(state.sampleCount)
 
-        // Bands give the GPU a place to pause for other work while smoke is traced. With `submitBand` each one is a command buffer
-        // of its own, committed before `commandBuffer` on the same queue, so the order stays the same.
-        let band = prepared.volumes == nil ? height : state.rowsPerBand(width: width, height: height)
+        // Bands give the GPU a place to pause for other work. One pass of a heavy scene can take more than 100 ms.
+        // With `submitBand` each band is a command buffer of its own, committed before `commandBuffer` on the same queue, so the
+        // order stays the same.
+        state.tracesSmoke = prepared.volumes != nil
+        let hasBands = submitBand != nil || prepared.volumes != nil
+        let band = hasBands ? state.rowsPerBand(width: width, height: height) : height
         for row in stride(from: 0, to: height, by: band) {
             var target = commandBuffer
-            if submitBand != nil, prepared.volumes != nil {
+            if submitBand != nil {
                 guard let own = commandBuffer.commandQueue.makeCommandBuffer() else {
                     throw PolyMetalError.commandExecutionFailed("Failed to create a command buffer for a band.")
                 }
@@ -1069,7 +1079,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 aovAlbedo: aovAlbedo,
                 aovNormal: aovNormal,
                 aovDepth: aovDepth,
-                rowRange: prepared.volumes == nil ? nil : row..<min(height, row + band),
+                rowRange: hasBands ? row..<min(height, row + band) : nil,
                 interactive: true
             )
             if target !== commandBuffer { submitBand?(target) }
@@ -1279,13 +1289,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         let materialIDs = Dictionary(uniqueKeysWithValues: packet.materials.keys.sorted().enumerated().map {
             ($0.element, UInt32($0.offset + 1))
         })
-        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none) }
-            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements)) }
+        let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none, false) }
+            + packet.instanceBatches.map { ($0.prototype, Optional($0.placements), $0.isParticles) }
         func visible(_ host: RenderInstance) -> Bool { forRender ? host.renderVisible : host.viewportVisible }
         var capacity = 0
         var geometryKeys: [String] = []
         var seen = Set<String>()
-        for (host, placements) in hosts where visible(host) && placements?.isEmpty != true {
+        for (host, placements, _) in hosts where visible(host) && placements?.isEmpty != true {
             guard let mesh = packet.meshes[host.contentKey] else { continue }
             capacity += placements?.count ?? 1
             if seen.insert(mesh.renderCacheKey).inserted { geometryKeys.append(mesh.renderCacheKey) }
@@ -1367,7 +1377,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             return newIdx
         }
 
-        for (instance, placements) in hosts where visible(instance) && placements?.isEmpty != true {
+        for (instance, placements, isParticles) in hosts where visible(instance) && placements?.isEmpty != true {
             guard let evalMesh = packet.meshes[instance.contentKey] else { continue }
             guard let blasEntry = try cachedOrBuildBLAS(for: evalMesh, build: build) else { continue }
 
@@ -1407,7 +1417,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 if forRender {
                     let first = sm.indexOffset, end = min(first + sm.indexCount / 3 * 3, blasEntry.indices.count)
                     surfaces.append(.init(vertices: blasEntry.vertices, indices: blasEntry.indices[first..<max(first, end)],
-                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix]))
+                                          placements: placements?.map { instance.cameraRelativeModelMatrix * $0.localMatrix } ?? [instance.cameraRelativeModelMatrix], isCrowd: isParticles))
                 }
             }
 
@@ -1839,7 +1849,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             seed: seed,
             hasAlphaMask: prepared.hasAlphaMask,
             tileInfo: SIMD4(0, 0, UInt32(width), UInt32(height)),
-            passInfo: SIMD4(0, 0, 0, packet.calibratedLighting ? 1 : 0),
+            passInfo: SIMD4(0, 0, 0, PTTransportPasses.light(units: packet.calibratedLighting, surfaces: packet.realisticSurfaces)),
             cameraWorld: SIMD4(SIMD3<Float>(packet.cameraPositionWorld), 0),
             nextViewProjMatrix: nextInvViewProjFloat.inverse
         )
@@ -1917,10 +1927,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setSamplerState(resourceCache.hdriSampler, index: 0)
         encoder.setSamplerState(prepared.baseColorSampler, index: 1)
         if let volumes = prepared.volumes {
-            var set = volumes.set(interactive: interactive, lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))
+            let smooth = volumes.smooth(cache: resourceCache)
+            var set = volumes.set(interactive: interactive, lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)), smooth: smooth != nil)
             encoder.setBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 26)
             encoder.setTextures(volumes.density, range: 13..<29)
             encoder.setTextures(volumes.heat, range: 29..<45)
+            encoder.setTextures(smooth?.density ?? volumes.density, range: 45..<61)
+            encoder.setTextures(smooth?.heat ?? volumes.heat, range: 61..<77)
         }
 
         let tg = Self.tileThreadgroupSize(for: pipeline)

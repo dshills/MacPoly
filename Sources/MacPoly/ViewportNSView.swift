@@ -96,8 +96,20 @@ public final class ViewportMTKView: MTKView {
         renderer.onTracingStopped = { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self else { return }
-                self.editorState.tracingStopped = self.renderer.tracingStopped
+                let stopped = self.renderer.tracingStopped, byResets = stopped && self.renderer.stoppedByResets
+                if byResets, !self.editorState.tracingStoppedByResets { GraphicsResetNotice.say(GraphicsResetNotice.liveViewStopped) }
+                self.editorState.tracingStopped = stopped
+                self.editorState.tracingStoppedByResets = byResets
                 self.scheduleViewportDiagnostics()
+            }
+        }
+        renderer.onRecovery = { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let notice = self.editorState.tracingReset
+                if self.renderer.recoversFromReset { notice.hear(.repeating) }
+                else if self.renderer.tracingStopped || self.renderer.shadingMode != .pathTraced { notice.end() }
+                else { notice.hear(.caughtUp) }
             }
         }
         renderer.onTraceStarted = { [weak self] in self?.scheduleViewportDiagnostics() }
@@ -117,13 +129,16 @@ public final class ViewportMTKView: MTKView {
         renderer.isShotPreview = editorState.workspace == .render
         renderer.shadingMode = editorState.displayedShading
         renderer.xRayEnabled = !renderer.isShotPreview && editorState.xRayEnabled
+        renderer.showsBakedLight = editorState.showsBakedLight
         var overlays = editorState.buildOverlayContext()
         let light = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
         let backdrop = editorState.preferences.appearance.palette(scheme: light ? .light : .dark).backdrop
         overlays.backdrop = ViewportBackdrop(top: backdrop.top, bottom: backdrop.bottom)
-        overlays.physics = editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop)
         BeautifulView.shared.dress(renderer, overlays: &overlays, packet: editorState.currentPacket, isDark: !light,
                                    showsSkeletons: editorState.worksOnSkeleton)
+        // Its colors depend on the canvas that is really shown.
+        overlays.physics = editorState.effectsCanvas.overlay(over: editorState.physicsCanvas.overlay(in: editorState, backdrop: overlays.backdrop),
+                                                             in: editorState, backdrop: overlays.backdrop)
         if editorState.hidesSkeletons { overlays.showsSkeletons = false }
         renderer.overlayContext = overlays
         renderer.paintStroke = editorState.activePaintStroke
@@ -502,6 +517,17 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        // The next click is where the object breaks.
+        if editorState.effectsCanvas.isChoosingPoint(in: editorState) {
+            dragMode = .none
+            switch renderer.pickObject(at: SIMD2(Double(pt.x), Double(pt.y)), expectedContext: token, useGPUIDPass: false) {
+            case .hit(let hit): editorState.effectsCanvas.setPoint((hit.objectID, hit.worldPoint), in: editorState)
+            case .empty: editorState.effectsCanvas.setPoint(nil, in: editorState)
+            case .stale: break
+            }
+            return
+        }
+
         // The Select tool draws from anywhere, also on top of an object. A press that does not move is a click.
         // Points of a curve or a lattice are grabbed first.
         if event.clickCount < 2, editorState.select.owns(editorState) {
@@ -663,6 +689,8 @@ public final class ViewportMTKView: MTKView {
             case .budget(let budget):
                 // Each stretch of the drag takes away or gives back the same share.
                 editorState.changeTriangleBudget { $0.triangles = Int((Double(budget.budget.triangles) * exp(dx * (fine ? 0.0005 : 0.005))).rounded()) }
+            case .volumeMesh(let session):
+                editorState.dragVolumeMesh(from: session, by: dx * (fine ? 0.0002 : 0.002))
             case .tool(_, let values, _):
                 editorState.dragMeshTool(from: values, pixels: dx, down: dy, fine: fine)
             default: handleModalPointerMove(to: pt)
@@ -1015,6 +1043,10 @@ public final class ViewportMTKView: MTKView {
             editorState.references.stopMarking(in: editorState)
             return
         }
+        if keyCode == 53 && editorState.effectsCanvas.isChoosingPoint(in: editorState) {
+            editorState.effectsCanvas.stopChoosing(in: editorState)
+            return
+        }
         if keyCode == 53 && editorState.isPickingVolumeSource {
             editorState.volumeCanvas.stopPicking()
             return
@@ -1316,6 +1348,7 @@ public final class ViewportMTKView: MTKView {
         return CanvasClick.hit(adding: toggle) {
             switch $0 {
             case .joint: editorState.physicsCanvas.pick(at: point, size: SIMD2(Double(bounds.width), Double(bounds.height)), in: editorState)
+            case .force: editorState.effectsCanvas.pick(at: point, toggle: toggle, in: editorState)
             case .volume: volumeView().map { editorState.pickVolume(at: point, $0, toggle: toggle) } ?? false
             case .picture: pickReference(at: pt, overModel: true, token: token)
             case .model: performClickPick(at: pt, toggle: toggle, token: token)
@@ -1606,7 +1639,7 @@ public final class ViewportMTKView: MTKView {
             case "a":
                 editorState.closePieMenu()
                 let defaultMat = editorState.snapshot.materials.keys.sorted().first
-                _ = editorState.commit(.addPrimitive(kind: .cube(), materialID: defaultMat))
+                _ = editorState.commit(.addPrimitive(kind: editorState.fitting(.cube()), materialID: defaultMat))
                 return true
             case "f": editorState.closePieMenu(); editorState.frameSelection(); return true
             case "t": editorState.closePieMenu(); editorState.toggleTurntable(); return true

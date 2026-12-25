@@ -44,7 +44,7 @@ public enum ScriptingAPI {
             case "flag": ["type": "boolean"]
             case "vector3": numbers(3)
             case "quaternion", "color": numbers(4)
-            case "points": ["type": "array", "items": ["type": "number"]]
+            case "points", "sizeCurve", "colorCurve": ["type": "array", "items": ["type": "number"]]
             case "settings", "record": ["type": "object"]
             case "records": ["type": "array", "items": ["type": "object"]]
             default: ["type": "string", "contentEncoding": "base64"]
@@ -182,8 +182,8 @@ public enum ScriptingAPI {
         .init("mesh.setLayer", .meshEdit, "Renames or moves a UV map or color layer, or makes it the one to edit or to render.",
               "id:id! layer:uv|color! layerID:integer! name:text index:integer active:flag render:flag"),
         .init("mesh.removeLayer", .meshEdit, "Removes a UV map or color layer.", "id:id! layer:uv|color! layerID:integer!"),
-        .init("mesh.paintColors", .meshEdit, "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color.",
-              "id:id! positions:f64x3! radius:number! color:vector3 strength:number hardness:number mode:paint|erase|smooth wholeFaces:flag mirror:flag faces:integers",
+        .init("mesh.paintColors", .meshEdit, "Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color.",
+              "id:id! positions:f64x3! radius:number! color:vector3 strength:number hardness:number mode:paint|erase|smooth wholeFaces:flag mirror:flag faces:integers paletteColor:text",
               returns: "corners:integer!"),
         .init("mesh.fillColors", .meshEdit, "Fills a mesh, or some of its faces, with one linear color.", "id:id! color:vector3! faces:integers"),
         .init("physics.refine", .meshEdit, "Splits the faces of cloth or a soft body that has too few to bend.", "id:id!", returns: "faces:integer!"),
@@ -201,6 +201,17 @@ public enum ScriptingAPI {
         .init("volume.emitter", .edit, "Lets a mesh give off smoke or fire, or changes how it does.", "id:id! sourceID:id! enabled:flag settings:settings"),
         .init("volume.obstacle", .edit, "Lets smoke or fire flow around a mesh.", "id:id! sourceID:id! enabled:flag"),
         .init("volume.removeSource", .edit, "Takes a mesh out of the emitters and obstacles of smoke or fire.", "id:id! sourceID:id!"),
+        .init("particles.set", .edit, "Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further.",
+              "id:id! starter:\(choice(ParticleStarter.self)) settings:settings"),
+        .init("particles.remove", .edit, "Stops a mesh from giving off particles.", "id:id!"),
+        .init("force.add", .edit, "Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it.",
+              "id:id! name:text! kind:\(choice(ForceField.Kind.self))! nearID:id settings:settings", returns: "id:id!"),
+        .init("force.set", .edit, "Changes a force, or turns an empty object into one.", "id:id! kind:\(choice(ForceField.Kind.self)) settings:settings"),
+        .init("force.remove", .edit, "Makes a force a plain empty object again.", "id:id!"),
+        .init("shatter.break", .meshEdit, "Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.", "id:id! settings:settings",
+              returns: "pieces:ids! mass:number!"),
+        .init("shatter.set", .edit, "Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.", "id:id! settings:settings!"),
+        .init("shatter.restore", .edit, "Deletes the pieces and brings the original back as it was.", "id:id!", returns: "id:id!"),
         .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
         .init("object.attachToBone", .edit, "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.",
               "ids:ids! skeletonID:id! boneID:id! place:keep|bone clipID:id frame:integer", returns: "notes:texts!"),
@@ -221,12 +232,20 @@ public enum ScriptingAPI {
         .init("rig.removeIK", .edit, "Removes an IK chain.", "skeletonID:id! ikID:id!"),
         .init("rig.driveShape", .edit, "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.",
               "skeletonID:id! id:id! shapeKeyID:id! boneID:id rotation:quaternion falloffDegrees:number value:number enabled:flag"),
-        .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear.",
-              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color "
+        .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear.",
+              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color brows:color mouth:color expressions:flag blinks:flag "
                   + "translation:vector3 turnDegrees:number moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer",
-              returns: "id:id! name:text! skeletonID:id! clips:records! grip:record"),
-        .init("character.moves", .edit, "Gives an armature of a person ready moves, worked out for its own legs: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand.",
-              "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record"),
+              returns: "id:id! name:text! skeletonID:id! clips:records! expressions:texts! grip:record gunGrip:records"),
+        .init("character.hair", .edit, "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. "
+                  + "Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear.",
+              "id:id! skeletonID:id! style:" + choice(HairStyle.Cut.self) + " finish:" + choice(HairStyle.Finish.self) + " length:number volume:number parting:number curl:number mess:number density:number seed:integer color:color",
+              returns: "id:id! triangles:integer!"),
+        .init("character.moves", .edit, "Gives an armature of a person ready moves, worked out for its own legs: \(HumanMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters.",
+              "skeletonID:id! name:text moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag", returns: "clips:records! grip:record gunGrip:records"),
+        .init("character.gun", .edit, "Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. "
+                  + "Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.",
+              "skeletonID:id! ids:ids! gun:" + choice(HumanGun.self) + "! moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag",
+              returns: "gunID:id! boltID:id! magazineID:id! isNew:flag! hidden:ids! clips:records!"),
         .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
               "skeletonID:id! clipID:id speed:number", returns: "clips:records!"),
         .init("motion.transfer", .edit, "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.",
@@ -267,10 +286,19 @@ public enum ScriptingAPI {
         .init("material.texture", .materialEdit, "Uses an image that is already in the project as a texture.",
               "materialID:id! " + channel + " imageID:id! settings:settings"),
         .init("material.clearTexture", .materialEdit, "Removes a texture from a material.", "materialID:id! " + channel),
+        .init("palette.get", .materialRead, "Reads the palette of the project: its colors, its looks and what follows them.",
+              returns: "hasPalette:flag! look:text looks:texts! colors:records! paintedObjects:texts"),
+        .init("palette.edit", .materialEdit, "Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. "
+              + "swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. "
+              + "links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.",
+              "collect:flag swatches:records looks:records look:text links:records fills:records remove:flag", returns: "notes:texts!"),
         .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.",
               "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",
               "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
+        .init("textures.bakeLight", .materialEdit, "Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.",
+              "ids:ids! name:text settings:settings", returns: "imageID:id! materialIDs:ids! width:integer! height:integer! notes:texts!"),
+        .init("textures.removeLight", .materialEdit, "Takes baked light and its UV map away again.", "ids:ids!"),
         .init("modifiers.list", .modifierRead, "Lists the modifiers of an object, first to last.", "id:id!", returns: "modifiers:records!"),
         .init("modifier.add", .modifierEdit, "Adds a modifier to an object.",
               "id:id! modifierID:id! kind:text! name:text enabled:flag index:integer settings:settings", returns: "modifierID:id!"),
@@ -388,6 +416,7 @@ public enum ScriptingAPI {
         size:integer padding:integer detail:\(choice(TextureSetSettings.Detail.self)) rotation:\(choice(UVPackSettings.Rotation.self)) \
         sharePlaces:flag keepMaps:flag trim:flag cut:flag
         """)
+    static let lightBakeSettings = Field.list("size:integer samples:integer bounces:integer padding:integer smooth:flag")
     static let bakeSettings = Field.list("size:integer padding:integer distance:number occlusionSamples:integer pack:flag trim:flag cut:flag")
     /// For objects.set, by part. Positions are in meters and rotations in degrees, from the parent or in the world. A light range of 0 has no limit.
     static let placeSettings = Field.list("positionX:number positionY:number positionZ:number rotationX:number rotationY:number rotationZ:number scaleX:number scaleY:number scaleZ:number world:flag")
@@ -404,6 +433,20 @@ public enum ScriptingAPI {
         """)
     static let emitterSettings = Field.list("smoke:number heat:number fuel:number speed:number inheritsMotion:number startFrame:integer endFrame:integer")
 
+    /// For particles.set. Objects and collections are named by their IDs.
+    static let particleSettings = Field.list("""
+        enabled:flag showEmitter:flag origin:\(choice(ParticleEmitter.Origin.self)) look:text lookObjects:texts lookCollection:text \
+        startFrame:integer endFrame:integer rate:number burst:integer speed:number speedVariation:number life:number lifeVariation:number \
+        size:number sizeVariation:number turn:number turnVariation:number spreadDegrees:number inherit:number gravity:number drag:number \
+        hit:\(choice(ParticleEmitter.Hit.self)) bounce:number friction:number sizeOverLife:sizeCurve colorOverLife:colorCurve seed:integer substeps:integer
+        """)
+    /// For force.add and force.set. A radius of 0 reaches everywhere.
+    static let forceSettings = Field.list("strength:number radius:number falloff:number swirlSize:number seed:integer affects:texts")
+    /// For shatter.break. shatter.set takes only strength and mass.
+    static let shatterSettings = Field.list("""
+        pieces:integer seed:integer focus:vector3 focusStrength:number insideMaterial:text hold:flag strength:number mass:number
+        """)
+
     static let types: [String: String] = [
         "id": "A UUID as text. A script picks a new one for anything it creates.", "ids": "A list of UUIDs.",
         "text": "Text.", "texts": "A list of texts.", "number": "A finite number.", "integer": "A whole number.",
@@ -412,7 +455,9 @@ public enum ScriptingAPI {
         "quaternion": "Four numbers: x, y, z, w. object.transform also takes three: the degrees around x, y and z.",
         "color": "Numbers from 0 to 1: red, green, blue, opacity. A command can leave out the opacity.",
         "points": "One flat list of numbers: x, y, z, x, y, z and so on.",
-        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightSettings, cameraSettings, volumeSettings, emitterSettings, placeSettings, lightSettings and cameraSettings.",
+        "settings": "Named settings. See meshOperations, modifiers, curveModifiers, materialSettings, textureSettings, combineSettings, bakeSettings, lightBakeSettings, volumeSettings, emitterSettings, placeSettings, lightSettings, cameraSettings, particleSettings, forceSettings and shatterSettings.",
+        "sizeCurve": "One flat list of numbers: life from 0 to 1, a factor on the size, and so on. An empty list keeps the size.",
+        "colorCurve": "One flat list of numbers: life from 0 to 1, red, green, blue, opacity, and so on. An empty list keeps the material.",
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
@@ -440,8 +485,12 @@ public enum ScriptingAPI {
             "textureSettings": textureSettings.map(\.json),
             "combineSettings": combineSettings.map(\.json),
             "bakeSettings": bakeSettings.map(\.json),
+            "lightBakeSettings": lightBakeSettings.map(\.json),
             "volumeSettings": volumeSettings.map(\.json),
             "emitterSettings": emitterSettings.map(\.json),
+            "particleSettings": particleSettings.map(\.json),
+            "forceSettings": forceSettings.map(\.json),
+            "shatterSettings": shatterSettings.map(\.json),
             "placeSettings": placeSettings.map(\.json),
             "lightSettings": lightSettings.map(\.json),
             "cameraSettings": cameraSettings.map(\.json),

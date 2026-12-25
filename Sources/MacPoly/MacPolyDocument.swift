@@ -50,7 +50,7 @@ public final class MacPolyDocument: NSDocument {
     private var retiredDocumentIDs: Set<DocumentID> = []
 
     public override init() {
-        let initial = DocumentSnapshot.makeDefault(name: "Untitled")
+        let initial = DocumentSnapshot.makeDefault(name: "Untitled").asNewScene()
         self.editorState = DocumentEditorState(initialSnapshot: initial)
         self.saveState = DocumentSaveState(currentRevision: initial.revision, lastSavedRevision: initial.revision, lastSavedGeneration: 0)
         super.init()
@@ -62,15 +62,15 @@ public final class MacPolyDocument: NSDocument {
         self.init()
         switch template {
         case .defaultScene:
-            let snap = DocumentSnapshot.makeDefault(name: "Untitled")
+            let snap = DocumentSnapshot.makeDefault(name: "Untitled").asNewScene()
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
             editorState.frameNewScene()
         case .starter(let look):
-            let snap = (try? StarterScene.make(look: look)) ?? DocumentSnapshot.makeDefault(name: "Untitled")
+            let snap = ((try? StarterScene.make(look: look)) ?? DocumentSnapshot.makeDefault(name: "Untitled")).asNewScene()
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
             editorState.frameNewScene(margin: 0.12)
         case .emptyScene:
-            let snap = DocumentSnapshot.makeEmpty(name: "Untitled")
+            let snap = DocumentSnapshot.makeEmpty(name: "Untitled").asNewScene()
             replaceEditorState(with: snap, generation: 0, fileIdentity: nil, wasMigratedFrom: nil, markDirty: false)
         }
     }
@@ -131,8 +131,11 @@ public final class MacPolyDocument: NSDocument {
 
     public override var isDocumentEdited: Bool {
         // Counts edits that are still being worked out, so that quitting waits for them as well.
-        editorState.isDirty || editorState.materialNodes.hasUnfinished || super.isDocumentEdited
+        hasUnsavedChanges || editorState.materialNodes.hasUnfinished || editorState.volumes.loss(in: editorState.committedSnapshot) != nil
     }
+
+    /// Changes that a save would write.
+    private var hasUnsavedChanges: Bool { editorState.isDirty || super.isDocumentEdited }
 
     public override func makeWindowControllers() {
         let controller = StudioWindowController(document: self)
@@ -324,10 +327,72 @@ public final class MacPolyDocument: NSDocument {
 
     private var hasWaitedForNodes = false
 
+    private var afterClosingSave: ((Bool) -> Void)?
+    /// Asks the person. Only checks without a screen change it.
+    var ask: @MainActor (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
+
     private func refuseToClose(_ delegate: Any, _ selector: Selector?, _ contextInfo: UnsafeMutableRawPointer?) {
+        answerClose(false, delegate, selector, contextInfo)
+    }
+
+    private func answerClose(_ closes: Bool, _ delegate: Any, _ selector: Selector?, _ contextInfo: UnsafeMutableRawPointer?) {
         guard let obj = delegate as? NSObject, let sel = selector else { return }
         typealias CloseCallback = @convention(c) (AnyObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
-        unsafeBitCast(obj.method(for: sel), to: CloseCallback.self)(obj, sel, self, false, contextInfo)
+        unsafeBitCast(obj.method(for: sel), to: CloseCallback.self)(obj, sel, self, closes, contextInfo)
+    }
+
+    /// Smoke or fire that is not in the project yet would be lost. One question covers it together with whatever else is unsaved.
+    private func askAboutVolumes(_ loss: VolumeLoss, materials: [String], _ delegate: Any, _ selector: Selector?, _ contextInfo: UnsafeMutableRawPointer?) {
+        let alert = NSAlert(), savesFirst = hasUnsavedChanges
+        alert.alertStyle = .warning
+        var text = loss.text
+        if !materials.isEmpty { text += "\n\n" + Self.lostMaterials(materials) }
+        func leave() {
+            editorState.volumes.abandon()
+            editorState.materialNodes.discardAll()
+        }
+        guard savesFirst else {
+            alert.messageText = materials.isEmpty ? loss.title : "Some work is not in the project yet"
+            alert.informativeText = text
+            alert.addButton(withTitle: "Keep Open")
+            alert.addButton(withTitle: "Close Without It")
+            guard ask(alert) == .alertSecondButtonReturn else { return refuseToClose(delegate, selector, contextInfo) }
+            leave()
+            // A bake may have been stored while the question was open. Then it asks about saving.
+            return super.canClose(withDelegate: delegate, shouldClose: selector, contextInfo: contextInfo)
+        }
+        alert.messageText = "Do you want to save the changes to “\(displayName ?? "Untitled")” before closing?"
+        alert.informativeText = text + "\n\nSaving keeps your other changes."
+        alert.addButton(withTitle: "Save and Close")
+        alert.addButton(withTitle: "Keep Open").keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: "Close Without Saving").hasDestructiveAction = true
+        switch ask(alert) {
+        case .alertFirstButtonReturn:
+            afterClosingSave = { [self] isSaved in
+                guard isSaved else { return refuseToClose(delegate, selector, contextInfo) }
+                // Something new arrived during the save, such as the end of the bake or another one.
+                let left = editorState.volumes.loss(in: editorState.committedSnapshot)
+                let isNew = hasUnsavedChanges || left != nil && left != loss || editorState.materialNodes.unfinishedNames != materials
+                if isNew, let selector { return canClose(withDelegate: delegate, shouldClose: selector, contextInfo: contextInfo) }
+                leave()
+                answerClose(true, delegate, selector, contextInfo)
+            }
+            super.save(withDelegate: self, didSave: #selector(closingSave(_:didSave:contextInfo:)), contextInfo: nil)
+        case .alertThirdButtonReturn:
+            leave()
+            answerClose(true, delegate, selector, contextInfo)
+        default: refuseToClose(delegate, selector, contextInfo)
+        }
+    }
+
+    @objc private func closingSave(_ document: NSDocument, didSave: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        let next = afterClosingSave
+        afterClosingSave = nil
+        next?(didSave)
+    }
+
+    private static func lostMaterials(_ names: [String]) -> String {
+        "The last change to the nodes of \(names.map { "‘\($0)’" }.formatted(.list(type: .and))) could not be applied. Closing now loses it."
     }
 
     // MARK: - Saving with a material edit on its way
@@ -400,14 +465,17 @@ public final class MacPolyDocument: NSDocument {
             return
         }
         let lost = editorState.materialNodes.unfinishedNames
+        if let loss = editorState.volumes.loss(in: editorState.committedSnapshot) {
+            return askAboutVolumes(loss, materials: lost, delegate, shouldCloseSelector, contextInfo)
+        }
         if !lost.isEmpty {
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "A material change is not in the project yet"
-            alert.informativeText = "The last change to the nodes of \(lost.map { "‘\($0)’" }.formatted(.list(type: .and))) could not be applied. Closing now loses it."
+            alert.informativeText = Self.lostMaterials(lost)
             alert.addButton(withTitle: "Keep Open")
             alert.addButton(withTitle: "Close Without It")
-            guard alert.runModal() == .alertSecondButtonReturn else { return refuseToClose(delegate, shouldCloseSelector, contextInfo) }
+            guard ask(alert) == .alertSecondButtonReturn else { return refuseToClose(delegate, shouldCloseSelector, contextInfo) }
             editorState.materialNodes.discardAll()
         }
         super.canClose(withDelegate: delegate, shouldClose: shouldCloseSelector, contextInfo: contextInfo)

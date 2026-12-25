@@ -416,9 +416,11 @@ struct PhotoPanel: View {
                 if let status = desk.status {
                     HStack(spacing: 6) {
                         if desk.isBusy { ProgressView().controlSize(.small) }
-                        Text(status).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(3)
+                        // All of it, because the end of a failure says what to do.
+                        Text(status).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityIdentifier("macpoly.photo.status")
+                    GraphicsResetLine(notice: desk.resetNotice)
                 }
             }
             Divider()
@@ -468,8 +470,8 @@ struct ViewOptionsPanel: View {
         StudioPanelFrame("View Options", width: 320) {
             VStack(alignment: .leading, spacing: 9) {
                 Toggle("Show edges on top of surfaces", isOn: $editor.overlayOptions.showWireframeOverlay)
-                Toggle("Show physics shapes, joints and pins", isOn: $editor.overlayOptions.showPhysics)
-                    .help("Collision shapes and pinned points of the selection, and the joints of the scene. Renders and exports never show them.")
+                Toggle("Show physics shapes, joints, pins and forces", isOn: $editor.overlayOptions.showPhysics)
+                    .help("Collision shapes and pinned points of the selection, and the joints, forces and hidden emitters of the scene. Renders and exports never show them.")
                     .accessibilityIdentifier("macpoly.viewOptions.physics")
                 HStack {
                     Toggle("See and select through objects", isOn: Binding(

@@ -19,6 +19,9 @@ struct StudioGuideBar: View {
         now.componentCount = editor.selection.totalComponentCount
         now.sceneIsEmpty = editor.snapshot.objects.isEmpty
         now.toolPreview = editor.modalSession?.title
+        if case .volumeMesh(let session) = editor.modalSession {
+            now.toolDrag = session.makesFog ? "Drag sideways to set how soft it is" : "Drag sideways to set how much to keep"
+        }
         if case .tool(let tool, _, _) = editor.modalSession {
             now.toolTakesValue = editor.meshToolField != nil
             now.toolHasChoices = !tool.parameters.isEmpty
@@ -56,6 +59,7 @@ struct StudioGuideBar: View {
         now.physicsRun = editor.physics.state.runTitle.map { $0 == "Try Again" ? "Simulate" : $0 }
         now.hasPhysics = editor.activeObject?.physics != nil
         if let id = editor.activeVolume?.id, !editor.volumes.isRunning {
+            now.hasVolumeOffer = editor.volumes.offer(of: id, in: editor.snapshot) != nil
             now.volumeRun = editor.volumes.state(of: id, in: editor.snapshot)?.bakeTitle.map { $0 == "Try Again" ? "Bake" : $0 }
         }
         now.canPin = editor.activeObject?.physics?.isDeformable == true
@@ -64,11 +68,13 @@ struct StudioGuideBar: View {
             case .mesh: editor.curves.active(editor) == nil ? .mesh : .curve
             case .camera: .camera
             case .light: .light
+            case .empty where object.forceField != nil: .force(turns: object.forceField?.kind.turning != nil)
             default: object.volume.map { $0.needsBake ? .smoke : .fog } ?? .other
             }
         }
         if let picture = editor.references.selected(in: editor) { now.subject = picture.isLocked ? .lockedPicture : .picture }
         if let joint = editor.physicsCanvas.selected(in: editor) { now.subject = joint.hasTwoEnds ? .spring : .joint }
+        if editor.effectsCanvas.isChoosingPoint(in: editor) { now.breaking = editor.activeObject?.name }
         return StudioGuide(now)
     }
 
@@ -90,6 +96,7 @@ struct StudioGuideBar: View {
         .task(id: editor.snapshot.revision) {
             editor.physics.refresh(from: editor)
             editor.volumes.refresh(from: editor)
+            editor.effects.follow(editor)
         }
     }
 
@@ -129,7 +136,11 @@ struct StudioGuideBar: View {
         if let job = jobs.primaryActiveJob {
             HStack(spacing: 8) {
                 ProgressView(value: job.fractionCompleted).frame(width: 80).controlSize(.small)
-                Text("Rendering frame \(min(job.completedFrames + 1, job.totalFrames)) of \(job.totalFrames)").monospacedDigit()
+                if let notice = jobs.resetNotices[job.id], notice.isShown {
+                    Text("Continuing after a graphics reset").help(notice.text)
+                } else {
+                    Text("Rendering frame \(min(job.completedFrames + 1, job.totalFrames)) of \(job.totalFrames)").monospacedDigit()
+                }
                 Button("Cancel") { jobs.cancel(jobID: job.id) }.controlSize(.small)
             }
             .font(.system(size: 11.5))

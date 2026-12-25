@@ -104,7 +104,7 @@ export interface GeoNodesEditGraphTool {
 export interface GeoNodesSetInputsTool {
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Input ID or name to value. Null returns to the default. */
+  /** Input ID or name to value. A color input also takes the name of a palette color and follows it from then on. Null returns to the default. */
   readonly values: Json;
 }
 
@@ -219,15 +219,21 @@ export interface MeshGroomTool {
   readonly action: "empty" | "bind" | "append" | "plant" | "inspect" | "stroke" | "configure" | "rebind" | "remove";
   /** Mesh object name or UUID. */
   readonly object: string;
-  /** Guide operation */
-  readonly brush?: "comb" | "grow" | "trim" | "smooth" | "density" | "radius";
+  /** 0 open. Up to 1 plaits the hairs of each guide into three strands. Use 6 or more children and few long guides. */
+  readonly braid?: number;
+  /** What the stroke does. comb lays hair along the stroke, grab pulls only what is under it, slide moves roots, pinch gathers, puff raises. Hair keeps its length unless you grow or trim it. */
+  readonly brush?: "comb" | "grab" | "slide" | "pinch" | "puff" | "smooth" | "grow" | "trim" | "density" | "radius";
   /** Interpolated children per guide, 0 to 16. */
   readonly children?: number;
   /** Child attraction to parent tips, 0 to 1. */
   readonly clump?: number;
   /** Guide count, 1 to 100000. */
   readonly count?: number;
-  /** Reverse density, size or comb. */
+  /** 0 straight to 1 ringlets. For empty, bind and configure, and always adjustable later. */
+  readonly curl?: number;
+  /** 0 smooth to 1 wild single hairs. */
+  readonly frizz?: number;
+  /** Do the opposite: spread, lay flat, thin out, shorten or comb against the stroke. */
   readonly invert?: boolean;
   /** Initial guide length. */
   readonly length?: number;
@@ -879,6 +885,25 @@ export interface DetailBakeTool {
   readonly trim?: boolean;
 }
 
+export interface LightBakeTool {
+  /** 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
+  readonly objects: readonly string[];
+  /** How often light passes on from surface to surface, 0 to 16 (default 3). */
+  readonly bounces?: number;
+  /** Name of the image and the UV map (default Light). */
+  readonly name?: string;
+  /** Pixels kept free around each piece (default 4). */
+  readonly padding?: number;
+  /** Take baked light away from the objects instead (default false). */
+  readonly remove?: boolean;
+  /** Rays for each image point, 1 to 4096 (default 64). More give less noise and take longer. */
+  readonly samples?: number;
+  /** Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough. */
+  readonly size?: number;
+  /** Even out noise without crossing edges (default true). */
+  readonly smooth?: boolean;
+}
+
 export interface SceneReferencePictureTool {
   /** Operation */
   readonly action: "list" | "add" | "update" | "calibrate" | "duplicate" | "remove";
@@ -1073,11 +1098,15 @@ export interface MotionTrailsTool {
 export interface CharacterAddTool {
   /** Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
   readonly name: string;
+  /** Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
+  readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
-  /** lowPoly has about 750 triangles and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly hair?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  /** lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
+  /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
+  readonly expressions?: boolean;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
@@ -1086,8 +1115,8 @@ export interface CharacterAddTool {
   readonly height?: number;
   /** Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
   readonly legs?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
   /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
   readonly speed?: number;
   /** How the moves feel. Default natural. */
@@ -1105,10 +1134,27 @@ export interface CharacterMovesTool {
   readonly skeleton: string;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
   /** First word of the clip names. Default the name of the character. */
   readonly name?: string;
+  /** Make clips anew that already have these names. Default false. */
+  readonly replace?: boolean;
+  /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+  readonly speed?: number;
+  /** How the moves feel. Default natural. */
+  readonly style?: "natural" | "bouncy" | "heavy";
+}
+
+export interface CharacterGunTool {
+  /** Which gun. The other kind is hidden if the hand holds it already. */
+  readonly gun: "rifle" | "pistol";
+  /** Name or UUID of the armature, or of the mesh that follows it. */
+  readonly skeleton: string;
+  /** Frames per second of the clips. Default 30. */
+  readonly fps?: number;
+  /** Default all five moves of this gun. */
+  readonly moves?: readonly ("rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
   /** Make clips anew that already have these names. Default false. */
   readonly replace?: boolean;
   /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
@@ -1124,6 +1170,31 @@ export interface MotionCheckTool {
   readonly skeleton?: string;
   /** Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given. */
   readonly speed?: number;
+}
+
+export interface CharacterHairTool {
+  /** Name or UUID of the character, its armature or its hair. */
+  readonly character: string;
+  /** Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character. */
+  readonly color?: string;
+  /** 0 straight to 1 curly. */
+  readonly curl?: number;
+  /** 0.3 to 4, where 1 is usual. More locks need more triangles. */
+  readonly density?: number;
+  /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
+  readonly finish?: "locks" | "cards" | "strands";
+  /** 0.3 to 3, where 1 is usual for the style. */
+  readonly length?: number;
+  /** 0 tidy to 1 wild. */
+  readonly mess?: number;
+  /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
+  readonly part?: number;
+  /** Another number lays the locks a little differently. */
+  readonly seed?: number;
+  /** The cut. Default short. Another style brings its own curl, mess and part. */
+  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
+  /** 0.3 to 2.5, where 1 is usual for the style. */
+  readonly volume?: number;
 }
 
 export interface MoveTransferTool {
@@ -1147,13 +1218,13 @@ export interface MoveTransferTool {
   readonly matches?: readonly ({ readonly bone: string; readonly follows?: string; })[];
   /** Name of the new clip. Default the character and the move, such as 'Friend Walk'. */
   readonly name?: string;
-  /** Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. */
+  /** Motion file to use instead of 'from': .bvh, .fbx, .glb, .gltf, .usd, .usda, .usdc or .usdz. Its figure is not added to the project. Or a video: .mp4, .mov or .m4v of up to 60 seconds, with one person, the whole body in view and a camera that stands still. It is read on this Mac only, about as long as a few times its length. Video is a trial: look at the result. */
   readonly path?: string;
   /** Hold standing feet to the floor. Default true. */
   readonly plantFeet?: boolean;
   /** Make a clip anew that already has this name. Default false. */
   readonly replace?: boolean;
-  /** First frame of the source to use. Default its first. */
+  /** First frame of the source to use, or first picture of a video, from 0. Default its first. */
   readonly startFrame?: number;
   /** natural lets short legs take quicker steps, as gravity has it. recorded keeps every moment at its time. Default natural. */
   readonly tempo?: "natural" | "recorded";
@@ -1474,6 +1545,133 @@ export interface PhysicsSimulateTool {
   readonly sourceClip?: string;
 }
 
+export interface ObjectParticlesTool {
+  /** Operation */
+  readonly action: "add" | "apply" | "remove" | "inspect" | "solve";
+  /** Speed kept by a bounce, 0 to 1. */
+  readonly bounce?: number;
+  /** Particles born at once at the start of the first frame. */
+  readonly burst?: number;
+  /** [life, red, green, blue, alpha] in ascending order, linear color from 0 to 1. Alpha may be left out. Empty keeps the material. */
+  readonly colorOverLife?: readonly (readonly number[])[];
+  /** How quickly particles take on the speed of the air, per second. At 0 wind does not move them. */
+  readonly drag?: number;
+  /** False keeps the settings and makes no particles. */
+  readonly enabled?: boolean;
+  /** Last frame in which particles are born. */
+  readonly endFrame?: number;
+  /** solve: the frame to solve up to. Default: the last frame in which particles are born. */
+  readonly frame?: number;
+  /** 0 to 10. */
+  readonly friction?: number;
+  /** Share of the scene's gravity. Negative rises. */
+  readonly gravity?: number;
+  /** What happens at physics obstacles, falling bodies and the floor. */
+  readonly hit?: "ignore" | "bounce" | "stick" | "die";
+  /** How much of the emitter's own motion particles keep. */
+  readonly inherit?: number;
+  /** Seconds. */
+  readonly life?: number;
+  /** How much life differs between particles, 0 to 1. */
+  readonly lifeVariation?: number;
+  /** ball: round balls in the emitter's first material. Or use lookObjects or lookCollection. */
+  readonly look?: "ball";
+  /** Name or UUID of a collection whose meshes the particles are copies of. */
+  readonly lookCollection?: string;
+  /** Mesh objects that the particles are copies of, 1 to 64. */
+  readonly lookObjects?: readonly string[];
+  /** add: name of the new object. By default the starter. */
+  readonly name?: string;
+  /** Mesh object names or UUIDs. Required for apply, remove and solve. */
+  readonly objects?: readonly string[];
+  /** faces: anywhere on the surface. points: at the vertices. volume: inside, needs a closed mesh. */
+  readonly origin?: "faces" | "points" | "volume";
+  /** add: world position of the new object. By default just above the ground, and snow high up. */
+  readonly position?: Vector;
+  /** Particles per second. */
+  readonly rate?: number;
+  /** Another seed gives another pattern. */
+  readonly seed?: number;
+  /** Draw the emitting mesh as well. */
+  readonly showEmitter?: boolean;
+  /** Meters across. */
+  readonly size?: number;
+  /** [life, factor] pairs in ascending order. Life runs from 0 to 1. Empty keeps the size. */
+  readonly sizeOverLife?: readonly (readonly [number, number])[];
+  /** How much size differs between particles, 0 to 1. */
+  readonly sizeVariation?: number;
+  /** Meters per second along the surface normal. */
+  readonly speed?: number;
+  /** How much speed differs between particles, 0 to 1. */
+  readonly speedVariation?: number;
+  /** 0 leaves straight out of the surface, 180 in every direction. */
+  readonly spreadDegrees?: number;
+  /** First frame in which particles are born. May lie before the clip, to have some in the air already. */
+  readonly startFrame?: number;
+  /** Settings that look right at once, scaled to each object. Other fields change them further. */
+  readonly starter?: "sparks" | "droplets" | "snow" | "bubbles" | "embers" | "burst";
+  /** Steps per frame, 1 to 64. */
+  readonly substeps?: number;
+  /** Degrees per second about an axis of each particle's own. */
+  readonly turn?: number;
+  /** How much turn differs between particles, 0 to 1. */
+  readonly turnVariation?: number;
+}
+
+export interface ForceFieldTool {
+  /** Operation */
+  readonly action: "add" | "update" | "remove" | "list";
+  /** What it moves. Default all of them. */
+  readonly affects?: readonly ("particles" | "rigid" | "cloth" | "soft")[];
+  /** add: the way wind blows, or the axis that a vortex turns about, counterclockwise seen from its tip. By default wind blows along -Z and a vortex stands upright. */
+  readonly direction?: Vector;
+  /** How it fades toward the radius, 0 to 10. 0 is even all the way. */
+  readonly falloff?: number;
+  /** Name or UUID of the force object. Required for update and remove. */
+  readonly force?: string;
+  /** remove: true leaves a plain empty object. Default false. */
+  readonly keepObject?: boolean;
+  /** Required for add. */
+  readonly kind?: "wind" | "vortex" | "attraction" | "turbulence";
+  /** add: name of the new object. By default the kind. */
+  readonly name?: string;
+  /** add: name or UUID of a mesh object to place the force beside, instead of position. Wind then blows toward it along +X. */
+  readonly near?: string;
+  /** add: world position. Default [0, 1, 0]. */
+  readonly position?: Vector;
+  /** Meters. Nothing is felt further away. null or 0 has no end. */
+  readonly radius?: number | null;
+  /** Turbulence: another seed gives other swirls. */
+  readonly seed?: number;
+  /** Meters per second of moving air. For attraction, meters per second squared. */
+  readonly strength?: number;
+  /** Turbulence: meters across one swirl. */
+  readonly swirlSize?: number;
+}
+
+export interface ObjectShatterTool {
+  /** Operation */
+  readonly action: "run" | "strength" | "mass" | "restore" | "select" | "inspect";
+  /** World position that gets the smallest pieces. By default they are all about the same size. */
+  readonly focus?: Vector;
+  /** 0 is even, 1 puts most pieces at the focus. Default 0.7. */
+  readonly focusStrength?: number;
+  /** Pieces stay together until something hits them. Default true. */
+  readonly hold?: boolean;
+  /** Material name or UUID for the broken faces. By default a new one. */
+  readonly insideMaterial?: string;
+  /** Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along. */
+  readonly mass?: number;
+  /** Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original. */
+  readonly object?: string;
+  /** 2 to 500. Default 20. */
+  readonly pieces?: number;
+  /** Another seed breaks along other lines. */
+  readonly seed?: number;
+  /** How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue. */
+  readonly strength?: number;
+}
+
 export interface LightEditTool {
   /** set changes the light. inspect only reports it. */
   readonly action: "set" | "inspect";
@@ -1542,6 +1740,27 @@ export interface SkyEditTool {
   readonly utcOffset?: number;
 }
 
+export interface LightMixTool {
+  /** inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. */
+  readonly action: "inspect" | "picture" | "apply";
+  /** Camera name or UUID. The shot camera by default. */
+  readonly camera?: string;
+  /** Frame. The first by default. */
+  readonly frame?: number;
+  /** Height in pixels. */
+  readonly height?: number;
+  /** Return the picture in the reply too. */
+  readonly includeImage?: boolean;
+  /** Changes, one for each group. Groups that are left out stay as they are. */
+  readonly mixes?: readonly ({ readonly group: string; readonly on?: boolean; readonly stops?: number; readonly tint?: Vector; })[];
+  /** Path of a .png or .exr file for the picture. An .exr also holds each light group. */
+  readonly outputPath?: string;
+  /** Samples for each pixel, 1 to 4096. More gives less grain. */
+  readonly samples?: number;
+  /** Width in pixels. */
+  readonly width?: number;
+}
+
 export interface SceneVolumeTool {
   /** Operation */
   readonly action: "add" | "update" | "remove" | "inspect";
@@ -1601,7 +1820,7 @@ export interface SceneVolumeTool {
   readonly position?: Vector;
   /** Another number gives other whirls or patches. */
   readonly seed?: number;
-  /** Sides of the box in meters, each 0.1 to 100. Default [2, 3, 2]. A box that would hold too many cells gets fewer, unless you pass cells. */
+  /** Sides of the box in meters, each 0.1 to 100. Default [2.5, 3, 2.5], or [2, 3, 2] for fog. A box that would hold too many cells gets fewer, unless you pass cells. */
   readonly size?: Vector;
   /** First baked frame. Default 0. */
   readonly startFrame?: number;
@@ -1622,6 +1841,23 @@ export interface VolumeBakeTool {
   readonly object: string;
   /** run: false answers at once and bakes in the background. If the document changes meanwhile, the bake is kept and shows as outOfDate. Default true. */
   readonly wait?: boolean;
+}
+
+export interface VolumeConvertTool {
+  /** One smoke or fire object, or one or more meshes that become a single fog. */
+  readonly objects: readonly string[];
+  /** Cells along the longest side, 16 to 160. Default 80 for a mesh and 96 for fog. */
+  readonly detail?: number;
+  /** Scene frame to use. Default 0, or the last baked frame of smoke and fire. */
+  readonly frame?: number;
+  /** Hide the original (default true). */
+  readonly hideSource?: boolean;
+  /** Smoke and fire: share that ends up inside the mesh, 0.05 to 0.995. Default 0.85. More takes in thin wisps. */
+  readonly keep?: number;
+  /** Smoke and fire: how often it is softened first, 0 to 12. Default 2. */
+  readonly smoothing?: number;
+  /** Meshes: 0 is a crisp outline and 1 a soft cloud. Default 0.3. */
+  readonly softness?: number;
 }
 
 export interface CameraEditTool {
@@ -1693,8 +1929,8 @@ export interface ShapeKeyEditTool {
 }
 
 export interface FaceSliderEditTool {
-  /** add makes sliders for keys that have none. */
-  readonly action: "add" | "move" | "rename" | "place" | "remove";
+  /** add makes sliders for keys that have none. blink turns automatic blinking on or off. */
+  readonly action: "add" | "move" | "rename" | "place" | "remove" | "blink";
   /** Mesh object name or UUID. */
   readonly object: string;
   /** With move: write a keyframe into this clip. */
@@ -1703,11 +1939,13 @@ export interface FaceSliderEditTool {
   readonly frame?: number;
   /** New name for rename. */
   readonly name?: string;
+  /** With blink: true to blink by itself, false to stop. */
+  readonly on?: boolean;
   /** New place in the object's space for place. */
   readonly position?: Vector;
   /** Shape keys for add. Default all. A left and a right key share one pad. */
   readonly shapeKeys?: readonly string[];
-  /** Slider name or UUID. Needed for every action but add. */
+  /** Slider name or UUID. Needed for every action but add and blink. */
   readonly slider?: string;
   /** Knob from -1 (left) to 1 (right) for move. Default: as it is. */
   readonly x?: number;
@@ -1730,6 +1968,8 @@ export interface MeshPaintColorsTool {
   readonly mirror?: boolean;
   /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */
   readonly mode?: "paint" | "erase" | "smooth";
+  /** Name of a color of the project palette, in place of color. The paint then follows the palette and its looks. */
+  readonly paletteColor?: string;
   /** For stroke: 1 to 4096 points in meters, in order. */
   readonly points?: readonly Vector[];
   /** For stroke: brush radius in meters. */
@@ -1791,6 +2031,8 @@ export interface AssetLibraryTool {
   readonly catalog?: string;
   /** mark and unmark: name or ID of a collection. */
   readonly collection?: string;
+  /** mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it. */
+  readonly group?: string;
   /** Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
   readonly library?: string;
   /** mark and unmark: name or ID of a material. */
@@ -1801,8 +2043,10 @@ export interface AssetLibraryTool {
   readonly nodes?: string;
   /** use: direction the surface there faces. Default is up. */
   readonly normal?: Vector;
-  /** use: mesh object that gets a material, geometry nodes or a pose. mark and unmark: the object. */
+  /** use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
   readonly object?: string;
+  /** mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
+  readonly picture?: boolean;
   /** mark and unmark: name or ID of a saved pose of an armature. */
   readonly pose?: string;
   /** use: point in world meters that a model stands on. Default is the middle of the ground. */
@@ -1871,12 +2115,16 @@ export interface GameAssetExportTool {
   readonly allowLoss?: readonly ("lighting" | "optics" | "materials" | "animation" | "hierarchy")[];
   /** Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
   readonly atOrigin?: boolean;
+  /** Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true. */
+  readonly blinking?: boolean;
   /** Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
   readonly clips?: readonly string[];
   /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
   readonly format?: "fbx" | "glb" | "gltf";
   /** Freeze this frame instead of including the clips. */
   readonly frame?: number;
+  /** Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false. */
+  readonly joinColors?: boolean;
   /** Folder for one file per object. Made when it is not there. */
   readonly outputDirectory?: string;
   /** One file for all objects, ending in the format's own extension. */
@@ -1892,6 +2140,23 @@ export interface GameAssetPaletteTool {
   readonly objects?: readonly string[];
   /** Name of the shared material. Default Palette. Use the same name to add to it. */
   readonly palette?: string;
+}
+
+export interface ProjectPaletteTool {
+  /** Gather the plain materials and painted colors of the project into the palette. They keep their look and follow the palette from then on. */
+  readonly collect?: boolean;
+  /** Colors to add or change. */
+  readonly colors?: readonly ({ readonly name: string; readonly color?: string; readonly looks?: readonly ({ readonly look: string; readonly color?: string; readonly metallic?: number; readonly roughness?: number; })[]; readonly metallic?: number; readonly remove?: boolean; readonly rename?: string; readonly roughness?: number; })[];
+  /** Meshes or faces to paint with a palette color, on their points. */
+  readonly fills?: readonly ({ readonly color: string; readonly object: string; readonly faces?: readonly number[]; })[];
+  /** Materials that follow a color. They take its color, roughness and metal. */
+  readonly links?: readonly ({ readonly material: string; readonly color?: string; })[];
+  /** The look that the project shows from now on. */
+  readonly look?: string;
+  /** Looks to add or change. They are handled before the colors. */
+  readonly looks?: readonly ({ readonly name: string; readonly like?: string; readonly remove?: boolean; readonly rename?: string; })[];
+  /** Remove the whole palette. Everything keeps the colors it has. */
+  readonly remove?: boolean;
 }
 
 export interface MeshBevelTool {
@@ -2428,6 +2693,8 @@ export interface MeshInsetTool {
   readonly faceDirection?: string;
   /** Explicit face IDs to inset. */
   readonly faceIDs?: readonly number[];
+  /** Give each face its own border, so the faces need not lie in one plane. Default false. */
+  readonly individual?: boolean;
 }
 
 export interface MeshLoopCutTool {
@@ -2862,6 +3129,8 @@ export interface ExportGlbTool {
   readonly outputPath: string;
   /** Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
   readonly allowLoss?: readonly string[];
+  /** Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself. */
+  readonly blinking?: boolean;
   /** Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
   readonly motionPivots?: boolean;
   /** Overwrite existing file (default true). */
@@ -3297,6 +3566,8 @@ export interface ConfigurePostProcessTool {
   readonly fxaaEnabled?: boolean;
   /** Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX). */
   readonly preset?: string;
+  /** Physically right reflections in final pictures. New scenes have it on. */
+  readonly realisticSurfaces?: boolean;
   /** Enable real-time depth-based Screen-Space Ambient Occlusion. */
   readonly ssaoEnabled?: boolean;
   /** SSAO strength [0..2]. */
@@ -7122,7 +7393,7 @@ export class Tools {
     return this.session.tool("geo_nodes_key_input", settings);
   }
 
-  /** List reusable geometry node groups with their settings and the objects using them, and ready groups such as a fence and a gable roof. */
+  /** List reusable geometry node groups with settings, users and whether the library keeps them, and ready groups such as a fence and a gable roof. */
   geoGroupList(): Promise<ToolReply> {
     return this.session.tool("geo_group_list");
   }
@@ -7302,6 +7573,11 @@ export class Tools {
     return this.session.tool("detail_bake", settings);
   }
 
+  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+  lightBake(settings: LightBakeTool): Promise<ToolReply> {
+    return this.session.tool("light_bake", settings);
+  }
+
   /** List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z. */
   sceneReferencePicture(settings: SceneReferencePictureTool): Promise<ToolReply> {
     return this.session.tool("scene_reference_picture", settings);
@@ -7342,7 +7618,7 @@ export class Tools {
     return this.session.tool("motion_trails", settings);
   }
 
-  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Add hair, clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights. */
   characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
     return this.session.tool("character_add", settings);
   }
@@ -7352,12 +7628,22 @@ export class Tools {
     return this.session.tool("character_moves", settings);
   }
 
+  /** Give a character a rifle or a pistol in one undo step: a simple gun that fits its hands and arms, held by the right hand, with clips for ready, aim, fire, reload and run. The slide or bolt moves when it fires, and the magazine leaves the gun and comes back when it reloads. Both hands stay on the gun. Call it again to change the moves of a gun that is there. For your own gun model, use character_moves, whose reply gives the grip and the size. */
+  characterGun(settings: CharacterGunTool): Promise<ToolReply> {
+    return this.session.tool("character_gun", settings);
+  }
+
   /** Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps. */
   motionCheck(settings: MotionCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_check", settings);
   }
 
-  /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
+  /** Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */
+  characterHair(settings: CharacterHairTool): Promise<ToolReply> {
+    return this.session.tool("character_hair", settings);
+  }
+
+  /** Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything. */
   moveTransfer(settings: MoveTransferTool): Promise<ToolReply> {
     return this.session.tool("move_transfer", settings);
   }
@@ -7417,6 +7703,21 @@ export class Tools {
     return this.session.tool("physics_simulate", settings);
   }
 
+  /** Particles that mesh objects give off, which react to forces, wind, obstacles and falling bodies. add makes a small object that already gives off the particles of a starter. apply starts from each object's present settings, or from a starter, and changes only what you pass. remove takes them out. inspect reports settings, by default for every emitter. solve works them out up to a frame and reports how many are alive, without changing the document. Several objects change in one undo step. Forces come from force_field. */
+  objectParticles(settings: ObjectParticlesTool): Promise<ToolReply> {
+    return this.session.tool("object_particles", settings);
+  }
+
+  /** Forces that move particles, falling bodies, cloth and soft bodies. wind blows one way. vortex spins the air about its axis. attraction pulls toward it, or pushes away with a negative strength. turbulence swirls. Each force is an empty object, so move or turn it with the ordinary object tools. add, update, remove or list. update changes only what you pass, and with a kind it also turns a plain empty object into a force. */
+  forceField(settings: ForceFieldTool): Promise<ToolReply> {
+    return this.session.tool("force_field", settings);
+  }
+
+  /** Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes. */
+  objectShatter(settings: ObjectShatterTool): Promise<ToolReply> {
+    return this.session.tool("object_shatter", settings);
+  }
+
   /** Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes. */
   lightEdit(settings: LightEditTool): Promise<ToolReply> {
     return this.session.tool("light_edit", settings);
@@ -7425,6 +7726,11 @@ export class Tools {
   /** Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together. */
   skyEdit(settings: SkyEditTool): Promise<ToolReply> {
     return this.session.tool("sky_edit", settings);
+  }
+
+  /** Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
+  lightMix(settings: LightMixTool): Promise<ToolReply> {
+    return this.session.tool("light_mix", settings);
   }
 
   /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
@@ -7437,6 +7743,11 @@ export class Tools {
     return this.session.tool("volume_bake", settings);
   }
 
+  /** Turn baked smoke or fire at one frame into a closed mesh, or meshes into fog of the same shape. The original stays, hidden. Change the look of the fog with scene_volume. */
+  volumeConvert(settings: VolumeConvertTool): Promise<ToolReply> {
+    return this.session.tool("volume_convert", settings);
+  }
+
   /** Change one camera's lens, sensor, focus or guides, or inspect it. Use it to frame a shot or blur a background. Only what you pass changes. */
   cameraEdit(settings: CameraEditTool): Promise<ToolReply> {
     return this.session.tool("camera_edit", settings);
@@ -7447,7 +7758,7 @@ export class Tools {
     return this.session.tool("shape_key_edit", settings);
   }
 
-  /** Add, move, keyframe or remove the sliders beside a face. One slider moves several shape keys. Use it to animate expressions. */
+  /** Add, move, keyframe or remove the sliders beside a face, or let it blink by itself. One slider moves several shape keys. Use it to animate expressions. */
   faceSliderEdit(settings: FaceSliderEditTool): Promise<ToolReply> {
     return this.session.tool("face_slider_edit", settings);
   }
@@ -7467,7 +7778,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find and add models, materials, worlds, poses and geometry nodes from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
+  /** Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }
@@ -7482,7 +7793,7 @@ export class Tools {
     return this.session.tool("game_asset_set", settings);
   }
 
-  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, and what the file format would lose. Changes and writes nothing. */
+  /** Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing. */
   gameAssetCheck(settings: GameAssetCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_check", settings);
   }
@@ -7492,9 +7803,14 @@ export class Tools {
     return this.session.tool("game_asset_export", settings);
   }
 
-  /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
+  /** Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step. */
   gameAssetPalette(settings: GameAssetPaletteTool = {}): Promise<ToolReply> {
     return this.session.tool("game_asset_palette", settings);
+  }
+
+  /** Named colors that a whole project shares, with looks such as Summer, Winter and Night. Choosing a look changes every material and painted point that follows the palette, in one undo step, and going back is exact. Call it without settings to read the palette. One call can make the palette, add looks and colors, link materials, paint objects and choose the look. collect makes a palette from what the project shows now. New figures from character_add take the colors named Skin, Hair, Top, Bottom, Shoes and Eyes. mesh_paint_colors can paint with a color by name. */
+  projectPalette(settings: ProjectPaletteTool = {}): Promise<ToolReply> {
+    return this.session.tool("project_palette", settings);
   }
 
   /** Bevel mesh edges (by edgeIDs, faceDirection, 'all', or current edge selection). */
@@ -8907,7 +9223,7 @@ export class Tools {
     return this.session.tool("object_add_hair_fur", settings);
   }
 
-  /** Attach a live time-animated Physics Particle Emitter modifier (#15) (fountain, sparks, snow, embers, fireflies) to any mesh object. */
+  /** Attach a Particle Loop modifier: a ready-made loop (fountain, sparks, snow, embers, fireflies) that ignores forces, wind and obstacles. For particles that react to the scene use object_particles. */
   objectAddParticleEmitter(settings: ObjectAddParticleEmitterTool): Promise<ToolReply> {
     return this.session.tool("object_add_particle_emitter", settings);
   }

@@ -49,17 +49,19 @@ public struct MotionCheck: Sendable {
     static let mostFrames = 1200
     /// How many times its length an edge may be pulled to.
     static let mostStretch = 4.0
-    /// How far behind the chest an upper arm may point, in degrees. A shoulder hardly goes farther.
-    static let mostBack = 55.0
+    /// How far behind the chest an upper arm may point, in degrees. In 210 recordings of real people it was 54 at most, and lively moves need some room.
+    static let mostBack = 62.0
 
     /// The body of an armature, prepared once for all its clips.
     public struct Figure: Sendable {
-        fileprivate let rig: SkeletonResource, shape: Shape
+        fileprivate let rig: SkeletonResource, shape: Shape, body: StandingBody?
 
-        public init(_ skeletonID: SkeletonID, in scene: DocumentSnapshot) throws {
+        /// `body` says how the figure stands. Without it, a body that `StandingBody` knows is found by the names of its bones.
+        public init(_ skeletonID: SkeletonID, in scene: DocumentSnapshot, body: StandingBody? = nil) throws {
             guard let rig = scene.skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
             self.rig = rig
             shape = Shape(rig, scene: scene)
+            self.body = body ?? StandingBody(rig, in: scene)
         }
     }
 
@@ -102,8 +104,8 @@ public struct MotionCheck: Sendable {
             notes.append("Only the first \(Self.mostFrames) frames were checked.")
         }
 
-        let human = try? HumanBones(rig), size = human.map { BodyMeasure($0, in: scene) }
-        if human == nil { notes.append("This armature has no pair of legs with known names, so feet and speed were not checked.") }
+        let body = figure.body, human = try? HumanBones(rig)
+        if body == nil { notes.append("This armature has no pair of legs with known names, so feet and speed were not checked.") }
         let tall = max(shape.height, 1e-6)
 
         var lowestPoint = [(y: Double, bone: Int)]()
@@ -113,7 +115,7 @@ public struct MotionCheck: Sendable {
         let number = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($0.element.id, $0.offset) }), chest = human.flatMap { number[$0.chest] }
         let smallestGap = tall * 0.012
         var widestGap = smallestGap
-        let feet = human.map { body in [true, false].map { shape.soles(of: body.side(isLeft: $0), floor: size?.floor ?? 0, leg: size?.leg ?? 1) } } ?? []
+        let feet = body.map { body in body.legs.map { shape.soles(of: $0.bones, floor: body.floor, leg: body.legLength) } } ?? []
         for frame in frames {
             if cancelled() { throw CancellationError() }
             let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: clip.tick(atFrame: frame)).pose
@@ -150,18 +152,18 @@ public struct MotionCheck: Sendable {
         func cm(_ meters: Double) -> String { meters < 0.0995 ? String(format: "%.1f cm", meters * 100) : String(format: "%.2f m", meters) }
 
         // Travel over the ground.
-        let root = human.flatMap { body in rig.joints.firstIndex { $0.id == body.hips } } ?? rig.joints.firstIndex { $0.parentJointID == nil } ?? 0
+        let root = body.flatMap { body in rig.joints.firstIndex { $0.id == body.hips } } ?? rig.joints.firstIndex { $0.parentJointID == nil } ?? 0
         var carried = SIMD3<Double>.zero
         if let first = joints.first, let last = joints.last, root < first.count { carried = last[root] - first[root]; carried.y = 0 }
         travel = simd_length(carried)
 
         // Feet.
         var pace: Double?, worstSlide: Double?
-        if let human, let size, feet.allSatisfy({ !$0.isEmpty }) {
-            let near = size.floor + size.leg * 0.006, dt = 1 / Double(clip.fps)
+        if let body, feet.allSatisfy({ !$0.isEmpty }) {
+            let near = body.floor + body.legLength * 0.006, dt = 1 / Double(clip.fps)
             // For each foot and each step between two frames, the way of the point that stands.
-            var ways = [[SIMD3<Double>?]](repeating: [], count: 2), lowest = (y: Double.infinity, frame: 0, foot: 0)
-            for foot in 0..<2 {
+            var ways = [[SIMD3<Double>?]](repeating: [], count: feet.count), lowest = (y: Double.infinity, frame: 0, foot: 0)
+            for foot in feet.indices {
                 for i in soles.indices {
                     if let low = soles[i][foot].map(\.y).min(), low < lowest.y { lowest = (low, frames[i], foot) }
                     guard i + 1 < soles.count else { continue }
@@ -170,19 +172,19 @@ public struct MotionCheck: Sendable {
                     ways[foot].append(standing.map { var way = b[$0] - a[$0]; way.y = 0; return way })
                 }
             }
-            let paces = ways.joined().compactMap { $0 }.map { -simd_dot($0, human.forward) / dt }.sorted()
+            let paces = ways.joined().compactMap { $0 }.map { -simd_dot($0, body.forward) / dt }.sorted()
             if paces.isEmpty {
                 if frames.count > 1 {
-                    findings.append(.init(problem: .neverTouchesFloor, message: "No foot ever stands on the floor, which is at \(cm(size.floor)).",
-                                          fix: "Lower the hips, or make the move anew with character_moves.", frame: nil, amount: lowest.y - size.floor))
+                    findings.append(.init(problem: .neverTouchesFloor, message: "No foot ever stands on the floor, which is at \(cm(body.floor)).",
+                                          fix: "Lower the hips, or make the move anew with character_moves.", frame: nil, amount: lowest.y - body.floor))
                 }
             } else {
                 var best = given ?? paces[paces.count / 2]
-                if given == nil, abs(best) < size.leg * 0.06 { best = 0 }
+                if given == nil, abs(best) < body.legLength * 0.06 { best = 0 }
                 pace = best
-                let ground = human.forward * (-best * dt)
+                let ground = body.forward * (-best * dt)
                 var worst = (amount: 0.0, frame: frames[0], foot: 0)
-                for foot in 0..<2 {
+                for foot in feet.indices {
                     var drift = SIMD3<Double>.zero
                     for (i, way) in ways[foot].enumerated() {
                         guard let way else { drift = .zero; continue }
@@ -191,32 +193,32 @@ public struct MotionCheck: Sendable {
                     }
                 }
                 worstSlide = worst.amount
-                if worst.amount > size.leg * 0.04 {
+                if worst.amount > body.legLength * 0.04 {
                     findings.append(.init(problem: .slidingFoot,
-                        message: "The \(worst.foot == 0 ? "left" : "right") foot slides \(cm(worst.amount)) while it stands, at frame \(worst.frame)" + (best == 0 ? "." : String(format: ", when the figure moves at %.2f m/s.", best)),
+                        message: "The \(body.legs[worst.foot].name) slides \(cm(worst.amount)) while it stands, at frame \(worst.frame)" + (best == 0 ? "." : String(format: ", when the figure moves at %.2f m/s.", best)),
                         fix: given == nil ? "Keep the foot at one spot, or let it go back evenly while it stands. character_moves makes a clip that does." : "Move the figure at the speed that this check gives without 'speed'.",
                         frame: worst.frame, amount: worst.amount))
                 }
             }
-            if size.floor - lowest.y > size.leg * 0.015 {
-                findings.append(.init(problem: .footBelowFloor, message: "The \(lowest.foot == 0 ? "left" : "right") foot goes \(cm(size.floor - lowest.y)) into the floor at frame \(lowest.frame).",
-                                      fix: "Raise the hips or the foot there.", frame: lowest.frame, amount: size.floor - lowest.y))
+            if body.floor - lowest.y > body.legLength * 0.015 {
+                findings.append(.init(problem: .footBelowFloor, message: "The \(body.legs[lowest.foot].name) goes \(cm(body.floor - lowest.y)) into the floor at frame \(lowest.frame).",
+                                      fix: "Raise the hips or the foot there.", frame: lowest.frame, amount: body.floor - lowest.y))
             }
-        } else if human != nil { notes.append("No mesh follows the feet, so sliding was not checked.") }
+        } else if body != nil { notes.append("No mesh follows the feet, so sliding was not checked.") }
         self.speed = pace
         slide = worstSlide
 
         // Falling. In the air nothing holds the body up, so its balance point has to follow gravity.
         var flown: Flight?
-        if let human, let size {
-            let feetBones = Set([human.left.foot, human.right.foot, human.left.toes, human.right.toes].compactMap { $0 })
+        if let body {
+            let feetBones = Set(body.legs.flatMap(\.bones))
             if let worst = lowestPoint.indices.filter({ lowestPoint[$0].y.isFinite && !feetBones.contains(rig.joints[lowestPoint[$0].bone].id) }).min(by: { lowestPoint[$0].y < lowestPoint[$1].y }),
-               size.floor - lowestPoint[worst].y > size.leg * 0.015 {
-                let deep = size.floor - lowestPoint[worst].y
+               body.floor - lowestPoint[worst].y > body.legLength * 0.015 {
+                let deep = body.floor - lowestPoint[worst].y
                 findings.append(.init(problem: .bodyBelowFloor, message: "\(bones[lowestPoint[worst].bone]) goes \(cm(deep)) into the floor at frame \(frames[worst]).",
                                       fix: "Raise the hips there, or bend the limb more.", frame: frames[worst], amount: deep))
             }
-            let air = lowestPoint.map { $0.y.isFinite && $0.y > size.floor + size.leg * 0.012 }
+            let air = lowestPoint.map { $0.y.isFinite && $0.y > body.floor + body.legLength * 0.012 }
             var best = 0..<0, from: Int?
             for i in 0...air.count {
                 if i < air.count, air[i] { if from == nil { from = i } }
@@ -225,7 +227,7 @@ public struct MotionCheck: Sendable {
             let index = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($0.element.id, $0.offset) }), seconds = Double(best.count + 1) / Double(clip.fps)
             // Shorter hops, as in a run, are over before anyone can tell. A figure that never lands is reported above.
             if best.count >= 5, seconds > 0.2, best.count < air.count {
-                let heights = best.map { i in human.balance { index[$0].map { joints[i][$0] } ?? .zero }.y }
+                let heights = best.map { i in body.balance { index[$0].map { joints[i][$0] } ?? .zero }.y }
                 // The parabola that fits best: height = a + b t + c t².
                 let n = Double(heights.count), mid = (n - 1) / 2, dt = 1 / Double(clip.fps)
                 let t = heights.indices.map { (Double($0) - mid) * dt }, t2 = t.map { $0 * $0 }, s2 = t2.reduce(0, +), s4 = t2.map { $0 * $0 }.reduce(0, +)
@@ -233,7 +235,7 @@ public struct MotionCheck: Sendable {
                 let off = zip(t, heights).map { abs(a + b * $0 + c * $0 * $0 - $1) }.max() ?? 0, share = -2 * c / 9.81
                 let rise = (heights.max() ?? 0) - min(heights[0], heights[heights.count - 1]) , real = 9.81 * seconds * seconds / 8
                 flown = Flight(first: frames[best.lowerBound], last: frames[best.upperBound - 1], seconds: seconds, rise: rise, gravity: share)
-                if share < 0.6 || share > 2.5 || off > max(size.leg * 0.05, rise * 0.12) {
+                if share < 0.6 || share > 2.5 || off > max(body.legLength * 0.05, rise * 0.12) {
                     findings.append(.init(problem: .wrongFall,
                         message: String(format: "The figure does not fall as a body does. It is in the air for %.2f s from frame \(frames[best.lowerBound]), and its balance point rises %.2f m. In that time a real jump rises %.2f m.", seconds, rise, real),
                         fix: String(format: "Lift the body %.2f m, or keep it in the air for %.2f s, and let its height follow a parabola. character_moves makes jumps and flips that do.", real, (8 * max(rise, 0.01) / 9.81).squareRoot()),
@@ -340,7 +342,7 @@ private struct Shape: Sendable {
         unbind = rig.joints.map { (worlds[$0.id] ?? matrix_identity_double4x4).inverse }
         var parts = [Int](), names = [String]()
         for object in scene.objects.values.sorted(by: { $0.id < $1.id }) {
-            guard let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene.meshes[data.meshID] else { continue }
+            guard object.hair == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene.meshes[data.meshID] else { continue }
             let world = scene.matrix(of: object.id, asSeenBy: rig), base = points.count
             var place = [UInt64: Int]()
             for vertex in mesh.vertices {
@@ -519,8 +521,8 @@ private struct Shape: Sendable {
     }
 
     /// Points on the underside of a shoe.
-    func soles(of side: HumanBones.Side, floor: Double, leg: Double) -> [Int] {
-        let own = Set([side.foot, side.toes].compactMap { $0.flatMap { index[$0] } })
+    func soles(of bones: [JointID], floor: Double, leg: Double) -> [Int] {
+        let own = Set(bones.compactMap { index[$0] })
         let found = points.indices.filter { own.contains(points[$0].owner) && points[$0].rest.y < floor + leg * 0.05 }
         let skip = max(1, found.count / 200)
         return stride(from: 0, to: found.count, by: skip).map { found[$0] }

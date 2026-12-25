@@ -991,11 +991,12 @@ typedef struct {
     mp_flag whole_faces; /* optional */
     mp_flag mirror; /* optional */
     mp_integers faces; /* optional */
+    const char *palette_color; /* optional */
 } mp_mesh_paint_colors_fields;
 typedef struct {
     long corners;
 } mp_mesh_paint_colors_result;
-/* Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. wholeFaces gives each face one flat color. */
+/* Paints the colors that a mesh carries itself, along a line of places on its surface in world meters. No image or UV map is needed. Colors are linear. paletteColor names a color of the palette instead. wholeFaces gives each face one flat color. */
 mp_mesh_paint_colors_result mp_cmd_mesh_paint_colors(mp_scene *scene, mp_mesh_paint_colors_fields fields);
 
 typedef struct {
@@ -1113,6 +1114,74 @@ typedef struct {
 } mp_volume_remove_source_fields;
 /* Takes a mesh out of the emitters and obstacles of smoke or fire. */
 void mp_cmd_volume_remove_source(mp_scene *scene, mp_volume_remove_source_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *starter; /* sparks, droplets, snow, bubbles, embers, burst, optional */
+    const char *settings; /* JSON, optional */
+} mp_particles_set_fields;
+/* Lets a mesh give off particles, or changes them. A starter sets everything at once, and settings change it further. */
+void mp_cmd_particles_set(mp_scene *scene, mp_particles_set_fields fields);
+
+typedef struct {
+    const char *id;
+} mp_particles_remove_fields;
+/* Stops a mesh from giving off particles. */
+void mp_cmd_particles_remove(mp_scene *scene, mp_particles_remove_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *name;
+    const char *kind; /* wind, vortex, attraction, turbulence */
+    const char *near_id; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_force_add_fields;
+typedef struct {
+    const char *id;
+} mp_force_add_result;
+/* Adds wind, a vortex, an attraction or turbulence. With nearID it stands beside that object, and wind blows toward it. */
+mp_force_add_result mp_cmd_force_add(mp_scene *scene, mp_force_add_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *kind; /* wind, vortex, attraction, turbulence, optional */
+    const char *settings; /* JSON, optional */
+} mp_force_set_fields;
+/* Changes a force, or turns an empty object into one. */
+void mp_cmd_force_set(mp_scene *scene, mp_force_set_fields fields);
+
+typedef struct {
+    const char *id;
+} mp_force_remove_fields;
+/* Makes a force a plain empty object again. */
+void mp_cmd_force_remove(mp_scene *scene, mp_force_remove_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *settings; /* JSON, optional */
+} mp_shatter_break__fields;
+typedef struct {
+    mp_texts pieces;
+    double mass;
+} mp_shatter_break__result;
+/* Breaks a closed mesh into solid pieces that are ready for physics, and hides the original. */
+mp_shatter_break__result mp_cmd_shatter_break_(mp_scene *scene, mp_shatter_break__fields fields);
+
+typedef struct {
+    const char *id;
+    const char *settings; /* JSON */
+} mp_shatter_set_fields;
+/* Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original. */
+void mp_cmd_shatter_set(mp_scene *scene, mp_shatter_set_fields fields);
+
+typedef struct {
+    const char *id;
+} mp_shatter_restore_fields;
+typedef struct {
+    const char *id;
+} mp_shatter_restore_result;
+/* Deletes the pieces and brings the original back as it was. */
+mp_shatter_restore_result mp_cmd_shatter_restore(mp_scene *scene, mp_shatter_restore_fields fields);
 
 typedef struct {
     const mp_json *rigs;
@@ -1270,6 +1339,10 @@ typedef struct {
     mp_color belt; /* optional */
     mp_color eye_whites; /* optional */
     mp_color pupils; /* optional */
+    mp_color brows; /* optional */
+    mp_color mouth; /* optional */
+    mp_flag expressions; /* optional */
+    mp_flag blinks; /* optional */
     mp_vector translation; /* optional */
     mp_number turn_degrees; /* optional */
     mp_texts moves; /* optional */
@@ -1282,10 +1355,33 @@ typedef struct {
     const char *name;
     const char *skeleton_id;
     const mp_json *clips;
+    mp_texts expressions;
     const mp_json *grip; /* optional */
+    const mp_json *gun_grip; /* optional */
 } mp_character_add_result;
-/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 750 triangles, to highest, with a face, separate fingers and about 250,000. Colors are linear. */
+/* Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. Colors are linear. */
 mp_character_add_result mp_cmd_character_add(mp_scene *scene, mp_character_add_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *style; /* optional */
+    const char *finish; /* locks, cards, strands, optional */
+    mp_number length; /* optional */
+    mp_number volume; /* optional */
+    mp_number parting; /* optional */
+    mp_number curl; /* optional */
+    mp_number mess; /* optional */
+    mp_number density; /* optional */
+    mp_integer seed; /* optional */
+    mp_color color; /* optional */
+} mp_character_hair_fields;
+typedef struct {
+    const char *id;
+    long triangles;
+} mp_character_hair_result;
+/* Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. Locks are solid and suit low-poly characters, cards are strips with a picture of strands, and strands are fine hairs for pictures, which games do not get. Color is linear. */
+mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hair_fields fields);
 
 typedef struct {
     const char *skeleton_id;
@@ -1299,9 +1395,31 @@ typedef struct {
 typedef struct {
     const mp_json *clips;
     const mp_json *grip; /* optional */
+    const mp_json *gun_grip; /* optional */
 } mp_character_moves_result;
-/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. */
+/* Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */
 mp_character_moves_result mp_cmd_character_moves(mp_scene *scene, mp_character_moves_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    mp_texts ids;
+    const char *gun; /* rifle, pistol */
+    mp_texts moves; /* optional */
+    const char *style; /* natural, bouncy, heavy, optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+    mp_flag replace; /* optional */
+} mp_character_gun_fields;
+typedef struct {
+    const char *gun_id;
+    const char *bolt_id;
+    const char *magazine_id;
+    bool is_new;
+    mp_texts hidden;
+    const mp_json *clips;
+} mp_character_gun_result;
+/* Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden. */
+mp_character_gun_result mp_cmd_character_gun(mp_scene *scene, mp_character_gun_fields fields);
 
 typedef struct {
     const char *skeleton_id;
@@ -1561,6 +1679,31 @@ typedef struct {
 void mp_cmd_material_clear_texture(mp_scene *scene, mp_material_clear_texture_fields fields);
 
 typedef struct {
+    bool has_palette;
+    const char *look; /* optional */
+    mp_texts looks;
+    const mp_json *colors;
+    mp_texts painted_objects; /* optional */
+} mp_palette_get_result;
+/* Reads the palette of the project: its colors, its looks and what follows them. */
+mp_palette_get_result mp_cmd_palette_get(mp_scene *scene);
+
+typedef struct {
+    mp_flag collect; /* optional */
+    const char *swatches; /* JSON, optional */
+    const char *looks; /* JSON, optional */
+    const char *look; /* optional */
+    const char *links; /* JSON, optional */
+    const char *fills; /* JSON, optional */
+    mp_flag remove; /* optional */
+} mp_palette_edit_fields;
+typedef struct {
+    mp_texts notes;
+} mp_palette_edit_result;
+/* Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away. */
+mp_palette_edit_result mp_cmd_palette_edit(mp_scene *scene, mp_palette_edit_fields fields);
+
+typedef struct {
     mp_texts ids;
     const char *name; /* optional */
     const char *settings; /* JSON, optional */
@@ -1588,6 +1731,27 @@ typedef struct {
 } mp_textures_bake_result;
 /* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
 mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
+
+typedef struct {
+    mp_texts ids;
+    const char *name; /* optional */
+    const char *settings; /* JSON, optional */
+} mp_textures_bake_light_fields;
+typedef struct {
+    const char *image_id;
+    mp_texts material_i_ds;
+    long width;
+    long height;
+    mp_texts notes;
+} mp_textures_bake_light_result;
+/* Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are. */
+mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_textures_bake_light_fields fields);
+
+typedef struct {
+    mp_texts ids;
+} mp_textures_remove_light_fields;
+/* Takes baked light and its UV map away again. */
+void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields);
 
 typedef struct {
     const char *id;

@@ -99,7 +99,7 @@ enum CalibratedGloss {
     }
 }
 
-private struct RaySampler {
+struct RaySampler {
     let sampleIndex: UInt32
     let stratified: Bool
     var dimension: UInt32
@@ -148,7 +148,7 @@ private struct RaySampler {
         return SIMD2(cos(angle),sin(angle)) * sqrt(draw.y)
     }
     // Sample the isotropic GGX distribution conditioned on the view direction.
-    mutating func visibleNormal(view: RGB, normal n: RGB, roughness: Float) -> RGB {
+    mutating func visibleNormal(view: SIMD3<Float>, normal n: SIMD3<Float>, roughness: Float) -> SIMD3<Float> {
         guard roughness >= 0.04 else { return n }
         let alpha = max(0.001,roughness*roughness)
         let nv = simd_dot(n,view)
@@ -165,11 +165,82 @@ private struct RaySampler {
         return simd_normalize(alpha*(h-nh*n) + max(0,nh)*n)
     }
 
-    mutating func hemisphere(_ n: RGB) -> RGB {
+    mutating func hemisphere(_ n: SIMD3<Float>) -> SIMD3<Float> {
         let u = simd_normalize(simd_cross(abs(n.x) < 0.8 ? RGB(1,0,0) : RGB(0,1,0),n))
         let v = simd_cross(n,u)
         let p = disk()
         return u*p.x + v*p.y + n*sqrt(max(0,1-simd_length_squared(p)))
+    }
+}
+
+/// Light from one place of a lamp, before anything stands in its way.
+struct LampSample {
+    let direction: SIMD3<Float>
+    let distance: Float
+    let flux: SIMD3<Float>
+
+    /// Lamps with a size throw soft shadows, and each try sees another place of them.
+    static func isWide(_ l: EvaluatedLight, shape: LightShapes.Shape?) -> Bool {
+        if case .area = l.kind { return true }
+        return (shape?.size ?? 0) > 0
+    }
+
+    /// - Parameter draw: Which place of a lamp with a size, from 0 to 1.
+    init?(_ l: EvaluatedLight, at p: SIMD3<Float>, draw: SIMD2<Float>, calibrated: Bool, shape: LightShapes.Shape? = nil) {
+        var power = RGB(l.linearColor)*Float(l.intensity)
+        let axis = RGB(l.worldDirection)
+        if case .directional = l.kind {
+            guard let shape, shape.size > 0 else {
+                (direction, distance, flux) = (-axis, .greatestFiniteMagnitude, power)
+                return
+            }
+            let aim = LightShapes.Shape.aim(-axis, cap: shape.size, draw)
+            (direction, distance, flux) = (aim.direction, .greatestFiniteMagnitude, power * aim.factor)
+            return
+        }
+        var source = RGB(l.worldPosition), panel = SIMD2<Float>.zero
+        if case .area = l.kind {
+            panel = shape?.panelPoint(draw) ?? draw - 0.5
+            source += RGB(l.worldRight)*(panel.x*Float(l.areaWidth))
+            source += RGB(l.worldUp)*(panel.y*Float(l.areaHeight))
+        }
+        let delta = source-p
+        let r = simd_length(delta)
+        guard r > 0.0001 else { return nil }
+        let dir = delta/r
+        let cosine = simd_dot(-dir,axis)
+        if let limit = l.range, limit > 0 {
+            let ratio = r/Float(limit)
+            let w = max(0,1-ratio*ratio*ratio*ratio)
+            power *= w*w
+        }
+        power /= r*r
+        switch l.kind {
+        case .area:
+            guard cosine > 0 else { return nil }
+            // Without physical units the intensity is per square meter, as on the graphics chip.
+            power *= cosine * (calibrated ? 1 / .pi : max(Float(l.areaWidth), 0.001) * max(Float(l.areaHeight), 0.001) * (shape?.share ?? 1))
+            if let shape { power *= shape.color(away: -dir, at: panel, onPanel: true) }
+        case .spot:
+            let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
+            guard cosine > lo else { return nil }
+            let s = min(1,(cosine-lo)/max(1e-6,hi-lo))
+            power *= s*s*(3-2*s)
+            if calibrated { power /= 2 * .pi * max(1e-6,1-(hi+lo)*0.5) }
+        case .point:
+            if calibrated { power /= 4 * .pi }
+        case .directional: break
+        }
+        if let shape, !l.isPanel {
+            power *= shape.color(away: -dir)
+            if shape.size > 0 {
+                if r < shape.size { power *= r*r / (shape.size*shape.size) }
+                let aim = LightShapes.Shape.aim(dir, distance: r, radius: shape.size, draw)
+                (direction, distance, flux) = (aim.direction, max(aim.distance, 0.0001), power * aim.factor)
+                return
+            }
+        }
+        (direction, distance, flux) = (dir, r, power)
     }
 }
 
@@ -247,6 +318,9 @@ private struct CPUIntegrator: Sendable {
     let inverse: simd_double4x4
     let surfaces: [MaterialID:Surface]
     let maps: [ImageID:TexturePaintCanvas]
+    /// Real-world light units, which always come with realistic surfaces.
+    let units: Bool
+    /// Realistic surfaces and their sampling.
     let calibrated: Bool
     let portals: [MaterialID: RayPortal]
     let shaderPasses: ShaderPassProgram
@@ -266,7 +340,8 @@ private struct CPUIntegrator: Sendable {
         self.settings = settings
         self.plan = plan
         volumes = try CPUVolumeTracer(packet: packet)
-        self.calibrated = packet.calibratedLighting || plan.calibrated
+        units = packet.calibratedLighting || plan.calibrated
+        calibrated = units || packet.realisticSurfaces
         let shaped = LightShapes(packet.lights, images: packet.images).shapes
         shapes = Dictionary(zip(packet.lights.map(\.objectID), shaped).filter { !$0.1.isPlain }) { first, _ in first }
         hasAreaLight = packet.lights.contains { light in
@@ -305,7 +380,7 @@ private struct CPUIntegrator: Sendable {
     func ray(_ x: Int, _ y: Int, _ sample: Int, _ rng: inout RaySampler) -> (RGB,RGB) {
         let u = rng.unit(), v = rng.unit()
         var jitter = SIMD2(Double(u),Double(v))
-        if calibrated {
+        if units {
             let film = CalibratedGloss.filmSample(sample, x:x, y:y)
             jitter = SIMD2(CalibratedGloss.camera(film.x),CalibratedGloss.camera(film.y))
         }
@@ -329,58 +404,9 @@ private struct CPUIntegrator: Sendable {
         return (o,d)
     }
 
-    func lamp(_ l: EvaluatedLight, at p: RGB, rng: inout RaySampler) -> (direction: RGB, distance: Float, flux: RGB)? {
-        var power = RGB(l.linearColor)*Float(l.intensity)
-        let axis = RGB(l.worldDirection)
+    func lamp(_ l: EvaluatedLight, at p: RGB, rng: inout RaySampler) -> LampSample? {
         let shape = shapes[l.objectID]
-        if case .directional = l.kind {
-            guard let shape else { return (-axis,.greatestFiniteMagnitude,power) }
-            let aim = LightShapes.Shape.aim(-axis, cap: shape.size, rng.pair())
-            return (aim.direction, .greatestFiniteMagnitude, power * aim.factor)
-        }
-        var source = RGB(l.worldPosition), panel = SIMD2<Float>.zero
-        if case .area = l.kind {
-            let draw = rng.pair()
-            panel = shape?.panelPoint(draw) ?? draw - 0.5
-            source += RGB(l.worldRight)*(panel.x*Float(l.areaWidth))
-            source += RGB(l.worldUp)*(panel.y*Float(l.areaHeight))
-        }
-        let delta = source-p
-        let r = simd_length(delta)
-        guard r > 0.0001 else { return nil }
-        let dir = delta/r
-        let cosine = simd_dot(-dir,axis)
-        if let limit = l.range, limit > 0 {
-            let ratio = r/Float(limit)
-            let w = max(0,1-ratio*ratio*ratio*ratio)
-            power *= w*w
-        }
-        power /= r*r
-        switch l.kind {
-        case .area:
-            guard cosine > 0 else { return nil }
-            // Without physical units the intensity is per square meter, as on the graphics chip.
-            power *= cosine * (calibrated ? 1 / .pi : max(Float(l.areaWidth), 0.001) * max(Float(l.areaHeight), 0.001) * (shape?.share ?? 1))
-            if let shape { power *= shape.color(away: -dir, at: panel, onPanel: true) }
-        case .spot:
-            let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
-            guard cosine > lo else { return nil }
-            let s = min(1,(cosine-lo)/max(1e-6,hi-lo))
-            power *= s*s*(3-2*s)
-            if calibrated { power /= 2 * .pi * max(1e-6,1-(hi+lo)*0.5) }
-        case .point:
-            if calibrated { power /= 4 * .pi }
-        case .directional: break
-        }
-        if let shape, !l.isPanel {
-            power *= shape.color(away: -dir)
-            if shape.size > 0 {
-                if r < shape.size { power *= r*r / (shape.size*shape.size) }
-                let aim = LightShapes.Shape.aim(dir, distance: r, radius: shape.size, rng.pair())
-                return (aim.direction, max(aim.distance, 0.0001), power * aim.factor)
-            }
-        }
-        return (dir,r,power)
+        return LampSample(l, at: p, draw: LampSample.isWide(l, shape: shape) ? rng.pair() : .zero, calibrated: units, shape: shape)
     }
 
     private func interfaceReflectance(_ cosine: Float, eta: Float) -> Float {
@@ -425,7 +451,7 @@ private struct CPUIntegrator: Sendable {
                 } else if scene.intersect(origin: origin, direction: d, near: 0.00005,
                                           far: t - 0.00005) != nil { continue }
             }
-            var le = Float(light.intensity) / (.pi * width * height * share)
+            var le = units ? Float(light.intensity) / (.pi * width * height * share) : Float(light.intensity)
             if let limit = light.range, limit > 0 {
                 let q = t / Float(limit)
                 let w = max(0,1-q*q*q*q)
@@ -509,7 +535,7 @@ private struct CPUIntegrator: Sendable {
         var smokeRandom = volumes == nil ? 0 : rng.state ^ 0x5b0c3a71
         func travel(until distance: Float) {
             guard let volumes, waiting == nil else { return }
-            let hit = volumes.travel(origin: o, direction: d, limit: distance, random: &smokeRandom)
+            let hit = volumes.travel(smooth: bounce == 0, origin: o, direction: d, limit: distance, random: &smokeRandom)
             let glow = throughput * hit.glow
             if bounce == 0 { result.emission += glow } else { result.recordIndirect(limited(glow), from: firstLobe) }
             if hit.index >= 0 { waiting = (hit, o + d*hit.distance, d, throughput) }
@@ -1000,7 +1026,7 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? "cpu-v7" : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v7" : "cpu-v7-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * (integrator.shaderPasses.outputs.count + integrator.lightGroups.names.count)

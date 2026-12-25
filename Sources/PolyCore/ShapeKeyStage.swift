@@ -40,6 +40,7 @@ public final class ShapeKeyStage {
         var result = staged
         data.shapeKeys = []
         data.faceControls = []
+        data.blinking = nil
         data.skinBinding = nil
         object.kind = .mesh(data)
         result.objects[objectID] = object

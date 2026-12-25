@@ -29,6 +29,18 @@ final class ScriptNeedsTests: XCTestCase {
         }
     }
 
+    /// text.find("a") is not a reason to ask for the project. scene.find("A") is.
+    func testOnlyCallsOnTheProjectAreSure() throws {
+        struct Trap: Decodable { let name, language, script: String; let sure: [ExtensionPermission] }
+        let traps = try JSONDecoder().decode([Trap].self, from: Data(contentsOf: Self.root.appending(path: "Scripts/scripting/sure.json")))
+        XCTAssertGreaterThan(traps.count, 15)
+        for trap in traps {
+            let needs = ScriptNeeds(text: trap.script, language: try XCTUnwrap(ScriptLanguage(rawValue: trap.language))), name = "\(trap.name) (\(trap.language))"
+            XCTAssertEqual(needs.surelyMissing.map(\.permission), trap.sure, name)
+            XCTAssertTrue(Set(trap.sure).isSubset(of: needs.missing.map(\.permission)), name)
+        }
+    }
+
     func testExampleScriptsListAllTheyUse() throws {
         let folder = Self.root.appending(path: "Examples/Scripting")
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { ScriptLanguage(rawValue: $0.pathExtension) != nil }

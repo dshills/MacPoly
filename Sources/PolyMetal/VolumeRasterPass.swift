@@ -8,19 +8,19 @@ import simd
 /// Shaders for raster pictures with volumes. Scenes without volumes never compile them.
 final class VolumePipelines: @unchecked Sendable {
     /// The usual surface shaders, which also look up the shadow of smoke.
-    let surfaces: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
+    let surfaces: SurfacePipelines
     /// The same on the canvas's stage.
-    let stage: (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
+    let stage: SurfacePipelines
     let shade, open: any MTLComputePipelineState
     let volumes, averaged, rested: any MTLRenderPipelineState
     let pointColors: PointColorPipelines
 
-    init(device: any MTLDevice) throws {
+    init(device: any MTLDevice, source: String = VolumeShaderSource.raster()) throws {
         let options = MTLCompileOptions()
         options.mathMode = .safe
         options.languageVersion = .version2_4
         let library: any MTLLibrary
-        do { library = try device.makeLibrary(source: VolumeShaderSource.raster(), options: options) } catch {
+        do { library = try device.makeLibrary(source: source, options: options) } catch {
             throw PolyMetalError.shaderLibraryCompilationFailed("Smoke and fog: \(error.localizedDescription)")
         }
         func function(_ name: String) throws -> any MTLFunction {
@@ -32,12 +32,13 @@ final class VolumePipelines: @unchecked Sendable {
         meshConstants.setConstantValue(&plain, type: .bool, index: 2)
         let mesh = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
         pointColors = PointColorPipelines(library: library)
-        func surface(cutout: Bool, blends: Bool, stage: Bool = false) throws -> any MTLRenderPipelineState {
+        func surface(cutout: Bool, blends: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLRenderPipelineState {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage
+            var cutout = cutout, stage = stage, simple = simple
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
             constants.setConstantValue(&plain, type: .bool, index: 2)
+            constants.setConstantValue(&simple, type: .bool, index: 4)
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.label = "MacPoly.PBR.InSmoke"
             descriptor.vertexFunction = mesh
@@ -46,8 +47,10 @@ final class VolumePipelines: @unchecked Sendable {
             Self.target(descriptor, blends: blends)
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
-        surfaces = (try surface(cutout: false, blends: false), try surface(cutout: true, blends: false), try surface(cutout: true, blends: true))
-        stage = (try surface(cutout: false, blends: false, stage: true), try surface(cutout: true, blends: false, stage: true),
+        surfaces = (try surface(cutout: false, blends: false), try surface(cutout: false, blends: false, simple: true),
+                    try surface(cutout: true, blends: false), try surface(cutout: true, blends: true))
+        stage = (try surface(cutout: false, blends: false, stage: true), try surface(cutout: false, blends: false, stage: true, simple: true),
+                 try surface(cutout: true, blends: false, stage: true),
                  try surface(cutout: true, blends: true, stage: true))
         shade = try device.makeComputePipelineState(function: try function("smoke_shade_kernel"))
         open = try device.makeComputePipelineState(function: try function("smoke_open_kernel"))
@@ -203,6 +206,8 @@ final class VolumeRasterPass: @unchecked Sendable {
 
     private let cache: GPUResourceCache
     private let last = OSAllocatedUnfairLock<VolumeOpenness?>(uncheckedState: nil)
+    /// Other shaders than the shared ones, so that tests can compare two versions.
+    var replacement: VolumePipelines?
     init(cache: GPUResourceCache) { self.cache = cache }
 
     /// Nil when the picture shows no volumes, so that the caller keeps its usual shaders.
@@ -211,7 +216,7 @@ final class VolumeRasterPass: @unchecked Sendable {
         guard !packet.volumes.isEmpty, frame.diagnosticMode == 0, shadingMode != .wireframe,
               let binding = VolumeBinding(packet: packet, forRender: forRender, cache: cache) else { return nil }
         let pipelines: VolumePipelines
-        do { pipelines = try SharedShaders.volumes(device: cache.device) } catch {
+        do { pipelines = try replacement ?? SharedShaders.volumes(device: cache.device) } catch {
             cache.recordFailure(error.localizedDescription)
             return nil
         }
@@ -235,7 +240,7 @@ final class VolumeRasterPass: @unchecked Sendable {
             guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return nil }
             encoder.label = "MacPoly.Smoke.Shade"
             encoder.setComputePipelineState(pipelines.shade)
-            var set = VolumeSet(binding.media, steps: 1, shadowSteps: 1)
+            var set = VolumeSet(binding.media, steps: 1, shadowSteps: 1, smooth: false)
             encoder.setBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
             encoder.setBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 1)
             encoder.setBytes(&fromMap, length: MemoryLayout<simd_float4x4>.stride, index: 2)
@@ -261,7 +266,7 @@ final class VolumeRasterPass: @unchecked Sendable {
               let encoder = commandBuffer.makeComputeCommandEncoder() else { return nil }
         (sides.label, depths.label, encoder.label) = ("MacPoly.Smoke.Sides", "MacPoly.Smoke.Depths", "MacPoly.Smoke.Open")
         encoder.setComputePipelineState(pipelines.open)
-        var set = VolumeSet(binding.media, steps: 1, shadowSteps: 1)
+        var set = VolumeSet(binding.media, steps: 1, shadowSteps: 1, smooth: false)
         encoder.setBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
         encoder.setTextures(binding.density, range: 0..<16)
         encoder.setTexture(sides, index: 16)
@@ -332,16 +337,20 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.label = "MacPoly.Volumes"
         encoder.setRenderPipelineState(average == nil ? scene.pipelines.volumes : scene.pipelines.averaged)
         if average != nil {
-            let weight = 1 / Float(drawn + 1)
+            // The second picture takes the place of the first, which was drawn in haste.
+            let weight = 1 / Float(max(1, drawn))
             encoder.setBlendColor(red: weight, green: weight, blue: weight, alpha: weight)
         }
         encoder.setScissorRect(area)
+        // The first picture of a view may be one of many while it moves. Those that follow it have time for smooth smoke.
+        let number = resting?.sent ?? picture
         let steps = forRender ? Self.renderSteps : Self.viewportSteps
-        var set = VolumeSet(scene.binding.media, steps: steps, shadowSteps: 1)
+        let smooth = number.map { $0 > 0 } ?? forRender ? scene.binding.smooth(cache: cache) : nil
+        var set = VolumeSet(scene.binding.media, steps: steps, shadowSteps: 1, smooth: smooth != nil)
         var frame = frame, shade = scene.shade
         // Uniform fog needs steps only to find where shadows fall into it.
         let jitter = SIMD2(frame.viewportParams.z * frame.viewportParams.x, frame.viewportParams.w * frame.viewportParams.y)
-        let shift = (resting?.sent ?? picture).map { Float($0) * 0.618034 } ?? simd_dot(jitter, SIMD2(0.75, 1.75))
+        let shift = number.map { Float($0) * 0.618034 } ?? simd_dot(jitter, SIMD2(0.75, 1.75))
         var pass = (info: SIMD4<UInt32>(Self.clear(lights, packet: packet, frame: frame, forRender: forRender), UInt32(steps), forRender ? 48 : 24, 0),
                     shift: SIMD4<Float>(shift - floor(shift), 0, 0, 0))
         encoder.setFragmentBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
@@ -349,8 +358,8 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setFragmentBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 2)
         encoder.setFragmentBytes(&pass, length: 32, index: 3)
         lights.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 4) }
-        encoder.setFragmentTextures(scene.binding.density, range: 0..<16)
-        encoder.setFragmentTextures(scene.binding.heat, range: 16..<32)
+        encoder.setFragmentTextures(smooth?.density ?? scene.binding.density, range: 0..<16)
+        encoder.setFragmentTextures(smooth?.heat ?? scene.binding.heat, range: 16..<32)
         encoder.setFragmentTexture(depth, index: 32)
         encoder.setFragmentTexture(shadowMap, index: 33)
         encoder.setFragmentTexture(scene.map, index: 35)

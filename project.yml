@@ -429,6 +429,9 @@ targets:
       - path: Sources/MacPoly/ObjectDeletionReview.swift
       - path: Sources/MacPoly/PhysicsEditing.swift
       - path: Sources/MacPoly/PhysicsController.swift
+      - path: Sources/MacPoly/EffectsEditing.swift
+      - path: Sources/MacPoly/EffectsController.swift
+      - path: Sources/MacPoly/ParticlePictures.swift
       - path: Sources/MacPoly/VolumeEditing.swift
       - path: Sources/MacPoly/VolumeController.swift
       - path: Sources/MacPoly/VolumeCanvas.swift

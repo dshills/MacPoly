@@ -15,7 +15,7 @@ final class PTTransportPasses: @unchecked Sendable {
     let buffer: MTLBuffer
     let info: SIMD4<UInt32>
 
-    init(device: MTLDevice, width: Int, height: Int, enabled: Bool, calibrated: Bool,
+    init(device: MTLDevice, width: Int, height: Int, enabled: Bool, calibrated: Bool, surfaces: Bool = false,
          shader: ShaderPassProgram? = nil, groups: LightGroupPasses? = nil) throws {
         self.groups = enabled ? groups : nil
         outputs = enabled ? (shader?.outputs ?? []) : []
@@ -40,8 +40,11 @@ final class PTTransportPasses: @unchecked Sendable {
         }
         buffer = target
         buffer.label = "Transport passes"
-        info = [enabled ? UInt32(planeCount) : 0, UInt32(count), 0, calibrated ? 1 : 0]
+        info = [enabled ? UInt32(planeCount) : 0, UInt32(count), 0, Self.light(units: calibrated, surfaces: surfaces)]
     }
+
+    /// The last number of `passInfo` in the shader.
+    static func light(units: Bool, surfaces: Bool) -> UInt32 { units ? 3 : (surfaces ? 2 : 0) }
 
     func readback() -> [String:[SIMD4<Float>]] {
         guard info.x > 0 else { return [:] }
