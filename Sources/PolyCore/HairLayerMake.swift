@@ -53,8 +53,12 @@ struct HairFaces {
         guard n > 3 else { return [Array(face.indices)] }
         let middle = face.reduce(SIMD3<Double>.zero) { $0 + points[$1] } / Double(n)
         let whole = (0..<n).reduce(SIMD3<Double>.zero) { $0 + simd_cross(points[face[$1]] - middle, points[face[($1 + 1) % n]] - middle) }, size = simd_length(whole)
-        // Seen from its front, a sound face turns the same way at all corners.
-        if size > 1e-15, (0..<n).allSatisfy({ simd_dot(across(face, $0, ($0 + 1) % n, ($0 + n - 1) % n), whole) > 1e-3 * size * size }) { return [Array(face.indices)] }
+        // A sound face turns the same way at all corners, seen from its front and along the nearest axis, which is how the mesh check looks at it.
+        let most = simd_reduce_max(simd_abs(whole)), axes = (0..<3).filter { abs(whole[$0]) > 0.9 * most }
+        if size > 1e-15, (0..<n).allSatisfy({ k in
+            let turn = across(face, k, (k + 1) % n, (k + n - 1) % n)
+            return simd_dot(turn, whole) > 1e-3 * size * size && axes.allSatisfy { turn[$0] * whole[$0] > 1e-3 * whole[$0] * whole[$0] }
+        }) { return [Array(face.indices)] }
         guard n == 4 else { return (2..<n).map { [0, $0 - 1, $0] }.filter { simd_length(across(face, $0[0], $0[1], $0[2])) > 1e-13 } }
         let ways = [[[0, 1, 2], [0, 2, 3]], [[0, 1, 3], [1, 2, 3]]]
         func least(_ way: [[Int]]) -> Double { way.map { simd_length(across(face, $0[0], $0[1], $0[2])) }.min() ?? 0 }
