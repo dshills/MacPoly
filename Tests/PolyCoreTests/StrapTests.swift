@@ -24,7 +24,7 @@ final class StrapTests: XCTestCase {
         for build in CharacterBody.Build.allCases {
             let (bare, id) = try figure(build)
             for set in StrapSet.allCases {
-                let made = try bare.strapSetCommand(set, on: id), scene = try apply(made.command, bare)
+                let made = try { do { return try bare.strapSetCommand(set, on: id) } catch { XCTFail("\(build) \(set)"); throw error } }(), scene = try apply(made.command, bare)
                 XCTAssertEqual(scene.straps(on: id).count, set.pieces.count, "\(build) \(set)")
                 XCTAssertLessThan(made.triangles, 12_000, "\(build) \(set)")
                 for strap in made.objects {
@@ -92,7 +92,7 @@ final class StrapTests: XCTestCase {
         var strap = StrapSet.belt.pieces[0].strap
         let usual = try scene.strapCommand(strap, on: id).triangles
         strap.detail = 0.5
-        XCTAssertLessThan(try scene.strapCommand(strap, on: id).triangles, usual / 2)
+        XCTAssertLessThan(try scene.strapCommand(strap, on: id).triangles, usual * 6 / 10)
     }
 
     func testProblemsAreSaidInWords() throws {

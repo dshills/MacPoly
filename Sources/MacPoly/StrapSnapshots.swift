@@ -7,17 +7,17 @@ import simd
 /// Pictures of straps, lacing and what hangs from them.
 @MainActor
 extension InterfacePicture {
-    private static func geared(_ build: CharacterBody.Build, _ outfit: [Garment], _ sets: [StrapSet]) -> @MainActor () -> DocumentSnapshot {
+    private static func geared(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail = .lowPoly, _ outfit: [Garment], _ sets: [StrapSet]) -> @MainActor () -> DocumentSnapshot {
         {
             var scene = DocumentSnapshot.makeEmpty(name: "Gear"), id = ObjectID()
             func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
             do {
-                try run(scene.characterCommand(CharacterBody(build), name: "Hero", objectID: id, at: .zero, turn: 0, moves: .init(moves: [.run])).command)
+                try run(scene.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id, at: .zero, turn: 0, moves: .init(moves: [.run])).command)
                 if !outfit.isEmpty { try run(scene.dressCommand(outfit, on: id).command) }
                 for set in sets {
-                    let made = try scene.strapSetCommand(set, on: id)
+                    let start = Date(), made = try scene.strapSetCommand(set, on: id)
                     try run(made.command)
-                    print("GEAR \(build) \(set.rawValue): \(made.triangles) triangles")
+                    print("GEAR \(build) \(detail) \(set.rawValue): \(made.triangles) triangles in \(Int(Date().timeIntervalSince(start) * 1000)) ms")
                 }
             } catch { print("GEAR failed: \(error.localizedDescription)") }
             return scene
@@ -43,10 +43,13 @@ extension InterfacePicture {
 
     static var strapPictures: [InterfacePicture] {
         let clothes = [Garment(.shirt, color: [0.72, 0.68, 0.60], trim: [0.5, 0.45, 0.38]), Garment(.trousers, looseness: 0.1, color: [0.30, 0.03, 0.045], trim: [0.2, 0.02, 0.03]), Garment(.boots, looseness: 0.2, length: 1.1)]
-        let full = geared(.realistic, clothes, StrapSet.allCases)
-        return [gear("strap-figure", full, at: [0, 0.95, 0], distance: 2.9, yaw: 0.35), gear("strap-belt", full, at: [0, 1.05, 0], distance: 1.1, yaw: -0.35),
+        let full = geared(.realistic, .lowPoly, clothes, StrapSet.allCases)
+        let fine = geared(.realistic, .medium, clothes, StrapSet.allCases), finest = geared(.realistic, .high, [], StrapSet.allCases)
+        return [gear("strap-fine", fine, at: [0, 0.95, 0], distance: 2.3, yaw: 0.35), gear("strap-fine-belt", fine, at: [0, 1.0, 0], distance: 1.0, yaw: 0.2),
+                gear("strap-fine-run", fine, at: [0, 0.95, 0], distance: 2.3, yaw: 2.4, frame: 8), gear("strap-fine-boots", fine, at: [0, 0.28, 0], distance: 0.95, yaw: 0.3),
+                gear("strap-finest", finest, at: [0, 0.95, 0], distance: 2.3, yaw: 0.5)] + [gear("strap-figure", full, at: [0, 0.95, 0], distance: 2.9, yaw: 0.35), gear("strap-belt", full, at: [0, 1.05, 0], distance: 1.1, yaw: -0.35),
                 gear("strap-boots", full, at: [0, 0.32, 0], distance: 1.1, yaw: 0.3), gear("strap-back", full, at: [0, 0.95, 0], distance: 2.9, yaw: 3.3),
-                gear("strap-run", full, at: [0, 0.95, 0], distance: 2.9, yaw: 0.7, frame: 8), gear("strap-hero", geared(.hero, [], StrapSet.allCases), at: [0, 0.8, 0], distance: 2.6, yaw: 0.35)]
+                gear("strap-run", full, at: [0, 0.95, 0], distance: 2.9, yaw: 0.7, frame: 8), gear("strap-hero", geared(.hero, .lowPoly, [], StrapSet.allCases), at: [0, 0.8, 0], distance: 2.6, yaw: 0.35)]
     }
 }
 #endif

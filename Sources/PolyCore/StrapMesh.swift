@@ -30,6 +30,9 @@ struct StrapMesh {
     }
     private(set) var hooks: [Hook] = []
 
+    /// For games far away: bars of three sides and bands without a bevel.
+    private var isLight = false
+
     var triangleCount: Int { faces.reduce(0) { $0 + $1.count - 2 } }
 
     // MARK: Simple forms
@@ -42,6 +45,18 @@ struct StrapMesh {
 
     private mutating func face(_ corners: [Int], _ stuff: Stuff, soft: Bool = true, uv: [SIMD2<Float>]? = nil) {
         guard Set(corners).count == corners.count else { return }
+        // A bent face whose outline would cross itself becomes two triangles, along the diagonal that suits it.
+        if corners.count == 4 {
+            func way(_ a: Int, _ b: Int, _ c: Int) -> V { simd_cross(points[corners[b]] - points[corners[a]], points[corners[c]] - points[corners[a]]) }
+            func fits(_ a: V, _ b: V) -> Double { let size = simd_length(a) * simd_length(b); return size > 0 ? simd_dot(a, b) / size : -1 }
+            let one = fits(way(0, 1, 2), way(0, 2, 3)), other = fits(way(1, 2, 3), way(1, 3, 0))
+            if min(one, other) < 0.2 {
+                for t in one >= other ? [[0, 1, 2], [0, 2, 3]] : [[1, 2, 3], [1, 3, 0]] where simd_length(way(t[0], t[1], t[2])) > 1e-14 {
+                    face(t.map { corners[$0] }, stuff, soft: soft, uv: uv.map { marks in t.map { marks[$0] } })
+                }
+                return
+            }
+        }
         let marks = uv ?? {
             // A flat picture from the side that the face looks to.
             let n = simd_abs(simd_cross(points[corners[1]] - points[corners[0]], points[corners[2]] - points[corners[0]])), a = n.x >= n.y && n.x >= n.z ? 1 : 0, b = n.z > n.x && n.z > n.y ? 1 : 2
@@ -64,7 +79,8 @@ struct StrapMesh {
     }
 
     /// A round bar along a line in a frame.
-    private mutating func bar(_ line: [V], _ radius: Double, _ f: Frame, _ stuff: Stuff, sides: Int, closed: Bool = false, flat: Double = 1) {
+    private mutating func bar(_ line: [V], _ radius: Double, _ f: Frame, _ stuff: Stuff, sides usual: Int, closed: Bool = false, flat: Double = 1) {
+        let sides = isLight ? 3 : usual
         let places = line.map(f.at), n = places.count
         var up = f.z, rings = [[Int]]()
         for i in 0..<n {
@@ -110,16 +126,23 @@ struct StrapMesh {
                 return add(base + s.out * (lift + z), s.pull)
             }
             let w = width / 2
-            rings.append([at(-w, -t * 0.2), at(-w, t - soft), at(-w + soft, t), at(0, t), at(w - soft, t), at(w, t - soft), at(w, -t * 0.2)])
+            rings.append(isLight ? [at(-w, -t * 0.5), at(-w, t), at(w, t), at(w, -t * 0.5)] : [at(-w, -t * 0.5), at(-w, t - soft), at(-w + soft, t), at(0, t), at(w - soft, t), at(w, t - soft), at(w, -t * 0.5)])
         }
-        let marks: [Float] = [0, 0.05, 0.08, 0.5, 0.92, 0.95, 1], n = spots.count
+        let marks: [Float] = isLight ? [0, 0.05, 0.95, 1] : [0, 0.05, 0.08, 0.5, 0.92, 0.95, 1], n = spots.count, last = marks.count - 2
         for i in 0..<(isClosed ? n : n - 1) {
             let j = (i + 1) % n, a = Float(spots[i].way * scale), b = j == 0 ? a + Float((spots[1].way - spots[0].way) * scale) : Float(spots[j].way * scale)
-            for k in 0..<6 {
-                face([rings[i][k], rings[j][k], rings[j][k + 1], rings[i][k + 1]], k == 0 || k == 5 ? (stuff == .leather ? .edge : stuff) : stuff, uv: [[a, marks[k]], [b, marks[k]], [b, marks[k + 1]], [a, marks[k + 1]]])
+            for k in 0...last {
+                face([rings[i][k], rings[j][k], rings[j][k + 1], rings[i][k + 1]], k == 0 || k == last ? (stuff == .leather ? .edge : stuff) : stuff, uv: [[a, marks[k]], [b, marks[k]], [b, marks[k + 1]], [a, marks[k + 1]]])
             }
         }
-        if !isClosed { face(rings[0], .edge, soft: false); face(rings[n - 1].reversed(), .edge, soft: false) }
+        guard !isClosed else { return }
+        // The ends in pieces from edge to edge, because a strap over a curve is not flat there.
+        for (ring, isStart) in [(rings[0], true), (rings[n - 1], false)] {
+            for k in 0..<(ring.count / 2) {
+                let piece = [ring[k], ring[k + 1], ring[ring.count - 2 - k], ring[ring.count - 1 - k]], corners = piece[1] == piece[2] ? [piece[0], piece[1], piece[3]] : piece
+                if Set(corners).count > 2 { face(isStart ? corners : corners.reversed(), .edge, soft: false) }
+            }
+        }
     }
 
     /// The strap at a distance from its start.
@@ -144,15 +167,22 @@ struct StrapMesh {
 
     init(_ strap: Strap, on surface: StrapSurface) throws {
         if let problem = strap.problem { throw PolyCoreError.invalidOperation(problem) }
+        isLight = strap.detail < 0.75
         let m = surface.meter, width = strap.width * m, t = strap.thickness * m, isClosed = strap.route.isClosed
         let places = try strap.route.part.map { strap.route.span > 0 ? try surface.up(strap.route, part: $0) : [] } ?? strap.route.points
         func laid(_ count: Int) throws -> [Spot] {
             if let part = strap.route.part, strap.route.span == 0 { return try surface.around(strap.route, part: part, width: width, count: count) }
             return try surface.along(places, isClosed: isClosed, width: width, count: count)
         }
-        let rough = try laid(24), size = (rough.last?.way ?? 0) + (isClosed ? simd_distance(rough[23].place, rough[0].place) : 0)
+        let rough = try laid(24), size = (rough.last?.way ?? 0) + (isClosed ? simd_distance(rough[rough.count - 1].place, rough[0].place) : 0)
         guard size > width * 0.5 else { throw PolyCoreError.invalidOperation("The strap is shorter than it is wide. Move its points apart, or make it narrower.") }
-        let steps = isClosed ? 28.0 : max(4, min(40, size / (width * 0.8))), spots = try laid(max(isClosed ? 12 : 3, min(160, Int((steps * strap.detail.squareRoot()).rounded()))))
+        let steps = isClosed ? 20.0 : max(4, min(40, size / (width * 0.8))), laidDown = try laid(max(isClosed ? 12 : 3, min(160, Int((steps * strap.detail.squareRoot()).rounded()))))
+        // A little air below, so that cloth that bends does not come through.
+        let air = strap.form == .strap ? t * 0.35 : 0, spots = laidDown.map { spot -> Spot in
+            var s = spot
+            (s.place, s.low, s.high) = (s.place + s.out * air, s.low + s.out * air, s.high + s.out * air)
+            return s
+        }
         let long = (spots.last?.way ?? 0) + (isClosed ? simd_distance(spots[spots.count - 1].place, spots[0].place) : 0)
         func spot(_ way: Double) -> Spot { Self.at(way, spots, long: long, isClosed: isClosed) }
 

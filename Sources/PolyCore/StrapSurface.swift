@@ -9,6 +9,8 @@ struct StrapSurface {
         /// How much each point follows an arm.
         var arm: [Double]
         var index: MeshSurfaceIndex
+        /// What moves each point, by its ID.
+        var pulls: [UInt64: VertexSkinInfluence]
     }
 
     let body: FittingBody
@@ -65,8 +67,8 @@ struct StrapSurface {
         let ahead = (body.forward - limb.up * simd_dot(body.forward, limb.up)).normalized() ?? body.across, side = simd_normalize(simd_cross(limb.up, ahead))
         let up = turned(turned(limb.up, route.tilt, ahead), route.lean, side)
         let front = simd_normalize(ahead - up * simd_dot(ahead, up)), left = simd_cross(up, front)
-        /// The outline of everything at this height, pulled tight, as a distance for each direction.
-        func outline(_ lift: Double, _ center: V?) throws -> (center: V, reach: [Double]) {
+        /// The outline of everything at this height, pulled tight.
+        func outline(_ lift: Double) throws -> [SIMD2<Double>] {
             var cut = [SIMD2<Double>]()
             let level = limb.middle + up * lift
             for layer in layers {
@@ -84,31 +86,60 @@ struct StrapSurface {
                     }
                 }
             }
-            let hull = Self.hull(cut)
-            guard hull.count >= 3 else { throw PolyCoreError.invalidOperation("There is nothing to go around at this height of the \(part.title.lowercased()). Choose another height.") }
-            let middle = center.map { [simd_dot($0 - level, front), simd_dot($0 - level, left)] } ?? hull.reduce(.zero, +) / Double(hull.count)
-            let reach = (0..<count).map { i -> Double in
-                let angle = (route.turn / 360 + Double(i) / Double(count)) * 2 * .pi, way = SIMD2(cos(angle), sin(angle))
-                var far = 0.0
-                for k in hull.indices {
-                    let a = hull[k] - middle, b = hull[(k + 1) % hull.count] - middle, side = b - a, under = way.x * side.y - way.y * side.x
-                    guard abs(under) > 1e-15 else { continue }
-                    let t = (a.x * side.y - a.y * side.x) / under, s = (a.x * way.y - a.y * way.x) / under
-                    if t > 0, s >= -1e-9, s <= 1 + 1e-9 { far = max(far, t) }
+            return Self.hull(cut)
+        }
+        let middle = try outline(0)
+        guard middle.count >= 3 else { throw PolyCoreError.invalidOperation("There is nothing to go around at this height of the \(part.title.lowercased()). Choose another height.") }
+        let center = middle.reduce(.zero, +) / Double(middle.count), start = route.turn / 180 * .pi
+        func usable(_ lift: Double) throws -> [SIMD2<Double>] { let hull = try outline(lift); return hull.count >= 3 ? hull : middle }
+        // What bulges between the edges counts for the middle.
+        let hulls = width > 0 ? [try usable(-width / 2), middle, try usable(-width / 4), try usable(width / 4), try usable(width / 2)] : [middle]
+        func reach(_ hull: [SIMD2<Double>], _ angle: Double) -> Double {
+            let way = SIMD2(cos(angle), sin(angle))
+            var far = 0.0
+            for k in hull.indices {
+                let a = hull[k] - center, b = hull[(k + 1) % hull.count] - center, side = b - a, under = way.x * side.y - way.y * side.x
+                guard abs(under) > 1e-15 else { continue }
+                let t = (a.x * side.y - a.y * side.x) / under, s = (a.x * way.y - a.y * way.x) / under
+                if t > 0, s >= -1e-9, s <= 1 + 1e-9 { far = max(far, t) }
+            }
+            return far
+        }
+        // Even steps, and one more at every corner that would come through the strap between them.
+        var angles = (0..<count).map { start + Double($0) / Double(count) * 2 * .pi }
+        if width > 0 {
+            let least = body.height * 0.0002
+            func corners(_ hull: [SIMD2<Double>]) -> [(angle: Double, far: Double)] {
+                hull.map { p in
+                    let q = p - center, angle = atan2(q.y, q.x) - start
+                    return (start + angle - (angle / (2 * .pi)).rounded(.down) * 2 * .pi, simd_length(q))
+                }.sorted { $0.angle < $1.angle }
+            }
+            let all = hulls.map { ($0, corners($0)) }
+            for _ in 0..<4 where angles.count < count * 3 {
+                var more = [Double]()
+                for i in angles.indices {
+                    let a = angles[i], b = i + 1 < angles.count ? angles[i + 1] : start + 2 * .pi
+                    var worst = (least, 0.0)
+                    for (hull, points) in all {
+                        let p = SIMD2(cos(a), sin(a)) * reach(hull, a), q = SIMD2(cos(b), sin(b)) * reach(hull, b), side = q - p, long = simd_length(side)
+                        guard long > 1e-12 else { continue }
+                        for corner in points where corner.angle > a + 1e-4 && corner.angle < b - 1e-4 {
+                            let c = SIMD2(cos(corner.angle), sin(corner.angle)) * corner.far - p, out = (c.x * side.y - c.y * side.x) / long
+                            if out > worst.0 { worst = (out, corner.angle) }
+                        }
+                    }
+                    if worst.0 > least { more.append(worst.1) }
                 }
-                return far
-            }
-            return (level + front * middle.x + left * middle.y, reach)
-        }
-        let middle = try outline(0, nil)
-        func ring(_ lift: Double) throws -> [V] {
-            let center = middle.center + up * lift, made = try? outline(lift, center)
-            return (0..<count).map { i in
-                let angle = (route.turn / 360 + Double(i) / Double(count)) * 2 * .pi, reach = made?.reach[i] ?? 0
-                return center + (front * cos(angle) + left * sin(angle)) * (reach > 0 ? reach : middle.reach[i])
+                guard !more.isEmpty else { break }
+                angles = (angles + more).sorted()
             }
         }
-        return spots(try ring(0), low: try ring(-width / 2), high: try ring(width / 2), isClosed: true) { front * cos($0) + left * sin($0) }
+        func ring(_ lift: Double, _ some: [[SIMD2<Double>]]) -> [V] {
+            let level = limb.middle + up * lift + front * center.x + left * center.y
+            return angles.map { angle in level + (front * cos(angle) + left * sin(angle)) * (some.map { reach($0, angle) }.max() ?? 0) }
+        }
+        return spots(ring(0, Array(hulls.dropFirst().prefix(3)) + (width > 0 ? [] : [middle])), low: ring(-width / 2, [hulls[0]]), high: ring(width / 2, [hulls[hulls.count - 1]]), isClosed: true)
     }
 
     /// The smallest shape without hollows around these points.
@@ -189,7 +220,7 @@ struct StrapSurface {
                 return p - outs[i] * max(-width, min(width * 0.35, away))
             }
         }
-        return spots(line, low: edge(-1), high: edge(1), isClosed: isClosed) { _ in nil }
+        return spots(line, low: edge(-1), high: edge(1), isClosed: isClosed)
     }
 
     private func tangent(_ line: [V], _ i: Int, _ isClosed: Bool) -> V {
@@ -210,14 +241,31 @@ struct StrapSurface {
         }
     }
 
-    private func spots(_ line: [V], low: [V], high: [V], isClosed: Bool, out: (Double) -> V?) -> [Spot] {
+    /// What moves the outermost thing at a place, which may be a jacket and not the skin below it.
+    private func layerPull(near p: V) -> VertexSkinInfluence? {
+        var best: (away: Double, hit: SurfaceHit, layer: Int)?
+        for (i, layer) in layers.enumerated() {
+            guard let hit = layer.index.nearest(to: p, maxDistance: body.height * 0.12) else { continue }
+            let away = simd_distance(hit.point, p)
+            if best.map({ away < $0.away }) ?? true { best = (away, hit, i) }
+        }
+        guard let best else { return nil }
+        var pull = DetailedBody.Pull()
+        for n in 0..<3 where best.hit.barycentric[n] > 1e-9 {
+            guard let own = layers[best.layer].pulls[best.hit.cornerIDs[n]] else { return nil }
+            for k in 0..<4 where own.weights[k] > 0 { pull.add(.init(bones: [Int(own.jointIndices[k])], shares: [Double(own.weights[k])]), best.hit.barycentric[n]) }
+        }
+        return pull.influence
+    }
+
+    private func spots(_ line: [V], low: [V], high: [V], isClosed: Bool) -> [Spot] {
         var way = 0.0, made = [Spot]()
         let near = body.faces(around: line)
         for i in line.indices {
             if i > 0 { way += simd_distance(line[i], line[i - 1]) }
             let along = tangent(line, i, isClosed), across = (high[i] - low[i]).normalized() ?? body.up
             let facing = (simd_cross(along, across)).normalized() ?? body.forward
-            let pull = body.pull(near: line[i], among: near) ?? body.pull(near: line[i], among: Array(body.faces.indices)) ?? body.pulls[0]
+            let pull = layerPull(near: line[i]) ?? body.pull(near: line[i], among: near) ?? body.pull(near: line[i], among: Array(body.faces.indices)) ?? body.pulls[0]
             made.append(Spot(place: line[i], along: along, across: across, out: facing, low: low[i], high: high[i], pull: pull, way: way))
         }
         return made

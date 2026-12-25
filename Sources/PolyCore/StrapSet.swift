@@ -20,12 +20,12 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
         func pair(_ name: String, _ make: (Bool) -> Strap) -> [(String, Strap)] { [("Left \(name)", make(true)), ("Right \(name)", make(false))] }
         switch self {
         case .corset:
-            return [0.12, 0.48, 0.84].enumerated().map { i, height in
+            return [0.24, 0.55, 0.86].enumerated().map { i, height in
                 ("Corset Strap \(i + 1)", Strap(route: .init(around: .waist, height: height), width: 0.026, thickness: 0.003, overlap: 0.075, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.045)]))
             }
         case .belt:
-            return [("Belt", Strap(route: .init(around: .hips, height: 0.92, tilt: -7), width: 0.042, thickness: 0.0045, overlap: 0.20, holes: 6,
-                                   fittings: [.init(.buckle, size: 1.1), .init(.loop, at: 0.055), .init(.ring, at: 0.17), .init(.rivet, at: 0.30, count: 4, spacing: 0.1),
+            return [("Belt", Strap(route: .init(around: .hips, height: 0.74, tilt: -7), width: 0.042, thickness: 0.0045, overlap: 0.20, holes: 6,
+                                   fittings: [.init(.buckle, size: 1.1), .init(.loop, at: 0.055), .init(.rivet, at: 0.30, count: 4, spacing: 0.1),
                                               .init(.pouch, at: 0.78), .init(.vial, at: 0.865), .init(.key, at: 0.90), .init(.watch, at: 0.94)]))]
         case .thigh:
             return [0.62, 0.78].enumerated().map { i, height in
@@ -36,12 +36,13 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
                 Strap(route: .init(around: left ? .leftForearm : .rightForearm, height: 0.20), width: 0.055, thickness: 0.004, overlap: 0.03, holes: 1, fittings: [.init(.buckle, size: 0.55), .init(.rivet, at: 0.25, size: 0.6, count: 5, spacing: 0.125)])
             }
         case .boots:
-            return pair("Boot Strap") { left in
-                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.80, turn: left ? 30 : -30), width: 0.034, thickness: 0.004, overlap: 0.07, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.09)])
+            // The lacing comes first, because the straps go over it.
+            return pair("Boot Lacing") { left in
+                Strap(.lacing, route: .init(up: left ? .leftShin : .rightShin, from: 0.10, span: 0.52), width: 0.045, thickness: 0.006, eyelets: 7)
+            } + pair("Boot Strap") { left in
+                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.50, turn: left ? 70 : -70), width: 0.030, thickness: 0.004, overlap: 0.07, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.09)])
             } + pair("Ankle Strap") { left in
-                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.20, turn: left ? 30 : -30), width: 0.028, thickness: 0.004, overlap: 0.06, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.10)])
-            } + pair("Boot Lacing") { left in
-                Strap(.lacing, route: .init(up: left ? .leftShin : .rightShin, from: 0.10, span: 0.58), width: 0.045, thickness: 0.006, eyelets: 7)
+                Strap(route: .init(around: left ? .leftShin : .rightShin, height: 0.20, turn: left ? 70 : -70), width: 0.028, thickness: 0.004, overlap: 0.06, holes: 3, fittings: [.init(.buckle), .init(.loop, at: 0.10)])
             }
         }
     }
