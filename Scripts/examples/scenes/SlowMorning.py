@@ -48,9 +48,10 @@ def build(s):
     C = "Breakfast Colors"
     painted("Baked Crust", "Baked Dough", depth=1.1, doubleSided=True)
     painted("Fig Skin", "Fig Skin")
-    painted("Fig Flesh", "Fig Threads", depth=1.2, clearcoat=.22, clearcoatRoughness=.22, subsurface=.12, subsurfaceColor=[1, .75, .68])
+    painted("Fig Flesh", "Fig Threads", depth=1.6, clearcoat=.65, clearcoatRoughness=.13, subsurface=.12, subsurfaceColor=[1, .75, .68])
     mat("Blueberry Skin", image="Berry Bloom", shine="Berry Bloom Shine")
-    mat("Petals", rough=.62, image="Petal Veins", bumps="Petal Veins Relief", emissive=[.050, .048, .042], doubleSided=True)
+    mat("Petals", rough=.62, image="Petal Veins", bumps="Petal Veins Relief", emissive=[.21, .19, .155], doubleSided=True)
+    steps({"op": "material.texture", "materialID": "Petals", "channel": "emissive", "imageID": "Petal Veins"})  # light that shines through
     mat("Stems and Leaves", rough=.5, image=C, emissive=[.008, .014, .003], doubleSided=True)
     mat("Dry Grass", rough=.6, image=C, subsurface=.15, subsurfaceColor=[1, .95, .8])
     painted("Old Oak", "Table Boards", depth=1.15)
@@ -58,8 +59,8 @@ def build(s):
     painted("Beech Wood", "Table Boards", depth=.8)
     painted("Honeyed Wood", "Table Boards", (.66, .36, .12), .8, clearcoat=.7, clearcoatRoughness=.10)
     mat("Table Dust", (.050, .036, .025), 1.0)
-    mat("Coffee Ring", rough=.45, image="Coffee Ring", extra={"alphaMode": "blend"})
-    mat("Butter", rough=.36, image=C, emissive=[.10, .085, .035])
+    mat("Coffee Ring", rough=.45, image="Coffee Ring", doubleSided=True, extra={"alphaMode": "blend"})
+    mat("Butter", rough=.36, image=C, emissive=[.030, .022, .006])
     mat("Linen", (.93, .93, .92), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True,
         extra={"normalScale": 1.3, "sheenColor": [.10, .095, .085], "sheenRoughness": .6})
     mat("Linen Stripe", (.17, .25, .36), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True, extra={"normalScale": 1.3})
@@ -67,16 +68,16 @@ def build(s):
     mat("Poured Glaze", image="Poured Glaze", shine="Cup Wear Shine", clearcoat=.18, clearcoatRoughness=.18)
     mat("Coffee", rough=.22, image="Crema", clearcoat=.5, clearcoatRoughness=.06)
     glass = {"alphaMode": "blend"}
-    mat("Clear Glass", (.97, .985, .98), .03, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
-    mat("Water", (.80, .93, .88, .24), .015, transmission=1.0, ior=1.33, extra=glass)
-    mat("Water Surface", (.92, .98, .96, .50), .02, transmission=1.0, ior=1.33, extra=glass)
-    mat("Honey", (.70, .35, .05, .90), .05, transmission=.96, ior=1.49, extra=glass)
+    mat("Clear Glass", (.97, .985, .98), .01, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
+    mat("Water", (.80, .93, .88, .24), .01, transmission=1.0, ior=1.33, extra=glass)
+    mat("Water Surface", (.92, .98, .96, .50), .01, transmission=1.0, ior=1.33, extra=glass)
+    mat("Honey", (.70, .35, .05, .90), .015, transmission=.96, ior=1.49, extra=glass)
     mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
     mat("Painted Window", (.78, .70, .56), .5)
     mat("Sheer Curtain", (.98, .96, .91, .50), .9, doubleSided=True, emissive=[.050, .046, .038], extra={"alphaMode": "blend"})
     mat("Garden", (0, 0, 0), 1.0, emissive=[2.6, 2.5, 2.2])
     steps({"op": "material.texture", "materialID": "Garden", "channel": "emissive", "imageID": "Garden Light"})
-    mat("Steam", rough=1.0, image="Steam", emissive=[.10, .10, .10], doubleSided=True, extra={"alphaMode": "blend"})
+    mat("Steam", rough=1.0, image="Steam", emissive=[.09, .085, .075], doubleSided=True, extra={"alphaMode": "blend"})
 
     def put(name, mesh, mats, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), smooth=0):
         s.mesh(name, mesh, mats, at, rot, scale)
@@ -115,7 +116,7 @@ def build(s):
     put("Dust in the Gaps", dust, "Table Dust")
     mark = Sheet()
     mark.rows([[(-.45, 0, -.45), (.45, 0, -.45)], [(-.45, 0, .45), (.45, 0, .45)]], lambda i, j, p: (j, i), flip=True)
-    put("Coffee Ring", mark, "Coffee Ring", (-2.12, .0055, .86), (0, 40, 0))
+    put("Coffee Ring", mark, "Coffee Ring", (-1.80, .0095, .68), (0, 250, 0))
 
     # ---- Linen ----------------------------------------------------------
     cloth = linen_points()
@@ -131,7 +132,7 @@ def build(s):
     plate = [(0, .0), (.66, 0), (.69, .012), (.69, .040), (.80, .052), (1.02, .100), (1.17, .172), (1.215, .215), (1.222, .238), (1.205, .252), (1.180, .244),
              (1.10, .200), (.96, .135), (.80, .088), (.62, .066), (.35, .060), (0, .060)]
     put("Stoneware Plate", turned(plate, 46, lambda i, j, p: (.5 + p[0] / 2.5, .5 + p[2] / 2.5), pot_wobble(.018, 2)), "Speckled Stoneware", (px, .030, pz), smooth=1)
-    put("Croissant", croissant(), "Baked Crust", (px + .02, .082, pz + .02), (0, 176, 0), (1.10, 1.06, 1.06), smooth=2)
+    put("Croissant", croissant(), "Baked Crust", (px + .02, .082, pz + .13), (0, 164, 0), (1.10, 1.06, 1.06), smooth=2)
     s.modifier("Croissant", "displace", strength=.004, noiseScale=40, octaves=4, seed=7)
 
     crumbs = []
@@ -171,11 +172,12 @@ def build(s):
     # ---- Honey --------------------------------------------------------------
     hx, hz = 2.05, -1.55
     hy = on_cloth(hx, hz, .38)
-    outside = [(0, 0), (.33, 0), (.385, .015), (.412, .055), (.420, .12), (.420, .74), (.408, .82), (.365, .88), (.345, .91), (.345, .935), (.372, .945), (.380, .965), (.372, .985), (.345, .992)]
-    inside = [(.322, .985), (.316, .94), (.322, .89), (.372, .82), (.388, .74), (.388, .12), (.372, .075), (.31, .06), (0, .058)]
-    put("Honey Jar", turned(outside + inside, 32, lambda i, j, p: (j / 32, 1 - p[1] / .992), pot_wobble(.008, 9)), "Clear Glass", (hx, hy, hz), smooth=1)
-    honey = [(0, .066), (.30, .067), (.362, .082), (.379, .125), (.380, .40), (.380, .715), (.374, .728), (.34, .722), (0, .718)]
-    put("Honey", turned(honey, 32, lambda i, j, p: (j / 32, p[1])), "Honey", (hx, hy, hz), smooth=1)
+    # The honey fills the jar to its outer wall, so that light passes two surfaces and not eight. The glass goes on above it.
+    glass = [(.402, .728), (.420, .735), (.418, .76), (.408, .82), (.365, .88), (.345, .91), (.345, .935), (.372, .945), (.380, .965), (.372, .985), (.345, .992),
+             (.322, .985), (.316, .94), (.322, .89), (.372, .82), (.388, .76), (.390, .735), (.402, .728)]
+    put("Honey Jar", turned(glass, 32, lambda i, j, p: (j / 32, 1 - p[1] / .992), pot_wobble(.008, 9)), "Clear Glass", (hx, hy, hz), smooth=1)
+    honey = [(0, 0), (.33, 0), (.385, .015), (.412, .055), (.420, .12), (.420, .40), (.420, .700), (.412, .722), (.37, .718), (0, .716)]
+    put("Honey", turned(honey, 32, lambda i, j, p: (j / 32, p[1]), pot_wobble(.008, 9)), "Honey", (hx, hy, hz), smooth=1)
     head = [(0, 0), (.06, .004), (.10, .03)]
     for k in range(6):
         y, r = .045 + .062 * k, .10 + .045 * sin(pi * (k + .8) / 6.6)
@@ -244,9 +246,10 @@ def build(s):
     put("Garden", view, "Garden")
 
     # ---- Light and camera ------------------------------------------------------
-    s.tool("environment_set", preset="studio", ambientIntensity=.23, exposureStops=0, hdriVisibleInBackground=False, backgroundColor=[.05, .06, .04], hdriRotationDegrees=0)
+    s.tool("environment_set", preset="studio", ambientIntensity=.12, exposureStops=0, hdriVisibleInBackground=False, backgroundColor=[.05, .06, .04], hdriRotationDegrees=0)
     s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(SUN, 20)), target=[0, 0, 0], intensity=11, color=[1, .73, .42], castsShadows=True)
     s.tool("add_area_light", name="Window Light", position=[1.5, 5.5, -9.5], target=[0, .4, 0], width=9, height=6, intensity=2.6, color=[1, .95, .84])
+    s.tool("add_area_light", name="Soft Room Light", position=[-4, 8.5, 12], target=[0, 0, -4], width=11, height=8, intensity=1.5, color=[1, .97, .92])
     eye, target = (.3, 4.3, 14.0), (.12, 1.17, 0)
     s.tool("object_add_camera", name="Breakfast Camera", position=list(eye), target=list(target), focalLengthMM=85, setActive=True)
     s.camera = "Breakfast Camera"
@@ -307,13 +310,13 @@ def parts_of(path):
 def flowers(s, put, steps, at):
     x0, z0 = at
     rng = random.Random(21)
-    glass_out = [(0, 0), (.34, 0), (.375, .015), (.385, .05), (.388, .20), (.384, .70), (.375, 1.05), (.385, 1.20), (.392, 1.225), (.388, 1.24), (.372, 1.236)]
-    glass_in = [(.360, 1.20), (.350, 1.05), (.358, .70), (.362, .20), (.35, .125), (.28, .105), (0, .100)]
-    put("Glass Vase", turned(glass_out + glass_in, 32, lambda i, j, p: (j / 32, 1 - p[1] / 1.24), pot_wobble(.010, 3)), "Clear Glass", (x0, 0, z0), smooth=1)
-    water = [(0, .108), (.275, .112), (.342, .131), (.354, .20), (.351, .70), (.349, .852), (.342, .846), (.30, .842), (0, .842)]
-    body = turned(water, 32, lambda i, j, p: (j / 32, p[1]))
-    body.slots = [1 if all(body.points[i][1] > .84 for i in f) else 0 for f in body.faces]
-    put("Water", body, ["Water", "Water Surface"], (x0, 0, z0), smooth=1)
+    # As with the honey: the water reaches the outer wall, and the glass goes on above it.
+    rim = [(.366, .858), (.380, .862), (.375, 1.05), (.385, 1.20), (.392, 1.225), (.388, 1.24), (.372, 1.236), (.360, 1.20), (.350, 1.05), (.352, .862), (.366, .858)]
+    put("Glass Vase", turned(rim, 32, lambda i, j, p: (j / 32, 1 - p[1] / 1.24), pot_wobble(.010, 3)), "Clear Glass", (x0, 0, z0), smooth=1)
+    water = [(0, 0), (.34, 0), (.375, .015), (.385, .05), (.388, .20), (.384, .70), (.380, .852), (.370, .846), (.32, .842), (0, .842)]
+    body = turned(water, 32, lambda i, j, p: (j / 32, p[1]), pot_wobble(.010, 3))
+    body.slots = [1 if all(body.points[i][1] > .83 for i in f) else 0 for f in body.faces]
+    put("Water", body, ["Water", "Water Surface"], (x0, .003, z0), smooth=1)
 
     kinds = {"daisy": (daisy(), "Daisy", "Petals"), "blue": (cornflower(), "Cornflower", ["Petals", "Stems and Leaves"]), "yellow": (buttercup(), "Buttercup", "Petals"),
              "lace": (lace(), "Lace Flower", "Petals"), "oat": (oat(), "Wild Oat", "Dry Grass")}

@@ -150,6 +150,7 @@ def far(s, picture_of_ridge):
     m, uv = ridge(picture_of_ridge)
     both(s, "Snowy Ridge", m, "Snowy Ridge", uv=uv)
     grown(s, "Far Forest", far_forest(), ["Moonlit Distance"] * 7, [(2, 2, 470, 5.5, 15, False), (3, 3, 430, 4.5, 11.5, False), (4, 4, 360, 6.5, 18, False), (5, 5, 2600, 2.6, 8.0, False)], 6, rough=1.6, keep=1, uv=forest_uv)
+    both(s, "Far Rocks", far_rocks(), ["Moonlit Distance"] * 2, uv=forest_uv)
     m, color = mist(lambda a: bank(a) - 6, 3.4, .60, 5)
     both(s, "Lake Mist", m, "Lake Mist", color=color)
     m, color = mist(200, 20, .36, 9)
@@ -181,15 +182,15 @@ def woods(s):
     look = ["Fir Bark", "Fir Sprays"]
     spots = [(5.6, -11.9, 10.5), (7.3, -10.6, 12.5), (3.9, -12.7, 7.4), (9.4, -11.6, 14.0), (6.6, -13.2, 9.0), (8.4, -8.6, 11.0), (2.35, -12.9, 4.6), (10.8, -9.4, 13.0), (11.5, -13, 12), (5.0, -10.9, 3.0), (9.9, -6.4, 9.0), (1.2, -12.55, 2.6)]
     rng = random.Random(31)
-    for _ in range(26):                                                 # behind the camp, for a look around
+    for _ in range(18):                                                 # behind the camp, for a look around
         a, r = rng.uniform(.55, 2.6) * pi / 2 * .9 + .25, rng.uniform(15, 34)
         x, z = sin(a) * r + 3, -cos(a) * r + rng.uniform(-1, 1)
         if shore(x, z) > 1.5 and z > -14: spots.append((x, z, rng.uniform(7, 14)))
     for i in range(4):
         x, z, h = spots[i]
         place = on(x, z, -.05), (rng.uniform(-1.5, 1.5), rng.uniform(0, 360), rng.uniform(-1.5, 1.5)), h / 10
-        tree, uv = fir(40 + i, wide=(.18, .21, .165, .195)[i], boughs=(8, 7, 8, 8)[i])
-        put(s, f"Fir {i + 1}", tree, look, place[0], place[1], (h / 10,) * 3, uv=uv)
+        tree, uv, tones = fir(40 + i, wide=(.18, .21, .165, .195)[i], boughs=(8, 7, 8, 8)[i])
+        put(s, f"Fir {i + 1}", tree, look, place[0], place[1], (h / 10,) * 3, uv=uv, color=tones)
         fir_graph(s, f"Fir {i + 1}", tiers=(34, 29, 36, 31)[i])
         reflect(s, f"Fir {i + 1}", *place)
     for i, (x, z, h) in enumerate(spots[4:], 4):
@@ -235,8 +236,8 @@ def camp(s):
     softened(s, "Coffee Stone", rock(.17, 12, 14, .3, .55).set(smooth=True), "Fire Stone", on(mx, mz, .05), (0, 30, 0), soft=dict(strength=.008, noiseScale=16))
     both(s, "Enamel Mug", mug(), ["White Enamel", "Enamel Rim", "Coffee"], on(mx, mz, .128), (0, -30, 0), 1.15)
     wx, wz = 4.45, -6.55
-    pile, uv = firewood()
-    both(s, "Firewood", pile, ["Log Bark", "Sawn End", "Split Face"], on(wx, wz, 0), (0, -28, 0), 1.1, uv=uv)
+    pile, uv, tones = firewood()
+    both(s, "Firewood", pile, ["Log Bark", "Sawn End", "Split Face"], on(wx, wz, 0), (0, -28, 0), 1.1, uv=uv, color=tones)
     # Boots that dry by the fire.
     bx, bz = beside(-.02, .44)
     softened(s, "Boot 1", boot(), ["Boot Leather", "Boot Sole", "Boot Lace", "Boot Lining"], (bx, ground(bx, bz) - .004, bz), (0, 28, 0), 1.12, soft={})

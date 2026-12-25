@@ -604,15 +604,15 @@ def bank(a): return 112 + 20 * noise(a * 1.7, 0, 0, 5) + 8 * noise(a * 6, 1, 0, 
 
 
 def far_forest():
-    """Dark banks around the lake, rocks along the water, and firs that are copied onto them.
-    Slots: 0 bank, 1 rocks, 2 to 4 firs, 5 a simple fir for the thick of the wood, 6 places."""
+    """Dark banks around the lake, and firs that are copied onto them.
+    Slots: 0 bank, 2 to 4 firs, 5 a simple fir for the thick of the wood, 6 places."""
     m = Mesh()
     cols = 100
     at = lambda a, out, h: (sin(a) * (bank(a) + out), h, -cos(a) * (bank(a) + out))
-    roll = lambda a: 1 + .55 * noise(a * 5, 0, 0, 9)
+    roll = lambda a: 1 + .55 * noise(a * 5, 0, 0, 9) + .22 * noise(a * 19, 1, 0, 9)
     m.grid([[at(tau * i / cols, out, h * roll(tau * i / cols)) for i in range(cols)] for out, h in ((0, -.05), (2.0, .9), (30, 3.6), (60, 6.0))], True, 0, True)
     places = Mesh()
-    places.grid([[at(tau * i / 72, out, h * roll(tau * i / 72)) for i in range(72)] for out, h in ((.5, .0), (8, 1.2), (36, 3.6))], True, 6, True)
+    places.grid([[at(tau * i / 72, out, h * roll(tau * i / 72)) for i in range(72)] for out, h in ((.5, .0), (8, 1.2), (30, 3.5), (58, 5.8))], True, 6, True)
     m.join(places)
     rng = random.Random(12)
     for k in range(3):
@@ -628,9 +628,16 @@ def far_forest():
         top = m.point((0, y + tall, 0))
         ring = [m.point((cos(tau * j / 4 + y * 9) * w, y, sin(tau * j / 4 + y * 9) * w)) for j in range(4)]
         for j in range(4): m.face((top, ring[(j + 1) % 4], ring[j]), 5)
+    return m
+
+
+def far_rocks():
+    """Rocks that stand in the shallows of the far shore. All in slot 1, for forest_uv."""
+    rng, m = random.Random(8), Mesh()
     for _ in range(34):                                                  # rocks that stand in the shallows
-        a, s = rng.uniform(-1.05, 1.05), rng.choice((.5, .7, .9, 1.3, 2.0))
-        x, _, z = at(a, rng.uniform(-3.5, 1.0), 0)
+        a, s = rng.uniform(-1.05, 1.05), rng.choice((.35, .45, .6, .8, 1.1))
+        out = bank(a) + rng.uniform(-1.6, 1.0)
+        x, z = sin(a) * out, -cos(a) * out
         ring = [m.point((x + s * 1.5 * cos(e) * rng.uniform(.7, 1.2), -.1, z + s * sin(e) * rng.uniform(.7, 1.2))) for e in (tau * j / 6 for j in range(6))]
         high = [m.point((x + s * .9 * cos(e) * rng.uniform(.6, 1.1), s * rng.uniform(.35, .85), z + s * .6 * sin(e))) for e in (tau * j / 6 for j in range(6))]
         top = m.point((x + s * rng.uniform(-.2, .2), s * rng.uniform(.8, 1.05), z))
@@ -641,9 +648,9 @@ def far_forest():
 
 
 def forest_uv(p, n, c, slot):
-    if slot == 6: return (.3 + .7 * clamp(1 - 2.2 * (hypot(c[0], c[2]) - bank(atan2(c[0], -c[2]))) / 60)) * (1 if c[2] < -25 else .35) * (.35 + 1.3 * clamp(.5 + noise(atan2(c[0], -c[2]) * 4.5, 2, 0, 3))), 0
+    if slot == 6: return (.3 + .7 * clamp(1 - 1.1 * (hypot(c[0], c[2]) - bank(atan2(c[0], -c[2]))) / 60)) * (1 if c[2] < -25 else .35) * (.35 + 1.3 * clamp(.5 + noise(atan2(c[0], -c[2]) * 4.5, 2, 0, 3))), 0
     lit = max(0, dot(n, MOON))
-    if slot == 1: return clamp(.10 + .55 * lit, .02, .98), .5
+    if slot == 1: return clamp(.07 + .26 * lit, .02, .98), .5
     if slot == 5: return clamp(.05 + .16 * lit, .02, .98), .5
     if slot: return clamp(.06 + .32 * lit + .08 * smoothstep(.4, .0, p[1]), .02, .98), .5
     return .03 + .07 * smoothstep(1.0, 5, c[1]), .5
@@ -651,8 +658,8 @@ def forest_uv(p, n, c, slot):
 
 def fir(seed, height=10.0, tiers=34, boughs=7, wide=.19, lift=.0):
     """A trunk and one ring of boughs, which fir_graph copies up the trunk. Slots: 0 bark, 1 sprays.
-    A bough is a long spray that hangs down at both sides, with smaller sprays below it. Returns the mesh and its picture places."""
-    rng, m, spots = random.Random(seed), Mesh(), {}
+    A bough is a long spray that hangs down at both sides, with smaller sprays below it. Returns the mesh, its picture places and its tones."""
+    rng, m, spots, tones = random.Random(seed), Mesh(), {}, {}
     n, k = 13, 10
     rows = []
     for i in range(n + 1):
@@ -665,7 +672,7 @@ def fir(seed, height=10.0, tiers=34, boughs=7, wide=.19, lift=.0):
     reach = height * wide
     def sheet(path, side, half, sag, u0=0.0):
         """A spray along a path. `half` is half of its width and `sag` how far its sides hang down."""
-        grid_ = []
+        grid_, tone = [], rng.uniform(.55, 1.30)
         for i, p in enumerate(path):
             u = lerp(u0, .985, i / (len(path) - 1))
             e = min(.5, spray_edge(u) * 1.06 + .02)
@@ -673,7 +680,7 @@ def fir(seed, height=10.0, tiers=34, boughs=7, wide=.19, lift=.0):
             for v in (-1, 0, 1):
                 q = add(add(p, mul(side, v * e * 2 * half)), (0, -abs(v) * sag * e * 2 * half, 0))
                 q = (q[0], q[1] + rng.uniform(-1, 1) * .02 * half, q[2])
-                spots[q] = (u, .5 + v * e)
+                spots[q], tones[q] = (u, .5 + v * e), min(1.0, tone * (.45 + .75 * u) * (1.0 if v else .85))
                 row.append(q)
             grid_.append(row)
         m.grid(grid_, slot=1, flip=True)
@@ -683,18 +690,21 @@ def fir(seed, height=10.0, tiers=34, boughs=7, wide=.19, lift=.0):
         out, side = (cos(a), 0, sin(a)), (-sin(a), 0, cos(a))
         up0, sway = rng.uniform(-.16, .16), rng.uniform(-.12, .12)
         def at(q): return add(add((0, up0 + long * (tilt * q - .58 * q * q + .24 * q ** 4), 0), mul(out, long * q)), mul(side, long * sway * q * q))
-        sheet([at(.04 + .96 * i / 6) for i in range(7)], side, long * .25, rng.uniform(.30, .55), .03)
-        for q in (.26, .44, .62):
+        sheet([at(.04 + .96 * i / 6) for i in range(7)], side, long * .17, rng.uniform(.25, .75), .03)
+        for q in (.20, .36, .52, .68):
             for sgn in (-1, 1):
                 go = unit(add(add(mul(side, sgn * rng.uniform(.8, 1.1)), mul(out, rng.uniform(.55, .9))), (0, rng.uniform(-.75, -.35), 0)))
-                size, p = long * (.50 - .34 * q) * rng.uniform(.85, 1.2), at(q)
-                across = unit(cross(go, (0, 1, 0)))
-                sheet([add(add(p, mul(go, size * h)), (0, -.22 * size * h * h, 0)) for h in (0, .5, 1)], across, size * .27, .25, .08)
+                size, p = long * (.52 - .36 * q) * rng.uniform(.75, 1.25), at(q)
+                across = unit(add(unit(cross(go, (0, 1, 0))), (0, rng.uniform(-.55, .55), 0)))
+                sheet([add(add(p, mul(go, size * h)), (0, -.22 * size * h * h, 0)) for h in (0, .5, 1)], across, size * .22, .35, .08)
     def uv(p, n_, c, slot):
         if slot: return spots.get(p, (.5, .5))
         u, mid = atan2(p[2], p[0]) / tau, atan2(c[2], c[0]) / tau
         return (u + (1 if mid - u > .5 else -1 if u - mid > .5 else 0)) * 2, p[1] / .75
-    return m, uv
+    def color(p, n_):
+        c = tones.get(p, 1.0)
+        return c, c, c
+    return m, uv, color
 
 
 def fir_graph(s, name, height=10.0, tiers=34, bare=.07):
@@ -716,12 +726,12 @@ def fir_graph(s, name, height=10.0, tiers=34, bare=.07):
 
 def mist(radius, height, strength, seed):
     m = Mesh()
-    cols = 84
+    cols = 110
     far = radius if callable(radius) else lambda a: radius
     m.grid([[(sin(a) * far(a), height * q, -cos(a) * far(a)) for a in (tau * i / cols for i in range(cols))] for q in (0, .12, .3, .55, 1)], True, 0, True)
     def color(p, n):
         a, q = atan2(p[0], -p[2]), p[1] / height
-        ragged = smoothstep(-.22, .42, fbm(sin(a) * 6, cos(a) * 6, seed + q * .8, 4, seed)) * 1.15
+        ragged = smoothstep(-.10, .38, fbm(sin(a) * 9, cos(a) * 9, seed + q * .8, 4, seed)) * 1.25 + .06
         return 1, 1, 1, strength * ragged * (1 - q) ** 1.6 * (1 if q else .85)
     return m, color
 
@@ -910,7 +920,7 @@ def fire_logs():
     return m
 
 
-FLAME_W, FLAME_H, FLAME_TOP = .98, 1.30, 1.9
+FLAME_W, FLAME_H, FLAME_TOP = .98, 1.30, 1.5
 
 
 def flame(x, y):
@@ -926,7 +936,7 @@ def flame(x, y):
 def flame_picture(path):
     def pixel(i, j):
         h = flame(2 * (i + .5) / 192 - 1, 1 - (j + .5) / 256)
-        return mul((1.0, .04 + .44 * h ** 1.4, .005 + .11 * h ** 2.8), h ** 1.15)
+        return mul((1.0, .03 + .33 * h ** 1.5, .003 + .055 * h ** 3), h ** 1.15)
     picture(path, 192, 256, pixel, 90)
 
 
@@ -1190,7 +1200,7 @@ def paddle(long=1.5):
 def firewood(seed=2):
     """A stack of split wood along Z, thick and thin, whole and quartered. Slots: 0 bark, 1 sawn end, 2 split face.
     Returns the mesh and its picture places."""
-    rng, m, spots, stack = random.Random(seed), Mesh(), {}, []
+    rng, m, spots, stack, tones = random.Random(seed), Mesh(), {}, [], {}
     sizes = [(rng.uniform(.082, .104) if i < 5 else rng.uniform(.044, .092)) for i in range(23)]
     for i, r in enumerate(sizes):
         best = None                                                      # each piece rolls into the lowest free place
@@ -1204,7 +1214,8 @@ def firewood(seed=2):
         x, y = best[1:]
         stack.append((x, y, r))
         kind = rng.choice(("half", "quarter", "quarter", "round", "half")) if r > .055 else rng.choice(("round", "quarter"))
-        turn, long = rng.uniform(0, tau), rng.uniform(.36, .50)
+        turn, long, tone, gray = rng.uniform(0, tau), rng.uniform(.36, .50), rng.uniform(.38, 1.0), rng.uniform(0, .5)
+        shade = mul(mix((1, 1, 1), (.70, .82, 1.0), gray), tone)
         a0, a1, n = {"round": (0, tau, 14), "half": (0, pi * 1.02, 9), "quarter": (0, pi * .62, 7)}[kind]
         if kind == "round": shape = [(r * cos(a) * (1 + .05 * noise(cos(a), sin(a), i, 3)), r * sin(a) * (1 + .05 * noise(cos(a), sin(a), i, 4)), 1) for a in (tau * j / n for j in range(n))]
         else:
@@ -1230,6 +1241,7 @@ def firewood(seed=2):
                     p = tuple(v + 1e-7 * (1 + slot) * (j + 1) * (1 if hh else -1) for v in rings[ring][jj]) if not round_ else rings[ring][jj]
                     z = stations[ring] * long / 2
                     spots[p, slot] = ((jj if not (jj == 0 and j == count - 1) else count) * .045 + i * .37, z / .62 + i * .21) if round_ else (z / .55 + i * .31, i * .23 + j * .4 + hh * wide / .26)
+                    tones[p] = shade
                     ids.append(m.point(p))
                 m.face(ids, slot, bool(round_))
         for ring, order, z in ((0, -1, -1), (3, 1, 1)):
@@ -1238,9 +1250,10 @@ def firewood(seed=2):
             ends = [m.point(p) for p in rings[ring]]
             for p, q in zip(rings[ring], shape): spots[p, 1] = disc(q)
             spots[mid, 1] = disc(core if kind == "round" else (sum(q[0] for q in shape) / count, sum(q[1] for q in shape) / count))
-            hub = m.point(mid)
+            hub, tones[mid] = m.point(mid), shade
+            for p in rings[ring]: tones[p] = shade
             for j in range(count): m.face((hub, ends[j], ends[(j + 1) % count])[::order], 1)
-    return m, lambda p, n, c, slot: spots.get((p, slot), (.5, .5))
+    return m, lambda p, n, c, slot: spots.get((p, slot), (.5, .5)), lambda p, n: tones.get(p, (1, 1, 1))
 
 
 def reeds(seed, count=46, tall=.85, spread=.34):
@@ -1315,9 +1328,9 @@ def spray(x, y):
     """A flat fir spray seen from above, in meters: x along the branch, y across. Returns how much of a needle or twig is there, and its shade."""
     side, off = (1 if y > 0 else -1), abs(y)
     best = (0.0, 0.0)
-    if off < .0065 * (1 - .8 * x / SPRAY_L): return 1.0, -1.0
+    if off < .0080 * (1 - .8 * x / SPRAY_L): return 1.0, -1.0
     lean = 52 * RAD
-    gap = .052
+    gap = .088
     start = x - off / tan_(lean) - .55 * off * off - (.5 * gap if side > 0 else 0)
     for k in (floor(start / gap), floor(start / gap) + 1):
         luck = _hash(k, side, 0, 5)
@@ -1325,11 +1338,11 @@ def spray(x, y):
         if root < .02 or root > SPRAY_L: continue
         across = (e + .010 * luck * off / .2) * sin(lean)
         along = off / sin(lean)
-        reach = spray_edge(root / SPRAY_L) * SPRAY_W / sin(lean) * (.86 + .18 * luck)
+        reach = spray_edge(root / SPRAY_L) * SPRAY_W / sin(lean) * (.74 + .30 * luck)
         if along > reach: continue
         d = abs(across)
-        if d < .0022: return 1.0, -.6
-        long = .0265 * min(1, (reach - along) / .03 + .35)                 # needles get short at the tip of a twig
+        if d < .0030: return 1.0, -.6
+        long = .0275 * min(1, (reach - along) / .03 + .35)                 # needles get short at the tip of a twig
         if d > long: continue
         comb = ((along - .55 * d) / .0082 + .5 * (across > 0) + luck) % 1
         wide = .84 * (1 - (d / long) ** 4)
@@ -1343,7 +1356,7 @@ def _spray_row(j):
     for i in range(W):
         a, shade = spray((i + .5) / W * SPRAY_L, ((j + .5) / H - .5) * SPRAY_W)
         if shade <= -.5: c = (.060, .040, .024)
-        else: c = mix((.014, .040, .026), (.036, .080, .044), clamp(.5 + .6 * shade))
+        else: c = mix((.012, .034, .022), (.046, .094, .050), clamp(.42 + .75 * shade))
         row += [*(int(srgb(v) * 255 + .5) & 0xFC for v in c), int(a * 15 + .5) * 17]
     return row
 
