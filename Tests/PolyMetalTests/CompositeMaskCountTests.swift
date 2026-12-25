@@ -12,7 +12,7 @@ final class CompositeMaskCountTests: XCTestCase {
     }
 
     /// Balls that hide each other, on a floor. Every third one is see-through, which samples decide by chance.
-    private func stage(balls count: Int, segments: Int = 24) throws -> Stage {
+    private func stage(balls count: Int, segments: UInt32 = 24) throws -> Stage {
         var stage = Stage(), objects: [SceneObject] = []
         let root = stage.scene.rootCollectionID, mesh = try MeshHandle.uvSphere(radius: 0.5, segments: segments, rings: segments / 2), slab = MeshHandle.cube()
         stage.scene.meshes = [mesh.meshID: mesh, slab.meshID: slab]

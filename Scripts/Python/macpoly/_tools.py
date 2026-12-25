@@ -14,6 +14,60 @@ class Tools:
     def __init__(self, run: Any):
         self._run = run
 
+    def cad_link_load(self, *, path: str) -> Any:
+        """Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+
+        path: Local .cadlink file from MacCad.
+        """
+        return self._run('cad_link_load', {"path": path})
+
+    def cad_link_refresh(self, *, path: str) -> Any:
+        """Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+
+        path: Local .cadlink file from MacCad.
+        """
+        return self._run('cad_link_refresh', {"path": path})
+
+    def cad_link_status(self) -> Any:
+        """Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+
+        """
+        return self._run('cad_link_status', {})
+
+    def cad_link_finish(self, *, id: str, color: Vector | None = None, metallic: float | None = None, opacity: float | None = None, roughness: float | None = None) -> Any:
+        """Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+
+        id: MacCad part UUID from cad_link_status.
+        color: sRGB [red, green, blue], each from 0 to 1.
+        metallic: Metallic factor from 0 to 1.
+        opacity: Opacity from 0 to 1.
+        roughness: Roughness from 0 to 1.
+        """
+        return self._run('cad_link_finish', {"id": id, "color": color, "metallic": metallic, "opacity": opacity, "roughness": roughness})
+
+    def cad_link_studio(self, *, view: Literal["hero", "square", "profile"] | None = None) -> Any:
+        """Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+
+        view: Composition. Defaults to hero.
+        """
+        return self._run('cad_link_studio', {"view": view})
+
+    def cad_link_sculpt(self, *, id: str, amount_mm: float | None = None, controls_mm: Sequence[float] | None = None) -> Any:
+        """Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+
+        id: MacCad part UUID from cad_link_status.
+        amount_mm: Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
+        controls_mm: Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
+        """
+        return self._run('cad_link_sculpt', {"id": id, "amountMM": amount_mm, "controlsMM": controls_mm})
+
+    def cad_link_return(self, *, path: str) -> Any:
+        """Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+
+        path: New local file ending in .cadreturn. Existing files are protected.
+        """
+        return self._run('cad_link_return', {"path": path})
+
     def geo_nodes_create_forest(self, *, object: str, count: int | None = None, coverage: float | None = None, density: float | None = None, distance_min: float | None = None, growth: bool | None = None, seed: int | None = None) -> Any:
         """Attach a seeded tree prototype with editable density and coverage fields.
 
@@ -178,20 +232,24 @@ class Tools:
         """
         return self._run('geo_group_ungroup', {"node": node, "object": object})
 
-    def building_add(self, *, balconies: float | None = None, depth: float | None = None, floors: int | None = None, front: int | None = None, ground_color: Sequence[float] | None = None, height: float | None = None, lights: float | None = None, name: str | None = None, panes_across: int | None = None, panes_down: int | None = None, position: Vector | None = None, seed: int | None = None, side: int | None = None, simple: bool | None = None, trim_color: Sequence[float] | None = None, wall_color: Sequence[float] | None = None, width: float | None = None, window_height: float | None = None, window_width: float | None = None) -> Any:
+    def building_add(self, *, balconies: float | None = None, depth: float | None = None, door_color: Sequence[float] | None = None, floors: int | None = None, front: int | None = None, glass_color: Sequence[float] | None = None, ground_color: Sequence[float] | None = None, height: float | None = None, lights: float | None = None, lit_color: Sequence[float] | None = None, name: str | None = None, panes_across: int | None = None, panes_down: int | None = None, position: Vector | None = None, roof_color: Sequence[float] | None = None, seed: int | None = None, side: int | None = None, simple: bool | None = None, trim_color: Sequence[float] | None = None, wall_color: Sequence[float] | None = None, width: float | None = None, window_height: float | None = None, window_width: float | None = None) -> Any:
         """Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
 
         balconies: Share of the upper windows with a balcony, 0 to 1. By default 0.3.
         depth: Depth in meters. By default 8.
+        door_color: Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1].
         floors: Number of floors. By default 5.
         front: Windows in a row on the front and back. By default 5.
+        glass_color: Color of windows without light, [r,g,b,a] from 0 to 1. By default [0.03, 0.055, 0.09, 1].
         ground_color: Color of the ground floor, [r,g,b,a] from 0 to 1. By default [0.33, 0.29, 0.23, 1].
         height: Height of one floor in meters. By default 3.2.
         lights: Share of the windows that are lit, 0 to 1. By default 0.35.
+        lit_color: Color of lit windows, [r,g,b,a] from 0 to 1. By default [1, 0.62, 0.2, 1].
         name: Name of the new object. By default Building.
         panes_across: Panes of glass side by side in a window. By default 2.
         panes_down: Panes of glass above each other in a window. By default 1.
         position: Where the middle of its ground floor stands, [x,y,z] in meters. By default the origin.
+        roof_color: Color of the roof, [r,g,b,a] from 0 to 1. By default [0.07, 0.07, 0.08, 1].
         seed: Another number puts balconies and lights elsewhere. By default 4.
         side: Windows in a row on each side. By default 3.
         simple: True makes flat windows and plain balconies, about 1,000 triangles for the whole building instead of 12,000. For games and buildings far away. By default false.
@@ -201,7 +259,7 @@ class Tools:
         window_height: Height of a window in meters. By default 1.7.
         window_width: Width of a window in meters. By default 1.2.
         """
-        return self._run('building_add', {"balconies": balconies, "depth": depth, "floors": floors, "front": front, "groundColor": ground_color, "height": height, "lights": lights, "name": name, "panesAcross": panes_across, "panesDown": panes_down, "position": position, "seed": seed, "side": side, "simple": simple, "trimColor": trim_color, "wallColor": wall_color, "width": width, "windowHeight": window_height, "windowWidth": window_width})
+        return self._run('building_add', {"balconies": balconies, "depth": depth, "doorColor": door_color, "floors": floors, "front": front, "glassColor": glass_color, "groundColor": ground_color, "height": height, "lights": lights, "litColor": lit_color, "name": name, "panesAcross": panes_across, "panesDown": panes_down, "position": position, "roofColor": roof_color, "seed": seed, "side": side, "simple": simple, "trimColor": trim_color, "wallColor": wall_color, "width": width, "windowHeight": window_height, "windowWidth": window_width})
 
     def mesh_groom(self, *, action: Literal["empty", "bind", "append", "plant", "inspect", "stroke", "configure", "rebind", "remove"], object: str, braid: float | None = None, brush: Literal["comb", "grab", "slide", "pinch", "puff", "smooth", "grow", "trim", "density", "radius"] | None = None, children: int | None = None, clump: float | None = None, count: int | None = None, curl: float | None = None, frizz: float | None = None, invert: bool | None = None, length: float | None = None, material_slot: int | None = None, max_distance: float | None = None, points: Sequence[Vector] | None = None, pressures: Sequence[float] | None = None, radius: float | None = None, root_radius: float | None = None, seed: int | None = None, segments: int | None = None, strength: float | None = None, symmetry_x: bool | None = None) -> Any:
         """Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.
@@ -348,6 +406,14 @@ class Tools:
         uv_meters: Width in meters that the whole UV map covers, 0.0001 to 1000. Turns movesWithShape on.
         """
         return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
+
+    def material_relief(self, *, materials: Sequence[str] | None = None, turn: bool | None = None) -> Any:
+        """Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
+
+        materials: Leave out to check every material with bumps. Required with turn.
+        turn: Turn the bumps of these materials around, whatever their pictures show.
+        """
+        return self._run('material_relief', {"materials": materials, "turn": turn})
 
     def material_nodes_catalog(self, *, search: str | None = None) -> Any:
         """List every material node with its purpose, sockets, settings, ranges and choices.
@@ -637,7 +703,7 @@ class Tools:
         return self._run('uv_layout_image', {"object": object, "outputPath": output_path, "color": color, "filled": filled, "size": size, "tile": tile})
 
     def texture_set(self, *, objects: Sequence[str], cut: bool | None = None, detail: Literal["even", "asBefore"] | None = None, keep_maps: bool | None = None, name: str | None = None, padding: int | None = None, rotation: Literal["none", "quarter", "any"] | None = None, share_places: bool | None = None, size: int | None = None, trim: bool | None = None) -> Any:
-        """Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.
+        """Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step.
 
         objects: 1 to 256 objects. Include every object that uses the same mesh.
         cut: Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
@@ -652,28 +718,31 @@ class Tools:
         """
         return self._run('texture_set', {"objects": objects, "cut": cut, "detail": detail, "keepMaps": keep_maps, "name": name, "padding": padding, "rotation": rotation, "sharePlaces": share_places, "size": size, "trim": trim})
 
-    def detail_bake(self, *, cut: bool | None = None, distance: float | None = None, maps: Sequence[Literal["color", "roughness", "metal", "glow", "normal", "occlusion", "curvature", "height"]] | None = None, match_names: Sequence[str] | None = None, name: str | None = None, occlusion_samples: int | None = None, pack: bool | None = None, padding: int | None = None, pairs: Sequence[Mapping[str, Any]] | None = None, size: int | None = None, trim: bool | None = None) -> Any:
-        """Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+    def detail_bake(self, *, again: str | None = None, cut: bool | None = None, distance: float | None = None, maps: Sequence[Literal["color", "roughness", "metal", "glow", "normal", "occlusion", "curvature", "height"]] | None = None, match_names: Sequence[str] | None = None, name: str | None = None, occlusion_samples: int | None = None, pack: bool | None = None, padding: int | None = None, pairs: Sequence[Mapping[str, Any]] | None = None, size: int | None = None, trim: bool | None = None) -> Any:
+        """Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step.
 
+        again: Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings.
         cut: Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
         distance: How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
         maps: What to bake. Default: color, roughness, metal, glow, normal, occlusion.
         match_names: Instead of pairs: objects to pair by name, such as Barrel_low with Barrel_high and Barrel_high_bolts. An empty list pairs the whole scene.
         name: Name of the material (default Baked Textures).
         occlusion_samples: Rays for each occlusion pixel, 4 to 256 (default 32).
-        pack: Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+        pack: Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names.
         padding: Pixels kept free around each piece, 1 to 64 (default 8).
         pairs: Which detailed models belong to which low-poly object.
         size: Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048).
         trim: Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images.
         """
-        return self._run('detail_bake', {"cut": cut, "distance": distance, "maps": maps, "matchNames": match_names, "name": name, "occlusionSamples": occlusion_samples, "pack": pack, "padding": padding, "pairs": pairs, "size": size, "trim": trim})
+        return self._run('detail_bake', {"again": again, "cut": cut, "distance": distance, "maps": maps, "matchNames": match_names, "name": name, "occlusionSamples": occlusion_samples, "pack": pack, "padding": padding, "pairs": pairs, "size": size, "trim": trim})
 
-    def light_bake(self, *, objects: Sequence[str], bounces: int | None = None, name: str | None = None, padding: int | None = None, remove: bool | None = None, samples: int | None = None, size: int | None = None, smooth: bool | None = None) -> Any:
-        """Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+    def light_bake(self, *, objects: Sequence[str], again: bool | None = None, bounces: int | None = None, into: Literal["image", "points"] | None = None, name: str | None = None, padding: int | None = None, remove: bool | None = None, samples: int | None = None, size: int | None = None, smooth: bool | None = None) -> Any:
+        """Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
 
         objects: 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
+        again: Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false).
         bounces: How often light passes on from surface to surface, 0 to 16 (default 3).
+        into: Where the light goes (default image). Points take only samples and bounces.
         name: Name of the image and the UV map (default Light).
         padding: Pixels kept free around each piece (default 4).
         remove: Take baked light away from the objects instead (default false).
@@ -681,7 +750,7 @@ class Tools:
         size: Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.
         smooth: Even out noise without crossing edges (default true).
         """
-        return self._run('light_bake', {"objects": objects, "bounces": bounces, "name": name, "padding": padding, "remove": remove, "samples": samples, "size": size, "smooth": smooth})
+        return self._run('light_bake', {"objects": objects, "again": again, "bounces": bounces, "into": into, "name": name, "padding": padding, "remove": remove, "samples": samples, "size": size, "smooth": smooth})
 
     def scene_reference_picture(self, *, action: Literal["list", "add", "update", "calibrate", "duplicate", "remove"], depth: Literal["behind", "inScene"] | None = None, distance: float | None = None, facing: Literal["front", "back", "left", "right", "top", "bottom"] | None = None, flip_horizontal: bool | None = None, flip_vertical: bool | None = None, from_: Sequence[float] | None = None, height: float | None = None, locked: bool | None = None, name: str | None = None, only_straight_on: bool | None = None, opacity: float | None = None, path: str | None = None, picture: str | None = None, position: Vector | None = None, rotation_euler: Vector | None = None, to: Sequence[float] | None = None, visible: bool | None = None, width: float | None = None) -> Any:
         """List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
@@ -709,7 +778,7 @@ class Tools:
         return self._run('scene_reference_picture', {"action": action, "depth": depth, "distance": distance, "facing": facing, "flipHorizontal": flip_horizontal, "flipVertical": flip_vertical, "from": from_, "height": height, "locked": locked, "name": name, "onlyStraightOn": only_straight_on, "opacity": opacity, "path": path, "picture": picture, "position": position, "rotationEuler": rotation_euler, "to": to, "visible": visible, "width": width})
 
     def rig_shape_weights(self, *, object: str, skeleton: str, use_dual_quaternion: bool | None = None) -> Any:
-        """Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+        """Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.
 
         object: Mesh object name or UUID.
         skeleton: Armature name or UUID.
@@ -731,7 +800,7 @@ class Tools:
         start: gradient: world position with full weight.
         strength: smooth and sharpen: 0 to 1, default 0.5.
         threshold: clean: remove weights below this, default 0.01.
-        vertex_i_ds: Only these vertices. Default all.
+        vertex_i_ds: Only these vertices. IDs start at 1. Default all.
         """
         return self._run('rig_weight_tool', {"object": object, "tool": tool, "bone": bone, "bones": bones, "end": end, "from": from_, "radial": radial, "repeats": repeats, "start": start, "strength": strength, "threshold": threshold, "vertexIDs": vertex_i_ds})
 
@@ -813,6 +882,26 @@ class Tools:
         start_frame: Default the clip start.
         """
         return self._run('motion_trails', {"bones": bones, "clip": clip, "endFrame": end_frame, "objects": objects, "skeleton": skeleton, "startFrame": start_frame})
+
+    def rig_get_weights(self, *, object: str, after: int | None = None, bone: str | None = None, limit: int | None = None, vertex_i_ds: Sequence[int] | None = None) -> Any:
+        """Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.
+
+        object: Bound mesh name or UUID.
+        after: Go on behind this vertex ID, for long lists.
+        bone: Only points that this bone moves. Name or UUID.
+        limit: 1 to 5000 points, default 500.
+        vertex_i_ds: Only these. Default all.
+        """
+        return self._run('rig_get_weights', {"object": object, "after": after, "bone": bone, "limit": limit, "vertexIDs": vertex_i_ds})
+
+    def rig_set_weights(self, *, object: str, weights: Sequence[Mapping[str, Any]], skeleton: str | None = None) -> Any:
+        """Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
+
+        object: Mesh name or UUID.
+        weights: Groups of points. A later group wins.
+        skeleton: Armature name or UUID. Default: the one the mesh follows.
+        """
+        return self._run('rig_set_weights', {"object": object, "weights": weights, "skeleton": skeleton})
 
     def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
@@ -1209,6 +1298,64 @@ class Tools:
         """
         return self._run('object_shatter', {"action": action, "focus": focus, "focusStrength": focus_strength, "hold": hold, "insideMaterial": inside_material, "mass": mass, "object": object, "pieces": pieces, "seed": seed, "strength": strength})
 
+    def light_edit(self, *, action: Literal["set", "inspect"], light: str, casts_shadows: bool | None = None, color: Vector | None = None, except_objects: Sequence[str] | None = None, exposure: float | None = None, group: str | None = None, height: float | None = None, inner_cone: float | None = None, intensity: float | None = None, only_objects: Sequence[str] | None = None, outer_cone: float | None = None, outline: Literal["rectangle", "ellipse"] | None = None, picture_path: str | None = None, profile: str | None = None, profile_path: str | None = None, size: float | None = None, sun_angle: float | None = None, temperature: float | None = None, width: float | None = None) -> Any:
+        """Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
+
+        action: set changes the light. inspect only reports it.
+        light: Light name or UUID.
+        casts_shadows: Whether objects block this light.
+        color: Linear RGB color. The temperature multiplies it.
+        except_objects: The light falls on everything but these. An empty list means everything.
+        exposure: Stops, -20 to 20. Each step up doubles the light.
+        group: Name shared by lights that are mixed together after rendering. null leaves the group.
+        height: Height of an area light in meters.
+        inner_cone: Half angle in degrees where a spot light starts to fade.
+        intensity: Strength before exposure. 0 or more.
+        only_objects: The light falls on these objects only. An empty list means none.
+        outer_cone: Half angle in degrees where a spot light ends, up to 90.
+        outline: Outline of an area light.
+        picture_path: Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.
+        profile: How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again.
+        profile_path: Path to an .ies file from a lamp maker, instead of profile.
+        size: Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.
+        sun_angle: Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.
+        temperature: Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone.
+        width: Width of an area light in meters.
+        """
+        return self._run('light_edit', {"action": action, "light": light, "castsShadows": casts_shadows, "color": color, "exceptObjects": except_objects, "exposure": exposure, "group": group, "height": height, "innerCone": inner_cone, "intensity": intensity, "onlyObjects": only_objects, "outerCone": outer_cone, "outline": outline, "picturePath": picture_path, "profile": profile, "profilePath": profile_path, "size": size, "sunAngle": sun_angle, "temperature": temperature, "width": width})
+
+    def sky_edit(self, *, action: Literal["set", "remove", "inspect"], azimuth: float | None = None, date: str | None = None, elevation: float | None = None, haze: float | None = None, latitude: float | None = None, longitude: float | None = None, north: float | None = None, sun_light: str | None = None, time: str | None = None, utc_offset: float | None = None) -> Any:
+        """Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
+
+        action: set uses this sky. remove goes back to the preset sky. inspect only reports it.
+        azimuth: Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.
+        date: Date there, as YYYY-MM-DD.
+        elevation: Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.
+        haze: 0 is mountain air, 1 a milky summer day. The default is 0.25.
+        latitude: Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
+        longitude: Place in degrees, positive to the east.
+        north: Turns north clockwise from -Z, in degrees. East is +X at 0.
+        sun_light: Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go.
+        time: Time on clocks there, as HH:MM from 00:00 to 23:59.
+        utc_offset: Hours that clocks there are ahead of UTC, with daylight saving time.
+        """
+        return self._run('sky_edit', {"action": action, "azimuth": azimuth, "date": date, "elevation": elevation, "haze": haze, "latitude": latitude, "longitude": longitude, "north": north, "sunLight": sun_light, "time": time, "utcOffset": utc_offset})
+
+    def light_mix(self, *, action: Literal["inspect", "picture", "apply"], camera: str | None = None, frame: int | None = None, height: int | None = None, include_image: bool | None = None, mixes: Sequence[Mapping[str, Any]] | None = None, output_path: str | None = None, samples: int | None = None, width: int | None = None) -> Any:
+        """Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+
+        action: inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step.
+        camera: Camera name or UUID. The shot camera by default.
+        frame: Frame. The first by default.
+        height: Height in pixels.
+        include_image: Return the picture in the reply too.
+        mixes: Changes, one for each group. Groups that are left out stay as they are.
+        output_path: Path of a .png or .exr file for the picture. An .exr also holds each light group.
+        samples: Samples for each pixel, 1 to 4096. More gives less grain.
+        width: Width in pixels.
+        """
+        return self._run('light_mix', {"action": action, "camera": camera, "frame": frame, "height": height, "includeImage": include_image, "mixes": mixes, "outputPath": output_path, "samples": samples, "width": width})
+
     def scene_volume(self, *, action: Literal["add", "update", "remove", "inspect"], anisotropy: float | None = None, buoyancy: float | None = None, burn: float | None = None, cells: int | None = None, color: Vector | None = None, cooling: float | None = None, density: float | None = None, detail: Literal["draft", "normal", "fine", "finest"] | None = None, drift: Vector | None = None, edge: float | None = None, emitters: Sequence[Any] | None = None, end_frame: int | None = None, fade: float | None = None, falloff: Literal["uniform", "height"] | None = None, fit: bool | None = None, flame_detail: float | None = None, glow: float | None = None, height: float | None = None, keep: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, kind: Literal["smoke", "fire", "fog"] | None = None, name: str | None = None, noise: float | None = None, noise_size: float | None = None, object: str | None = None, obstacles: Sequence[Any] | None = None, open_sides: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, position: Vector | None = None, seed: int | None = None, size: Vector | None = None, start_frame: int | None = None, swirl: float | None = None, temperature: float | None = None, turbulence: float | None = None, weight: float | None = None) -> Any:
         """Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
 
@@ -1352,18 +1499,21 @@ class Tools:
         """
         return self._run('mesh_paint_colors', {"action": action, "objects": objects, "color": color, "faceIDs": face_i_ds, "hardness": hardness, "mirror": mirror, "mode": mode, "paletteColor": palette_color, "points": points, "radius": radius, "strength": strength, "wholeFaces": whole_faces})
 
-    def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
-        """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+    def import_scene(self, *, paths: Sequence[str], action: Literal["import", "inspect"] | None = None, add_new: bool | None = None, alembic_unit: Literal["meters", "centimeters", "millimeters"] | None = None, earlier: Literal["add", "replace"] | None = None, edited_here: Literal["ask", "keep", "replace"] | None = None, replace_scene: bool | None = None, root: str | None = None, static_only: bool | None = None, versions: Mapping[str, Any] | None = None) -> Any:
+        """Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
 
         paths: Files to read, at most 64.
         action: Default import. inspect reads the files and changes nothing.
+        add_new: With earlier replace, also add objects that only the file has now (default true).
         alembic_unit: What one unit of an Alembic file is (default meters).
+        earlier: What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again.
+        edited_here: With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file.
         replace_scene: Replace the current document instead of adding to it (default false).
         root: Folder that linked images and layers may be read from.
         static_only: Leave out skeletons, shape keys and all motion (default false).
         versions: Versions to use, by the id that inspect reports, such as {"/Car{color}": "red"}.
         """
-        return self._run('import_scene', {"paths": paths, "action": action, "alembicUnit": alembic_unit, "replaceScene": replace_scene, "root": root, "staticOnly": static_only, "versions": versions})
+        return self._run('import_scene', {"paths": paths, "action": action, "addNew": add_new, "alembicUnit": alembic_unit, "earlier": earlier, "editedHere": edited_here, "replaceScene": replace_scene, "root": root, "staticOnly": static_only, "versions": versions})
 
     def motion_cache(self, *, action: Literal["record", "open", "save", "set", "remove", "inspect"], object: str, delay: float | None = None, end_frame: int | None = None, path: str | None = None, playing: bool | None = None, repeats: bool | None = None, speed: float | None = None, start_frame: int | None = None, up_axis: Literal["automatic", "y", "z"] | None = None) -> Any:
         """Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
@@ -1421,27 +1571,35 @@ class Tools:
         """
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
 
-    def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None) -> Any:
+    def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None, screen_pixels: int | None = None) -> Any:
         """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
 
         objects: Mesh objects to set up alike.
-        collision: Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
+        collision: Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.
         hide_below: Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
         levels: LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}].
+        screen_pixels: How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080.
         """
-        return self._run('game_asset_set', {"objects": objects, "collision": collision, "hideBelow": hide_below, "levels": levels})
+        return self._run('game_asset_set', {"objects": objects, "collision": collision, "hideBelow": hide_below, "levels": levels, "screenPixels": screen_pixels})
+
+    def game_asset_textures(self, *, objects: Sequence[str]) -> Any:
+        """Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step.
+
+        objects: Mesh objects whose images to bring down, each with everything below it.
+        """
+        return self._run('game_asset_textures', {"objects": objects})
 
     def game_asset_check(self, *, clips: Sequence[str] | None = None, engine: Literal["gltf", "unreal", "unity", "godot"] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, objects: Sequence[str] | None = None) -> Any:
-        """Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
+        """Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
 
         clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
         format: File format. By default fbx for unreal and unity, glb for godot and gltf.
-        objects: Objects to check, each with everything below it. By default all objects with detail levels or collision.
+        objects: Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked.
         """
         return self._run('game_asset_check', {"clips": clips, "engine": engine, "format": format, "objects": objects})
 
-    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, blinking: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, join_colors: bool | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
+    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, blinking: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, join_colors: bool | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None, unlit: bool | None = None) -> Any:
         """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
@@ -1457,11 +1615,22 @@ class Tools:
         output_directory: Folder for one file per object. Made when it is not there.
         output_path: One file for all objects, ending in the format's own extension.
         overwrite: Replace files that are already there. Default false.
+        unlit: Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false.
         """
-        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "format": format, "frame": frame, "joinColors": join_colors, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
+        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "format": format, "frame": frame, "joinColors": join_colors, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite, "unlit": unlit})
+
+    def game_asset_far_picture(self, *, objects: Sequence[str], below: float | None = None, cards: int | None = None, from_above: bool | None = None) -> Any:
+        """Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step.
+
+        objects: Mesh objects, each drawn on its own.
+        below: Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images.
+        cards: Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round.
+        from_above: Add a card for a camera that looks down. Default false.
+        """
+        return self._run('game_asset_far_picture', {"objects": objects, "below": below, "cards": cards, "fromAbove": from_above})
 
     def game_asset_hollow(self, *, objects: Sequence[str], keep_others: bool | None = None, limit: int | None = None) -> Any:
-        """Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+        """Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
 
         objects: Mesh objects, each fitted on its own.
         keep_others: Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all.
@@ -1877,10 +2046,10 @@ class Tools:
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def object_duplicate(self, *, object: str, alongside: Sequence[str] | None = None, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
 
         object: Object name or UUID to duplicate.
-        alongside: List what belongs to it, such as a held sword or a horse, so the copies stay together.
+        alongside: More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.
         linked: Share base mesh data with source object (default false).
         new_name: Optional name for the duplicated object.
         offset: How far to move the copy [dx,dy,dz] in meters (default: not at all).
@@ -2107,16 +2276,16 @@ class Tools:
         return self._run('uv_project', {"method": method, "object": object, "axis": axis, "scale": scale})
 
     def uv_unwrap_and_pack(self, *, object: str, auto_mark_seams: bool | None = None, padding_pixels: int | None = None, texture_size: int | None = None) -> Any:
-        """Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
+        """Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts.
 
         object: Mesh object name or UUID.
-        auto_mark_seams: Automatically mark UV seams if none exist (default true).
+        auto_mark_seams: Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap.
         padding_pixels: Island gutter padding in pixels (default 4).
         texture_size: Target texture resolution for packing padding (default 2048).
         """
         return self._run('uv_unwrap_and_pack', {"object": object, "autoMarkSeams": auto_mark_seams, "paddingPixels": padding_pixels, "textureSize": texture_size})
 
-    def material_create(self, *, base_color: Sequence[float] | None = None, clearcoat: float | None = None, clearcoat_roughness: float | None = None, dispersion: float | None = None, double_sided: bool | None = None, emissive: Vector | None = None, ior: float | None = None, iridescence: float | None = None, iridescence_thickness_nm: float | None = None, metallic: float | None = None, name: str | None = None, pattern_scale: float | None = None, preset: Literal["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"] | None = None, roughness: float | None = None, subsurface: float | None = None, subsurface_color: Vector | None = None, surface_pattern: Literal["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"] | None = None, transmission: float | None = None) -> Any:
+    def material_create(self, *, base_color: Sequence[float] | None = None, clearcoat: float | None = None, clearcoat_roughness: float | None = None, dispersion: float | None = None, double_sided: bool | None = None, emissive: Vector | None = None, ior: float | None = None, iridescence: float | None = None, iridescence_thickness_nm: float | None = None, metallic: float | None = None, name: str | None = None, pattern_scale: float | None = None, preset: Literal["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"] | None = None, roughness: float | None = None, subsurface: float | None = None, subsurface_color: Vector | None = None, surface_pattern: Literal["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"] | None = None, tint_depth: float | None = None, transmission: float | None = None) -> Any:
         """Create a material, from a preset or your own values.
 
         base_color: Linear RGBA [r,g,b,a] or RGB [r,g,b].
@@ -2136,9 +2305,10 @@ class Tools:
         subsurface: Light through skin, wax or leaves, 0 to 1 (default 0).
         subsurface_color: Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
         surface_pattern: Built-in surface pattern that needs no texture (default 'none').
+        tint_depth: How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
         transmission: Light through glass, 0 to 1.
         """
-        return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "transmission": transmission})
+        return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "tintDepth": tint_depth, "transmission": transmission})
 
     def material_assign(self, *, object: str, material: str | None = None, slot: int | None = None) -> Any:
         """Assign a material (by name or UUID, or null to clear) to an object's material slot.
@@ -2202,7 +2372,7 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, spp: int | None = None, transparent: bool | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
@@ -2224,9 +2394,10 @@ class Tools:
         shutter: Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent background (default false).
+        view_light: Light a scene that has no lights or sky of its own with one of the app's looks.
         width: Render width in pixels (16-4096, default 512).
         """
-        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "region": region, "samples": samples, "shadingMode": shading_mode, "shutter": shutter, "spp": spp, "transparent": transparent, "width": width})
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
         """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
@@ -2778,7 +2949,7 @@ class Tools:
         return self._run('animation_create_turntable', {"clipName": clip_name, "elevationDegrees": elevation_degrees, "focalLengthMM": focal_length_mm, "fps": fps, "frameCount": frame_count, "mode": mode, "object": object})
 
     def uv_smart_unwrap(self, *, object: str, angle_threshold_degrees: float | None = None, clear_existing_seams: bool | None = None, equalize_texel_density: bool | None = None, padding_pixels: int | None = None, target_texels_per_meter: float | None = None, texture_size: int | None = None) -> Any:
-        """One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.
+        """One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding.
 
         object: Mesh object name or UUID to unwrap.
         angle_threshold_degrees: Dihedral angle threshold in degrees for automatic seam marking (default 45).

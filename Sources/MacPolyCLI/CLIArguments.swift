@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyMetal
 import PolyExchange
 import PolyMetal
 
@@ -76,6 +77,7 @@ internal struct RenderOptions: Sendable, Equatable {
     let height: Int?
     let samples: Int?
     let transparent: Bool
+    let viewLight: String?
     let resume: Bool
     let overwrite: Bool
     let prefix: String?
@@ -569,6 +571,7 @@ internal enum CLIArgumentParser {
         var height: Int?
         var samples: Int?
         var transparent = false
+        var viewLight: String?
         var resume = false
         var overwrite = false
         var prefix: String?
@@ -721,6 +724,19 @@ internal enum CLIArgumentParser {
 
                 case "--prefix":
                     prefix = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+
+                case "--view-light":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard ViewLight.names.contains(val) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_view_light",
+                            message: "Unknown light '\(val)'.",
+                            suggestedAction: "Use one of: \(ViewLight.names.joined(separator: ", ")).",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    viewLight = val
 
                 case "--engine":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
@@ -971,6 +987,7 @@ internal enum CLIArgumentParser {
             height: height,
             samples: samples,
             transparent: transparent,
+            viewLight: viewLight,
             resume: resume,
             overwrite: overwrite,
             prefix: prefix,
@@ -1218,7 +1235,7 @@ internal enum CLIArgumentParser {
                    [--spp <N>] [--bounces <N>] [--no-denoise] [--shutter <F>]
                    [--region <x,y,w,h>]
                    [--dof-fstop <F>] [--focus-distance <meters>] [--aov-dir <dir>]
-                   [--transparent] [--resume | --overwrite] [--prefix <name>] [--json]
+                   [--transparent] [--view-light <name>] [--resume | --overwrite] [--prefix <name>] [--json]
 
             Renders a single color-tagged 8-bit sRGB PNG, numbered PNG sequence, or native
             MP4 (H.264/HEVC) / QuickTime ProRes (.mov) movie using the Metal raster PBR
@@ -1247,6 +1264,8 @@ internal enum CLIArgumentParser {
               --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,
                                         normal.png, depth.png, beauty-linear.tiff) into <dir>.
               --transparent             Render with straight-alpha transparent background.
+              --view-light <name>       Light a scene that has no lights or sky of its own: gallery, goldenHour or showroom,
+                                        each also with Night at the end, such as goldenHourNight.
               --resume                  Skip manifest-verified frames (mutually exclusive with --overwrite).
               --overwrite               Replace existing outputs (mutually exclusive with --resume).
               --prefix <name>           Filename prefix for sequence frames.

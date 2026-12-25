@@ -13,7 +13,7 @@ extension DocumentEditorState: CompositeHost {
         let scene = snapshot, settings = scene.renderSettings, clip = settings.activeClipID.flatMap { scene.clips[$0] }
         func camera(_ id: ObjectID) -> Bool { scene.belongsToSelectedScene(id) && scene.objects[id]?.kind.cameraData != nil }
         let tick = clip?.tick(atFrame: currentFrame) ?? TimeClock.frameToTicks(frame: currentFrame, fps: 24)
-        return CompositeShot(snapshot: scene, clip: clip?.id, tick: tick,
+        return CompositeShot(snapshot: inViewLight(scene), clip: clip?.id, tick: tick,
                              camera: scene.shotCamera(clipID: clip?.id, tick: tick).flatMap { camera($0) ? $0 : nil } ?? scene.objectOrder.first(where: camera),
                              width: settings.width, height: settings.height, engine: renderEngine, tracing: pathTracerSettings, samples: settings.samplesPerPixel, isTransparent: settings.transparentBackground)
     }
@@ -27,11 +27,13 @@ extension DocumentEditorState: CompositeHost {
         let frame: Int
         let engine: RenderEngineKind
         let tracing: PathTracerSettings
+        /// The light of the view can change without the project.
+        let light: String?
     }
 
     fileprivate var shotKey: ShotKey {
         ShotKey(revision: snapshot.revision, generation: snapshot.generation, scene: hasTransientRenderChanges ? currentPacket?.sceneIdentity : nil, frame: currentFrame,
-                engine: renderEngine, tracing: pathTracerSettings)
+                engine: renderEngine, tracing: pathTracerSettings, light: viewLightInUse)
     }
 }
 

@@ -28,7 +28,7 @@ struct PunctualLight: Equatable, Sendable {
 
     /// Nil for kinds without a punctual form, which are rectangular area lights.
     init?(_ light: LightData, intensity authored: Double, calibrated: Bool) {
-        var intensity = max(0, authored)
+        var intensity = max(0, light.shaping.exposureStops == 0 ? authored : authored * light.shaping.gain)
         switch light.kind {
         case .directional:
             shape = .directional
@@ -50,7 +50,7 @@ struct PunctualLight: Equatable, Sendable {
         }
         // Colors are factors in [0, 1]. Move any excess into the intensity so the
         // emitted radiance is unchanged.
-        let tint = simd_max(light.color, .zero)
+        let tint = simd_max(light.effectiveColor, .zero)
         let peak = max(1, simd_reduce_max(tint))
         color = tint / peak
         self.intensity = intensity * peak

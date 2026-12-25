@@ -2,31 +2,44 @@ import Foundation
 import Metal
 import os
 
-/// The kernel that traces a picture's rows, with and without the care that surfaces in the same place need.
+/// The kernel that traces a picture's rows, and the versions with more work that only some scenes need.
 final class TracingKernel: @unchecked Sendable {
+    struct Needs: OptionSet, Hashable, Sendable {
+        let rawValue: Int
+        /// Surfaces lie in the same place.
+        static let settlingTies = Needs(rawValue: 1)
+        /// Lights have a size, an outline or a pattern, or there are many.
+        static let shapedLights = Needs(rawValue: 2)
+        /// The picture records its light groups. Only together with `shapedLights`.
+        static let lightGroups = Needs(rawValue: 4)
+    }
+
     let plain: any MTLComputePipelineState
     private let library: any MTLLibrary
-    private let settling = OSAllocatedUnfairLock<(any MTLComputePipelineState)?>(uncheckedState: nil)
+    private let others = OSAllocatedUnfairLock<[Needs: any MTLComputePipelineState]>(uncheckedState: [:])
 
     init(library: any MTLLibrary) throws {
         self.library = library
-        plain = try Self.make(in: library, settlingTies: false)
+        plain = try Self.make(in: library, for: [])
     }
 
-    /// For scenes where surfaces lie in the same place. Compiled when the first such scene is rendered.
-    func settlingTies() throws -> any MTLComputePipelineState {
-        try settling.withLockUnchecked { ready in
-            if let ready { return ready }
-            let made = try Self.make(in: library, settlingTies: true)
-            ready = made
+    /// Compiled when the first scene that needs it is rendered.
+    func pipeline(for needs: Needs) throws -> any MTLComputePipelineState {
+        if needs.isEmpty { return plain }
+        return try others.withLockUnchecked { ready in
+            if let known = ready[needs] { return known }
+            let made = try Self.make(in: library, for: needs)
+            ready[needs] = made
             return made
         }
     }
 
-    private static func make(in library: any MTLLibrary, settlingTies: Bool) throws -> any MTLComputePipelineState {
-        var settlingTies = settlingTies
+    private static func make(in library: any MTLLibrary, for needs: Needs) throws -> any MTLComputePipelineState {
+        var settlingTies = needs.contains(.settlingTies), shapedLights = needs.contains(.shapedLights), lightGroups = needs.contains(.lightGroups)
         let constants = MTLFunctionConstantValues()
         constants.setConstantValue(&settlingTies, type: .bool, index: 0)
+        constants.setConstantValue(&shapedLights, type: .bool, index: 1)
+        constants.setConstantValue(&lightGroups, type: .bool, index: 2)
         guard let function = try? library.makeFunction(name: "pathtrace_rows_kernel", constantValues: constants) else {
             throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
         }

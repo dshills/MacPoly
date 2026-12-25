@@ -14,6 +14,9 @@ constant uint kMaxLights = 16;
 // The library is compiled with safe math, which keeps corner points and random patterns the same in every pass.
 // The light math of the canvas does not need that. Relaxed, it takes about half the time on an M1 Pro, still respects infinities
 // and NaN, and moved at most 163 of 3.7 million pixels, nearly all by one step of 255. New light functions want the same line.
+// Surface patterns share safeNormalize with it, but only for the model's axes and the finished normal. Their colors and heights
+// stay safe, and none of 13.6 million bump normals over all 68 patterns changed. Keep relaxed math out of the pattern code itself:
+// there it moves strong edges.
 inline float radiantIntensity(uint kind, float power, float2 profile) {
 #pragma METAL fp math_mode(relaxed)
     if (kind == 1u) return power / (4.0f * M_PI_F);
@@ -51,7 +54,7 @@ struct FrameUniforms {
     float4 envGroundColor;
     float4 viewportParams;
     float4 shadowParams;
-    float4 hdriParams; // x = rotationRadians, y = backgroundBlur, z = visibleInBackground, w = ambientIntensity
+    float4 hdriParams; // x = rotationRadians, y = backgroundBlur, z = visibleInBackground (0, or 1 + number of its stars), w = ambientIntensity
     float4 fogColorAndDensity; // rgb = linear fog color, w = extinction density (m^-1)
     float4 fogHeightParams;    // x = heightFalloff, y = camera-relative baseHeight, z = startDist, w = maxOpacity
     uint lightCount;
@@ -77,7 +80,7 @@ struct InstanceUniforms {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
-    uint4 pointColor; // x = offset of the corner colors, two entries each
+    uint4 pointColor; // x = offset of the corner colors, two entries each; z = one more than that of baked light, or 0
 };
 
 inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
@@ -2889,6 +2892,65 @@ static inline float3 applyProceduralSurfaceBump(
     return (dot(bumped, geomN) > 0.05f) ? bumped : N;
 }
 
+// ---- Night stars ----
+// Computed for each pixel instead of painted into the sky's picture, so that they stay small and sharp at any size. The live view
+// and final pictures hold the same lines, and a test compares them. A star depends only on its direction, so it is the same in
+// every tile of a large picture.
+inline uint3 starDice(uint3 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return v;
+}
+
+// `sky` is the number NightStars gives a sky, `pixel` the angle one pixel covers, and `turn` the turn of the sky.
+inline float3 nightStars(float3 toward, float turn, float pixel, uint sky) {
+    if (sky == 0u) return float3(0.0f);
+    float c = cos(turn), s = sin(turn);
+    float3 way = normalize(float3(toward.x * c - toward.z * s, toward.y, toward.x * s + toward.z * c));
+    // How many cells have a star, and how bright the sky lets them be.
+    float amount = 0.42f, clear = smoothstep(0.01f, 0.16f, way.y);
+    if (sky == 2u) {
+        float band = abs(way.y * 0.82f - way.x * 0.42f + way.z * 0.38f);
+        amount = 0.34f + 0.5f * exp(-band * band * 7.5f);
+        clear = 1.0f;
+    } else if (sky == 3u) {
+        amount = 0.2f;
+        clear = 0.5f * smoothstep(0.42f, 0.72f, way.y);
+    } else if (sky == 4u) {
+        amount = 0.3f;
+        clear = 0.8f * smoothstep(0.22f, 0.52f, way.y);
+    } else if (sky == 5u) {
+        // Not in front of the giant moon.
+        clear = smoothstep(0.02f, 0.3f, way.y) * (1.0f - smoothstep(0.985f, 0.988f, dot(way, float3(-0.24f, 0.34f, -0.91f) / 1.0007f)));
+    }
+    if (clear <= 0.0f) return float3(0.0f);
+    float3 size = abs(way);
+    uint axis = size.x > size.y ? (size.x > size.z ? 0u : 2u) : (size.y > size.z ? 1u : 2u);
+    float3 turned = axis == 0u ? way.yzx : axis == 1u ? way.zxy : way;
+    const float cells = 72.0f, eighth = 0.785398163f;
+    // Equal angles, so that stars crowd nowhere.
+    float2 at = (atan2(turned.xy, float2(abs(turned.z))) / eighth * 0.5f + 0.5f) * cells;
+    float2 cell = clamp(floor(at), 0.0f, cells - 1.0f);
+    uint3 dice = starDice(uint3(uint2(cell), axis * 2u + (turned.z < 0.0f ? 1u : 0u)));
+    if (float(dice.x >> 8u) / 16777216.0f >= amount) return float3(0.0f);
+    float3 r = float3(dice.y & 0xffffu, dice.y >> 16u, dice.z & 0xffffu) / 65536.0f;
+    float warmth = float(dice.z >> 16u) / 65536.0f;
+    float3 star = normalize(float3(tan(((cell + 0.2f + 0.6f * r.xy) / cells * 2.0f - 1.0f) * eighth), 1.0f));
+    float away = length(float3(turned.xy, abs(turned.z)) - star);
+    // Most are faint and a few are bright, as in a real sky.
+    float faint = (1.0f - r.z) * (1.0f - r.z), bright = pow(1.0f - r.z, 9.0f);
+    float radius = max(pixel * 0.62f, 0.00028f) * (1.0f + 0.55f * bright);
+    float light = exp(-away * away / (radius * radius)) * (0.07f + 0.35f * faint + 5.0f * bright)
+        + 0.125f * bright * bright * exp(-away / (radius * 3.0f));
+    float3 color = warmth < 0.5f ? mix(float3(0.62f, 0.76f, 1.0f), float3(1.0f), warmth * 2.0f)
+                                 : mix(float3(1.0f), float3(1.0f, 0.78f, 0.52f), warmth * 2.0f - 1.0f);
+    // The glow ends before the cell does, also in very small pictures.
+    return color * (light * clear * (1.0f - smoothstep(0.0030f, 0.0043f, away)));
+}
+// ---- End of night stars ----
+
 fragment float4 skybox_fragment(
     SkyboxVaryings in [[stage_in]],
     constant FrameUniforms& frame [[buffer(1)]],
@@ -2907,6 +2969,9 @@ fragment float4 skybox_fragment(
     float3 skyColor = (blur > 0.01f)
         ? sampleHDRISpecular(hdriTex, hdriSampler, rayDir, blur * 0.72f, rotRad)
         : sample_hdri_equirect(hdriTex, hdriSampler, rayDir, rotRad);
+    float3 up = float3(frame.viewProjMatrix[0][1], frame.viewProjMatrix[1][1], frame.viewProjMatrix[2][1]);
+    float pixel = 2.0f / (max(frame.viewportParams.y, 1.0f) * max(length(up), 1e-6f));
+    skyColor += nightStars(rayDir, rotRad, pixel, uint(max(frame.hdriParams.z - 0.5f, 0.0f))) * (1.0f - smoothstep(0.2f, 0.5f, blur));
 
     float skyFog = computeHeightFogFactor(float3(0.0f), rayDir, 60.0f, frame.fogColorAndDensity, frame.fogHeightParams);
     skyColor = mix(skyColor, frame.fogColorAndDensity.rgb, skyFog);
@@ -2936,6 +3001,7 @@ struct MeshVaryings {
     uint faceIDLo [[flat]];
     uint instanceIndex [[flat]];
     float4 pointColor [[function_constant(kPointColors)]];
+    float3 pointLight [[function_constant(kPointColors)]];
 };
 
 vertex MeshVaryings mesh_vertex_instanced(
@@ -2975,7 +3041,10 @@ vertex MeshVaryings mesh_vertex_instanced(
     out.worldNormal = N;
     out.worldTangent = T;
     out.tangentParity = rawParity * detSign;
-    if (kPointColors) out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
+    if (kPointColors) {
+        out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
+        out.pointLight = pointColorAt(uint4(maps.pointColor.z - 1u), vid, coordinates).rgb;
+    }
     out.normalUV = mapUV(maps.normal, vid, float2(v.uv), coordinates);
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
@@ -3149,6 +3218,159 @@ constant bool kAlphaCutout [[function_constant(0)]];
 constant bool kPlain [[function_constant(4)]];
 constant bool kPlainSurface = is_function_constant_defined(kPlain) && kPlain;
 
+// Set while glass and water are drawn, after everything solid. They then show what lies behind them. See LiveGlass.
+constant bool kClear [[function_constant(6)]];
+constant bool kSeesThrough = is_function_constant_defined(kClear) && kClear;
+
+struct ClearScene {
+    float4 ground; // x = height of the stage's ground relative to the camera, y = 1 when there is one, z = 1 when the background may show, w = 1 when there are smaller copies for blur
+};
+
+// Which object a place belongs to. Small enough for half precision.
+inline float clearOwner(thread const InstanceUniforms& inst) { return float((inst.pickID & 1023u) + 1u); }
+
+fragment float4 glass_exit_fragment(MeshVaryings in [[stage_in]],
+                                    constant InstanceUniforms* instances [[buffer(2)]],
+                                    device const Placement* placements [[buffer(5)]]) {
+    InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
+    return float4(safeNormalize(in.worldNormal, float3(0.0f, 1.0f, 0.0f)), clearOwner(inst));
+}
+
+constant float kGlassBlur = 0.75f; // How wide frosted glass spreads what is behind it, compared with the ray tracer
+
+inline float3 clearToScreen(constant FrameUniforms& frame, float4 clip) {
+    float3 p = clip.xyz / max(clip.w, 1e-6f);
+    return float3((p.xy + frame.viewportParams.zw) * float2(0.5f, -0.5f) + 0.5f, p.z);
+}
+
+inline float3 clearToWorld(constant FrameUniforms& frame, float2 uv, float z) {
+    float2 ndc = (uv - 0.5f) * float2(2.0f, -2.0f) - frame.viewportParams.zw;
+    float4 p = frame.invViewProjMatrix * float4(ndc, z, 1.0f);
+    return p.xyz / p.w;
+}
+
+inline bool clearOnScreen(float2 uv) { return all(uv > 0.0f) && all(uv < 1.0f); }
+
+struct ClearLine { float3 from, along; float4 clip, clipStep; };
+
+inline ClearLine clearLine(constant FrameUniforms& frame, float3 from, float3 along) {
+    return { from, along, frame.viewProjMatrix * float4(from, 1.0f), frame.viewProjMatrix * float4(along, 0.0f) };
+}
+
+// Where a line first passes behind something solid in the picture, between `before` and `t`. Negative when it doesn't.
+inline float clearMeet(constant FrameUniforms& frame, depth2d<float> depth, sampler point, ClearLine line, float before, float t, float slack, thread bool& gone) {
+    float4 clip = line.clip + line.clipStep * t;
+    gone = clip.w <= 1e-5f;
+    if (gone) return -1.0f;
+    float3 s = clearToScreen(frame, clip);
+    gone = !clearOnScreen(s.xy) || s.z >= 1.0f;
+    if (gone) {
+        // A wall or floor usually goes on past the edge of the picture. Show its last visible part instead of the sky.
+        float4 last = line.clip + line.clipStep * before;
+        if (s.z >= 1.0f || last.w <= 1e-5f) return -1.0f;
+        float2 a = clearToScreen(frame, last).xy, way = s.xy - a;
+        float2 room = select((select(float2(0.0f), float2(1.0f), way > 0.0f) - a) / way, float2(1.0f), abs(way) < 1e-6f);
+        float2 edge = clamp(a + way * saturate(min(room.x, room.y)), 0.5f / frame.viewportParams.xy, 1.0f - 0.5f / frame.viewportParams.xy);
+        return clearOnScreen(a) && depth.sample(point, edge) < 1.0f ? t : -1.0f;
+    }
+    float z = depth.sample(point, s.xy);
+    if (z >= 1.0f || s.z < z || distance(clearToWorld(frame, s.xy, z), line.from + line.along * t) >= 2.0f * (t - before) + slack) return -1.0f;
+    float near = before, far = t;
+    for (uint k = 0u; k < 6u; ++k) {
+        float middle = 0.5f * (near + far);
+        float3 m = clearToScreen(frame, line.clip + line.clipStep * middle);
+        if (m.z >= depth.sample(point, m.xy)) far = middle; else near = middle;
+    }
+    return far;
+}
+
+// Follows the view through a clear object: it bends where it enters, and again where it leaves. Returns the light from there in rgb.
+// w is 0 when the picture doesn't show that place. `leave` is then the direction to look up in the sky.
+inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearScene& scene, texture2d<float> behind, depth2d<float> behindDepth,
+                                texture2d<float> exitNormal, depth2d<float> exitDepth, float3 P, float4 place, float3 V, float3 N,
+                                bool front, float owner, float ior, float roughness, thread float3& leave, thread float& deep) {
+    constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    constexpr sampler point(filter::nearest, address::clamp_to_edge);
+    const float2 size = frame.viewportParams.xy;
+    float3 from = P;
+    leave = -V;
+    deep = -1.0f; // How far the way through the object is. Negative when it has no far side
+    float2 here = place.xy / size;
+    float zOut = exitDepth.sample(point, here);
+    const float unit = 0.01f * max(length(P), 1e-3f);
+    float reach = -1.0f;
+    bool gone = false;
+    // A single sheet has no far side, and light goes straight on.
+    if (front && zOut < 1.0f && zOut > place.z && abs(exitNormal.sample(point, here).w - owner) < 0.5f) {
+        float3 inside = refract(-V, N, 1.0f / ior);
+        float thick = distance(clearToWorld(frame, here, zOut), P);
+        from = P + inside * thick;
+        float3 out = exitNormal.sample(point, here).xyz;
+        // The bent line leaves somewhere else. Step to the surface that lies there, a few times, each time closer.
+        for (uint i = 0u; i < 4u; ++i) {
+            float2 uv = clearToScreen(frame, frame.viewProjMatrix * float4(from, 1.0f)).xy;
+            if (!clearOnScreen(uv)) break;
+            float4 there = exitNormal.sample(point, uv);
+            if (abs(there.w - owner) > 0.5f) break;
+            float3 place = clearToWorld(frame, uv, exitDepth.sample(point, uv));
+            float down = dot(inside, there.xyz), t = dot(place - P, there.xyz) / max(down, 1e-3f);
+            if (down < 0.05f || t <= 0.0f || t > 3.0f * distance(place, P)) break;
+            from = P + inside * t;
+            thick = t;
+            out = there.xyz;
+        }
+        // Things may stand inside, like the floor of a pool.
+        const ClearLine through = clearLine(frame, P, inside);
+        for (uint i = 0u; i < 8u && reach < 0.0f && !gone; ++i) {
+            // Stop just before the far side, so that glass standing on a floor always ends at the glass.
+            const float part = 0.97f * thick / 8.0f;
+            reach = clearMeet(frame, behindDepth, point, through, part * float(i), part * float(i + 1u), 4.0f * thick, gone);
+        }
+        gone = false;
+        deep = reach >= 0.0f ? reach : thick;
+        out = safeNormalize(out, inside);
+        if (dot(out, inside) <= 0.0f) out = inside;
+        leave = refract(inside, -out, ior);
+        if (dot(leave, leave) < 1e-6f) leave = reflect(inside, out); // Mirrored inside
+        leave = safeNormalize(leave, -V);
+        if (reach >= 0.0f) {
+            from = P;
+            leave = inside;
+        }
+    }
+
+    // Walk on from there in growing steps until the way passes behind something in the picture.
+    const ClearLine onward = clearLine(frame, from, leave);
+    float before = 0.0f;
+    for (uint i = 1u; i <= 18u && reach < 0.0f && !gone; ++i) {
+        float t = unit * (pow(1.55f, float(i)) - 1.0f);
+        reach = clearMeet(frame, behindDepth, point, onward, before, t, unit, gone);
+        before = t;
+    }
+    if (reach < 0.0f && scene.ground.y > 0.5f && leave.y < -1e-3f) {
+        // The stage's ground has no depth.
+        float t = (scene.ground.x - from.y) / leave.y;
+        if (t > 0.0f) reach = t;
+    }
+    float4 clip = reach >= 0.0f ? frame.viewProjMatrix * float4(from + leave * reach, 1.0f) : frame.viewProjMatrix * float4(leave, 0.0f);
+    if (clip.w <= 1e-5f) return float4(0.0f);
+    float2 at = clearToScreen(frame, clip).xy;
+    const float2 wanted = at;
+    if (reach >= 0.0f) at = clamp(at, 0.5f / size, 1.0f - 0.5f / size); else if (!clearOnScreen(at)) return float4(0.0f);
+    if (reach < 0.0f) {
+        // Nothing solid that way. The background has no depth, and anything else there stands in front of it.
+        if (scene.ground.z < 0.5f || behindDepth.sample(point, at) < 1.0f) return float4(0.0f);
+    }
+    // Past the edge of the picture this is a guess, so it fades into the sky.
+    float2 beyond = max(wanted - 1.0f, -wanted);
+    float sure = 1.0f - smoothstep(0.0f, 0.6f, max(beyond.x, beyond.y));
+    // Frosted glass blurs what is far behind it more than what touches it.
+    float spread = kGlassBlur * roughness * roughness * max(reach, 0.0f);
+    float3 up = float3(frame.viewProjMatrix[0].y, frame.viewProjMatrix[1].y, frame.viewProjMatrix[2].y);
+    float pixels = reach >= 0.0f ? spread * length(up) * 0.5f * size.y / clip.w : kGlassBlur * roughness * roughness * length(up) * 0.5f * size.y;
+    return float4(behind.sample(smooth, at, level(scene.ground.w * log2(max(2.0f * pixels, 1.0f)))).rgb, sure);
+}
+
 fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
     bool isFrontFacing [[front_facing]],
@@ -3168,6 +3390,11 @@ fragment float4 pbr_fragment_instanced(
     texture2d<float> hdriTex [[texture(6)]],
     texture2d_array<float> skyLightTex [[texture(8)]],
     texture2d_array<float> bakedLightTex [[texture(9)]],
+    constant ClearScene& clearScene [[buffer(18), function_constant(kSeesThrough)]],
+    texture2d<float> behindTex [[texture(10), function_constant(kSeesThrough)]],
+    depth2d<float> behindDepthTex [[texture(11), function_constant(kSeesThrough)]],
+    texture2d<float> glassExitTex [[texture(12), function_constant(kSeesThrough)]],
+    depth2d<float> glassExitDepthTex [[texture(13), function_constant(kSeesThrough)]],
 #if MACPOLY_VOLUMES
     constant SmokeLight& smokeLight [[buffer(8)]],
     texture3d<float> smokeMap [[texture(7)]],
@@ -3351,6 +3578,13 @@ fragment float4 pbr_fragment_instanced(
     if (baked) {
         Lo = baseColor.rgb * sampleSurfaceMap(bakedLightTex, bakedLightSampler, in.lightUV, maps.light, tiles).rgb * as_type<float>(maps.light.y);
     }
+    // Light on the corners works the same way, without an image.
+    if (kPointColors) {
+        if ((frame.flags & kFrameBakedLight) != 0u && maps.pointColor.z != 0u && transmissionFactor < 0.5f) {
+            baked = true;
+            Lo = baseColor.rgb * in.pointLight;
+        }
+    }
     uint count = baked ? 0u : min(frame.lightCount, kMaxLights);
     bool shadowUsed = false;
 
@@ -3520,7 +3754,7 @@ fragment float4 pbr_fragment_instanced(
     float rotRad = frame.hdriParams.x;
     bool skyboxVisible = (frame.hdriParams.z > 0.5f);
 
-    if (ambientIntensity > 0.0f || (!baked && transmissionFactor > 1e-5f && skyboxVisible)) {
+    if (ambientIntensity > 0.0f || (!baked && transmissionFactor > 1e-5f && (skyboxVisible || kSeesThrough))) {
         float4 share = skyShare(NdotV, clampedRoughness, F0, baseColor.rgb, metallic, ior, film);
         float3 kDenv = (1.0f - (film ? share.rgb : share.www)) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
@@ -3548,11 +3782,21 @@ fragment float4 pbr_fragment_instanced(
                 // Total internal reflection fallback
                 refrDir = R;
             }
+            float4 seen = float4(0.0f);
+            float deep = -1.0f;
+            if (kSeesThrough) {
+                seen = lightThroughGlass(frame, clearScene, behindTex, behindDepthTex, glassExitTex, glassExitDepthTex,
+                                         in.worldPos, in.position, V, N, isFrontFacing, clearOwner(inst), ior, clampedRoughness, refrDir, deep);
+            }
+            // With a tint depth, thin places let light through nearly unchanged and deep ones get dark.
+            const float tintDepth = as_type<float>(maps.pointColor.y);
+            float3 tint = tintDepth > 0.0f && deep >= 0.0f ? pow(clamp(baseColor.rgb, 1e-3f, 1.0f), deep / tintDepth) : baseColor.rgb;
             // Light bends less than it bounces, so it spreads less. The factor is the one closest to the ray tracer.
             float3 refrEnv = skyReflection(hdriTex, skyLightTex, hdriSampler, refrDir, clampedRoughness * 0.45f, rotRad);
             float3 Ftrans = fresnelSchlick(NdotV, float3(f0Dielectric));
             float transScale = skyboxVisible && (frame.flags & 8u) == 0u ? max(ambientIntensity, 1.0f) : ambientIntensity;
-            float3 transmitted = refrEnv * baseColor.rgb * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor * transScale;
+            float3 through = mix(refrEnv * transScale, seen.rgb, seen.w);
+            float3 transmitted = through * tint * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor;
             // Ensure specular reflection on glass stays bright at grazing angles
             float3 glassRefl = envSpec * Ftrans * (1.0f - metallic) * transmissionFactor * max(transScale - ambientIntensity, 0.0f);
             iblBase += transmitted + glassRefl;
@@ -4050,11 +4294,16 @@ kernel void post_ssao_kernel(
     float2 uv = (float2(gid) + 0.5f) * invSize;
     float3 centerPos = postReconstructViewPos(uv, centerDepth, pp.invProjMatrix);
 
+    // Far away, depth has steps as large as a pixel. Neighbors further apart still give a good normal there.
+    float depthStep = abs(postReconstructViewPos(uv, centerDepth - 1.2e-7f, pp.invProjMatrix).z - centerPos.z);
+    float pixelSize = max(abs(postReconstructViewPos(uv + float2(invSize.x, 0.0f), centerDepth, pp.invProjMatrix).x - centerPos.x), 1e-9f);
+    uint apart = uint(clamp(ceil(depthStep / (0.06f * pixelSize)), 1.0f, 4.0f));
+
     // Reconstruct geometric normal from neighbor depth derivatives
-    uint2 pxR = uint2(min(gid.x + 1u, pp.width - 1u), gid.y);
-    uint2 pxL = uint2(gid.x > 0u ? gid.x - 1u : 0u, gid.y);
-    uint2 pxU = uint2(gid.x, gid.y > 0u ? gid.y - 1u : 0u);
-    uint2 pxD = uint2(gid.x, min(gid.y + 1u, pp.height - 1u));
+    uint2 pxR = uint2(min(gid.x + apart, pp.width - 1u), gid.y);
+    uint2 pxL = uint2(gid.x > apart ? gid.x - apart : 0u, gid.y);
+    uint2 pxU = uint2(gid.x, gid.y > apart ? gid.y - apart : 0u);
+    uint2 pxD = uint2(gid.x, min(gid.y + apart, pp.height - 1u));
 
     float3 posR = postReconstructViewPos((float2(pxR) + 0.5f) * invSize, depthIn.read(pxR).r, pp.invProjMatrix);
     float3 posL = postReconstructViewPos((float2(pxL) + 0.5f) * invSize, depthIn.read(pxL).r, pp.invProjMatrix);
@@ -4071,7 +4320,15 @@ kernel void post_ssao_kernel(
     float radiusMeters = max(pp.params0.y, 0.05f);
     float intensity = clamp(pp.params0.x, 0.0f, 2.0f);
     float viewDist = max(abs(centerPos.z), 0.1f);
-    float pixelRadius = clamp((radiusMeters / viewDist) * float(pp.height) * 0.45f, 4.0f * pp.params1.z, 36.0f * pp.params1.z);
+    float trueRadius = (radiusMeters / viewDist) * float(pp.height) * 0.45f;
+    // Farther still, the effect is smaller than the picture can show, or depth too coarse for it. Both would draw marks on
+    // surfaces that are smooth, so the effect fades out before.
+    float fade = smoothstep(2.0f * pp.params1.z, 4.0f * pp.params1.z, trueRadius) * (1.0f - smoothstep(0.08f, 0.2f, depthStep / (pixelSize * float(apart))));
+    if (fade <= 0.0f) {
+        hdrOut.write(src, gid);
+        return;
+    }
+    float pixelRadius = clamp(trueRadius, 4.0f * pp.params1.z, 36.0f * pp.params1.z);
 
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
@@ -4098,12 +4355,12 @@ kernel void post_ssao_kernel(
         }
         float dist = sqrt(distSq);
         float3 dir = diff / dist;
-        float horizon = max(dot(viewN, dir) - 0.12f, 0.0f);
+        float horizon = max(dot(viewN, dir) - 0.12f - 2.0f * depthStep / dist, 0.0f);
         float rangeFalloff = saturate(1.0f - (dist / (radiusMeters * 1.8f)));
         occluded += horizon * rangeFalloff * rangeFalloff;
     }
 
-    float ao = saturate(1.0f - (occluded / float(kSamples)) * 2.2f * intensity);
+    float ao = saturate(1.0f - (occluded / float(kSamples)) * 2.2f * intensity * fade);
     ao = max(ao, 0.18f);
     hdrOut.write(float4(src.rgb * ao, src.a), gid);
 }
@@ -4141,7 +4398,7 @@ kernel void post_bloom_extract_kernel(
 kernel void post_bloom_blur_kernel(
     uint2 gid [[thread_position_in_grid]],
     constant PostProcessUniforms& pp [[buffer(0)]],
-    texture2d<float, access::read> bloomIn [[texture(0)]],
+    texture2d<float, access::sample> bloomIn [[texture(0)]],
     texture2d<float, access::write> bloomOut [[texture(1)]]
 ) {
     uint bw = max(pp.width / 2u, 1u);
@@ -4150,15 +4407,25 @@ kernel void post_bloom_blur_kernel(
         return;
     }
 
-    // Shorter steps in a smaller picture keep the glow as wide as it is at full size.
-    float2 dir = pp.params1.zw;
-    const float weights[5] = { 0.227027f, 0.1945946f, 0.1216216f, 0.054054f, 0.016216f };
-    float3 sum = bloomIn.read(gid).rgb * weights[0];
-    for (int k = 1; k < 5; ++k) {
-        int2 pPos = clamp(int2(gid) + int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
-        int2 pNeg = clamp(int2(gid) - int2(round(dir * float(k * 2))), int2(0), int2(int(bw) - 1, int(bh) - 1));
-        sum += (bloomIn.read(uint2(pPos)).rgb + bloomIn.read(uint2(pNeg)).rgb) * weights[k];
+    // Each sample lies between two pixels and reads both, so that none is skipped. Skipped rows would show as stripes in the glow.
+    // In a smaller picture the weights fall off sooner, which keeps the glow as wide as it is at full size.
+    constexpr sampler between(coord::normalized, address::clamp_to_edge, filter::linear);
+    float2 pixel = 1.0f / float2(float(bw), float(bh));
+    float2 uv = (float2(gid) + 0.5f) * pixel;
+    float reach = max(length(pp.params1.zw), 1e-3f);
+    float2 step = pp.params1.zw / reach * pixel;
+    float fall = -0.5f / max(reach * reach * 12.917448f, 0.05f);
+    float3 sum = bloomIn.sample(between, uv, level(0.0f)).rgb;
+    float total = 1.0f;
+    for (int k = 1; k < 8; k += 2) {
+        float near = exp(float(k * k) * fall);
+        float far = exp(float((k + 1) * (k + 1)) * fall);
+        float weight = near + far;
+        float2 away = step * (float(k) + far / max(weight, 1e-20f));
+        sum += (bloomIn.sample(between, uv + away, level(0.0f)).rgb + bloomIn.sample(between, uv - away, level(0.0f)).rgb) * weight;
+        total += 2.0f * weight;
     }
+    sum /= total;
     bloomOut.write(float4(sum, 1.0f), gid);
 }
 

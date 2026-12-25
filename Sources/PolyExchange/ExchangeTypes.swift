@@ -49,6 +49,10 @@ public struct ExchangeConversionReport: Sendable, Hashable, Codable {
     public var motionPathChanges: [GLBMotionPathChange]?
     /// What sharing one material between plain colors saves. Only for GLB, glTF and FBX.
     public var materialJoin: MaterialJoinReport?
+    /// What a person still does by hand in the game engine, in one sentence. Only for FBX files with pictures beside them.
+    public var engineStep: String?
+    /// Files written next to an FBX file, as paths seen from it.
+    public var filesBeside: [String]?
     public var losses: [ExchangeLossItem]
     public var informationalNotes: [String]
     public var warnings: [DiagnosticItem]
@@ -138,6 +142,8 @@ public struct GLBExportOptions: Sendable {
     public var gameAssets: GameAssetConvention?
     /// Put plain colors into one small picture, so that they share one material.
     public var joinsColors = false
+    /// Give objects with light in their points a material that lamps in the engine do not change.
+    public var unlit = false
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,

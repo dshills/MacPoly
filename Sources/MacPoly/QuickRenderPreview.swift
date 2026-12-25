@@ -19,6 +19,7 @@ struct QuickRenderRequest: Sendable {
         let camera: ObjectID?
         let view: CameraOverride?
         let clip: ClipID?
+        let light: String?
         let blocked: Bool
         /// The part of the picture to render, in output pixels. Nil renders all of it.
         var region: FilmRegion?
@@ -31,7 +32,7 @@ struct QuickRenderRequest: Sendable {
 
     @MainActor init(editor: DocumentEditorState, useCamera: Bool, supportsTracing: Bool) {
         let scene = editor.shapes.stage == nil ? editor.snapshot : editor.committedSnapshot
-        snapshot = scene
+        snapshot = editor.inViewLight(scene)
         let settings = scene.renderSettings
         func camera(_ id: ObjectID) -> Bool {
             scene.belongsToSelectedScene(id) && scene.objects[id]?.kind.cameraData != nil
@@ -50,7 +51,7 @@ struct QuickRenderRequest: Sendable {
                   tracing: tracing, camera: selected,
                   view: selected == nil ? editor.editorCamera.cameraOverride(aspectRatio: settings.aspectRatio) : nil,
                   clip: useCamera && shot != nil ? settings.activeClipID : editor.activeClip?.id,
-                  blocked: editor.requiresRepair,
+                  light: editor.viewLightInUse, blocked: editor.requiresRepair,
                   region: FilmRegion(part: editor.renderRegion, width: settings.width, height: settings.height))
     }
 }

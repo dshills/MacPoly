@@ -468,7 +468,7 @@ internal enum RenderCommand {
         }
 
         var request = RenderJobRequest(
-            snapshot: snapshot,
+            snapshot: options.viewLight.flatMap { ViewLight.lit(snapshot, named: $0) } ?? snapshot,
             cameraID: explicitCameraID,
             clipID: explicitClipID,
             settings: effectiveSettings,

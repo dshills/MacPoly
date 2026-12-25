@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**405 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**418 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -118,7 +118,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 - `group_edit`: List, assign, fill, rename and remove vertex groups. See [Modifiers and groups](MODIFIERS.md).
 
 ### Character Rigging, Weight Painting, IK, Shape Keys & Physics (V1.5–V2.0)
-- **Skeletons, skinning, 1-click IK characters & weight paint:** Create hierarchical skeletons (`rig_create_skeleton`), spawn a complete 15-joint Dual-Quaternion-skinned Studio Robot with 2-Bone Analytic IK in one call (**`rig_add_articulated_character`**), bind meshes with automatic weights (`rig_bind_automatic_weights`), **3D spherical vertex weight painting (`rig_paint_weights`)**, pose joints (`rig_pose_joint`), add 2-Bone Analytic or FABRIK IK constraints (`rig_add_ik`), bind by the shape of the mesh (`rig_shape_weights`), smooth, sharpen, limit, clean, mirror or grade weights (`rig_weight_tool`), paint along a path (`rig_weight_stroke`), pose several bones with optional keys (`rig_pose_edit`), make bones follow curves, objects or other bones (`rig_bone_relation`), place a human rig in a mesh (`rig_add_human`), read motion paths (`motion_trails`), and author/animate Shape Keys (`shape_key_add`, `shape_key_set_weight`).
+- **Skeletons, skinning, 1-click IK characters & weight paint:** Create hierarchical skeletons (`rig_create_skeleton`), spawn a complete 15-joint Dual-Quaternion-skinned Studio Robot with 2-Bone Analytic IK in one call (**`rig_add_articulated_character`**), bind meshes with automatic weights (`rig_bind_automatic_weights`), **3D spherical vertex weight painting (`rig_paint_weights`)**, pose joints (`rig_pose_joint`), add 2-Bone Analytic or FABRIK IK constraints (`rig_add_ik`), bind by the shape of the mesh (`rig_shape_weights`), smooth, sharpen, limit, clean, mirror or grade weights (`rig_weight_tool`), read or set exact weights point by point (`rig_get_weights`, `rig_set_weights`), paint along a path (`rig_weight_stroke`), pose several bones with optional keys (`rig_pose_edit`), make bones follow curves, objects or other bones (`rig_bone_relation`), place a human rig in a mesh (`rig_add_human`), read motion paths (`motion_trails`), and author/animate Shape Keys (`shape_key_add`, `shape_key_set_weight`).
 - **Shape keys and faces:** Add a key (`shape_key_add`), then move its points, rename, reorder, mute, solo, mirror, blend, copy, limit its range or let it work in one area only (`shape_key_edit`). Put sliders beside a face and write their keyframes (`face_slider_edit`). `shape_key_set_weight` stays inside the range of the key. See [Shape keys and faces](SHAPE_KEYS.md).
 - **Deterministic physics simulation (V2.0):** Fixed-step rigid-body dynamics baked to undoable animation clips (`physics_simulate_rigid_bodies`) and XPBD cloth draping with wind & obstacle collisions (`physics_simulate_cloth`).
 - **Asset library:** Find, add, link and offer models, materials, worlds, poses and geometry nodes across projects (`asset_library`). See [Asset library](ASSET_LIBRARY.md).
@@ -141,7 +141,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 ### Visual Feedback Loop (Raster + Hardware Metal Ray-Traced Path Tracer)
 - **`composite_graph`:** Everything the compositing canvas does: ready looks, adding, connecting, setting, muting and removing steps, picking mask objects by a point in the picture, sources, use in renders, and pictures of any step. The commands `composite.get`, `composite.look`, `composite.add`, `composite.set`, `composite.source` and `composite.edit` do the same edits in scripts and `build_steps`, and accept and refuse the same values.
 - **`deliver_shots`:** Makes a shot list with a copy of the project, and renders or resumes one.
-- **`render_frame`:** Evaluates the scene at full quality for a chosen frame, camera, render engine (`raster` or hardware ray-traced `pathtracer` with À-Trous wavelet denoising, textured PBR, and thin-lens DoF), shading mode (`wireframe`, `solid`, `materialPreview`, `sceneLit`, `pathTraced`), resolution (`16..4096`), sampling, and optional straight-alpha transparency. Returns structured render metadata **and** an inline base64 PNG MCP image block so multimodal agents can directly inspect their own 3D work.
+- **`render_frame`:** Evaluates the scene at full quality for a chosen frame, camera, render engine (`raster` or hardware ray-traced `pathtracer` with À-Trous wavelet denoising, textured PBR, and thin-lens DoF), shading mode (`wireframe`, `solid`, `materialPreview`, `sceneLit`, `pathTraced`), resolution (`16..4096`), sampling, optional straight-alpha transparency, and optionally the light of one of the app's looks (`viewLight`, such as `goldenHour` or `goldenHourNight`) for a scene without lights or a sky of its own. Returns structured render metadata **and** an inline base64 PNG MCP image block so multimodal agents can directly inspect their own 3D work.
 - **`render_multiview_contact_sheet`:** Computes exact evaluated world bounds and renders a single 2×2 auto-framed contact sheet via Metal `OffscreenRenderer` containing four labeled views:
   1. **Top-Left (`FRONT +Z`)** — Orthographic front elevation
   2. **Top-Right (`RIGHT +X`)** — Orthographic right profile
@@ -152,7 +152,7 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 
 ### Interchange, 3D Printing (STL), Round-Trip USDZ & One-Click Asset Delivery (V1.7–V2.8)
 - **STL approvals**. Pass `allowLoss` to `export_stl` only for the omissions you accept. A missing approval returns `UNAPPROVED_EXCHANGE_LOSS` with the required codes before output changes. Existing files require `overwrite: true`. An unstyled triangle mesh in an empty transparent scene requires no loss approval. See [exchange profiles](PARITY_ADDITIONAL_FORMATS.md).
-- **Game Assets:** Give props detail levels and collision (`game_asset_set`), let characters walk through arches and into huts with collision that keeps openings free (`game_asset_hollow`), see what the engine will read and what the file would lose (`game_asset_check`), then write FBX, GLB or glTF for Unreal, Unity or Godot, one file per object (`game_asset_export`). `joinColors` lets all plain colors in a file share one material, so the game has fewer draw calls, and the check tells how many it would save. An object that can't be exported is listed with its reason and the others are still written, unless the agent asks for all or nothing. Choose which clips go in, such as only Idle and Walk. Each call takes a list of objects.
+- **Game Assets:** Give props detail levels and collision (`game_asset_set`), let characters walk through arches and into huts with collision that keeps openings free (`game_asset_hollow`), see what the engine will read and what the file would lose (`game_asset_check`), bring down images that are too big for the size on screen (`game_asset_textures`), draw flat cards that replace a prop far away (`game_asset_far_picture`), then write FBX, GLB or glTF for Unreal, Unity or Godot, one file per object (`game_asset_export`). `joinColors` lets all plain colors in a file share one material, so the game has fewer draw calls, and the check tells how many it would save. An object that can't be exported is listed with its reason and the others are still written, unless the agent asks for all or nothing. Choose which clips go in, such as only Idle and Walk. Each call takes a list of objects.
 - **Characters that move:** `character_add` makes a body with bones, weights, colors and clips for idle, walk, run, jump and attack in one call and one undo step. Choose a build (hero, tall, small, stocky, realistic), sizes, colors, a feel (natural, bouncy, heavy) and a pace. `detail` goes from `lowPoly`, about 820 triangles, to `highest`, with folds in the clothes, separate fingers and about 250,000 triangles. Every detail has the same skeleton and takes the same moves. The face has shape keys with ARKit names, such as `eyeBlinkLeft`, `jawOpen` and `mouthSmileLeft`, and four sliders for them; set `expressions` to false to leave them out. `character_moves` gives the same moves to any human armature, also an imported one with common bone names. Each move is worked out from the legs and shoes at hand, so feet stay flat and do not slide, and the reply gives the speed at which the game has to move the character. It also has front, back and side flips that fall at real gravity, and a stance and a blow each for a one-handed and a two-handed sword. For those, the hands close and the reply says where the handle goes. `motion_check` finds sliding or sunken feet, flights that fall too fast or too slowly, loops that jump, sudden jumps and gaps between parts, with the frame and what helps. `move_transfer` brings any move to another armature in one call: name the target and either a clip or a motion file (BVH, FBX, GLB, USD). It matches the bones, keeps planted feet and two-handed grips, fits the pace to the legs, checks the result and replies with the matches, the speed and what looks wrong. `dryRun` shows all that first, `matches` corrects a bone. Scripts have `character.add`, `character.moves`, `motion.transfer` and `motion.check`.
 - **Hair:** `character_hair` puts one of nine hairstyles on a character, fitted to its head and skinned to its bones, as solid locks, cards or fine strands. Call it again with only the settings that should change. The reply gives the triangle count. Curl, fray or braid hand-groomed hair with `configure` in `mesh_groom`. Scripts have `character.hair`. See [Hair](HAIR.md).
 - **Clothes:** `character_dress` puts a whole outfit or single pieces on a character: trousers, shirt, boots, jacket, hat. They fit any build and detail, bend with the bones and go out with the character. Call it again with only the settings that should change. `triangles` limits all clothes together. The reply lists the pieces, their triangles, and the moments in the clips of the character where something shows through. Scripts have `character.dress`. See [Outfits](OUTFITS.md).
@@ -218,3 +218,55 @@ MacPoly's MCP architecture is designed to be **local-first, zero-network, and no
 ### B. Headless Batch Inspection & Turntable Preview (CI / Scripted)
 1. Start `macpoly mcp --file Examples/Windmill.macpoly` from an MCP client or automation harness without launching the GUI.
 2. Inspect scene bounds, cameras, and animation clips, render diagnostic `render_frame` or `render_multiview_contact_sheet` PNGs via Apple Silicon Metal, and export a validated `.glb` artifact.
+
+## MacCad Live Link
+
+Run `macpoly mcp --all-tools` over stdio. For a new headless session, start with
+`scene_new` and `{"template":"empty"}`. Skip that step when editing a project.
+Use absolute local paths. Each document holds one assembly.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `cad_link_load` | `path` to a .cadlink | Import parts and an active motion clip when poses are available. |
+| `cad_link_status` | None | Inspect the revision, part UUIDs, finishes, offsets and limits. |
+| `cad_link_studio` | Optional `view` of `hero`, `square` or `profile` | Set up calibrated product lighting, surface detail, backdrop and camera in one undoable step. |
+| `cad_link_finish` | `id` and any of `color`, `metallic`, `roughness`, `opacity` | Set only the supplied values, each in 0–1. Color is an sRGB triple. |
+| `cad_link_sculpt` | `id`, `amountMM` or `controlsMM` | Set the signed offset in the authorized region. Zero restores the base. |
+| `cad_link_return` | New .cadreturn `path` | Write the current edits for review. Existing files are protected. |
+| `cad_link_refresh` | `path` to a .cadlink | Update the assembly. Repeating the same snapshot returns `changed: false`. |
+
+If a part reports `controlsMM`, pass four signed offsets in lower left, lower
+right, upper left, upper right order. Each must be within ±`limitMM`.
+A single `amountMM` resets all four to that value. Omit `amountMM` when
+sending independent offsets. Fixed vertices always stay put.
+
+Send the returned bytes to MacCad unchanged. A new snapshot can acknowledge
+the review with `acceptedRevision` and `acceptedSHA256` (lowercase hex).
+MacPoly checks the receipt against its current edits before dropping overrides.
+If the review differs, refresh stops and the current document stays intact.
+Unacknowledged revisions retain local finish channels and compatible offsets.
+Use `scene_save` to keep that state across sessions.
+
+To verify a disposable Argento II snapshot after a Debug build, run
+`python3 Scripts/Parity/cad_link_mcp.py /path/to/Argento.cadlink /tmp/new-review-directory`.
+The probe chooses the first fixed part and the first region permitting a 1.5 mm
+offset. With `--accepted /path/to/approved.cadlink` it also checks that accepting
+that exact review leaves no edits behind. For a four-corner grip, add
+`--controls-mm -1.25 0.75 1.5 -0.5`. To reproduce a review of a specific
+fixed part, add `--finish-part "Magnesium deck"`.
+
+Use `--studio hero` in the probe to compare reviews before and after studio setup.
+To create a photograph from a fresh session call `scene_new` with the empty
+template, `cad_link_load`, then `cad_link_studio`. Existing lights stay active, so combining
+this preset with `studio_stage_scene` or other lights can overexpose the render. For the large landscape shot
+pass these arguments to `render_frame` and choose a local output path.
+
+```json
+{"engine":"pathtracer","width":3000,"height":2000,"spp":80,"bounces":5,"denoise":true,
+ "frame":0,"shadingMode":"pathTraced","outputPath":"/absolute/path/Hero.png","includeBase64Image":false}
+```
+
+For square and profile shots use 1800 × 1800 and 48 samples. Save the staged
+scene with `scene_save` to retain the lighting. Begin each composition from the
+original link or undo the previous setup first. Staging older flat-shaded
+projects also upgrades their CAD normals without changing review geometry.

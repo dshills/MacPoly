@@ -140,6 +140,10 @@ public:
     void rig_remove(mp_rig_remove_fields fields) const { mp_cmd_rig_remove(raw, fields); check(raw); }
     /// Protects the weights of a bone from changes, or frees them.
     void rig_lock_bone(mp_rig_lock_bone_fields fields) const { mp_cmd_rig_lock_bone(raw, fields); check(raw); }
+    /// Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.
+    mp_rig_get_weights_result rig_get_weights(mp_rig_get_weights_fields fields) const { auto result = mp_cmd_rig_get_weights(raw, fields); check(raw); return result; }
+    /// Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
+    mp_rig_set_weights_result rig_set_weights(mp_rig_set_weights_fields fields) const { auto result = mp_cmd_rig_set_weights(raw, fields); check(raw); return result; }
     /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
     void rig_parent_bone(mp_rig_parent_bone_fields fields) const { mp_cmd_rig_parent_bone(raw, fields); check(raw); }
     /// Copies a bone and those below it to the other side.
@@ -222,13 +226,15 @@ public:
     mp_palette_get_result palette_get() const { auto result = mp_cmd_palette_get(raw); check(raw); return result; }
     /// Changes the palette of the project, and everything that follows it, in one step. look chooses the look that shows. swatches are {name, color, roughness, metallic, looks: [{look, color}], rename, remove}, with colors such as #6b4a2f. looks are {name, like, rename, remove}. links are {material, color}, by name. fills are {object, color, faces}. collect gathers the colors that the project has. remove takes the palette away.
     mp_palette_edit_result palette_edit(mp_palette_edit_fields fields) const { auto result = mp_cmd_palette_edit(raw, fields); check(raw); return result; }
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
     mp_textures_combine_result textures_combine(mp_textures_combine_fields fields) const { auto result = mp_cmd_textures_combine(raw, fields); check(raw); return result; }
-    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
     mp_textures_bake_result textures_bake(mp_textures_bake_fields fields) const { auto result = mp_cmd_textures_bake(raw, fields); check(raw); return result; }
     /// Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.
     mp_textures_bake_light_result textures_bake_light(mp_textures_bake_light_fields fields) const { auto result = mp_cmd_textures_bake_light(raw, fields); check(raw); return result; }
-    /// Takes baked light and its UV map away again.
+    /// Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.
+    mp_textures_bake_point_light_result textures_bake_point_light(mp_textures_bake_point_light_fields fields) const { auto result = mp_cmd_textures_bake_point_light(raw, fields); check(raw); return result; }
+    /// Takes baked light away again, from images with their UV map and from points.
     void textures_remove_light(mp_textures_remove_light_fields fields) const { mp_cmd_textures_remove_light(raw, fields); check(raw); }
     /// Lists the modifiers of an object, first to last.
     mp_modifiers_list_result modifiers_list(mp_modifiers_list_fields fields) const { auto result = mp_cmd_modifiers_list(raw, fields); check(raw); return result; }

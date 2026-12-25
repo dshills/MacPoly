@@ -328,6 +328,7 @@ final class ScriptToolsTests: XCTestCase {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data("{}".utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
         }
         for (name, settings) in [("render_frame", #"{"outputPath":"a.png"}"#), ("composite_graph", #"{"action":"render","path":"a.png"}"#), ("mesh_sculpt_stroke", #"{"object":"A","brush":"draw","points":[[0,0,0]],"stampPath":"/etc/hosts"}"#),
+                                 ("light_edit", #"{"action":"set","light":"Key","profilePath":"/etc/lamp.ies"}"#), ("light_edit", #"{"action":"set","light":"Key","picturePath":"a.png"}"#),
                                  ("scene_reference_picture", #"{"action":"add","path":"~/Pictures/a.png"}"#),
                                  ("move_transfer", #"{"to":"A","path":"~/Downloads/a.bvh"}"#), ("move_transfer", #"{"to":"A","path":"~/Movies/a.mov"}"#)] {
             XCTAssertThrowsError(try tools.prepare(name, settings: Data(settings.utf8)), name) { XCTAssertEqual(($0 as? ScriptError)?.code, .notPermitted, name) }
@@ -350,7 +351,8 @@ final class ScriptToolsTests: XCTestCase {
             }
         }
         // A tool that is new here can reach a file. Read its code before adding it.
-        XCTAssertEqual(tried, ["bake_maps.outputPath", "composite_graph.path", "image_add.path", "mesh_sculpt_stroke.stampPath", "motion_cache.path", "move_transfer.path",
+        XCTAssertEqual(tried, ["bake_maps.outputPath", "composite_graph.path", "image_add.path", "light_edit.picturePath", "light_edit.profilePath", "light_mix.outputPath",
+                               "mesh_sculpt_stroke.stampPath", "motion_cache.path", "move_transfer.path",
                                "render_frame.aovDir", "render_frame.outputPath", "render_multiview_contact_sheet.outputPath", "render_pathtraced_contact_sheet.outputPath",
                                "scene_export_camera_presets_json.outputPath", "scene_reference_picture.path"])
     }

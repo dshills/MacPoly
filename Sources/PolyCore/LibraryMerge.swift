@@ -302,7 +302,7 @@ public enum LibraryService {
             .init("scale",\.object.transform.scale),.init("parent",\.object.parentID),.init("collection",\.object.collectionID),
             .init("order",\.object.childOrder),.init("viewport",\.object.viewportVisible),.init("render",\.object.renderVisible),
             .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),
-            .init(optional:"hairstyle",\.object.hair),.init(optional:"clothes",\.object.garment),.init(optional:"particles",\.object.particles),.init(optional:"force",\.object.forceField),
+            .init(optional:"hairstyle",\.object.hair),.init(optional:"clothes",\.object.garment),.init(optional:"imported file",\.object.importSource),.init(optional:"particles",\.object.particles),.init(optional:"force",\.object.forceField),
             .init(optional:"smoke, fire or fog",\.object.volume),.init(optional:"baked smoke",hash:{ ($0.bake?.digest).map { LibraryCoding.digest(Data($0.utf8)) } },retain:{ $0.bake = $1.bake }),
             objectData
         ],name:{ $0.object.name }) { value,key in
@@ -455,12 +455,15 @@ public enum LibraryService {
         .init("occlusionTexture",\.material.occlusionTexture),
         .init("emissiveTexture",\.material.emissiveTexture),
         .init(optional:"bakedLight",\.material.bakedLight),
+        .init(optional:"detailBake",\.material.detailBake),
         .init("clearcoatFactor",\.material.clearcoatFactor),
         .init("clearcoatRoughness",\.material.clearcoatRoughness),
         .init("sheenColor",\.material.sheenColor),
         .init("sheenRoughness",\.material.sheenRoughness),
         .init("transmissionFactor",\.material.transmissionFactor),
         .init("ior",\.material.ior),
+        // Zero counts as no value, as in links from before it existed.
+        .init(optional:"tintDepth",hash:{ $0.material.tintDepth == 0 ? nil : LibraryCoding.digest(Data(String($0.material.tintDepth).utf8)) },retain:{ $0.material.tintDepth = $1.material.tintDepth }),
         .init("dispersion",\.material.dispersion),
         .init("iridescenceFactor",\.material.iridescenceFactor),
         .init("iridescenceThicknessNM",\.material.iridescenceThicknessNM),

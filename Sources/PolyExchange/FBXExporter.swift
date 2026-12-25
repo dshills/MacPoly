@@ -33,6 +33,8 @@ struct FBXExporter {
     private var materialIndex = [MaterialID: Int]()
     private var plainMaterial: Int?
     private var imageIndex = [ImageID: Int]()
+    private var turnedIndex = [ImageID: Int]()
+    private var relief = ReliefExport()
     private var sharedGeometry = [String: Int]()
     /// Geometries whose shapes follow the pose, with the key of each shape.
     private var shapeKeys = [(geometry: Int, keys: [ShapeKeyID])]()
@@ -44,13 +46,19 @@ struct FBXExporter {
     /// Images that FBX has no place for. They go beside the file.
     private(set) var files = [String: Data]()
     private var lights = [String: Double]()
+    /// Keeps baked light on points within what colors can hold.
+    private var lightScale: Float = 1
+    /// Roughness, metal and occlusion, which go beside the file too.
+    private(set) var surfacePlans = [SurfacePicturePlan]()
+    var engine: GameAssetConvention { options.convention }
+    var pictures: [ImageID: ImageResource] { snapshot.images }
 
     static let maximumKeys = 2_000_000
 
     init(_ source: DocumentSnapshot, options: Options) {
         self.options = options
         let original = source
-        var source = source.withoutVisualNodes(averaging: true).deliveringShapeKeys().bakingRiggedSculpts(), stuck: String?
+        var source = source.withoutVisualNodes().deliveringShapeKeys().bakingRiggedSculpts(), stuck: String?
         if options.frame == nil { source = source.withoutCompanions() }
         source = ParticleExport.source(source, clipID: source.renderSettings.activeClipID, frame: options.frame)
         do { source = try source.settlingRigs() } catch { stuck = error.localizedDescription }
@@ -60,8 +68,9 @@ struct FBXExporter {
         do { try build(source) } catch {
             report.errors.append(.init(code: "exchange.fbx", severity: .error, message: error.localizedDescription))
         }
-        report.informationalNotes += original.visualNodeNotes(materialIndex.keys,
-            carried: "The color, bump and glow images made from them transfer. Metal and roughness become their average.")
+        report.warnings += relief.warnings
+        report.informationalNotes += original.visualNodeNotes(materialIndex.keys)
+        if !surfacePlans.isEmpty { report.engineStep = SurfacePacking.step(in: options.convention, ownOcclusion: surfacePlans.contains(where: \.splits)) }
         ParticleExport.appendLoss(original, ids: options.selection.map { Set($0) }, format: "FBX", frame: options.frame, to: &report.losses)
         for (name, strength) in lights.sorted(by: { $0.key < $1.key }) {
             report.informationalNotes.append("Baked light: ‘\(name)’ lies in a folder beside the file and belongs to the second UV map. Give it a strength of \(strength.formatted(.number.precision(.significantDigits(3)))) in the engine.")
@@ -87,7 +96,7 @@ struct FBXExporter {
             guard let object = scene.objects[id] else { return false }
             return scope.contains(id) && scene.effectiveRenderVisible(objectID: id) && !object.name.hasPrefix(StudioStageBuilder.objectNamePrefix)
         }
-        let owners = Set(source.objectOrder.filter { source.objects[$0]?.gameAsset != nil && exportable($0, source) })
+        let owners = Set(source.objectOrder.filter { source.objects[$0]?.gameAsset?.hasParts == true && exportable($0, source) })
         var assets = GameAssetRealization(source, owners: owners, collisionBesideOwner: options.convention.placesCollisionBesideOwner)
         report.errors += assets.errors
         if options.convention == .godot, !assets.assets.values.allSatisfy(\.levels.isEmpty) {
@@ -100,6 +109,7 @@ struct FBXExporter {
         scope.subtract(assets.consumed)
         scope.formUnion(assets.roles.keys)
         snapshot = assets.snapshot
+        lightScale = Float(1 / snapshot.pointLightPeak)
 
         try evaluate()
         let order = snapshot.objectOrder.filter { exportable($0, snapshot) }
@@ -113,6 +123,7 @@ struct FBXExporter {
         guard !cameras.isEmpty || included.contains(where: { snapshot.objects[$0]?.kind.meshData != nil }) else {
             throw ExchangeError.invalidInput("No visible geometry in scope.")
         }
+        if let note = snapshot.pointLightNote(included) { report.informationalNotes.append(note) }
         for id in included {
             var parent = snapshot.objects[id]?.parentID
             while let current = parent, included.insert(current).inserted { parent = snapshot.objects[current]?.parentID }
@@ -371,9 +382,8 @@ struct FBXExporter {
             result.maps.append((map.name, values.map { SIMD2(Double($0.x), Double($0.y)) }))
         }
         if mesh.uvLayers.isEmpty { result.maps = [("UVMap", vertices.map { SIMD2(Double($0.uv.x), Double($0.uv.y)) })] }
-        for color in mesh.colorLayers.sorted(by: { $0.render != $1.render ? $0.render : $0.id < $1.id }) {
-            guard let values = mesh.cornerColors(layerID: color.id) else { continue }
-            result.colors.append((color.name, values.map { SIMD4(Double($0.x), Double($0.y), Double($0.z), Double($0.w)) }))
+        for color in mesh.deliveredColors(lightScale: lightScale) ?? [] {
+            result.colors.append((color.name, color.values.map { SIMD4(Double($0.x), Double($0.y), Double($0.z), Double($0.w)) }))
         }
 
         let index = scene.geometries.count
@@ -484,18 +494,35 @@ struct FBXExporter {
                 lossy["HDR and UDIM textures", default: []].append(source.name)
                 continue
             }
-            result.textures.append(.init(property: property, image: imageNode(binding.imageID, image),
+            // Unreal reads green as we do, down the picture. Everything else reads it up.
+            let turned = property == "NormalMap" && engine != .unreal ? relief.turned(image) : nil
+            if turned != nil { result.reliefPointsUp = true }
+            result.textures.append(.init(property: property, image: try imageNode(binding.imageID, turned ?? image, turned: turned != nil),
                                          map: binding.uvLayerID.flatMap(mapName) ?? "", repeats: (binding.wrapS != .clampToEdge, binding.wrapT != .clampToEdge)))
         }
         if let light = source.bakedLight {
             guard let image = snapshot.images[light.texture.imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
                 throw ExchangeError.invalidInput("Bake the light of ‘\(source.name)’ again before exporting. Its image is missing.")
             }
-            let file = scene.images[imageNode(light.texture.imageID, image)]
-            files[file.filename] = file.data
+            let file = scene.images[try imageNode(light.texture.imageID, image)]
+            files[file.filename] = image.encodedBytes
             lights[file.filename] = light.strength
         }
-        lossy["Materials", default: []].append(source.name)
+        for binding in [source.metallicRoughnessTexture, source.occlusionTexture].compactMap({ $0 }) {
+            guard let image = snapshot.images[binding.imageID] else { throw ExchangeError.invalidInput("‘\(source.name)’ references a missing image.") }
+            guard !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
+                throw ExchangeError.invalidInput("Relink or replace the image ‘\(image.name)’ before exporting.")
+            }
+            guard image.format != .hdr, binding.udimTiles == nil else {
+                lossy["HDR and UDIM textures", default: []].append(source.name)
+                if binding == source.metallicRoughnessTexture { source.metallicRoughnessTexture = nil }
+                if binding == source.occlusionTexture { source.occlusionTexture = nil }
+                continue
+            }
+        }
+        let plan = SurfacePicturePlan(source, material: scene.materials.count)
+        if let plan { surfacePlans.append(plan) }
+        lossy[plan == nil ? "Materials" : "Materials with pictures", default: []].append(source.name)
         materialIndex[id] = scene.materials.count
         scene.materials.append(result)
         return scene.materials.count - 1
@@ -505,13 +532,30 @@ struct FBXExporter {
         packet.meshes.values.lazy.compactMap { $0.meshHandle.uvLayers.first { $0.id == id }?.name }.first
     }
 
-    private mutating func imageNode(_ id: ImageID, _ image: ImageResource) -> Int {
-        if let known = imageIndex[id] { return known }
+    private mutating func imageNode(_ id: ImageID, _ image: ImageResource, turned: Bool = false) throws -> Int {
+        if let known = turned ? turnedIndex[id] : imageIndex[id] { return known }
         let stem = (image.name as NSString).lastPathComponent.replacingOccurrences(of: ".\(image.format.fileExtension)", with: "")
-        imageIndex[id] = scene.images.count
+        if turned { turnedIndex[id] = scene.images.count } else { imageIndex[id] = scene.images.count }
         scene.images.append(.init(filename: imageNames.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",
                                   data: image.encodedBytes))
         return scene.images.count - 1
+    }
+
+    /// A picture that stays a file of its own, with its place in `scene.images`.
+    mutating func linkedPicture(_ data: Data, name: String, folder: String) -> Int {
+        let file = imageNames.allocate(name, fallback: "Surface") + ".png"
+        files[file] = data
+        scene.images.append(.init(filename: folder + file, data: nil))
+        return scene.images.count - 1
+    }
+
+    mutating func link(_ image: Int, to material: Int, as property: String, _ binding: TextureBinding) {
+        scene.materials[material].textures.append(.init(property: property, image: image, map: binding.uvLayerID.flatMap(mapName) ?? "",
+                                                        repeats: (binding.wrapS != .clampToEdge, binding.wrapT != .clampToEdge)))
+    }
+
+    mutating func setSurface(of material: Int, roughness: Double, metallic: Double) {
+        (scene.materials[material].roughness, scene.materials[material].metallic) = (roughness, metallic)
     }
 
     // MARK: - Animation
@@ -627,6 +671,8 @@ struct FBXExporter {
         if options.frame == nil { report.losses += CameraCutLoss.items(source, clips: Array(source.clips.values), exporting: Set(order)) }
         lose(.materials, "FBX materials carry base color, opacity, emission, and base color, normal and emission textures. Set metallic, roughness, occlusion and other surface values again in the engine.",
              (lossy["Materials"] ?? []).sorted())
+        lose(.materials, "FBX materials have no place for pictures of roughness, metal and occlusion. They go beside the file, and the engine needs one step for them. Set other surface values again in the engine.",
+             (lossy["Materials with pictures"] ?? []).sorted())
         lose(.materials, "HDR and UDIM textures omitted.", (lossy["HDR and UDIM textures"] ?? []).sorted())
         lose(.materials, "Placement tints omitted.", (lossy["Placement tints"] ?? []).sorted())
         lose(.animation, "FBX skinning is linear here. Dual-quaternion twisting may differ.", lossy["Dual-quaternion skinning"] ?? [])

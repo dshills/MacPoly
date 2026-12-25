@@ -243,7 +243,7 @@ final class CommandCoverageTests: XCTestCase {
             case .updateSkeleton: .shared("rig.lockBone")
             case .deleteSkeleton: .shared("rig.remove")
             case .removeIKConstraint: .shared("rig.removeIK")
-            case .bindMeshToSkeleton: .toolOnly("rig_shape_weights")
+            case .bindMeshToSkeleton: .shared("rig.setWeights")
             case .poseJoint: .toolOnly("rig_pose_joint")
             case .setIKConstraint: .toolOnly("rig_add_ik")
             case .addShapeKey: .toolOnly("shape_key_add")
@@ -279,7 +279,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Vertex groups add one, 41: `group_edit` makes them and sets their weights.
     /// Shape keys add three: `shape_key_edit` manages, mirrors, blends and removes them, which closes a gap, and `face_slider_edit` sets the sliders.
     /// Realistic surfaces add one, 45: `configure_post_process` turns them on and off, one setting for the whole scene.
-    private let mayNeedATool = 45
+    /// Exact weights take one away, 44: `rig.setWeights` lets scripts bind a mesh.
+    private let mayNeedATool = 44
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

@@ -443,6 +443,7 @@ public enum ShaderTextureIndex {
     public static let hdriEnv: Int = 6
     public static let skyLight: Int = 8 // Smoke's shadow is at 7.
     public static let bakedLight: Int = 9
+    static let behindGlass = 10, behindGlassDepth = 11, glassExit = 12, glassExitDepth = 13
 }
 
 public enum ShaderConstants {
@@ -466,7 +467,7 @@ public struct FrameUniforms: Sendable {
     public var viewportParams: SIMD4<Float>
     /// x = shadowEnabled (0/1), y = shadowTexelSize, z = depthBias, w = normalBias.
     public var shadowParams: SIMD4<Float>
-    /// x = hdriRotationRadians, y = hdriBackgroundBlur, z = hdriVisibleInBackground (0/1), w = ambientIntensity.
+    /// x = hdriRotationRadians, y = hdriBackgroundBlur, z = hdriVisibleInBackground (see `NightStars.visible`), w = ambientIntensity.
     public var hdriParams: SIMD4<Float>
     /// rgb = linear atmospheric fog color, w = extinction density in m⁻¹ (0 = disabled).
     public var fogColorAndDensity: SIMD4<Float>

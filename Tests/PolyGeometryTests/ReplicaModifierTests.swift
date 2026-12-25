@@ -114,6 +114,79 @@ final class ReplicaModifierTests: XCTestCase {
         XCTAssertEqual(pg_mesh_validate(mesh, nil), PG_OK)
     }
 
+    /// An L outline, a dented quad and a quad with one lifted corner. The quick test for copies judges none of them.
+    private func oddFaces(onlyLifted: Bool = false) throws -> PGMeshRef {
+        let l = [(0.0, 0.0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)].map { PGVec3d(x: $0.0, y: $0.1, z: 0) }
+        let dented = [(4.0, 0.0), (6, 0), (4.5, 0.5), (4, 2)].map { PGVec3d(x: $0.0, y: $0.1, z: 0) }
+        let lifted = [PGVec3d(x: 8, y: 0, z: 0), .init(x: 9, y: 0, z: 0), .init(x: 9, y: 1, z: 6), .init(x: 8, y: 1, z: 0)]
+        let points = onlyLifted ? lifted : l + dented + lifted, counts: [UInt32] = onlyLifted ? [4] : [6, 4, 4]
+        var mesh: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, points, points.count, counts, counts.count, (0..<points.count).map { UInt32($0) }, points.count,
+                                              nil, nil, nil, false, &mesh, nil), PG_OK)
+        return try XCTUnwrap(mesh)
+    }
+
+    func testCopiesOfOddFacesFollowTheValidator() throws {
+        let source = try oddFaces(), lifted = try oddFaces(onlyLifted: true)
+        defer { pg_mesh_release(source); pg_mesh_release(lifted) }
+        var outputs = [PGMeshRef?](repeating: nil, count: 3)
+        XCTAssertEqual(pg_modifier_array(source, 5, .init(x: 10, y: 1, z: 0), .init(x: 0.3, y: 0.2, z: 0.1), .init(x: 1, y: 0.8, z: 1.2),
+                                         0, &outputs[0], nil), PG_OK)
+        XCTAssertEqual(pg_modifier_mirror(source, PG_AXIS_X, false, 0, false, 0, &outputs[1], nil), PG_OK)
+        XCTAssertEqual(pg_modifier_subdivide(lifted, 1, true, 0, &outputs[2], nil), PG_OK)
+        for (output, faces) in zip(outputs, [15, 6, 4]) {
+            let mesh = try XCTUnwrap(output)
+            defer { pg_mesh_release(mesh) }
+            XCTAssertEqual(pg_mesh_face_count(mesh), faces)
+            XCTAssertTrue(pg_mesh_has_validation_certificate(mesh))
+            XCTAssertEqual(pg_mesh_validate(mesh, nil), PG_OK)
+        }
+        // Copies this far apart raise the tolerance above the size of a face. The validator still gives the reason.
+        var output: PGMeshRef?, problems = PGDiagnosticList()
+        XCTAssertEqual(pg_modifier_array(source, 2, .init(x: 1e11, y: 0, z: 0), .init(), .init(x: 1, y: 1, z: 1), 0, &output, &problems),
+                       PG_ERR_DEGENERATE_GEOMETRY)
+        XCTAssertNil(output)
+        XCTAssertGreaterThan(problems.count, 0)
+        pg_diagnostic_list_free(&problems)
+    }
+
+    func testLargeDisplayMeshKeepsFaceOrderInEverySlot() throws {
+        let n = 90, faces = n * n
+        var points: [PGVec3d] = [], indices: [UInt32] = [], counts: [UInt32] = []
+        for y in 0...n { for x in 0...n { points.append(.init(x: Double(x), y: Double(y), z: 0)) } }
+        for y in 0..<n {
+            for x in 0..<n {
+                let v = UInt32(y * (n + 1) + x)
+                indices += [v, v + 1, v + UInt32(n) + 2, v + UInt32(n) + 1]
+                counts.append(4)
+            }
+        }
+        let slots = (0..<faces).map { UInt32([0, 5, 2, 2][($0 / 7) % 4]) }
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, points, points.count, counts, faces, indices, indices.count, nil, nil, slots, false, &raw, nil), PG_OK)
+        let mesh = try XCTUnwrap(raw)
+        defer { pg_mesh_release(mesh) }
+        let display = try XCTUnwrap(pg_mesh_triangulate_display(mesh, nil))
+        defer { pg_display_mesh_release(display) }
+        var expected: [UInt32] = [], parts: [[UInt32]] = []
+        for slot: UInt32 in [0, 2, 5] {
+            let start = expected.count
+            for face in 0..<faces where slots[face] == slot { let c = UInt32(face * 4); expected += [c, c + 1, c + 2, c, c + 2, c + 3] }
+            parts.append([slot, UInt32(start), UInt32(expected.count - start)])
+        }
+        XCTAssertEqual(Array(UnsafeBufferPointer(start: pg_display_mesh_indices(display), count: pg_display_mesh_index_count(display))), expected)
+        let found = UnsafeBufferPointer(start: pg_display_mesh_submeshes(display), count: pg_display_mesh_submesh_count(display))
+        XCTAssertEqual(found.map { [$0.materialSlot, $0.indexOffset, $0.indexCount] }, parts)
+        let vertices = try XCTUnwrap(pg_display_mesh_vertices(display)), corners = try XCTUnwrap(pg_mesh_corners(mesh))
+        XCTAssertEqual(pg_display_mesh_vertex_count(display), faces * 4)
+        XCTAssertTrue((0..<faces * 4).allSatisfy { vertices[$0].vertexID == corners[$0].vertexID && vertices[$0].normal.z == 1 && vertices[$0].materialSlot == slots[$0 / 4] })
+        let lines = try XCTUnwrap(pg_display_mesh_wire_indices(display)), edges = try XCTUnwrap(pg_mesh_edges(mesh)), count = pg_mesh_edge_count(mesh)
+        XCTAssertEqual(pg_display_mesh_wire_index_count(display), count * 2)
+        XCTAssertTrue((0..<count).allSatisfy { i in
+            Set([vertices[Int(lines[2 * i])].vertexID, vertices[Int(lines[2 * i + 1])].vertexID]) == [edges[i].v0, edges[i].v1]
+        })
+    }
+
     func testQ08ReplicaBudgetsAndToleranceProtectInput() throws {
         let mesh = try twoSeamedQuads()
         defer { pg_mesh_release(mesh) }

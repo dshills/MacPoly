@@ -22,7 +22,7 @@ struct StageUniforms {
     var cameraWorld: SIMD4<Float>
     /// w = size of one shadow map pixel.
     var gridColor: SIMD4<Float>
-    /// x = 1 when the panorama is the sky.
+    /// x = 1 when the panorama is the sky, y = number of its stars, z = its turn, w = the angle one pixel covers.
     var dome: SIMD4<Float>
 }
 
@@ -32,6 +32,7 @@ enum StageShaderSource {
     #include <metal_stdlib>
     using namespace metal;
 
+    """ + NightStars.shader + """
     // Background and ground of the working canvas. Drawn before the scene, without depth, so that
     // the ground never hides or takes clicks from an object. Positions are relative to the camera.
     struct StageUniforms {
@@ -46,7 +47,7 @@ enum StageShaderSource {
         float4 center;      // xyz = middle of the scene, w = its radius
         float4 cameraWorld; // xz = camera position modulo 10 m for the grid, y = turn of the shadow's pattern, w = depth range of the shadow map in meters
         float4 gridColor;   // w = size of one shadow map pixel
-        float4 dome;        // x = 1 when the panorama is the sky
+        float4 dome;        // x = 1 when the panorama is the sky, y = number of its stars, z = its turn, w = the angle of one pixel
     };
 
     struct StageVaryings { float4 position [[position]]; float2 ndc; };
@@ -115,7 +116,7 @@ enum StageShaderSource {
                                    sampler compare [[sampler(0)]], sampler plain [[sampler(1)]]) {
         float4 a = s.invViewProj * float4(in.ndc, 0.0f, 1.0f), b = s.invViewProj * float4(in.ndc, 1.0f, 1.0f);
         float3 start = a.xyz / a.w, dir = normalize(b.xyz / b.w - start);
-        float3 color = stageSky(s, dir, panorama);
+        float3 color = stageSky(s, dir, panorama) + nightStars(dir, s.dome.z, s.dome.w, uint(s.dome.y));
         float drop = s.ground.w - start.y;
         // Work out the derivatives before branching.
         float along = drop / (abs(dir.y) > 1e-4f ? dir.y : -1e-4f);

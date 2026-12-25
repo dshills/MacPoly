@@ -438,7 +438,7 @@ public enum PackageCodec {
     private static let renderKnownKeys: Set<String> = [
         "width", "height", "samples", "transparentBackground",
         "activeCameraID", "activeClipID", "frameRange", "filePrefix",
-        "imageFormat", "colorSpace", "bitDepth", "realistic"
+        "imageFormat", "colorSpace", "bitDepth", "realistic", "viewLight"
     ]
 
     private static let forbiddenRenderPathKeys: Set<String> = [
@@ -469,6 +469,7 @@ public enum PackageCodec {
         ]
 
         if let realistic = settings.realistic { obj["realistic"] = encodeRealistic(realistic) }
+        if let light = settings.viewLight { obj["viewLight"] = .bool(light) }
 
         try mergeUnknownKeys(prefix: "render:", from: unknownOptionalJSON, into: &obj, limits: limits)
 
@@ -541,6 +542,9 @@ public enum PackageCodec {
             limits: limits
         )
 
+        if let light = dict["viewLight"], light.boolValue == nil {
+            throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'viewLight'.")
+        }
         let settings = RenderSettings(
             width: width,
             height: height,
@@ -548,7 +552,8 @@ public enum PackageCodec {
             transparentBackground: transparent,
             activeCameraID: activeCameraID,
             activeClipID: activeClipID,
-            realistic: try decodeRealistic(dict["realistic"], member: member)
+            realistic: try decodeRealistic(dict["realistic"], member: member),
+            viewLight: dict["viewLight"]?.boolValue
         )
         return (settings, lossless)
     }
@@ -569,8 +574,8 @@ public enum PackageCodec {
         "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
-        "transmissionFactor", "ior", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "colorLink", "bakedLightStrength"
+        "transmissionFactor", "ior", "tintDepth", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
+        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "colorLink", "bakedLightStrength", "bakedLightRecord", "detailBake"
     ]
 
     public static func encodeMaterial(
@@ -633,7 +638,10 @@ public enum PackageCodec {
         if let light = material.bakedLight {
             try addTexture("bakedLight", light.texture, colorSpace: "srgb")
             obj["bakedLightStrength"] = .double(light.strength)
+            if let record = light.record { obj["bakedLightRecord"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(record), memberName: member, limits: limits) }
         }
+
+        if let record = material.detailBake { obj["detailBake"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(record), memberName: member, limits: limits) }
 
         if !texturesObj.isEmpty {
             obj["textures"] = .object(texturesObj)
@@ -658,6 +666,7 @@ public enum PackageCodec {
         if abs(material.ior - 1.5) > 1e-12 {
             obj["ior"] = .double(material.ior)
         }
+        if material.tintDepth != 0 { obj["tintDepth"] = .double(material.tintDepth) }
         if abs(material.dispersion - 0.0) > 1e-12 {
             obj["dispersion"] = .double(material.dispersion)
         }
@@ -1047,13 +1056,27 @@ public enum PackageCodec {
             anisotropy: try factor("anisotropy"), volumeDensity: try factor("volumeDensity"),
             hairRoughness: try factor("hairRoughness"), shaderGraph: shaderGraph
         )
+        material.tintDepth = try factor("tintDepth")
+        guard material.tintDepth >= 0 else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'tintDepth'.") }
         if let raw = dict["colorLink"], !raw.isNull {
             guard let fields = raw.objectValue, fields.count == 2, let source = fields["material"]?.stringValue.flatMap(UUID.init(uuidString:)), let shade = fields["shade"]?.doubleValue else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'colorLink'.")
             }
             material.colorLink = ColorLink(MaterialID(source), shade: shade)
         }
-        if let light { material.bakedLight = BakedLight(texture: light, strength: try factor("bakedLightStrength")) }
+        func record(_ key: String) throws -> BakeRecord? {
+            guard let raw = dict[key], !raw.isNull else { return nil }
+            do {
+                let found = try JSONDecoder().decode(BakeRecord.self, from: CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits))
+                try found.validate()
+                return found
+            } catch { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid '\(key)'.") }
+        }
+        if let light { material.bakedLight = BakedLight(texture: light, strength: try factor("bakedLightStrength"), record: try record("bakedLightRecord")) }
+        else if dict["bakedLightRecord"].map({ !$0.isNull }) == true {
+            throw StorageError.schemaValidationFailed(member: member, detail: "'bakedLightRecord' needs baked light.")
+        }
+        material.detailBake = try record("detailBake")
         if let raw = dict["realSize"], !raw.isNull {
             guard let fields = raw.objectValue, let meters = fields["meters"]?.doubleValue,
                   let spread = fields["spread"]?.stringValue.flatMap(RealSize.Spread.init(rawValue:)),
@@ -1441,7 +1464,7 @@ public enum PackageCodec {
     private static let sceneKnownKeys: Set<String> = [
         "textBlocks", "referencePictures", "palettes", "nodeGroups", "assets", "drawing", "tracking", "sequenceTimeline", "physics", "meshMotions", "meshCaches", "volumeBakes", "shatterGroups",
         "name", "displayUnit", "activeCameraID", "activeClipID",
-        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting", "realisticSurfaces",
+        "rootCollectionID", "collections", "objects", "sceneLayout", "libraryLinks", "cadBinding", "grooms", "compositeGraph", "propertyAnimation", "shaderAOVs", "filmColor", "calibratedLighting", "realisticSurfaces",
         "environment", "resources", "geometrySources", "sculpts"
     ]
 
@@ -1454,14 +1477,14 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "importSource"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
         "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
-        "postProcess"
+        "postProcess", "atmosphere", "sunSky"
     ]
 
     public static func encodeScene(
@@ -1562,6 +1585,7 @@ public enum PackageCodec {
             if let force = o.forceField { oObj["forceField"] = try encodeEffect(force, member: member, limits: limits) }
             if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
             if let garment = o.garment { oObj["garment"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits) }
+            if let source = o.importSource { oObj["importSource"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(source), memberName: member, limits: limits) }
             if let volume = o.volume { oObj["volume"] = try encodePhysics(volume, member: member, limits: limits) }
 
             switch o.kind {
@@ -1616,6 +1640,7 @@ public enum PackageCodec {
                     "range": light.range.map { .double($0) } ?? .null,
                     "castsShadow": .bool(light.castsShadows)
                 ]
+                if light.shaping != .standard { lObj["shaping"] = encodeLightShaping(light.shaping) }
                 switch light.kind {
                 case .directional:
                     lObj["lightType"] = .string("directional")
@@ -1686,6 +1711,10 @@ public enum PackageCodec {
             }
             envObj["postProcess"] = .object(ppDict)
         }
+        if snapshot.environment.atmosphere != AtmosphereSettings() {
+            envObj["atmosphere"] = encodeHaze(snapshot.environment.atmosphere)
+        }
+        if let sky = snapshot.environment.sunSky { envObj["sunSky"] = encodeSunSky(sky) }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
         // Resource index sorted deterministically by ID / (sha256, id)
@@ -1812,6 +1841,11 @@ public enum PackageCodec {
                 return .object(["hostID": .string(host.uuidString), "data": .string(groom.encoded().base64EncodedString())])
             })
         }
+        if let binding = snapshot.cadBinding {
+            try snapshot.validateCADBinding()
+            sceneObj["cadBinding"] = .object(try CanonicalJSONParser.parseObject(
+                data: binding.encoded(), memberName: member, limits: limits))
+        }
         if !snapshot.libraryLinks.isEmpty {
             try snapshot.validateLibraryLinks()
             sceneObj["libraryLinks"] = .array(try snapshot.libraryLinks.map { link in
@@ -1845,6 +1879,7 @@ public enum PackageCodec {
         let nodeGroups: [GeometryNodeGroup]
         let assets: [AssetMark]
         let libraryLinks: [LibraryLink]
+        let cadBinding: CADBinding?
         let drawing: DrawingProject?
         let filmColor: FilmColorConfiguration?
         let shaderAOVs: [ShaderAOV]
@@ -2203,7 +2238,8 @@ public enum PackageCodec {
                     color: color,
                     intensity: intensity,
                     range: range,
-                    castsShadows: castsShadows
+                    castsShadows: castsShadows,
+                    shaping: try decodeLightShaping(lightObj["shaping"], member: member)
                 ))
             default:
                 throw StorageError.schemaValidationFailed(member: member, detail: "Unsupported object kind '\(kindStr)'.")
@@ -2294,6 +2330,17 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed clothing settings on \(oName).")
                 }
             }
+            let importSource = try oObj["importSource"].map { value in
+                do {
+                    let source = try JSONDecoder().decode(ImportSource.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(source), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    if let problem = source.problem { throw StorageError.schemaValidationFailed(member: member, detail: problem) }
+                    return source
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed note about the imported file on \(oName).")
+                }
+            }
 
             objects[oid] = SceneObject(
                 id: oid,
@@ -2314,7 +2361,8 @@ public enum PackageCodec {
                 particles: particles,
                 forceField: force,
                 hair: hair,
-                garment: garment
+                garment: garment,
+                importSource: importSource
             )
             objectOrder.append(oid)
 
@@ -2407,7 +2455,9 @@ public enum PackageCodec {
             hdriRotationDegrees: hdriRotationDegrees,
             hdriBackgroundBlur: hdriBackgroundBlur,
             hdriVisibleInBackground: hdriVisibleInBackground,
-            postProcess: postProcess
+            postProcess: postProcess,
+            atmosphere: try decodeHaze(envObj["atmosphere"], member: member),
+            sunSky: try decodeSunSky(envObj["sunSky"], member: member)
         )
 
         // Resources index
@@ -2633,6 +2683,21 @@ public enum PackageCodec {
                 libraryLinks.append(link)
             }
         }
+        let cadBinding: CADBinding?
+        if let value = dict["cadBinding"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(value, memberName: member, limits: limits)
+                let binding = try JSONDecoder().decode(CADBinding.self, from: bytes)
+                try binding.validate()
+                let known = try CanonicalJSONParser.parseObject(data: binding.encoded(), memberName: member, limits: limits)
+                if try CanonicalJSONEncoder.encode(.object(known), memberName: member, limits: limits) != bytes {
+                    lossless = false
+                }
+                cadBinding = binding
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid MacCad link. \(error.localizedDescription)")
+            }
+        } else { cadBinding = nil }
         let layout: SceneLayout?
         if let value = dict["sceneLayout"] {
             do {
@@ -2703,6 +2768,7 @@ public enum PackageCodec {
             nodeGroups: nodeGroups,
             assets: try dict["assets"].map { try decodeAssets($0, member: member).map(\.mark) } ?? [],
             libraryLinks: libraryLinks,
+            cadBinding: cadBinding,
             drawing: drawing,
             filmColor: filmColor, shaderAOVs: shaderAOVs, calibratedLighting: dict["calibratedLighting"]?.boolValue ?? false,
             realisticSurfaces: dict["realisticSurfaces"]?.boolValue ?? false,

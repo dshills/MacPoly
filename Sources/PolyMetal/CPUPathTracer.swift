@@ -179,18 +179,30 @@ struct LampSample {
     let distance: Float
     let flux: SIMD3<Float>
 
-    /// - Parameter draw: Where on a rectangle, from 0 to 1.
-    init?(_ l: EvaluatedLight, at p: SIMD3<Float>, draw: SIMD2<Float>, calibrated: Bool) {
+    /// Lamps with a size throw soft shadows, and each try sees another place of them.
+    static func isWide(_ l: EvaluatedLight, shape: LightShapes.Shape?) -> Bool {
+        if case .area = l.kind { return true }
+        return (shape?.size ?? 0) > 0
+    }
+
+    /// - Parameter draw: Which place of a lamp with a size, from 0 to 1.
+    init?(_ l: EvaluatedLight, at p: SIMD3<Float>, draw: SIMD2<Float>, calibrated: Bool, shape: LightShapes.Shape? = nil) {
         var power = RGB(l.linearColor)*Float(l.intensity)
         let axis = RGB(l.worldDirection)
         if case .directional = l.kind {
-            (direction, distance, flux) = (-axis, .greatestFiniteMagnitude, power)
+            guard let shape, shape.size > 0 else {
+                (direction, distance, flux) = (-axis, .greatestFiniteMagnitude, power)
+                return
+            }
+            let aim = LightShapes.Shape.aim(-axis, cap: shape.size, draw)
+            (direction, distance, flux) = (aim.direction, .greatestFiniteMagnitude, power * aim.factor)
             return
         }
-        var source = RGB(l.worldPosition)
+        var source = RGB(l.worldPosition), panel = SIMD2<Float>.zero
         if case .area = l.kind {
-            source += RGB(l.worldRight)*((draw.x-0.5)*Float(l.areaWidth))
-            source += RGB(l.worldUp)*((draw.y-0.5)*Float(l.areaHeight))
+            panel = shape?.panelPoint(draw) ?? draw - 0.5
+            source += RGB(l.worldRight)*(panel.x*Float(l.areaWidth))
+            source += RGB(l.worldUp)*(panel.y*Float(l.areaHeight))
         }
         let delta = source-p
         let r = simd_length(delta)
@@ -207,7 +219,8 @@ struct LampSample {
         case .area:
             guard cosine > 0 else { return nil }
             // Without physical units the intensity is per square meter, as on the graphics chip.
-            power *= cosine * (calibrated ? 1 / .pi : max(Float(l.areaWidth), 0.001) * max(Float(l.areaHeight), 0.001))
+            power *= cosine * (calibrated ? 1 / .pi : max(Float(l.areaWidth), 0.001) * max(Float(l.areaHeight), 0.001) * (shape?.share ?? 1))
+            if let shape { power *= shape.color(away: -dir, at: panel, onPanel: true) }
         case .spot:
             let lo = Float(l.outerCosine), hi = Float(l.innerCosine)
             guard cosine > lo else { return nil }
@@ -217,6 +230,15 @@ struct LampSample {
         case .point:
             if calibrated { power /= 4 * .pi }
         case .directional: break
+        }
+        if let shape, !l.isPanel {
+            power *= shape.color(away: -dir)
+            if shape.size > 0 {
+                if r < shape.size { power *= r*r / (shape.size*shape.size) }
+                let aim = LightShapes.Shape.aim(dir, distance: r, radius: shape.size, draw)
+                (direction, distance, flux) = (aim.direction, max(aim.distance, 0.0001), power * aim.factor)
+                return
+            }
         }
         (direction, distance, flux) = (dir, r, power)
     }
@@ -230,6 +252,8 @@ private struct Surface: Sendable {
     var metal: Float = 0
     var rough: Float = 0.5
     var texture: TextureBinding?
+    /// Metal in blue and roughness in green, on top of the two numbers.
+    var finish: TextureBinding?
     var alpha = AlphaMode.opaque
     var code: UInt32 = 0
     init() {}
@@ -242,6 +266,7 @@ private struct Surface: Sendable {
         rough = max(0.035,Float(m.roughnessFactor))
         alpha = m.alphaMode
         texture = m.baseColorTexture
+        finish = m.metallicRoughnessTexture
         code = id
     }
 }
@@ -284,6 +309,10 @@ private struct Contribution {
     }
 }
 
+private extension EvaluatedLight {
+    var isPanel: Bool { if case .area = kind { true } else { false } }
+}
+
 private struct CPUIntegrator: Sendable {
     let packet: RenderPacket
     let settings: PathTracerSettings
@@ -292,13 +321,17 @@ private struct CPUIntegrator: Sendable {
     let inverse: simd_double4x4
     let surfaces: [MaterialID:Surface]
     let maps: [ImageID:TexturePaintCanvas]
+    let finishes: [ImageID:SurfaceDataMap]
     /// Real-world light units, which always come with realistic surfaces.
     let units: Bool
     /// Realistic surfaces and their sampling.
     let calibrated: Bool
     let portals: [MaterialID: RayPortal]
     let shaderPasses: ShaderPassProgram
+    let lightGroups: LightGroupPasses
     let hasAreaLight: Bool
+    /// Only lights that are not plain.
+    let shapes: [ObjectID: LightShapes.Shape]
     /// Nil without visible smoke, fire or fog.
     let volumes: CPUVolumeTracer?
 
@@ -306,19 +339,23 @@ private struct CPUIntegrator: Sendable {
          isCancelled: @Sendable () -> Bool) throws {
         portals = try packet.materials.compactMapValues { try $0.shaderGraph?.program?.rayPortal() }
         shaderPasses = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
+        lightGroups = LightGroupPasses(packet: packet, enabled: settings.enableAOVExport)
         self.packet = packet
         self.settings = settings
         self.plan = plan
         volumes = try CPUVolumeTracer(packet: packet)
         units = packet.calibratedLighting || plan.calibrated
         calibrated = units || packet.realisticSurfaces
+        let shaped = LightShapes(packet.lights, images: packet.images).shapes
+        shapes = Dictionary(zip(packet.lights.map(\.objectID), shaped).filter { !$0.1.isPlain }) { first, _ in first }
         hasAreaLight = packet.lights.contains { light in
             if case .area = light.kind { return light.renderVisible && light.intensity > 0 }
             return false
         }
         inverse = simd_inverse(packet.activeCamera.viewProjMatrix)
-        scene = try CPURayScene(packet:packet,isCancelled:isCancelled)
-        var table = [MaterialID:Surface](), images = [ImageID:TexturePaintCanvas]()
+        let layers = packet.materials.values.flatMap { [$0.baseColorTexture?.uvLayerID, $0.metallicRoughnessTexture?.uvLayerID].compactMap { $0 } }
+        scene = try CPURayScene(packet:packet,layers:Set(layers),isCancelled:isCancelled)
+        var table = [MaterialID:Surface](), images = [ImageID:TexturePaintCanvas](), finishes = [ImageID:SurfaceDataMap]()
         for (index,id) in packet.materials.keys.sorted().enumerated() {
             guard let material = packet.materials[id] else { continue }
             table[id] = Surface(material,UInt32(index+1))
@@ -328,18 +365,41 @@ private struct CPUIntegrator: Sendable {
                     if let image = packet.images[key] { images[key] = try .init(decoding:image) }
                 }
             }
+            if let texture = material.metallicRoughnessTexture {
+                for key in [texture.imageID] + (texture.udimTiles?.values.map { $0 } ?? []) where finishes[key] == nil {
+                    if isCancelled() { throw CancellationError() }
+                    // Color works without a lost image, and so do these.
+                    if let image = packet.images[key], !image.isMissingOrCorrupt { finishes[key] = try .init(image) }
+                }
+            }
         }
         surfaces = table
         maps = images
+        self.finishes = finishes
     }
 
-    func texel(_ binding: TextureBinding, _ uv: SIMD2<Float>) -> Pixel {
-        guard uv.x.isFinite && uv.y.isFinite else { return .one }
+    /// The image and the place on it that a hit shows. Nil without one.
+    private func place(_ binding: TextureBinding, _ hit: CPURayHit) -> (key: ImageID, uv: SIMD2<Float>)? {
+        guard let uv = scene.uv(of:hit,layer:binding.uvLayerID), uv.x.isFinite && uv.y.isFinite else { return nil }
         var key = binding.imageID
         if let tiles = binding.udimTiles, uv.x >= 0, uv.x < 10, uv.y >= 0, uv.y < 1000 {
             key = tiles[1001+Int(uv.x)+10*Int(uv.y)] ?? key
         }
-        guard let image = maps[key] else { return .one }
+        return (key,uv)
+    }
+
+    /// Metal and roughness at a hit, from the numbers and the image together. Metal is never see-through.
+    private func finish(_ m: inout Surface, _ hit: CPURayHit) {
+        if let binding = m.finish, let (key,uv) = place(binding,hit), let image = finishes[key] {
+            let value = image.value(at:uv,tile:binding.udimTiles != nil)
+            m.rough = max(0.035,m.rough*value.y)
+            m.metal *= value.z
+        }
+        m.glass *= 1-m.metal
+    }
+
+    private func texel(_ binding: TextureBinding, _ hit: CPURayHit) -> Pixel {
+        guard let (key,uv) = place(binding,hit), let image = maps[key] else { return .one }
         let p = Pixel(image.pixel(atUV:uv))/255
         func linear(_ n: Float) -> Float { n <= 0.04045 ? n/12.92 : pow((n+0.055)/1.055,2.4) }
         return Pixel(linear(p.x),linear(p.y),linear(p.z),p.w)
@@ -373,9 +433,8 @@ private struct CPUIntegrator: Sendable {
     }
 
     func lamp(_ l: EvaluatedLight, at p: RGB, rng: inout RaySampler) -> LampSample? {
-        var draw = SIMD2<Float>.zero
-        if case .area = l.kind { draw = rng.pair() }
-        return LampSample(l, at: p, draw: draw, calibrated: units)
+        let shape = shapes[l.objectID]
+        return LampSample(l, at: p, draw: LampSample.isWide(l, shape: shape) ? rng.pair() : .zero, calibrated: units, shape: shape)
     }
 
     private func interfaceReflectance(_ cosine: Float, eta: Float) -> Float {
@@ -396,12 +455,13 @@ private struct CPUIntegrator: Sendable {
     // For transmission the path already knows the accepted hit distance.
     // Reflection tests visibility only after hitting an analytic rectangle.
     func areaRadiance(origin: RGB, direction d: RGB, distance: Float?,
-                      receiver: UInt32, glossyPDF: Float = 0) -> RGB {
+                      receiver: UInt32, glossyPDF: Float = 0, group: Int? = nil) -> RGB {
         var sum = RGB.zero
         for light in packet.lights where light.renderVisible && light.intensity > 0 {
             guard case .area = light.kind else { continue }
+            if let group, lightGroups.index(of: light) != group { continue }
             if let object = packet.pickIDToObjectID[receiver],
-               !plan.transport.allows(light: light.objectID, receiver: object) { continue }
+               !plan.transport.allows(light, receiver: object) { continue }
             let axis = RGB(light.worldDirection)
             let incidence = -simd_dot(d, axis)
             guard incidence > 1e-6 else { continue }
@@ -410,25 +470,26 @@ private struct CPUIntegrator: Sendable {
             guard t > 0.00005 else { continue }
             let point = offset + d * t
             let width = max(Float(light.areaWidth),0.0001), height = max(Float(light.areaHeight),0.0001)
-            guard abs(simd_dot(point, RGB(light.worldRight))) * 2 <= width,
-                  abs(simd_dot(point, RGB(light.worldUp))) * 2 <= height else { continue }
+            let at = SIMD2(simd_dot(point, RGB(light.worldRight)) / width, simd_dot(point, RGB(light.worldUp)) / height)
+            let shape = shapes[light.objectID], share = shape?.share ?? 1
+            guard abs(at.x) * 2 <= 1, abs(at.y) * 2 <= 1, shape?.holds(at) ?? true else { continue }
             if light.castsShadows {
                 if let distance {
                     if t >= distance { continue }
                 } else if scene.intersect(origin: origin, direction: d, near: 0.00005,
                                           far: t - 0.00005) != nil { continue }
             }
-            var le = units ? Float(light.intensity) / (.pi * width * height) : Float(light.intensity)
+            var le = units ? Float(light.intensity) / (.pi * width * height * share) : Float(light.intensity)
             if let limit = light.range, limit > 0 {
                 let q = t / Float(limit)
                 let w = max(0,1-q*q*q*q)
                 le *= w*w
             }
             if glossyPDF > 0 {
-                let lightPDF = t*t / (incidence*width*height)
+                let lightPDF = t*t / (incidence*width*height*share)
                 le *= CalibratedGloss.power(glossyPDF, against: lightPDF)
             }
-            sum += RGB(light.linearColor) * le
+            sum += RGB(light.linearColor) * le * (shape?.color(away: -d, at: at, onPanel: true) ?? .one)
         }
         return sum
     }
@@ -442,7 +503,9 @@ private struct CPUIntegrator: Sendable {
             guard incidence > 1e-6 else { continue }
             let t = simd_dot(p - RGB(light.worldPosition), RGB(light.worldDirection)) / incidence, at = p + r*t - RGB(light.worldPosition)
             guard t > 0, abs(simd_dot(at, RGB(light.worldRight)))*2 <= Float(light.areaWidth),
-                  abs(simd_dot(at, RGB(light.worldUp)))*2 <= Float(light.areaHeight) else { continue }
+                  abs(simd_dot(at, RGB(light.worldUp)))*2 <= Float(light.areaHeight),
+                  shapes[light.objectID]?.holds(SIMD2(simd_dot(at, RGB(light.worldRight)) / Float(light.areaWidth),
+                                                      simd_dot(at, RGB(light.worldUp)) / Float(light.areaHeight))) ?? true else { continue }
             nearest = min(nearest, t)
         }
         return nearest.isFinite ? nearest : 0
@@ -466,7 +529,21 @@ private struct CPUIntegrator: Sendable {
             let cap = indirectLimit*survival
             return sum > cap ? rgb*(cap/sum) : rgb
         }
+        // Light groups follow the shader passes. The rest of the light is worked out when a pixel is done.
+        let parts = lightGroups.names.isEmpty ? nil : passes.map { $0 + shaderPasses.outputs.count }
+        func record(_ value: RGB, from light: EvaluatedLight) {
+            guard let parts, let group = lightGroups.index(of: light) else { return }
+            parts[group] += Pixel(bounce == 0 ? value : limited(value), 0)
+        }
+        /// Panels that a ray sees at once. `total` is their light together.
+        func recordPanels(_ total: RGB, direct: Bool, _ part: (Int) -> RGB) {
+            guard let parts, total != .zero else { return }
+            let kept = direct ? 1 : simd_reduce_add(simd_abs(limited(total))) / simd_reduce_add(simd_abs(total))
+            for group in lightGroups.names.indices { parts[group] += Pixel(part(group) * kept, 0) }
+        }
         var transmitted: (origin: RGB, receiver: UInt32)?
+        /// Whether the last step went into, through or out of a clear object.
+        var clearStep = false
         func scoreTransmitted(until surface: RGB?) {
             guard let segment = transmitted else { return }
             let distance = surface.map { simd_distance($0, segment.origin) } ?? Float.infinity
@@ -477,6 +554,9 @@ private struct CPUIntegrator: Sendable {
                 result.transmission += light
             } else {
                 result.recordIndirect(limited(light), from: firstLobe)
+            }
+            recordPanels(light, direct: bounce == 1) {
+                throughput * areaRadiance(origin: segment.origin, direction: d, distance: distance, receiver: segment.receiver, group: $0)
             }
             transmitted = nil
         }
@@ -498,7 +578,7 @@ private struct CPUIntegrator: Sendable {
             if indirectLimit > 0 && bounce >= 2 {
                 survival = min(survival,sqrt(max(0,throughput.max()*rouletteEta*survival)))
             }
-            for light in packet.lights where light.renderVisible && plan.transport.allows(light: light.objectID, receiver: volumes.object(event.hit.index)) {
+            for light in packet.lights where light.renderVisible && plan.transport.allows(light, receiver: volumes.object(event.hit.index)) {
                 guard let l = lamp(light, at: event.place, rng: &rng) else { continue }
                 var shade: Float = 1
                 if light.castsShadows {
@@ -506,6 +586,7 @@ private struct CPUIntegrator: Sendable {
                     shade = volumes.through(origin: event.place, direction: l.direction, limit: l.distance, random: &smokeRandom)
                 }
                 let value = throughput * l.flux * (shade * volumes.phase(event.hit.index, along: simd_dot(event.way, l.direction)))
+                record(value, from: light)
                 if bounce == 0 {
                     result.direct += value
                     result.diffuse += value
@@ -518,6 +599,7 @@ private struct CPUIntegrator: Sendable {
             o = event.place
             bounce += 1
             transmitted = nil
+            clearStep = false
             if calibrated { minAlpha = max(minAlpha, 0.4) }
             let peak = throughput.max()*rouletteEta
             if peak < 0.0001 { return false }
@@ -529,13 +611,13 @@ private struct CPUIntegrator: Sendable {
             }
             return true
         }
-        while bounce < settings.maxBounces || transmitted != nil {
+        while bounce < settings.maxBounces || transmitted != nil || clearStep {
             let start = bounce == 0 && crossings == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
                 ? Float(packet.activeCamera.near) : epsilon
             guard let hit = scene.intersect(origin:o,direction:d,near:start,far:Float(packet.activeCamera.far)) else {
                 travel(until: 1e6)
                 scoreTransmitted(until: waiting?.place)
-                guard bounce < settings.maxBounces else { break }
+                guard bounce < settings.maxBounces || clearStep else { break }
                 if waiting != nil {
                     if scatter() { continue }
                     break
@@ -557,13 +639,13 @@ private struct CPUIntegrator: Sendable {
             travel(until: hit.distance)
             if waiting != nil && bounce > 0 {
                 scoreTransmitted(until: waiting?.place)
-                guard bounce < settings.maxBounces, scatter() else { break }
+                guard bounce < settings.maxBounces || clearStep, scatter() else { break }
                 continue
             }
             if !portals.isEmpty, let id = hit.materialID, let portal = portals[id] {
                 let p = o + d*hit.distance
                 scoreTransmitted(until: p)
-                guard bounce < settings.maxBounces else { break }
+                guard bounce < settings.maxBounces || clearStep else { break }
                 guard crossings < RayPortal.maximumCrossings else {
                     if bounce == 0 { result.alpha = 1 }
                     if waiting != nil && scatter() { continue }
@@ -576,9 +658,9 @@ private struct CPUIntegrator: Sendable {
                 throughput *= RGB(portal.tint)
                 continue
             }
-            let m = hit.materialID.flatMap { surfaces[$0] } ?? Surface()
+            var m = hit.materialID.flatMap { surfaces[$0] } ?? Surface()
             var base = m.tint*hit.tint
-            if let binding = m.texture { base *= texel(binding,hit.uv) }
+            if let binding = m.texture { base *= texel(binding,hit) }
             let p = o + d*hit.distance
             let skip: Bool
             switch m.alpha {
@@ -592,7 +674,8 @@ private struct CPUIntegrator: Sendable {
                 continue
             }
             scoreTransmitted(until: p)
-            guard bounce < settings.maxBounces else { break }
+            guard bounce < settings.maxBounces || clearStep else { break }
+            finish(&m,hit)
             let color = RGB(base.x,base.y,base.z)
             // The triangle decides which side of the interface we hit.
             // A smoothed normal can point below the facet near silhouettes.
@@ -686,8 +769,14 @@ private struct CPUIntegrator: Sendable {
                     let lv = smithLambda(nv,alpha:a)
                     let weight = (1+lv)/(1+lv+smithLambda(nl,alpha:a))
                     var light = throughput * le * reflection * multiplier * weight
+                    var clear = RGB.one
                     if let volumes, light != .zero {
-                        light *= volumes.through(origin: p+ng*epsilon, direction: r, limit: lampDistance(from: p, along: r), random: &smokeRandom)
+                        clear *= volumes.through(origin: p+ng*epsilon, direction: r, limit: lampDistance(from: p, along: r), random: &smokeRandom)
+                        light *= clear
+                    }
+                    recordPanels(light, direct: bounce == 0) {
+                        throughput * areaRadiance(origin: p+ng*epsilon, direction: r, distance: nil, receiver: hit.pickID,
+                                                  glossyPDF: combine ? pdf : 0, group: $0) * reflection * multiplier * weight * clear
                     }
                     if bounce == 0 {
                         result.direct += light
@@ -699,7 +788,7 @@ private struct CPUIntegrator: Sendable {
             }
             for light in packet.lights where light.renderVisible {
                 if let object = packet.pickIDToObjectID[hit.pickID],
-                   !plan.transport.allows(light:light.objectID,receiver:object) { continue }
+                   !plan.transport.allows(light, receiver: object) { continue }
                 guard let l = lamp(light,at:p,rng:&rng) else { continue }
                 let nl = simd_dot(n,l.direction)
                 guard nl > 0, simd_dot(ng,l.direction) > 0 else { continue }
@@ -728,7 +817,7 @@ private struct CPUIntegrator: Sendable {
                     if combine {
                         let pdf = distribution / (4*nv*(1+smithLambda(nv,alpha:a)))
                         let cosine = simd_dot(-l.direction,RGB(light.worldDirection))
-                        let lightPDF = l.distance*l.distance / (cosine*Float(light.areaWidth*light.areaHeight))
+                        let lightPDF = l.distance*l.distance / (cosine*Float(light.areaWidth*light.areaHeight)*(shapes[light.objectID]?.share ?? 1))
                         spec *= CalibratedGloss.power(lightPDF, against: pdf)
                     } else { spec = .zero }
                 }
@@ -737,6 +826,7 @@ private struct CPUIntegrator: Sendable {
                 let diffuseF = calibrated ? RGB(repeating:layerF) : fresnel
                 let diffuse = color*(RGB.one-diffuseF)*((1-m.metal)*(1-m.glass)/Float.pi)
                 let power = throughput*flux*nl
+                record(power*(diffuse+spec), from: light)
                 if bounce == 0 {
                     result.direct += power*(diffuse+spec)
                     result.diffuse += power*diffuse
@@ -757,6 +847,7 @@ private struct CPUIntegrator: Sendable {
             // and diffuse intervals. The other dimension selects the branch
             // at a dielectric interface independently of the sampled normal.
             let decision = calibrated ? rng.pair() : .zero
+            clearStep = false
             if calibrated && decision.x < m.glass {
                 // The sampled lobe probability cancels its BSDF weight.
                 // A total internal reflection never crosses an interface.
@@ -787,6 +878,8 @@ private struct CPUIntegrator: Sendable {
                     let ll = smithLambda(simd_dot(n,d),alpha:a)
                     throughput *= (1+lv)/(1+lv+ll)
                 }
+                // Light inside a clear object goes on past the chosen number of bounces, as in the ray tracer (kPTMaxClearBounces).
+                clearStep = bounce + 1 < 16 && (inside || simd_dot(d,ng) < 0)
             } else if calibrated ? decision.x < m.glass + (1-m.glass)*pr : rng.unit() < pr {
                 if calibrated {
                     let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
@@ -847,7 +940,8 @@ private struct CPUIntegrator: Sendable {
         let rows = work.height+2*halo
         let scale = 1 / Float(settings.samplesPerPixel)
         // Each worker owns one row. No pointers escape concurrentPerform.
-        let count = shaderPasses.outputs.count
+        let groupPasses = lightGroups.passes, named = lightGroups.names.count
+        let count = shaderPasses.outputs.count + named
         let planes = UnsafeMutableBufferPointer<Pixel>.allocate(capacity: rows*stride*count)
         planes.initialize(repeating: .zero)
         defer { planes.deinitialize(); planes.deallocate() }
@@ -921,6 +1015,16 @@ private struct CPUIntegrator: Sendable {
                     for i in shaderPasses.outputs.indices {
                         passes[shaderPasses.outputs[i].name,default:[]].append(planes[offset*count+i]*scale)
                     }
+                    var rest = raw
+                    for (i, name) in groupPasses.enumerated() {
+                        var part = rest
+                        if i < named {
+                            let plane = planes[offset*count + shaderPasses.outputs.count + i]*scale
+                            part = RGB(plane.x, plane.y, plane.z)
+                            rest -= part
+                        }
+                        passes[name,default:[]].append(Pixel(part,alpha))
+                    }
                     passes["Direct",default:[]].append(Pixel(c.direct*scale,alpha))
                     passes["Indirect",default:[]].append(Pixel(c.indirect*scale,alpha))
                     passes["Glossy",default:[]].append(Pixel(c.glossy*scale,alpha))
@@ -957,10 +1061,10 @@ public struct CPUPathTracer: Sendable {
         let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v7" : "cpu-v7-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1"),initialMetrics:metrics,
+        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1") + (integrator.finishes.isEmpty ? "" : "-finish-v1"),initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
-            let extra = 16 * integrator.shaderPasses.outputs.count
+            let extra = 16 * (integrator.shaderPasses.outputs.count + integrator.lightGroups.names.count)
             let padded = (work.width+2)*(work.height+2)*(MemoryLayout<Contribution>.stride + extra)
             let output = work.width*work.height*(settings.enableAOVExport ? 512 + 2*extra : 72)
             guard padded+output <= plan.memoryLimitBytes else {

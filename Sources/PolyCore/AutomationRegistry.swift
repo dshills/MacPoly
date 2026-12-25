@@ -103,6 +103,7 @@ public enum AutomationRegistry {
         let poseID, ikID: UUID?
         let shapeKeyID: ShapeKeyID?
         let falloffDegrees: Double?
+        let joints, weights: Data?
         // Characters
         let build, style: String?
         let height, head, legs, width, turnDegrees, speed: Double?

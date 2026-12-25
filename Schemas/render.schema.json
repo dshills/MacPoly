@@ -106,6 +106,10 @@
         "passes": { "type": "boolean" },
         "shutter": { "type": "number", "minimum": 0, "maximum": 1 }
       }
+    },
+    "viewLight": {
+      "description": "Whether pictures of a scene without its own light use the light of the view. Left out in projects that never chose. Needs view-light.v1.",
+      "type": "boolean"
     }
   },
   "not": {

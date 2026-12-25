@@ -129,8 +129,11 @@ public struct CollectionExportReport: Codable, Equatable, Sendable {
             warnings += entry.conversion.warnings
             errors += entry.conversion.errors
         }
-        return .init(losses: losses, warnings: warnings, errors: errors, requiredLossCodes: required,
-                     isBlocked: entries.contains { $0.conversion.isBlocked })
+        var result = ExchangeConversionReport(losses: losses, warnings: warnings, errors: errors, requiredLossCodes: required,
+                                              isBlocked: entries.contains { $0.conversion.isBlocked })
+        // The longest one also covers files with a picture more.
+        result.engineStep = entries.compactMap(\.conversion.engineStep).max { $0.count < $1.count }
+        return result
     }
 }
 

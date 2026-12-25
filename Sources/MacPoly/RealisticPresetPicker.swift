@@ -69,12 +69,11 @@ struct RealisticPresetPicker: View {
                     }
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis.circle").accessibilityLabel("Quality Options")
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("Quality Options")
             .accessibilityIdentifier("macpoly.render.realisticPresetMenu")
         }
         .alert("Save as My Quality", isPresented: $naming) {

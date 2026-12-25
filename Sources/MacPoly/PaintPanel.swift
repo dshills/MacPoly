@@ -473,9 +473,9 @@ struct PaintPanel: View {
                 Divider()
                 Button("Clear Paint") { paint.edit(.clear(layer.id)) }.disabled(layer.isEmpty)
                 Button("Delete", role: .destructive) { paint.edit(.remove(layer.id)) }
-            } label: { Image(systemName: "ellipsis").frame(width: 22, height: 22) }
+            } label: { Image(systemName: "ellipsis").accessibilityLabel("More for \(layer.name)").frame(width: 22, height: 22) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("More for this layer").accessibilityLabel("More for \(layer.name)")
+            .help("More for this layer")
         }
         .padding(.horizontal, 6)
         .background(chosen ? colors.accent.opacity(0.18) : Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 7, style: .continuous))

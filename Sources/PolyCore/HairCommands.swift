@@ -45,12 +45,37 @@ public extension DocumentSnapshot {
            rise: { vertex in raising.reduce(0) { $0 + max(0, simd_dot($1.vertexDeltas[vertex] ?? .zero, up)) } }, side: axis(bones.side), up: up, forward: axis(bones.forward))
     }
 
+    /// The head of a figure with the clothes it has on, for hair that lies on them.
+    func dressedHead(of id: ObjectID) throws -> HairHead {
+        var head = try hairHead(of: id)
+        guard let rig = objects[id]?.kind.meshData?.skinBinding.flatMap({ skeletons[$0.skeletonID] }) else { return head }
+        let back = matrix(of: id, asSeenBy: rig).inverse
+        head.clothes = try garments(on: id).filter { objects[$0]?.garment?.kind != .hat }.compactMap { piece in
+            try objects[piece]?.kind.meshData.flatMap { meshes[$0.meshID] }?.makeSurfaceIndex(targetToSource: back * matrix(of: piece, asSeenBy: rig)).get()
+        }
+        return head
+    }
+
+    /// Lays hair that reaches the shoulders out again, after what its wearer has on has changed. Hair that was shaped by hand stays as it is.
+    /// `isShort` takes shorter hair as well, for a head that changed itself.
+    func layingHair(_ id: ObjectID, from before: HairHead, to after: HairHead, isShort: Bool = false) throws -> [DocumentCommand] {
+        guard let object = objects[id], let style = object.hair, let data = object.kind.meshData, let old = meshes[data.meshID], let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else { return [] }
+        guard isShort || style.reachesShoulders, try style.make(on: before, meshID: data.meshID).mesh.contentHashHex == old.contentHashHex else { return [] }
+        let made = try style.make(on: after, meshID: data.meshID)
+        guard made.mesh.contentHashHex != old.contentHashHex || made.groom != nil else { return [] }
+        var commands: [DocumentCommand] = grooms[id] != nil ? [.setGroom(objectID: id, groom: nil)] : []
+        commands += [.replaceMesh(meshID: data.meshID, newMesh: made.mesh, label: "Lay Hair"),
+                     .bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: try Self.hairPulls(made, on: rig), useDualQuaternion: binding.useDualQuaternion))]
+        if let groom = made.groom { commands.append(.setGroom(objectID: id, groom: groom)) }
+        return commands
+    }
+
     /// Hair mirrors less light than most things, or dark hair would look gray.
     private static let hairShine = 1.2
 
     /// Gives a figure hair, or changes the hair it has, in one undo step. Its color follows the palette until another one is chosen.
     func hairCommand(_ wanted: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
-        let head = try hairHead(of: wearer)
+        let head = try dressedHead(of: wearer)
         guard let figure = objects[wearer], let body = figure.kind.meshData, let binding = body.skinBinding, let rig = skeletons[binding.skeletonID] else { throw PolyCoreError.objectNotFound(wearer) }
         let before = old.flatMap { objects[$0] }, id = old ?? objectID
         if let old, before?.hair == nil || before?.kind.meshData == nil { throw PolyCoreError.invalidOperation("“\(objects[old]?.name ?? "This object")” is not hair with settings.") }
@@ -112,8 +137,8 @@ public extension DocumentSnapshot {
                     commands.append(.updateMaterial(material: roots))
                 }
             } else {
-                // The live view lays a gray haze over rough surfaces, so roots are smooth and mirror almost nothing.
-                var roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.4, ior: 1.05)
+                // Roots are matt, or lamps glint through the hair as white flecks. They hardly bend light, so they mirror almost nothing.
+                var roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.85, ior: 1.05)
                 roots.colorLink = link
                 commands.append(.createMaterial(material: roots))
                 slots = [hair, slots.count > 1 ? slots[1] : nil, roots.id]
