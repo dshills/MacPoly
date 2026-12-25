@@ -248,11 +248,17 @@ inline void animeBehind(float3 color, float3 d, float3 V, float power, thread fl
     back = animeUnit(mix(back, animeUnit(d + V * 1.2f, d), there), back);
 }
 
+// The bright edge lies where a form turns away from the eye. A floor or the side of a crate has no such place, however flat it is
+// seen, so it stays out of it: 0 there, 1 on anything round. The normal turns by `turned` over `along`, in the object's own space.
+inline float animeBend(AnimeLook a, float turned, float along) {
+    return smoothstep(0.03f, 0.15f, turned * max(a.extent.x, max(a.extent.y, a.extent.z)) / max(along, 1e-12f));
+}
+
 // `painted` is the fourth value of a painted color: 1 leaves the light alone, less pulls the edge of the shadow over a place.
 // n takes the light, N is the surface. `grain` is a place on the object in meters, `seen` the size of a pixel there, and
-// `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel.
+// `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel. `bend` is from animeBend.
 template <typename Lights, typename Linked>
-inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
+inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn, float bend,
                            Lights lights, uint count, int key, Linked linked, float cast, float painted) {
     base = animeSpeckle(a, base, grain, seen);
     if (a.tones <= 1u) return base * (1.0f + a.glow);
@@ -321,11 +327,11 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         steel = mix(steel, mix(base, float3(1.0f, 0.97f, 0.88f), 0.85f), animeStep(1.02f - 0.8f * a.shineSize, w * 0.5f, m) * open);
         c = mix(c, steel, a.shineStrength);
     }
-    if (a.rim > 0.0f) {
+    if (a.rim > 0.0f && bend > 0.0f) {
         float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
         // Light from behind glances off any cloth in its own color, so little of the surface's own stays in it. It also wraps
         // further around the form.
-        c += mix(base * 0.8f + 0.06f, base * 0.5f + 0.9f, behind) * rim * a.rim * animeStep(0.90f - 0.45f * a.rimWidth - 0.2f * behind, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
+        c += mix(base * 0.8f + 0.06f, base * 0.5f + 0.9f, behind) * rim * a.rim * animeStep(0.90f - 0.45f * a.rimWidth - 0.2f * behind, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back)) * bend;
     }
     return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f) * (1.0f + a.glow);
 }
@@ -4615,8 +4621,16 @@ kernel void pathtrace_rows_kernel(
                 test.max_distance = 1e5f;
                 cast = shadowInter.intersect(test, tlas, 0xFFu).type == intersection_type::none ? 1.0f : 0.0f;
             }
+            float bend = 0.0f;
+            if (look.rim > 0.0f) {
+                const float3 a = v0.positionAndU.xyz, b = v1.positionAndU.xyz, c = v2.positionAndU.xyz;
+                const float3 na = v0.normalAndV.xyz, nb = v1.normalAndV.xyz, nc = v2.normalAndV.xyz;
+                bend = max(animeBend(look, length(nb - na), length(b - a)), max(animeBend(look, length(nc - nb), length(c - b)), animeBend(look, length(na - nc), length(a - c))));
+                const uint facets = mat.maps.pointColor.w;
+                if (facets != 0xffffffffu) bend = max(bend, coordinates[facets + i0].x * w0 + coordinates[facets + i1].x * w1 + coordinates[facets + i2].x * w2);
+            }
             float3 color = emissive + animeSurface(look, baseColor, n, N, V, worldP, localPos * scale,
-                (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, lights, params.lightCount, key, PTLinked{lightExtra, sm.lightMask}, cast, paintedShade);
+                (isOrtho ? 1.0f : travelled) * ptPixelStep(params) / sqrt(max(abs(dot(Ng, V)), 0.01f)), 0.0f, bend, lights, params.lightCount, key, PTLinked{lightExtra, sm.lightMask}, cast, paintedShade);
             // Behind glass and in a mirror the lines are found here, because the picture that the others come from is flat. A few rays
             // around this one tell whether an edge is closer than the width of a line, which lies on the surface in front.
             if (bounce > 0u && clearView && look.line > 0.0f && hit.distance > 1e-4f) {

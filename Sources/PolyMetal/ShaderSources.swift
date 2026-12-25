@@ -269,11 +269,17 @@ inline void animeBehind(float3 color, float3 d, float3 V, float power, thread fl
     back = animeUnit(mix(back, animeUnit(d + V * 1.2f, d), there), back);
 }
 
+// The bright edge lies where a form turns away from the eye. A floor or the side of a crate has no such place, however flat it is
+// seen, so it stays out of it: 0 there, 1 on anything round. The normal turns by `turned` over `along`, in the object's own space.
+inline float animeBend(AnimeLook a, float turned, float along) {
+    return smoothstep(0.03f, 0.15f, turned * max(a.extent.x, max(a.extent.y, a.extent.z)) / max(along, 1e-12f));
+}
+
 // `painted` is the fourth value of a painted color: 1 leaves the light alone, less pulls the edge of the shadow over a place.
 // n takes the light, N is the surface. `grain` is a place on the object in meters, `seen` the size of a pixel there, and
-// `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel.
+// `turn` how much the normal changes from one pixel to the next, or 0 when many samples share a pixel. `bend` is from animeBend.
 template <typename Lights>
-inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn,
+inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 V, float3 at, float3 grain, float seen, float turn, float bend,
                            Lights lights, uint count, int key, uint linked, float cast, float painted) {
     base = animeSpeckle(a, base, grain, seen);
     if (a.tones <= 1u) return base * (1.0f + a.glow);
@@ -342,11 +348,11 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         steel = mix(steel, mix(base, float3(1.0f, 0.97f, 0.88f), 0.85f), animeStep(1.02f - 0.8f * a.shineSize, w * 0.5f, m) * open);
         c = mix(c, steel, a.shineStrength);
     }
-    if (a.rim > 0.0f) {
+    if (a.rim > 0.0f && bend > 0.0f) {
         float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
         // Light from behind glances off any cloth in its own color, so little of the surface's own stays in it. It also wraps
         // further around the form.
-        c += mix(base * 0.8f + 0.06f, base * 0.5f + 0.9f, behind) * rim * a.rim * animeStep(0.90f - 0.45f * a.rimWidth - 0.2f * behind, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back));
+        c += mix(base * 0.8f + 0.06f, base * 0.5f + 0.9f, behind) * rim * a.rim * animeStep(0.90f - 0.45f * a.rimWidth - 0.2f * behind, w, edge) * smoothstep(0.05f, 0.2f, dot(N, back)) * bend;
     }
     return max(c * (1.0f + 0.20f * a.paper * grey), 0.0f) * (1.0f + a.glow);
 }
@@ -976,6 +982,8 @@ inline float interleavedGradientNoise(float2 pos) {
 // True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
 constant bool kStage [[function_constant(1)]];
 constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
+constant bool kAnime [[function_constant(8)]]; // the scene has surfaces with the anime look. Others pay nothing for it.
+constant bool kDrawnSurface = is_function_constant_defined(kAnime) && kAnime;
 
 // Where a place lies in the first shadow picture, and its depth there. The light is parallel, so there is no perspective.
 inline float3 shadowPlace(constant FrameUniforms& frame, float3 place) {
@@ -3423,6 +3431,7 @@ struct MeshVaryings {
     uint instanceIndex [[flat]];
     float4 pointColor [[function_constant(kPointColors)]];
     float3 pointLight [[function_constant(kPointColors)]];
+    float facetBend [[function_constant(kDrawnSurface)]];   // how round a form of flat facets is here
 };
 
 vertex MeshVaryings mesh_vertex_instanced(
@@ -3466,6 +3475,7 @@ vertex MeshVaryings mesh_vertex_instanced(
         out.pointColor = pointColorAt(maps.pointColor, vid, coordinates);
         out.pointLight = pointColorAt(uint4(maps.pointColor.z - 1u), vid, coordinates).rgb;
     }
+    if (kDrawnSurface) out.facetBend = maps.pointColor.w == 0xffffffffu ? 0.0f : coordinates[maps.pointColor.w + vid].x;
     out.normalUV = mapUV(maps.normal, vid, float2(v.uv), coordinates);
     out.combinedUV = mapUV(maps.combined, vid, float2(v.uv), coordinates);
     out.emissionUV = mapUV(maps.emission, vid, float2(v.uv), coordinates);
@@ -3638,8 +3648,6 @@ constant bool kAlphaCutout [[function_constant(0)]];
 // in every pixel, even where no material uses them. SurfaceBinding.isPlain decides, and must know every part that is left out here.
 constant bool kPlain [[function_constant(4)]];
 constant bool kPlainSurface = is_function_constant_defined(kPlain) && kPlain;
-constant bool kAnime [[function_constant(8)]]; // the scene has surfaces with the anime look. Others pay nothing for it.
-constant bool kDrawnSurface = is_function_constant_defined(kAnime) && kAnime;
 
 // Set while glass and water are drawn, after everything solid. They then show what lies behind them. See LiveGlass.
 constant bool kClear [[function_constant(6)]];
@@ -3990,7 +3998,9 @@ fragment float4 pbr_fragment_instanced(
                 cast = max(arrives.r, max(arrives.g, arrives.b));
             }
         }
-        float3 color = animeSurface(look, baseColor.rgb, n, N, V, in.worldPos, in.localPos, sqrt(length(cross(dfdx(in.localPos), dfdy(in.localPos)))), length(fwidth(n)),
+        const float3 own = in.localPos / scale;
+        const float bend = max(in.facetBend, max(animeBend(look, length(dfdx(in.worldNormal)), length(dfdx(own))), animeBend(look, length(dfdy(in.worldNormal)), length(dfdy(own)))));
+        float3 color = animeSurface(look, baseColor.rgb, n, N, V, in.worldPos, in.localPos, sqrt(length(cross(dfdx(in.localPos), dfdy(in.localPos)))), length(fwidth(n)), bend,
                                     lights, count, key, 0xffffffffu, cast,
                                     kPointColors && (mat.flags & (kMatFlagAlphaMask | kMatBlend)) == 0u ? in.pointColor.a : 1.0f);
         float3 glow = mat.emissiveFactor.rgb;
