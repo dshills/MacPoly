@@ -167,8 +167,10 @@ public extension DocumentSnapshot {
     internal func layer(of id: ObjectID, on rig: SkeletonResource, world: simd_double4x4) -> [(point: SIMD3<Double>, pull: VertexSkinInfluence)] {
         guard let data = objects[id]?.kind.meshData, let mesh = meshes[data.meshID], let pulls = data.skinBinding?.vertexWeights else { return [] }
         let into = world.inverse * matrix(of: id, asSeenBy: rig), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix(HairSwing.clothName) })
+        let hips = (try? HumanBones(rig)).flatMap { body in rig.joints.firstIndex { $0.id == body.hips } }
         return mesh.vertices.compactMap { vertex in
-            guard let pull = pulls[vertex.id], (0..<4).contains(where: { pull.weights[$0] > 0 && own.contains(Int(pull.jointIndices[$0])) }) else { return nil }
+            // The seam counts too, though it hangs on the hips alone. Without it, the belt of what lies over it would leave its place.
+            guard let pull = pulls[vertex.id], (0..<4).contains(where: { pull.weights[$0] > 0 && own.contains(Int(pull.jointIndices[$0])) || pull.weights[$0] > 0.999 && Int(pull.jointIndices[$0]) == hips }) else { return nil }
             return (into.transformPoint(SIMD3(pgVec3d: vertex.position)), pull)
         }
     }
