@@ -123,8 +123,14 @@ struct StrapMesh {
     // MARK: Leather
 
     /// A band over these places. `lift` is what lies below it, `tip` how far before its end it gets narrower.
-    private mutating func band(_ spots: [Spot], width: Double, thickness t: Double, edge: Double, lift: Double, isClosed: Bool, tip: Double = 0, scale: Double, stuff: Stuff = .leather) {
-        let soft = min(width * 0.2, t * (0.15 + 0.85 * edge)), end = spots.last?.way ?? 0
+    private mutating func band(_ path: [Spot], width: Double, thickness t: Double, edge: Double, lift: Double, isClosed: Bool, tip: Double = 0, scale: Double, stuff: Stuff = .leather) {
+        let soft = min(width * 0.2, t * (0.15 + 0.85 * edge)), end = path.last?.way ?? 0
+        var spots = path
+        if tip > 0, end > tip * 1.5, let last = path.last {
+            // Steps of its own for the tip, so that it is as short as it should be on any strap.
+            let near = (isLight ? [1, 0.4] : [1, 0.66, 0.36, 0.14]).map { Self.at(end - tip * $0, path, long: end, isClosed: false) }
+            spots = path.filter { $0.way < end - tip * 1.05 } + near + [last]
+        }
         var rings = [[Int]]()
         for s in spots {
             let left = tip > 0 ? min(1, max(0, (end - s.way) / tip)) : 1, wide = tip > 0 ? max(0.12, (left * (2 - left)).squareRoot()) : 1
