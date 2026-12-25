@@ -23,7 +23,7 @@ extension InterfacePicture {
             .createMaterial(material: stone), .addObject(object: object, mesh: mesh)
         ], label: "Set Up Picture"))
         let made = try GameAssetRealization.hollowCollision(of: object.id, in: state.snapshot)
-        try change(state, .batch(commands: [.setGameAsset(objectID: object.id, spec: GameAssetSpec(collisions: made.shapes)), .selectObjects(ids: [object.id])], label: "Set Up Picture"))
+        try change(state, .batch(commands: [.setGameAsset(objectID: object.id, spec: GameAssetSpec(collisions: made.shapes, hullsFittedTo: made.mesh)), .selectObjects(ids: [object.id])], label: "Set Up Picture"))
         StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.macpoly.inspector.gameAsset")
         return object.id
     }
