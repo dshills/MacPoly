@@ -240,7 +240,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         jitterPixels: SIMD2<Float> = .zero,
         forRender: Bool = false,
         highContrast: Bool = false,
-        keptShadows: KeptShadows? = nil
+        keptShadows: KeptShadows? = nil,
+        turn: Float = 0,
+        fewerSamples: Bool = false
     ) -> (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool) {
         let env = packet.environment
         let useStudioRig = (shadingMode == .materialPreview) || env.studioPreviewOverride
@@ -248,7 +250,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var gpuLights: [LightUniform] = []
         gpuLights.reserveCapacity(ShaderConstants.maxLights)
 
-        var shadowLightDir: SIMD3<Double>? = nil
+        var shadowLightDir: SIMD3<Double>? = nil, sunWidth = 0.0
 
         if useStudioRig {
             // Deterministic 3-point studio preview lighting rig (SURF-03)
@@ -314,6 +316,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 let castsShadow = (kindCode == 0) && light.castsShadows && (shadowLightDir == nil)
                 if castsShadow {
                     shadowLightDir = light.worldDirection
+                    sunWidth = light.shaping.sunAngleDegrees
                 }
 
                 gpuLights.append(LightUniform(
@@ -500,7 +503,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         )
 
         if let dir = shadowLightDir, enableShadows {
-            frame.placeShadows(ShadowSpace(direction: dir, bounds: packet.sceneBounds), packet: packet, forRender: forRender, kept: keptShadows)
+            let space = ShadowSpace(direction: dir, bounds: packet.sceneBounds)
+            frame.placeShadows(space, packet: packet, forRender: forRender, kept: keptShadows)
+            if sunWidth > 0, packet.sceneBounds.isValid {
+                frame.shadowUse.w = Float(tan(min(sunWidth, 90) * .pi / 360) * space.depth / space.width)
+                frame.shadowParams.w = Float(packet.sceneBounds.max.y - packet.cameraPositionWorld.y)
+                // As on the stage: 3 asks for fewer samples, and the rest turns their pattern.
+                frame.shadowParams.x = (fewerSamples ? 3 : 2) + turn
+            }
         }
         frame.shadowUse.z = packet.materials.values.contains(where: ClearShadows.lets) ? 1 : 0
 
@@ -874,6 +884,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if maps.hasInk, let drawn = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: true) {
             surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
         }
+        // The same for a sun with a width. If that fails, its shadow has a sharp edge.
+        let softSun = stage == nil && !studio && shadowMap != nil && frame.shadowUse.w > 0
+        if softSun, let soft = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: false, colors: false, drawn: maps.hasInk, softSun: true) {
+            surface = soft
+        }
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
         func bindScene() -> MaterialBinder {
@@ -903,7 +918,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
         let showsPointLight = frame.flags & FrameUniforms.flagBakedLight != 0 && !maps.pointLights.isEmpty
         let painted = studio || maps.pointColors.isEmpty && !showsPointLight ? nil
-            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk)
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, softSun: softSun)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
@@ -914,7 +929,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Glass and water wait until everything they may show is drawn.
         let glass = maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
             && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
-            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil) : nil
+            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, softSun: softSun) : nil
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], _ part: SurfacePart, exits: Bool = false, batches: Bool = true) {
             var cursor = 0

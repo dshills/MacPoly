@@ -62,7 +62,7 @@ struct FrameUniforms {
     uint diagnosticMode;
     uint flags;
     float4 shadowWindows[2];   // sharper shadow pictures: xy = corner in the first one, z = how much sharper (0 = none), w = pixel in meters
-    float4 shadowUse;          // x = shadow depth per meter, y = pixel of the first picture in meters, z = 1 when some surfaces let light pass
+    float4 shadowUse;          // x = shadow depth per meter, y = pixel of the first picture in meters, z = 1 when some surfaces let light pass, w = how fast the edge widens with depth (a sun with a width)
 };
 
 struct InstanceUniforms {
@@ -970,6 +970,9 @@ inline float interleavedGradientNoise(float2 pos) {
 
 // True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
 constant bool kStage [[function_constant(1)]];
+constant bool kSoftSunGiven [[function_constant(14)]]; // the project's own sun has a width. Others pay nothing for it.
+constant bool kSoftSun = is_function_constant_defined(kSoftSunGiven) && kSoftSunGiven && !kStage;
+constant bool kSoftEdges = kStage || kSoftSun; // shadow edges get softer the farther the caster is
 constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
 
 // Where a place lies in the first shadow picture, and its depth there. The light is parallel, so there is no perspective.
@@ -1014,12 +1017,21 @@ inline float3 sampleShadowPCF(
     if (any(whole < 0.0f) || any(whole > 1.0f)) {
         return float3(1.0f);
     }
+    // How far away a caster can be, as depth. Nothing stands above the top of the scene.
+    float reach = 0.25f;
+    if (kSoftSun) {
+        reach = whole.z;
+        if (lightDirToLight.y > 1e-3f) reach = min(reach, max(frame.shadowParams.w - worldPos.y, 0.0f) / lightDirToLight.y * frame.shadowUse.x);
+    }
+    const float widening = kSoftSun ? frame.shadowUse.w : kStage ? frame.hdriParams.y : 0.0f;
     // The sharpest picture that holds this place and all its samples.
     float4 window = float4(0.0f, 0.0f, 1.0f, frame.shadowUse.y);
     uint layer = 0u;
     for (uint i = 0u; i < 2u; ++i) {
         float4 one = frame.shadowWindows[i];
-        float margin = max(frame.shadowParams.y * 8.0f, kStage ? frame.hdriParams.y * 0.25f * one.z : 0.0f);
+        float margin = max(frame.shadowParams.y * 8.0f, kSoftEdges ? widening * reach * one.z : 0.0f);
+        // Few samples in a very wide edge would miss thin shapes. A coarser picture serves such an edge as well.
+        if (kSoftSun && margin > 0.12f) { continue; }
         float2 inside = abs((whole.xy - one.xy) * one.z - 0.5f);
         if (one.z > 0.0f && all(inside < 0.5f - margin)) {
             window = one;
@@ -1037,17 +1049,17 @@ inline float3 sampleShadowPCF(
     float filterRadius = frame.shadowParams.y * 2.25f;
     float2 slope = float2(0.0f);
     float3 passes = float3(1.0f);
-    if (kStage && frame.shadowUse.z > 0.5f) {
+    if (kSoftEdges && frame.shadowUse.z > 0.5f) {
         passes = clearShadow(clearLight, clearDepth, uv, place.z - frame.shadowUse.x * window.w * 4.0f, layer);
     }
-    // The stage asks for fewer samples while its view turns.
-    const bool fewer = kStage && frame.shadowParams.x >= 3.0f;
-    const int looks = 12, taps = fewer || !kStage ? 8 : 16;
+    // The view asks for fewer samples while it turns.
+    const bool fewer = kSoftEdges && frame.shadowParams.x >= 3.0f;
+    const int looks = 12, taps = fewer || !kSoftEdges ? 8 : 16;
 
-    // Only the working stage asks for this: the edge gets softer the farther the caster is.
-    if (kStage) {
+    // Only the working stage and a sun with a width ask for this: the edge gets softer the farther the caster is.
+    if (kSoftEdges) {
         constexpr sampler plain(coord::normalized, address::clamp_to_edge, filter::nearest);
-        float softness = frame.hdriParams.y * window.z, search = max(softness * 0.25f, filterRadius);
+        float softness = widening * window.z, search = max(kSoftSun ? min(softness * reach, 0.15f) : softness * reach, filterRadius);
         float turn = (interleavedGradientNoise(fragCoord) + frame.shadowParams.x) * (2.0f * kPI), blockers = 0.0f, found = 0.0f;
         // Depth change of the surface's own plane across the map. A wide search on a slanted face would find the face itself.
         float4x4 m = frame.lightViewProjMatrix;
@@ -1071,17 +1083,17 @@ inline float3 sampleShadowPCF(
     }
 
     float rotAngle = interleavedGradientNoise(fragCoord) * (2.0f * kPI);
-    if (kStage) { rotAngle += frame.shadowParams.x * (2.0f * kPI); }
+    if (kSoftEdges) { rotAngle += frame.shadowParams.x * (2.0f * kPI); }
     const float goldenAngle = 2.39996323f;
     float visibility = 0.0f;
 
     for (int n = 0; n < taps; ++n) {
-        float k = float(kStage ? n : 2 * n), r = sqrt((k + 0.5f) / (kStage ? float(taps) : 16.0f));
+        float k = float(kSoftEdges ? n : 2 * n), r = sqrt((k + 0.5f) / (kSoftEdges ? float(taps) : 16.0f));
         float theta = k * goldenAngle + rotAngle;
         float2 offset = float2(cos(theta), sin(theta)) * (r * filterRadius);
-        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, layer, kStage ? compareDepth + dot(slope, offset) : compareDepth);
+        visibility += shadowMap.sample_compare(shadowSampler, uv + offset, layer, kSoftEdges ? compareDepth + dot(slope, offset) : compareDepth);
     }
-    if (kStage) { return passes * (visibility / float(taps)); }
+    if (kSoftEdges) { return passes * (visibility / float(taps)); }
     // Most places are all in the light or all in the shadow. The other half of the samples is only for the edges.
     if (visibility > 0.0f && visibility < float(taps)) {
         for (int k = 1; k < 16; k += 2) {

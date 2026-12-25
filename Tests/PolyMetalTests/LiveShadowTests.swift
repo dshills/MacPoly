@@ -12,7 +12,7 @@ final class LiveShadowTests: XCTestCase {
 
     /// Snow of the given width with a small post in the middle and, if asked, a sheet of some material 1 m above it.
     /// The low sun shines along x.
-    private func packet(width: Double, sheet: MaterialResource? = nil, eye: SIMD3<Double> = [0, 1.6, 3], height: Double = 25, glow: Double = 0, painted: Float? = nil) throws -> RenderPacket {
+    private func packet(width: Double, sheet: MaterialResource? = nil, eye: SIMD3<Double> = [0, 1.6, 3], height: Double = 25, glow: Double = 0, painted: Float? = nil, sun sunWidth: Double = 0) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeDefault()
         let camera = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.kind.cameraData != nil })
         scene = try DocumentReducer.apply(command: .deleteObjects(objectIDs: scene.objectOrder.filter { $0 != camera }, keepChildren: false),
@@ -31,7 +31,7 @@ final class LiveShadowTests: XCTestCase {
             object("Snow", ground, snow, Transform(translation: .zero)),
             object("Post", post, snow, Transform(translation: [0, 0.2, 0], scale: [1, 4, 1])),
             .addObject(object: SceneObject(name: "Sun", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 5, 0], rotation: sun),
-                                           kind: .light(LightData(kind: .directional, intensity: 3))), mesh: nil)]
+                                           kind: .light(LightData(kind: .directional, intensity: 3, shaping: LightShaping(sunAngleDegrees: sunWidth)))), mesh: nil)]
         if let sheet { commands += [.createMaterial(material: sheet), object("Sheet", sheetMesh, sheet, Transform(translation: [0, 1, 0]))] }
         scene = try DocumentReducer.apply(command: .batch(commands: commands, label: "Snow"), to: scene, selection: SelectionState()).get().snapshot
         return evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
@@ -102,6 +102,30 @@ final class LiveShadowTests: XCTestCase {
         for alpha in [Float(0.05), 0.4, 1] {
             let seen = try light(packet(width: 20, sheet: dust, eye: [0, 0.8, 3], height: 70, painted: alpha), at: open)
             for (one, other) in zip(seen, plain) { XCTAssertEqual(one.y / other.y, 1 - alpha, accuracy: 0.03, "painted \(alpha)") }
+        }
+    }
+
+    /// The edge of a shadow gets softer the farther it falls and the wider the sun is, by as much as the sun's disc is covered.
+    func testAWideSunSoftensTheEdgeWithDistance() throws {
+        // The part of a disc on one side of a line, from -1 to 1.
+        func part(_ at: Double) -> Double {
+            let t = min(max(at, -1), 1)
+            return 0.5 + (t * (1 - t * t).squareRoot() + asin(t)) / .pi
+        }
+        let across = [0, 0.03, 0.05, 0.07, 0.1]
+        for (width, angle) in [(4.0, 10.0), (4, 3), (60, 10)] {
+            let packet = try packet(width: width, eye: [0, 1.2, 1.6], sun: angle), side = try away(packet)
+            for x in [0.3, 0.6] {
+                let spread = x / cos(25 * .pi / 180) * tan(angle * .pi / 360)
+                var points = [SIMD3<Double>]()
+                for z in across { for step in -4...4 { points.append([side * (x + Double(step) * 0.01), 0, z]) } }
+                let seen = try light(packet, at: points, side: 512), open = try light(packet, at: [[-0.4 * side, 0, 0]], side: 512)[0].y
+                for (index, z) in across.enumerated() {
+                    let mean = seen[index * 9..<index * 9 + 9].reduce(0) { $0 + Double($1.y) } / 9 / Double(open)
+                    let covered = part((0.05 - z) / spread) - part((-0.05 - z) / spread)
+                    XCTAssertEqual(mean, 1 - covered, accuracy: 0.13, "sun \(angle), snow \(width) m, \(x) m behind the post, \(z) m aside")
+                }
+            }
         }
     }
 

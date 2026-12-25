@@ -299,7 +299,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     transparentBackground: transparentBackground,
                     xRay: false,
                     jitterPixels: jitter,
-                    forRender: forRender
+                    forRender: forRender,
+                    turn: Float(idx) * 0.25
                 )
                 sceneEncoder.encodeScenePass(
                     commandBuffer: cmdBuf,

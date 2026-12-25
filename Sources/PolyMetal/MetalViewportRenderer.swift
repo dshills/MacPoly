@@ -890,7 +890,9 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             jitterPixels: refiner.map { StageRefiner.shift($0.count) } ?? .zero,
             forRender: isShotPreview,
             highContrast: !isShotPreview && overlayContext.highContrast,
-            keptShadows: ownShadows
+            keptShadows: ownShadows,
+            turn: refiner?.turn ?? 0,
+            fewerSamples: fewerSamples
         )
 
         let stageFrame = shown.flatMap { shown -> StageFrame? in
