@@ -1174,6 +1174,7 @@
 		96D986A443B40E333849ADA3 /* AutomationTextures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09983A15F300A8298150B2A7 /* AutomationTextures.swift */; };
 		96E0DE75BA12A2052FA0AF6E /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F54670CC35F4DCED3D3E7A75 /* AVFoundation.framework */; };
 		96E97F78E04A2C7D4CFB1532 /* ObjectLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9DD321DA6E550150D4BF43D /* ObjectLinks.swift */; };
+		96F2CBF93EF09A93777E5FA7 /* FaceShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F6001843BAA8E12006E35B1 /* FaceShape.swift */; };
 		9724A0D6D195570A4F8A80CF /* ForceField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 693AD61EA3A8F612ED0E5015 /* ForceField.swift */; };
 		97260B1649F5FE2F63DAF967 /* ToolGuideTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED459EC0880AD3033128495A /* ToolGuideTests.swift */; };
 		972D4A62CF48F98B9B9CC051 /* DeepSeaExplorationGenerators.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E70B80FBBC6CA59838227F3 /* DeepSeaExplorationGenerators.swift */; };
@@ -2937,6 +2938,7 @@
 		2F5488FD550338CA6748605F /* EditManySnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditManySnapshots.swift; sourceTree = "<group>"; };
 		2F5BA9C79B55E246F5AFBF28 /* StripSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StripSnapshots.swift; sourceTree = "<group>"; };
 		2F5E05A7E28F535A8DF824BB /* TimelineViewState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineViewState.swift; sourceTree = "<group>"; };
+		2F6001843BAA8E12006E35B1 /* FaceShape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceShape.swift; sourceTree = "<group>"; };
 		2F6A25F46C33EF5098BBB549 /* RayPortalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RayPortalTests.swift; sourceTree = "<group>"; };
 		2F7853728CEFE8BC59A509D3 /* DeliveryPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeliveryPlan.swift; sourceTree = "<group>"; };
 		2FA343BAE3B97E8F32E407E5 /* PolyStorageBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyStorageBootstrap.swift; sourceTree = "<group>"; };
@@ -6158,6 +6160,7 @@
 				32F970A67EA0B49F6159CB1C /* FaceExpressions.swift */,
 				736C21E9759D81751B9CD16F /* FaceMergeSettings.swift */,
 				8E5FC4B1444DC84F8670973D /* FaceSets.swift */,
+				2F6001843BAA8E12006E35B1 /* FaceShape.swift */,
 				A38F5472C4C9082AAB52BD47 /* FaceSliderLayout.swift */,
 				107B1DCE5E32A90DBFD603B7 /* FieldValidation.swift */,
 				2ACC7FA5329B334A9804F3CA /* FigureCopy.swift */,
@@ -7954,6 +7957,7 @@
 				CB9FE0979B07287A17E3922B /* FaceExpressions.swift in Sources */,
 				8A2A0CB5E972F0E25AE94733 /* FaceMergeSettings.swift in Sources */,
 				E29A165FFBC5688A9DFDF19E /* FaceSets.swift in Sources */,
+				96F2CBF93EF09A93777E5FA7 /* FaceShape.swift in Sources */,
 				65C0024CCCC852A944C52FDD /* FaceSliderLayout.swift in Sources */,
 				484C006272CBF2AFD0869830 /* FieldValidation.swift in Sources */,
 				6B5532A1367FD5A5004BCD47 /* FigureCopy.swift in Sources */,

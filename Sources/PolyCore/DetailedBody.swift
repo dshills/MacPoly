@@ -19,7 +19,7 @@ extension CharacterBody {
         var plain = self
         plain.detail = .lowPoly
         var rig = try plain.make(name: name).skeleton
-        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width)), levels = detail.levels
+        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width), face: .init(face)), levels = detail.levels
         for side in ["L", "R"] { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
         rig.recomputeInverseBindMatrices()
 
@@ -31,28 +31,35 @@ extension CharacterBody {
         }
         try figure.settle(on: shape)
         figure.closeLips(shape)
+        figure.shapeLids(shape)
         guard let skull = rig.joints.firstIndex(where: { $0.name == "Head" }) else { throw PolyCoreError.invalidOperation("The skeleton has no head.") }
         let skin = figure.points.count
-        var brows = [Range<Int>]()
+        var brows = [Range<Int>](), drawn = [(Range<Int>, FaceExpressions.Region)]()
         for sign in [1.0, -1.0] {
-            figure.add(DetailedBody.eye(shape, sign, levels), bone: skull)
+            if shape.face.isAnime {
+                let eye = DetailedBody.animeEye(shape, sign, levels)
+                for (piece, region) in [(eye.white, FaceExpressions.Region.eye), (eye.iris, .iris), (eye.glint, .eye), (eye.upperLash, .upperLash), (eye.lowerLash, .lowerLash)] where !piece.points.isEmpty {
+                    drawn.append((figure.points.count..<(figure.points.count + piece.points.count), region))
+                    figure.add(piece, bone: skull)
+                }
+            } else { figure.add(DetailedBody.eye(shape, sign, levels), bone: skull) }
             let first = figure.points.count
             figure.add(DetailedBody.brow(shape, sign, levels), bone: skull)
             brows.append(first..<figure.points.count)
         }
         let u = shape.s.hh, form = FaceExpressions(u: u, chin: shape.s.chin, front: { x, y in
             DetailedBody.hit(shape.head, [x * u, shape.s.chin + y * u, 0], [0, 0, 1], u * 0.6).z / u
-        }, isLowPoly: false)
+        }, isLowPoly: false, face: shape.face)
         let lowest = shape.s.chin - u * 0.12
         func region(_ i: Int) -> FaceExpressions.Region? {
-            i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : brows.contains { $0.contains(i) } ? .brow : .eye
+            i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : brows.contains { $0.contains(i) } ? .brow : drawn.first { $0.0.contains(i) }?.1 ?? .eye
         }
 
         // The changes go by the places that the cage gave the points, so the friendly look comes last.
-        let expressions = FaceExpression.allCases.map { ($0, form.shifts($0, figure.points, region)) }
+        let expressions = (shape.face.isAnime ? FaceExpression.allCases : FaceExpression.basic).map { ($0, form.shifts($0, figure.points, region)) }
         figure.points = form.resting(figure.points, region)
 
-        let slots = Part.allCases, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
+        let slots = shape.face.isAnime ? Part.allCases : Part.natural, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
         let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
                                                faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh
             .smoothlyShaded()
@@ -88,10 +95,13 @@ extension DetailedBody {
     /// The surface while it becomes finer. Each point carries its bones, how firmly it keeps its place, and how much hair covers it.
     struct Figure {
         var points: [V], pulls: [Pull], hold: [Double], cover: [Double], faces: [[Int]], parts: [Part]
+        /// The share of the lids in a point, the direction from the middle of the eye, and the ring.
+        var lids: [SIMD4<Double>]
 
         init(_ cage: Cage, bones: [String: Int]) throws {
             points = cage.p
             hold = cage.hold
+            lids = cage.p.indices.map { cage.lids[$0].map { SIMD4(1, $0.x, $0.y, $0.z) } ?? .zero }
             parts = cage.parts
             faces = CharacterBody.facingOut(cage.faces, cage.p)
             pulls = try cage.pulls.map { pull in
@@ -141,6 +151,7 @@ extension DetailedBody {
             points = mix.map { $0.reduce(V.zero) { $0 + points[$1.0] * $1.1 } }
             hold = mix.map { $0.reduce(0) { $0 + hold[$1.0] * $1.1 } }
             cover = mix.map { $0.reduce(0) { $0 + cover[$1.0] * $1.1 } }
+            lids = mix.map { $0.reduce(.zero) { $0 + lids[$1.0] * $1.1 } }
             pulls = mix.map { $0.reduce(into: Pull()) { $0.add(pulls[$1.0], $1.1) } }
             let first = old + faces.count
             faces = faces.enumerated().flatMap { f, face in
@@ -215,10 +226,19 @@ extension DetailedBody {
 
         /// Smoothing leaves a gap between the lips. This presses them together, most at the line where they meet.
         mutating func closeLips(_ shape: Shape) {
-            let u = shape.s.hh, line = shape.s.chin + u * FaceExpressions.lipLine
-            for i in points.indices where abs(points[i].x) < u * 0.1 && points[i].z > u * 0.2 && abs(points[i].y - line) < u * 0.016 {
+            let u = shape.s.hh, line = shape.s.chin + u * shape.face.mouth.y, corner = shape.face.mouth.x
+            for i in points.indices where abs(points[i].x) < u * (corner + 0.014) && points[i].z > u * 0.2 && abs(points[i].y - line) < u * 0.016 {
                 let off = points[i].y - line
-                points[i].y = line + off * mixd(1, 0.08 + 0.92 * ease(0.003, 0.016, abs(off) / u), ease(0.1, 0.085, abs(points[i].x) / u))
+                points[i].y = line + off * mixd(1, 0.08 + 0.92 * ease(0.003, 0.016, abs(off) / u), ease(corner + 0.014, corner - 0.001, abs(points[i].x) / u))
+            }
+        }
+
+        /// Subdivision only comes close to the shape of an eye. This lays the lids exactly on their curves, at every level of detail.
+        mutating func shapeLids(_ shape: Shape) {
+            let u = shape.s.hh
+            for i in points.indices where lids[i].x > 0.999 && lids[i].w > 0 {
+                let q = shape.face.eye.lid([lids[i].y, lids[i].z], lids[i].w), place = V(points[i].x < 0 ? -q.x * u : q.x * u, shape.s.chin + q.y * u, q.z * u)
+                points[i] += (place - points[i]) * ease(0, 1, lids[i].w)
             }
         }
 
@@ -239,6 +259,7 @@ extension DetailedBody {
             pulls += piece.points.map { _ in Pull(bones: [bone], shares: [1]) }
             hold += piece.points.map { _ in 1 }
             cover += piece.points.map { _ in 0 }
+            lids += piece.points.map { _ in .zero }
             faces += CharacterBody.facingOut(piece.faces, piece.points).map { $0.map { $0 + first } }
             parts += piece.parts
         }
@@ -267,8 +288,10 @@ extension DetailedBody {
         let u = shape.s.hh, steps = [3, 5, 9, 14][levels]
         let profile = [(-1.0, -0.006), (-0.5, 0.008), (0.5, 0.008), (1.0, -0.006), (0.5, -0.016), (-0.5, -0.016)]
         var piece = Piece()
+        let form = shape.face.brow, isAnime = shape.face.isAnime
         for i in 0...steps {
-            let t = Double(i) / Double(steps), x = 0.055 + 0.170 * t, y = 0.604 + 0.017 * sin(t * 2.7) - 0.010 * t * t, half = 0.0155 * (1 - 0.75 * t * t) * ease(-0.07, 0.18, t)
+            let t = Double(i) / Double(steps), x = form.inner.x + (form.outer.x - form.inner.x) * t
+            let y = isAnime ? mixd(form.inner.y, form.outer.y, t) + form.peak * sin(.pi * pow(t, 1.35)) : 0.604 + 0.017 * sin(t * 2.7) - 0.010 * t * t, half = form.thick * (1 - 0.75 * t * t) * ease(-0.07, 0.18, t)
             let c = hit(shape.head, [sign * u * x * 0.6, shape.s.chin + u * y, 0], simd_normalize([sign * x * 0.55, 0, 0.33]), u), out = shape.out(c)
             for (up, off) in profile { piece.points.append(c + V(0, up * half * u, 0) + out * (off * u)) }
         }

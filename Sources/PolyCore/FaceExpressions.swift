@@ -5,6 +5,11 @@ import simd
 /// face trackers and agents look for. Left and right are those of the figure.
 public enum FaceExpression: String, Sendable, CaseIterable, Codable {
     case eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight
+    case mouthFrownLeft, mouthFrownRight, eyeSquintLeft, eyeSquintRight
+    case eyeLookUpLeft, eyeLookUpRight, eyeLookDownLeft, eyeLookDownRight, eyeLookInLeft, eyeLookInRight, eyeLookOutLeft, eyeLookOutRight
+
+    /// Those that every made figure has. A face that can be shaped has all.
+    static let basic: [FaceExpression] = [.eyeBlinkLeft, .eyeBlinkRight, .jawOpen, .mouthSmileLeft, .mouthSmileRight, .browInnerUp, .browOuterUpLeft, .browOuterUpRight, .browDownLeft, .browDownRight]
 
     /// The side that moves: 1 for the figure's left at +X, -1 for its right, nil for both.
     var side: Double? { rawValue.hasSuffix("Left") ? 1 : rawValue.hasSuffix("Right") ? -1 : nil }
@@ -13,18 +18,19 @@ public enum FaceExpression: String, Sendable, CaseIterable, Codable {
 /// Works out where the points of a face go. Places are in head units: x and z in shares of the head's height, y from the chin (0) to the crown (1).
 struct FaceExpressions {
     typealias V = SIMD3<Double>
-    enum Region { case skin, brow, eye, mouth }
+    enum Region { case skin, brow, eye, mouth, iris, upperLash, lowerLash }
     let u: Double, chin: Double
     /// How far the face reaches forward at a place, in head units.
     let front: (Double, Double) -> Double
     let isLowPoly: Bool
+    var face = DetailedBody.FaceForm(.init())
 
     /// The change of every point that moves, by the place of the point in `points`.
     func shifts(_ expression: FaceExpression, _ points: [V], _ region: (Int) -> Region?) -> [Int: V] {
         var result = [Int: V]()
         for (i, p) in points.enumerated() {
             guard let region = region(i) else { continue }
-            let q = V(p.x / u, (p.y - chin) / u, p.z / u), d = isLowPoly ? simple(expression, q, region) : fine(expression, q, region)
+            let q = V(p.x / u, (p.y - chin) / u, p.z / u), d = isLowPoly ? simple(expression, q, region) : face.isAnime ? drawn(expression, q, region) : fine(expression, q, region)
             // What the face already shows at rest is not left to do.
             if simd_length(d) > 3e-4 { result[i] = d * u * (1 - atRest(expression)) }
         }
@@ -35,6 +41,7 @@ struct FaceExpressions {
     private func atRest(_ expression: FaceExpression) -> Double {
         switch expression {
         case _ where isLowPoly: 0
+        case _ where face.isAnime: expression == .mouthSmileLeft || expression == .mouthSmileRight ? 0.18 : 0
         case .mouthSmileLeft, .mouthSmileRight: 0.22
         case .eyeBlinkLeft, .eyeBlinkRight: 0.10
         default: 0
@@ -137,6 +144,67 @@ struct FaceExpressions {
         let lift = 0.0095 * bump(d.x + side * 0.004, 0, 0.040, 1) * ease(0, -0.016, d.y) * (1 - ease(-0.034, -0.08, d.y))
         let y = d.y + lift, around = d.y * d.y + d.z * d.z
         return V(0, lift, max(0, around - y * y).squareRoot() - d.z)
+    }
+
+    // MARK: Drawn faces
+
+    private func drawn(_ expression: FaceExpression, _ q: V, _ region: Region) -> V {
+        let side = expression.side ?? (q.x < 0 ? -1 : 1)
+        switch expression {
+        case .eyeBlinkLeft, .eyeBlinkRight: return drawnLids(q, side, region, 1, 1)
+        case .eyeSquintLeft, .eyeSquintRight: return drawnLids(q, side, region, 0.26, 0.42)
+        case .eyeLookUpLeft, .eyeLookUpRight: return look(q, side, region, [0, 0.10])
+        case .eyeLookDownLeft, .eyeLookDownRight: return look(q, side, region, [0, -0.13])
+        case .eyeLookInLeft, .eyeLookInRight: return look(q, side, region, [-0.26, 0])
+        case .eyeLookOutLeft, .eyeLookOutRight: return look(q, side, region, [0.26, 0])
+        case .jawOpen: return region == .skin ? drawnJaw(q) : .zero
+        case .mouthSmileLeft, .mouthSmileRight, .mouthFrownLeft, .mouthFrownRight:
+            guard region == .skin, q.z > 0.08 else { return .zero }
+            let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.02, 0.02, q.x * side)
+            let corner = bump(q.x * side - face.mouth.x - 0.004, q.y - face.mouth.y, 0.034, 0.036), cheek = bump(q.x * side - 0.125, q.y - (face.mouth.y + face.eye.y) / 2, 0.055, 0.050)
+            let way = smiles ? V(side * 0.013, 0.019, -0.006) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.016, 0) * corner
+            return way * own
+        default:
+            let share = region == .brow ? 1 : region == .skin && q.z > 0.1 ? 0.4 * bump(0, q.y - face.brow.inner.y, 1, 0.035) * (1 - ease(0.19, 0.245, abs(q.x))) : 0
+            return share > 0 ? brow(expression, q, inner: face.brow.inner.x + 0.02, outer: face.brow.outer.x - 0.02, lift: 0.032) * share : .zero
+        }
+    }
+
+    /// Brings the lids together, the upper one by `upper` and the lower one by `lower` of the way. Lashes go along with their lid.
+    private func drawnLids(_ q: V, _ side: Double, _ region: Region, _ upper: Double, _ lower: Double) -> V {
+        let e = face.eye, x = q.x * side - e.x, y = q.y - e.y, s = min(1, max(-1, x / e.wide))
+        guard q.x * side > 0, region != .eye, region != .iris, region != .brow, abs(x) < e.wide * 1.6, abs(y) < 0.17, q.z > e.ball.z else { return .zero }
+        let top = e.top(s), bottom = e.bottom(s), meet = e.meet(s), closes = upper == 1
+        // The upper lid laps over the lower one a little, so that no line of the eye is left between their points.
+        let down = (meet - (closes ? 0.003 * (1 - s * s) : 0) - top) * upper, up = (meet - bottom) * lower
+        let move: Double
+        switch region {
+        case .upperLash: move = down * (1 - ease(0.03, 0.09, y - top))
+        case .lowerLash: move = up
+        default: move = y >= (top + bottom) / 2 ? down * (1 - ease(0.004, 0.075, y - top)) : up * (1 - ease(0.004, 0.045, bottom - y))
+        }
+        guard abs(move) > 1e-6 else { return .zero }
+        // Around the middle of the ball, with a little room for the bend of the lid.
+        let dy = q.y - e.ball.y, dz = q.z - e.ball.z, around = (dy * dy + dz * dz).squareRoot() + min(1, abs(move) / 0.02) * (closes ? 0.0025 : 0.001)
+        return V(0, move, max(0, around * around - (dy + move) * (dy + move)).squareRoot() - dz)
+    }
+
+    /// Turns iris and pupil. The lights stay, because they belong to the lamp and not to the eye.
+    private func look(_ q: V, _ side: Double, _ region: Region, _ turn: SIMD2<Double>) -> V {
+        guard region == .iris, q.x * side > 0 else { return .zero }
+        let ball = V(side * face.eye.ball.x, face.eye.ball.y, face.eye.ball.z), d = q - ball
+        let way = simd_quatd(angle: turn.x * side, axis: [0, 1, 0]) * simd_quatd(angle: -turn.y, axis: [1, 0, 0])
+        return way.act(d) - d
+    }
+
+    private func drawnJaw(_ q: V) -> V {
+        let x = abs(q.x) / face.mouth.x, off = q.y - face.mouth.y, soft = 0.0003 + 0.045 * ease(0.85, 1.4, x)
+        let round = exp(-off * off / (0.022 * 0.022)) * pow(min(1, x), 3.5)
+        let low = 0.5 + (0.5 - ease(-soft, soft, off)) * (1 - round), neck = ease(-0.07, 0.02, q.y) * ease(0.02, 0.17, q.z)
+        let share = low * neck * (1 - ease(0.13, 0.25, abs(q.x)))
+        guard share > 0 else { return .zero }
+        let hinge = SIMD2(0.36, -0.02), turn = 9 * Double.pi / 180, y = q.y - hinge.x, z = q.z - hinge.y
+        return V(-q.x * 0.05, y * cos(turn) - z * sin(turn) - y, z * cos(turn) + y * sin(turn) - z) * share
     }
 
     // MARK: Faces with few triangles
