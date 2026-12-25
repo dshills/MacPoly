@@ -16,9 +16,9 @@ final class FarShadingTests: XCTestCase {
                                  kind: .camera(CameraData(projection: .perspective(focalLengthMM: 30))))
         var objects = [camera]
         for (mesh, place) in meshes {
-            scene.meshes[mesh.id] = mesh
+            scene.meshes[mesh.meshID] = mesh
             objects.append(SceneObject(name: "Shape", collectionID: scene.rootCollectionID, transform: Transform(translation: place),
-                                       kind: .mesh(MeshObjectData(meshID: mesh.id, materialSlots: [glow.id]))))
+                                       kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [glow.id]))))
         }
         for object in objects {
             scene.objects[object.id] = object
