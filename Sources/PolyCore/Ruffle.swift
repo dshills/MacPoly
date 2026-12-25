@@ -198,7 +198,7 @@ extension Ruffle {
                 // Upper strips lie on lower ones, and the inside of a fold rests on what is below it.
                 let out = ring.radius(base, max(0, down)) + height * 0.003 + size * (1 - cos(wave)) + half * (layer < layers - 1 ? 0.85 : 0.35) * ease(t0 * 1.5) + lift
                 // The crest is wider than its foot, so that the hem swings in curves and shows the inside.
-                let aside = size * grown * (-Self.bulge * sin(2 * wave) + between(leans, at) * (1 - cos(wave)))
+                let aside = size * grown * (Self.bulge * sin(2 * wave) + between(leans, at) * (1 - cos(wave)))
                 return (ring.center + ring.way * down + ring.direction(base + aside / max(out, 1e-9)) * out, base, down)
             }
             struct Row { var t: Double, lift = 0.0, more = 0.0, slot: UInt32 = 0, isDashed = false }

@@ -459,41 +459,49 @@ export interface MaterialAnimeTool {
   readonly materials: readonly string[];
   /** The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
   readonly accentColor?: readonly number[];
-  /** Where the shadow turns into the deeper accent. Used with three tones. -1.0 to 1.0. */
+  /** Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
   readonly accentEdge?: number;
   /** Draw a line where this material meets another one on the same object. Both materials have to allow it. */
   readonly borders?: boolean;
-  /** Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. 0.0 to 1.0. */
+  /** Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
   readonly calm?: number;
-  /** How easily folds and creases get a line. 0 draws none. 0.0 to 1.0. */
+  /** Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
+  readonly fade?: number;
+  /** Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
+  readonly foldShade?: number;
+  /** How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
+  readonly foldSize?: number;
+  /** How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
   readonly folds?: number;
+  /** A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
+  readonly gradient?: number;
   /** The color of the lines. Linear red, green and blue, 0 to 1. */
   readonly inkColor?: readonly number[];
-  /** Thickness of lines inside the shape, compared with the outer one. 0.0 to 1.0. */
+  /** Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
   readonly innerLine?: number;
-  /** Thickness of the outer ink line. 0 draws no lines. 0.0 to 4.0. */
+  /** Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
   readonly line?: number;
-  /** A quiet, uneven pigment as on paper. 0.0 to 1.0. */
+  /** A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
   readonly paper?: number;
   /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. */
   readonly preset?: "cloth" | "skin" | "face" | "hair" | "leather" | "metal" | "scenery" | "flat";
-  /** How strongly the shadows of other shapes fall on this one. 0.0 to 1.0. */
+  /** How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
   readonly receivedShadow?: number;
-  /** A bright edge on the side away from the main light. 0.0 to 1.0. */
+  /** A bright edge on the side away from the main light. From 0.0 to 1.0. */
   readonly rim?: number;
-  /** How far the rim light reaches in. 0.0 to 1.0. */
+  /** How far the rim light reaches in. From 0.0 to 1.0. */
   readonly rimWidth?: number;
   /** The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
   readonly shadowColor?: readonly number[];
-  /** Where light turns into shadow. Higher values give more shadow. -1.0 to 1.0. */
+  /** Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0. */
   readonly shadowEdge?: number;
   /** Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. */
   readonly shine?: "none" | "spot" | "band" | "metal";
-  /** How large the spot or how wide the band is. 0.0 to 1.0. */
+  /** How large the spot or how wide the band is. From 0.0 to 1.0. */
   readonly shineSize?: number;
-  /** How bright the stepped shine is. 0.0 to 1.0. */
+  /** How bright the stepped shine is. From 0.0 to 1.0. */
   readonly shineStrength?: number;
-  /** 0 is a crisp edge between tones, 1 a wide blend. 0.0 to 1.0. */
+  /** 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0. */
   readonly softness?: number;
   /** 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
   readonly tones?: number;

@@ -1487,7 +1487,7 @@
             "type" : "array"
           },
           "accentEdge" : {
-            "description" : "Where the shadow turns into the deeper accent. Used with three tones. -1.0 to 1.0.",
+            "description" : "Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.",
             "type" : "number"
           },
           "action" : {
@@ -1504,11 +1504,27 @@
             "type" : "boolean"
           },
           "calm" : {
-            "description" : "Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. 0.0 to 1.0.",
+            "description" : "Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "fade" : {
+            "description" : "Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.",
+            "type" : "number"
+          },
+          "foldShade" : {
+            "description" : "Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "foldSize" : {
+            "description" : "How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.",
             "type" : "number"
           },
           "folds" : {
-            "description" : "How easily folds and creases get a line. 0 draws none. 0.0 to 1.0.",
+            "description" : "How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "gradient" : {
+            "description" : "A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.",
             "type" : "number"
           },
           "inkColor" : {
@@ -1520,11 +1536,11 @@
             "type" : "array"
           },
           "innerLine" : {
-            "description" : "Thickness of lines inside the shape, compared with the outer one. 0.0 to 1.0.",
+            "description" : "Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.",
             "type" : "number"
           },
           "line" : {
-            "description" : "Thickness of the outer ink line. 0 draws no lines. 0.0 to 4.0.",
+            "description" : "Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.",
             "type" : "number"
           },
           "materials" : {
@@ -1536,7 +1552,7 @@
             "type" : "array"
           },
           "paper" : {
-            "description" : "A quiet, uneven pigment as on paper. 0.0 to 1.0.",
+            "description" : "A quiet, uneven pigment as on paper. From 0.0 to 1.0.",
             "type" : "number"
           },
           "preset" : {
@@ -1554,15 +1570,15 @@
             "type" : "string"
           },
           "receivedShadow" : {
-            "description" : "How strongly the shadows of other shapes fall on this one. 0.0 to 1.0.",
+            "description" : "How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.",
             "type" : "number"
           },
           "rim" : {
-            "description" : "A bright edge on the side away from the main light. 0.0 to 1.0.",
+            "description" : "A bright edge on the side away from the main light. From 0.0 to 1.0.",
             "type" : "number"
           },
           "rimWidth" : {
-            "description" : "How far the rim light reaches in. 0.0 to 1.0.",
+            "description" : "How far the rim light reaches in. From 0.0 to 1.0.",
             "type" : "number"
           },
           "shadowColor" : {
@@ -1574,7 +1590,7 @@
             "type" : "array"
           },
           "shadowEdge" : {
-            "description" : "Where light turns into shadow. Higher values give more shadow. -1.0 to 1.0.",
+            "description" : "Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.",
             "type" : "number"
           },
           "shine" : {
@@ -1588,15 +1604,15 @@
             "type" : "string"
           },
           "shineSize" : {
-            "description" : "How large the spot or how wide the band is. 0.0 to 1.0.",
+            "description" : "How large the spot or how wide the band is. From 0.0 to 1.0.",
             "type" : "number"
           },
           "shineStrength" : {
-            "description" : "How bright the stepped shine is. 0.0 to 1.0.",
+            "description" : "How bright the stepped shine is. From 0.0 to 1.0.",
             "type" : "number"
           },
           "softness" : {
-            "description" : "0 is a crisp edge between tones, 1 a wide blend. 0.0 to 1.0.",
+            "description" : "0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.",
             "type" : "number"
           },
           "tones" : {

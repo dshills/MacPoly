@@ -609,41 +609,49 @@ type MaterialAnimeTool struct {
 	Materials []string `json:"materials"`
 	// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
 	AccentColor []float64 `json:"accentColor,omitempty"`
-	// Where the shadow turns into the deeper accent. Used with three tones. -1.0 to 1.0.
+	// Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
 	AccentEdge *float64 `json:"accentEdge,omitempty"`
 	// Draw a line where this material meets another one on the same object. Both materials have to allow it.
 	Borders *bool `json:"borders,omitempty"`
-	// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. 0.0 to 1.0.
+	// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
 	Calm *float64 `json:"calm,omitempty"`
-	// How easily folds and creases get a line. 0 draws none. 0.0 to 1.0.
+	// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
+	Fade *float64 `json:"fade,omitempty"`
+	// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
+	FoldShade *float64 `json:"foldShade,omitempty"`
+	// How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
+	FoldSize *float64 `json:"foldSize,omitempty"`
+	// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
 	Folds *float64 `json:"folds,omitempty"`
+	// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
+	Gradient *float64 `json:"gradient,omitempty"`
 	// The color of the lines. Linear red, green and blue, 0 to 1.
 	InkColor []float64 `json:"inkColor,omitempty"`
-	// Thickness of lines inside the shape, compared with the outer one. 0.0 to 1.0.
+	// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
 	InnerLine *float64 `json:"innerLine,omitempty"`
-	// Thickness of the outer ink line. 0 draws no lines. 0.0 to 4.0.
+	// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
 	Line *float64 `json:"line,omitempty"`
-	// A quiet, uneven pigment as on paper. 0.0 to 1.0.
+	// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
 	Paper *float64 `json:"paper,omitempty"`
 	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color with a line around it. One of: cloth, skin, face, hair, leather, metal, scenery, flat.
 	Preset *string `json:"preset,omitempty"`
-	// How strongly the shadows of other shapes fall on this one. 0.0 to 1.0.
+	// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
 	ReceivedShadow *float64 `json:"receivedShadow,omitempty"`
-	// A bright edge on the side away from the main light. 0.0 to 1.0.
+	// A bright edge on the side away from the main light. From 0.0 to 1.0.
 	Rim *float64 `json:"rim,omitempty"`
-	// How far the rim light reaches in. 0.0 to 1.0.
+	// How far the rim light reaches in. From 0.0 to 1.0.
 	RimWidth *float64 `json:"rimWidth,omitempty"`
 	// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
 	ShadowColor []float64 `json:"shadowColor,omitempty"`
-	// Where light turns into shadow. Higher values give more shadow. -1.0 to 1.0.
+	// Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
 	ShadowEdge *float64 `json:"shadowEdge,omitempty"`
 	// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
 	Shine *string `json:"shine,omitempty"`
-	// How large the spot or how wide the band is. 0.0 to 1.0.
+	// How large the spot or how wide the band is. From 0.0 to 1.0.
 	ShineSize *float64 `json:"shineSize,omitempty"`
-	// How bright the stepped shine is. 0.0 to 1.0.
+	// How bright the stepped shine is. From 0.0 to 1.0.
 	ShineStrength *float64 `json:"shineStrength,omitempty"`
-	// 0 is a crisp edge between tones, 1 a wide blend. 0.0 to 1.0.
+	// 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
 	Softness *float64 `json:"softness,omitempty"`
 	// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
 	Tones *int `json:"tones,omitempty"`
