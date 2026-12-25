@@ -193,9 +193,9 @@ public final class LightMixPicture: Sendable {
 }
 
 extension MetalPathTracer {
-    /// A mix with the same cleanup, exposure and lens effects as a rendered picture, as sRGB bytes.
+    /// A mix with the same cleanup, glow, exposure and lens effects as a rendered picture, as sRGB bytes.
     public func finished(_ picture: LightMixPicture, mixes: [String: LightMix], look packet: RenderPacket, denoise: Bool,
-                         transparentBackground: Bool = false) throws -> [UInt8] {
+                         sceneGlow: Bool = true, transparentBackground: Bool = false) throws -> [UInt8] {
         let width = picture.width, height = picture.height
         let transparent = transparentBackground || packet.environment.preset == .transparent
         let region = MTLRegionMake2D(0, 0, width, height)
@@ -206,8 +206,10 @@ extension MetalPathTracer {
         }
         // A picture that was traced without the denoiser has no halves to compare and stays as it is.
         let halves = try picture.mixedHalves(mixes)
-        let pixels = try denoise && halves.count == 2
+        var pixels = try denoise && halves.count == 2
             ? FilmDenoiser(device: device).denoise(halves[0], halves[1], width: width, height: height) : picture.mixed(mixes)
+        let glow = sceneGlow ? SceneGlow(packet.environment.postProcess, exposureStops: packet.environment.exposureStops) : nil
+        glow?.add(to: &pixels, width: width, height: height)
         var linear = try texture(pixels, .rgba32Float, "MacPoly.LightMix")
         let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared,
                                      label: "MacPoly.LightMix.Display")
@@ -221,21 +223,25 @@ extension MetalPathTracer {
                           transparentBackground: transparent, applyToneMap: true, encodeSRGB: true, toneMapper: effects.toneMapper,
                           anamorphicGlare: effects.anamorphicGlare, chromaticAberration: effects.chromaticAberration,
                           vignetteIntensity: effects.vignetteIntensity, colorLook: effects.colorLook, filmGrain: effects.filmGrain)
+        let light = glow != nil && transparent && packet.filmColor == nil ? try encodeLight(of: linear, packet: packet, commands: commands) : nil
         commands.commit()
         try finish(commands) { $0 }
         if let color = packet.filmColor {
             var drawn = pixels
             drawn.withUnsafeMutableBytes { linear.getBytes($0.baseAddress!, bytesPerRow: width * 16, from: region, mipmapLevel: 0) }
-            return color.displayRGBA8(drawn, premultiplied: true)
+            var bytes = color.displayRGBA8(drawn, premultiplied: true)
+            if glow != nil, transparent { GlowPicture.uncover(&bytes, light: color.lightRGBA8(drawn)) }
+            return bytes
         }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         bytes.withUnsafeMutableBytes { output.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: region, mipmapLevel: 0) }
+        if let light { GlowPicture.uncover(&bytes, light: self.bytes(of: light)) }
         return bytes
     }
 
     public func finishedPNG(_ picture: LightMixPicture, mixes: [String: LightMix], look packet: RenderPacket, denoise: Bool,
-                            transparentBackground: Bool = false) throws -> Data {
-        try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: finished(picture, mixes: mixes, look: packet, denoise: denoise, transparentBackground: transparentBackground),
+                            sceneGlow: Bool = true, transparentBackground: Bool = false) throws -> Data {
+        try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: finished(picture, mixes: mixes, look: packet, denoise: denoise, sceneGlow: sceneGlow, transparentBackground: transparentBackground),
                                             width: picture.width, height: picture.height,
                                             transparentBackground: transparentBackground || packet.environment.preset == .transparent)
     }

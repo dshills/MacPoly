@@ -10529,6 +10529,10 @@
             "description" : "For source: scene name or UUID.",
             "type" : "string"
           },
+          "sceneGlow" : {
+            "description" : "Path tracer: the scene's glow. Default from the project, or true.",
+            "type" : "boolean"
+          },
           "settings" : {
             "properties" : {
 
@@ -10644,6 +10648,10 @@
           "samples" : {
             "description" : "Raster samples: 1 or 4.",
             "type" : "integer"
+          },
+          "sceneGlow" : {
+            "description" : "Path tracer: the scene's glow, as in the live view. Default from the project, or true.",
+            "type" : "boolean"
           },
           "shots" : {
             "description" : "For create.",
@@ -11735,7 +11743,7 @@
             "type" : "number"
           },
           "intensity" : {
-            "description" : "Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.",
+            "description" : "Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene.",
             "type" : "number"
           },
           "kind" : {
@@ -12439,7 +12447,7 @@
             "type" : "number"
           },
           "axis" : {
-            "description" : "Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x).",
+            "description" : "Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x).",
             "enum" : [
               "x",
               "y",
@@ -12643,7 +12651,7 @@
             "type" : "boolean"
           },
           "points" : {
-            "description" : "Bevel: cut the corners where edges meet instead of the edges (default false).",
+            "description" : "Bevel: cut corners instead of edges (default false).",
             "type" : "boolean"
           },
           "preserveBoundaries" : {
@@ -12701,7 +12709,7 @@
             "type" : "number"
           },
           "spacing" : {
-            "description" : "curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.",
+            "description" : "curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve.",
             "enum" : [
               "count",
               "distance",
@@ -12774,7 +12782,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object."
+      "summary" : "Add a non-destructive modifier to a mesh object. See kind."
     },
     {
       "changes" : true,
@@ -12908,11 +12916,11 @@
             "type" : "array"
           },
           "clearcoat" : {
-            "description" : "Clearcoat factor in [0, 1].",
+            "description" : "Clearcoat, 0 to 1.",
             "type" : "number"
           },
           "clearcoatRoughness" : {
-            "description" : "Clearcoat roughness in [0, 1].",
+            "description" : "Clearcoat roughness, 0 to 1.",
             "type" : "number"
           },
           "dispersion" : {
@@ -12941,11 +12949,11 @@
             "type" : "number"
           },
           "iridescenceThicknessNM" : {
-            "description" : "Thin-film thickness in nanometers [100..1200] (default 420.0).",
+            "description" : "Film thickness in nanometers, 100 to 1200 (default 420).",
             "type" : "number"
           },
           "metallic" : {
-            "description" : "Metallic factor in [0, 1].",
+            "description" : "Metallic, 0 to 1.",
             "type" : "number"
           },
           "name" : {
@@ -12971,7 +12979,7 @@
             "type" : "string"
           },
           "roughness" : {
-            "description" : "Roughness factor in [0, 1].",
+            "description" : "Roughness, 0 to 1.",
             "type" : "number"
           },
           "subsurface" : {
@@ -12988,7 +12996,7 @@
             "type" : "array"
           },
           "surfacePattern" : {
-            "description" : "Built-in surface pattern that needs no texture (default 'none').",
+            "description" : "Pattern that needs no texture (default none).",
             "enum" : [
               "none",
               "marble",
@@ -13085,7 +13093,7 @@
             "type" : "number"
           },
           "backgroundColor" : {
-            "description" : "Linear RGB background color [r,g,b].",
+            "description" : "Background, linear [r,g,b].",
             "items" : {
               "type" : "number"
             },
@@ -13094,23 +13102,27 @@
             "type" : "array"
           },
           "exposureStops" : {
-            "description" : "Exposure compensation in EV stops.",
+            "description" : "Exposure in EV stops.",
             "type" : "number"
           },
+          "fullSkyLight" : {
+            "description" : "Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies.",
+            "type" : "boolean"
+          },
           "hdriBackgroundBlur" : {
-            "description" : "HDRI skybox blur factor in [0, 1].",
+            "description" : "HDRI blur, 0 to 1.",
             "type" : "number"
           },
           "hdriRotationDegrees" : {
-            "description" : "HDRI dome azimuth rotation in degrees.",
+            "description" : "HDRI turn in degrees.",
             "type" : "number"
           },
           "hdriVisibleInBackground" : {
-            "description" : "Display HDRI dome in the background.",
+            "description" : "Show the HDRI in the background.",
             "type" : "boolean"
           },
           "preset" : {
-            "description" : "Environment lighting preset.",
+            "description" : "Lighting preset.",
             "enum" : [
               "studio",
               "daylight",
@@ -13140,7 +13152,7 @@
             "type" : "boolean"
           },
           "waterLight" : {
-            "description" : "Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.",
+            "description" : "Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33.",
             "type" : "number"
           }
         },
@@ -13759,6 +13771,10 @@
             "description" : "For raster: 1 or 4 (default 1).",
             "type" : "integer"
           },
+          "sceneGlow" : {
+            "description" : "Path tracer: the scene's glow. Default from the project, or true.",
+            "type" : "boolean"
+          },
           "shadingMode" : {
             "description" : "Default sceneLit.",
             "enum" : [
@@ -13823,7 +13839,7 @@
             "type" : "string"
           },
           "frame" : {
-            "description" : "Animation frame to render (default 0).",
+            "description" : "Default 0.",
             "type" : "integer"
           },
           "height" : {
@@ -13835,7 +13851,7 @@
             "type" : "boolean"
           },
           "outputPath" : {
-            "description" : "Optional file path to save the contact sheet PNG.",
+            "description" : "File path for the PNG.",
             "type" : "string"
           },
           "samples" : {
@@ -13937,6 +13953,10 @@
             "description" : "Samples per pixel: 1 or 4 (default 1).",
             "type" : "integer"
           },
+          "sceneGlow" : {
+            "description" : "Path tracer: the scene's glow, as in the live view. Default from the project, or true.",
+            "type" : "boolean"
+          },
           "shadingMode" : {
             "description" : "Shading mode (default sceneLit).",
             "enum" : [
@@ -13977,14 +13997,14 @@
       "settings" : {
         "properties" : {
           "allowLoss" : {
-            "description" : "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).",
+            "description" : "Approved losses: lighting, optics, materials, animation, hierarchy or all.",
             "items" : {
               "type" : "string"
             },
             "type" : "array"
           },
           "blinking" : {
-            "description" : "Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.",
+            "description" : "Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.",
             "type" : "boolean"
           },
           "motionPivots" : {
@@ -14017,7 +14037,7 @@
       "settings" : {
         "properties" : {
           "allowLoss" : {
-            "description" : "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).",
+            "description" : "Approved losses: lighting, optics, materials, animation, hierarchy or all.",
             "items" : {
               "type" : "string"
             },
@@ -14077,7 +14097,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package."
+      "summary" : "Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit."
     },
     {
       "changes" : true,
@@ -16559,7 +16579,7 @@
             "type" : "string"
           },
           "distanceScale" : {
-            "description" : "Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.",
+            "description" : "Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says.",
             "type" : "number"
           },
           "elevationDegrees" : {

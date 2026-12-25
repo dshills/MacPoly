@@ -85,6 +85,7 @@ internal struct RenderOptions: Sendable, Equatable {
     let pathTracerSPP: Int?
     let pathTracerBounces: Int?
     let pathTracerDenoise: Bool?
+    let pathTracerGlow: Bool?
     let pathTracerShutter: Double?
     /// Left, top, width and height of the part to render, from 0 to 1.
     var region: [Double]? = nil
@@ -583,6 +584,7 @@ internal enum CLIArgumentParser {
         var pathTracerSPP: Int?
         var pathTracerBounces: Int?
         var pathTracerDenoise: Bool?
+        var pathTracerGlow: Bool?
         var pathTracerShutter: Double?
         var region: [Double]?
         var pathTracerApertureFStop: Double?
@@ -808,6 +810,18 @@ internal enum CLIArgumentParser {
                     }
                     pathTracerDenoise = false
 
+                case "--no-glow":
+                    guard inlineValue == nil else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.unexpected_value",
+                            message: "Flag '--no-glow' does not take a value.",
+                            suggestedAction: "Pass '--no-glow' without a value.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    pathTracerGlow = false
+
                 case "--shutter":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
                     guard let parsed = Double(val), parsed == 0 || (0.1...1).contains(parsed) else {
@@ -1023,6 +1037,7 @@ internal enum CLIArgumentParser {
             pathTracerSPP: pathTracerSPP,
             pathTracerBounces: pathTracerBounces,
             pathTracerDenoise: pathTracerDenoise,
+            pathTracerGlow: pathTracerGlow,
             pathTracerShutter: pathTracerShutter,
             region: region,
             pathTracerApertureFStop: pathTracerApertureFStop,
@@ -1261,7 +1276,7 @@ internal enum CLIArgumentParser {
                    (--frame <N> | --range <start:end>) --output <path>
                    [--engine <raster|pathtracer>] [--format <png|mp4|hevc|prores|prores4444>]
                    [--camera <name|uuid>] [--size <HD|4K|8K|16K> | --width <W> --height <H>]
-                   [--samples <1|4>] [--estimate] [--spp <N>] [--bounces <N>] [--no-denoise] [--shutter <F>]
+                   [--samples <1|4>] [--estimate] [--spp <N>] [--bounces <N>] [--no-denoise] [--no-glow] [--shutter <F>]
                    [--region <x,y,w,h>]
                    [--dof-fstop <F>] [--focus-distance <meters>] [--aov-dir <dir>]
                    [--transparent] [--view-light <name>] [--resume | --overwrite] [--prefix <name>] [--json]
@@ -1286,6 +1301,7 @@ internal enum CLIArgumentParser {
               --spp <N>                 Path tracer samples per pixel (1...4096, default: the project's, or 32).
               --bounces <N>             Path tracer maximum light bounces (1...16, default: the project's, or 6).
               --no-denoise              Path tracer: keep the noise instead of cleaning the picture.
+              --no-glow                 Path tracer: leave out the glow of the scene's look.
               --shutter <F>             Path tracer motion blur: part of a frame that the shutter is open
                                         (0.1...1, 0 = off, default: the project's). Blurs moving objects and cameras.
               --region <x,y,w,h>        Render only a part of a single picture: left, top, width and height,

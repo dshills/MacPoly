@@ -952,6 +952,19 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         if let ptResult = traced {
             resolvedLinearSource = ptResult.linearTexture
+            var glow = PostProcessSettings()
+            let look = packet.environment.postProcess
+            (glow.bloomEnabled, glow.bloomThreshold, glow.bloomIntensity, glow.bloomSpread) =
+                (look.bloomEnabled, look.bloomThreshold, look.bloomIntensity, look.bloomSpread)
+            // Finished pictures darken their corners a little less than this step does.
+            glow.vignetteIntensity = look.vignetteIntensity * 0.42 / 0.45
+            if look.bloomEnabled || look.vignetteIntensity > 1e-4, small != nil || ensurePostProcessTargets(width: drawableW, height: drawableH),
+               let pA = small?.postA ?? postHDRTextureA, let pB = small?.postB ?? postHDRTextureB,
+               let bA = small?.bloomA ?? postBloomHalfA, let bB = small?.bloomB ?? postBloomHalfB {
+                resolvedLinearSource = encoder.encodeHDRPostProcess(
+                    commandBuffer: cmdBuf, linearSource: resolvedLinearSource, depthSource: sceneDepth, postTargetA: pA, postTargetB: pB,
+                    bloomHalfA: bA, bloomHalfB: bB, packet: packet, effects: glow, glowByHeight: true)
+            }
             metrics.drawCalls = 1
             metrics.triangleCount = packet.stats.visibleTriangleCount
         } else if let settled = refiner?.finished {

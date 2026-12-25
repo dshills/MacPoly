@@ -2488,6 +2488,18 @@ public struct InspectorView: View {
                 .accessibilityLabel("Show HDRI Skybox")
                 .accessibilityIdentifier("macpoly.inspector.env.showSkybox")
 
+                Toggle("Full sunlight from the sky", isOn: Binding(
+                    get: { env.fullSkyLight },
+                    set: { v in
+                        var copy = env
+                        copy.fullSkyLight = v
+                        _ = editorState.commit(.updateEnvironment(copy))
+                    }
+                ))
+                .font(.caption)
+                .help("Realistic pictures get all the light of a sun in the sky, with less grain. Off keeps the darker look of older projects.")
+                .accessibilityIdentifier("macpoly.inspector.env.fullSkyLight")
+
                 HStack {
                     Text("Turn sky")
                         .font(.caption)

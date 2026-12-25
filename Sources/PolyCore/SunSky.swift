@@ -99,6 +99,17 @@ public extension EnvironmentSettings {
 }
 
 public extension DocumentSnapshot {
+    /// Loads a sky picture and shows it, as one step. It has no earlier look to keep, so it gives all its sunlight in older projects too.
+    func commandToUse(picture: ImageResource) -> DocumentCommand {
+        var next = environment
+        next.hdriImageID = picture.id
+        next.hdriVisibleInBackground = true
+        next.fullSkyLight = true
+        // Like a painted sky, it takes the place of a calculated one, which would hide it.
+        next.sunSky = nil
+        return .batch(commands: [.addImage(image: picture), .updateEnvironment(next)], label: "Use Sky Picture")
+    }
+
     /// Shows this sky behind the scene. The first one takes over a sun light from the scene, or brings its own.
     func commandToUse(_ sky: SunSky) -> DocumentCommand {
         var sky = sky, next = environment, commands = [DocumentCommand]()

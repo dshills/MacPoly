@@ -105,6 +105,34 @@ final class QuickKernelTests: XCTestCase {
         }
     }
 
+    /// A sky with a round sun in it. The kernels aim at it, on matte, shiny and thin surfaces, on the first and on later steps.
+    func testASkyWithABrightSun() throws {
+        let columns = 256, rows = 128, sun = simd_normalize(SIMD3<Float>(0.5, 0.6, 0.6))
+        var cells = [Float](repeating: 0.05, count: columns * rows * 4)
+        for y in 0..<rows {
+            for x in 0..<columns {
+                let theta = (Float(y) + 0.5) / Float(rows) * .pi, phi = ((Float(x) + 0.5) / Float(columns) - 0.5) * 2 * .pi
+                guard simd_dot(SIMD3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi)), sun) > cos(Float.pi / 9) else { continue }
+                for c in 0..<3 { cells[(y * columns + x) * 4 + c] = 1 }
+            }
+        }
+        let image = PolyCore.ImageResource(name: "Sun.hdr", format: .hdr, width: columns, height: rows,
+                                           encodedBytes: try HDRILoader.encodeRadianceHDR(width: columns, height: rows, float32RGBA: cells))
+        var leaf = MaterialResource(name: "Leaf", baseColorFactor: [0.4, 0.6, 0.2, 1], roughnessFactor: 0.6)
+        leaf.subsurfaceFactor = 0.8
+        for ball in [MaterialResource(name: "Metal", baseColorFactor: [0.9, 0.7, 0.3, 1], metallicFactor: 1, roughnessFactor: 0.35), leaf] {
+            for realistic in [false, true] {
+                try check("sun in the sky, \(ball.name), realistic \(realistic)", room(ball, lamps: []) {
+                    $0.realisticSurfaces = realistic
+                    $0.images[image.id] = image
+                    $0.environment.hdriImageID = image.id
+                    $0.environment.ambientIntensity = 1
+                    $0.environment.fullSkyLight = true
+                }, allowed: 0.08)
+            }
+        }
+    }
+
     func testCutoutsAndSeeThroughSurfaces() throws {
         var veil = MaterialResource(name: "Veil", baseColorFactor: [0.3, 0.6, 0.9, 0.4], roughnessFactor: 0.8)
         veil.alphaMode = .blend

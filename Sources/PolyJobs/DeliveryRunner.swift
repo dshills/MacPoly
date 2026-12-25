@@ -80,8 +80,11 @@ public enum DeliveryRunner {
             let schedule = composite.schedule
             let shots = Dictionary(uniqueKeysWithValues: plan.shots.map { ($0.name, $0) })
             let documentHash = snapshot.semanticHash()
+            // Realistic frames had no glow before, so a delivery must not go on with them.
+            let look = snapshot.environment.postProcess
+            let glow = backend.engineKind == .pathTracer && look.bloomEnabled && look.bloomIntensity > 0 ? "/glow-1" : ""
             let frozen = FrozenDelivery(plan: plan,
-                renderer: "\(backend.rendererBuild)/\(backend.engineName)/delivery-1",
+                renderer: "\(backend.rendererBuild)/\(backend.engineName)/delivery-1" + glow,
                 source: documentHash, packageInventory: packageHash, dependencies: composite.dependencies,
                 tasks: schedule.tasks)
             let directory = published ? files.final : files.stage
@@ -108,7 +111,7 @@ public enum DeliveryRunner {
             if published || pending {
                 let previous = try DeliveryFiles.decode(DeliveryManifest.self, at: metadata, limit: 128 << 20)
                 guard previous.source == frozen && (!published || previous.complete) else {
-                    throw DeliveryError("Stale delivery. Package, dependency, renderer or settings changed. Choose a new generation.")
+                    throw DeliveryError("Stale delivery. Package, dependency, renderer or settings changed. The finished files are untouched. Choose a new generation.")
                 }
                 old = previous
             } else {

@@ -82,6 +82,23 @@ final class SunSkyTests: XCTestCase {
         XCTAssertNotEqual(old.fingerprint, new.fingerprint)
     }
 
+    /// A picture loaded into an older project gives all its sunlight, and takes the place of a calculated sky. One undo takes back all of it.
+    func testLoadingASkyPictureIsOneStep() throws {
+        let empty = DocumentSnapshot.makeEmpty(), old = try run(empty, empty.commandToUse(SunSky()))
+        XCTAssertFalse(old.environment.fullSkyLight)
+        let picture = ImageResource(name: "Noon.hdr", format: .hdr, width: 2, height: 1, encodedBytes: Data([1, 2, 3]))
+        let history = TransactionHistory(initialSnapshot: old)
+        guard case .committed = history.commit(command: old.commandToUse(picture: picture)) else { return XCTFail("The picture was not loaded.") }
+        let new = history.currentSnapshot
+        XCTAssertEqual(new.environment.hdriImageID, picture.id)
+        XCTAssertNotNil(new.images[picture.id])
+        XCTAssertTrue(new.environment.fullSkyLight && new.environment.hdriVisibleInBackground)
+        XCTAssertNil(new.environment.sunSky)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.environment, old.environment)
+        XCTAssertNil(history.currentSnapshot.images[picture.id])
+    }
+
     func testSkyBringsASunAndLetsItGo() throws {
         let empty = DocumentSnapshot.makeEmpty()
         let lit = try run(empty, empty.commandToUse(SunSky()))

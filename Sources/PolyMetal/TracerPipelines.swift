@@ -28,6 +28,8 @@ final class TracingKernel: @unchecked Sendable {
         static let envEffects = Needs(rawValue: 1 << 9)
         /// Primary visibility audit is active.
         static let audit = Needs(rawValue: 1 << 10)
+        /// Parts of the sky are far brighter than the rest.
+        static let aimedSky = Needs(rawValue: 1 << 11)
     }
 
     let plain: any MTLComputePipelineState
@@ -62,11 +64,12 @@ final class TracingKernel: @unchecked Sendable {
         var extendedBSDF = needs.contains(.extendedBSDF)
         var envEffects = needs.contains(.envEffects)
         var audit = needs.contains(.audit)
+        var aimedSky = needs.contains(.aimedSky)
         let constants = MTLFunctionConstantValues()
         constants.setConstantValue(&settlingTies, type: .bool, index: 0)
         constants.setConstantValue(&shapedLights, type: .bool, index: 1)
         constants.setConstantValue(&lightGroups, type: .bool, index: 2)
-        constants.setConstantValue(&patterns, type: .bool, index: 3)
+        constants.setConstantValue(&aimedSky, type: .bool, index: 3)
         constants.setConstantValue(&realSize, type: .bool, index: 4)
         constants.setConstantValue(&drawn, type: .bool, index: 5)
         constants.setConstantValue(&passes, type: .bool, index: 6)
@@ -74,6 +77,7 @@ final class TracingKernel: @unchecked Sendable {
         constants.setConstantValue(&extendedBSDF, type: .bool, index: 8)
         constants.setConstantValue(&envEffects, type: .bool, index: 9)
         constants.setConstantValue(&audit, type: .bool, index: 10)
+        constants.setConstantValue(&patterns, type: .bool, index: 11)
         guard let function = try? library.makeFunction(name: "pathtrace_rows_kernel", constantValues: constants) else {
             throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
         }
@@ -121,7 +125,7 @@ final class WavefrontPipelines: @unchecked Sendable {
     }
 
     func bounce0(for needs: TracingKernel.Needs) throws -> any MTLComputePipelineState {
-        let key = needs.intersection([.settlingTies, .shapedLights, .patterns, .alphaShadow, .extendedBSDF, .envEffects])
+        let key = needs.intersection([.settlingTies, .shapedLights, .patterns, .alphaShadow, .extendedBSDF, .envEffects, .aimedSky])
         return try lookup(name: "wf_bounce0", key: key, cache: bounce0Cache)
     }
 
@@ -136,7 +140,7 @@ final class WavefrontPipelines: @unchecked Sendable {
     }
 
     func shade(for needs: TracingKernel.Needs) throws -> any MTLComputePipelineState {
-        let key = needs.intersection([.shapedLights, .patterns, .extendedBSDF, .envEffects])
+        let key = needs.intersection([.shapedLights, .patterns, .extendedBSDF, .envEffects, .aimedSky])
         return try lookup(name: "wf_shade", key: key, cache: shadeCache)
     }
 
@@ -179,11 +183,12 @@ final class WavefrontPipelines: @unchecked Sendable {
         var extendedBSDF = needs.contains(.extendedBSDF)
         var envEffects = needs.contains(.envEffects)
         var audit = needs.contains(.audit)
+        var aimedSky = needs.contains(.aimedSky)
         let constants = MTLFunctionConstantValues()
         constants.setConstantValue(&settlingTies, type: .bool, index: 0)
         constants.setConstantValue(&shapedLights, type: .bool, index: 1)
         constants.setConstantValue(&lightGroups, type: .bool, index: 2)
-        constants.setConstantValue(&patterns, type: .bool, index: 3)
+        constants.setConstantValue(&aimedSky, type: .bool, index: 3)
         constants.setConstantValue(&realSize, type: .bool, index: 4)
         constants.setConstantValue(&drawn, type: .bool, index: 5)
         constants.setConstantValue(&passes, type: .bool, index: 6)
@@ -191,6 +196,7 @@ final class WavefrontPipelines: @unchecked Sendable {
         constants.setConstantValue(&extendedBSDF, type: .bool, index: 8)
         constants.setConstantValue(&envEffects, type: .bool, index: 9)
         constants.setConstantValue(&audit, type: .bool, index: 10)
+        constants.setConstantValue(&patterns, type: .bool, index: 11)
         return constants
     }
 }
