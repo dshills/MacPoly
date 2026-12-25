@@ -76,6 +76,7 @@ public struct HairHead: Sendable {
     private let radii: [Double]
     /// How low hair starts around the head, in degrees. Where hair is painted on the forehead, it starts at the edge of the paint.
     private let line: [Double]
+    private let paintLine: [Double]
     /// How far down a fringe goes: just above the brows when they are raised, or above the eyes of a head without brows.
     let brow: Double
     private static let turns = 48, tilts = 25
@@ -141,6 +142,7 @@ public struct HairHead: Sendable {
 
         let space = place
         var edge = (0..<Self.turns).map { HairGrowth.hairline(Double($0) / Double(Self.turns) * 2 * .pi) }
+        var under = edge
         for i in 0..<Self.turns where !marked.isEmpty {
             let turn = Double(i) / Double(Self.turns) * 2 * .pi, off = abs(atan2(sin(turn), cos(turn))) * 180 / .pi
             func isMarked(_ tilt: Double) -> Bool {
@@ -151,11 +153,19 @@ public struct HairHead: Sendable {
             // Down to the edge of the paint, but never over the eyes, and not below the jaw or the nape.
             let lowest = off < 62 ? -8.0 : off < 115 ? -40 : -58
             while edge[i] > lowest, isMarked(edge[i] - 1) { edge[i] -= 1 }
+            under[i] = edge[i]
+            while under[i] > -72, isMarked(under[i] - 1) { under[i] -= 1 }
         }
         line = edge
+        paintLine = under
     }
 
-    func hairline(_ turn: Double) -> Double {
+    func hairline(_ turn: Double) -> Double { Self.along(line, turn) }
+
+    /// Where the painted hair of the head ends, which can be lower than hair grows.
+    func paint(_ turn: Double) -> Double { Self.along(paintLine, turn) }
+
+    private static func along(_ line: [Double], _ turn: Double) -> Double {
         let at = turn / (2 * .pi), a = (at - at.rounded(.down)) * Double(Self.turns), i = Int(a) % Self.turns
         return line[i] + (line[(i + 1) % Self.turns] - line[i]) * (a - a.rounded(.down))
     }

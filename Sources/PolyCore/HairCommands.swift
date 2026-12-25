@@ -136,8 +136,8 @@ public extension DocumentSnapshot {
                     commands.append(.updateMaterial(material: roots))
                 }
             } else {
-                // The live view lays a gray haze over rough surfaces, so roots are smooth and mirror almost nothing.
-                var roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.4, ior: 1.05)
+                // Roots are matt, or lamps glint through the hair as white flecks. They hardly bend light, so they mirror almost nothing.
+                var roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.85, ior: 1.05)
                 roots.colorLink = link
                 commands.append(.createMaterial(material: roots))
                 slots = [hair, slots.count > 1 ? slots[1] : nil, roots.id]
