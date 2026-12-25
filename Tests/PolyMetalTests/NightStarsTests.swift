@@ -82,6 +82,10 @@ final class NightStarsTests: XCTestCase {
 
     func testOnlyNightSkiesHaveStars() {
         XCTAssertEqual(EnvironmentPreset.allCases.filter { NightStars.number(of: $0) > 0 }.count, 5)
+        var dusk = sky(.studio).environment
+        dusk.sunSky = SunSky(placement: .angles(elevation: -10, azimuth: 270))
+        XCTAssertEqual(dusk.forRendering.preset, .imperialTwilight)
+        XCTAssertEqual(NightStars.visible(true, dusk.forRendering, images: [:]), 1)
         XCTAssertEqual(NightStars.visible(false, sky(.auroraNight).environment, images: [:]), 0)
         XCTAssertEqual(NightStars.visible(true, sky(.daylight).environment, images: [:]), 1)
         XCTAssertEqual(NightStars.visible(true, sky(.auroraNight).environment, images: [:]), 2)
