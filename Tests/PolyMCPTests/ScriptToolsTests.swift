@@ -314,7 +314,8 @@ final class ScriptToolsTests: XCTestCase {
             }
         }
         // A tool that is new here can reach a file. Read its code before adding it.
-        XCTAssertEqual(tried, ["bake_maps.outputPath", "image_add.path", "mesh_sculpt_stroke.stampPath", "motion_cache.path", "move_transfer.path",
+        XCTAssertEqual(tried, ["bake_maps.outputPath", "image_add.path", "light_edit.picturePath", "light_edit.profilePath", "light_mix.outputPath",
+                               "mesh_sculpt_stroke.stampPath", "motion_cache.path", "move_transfer.path",
                                "render_frame.aovDir", "render_frame.outputPath", "render_multiview_contact_sheet.outputPath", "render_pathtraced_contact_sheet.outputPath",
                                "scene_export_camera_presets_json.outputPath", "scene_reference_picture.path"])
     }

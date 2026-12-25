@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import PolyCore
+import PolyMetal
 import SwiftUI
 
 /// Pictures of the light settings for each kind of light, at the width of the inspector.
@@ -91,6 +92,48 @@ extension InterfacePicture {
             window.styleMask = [.borderless]
             window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
             window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 20, y: InterfaceSnapshots.origin.y + 10, width: 1320, height: 720), display: true)
+            window.isReleasedWhenClosed = false
+            window.orderFront(nil)
+        }
+    }
+
+    /// The Mix Lights window with a rendered picture, and before any light has a group.
+    static let lightMix: [InterfacePicture] = [
+        lightMix("start", light: false), lightMix("start", light: true), lightMix("mixed", light: false), lightMix("mixed", light: true), lightMix("small", light: false)
+    ]
+
+    private static func lightMix(_ step: String, light: Bool) -> InterfacePicture {
+        let isSmall = step == "small", look: StudioAppearance = light ? .light : .dark
+        return InterfacePicture("light-mix-\(step)" + (light ? "-light" : ""), size: isSmall ? NSSize(width: 1024, height: 700) : NSSize(width: 1240, height: 800),
+                                appearance: look, settle: 1500) { _ in
+            let document = MacPolyDocument(template: .defaultScene), state = document.editorState
+            lightDocuments = [document]
+            let palette = UserPreferences.shared.appearance.palette(scheme: light ? .light : .dark)
+            let session = LightMixSession()
+            if step != "start" {
+                let root = state.snapshot.rootCollectionID
+                let lamps: [(String, LightData, SIMD3<Double>)] = [
+                    ("Lantern", LightData(kind: .point, color: [1, 0.62, 0.3], intensity: 26, shaping: .init(sourceRadius: 0.15, group: "Lanterns")), [-2, 1.6, 1.6]),
+                    ("Lantern 2", LightData(kind: .point, color: [1, 0.62, 0.3], intensity: 18, shaping: .init(sourceRadius: 0.15, group: "Lanterns")), [1.4, 0.9, 2.2]),
+                    ("Moon", LightData(kind: .point, color: [0.45, 0.6, 1], intensity: 60, shaping: .init(sourceRadius: 0.4, group: "Moonlight")), [2.4, 3.4, -1.6])
+                ]
+                var commands = [DocumentCommand]()
+                for (name, data, place) in lamps {
+                    let object = SceneObject(name: name, collectionID: root, transform: Transform(translation: place), kind: .light(data))
+                    commands.append(.addObject(object: object))
+                }
+                guard state.commit(.batch(commands: commands, label: "Lamps")) else { throw CocoaError(.coderInvalidValue) }
+                session.render(QuickRenderRequest(editor: state, useCamera: true, supportsTracing: true), scale: 0.4)
+                for _ in 0..<1200 where session.names.isEmpty && session.message == nil { try await Task.sleep(for: .milliseconds(100)) }
+                guard !session.names.isEmpty else { throw CocoaError(.coderInvalidValue) }
+                session.mixes = ["Lanterns": LightMix(stops: 1.3), "Moonlight": LightMix(stops: -0.7, tint: [0.7, 0.85, 1])]
+            }
+            let host = NSHostingController(rootView: LightMixSheet(editor: state, session: session)
+                .environment(\.studioColors, palette).tint(palette.accent))
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.borderless]
+            window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
+            window.setFrame(NSRect(x: InterfaceSnapshots.origin.x + 20, y: InterfaceSnapshots.origin.y + 10, width: isSmall ? 940 : 1120, height: isSmall ? 600 : 700), display: true)
             window.isReleasedWhenClosed = false
             window.orderFront(nil)
         }
