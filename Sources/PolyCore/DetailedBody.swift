@@ -346,7 +346,7 @@ extension DetailedBody {
         let form = shape.face.brow, isAnime = shape.face.isAnime
         for i in 0...steps {
             let t = Double(i) / Double(steps), x = form.inner.x + (form.outer.x - form.inner.x) * t
-            let y = isAnime ? mixd(form.inner.y, form.outer.y, t) + form.peak * sin(.pi * pow(t, 1.35)) : 0.604 + 0.017 * sin(t * 2.7) - 0.010 * t * t, half = form.thick * (isAnime ? max(0.05, pow(1 - t, 0.55)) * ease(-0.05, 0.26, t) : (1 - 0.75 * t * t) * ease(-0.07, 0.18, t))
+            let y = isAnime ? mixd(form.inner.y, form.outer.y, t) + form.peak * sin(.pi * pow(t, 1.35)) : 0.604 + 0.017 * sin(t * 2.7) - 0.010 * t * t, half = form.thick * (isAnime ? max(0.05, pow(1 - t, 0.55)) * max(0.10, ease(-0.02, 0.34, t)) : (1 - 0.75 * t * t) * ease(-0.07, 0.18, t))
             let c = hit(shape.head, [sign * u * x * 0.6, shape.s.chin + u * y, 0], simd_normalize([sign * x * 0.55, 0, 0.33]), u), out = shape.out(c)
             for (up, off) in profile { piece.points.append(c + V(0, up * half * u, 0) + out * (off * u)) }
         }
