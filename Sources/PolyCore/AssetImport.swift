@@ -55,9 +55,12 @@ public struct AssetImport: Sendable {
     public struct Slot: Hashable, Sendable {
         public let objectID: ObjectID
         public let index: Int
-        public init(objectID: ObjectID, index: Int) {
+        /// How deep the shape is there, from `ColorDepthFit`. Honey and other materials with a color depth are fitted to it.
+        public let depth: Double?
+        public init(objectID: ObjectID, index: Int, depth: Double? = nil) {
             self.objectID = objectID
             self.index = index
+            self.depth = depth
         }
     }
 
@@ -91,8 +94,14 @@ public struct AssetImport: Sendable {
             let link = destination.libraryLinks[index], extract = try AssetExtract(target, from: source)
             if target.kind == .material, destination.materials[link.localID(MaterialID(target.id))] != nil {
                 let id = link.localID(MaterialID(target.id))
-                try self.init(before: destination, after: destination, label: "Use “\(extract.name)”", object: nil, material: id,
-                              placement: placement, start: nil, slot: slot, notes: [])
+                var after = destination, notes = [String]()
+                // The link has one version of the material for everything that uses it.
+                if let depth = slot?.depth, let known = destination.materials[id], known.tintDepth > 0, !ColorDepthFit.fits(known, depth) {
+                    if !destination.uses(id), known.tintDepth == source.materials[MaterialID(target.id)]?.tintDepth { after.materials[id]?.tintDepth = depth }
+                    else { notes.append("It keeps its color depth, which other objects may share. Change “Color depth” in the material to make it paler or darker.") }
+                }
+                try self.init(before: destination, after: after, label: "Use “\(extract.name)”", object: nil, material: id,
+                              placement: placement, start: nil, slot: slot, notes: notes)
                 return
             }
             if let root = extract.root, destination.objects[link.localID(root)] != nil {
@@ -102,6 +111,12 @@ public struct AssetImport: Sendable {
             }
             // Its object was deleted here, so the old link has nothing left to update.
             before.libraryLinks.remove(at: index)
+        }
+        let depth = target.kind == .material ? slot?.depth.flatMap { depth in source.materials[MaterialID(target.id)].flatMap { $0.tintDepth > 0 ? depth : nil } } : nil
+        if method == .reuse, depth != nil {
+            // An earlier copy may have been fitted to another object. That alone does not make it a different material.
+            let id = LibraryNamespace(UUID(), reuseSource: source.documentID).map(MaterialID(target.id))
+            before.materials[id]?.tintDepth = source.materials[MaterialID(target.id)]?.tintDepth ?? 0
         }
         var mode: LibraryImport = switch method {
         case .reuse: .appendReuse
@@ -113,14 +128,20 @@ public struct AssetImport: Sendable {
             plan = try LibraryService.prepare(mode, source: source, asset: target, path: path, destination: before)
         } catch let error as LibraryError where error.isReuseConflict {
             mode = .append
+            before = destination
             plan = try LibraryService.prepare(mode, source: source, asset: target, path: path, destination: before)
             notes.append("Something it shares was changed here or in the library, so this copy has its own version.")
         }
         guard plan.conflicts.isEmpty else { throw LibraryError("Review the updates of this library before adding more from it.") }
         let extract = try AssetExtract(target, from: source)
         let root = extract.root.map(plan.namespace.map)
-        try self.init(before: destination, after: plan.transition.after, label: "Add “\(extract.name)”", object: root,
-                      material: target.kind == .material ? plan.namespace.map(MaterialID(target.id)) : nil, placement: placement,
+        var after = plan.transition.after, material = target.kind == .material ? plan.namespace.map(MaterialID(target.id)) : nil
+        if let id = material, let depth {
+            if case .appendReuse = mode, let known = destination.materials[id] { after.materials[id]?.tintDepth = known.tintDepth }
+            (after, material) = after.fitted(id, depth: depth)
+        }
+        try self.init(before: destination, after: after, label: "Add “\(extract.name)”", object: root,
+                      material: material, placement: placement,
                       start: extract.root.flatMap { extract.snapshot.objects[$0]?.transform.matrix }, slot: slot, notes: notes + plan.notes)
     }
 

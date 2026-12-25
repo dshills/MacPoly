@@ -87,6 +87,49 @@ final class TintDepthTests: XCTestCase {
         }
     }
 
+    /// Many files mark honey and glass as blended. When nothing about it fades, light goes through as in any clear material.
+    func testClearMaterialsThatBlendAreStillClear() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device)
+        let wall = MaterialResource(name: "Wall", baseColorFactor: [0, 0, 0, 1], roughnessFactor: 1, emissiveFactor: [0.6, 0.6, 0.6])
+        func color(_ edit: (inout MaterialResource) -> Void) throws -> SIMD3<Int> {
+            var amber = MaterialResource(name: "Amber", baseColorFactor: [0.8, 0.4, 0.1, 1], roughnessFactor: 0.01, transmissionFactor: 1, ior: 1.3)
+            amber.tintDepth = 0.4
+            edit(&amber)
+            let shot = packet(scene([(.cube(size: [6, 6, 0.1]), Transform(translation: [0, 0, -1]), wall), (.cube(size: [0.5, 0.5, 0.05]), .identity, amber)], realistic: true),
+                              from: [0, 0, 6], to: .zero, lens: 100, aspect: 1)
+            let bytes = try live.renderFrame(packet: shot, settings: RenderSettings(width: 64, height: 64)).rgba8SRGBBytes, at = (32 * 64 + 32) * 4
+            return SIMD3(Int(bytes[at]), Int(bytes[at + 1]), Int(bytes[at + 2]))
+        }
+        let clear = try color { _ in }, blended = try color { $0.alphaMode = .blend }, faded = try color { ($0.alphaMode, $0.baseColorFactor.w) = (.blend, 0.5) }
+        print("DEPTH clear \(clear), blended \(blended), half faded \(faded)")
+        for c in 0..<3 { XCTAssertEqual(blended[c], clear[c], accuracy: 1) }
+        XCTAssertGreaterThan(clear.z, 90, "A thin piece in front of a bright wall is pale")
+        XCTAssertNotEqual(faded, clear, "One that fades is still blended")
+    }
+
+    /// Glass whose alpha was tuned by hand is drawn as before: anything that fades a little, or may, stays blended.
+    func testGlassThatFadesStaysBlended() {
+        var glass = MaterialResource(name: "Facet", baseColorFactor: [0.9, 0.7, 0.8, 1], roughnessFactor: 0.02, alphaMode: .blend, transmissionFactor: 1)
+        XCTAssertFalse(SurfaceBinding.fades(glass))
+        XCTAssertTrue(SurfaceBinding.isClear(glass))
+        let edits: [(String, (inout MaterialResource) -> Void)] = [
+            ("alpha", { $0.baseColorFactor.w = 0.999 }), ("low alpha", { $0.baseColorFactor.w = 0.1 }),
+            ("picture", { $0.baseColorTexture = TextureBinding(imageID: ImageID()) }), ("nodes", { $0.shaderGraph = MaterialPreset.continuous.graph() }),
+            ("no transmission", { $0.transmissionFactor = 0 }),
+        ]
+        for (name, edit) in edits {
+            var changed = glass
+            edit(&changed)
+            XCTAssertTrue(SurfaceBinding.fades(changed), name)
+            XCTAssertFalse(SurfaceBinding.isClear(changed), name)
+        }
+        glass.alphaMode = .opaque
+        glass.baseColorFactor.w = 0.5
+        XCTAssertFalse(SurfaceBinding.fades(glass))
+        XCTAssertTrue(SurfaceBinding.isClear(glass))
+    }
+
     /// Only draws pictures.
     func testPicturesOfHoney() throws {
         let environment = ProcessInfo.processInfo.environment
