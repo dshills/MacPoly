@@ -111,7 +111,7 @@ def wheel(r, w, lugs=10, spokes=5):
     s = Part().join(prism([(.05, -.052), (rim - .035, -.032), (rim - .035, .032), (.05, .052)], .05), rot=(90, 0, 0), slot=CREAM)
     s.bend(lambda x, y, z: (x, y + h * (.50 if x < .1 else .36), z))
     for i in range(spokes): m.join(s, rot=(0, 360 * i / spokes, 0))
-    m.join(cylinder(.078, .10, 8, .055), (0, h * .32, 0), slot=ORANGE)
+    m.join(cylinder(.078, .10, 10, .055), (0, h * .32, 0), slot=ORANGE)
     return Part().join(m, rot=(0, 0, -90))
 
 
@@ -399,7 +399,8 @@ def shock(out, name, e, low, high, kind):
 
 # ---- Motion --------------------------------------------------------------
 FPS = 30
-ROLL = (8, 7)                                        # Turns of the front and rear wheels over the same way, 21.6 m: no slip, and both end where they began.
+ROLL = (3.2, 2.8)                                    # Turns of the front and rear wheels over the same way, 8.6 m: no slip. A wheel looks the same after each fifth of a turn, so both end where they began.
+# At most 11.5 degrees from picture to picture, below a third of the 36 between two blocks of the tread. Faster wheels seem to stand still or creep backward.
 
 
 def flow(keys, t):
@@ -426,7 +427,7 @@ def idle(f, n):
 
 def bump(way, side):
     """Height of the ground, never below zero, that repeats after one loop."""
-    return .042 * max(0, sin(tau * 5 * way + side * .9)) ** 2 + .034 * max(0, sin(tau * 8 * way + 2 - side * 1.4)) ** 2 + .020 * max(0, sin(tau * 13 * way + side)) ** 2
+    return .042 * max(0, sin(tau * 2 * way + side * .9)) ** 2 + .034 * max(0, sin(tau * 3 * way + 2 - side * 1.4)) ** 2 + .020 * max(0, sin(tau * 5 * way + side)) ** 2
 
 
 def drive(f, n):
@@ -442,12 +443,12 @@ AIR = dict(y=.27, pitch=2.0)                         # The pose in the air, in w
 
 def jump(f, n):
     return dict(y=flow([(0, 0), (6, -.13), (12, .16), (17, AIR["y"]), (n, AIR["y"])], f), pitch=flow([(0, 0), (6, -1.2), (12, 4.5), (18, 2.6), (n, AIR["pitch"])], f),
-                spin=(360 * 2 * f / n, 360 * 2 * f / n), flutter=waves(f / n, 3, 34), sway=flow([(0, 0), (6, 5), (13, -9), (n, 0)], f))
+                spin=(360 * .6 * f / n,) * 2, flutter=waves(f / n, 3, 34), sway=flow([(0, 0), (6, 5), (13, -9), (n, 0)], f))
 
 
 def landing(f, n):
     return dict(y=flow([(0, AIR["y"]), (4, -.13), (8, -.14), (14, .055), (20, -.035), (26, .012), (n, 0)], f), pitch=flow([(0, AIR["pitch"]), (4, 1.0), (9, -1.6), (15, .9), (21, -.4), (n, 0)], f),
-                spin=(360 * 2 * f / n, 360 * 2 * f / n), flutter=waves(f / n, 3, 30), sway=flow([(0, 0), (6, 13), (13, -8), (20, 4), (n, 0)], f))
+                spin=(360 * .8 * f / n,) * 2, flutter=waves(f / n, 3, 30), sway=flow([(0, 0), (6, 13), (13, -8), (20, 4), (n, 0)], f))
 
 
 def dune(f, n):
@@ -460,7 +461,7 @@ def dune(f, n):
     return dict(y=y, pitch=pitch, roll=roll, steer=steer, spin=(360 * ROLL[0] * t, 360 * ROLL[1] * t), flutter=waves(t, 9, 32), sway=flow([(0, -4), (16, 4), (26, -13), (40, 2), (52, 15), (60, -12), (70, 6), (80, -7), (n, -4)], f))
 
 
-CLIPS = {"Idle": (idle, 60, 1), "Drive": (drive, 96, 2), "Jump": (jump, 24, 1), "Landing": (landing, 32, 1), "Dune Bounce": (dune, 96, 2)}          # Motion, frames, step between keys.
+CLIPS = {"Idle": (idle, 60, 1), "Drive": (drive, 100, 2), "Jump": (jump, 24, 1), "Landing": (landing, 32, 1), "Dune Bounce": (dune, 100, 2)}          # Motion, frames, step between keys.
 
 
 def quaternion(degrees):
@@ -620,7 +621,7 @@ PAINT = {
     LEATHER: ((116, 68, 44), (58, 32, 32), (172, 112, 74), .66, 0.0, .50, None),
     GLASS:   ((255, 188, 84), (226, 120, 40), (255, 232, 160), .18, 0.0, 0.0, None),
     BLACK:   ((50, 48, 55), (26, 24, 32), (84, 82, 88), .75, 0.0, .40, None),
-    PLATE:   ((226, 208, 174), (180, 150, 122), (240, 226, 198), .50, 0.0, .60, (96, 74, 66)),
+    PLATE:   ((222, 198, 154), (176, 144, 112), (234, 214, 176), .78, 0.0, .60, (96, 74, 66)),
     FLAG:    ((244, 104, 24), (186, 56, 24), (255, 150, 60), .85, 0.0, 0.0, None)}
 STANDS = {"body": MIDDLE, "arm": .47, "arm up": .62, "upright": .43, "trailing": .50, "damper f": .46, "damper r": .56, "rod f": 1.0, "rod r": 1.27}
 FINER = {"wheel f": 1.35, "wheel r": 1.35, "antenna": .7, "steering": .8}
@@ -784,8 +785,22 @@ def rad(degrees): return degrees * pi / 180
 def blend(a, b, t): return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)
 
 
+# Where paint comes off: (place on the body, reach). Hands and boots at the side, stones at the front and before the rear wheels, tools at the engine.
+KNOCKS = (((.50, 1.12, .10), .24), ((.44, 1.04, .38), .16), ((.52, 1.14, -.44), .15), ((.72, .64, .22), .22), ((.74, .60, -.18), .15), ((.20, .56, 1.48), .22), ((.30, .84, 1.10), .13), ((.37, 1.60, .02), .13),
+          ((.66, .92, -.24), .15), ((.36, 1.24, -1.08), .18), ((.62, .94, -.02), .12), ((.10, .60, 1.72), .10), ((.40, 1.70, -.40), .10), ((0, 1.82, .0), .08))
+
+
+def knocks(kind, p):
+    """From 0, where nothing ever touches the paint, to 1."""
+    patchy = .5 + .7 * noise(p[0] * 7 + 5, p[1] * 7, p[2] * 7)
+    if kind == "body": return clamp(max(1.25 * (1 - length(sub((abs(p[0]), p[1] + MIDDLE, p[2]), at)) / reach) for at, reach in KNOCKS)) * clamp(patchy + .35)
+    if kind == "trailing": return clamp(smoothstep(-.30, -.55, p[2]) * smoothstep(-.95, -.62, p[2]) * patchy)
+    if kind[:5] == "wheel": return .55 * clamp(2.2 * noise(p[1] * 6 + 9, p[2] * 6, p[0] * 6) - .5)
+    return .7 * clamp(1.8 * noise(p[0] * 8, p[1] * 8 + 3, p[2] * 8) - .3)
+
+
 def wash(kind, slot, p, n, open_, mid):
-    """Soft colour at one spot: (red, green, blue, dust, open)."""
+    """Soft colour at one spot: (red, green, blue, dust, open, how often something hits here)."""
     base, dim, lit = PAINT[slot][:3]
     drift = fbm(p[0] * 3.1 + mid, p[1] * 3.1, p[2] * 3.1)
     if kind in STANDS:
@@ -802,7 +817,7 @@ def wash(kind, slot, p, n, open_, mid):
     c = blend(dim, base, clamp(light / .52, 0, 1)) if light < .52 else blend(base, lit, clamp((light - .52) / .55, 0, 1) * .8)
     if slot in (GLASS, FLAG, PLATE): dust *= .2
     dust = clamp(dust, 0, .8)
-    return (*blend(c, tuple(v * (.55 + .5 * light) for v in SAND), dust), dust, open_)
+    return (*blend(c, tuple(v * (.55 + .5 * light) for v in SAND), dust), dust, open_, knocks(kind, p))
 
 
 # ---- Livery: what is drawn on the parts, crisp ---------------------------
@@ -821,7 +836,10 @@ def sign(x, y):
     return "sun" if d < .56 and y > -.62 or (.70 < d < .95 and y > .02 and (atan2(y + .06, x) * 18 / tau) % 1 < .5) else None
 
 
-PLATE_INK, TEAL_INK, ORANGE_INK, CREAM_INK = (8, 52, 64), (18, 98, 106), (236, 98, 26), (250, 232, 198)
+NUMBER_INK, PLATE_INK, TEAL_INK, ORANGE_INK, CREAM_INK = (6, 14, 22), (8, 40, 52), (18, 98, 106), (236, 98, 26), (250, 232, 198)
+
+
+LAMPS = [((i - 2) * .172, 1.80 - .012 * (i - 2) ** 2, .095) for i in range(5)] + [(-.235, .915, .105), (.235, .915, .105)]
 
 
 def livery(kind, slot, n, tub):
@@ -832,10 +850,18 @@ def livery(kind, slot, n, tub):
             rim = max(abs(x) - .158, abs(v) * .105 - .093)
             if -.0055 < rim < 0: return PLATE_INK, .95, 0, None
             if hypot(abs(u) - .86, abs(v) - .78) * .105 < .0065: return (70, 66, 74), .9, .5, .4
-            d = min(stroke(u * 1.62, v, (.30, .50), (1.02, .50), .12), stroke(u * 1.62, v, (1.02, .50), (.56, -.56), .12))
-            if d < 0: return PLATE_INK, .95, .25, None
+            d = min(stroke(u * 1.62, v, (.26, .52), (1.04, .52), .17), stroke(u * 1.62, v, (1.04, .52), (.56, -.60), .17))
+            if d < 0: return NUMBER_INK, 1, .25, .92
             mark = sign((u + .42) / .40, v / .66)
             return ({"sun": ORANGE_INK, "rock": PLATE_INK}[mark], .95, .15, None) if mark else None
+        return draw
+    if slot == GLASS:
+        def draw(x, y, z):                           # A bright bulb in a golden reflector with fine ribs, and a dark ring. The last number is how strongly it shines.
+            q, a = min((hypot(x - cx, y + MIDDLE - cy) / r / .85, atan2(y + MIDDLE - cy, x - cx)) for cx, cy, r in LAMPS)
+            if q < .30: return blend((255, 250, 226), (255, 230, 160), q / .30), 1, 0, 1.0
+            if q < .37: return (170, 86, 28), 1, -.4, .10
+            if q < .80: return blend((255, 204, 100), (220, 116, 34), (q - .37) / .43), 1, .25 * sin(16 * a), lerp(.72, .26, (q - .37) / .43) * (.86 + .14 * sin(16 * a))
+            return blend((112, 54, 26), (58, 30, 24), (q - .80) / .20), 1, 0, .02
         return draw
     if kind[:4] == "flag":
         k = int(kind[-1]) - 1
@@ -873,7 +899,7 @@ def livery(kind, slot, n, tub):
                 d = hypot(max(q[0], 0), max(q[1], 0)) + min(max(q), 0) - .05
                 if d < -.004: relief -= .7
                 seams.append(abs(d))
-                if abs(d + .020) < .006 and hypot((z * 12.5 % 1 - .5) / 12.5, d + .020) < .0062: relief, ink, strength = relief + 1.4, blend(SAND, (90, 84, 90), .6), .5
+                if abs(d + .020) < .006 and hypot((z * 6 % 1 - .5) / 6, d + .020) < .0062: relief, ink, strength = relief + 1.4, blend(SAND, (90, 84, 90), .6), .5
             if seams and min(seams) < .0040: ink, strength, relief = (92, 56, 48), .72, relief - 1.8
             return ink, strength, relief, gloss
         return draw
@@ -994,7 +1020,9 @@ def paint(folder):
                         f0 = 1 - fu - fw
                         r, g, b = s0[0] * f0 + s1[0] * fu + s2[0] * fw, s0[1] * f0 + s1[1] * fu + s2[1] * fw, s0[2] * f0 + s1[2] * fu + s2[2] * fw
                         dust, open_ = s0[3] * f0 + s1[3] * fu + s2[3] * fw, s0[4] * f0 + s1[4] * fu + s2[4] * fw
+                        hit = s0[5] * f0 + s1[5] * fu + s2[5] * fw
                         brush, rub, h, gl, me = row[(x + seed) & 255], rubs[(x + seed) & 255], 0.0, gloss, metallic
+                        shine = 0.0
                         if draw:
                             q = draw(A[0] + (B[0] - A[0]) * u + (C[0] - A[0]) * w, A[1] + (B[1] - A[1]) * u + (C[1] - A[1]) * w, A[2] + (B[2] - A[2]) * u + (C[2] - A[2]) * w)
                             if q:
@@ -1002,7 +1030,8 @@ def paint(folder):
                                 if ink:
                                     t, k_ = strength * (1 - .75 * dust), .55 + .45 * open_
                                     r, g, b = r + (ink[0] * k_ - r) * t, g + (ink[1] * k_ - g) * t, b + (ink[2] * k_ - b) * t
-                                if own: gl = own
+                                if own and slot == GLASS: shine = own
+                                elif own: gl = own
                         k_ = 1 + (.034 if slot in (CREAM, TEAL, PLATE) else .055) * brush
                         r, g, b = r * k_, g * k_, b * k_
                         out = 99.0
@@ -1015,10 +1044,10 @@ def paint(folder):
                         if out < 9:
                             if out < 0: out = 0.0
                             h -= .30 * max(0.0, 1 - out / (3.6 * slim)) ** 2 * 3.6 * slim
-                            t = wear * (.35 + .65 * slim) * max(0.0, 1 - out / ((4.4 + 3.0 * rub) * slim)) * (.80 + .20 * brush)
+                            t = wear * (.35 + .65 * slim) * (.72 + .28 * min(1, 2 * hit)) * max(0.0, 1 - out / ((4.4 + 3.0 * rub) * slim)) * (.80 + .20 * brush)
                             if t > 0:
                                 r, g, b = r + (min(255, r * 1.18 + 46) - r) * t, g + (min(255, g * 1.18 + 44) - g) * t, b + (min(255, b * 1.18 + 38) - b) * t
-                            if chip and out < 9 * (rub - .50) * slim:
+                            if chip and hit > .04 and out < 13 * hit * (.62 * spots[(y + seed) // 2 & 255][(x + seed) // 2 & 255] + .38 * rub - .52 + .62 * hit) * (.4 + .6 * slim):
                                 r, g, b, me, gl, h = chip[0], chip[1], chip[2], .35, .55, h - .7
                         if deep < 7:
                             t = .42 * (1 - max(deep, 0) / 7) ** 2
@@ -1030,7 +1059,7 @@ def paint(folder):
                         rough[i], metal[i] = int(255 * (gl if .05 < gl < 1 else .05 if gl <= .05 else 1)) & 240, int(255 * me * (1 - dust)) & 240
                         sky[i] = int(255 * clamp(.25 + .80 * open_, 0, 1)) | 7
                         relief[i], owner[i] = h, number
-                        if slot == GLASS: glow[i] = 255
+                        glow[i] = int(255 * shine)
     # Relief to slopes. A hollow or a rim shows by how steeply it leaves the plain face. Green points down the picture.
     slope_x, slope_y, bend = bytearray(b"\x80") * (N * N), bytearray(b"\x80") * (N * N), .42
     for i in range(N, N * N - N):
@@ -1064,7 +1093,8 @@ def paint(folder):
     small = bytearray(half * half * 3)
     for y in range(half):
         for x in range(half):
-            if glow[(y * 4 + 2) * N + x * 4 + 2]: small[(y * half + x) * 3:(y * half + x) * 3 + 3] = bytes((255, 142, 34))
+            v = sum(glow[(y * 4 + j) * N + x * 4 + i] for j in (0, 2) for i in (0, 2)) / 1020
+            if v: small[(y * half + x) * 3:(y * half + x) * 3 + 3] = bytes(int(c * v ** .5) for c in blend((255, 128, 30), (255, 214, 140), v))
     names = {}
     for channel, name, size, data in (("baseColor", "Buggy Color", N, (red, green, blue)), ("normal", "Buggy Relief", N, (slope_x, slope_y, slope_z)), ("metallicRoughness", "Buggy Gloss", N, (sky, rough, metal)), ("emissive", "Buggy Glow", half, None)):
         both = bytearray(size * size * 3)
@@ -1099,7 +1129,7 @@ def picture(path, size, data):
 
 # ---- The stage: a bend in a red canyon -----------------------------------
 EYE, AIM_AT = (4.35, 1.02, 5.2), (.05, 1.29, -.12)
-SUN = unit((-.80, .42, .50))
+SUN = unit((-.905, .285, .33))
 
 
 def tone(r, g, b): return tuple((v / 255 / 12.92 if v <= 10 else ((v / 255 + .055) / 1.055) ** 2.4) for v in (r, g, b))
@@ -1163,106 +1193,226 @@ def track(z):
 
 
 def ground(x, z):
-    """Height of the canyon floor. The wheels stand at zero in the two ruts."""
+    """Height of the canyon floor. The wheels stand at zero in the two ruts, which are fainter ahead of the buggy."""
     side = abs(x - track(z))
-    rut = smoothstep(.40, .24, abs(side - .86))
+    rut = smoothstep(.40, .24, abs(side - .86)) * (1 - .6 * smoothstep(1.25, 2.4, z))
     near = smoothstep(1.3, 3.2, side)
     swell = .34 * fbm(x * .16 + 3, z * .16, octaves=3) + .10 * fbm(x * .55, z * .55 + 7, octaves=3)
-    ripple = .010 * sin(9 * (z + .5 * x) + 4 * fbm(x * .4, z * .4, 3, octaves=2))
     crest = .060 * smoothstep(1.02, 1.36, side) * smoothstep(2.0, 1.4, side)                      # Sand pushed out of the ruts.
-    return (1 - rut) * (.045 + near * (.16 + swell) + ripple * near + crest + .012 * noise(x * 2.4, z * 2.4))
+    drift = max(h * smoothstep(3.9, .5, away(line, x, z)) for line, h in ((WALL_RIGHT, 1.15), (WALL_LEFT, .75)))                       # Sand that slid down from the rocks.
+    return (1 - rut) * (.045 + near * (.16 + swell) + crest + .012 * noise(x * 2.4, z * 2.4)) + drift * (1 + .3 * noise(x * .7, z * .7))
 
 
-def floor_mesh(reach=17.5, n=56):
-    m = Tinted()
+def away(line, x, z):
+    """Distance from a line of ground points."""
+    best = 1e9
+    for (ax, az), (bx, bz) in zip(line, line[1:]):
+        dx, dz = bx - ax, bz - az
+        t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))
+        best = min(best, hypot(x - ax - dx * t, z - az - dz * t))
+    return best
+
+
+def sand(x, z):
+    """Colour of the canyon floor."""
+    side = abs(x - track(z))
+    c = mix(tone(206, 122, 70), tone(232, 160, 100), clamp(.5 + .8 * fbm(x * .35, z * .35, 5, octaves=3)))
+    c = mix(c, tone(160, 84, 54), .5 * smoothstep(.42, .22, abs(side - .86)) * (1 - .6 * smoothstep(1.25, 2.4, z)))
+    c = mix(c, tone(240, 178, 118), .5 * smoothstep(1.05, 1.35, side) * smoothstep(1.9, 1.4, side))
+    return mul(c, 1 - .42 * smoothstep(1.25, .2, abs(x)) * smoothstep(1.9, 1.0, abs(z)))           # Soft dark under the car, for the live view.
+
+
+_floor = {}
+
+
+def floor_mesh(reach=17.5, n=36):
+    """The wide floor. Where the track runs it lies a little lower, under the finer mesh of the track."""
     def spread(i): t = 2 * i / n - 1; return reach * (.20 * t + .80 * t ** 3)
-    rows = []
-    for j in range(n + 1):
-        row = []
-        for i in range(n + 1):
-            x, z = spread(i) - 1.5, spread(j) - 2.5
-            side = abs(x - track(z))
-            rut = smoothstep(.42, .22, abs(side - .86))
-            c = mix(tone(206, 122, 70), tone(232, 160, 100), clamp(.5 + .8 * fbm(x * .35, z * .35, 5, octaves=3)))
-            c = mix(c, tone(160, 84, 54), .62 * rut)
-            c = mix(c, tone(240, 178, 118), .5 * smoothstep(1.05, 1.35, side) * smoothstep(1.9, 1.4, side))
-            shade_ = smoothstep(1.25, .2, abs(x)) * smoothstep(1.9, 1.0, abs(z))                    # Soft dark under the car, for the live view.
-            row.append(m.point((x, ground(x, z), z), mul(c, 1 - .42 * shade_)))
-        rows.append(row)
+    m, rows = Tinted(), []
+    xs, zs = [spread(i) - 1.5 for i in range(n + 1)], [spread(j) - 2.5 for j in range(n + 1)]
+    for z in zs:
+        rows.append([m.point((x, ground(x, z) - .11 * smoothstep(1.9, 1.1, abs(x - track(z))) * (-12 < z < 5.4), z), sand(x, z)) for x in xs])
     for a, b in zip(rows, rows[1:]):
         for i in range(n): m.face((a[i], b[i], b[i + 1], a[i + 1]))
+    _floor.update(xs=xs, zs=zs, y=[[m.points[i][1] for i in r] for r in rows])
     return m
 
 
-BANDS = [tone(*c) for c in ((138, 50, 38), (172, 66, 42), (188, 82, 48), (152, 54, 40), (214, 130, 82), (178, 72, 44), (128, 48, 46), (194, 90, 50), (160, 60, 42), (218, 142, 94))]
+def floor_at(x, z):
+    """Height of the wide floor as it is really drawn, between its points."""
+    xs, zs, y = _floor["xs"], _floor["zs"], _floor["y"]
+    i, j = (max(0, min(len(v) - 2, sum(q <= p for q in v) - 1)) for v, p in ((xs, x), (zs, z)))
+    u, w = clamp((x - xs[i]) / (xs[i + 1] - xs[i])), clamp((z - zs[j]) / (zs[j + 1] - zs[j]))
+    return lerp(lerp(y[j][i], y[j][i + 1], u), lerp(y[j + 1][i], y[j + 1][i + 1], u), w)
 
 
-def columns(rng, total, wide):
-    """Where blocks of rock begin and end along a wall: [(place, how far out, whether it is a cleft)], four for each block."""
-    out, d = [], 0
-    while d < total:
-        w, far = wide * rng.uniform(.5, 1.7), rng.random()
-        w = min(w, total - d) if total - d - w > .4 * wide else total - d
-        lip = min(.10 * wide, w * .2)
-        out += [(d, far - .55, True), (d + lip, far, False), (d + w - lip, far + rng.uniform(-.2, .2), False), (d + w - .02 * wide, far - .5, True)]
-        d += w
+def track_mesh():
+    """The track itself: two ruts with the print of the tyres, from far behind up to where the wheels stand."""
+    across = (.20, .55, .66, .86, 1.06, 1.17, 1.38, 1.85, 2.5)
+    across = [-s for s in across[::-1]] + list(across)
+    step, zs, z = pi * REAR["r"] / 10, [], 6.2       # Two rows for each step of the tread.
+    while z > -12.6:
+        zs.append(z)
+        z -= .55 if z > 1.6 else step if z > -7.8 else step * 2 if z > -10 else .6
+    m, rows = Tinted(), []
+    for k, z in enumerate(zs):
+        row, fresh = [], smoothstep(1.3, .85, z) * smoothstep(-10.5, -6, z)
+        for s in across:
+            inside = abs(abs(s) - .86) < .21
+            lean = .5 * step * (1 - abs(abs(s) - .86) / .20) if inside else 0          # The blocks press an arrow into the sand.
+            q = z - lean * fresh
+            x = track(q) + s
+            print_ = fresh * inside * (.014 if k % 2 else -.024)
+            y = ground(x, q) + print_ if abs(s) < 2.4 else floor_at(x, q) - .05
+            row.append(m.point((x, y, q), mul(sand(x, q), 1 + fresh * inside * (.16 if k % 2 else -.34))))
+        rows.append(row)
+    for a, b in zip(rows, rows[1:]):
+        for i in range(len(across) - 1): m.face((a[i], a[i + 1], b[i + 1], b[i]))
+    return m
+
+
+def ripples(spots_):
+    """Patches of wind ripples: a slow rise and a steep fall, fading into the floor at their rim."""
+    m = Tinted()
+    for cx, cz, turn, long, wide, seed in spots_:
+        c, s_, wave, rows = cos(rad(turn)), sin(rad(turn)), .24, []
+        for k in range(int(long / wave) * 3 + 1):
+            u, crest = (k // 3 + (0, .62, .86)[k % 3]) * wave, (0, 1, .15)[k % 3]
+            row = []
+            for i in range(8):
+                w = (i / 7 - .5) * wide
+                uu = u - long / 2 + .20 * noise(w * 1.1, u * .5, seed) + .05 * sin(w * 3 + seed)
+                x, z = cx + uu * c - w * s_, cz + uu * s_ + w * c
+                rim = smoothstep(1, .55, hypot(2 * uu / long, 2 * w / wide))
+                row.append(m.point((x, max(floor_at(x, z), ground(x, z) if rim > .3 else -9) - .03 + rim * (.045 + .042 * crest), z), mul(sand(x, z), 1 + rim * (.13 * crest - .11 * (k % 3 == 2)))))
+            rows.append(row)
+        for a, b in zip(rows, rows[1:]):
+            for i in range(7): m.face((a[i], a[i + 1], b[i + 1], b[i]))
+    for i, f in enumerate(m.faces):
+        if m.normal(f)[1] < 0: m.faces[i] = f[::-1]
+    return m
+
+
+CREAM_ROCK, ORANGE_ROCK, RED_ROCK, DEEP_ROCK, VIOLET = (tone(*c) for c in ((230, 170, 118), (214, 104, 44), (184, 62, 30), (146, 44, 28), (92, 54, 92)))
+
+
+def facets(m, seed, haze=None):
+    """Give every face its own points and one tone: warm toward the sun, violet away from it and under a ledge."""
+    rng, out = random.Random(seed), Tinted()
+    for f in m.faces:
+        p = [m.points[i] for i in f]
+        pieces = [f]
+        if len(f) == 4 and min(dot(flat(p[:3]), flat([p[0], p[2], p[3]])), dot(flat(p[1:]), flat([p[3], p[0], p[1]]))) < .985:
+            pieces = [(f[0], f[1], f[2]), (f[0], f[2], f[3])] if rng.random() < .5 else [(f[1], f[2], f[3]), (f[1], f[3], f[0])]
+        for g in pieces:
+            q = [m.points[i] for i in g]
+            if length(area(q)) < 1e-5: continue
+            n = flat(q)
+            sun = clamp(.5 + .62 * dot(n, SUN)) * (.55 if n[1] < -.25 else 1)
+            shade_ = rng.uniform(.93, 1.07)
+            ids = []
+            for i, v in zip(g, q):
+                c = mul(mix(mix(m.tint[i][:3], VIOLET, .62 * max(0, .62 - sun)), CREAM_ROCK, .22 * max(0, n[1]) ** 2), (.70 + .36 * sun) * shade_)
+                ids.append(out.point(v, mix(c, haze[0], haze[1]) if haze else c))
+            out.face(ids)
     return out
 
 
-def cliff(line, height, seed, layers=8, depth=1.0, wide=2.2):
-    """A wall of layered, blocky rock along a line of ground points. Its face looks to the right of the way the line runs."""
+def strata(height, seed):
+    """Layers of uneven thickness: soft ones that weather back, and hard ones that stay as ledges. (from, to, hard, colour)"""
+    rng, out, y, k = random.Random(seed), [], -.6, 0
+    broad = [DEEP_ROCK, RED_ROCK, RED_ROCK, ORANGE_ROCK, CREAM_ROCK, ORANGE_ROCK, RED_ROCK, ORANGE_ROCK, CREAM_ROCK, CREAM_ROCK]
+    while y < height:
+        hard = k % 2 == 1
+        thick = height * (rng.choice((.035, .05, .10)) if hard else rng.choice((.10, .17, .27)))
+        ink = broad[min(9, int(10 * clamp((y + thick / 2) / height)))]
+        out.append((y, y + thick, hard, mix(ink, CREAM_ROCK, .22) if hard else ink))
+        y, k = y + thick, k + 1
+    return out
+
+
+def cliff(line, height, seed, depth=1.2, wide=3.2, low=None):
+    """A wall of weathered sandstone along a line of ground points. Its face looks to the right of the way the line runs.
+    Slanting buttresses stand between deep clefts. The layers run through all of them at one height, some broken away.
+    low(share of the way) makes the wall lower in places."""
     rng, m = random.Random(seed), Tinted()
     spans = [hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(line, line[1:])]
-    cells = columns(rng, sum(spans), wide)
+    total, layers = sum(spans), strata(height, seed)
     def place(d):
         k = 0
         while k < len(spans) - 1 and d > spans[k]: d, k = d - spans[k], k + 1
-        return mix(line[k], line[k + 1], clamp(d / spans[k]))
-    path = [place(c[0]) for c in cells]
+        return mix(line[k], line[k + 1], d / spans[k])
+    # Columns of points: (way, how far out, number of the buttress, top, leaning back, crack from, crack to).
+    cells, d, k = [], 0, 0
+    while d < total - .3:
+        w = min(total - d, wide * rng.choice((.45, .7, 1, 1.25, 1.6)))
+        top = height * rng.choice((.62, .8, .92, 1.0, 1.0)) * (low((d + w / 2) / total) if low else 1)
+        lean, bold = rng.uniform(.10, .26), rng.uniform(.55, 1.25)
+        cells.append((d, -rng.uniform(.3, .9), k, top * .82, lean, 0, 0))
+        front = [(.16, .45), (.34, 1.0), (.58, 1.12), (.80, .62)] if rng.random() < .5 else [(.14, .7), (.38, 1.15), (.66, .85), (.88, .3)]
+        if w < wide * .6: front = front[::2]
+        for at, far in front: cells.append((d + w * (at + rng.uniform(-.04, .04)), bold * far + rng.uniform(-.12, .12), k, top, lean, 0, 0))
+        if w > wide * .9:                            # A crack that runs through part of the front.
+            c, lo = d + w * rng.uniform(.44, .52), top * rng.uniform(-.2, .3)
+            hi = lo + top * rng.uniform(.45, .8)
+            cells += [(c - .17, bold * 1.06, k, top, lean, 0, 0), (c, bold * 1.06, k, top, lean, lo, hi), (c + .17, bold * 1.08, k, top, lean, 0, 0)]
+        d, k = d + w, k + 1
+    cells.append((total, -.5, k, height * .5 * (low(1) if low else 1), .2, 0, 0))
+    cells.sort()
     turns = []
-    for d, _, _ in cells:
-        a, b = place(max(0, d - 1.2)), place(min(sum(spans), d + 1.2))
+    for c in cells:
+        a, b = place(max(0, c[0] - 1.6)), place(min(total, c[0] + 1.6))
         l = hypot(b[0] - a[0], b[1] - a[1]) or 1
         turns.append((-(b[1] - a[1]) / l, (b[0] - a[0]) / l))
-    crown = [1 + .20 * noise(int(i / 4) * 3.7, seed) - .30 * smoothstep(.14, 0, min(i, len(cells) - 1 - i) / len(cells)) for i in range(len(cells))]
-    rows, y = [], -.5
-    for k in range(layers):
-        thick = height / layers * (rng.uniform(1.2, 1.9) if k % 3 == 1 else rng.uniform(.4, .9)) * (1.4 if not k else 1)
-        ink, back = BANDS[(k * 3 + seed) % len(BANDS)], depth * (.22 * k + (.16 if k % 3 == 1 else -.10) - (.7 if not k else 0))
-        for y_, lip in ((y, .05), (y + thick * .90, 0), (y + thick, -.09 * depth)):
-            row = []
-            for i, (d, far, cleft) in enumerate(cells):
-                o = depth * (1.05 * far + .22 * noise(int(i / 4) * 5.3, k * 2.7, seed) * (not cleft)) - back + lip
-                c = mul(ink, (.74 + .36 * clamp(y_ / height)) * (.50 if cleft else 1) * (1.16 if lip < 0 else 1) * (1 + .09 * noise(int(i / 4) * 9.1, k * 4.3, seed + 2)))
-                row.append(m.point((path[i][0] + turns[i][0] * o, y_ * (crown[i] if y_ > 0 else 1), path[i][1] + turns[i][1] * o), c))
-            rows.append(row)
-        y += thick
-    rows.append([m.point((path[i][0] - turns[i][0] * 3 * depth, y * crown[i] - .3, path[i][1] - turns[i][1] * 3 * depth), mul(BANDS[4], .9)) for i in range(len(cells))])
+    levels = []                                      # (height, how far out, colour, number of the layer)
+    for k, (lo, hi, hard, ink) in enumerate(layers):
+        if hard: levels += [(lo, .24, ink, k), (hi, .15, ink, k)]
+        else: levels += [(lo, .06, ink, k), *((lerp(lo, hi, t), v, mix(ink, tone_, .16), k) for t, v, tone_ in (((.30, .12, DEEP_ROCK), (.38, -.10, ORANGE_ROCK), (.72, -.04, CREAM_ROCK)) if hi - lo > 1.1 else ((.55, -.02, ink),))), (hi, -.26, mix(ink, VIOLET, .35), k)]
+    broken = {(k, b): rng.random() < .34 for k in range(len(layers)) for b in range(len(cells))}
+    rows, past = [], [0] * len(cells)
+    for r, (y, lay, ink, k) in enumerate(levels):
+        row = []
+        for i, (d, far, b, top, lean, crack, end) in enumerate(cells):
+            if layers[k][2] and broken[k, b]: lay_ = -.04
+            else: lay_ = lay * (1 + .8 * noise(d * .9, r * 3.3, seed)) * (.45 if y > .8 * height else 1)
+            y_ = y + .10 * noise(d * .45, k * 1.7, seed + 3) + .035 * (d - total / 2) * height / 20
+            c, out_ = ink, far * depth + lay_ * depth * .9 - lean * max(0, y_) + .24 * noise(d * 2.3, r * 1.9, seed + 5)
+            if crack < y_ < end and end: c, out_ = mix(ink, VIOLET, .9), out_ - .55 * min(1, 3 * (end - y_) / (end - crack))
+            if far < 0: c = mix(c, VIOLET, .55)
+            if y_ > top:                             # Past its top a buttress runs back as a broken, sandy step.
+                past[i] += 1
+                y_, out_, c = top + .05 * past[i] + .10 * noise(d * 1.7, seed), far * depth - lean * top - .30 * past[i] ** 1.25, mix(ink, CREAM_ROCK, .4)
+            x, z = place(d + (.34 * noise(d * 1.3, k * 2.9, seed + 8) if 0 < i < len(cells) - 1 else 0))
+            row.append(m.point((x + turns[i][0] * out_, y_, z + turns[i][1] * out_), c))
+        rows.append(row)
+    rows.append([m.point((p[0] - turns[i][0] * 2.6, p[1] - .15, p[2] - turns[i][1] * 2.6), ORANGE_ROCK) for i, p in enumerate(m.points[j] for j in rows[-1])])
     for a, b in zip(rows, rows[1:]):
         for i in range(len(cells) - 1): m.face((a[i], a[i + 1], b[i + 1], b[i]))
-    return m
+    return facets(m, seed)
 
 
-def butte(width, height, seed, haze):
-    """A distant flat-topped rock on a foot of rubble, pale with distance."""
-    rng, m = random.Random(seed), Tinted()
-    cells = columns(rng, tau, .75)
-    rows = []
-    for y, r, rough_, ink in ((0, 1.9, .06, 8), (.30, 1.18, .10, 1), (.33, 1.0, .16, 0), (.62, .95, .16, 0), (.64, 1.0, .13, 4), (.71, .98, .13, 4), (.73, .90, .15, 2), (.96, .85, .15, 2), (1.0, .80, .12, 4)):
-        rows.append([m.point((width / 2 * (r + rough_ * (far - .5)) * cos(a), height * y * (1 + .05 * noise(int(i / 4) * 3.3, seed)), width / 2 * .75 * (r + rough_ * (far - .5)) * sin(a)),
-                             mix(mul(BANDS[ink], .72 if cleft and y > .3 else 1), haze[0], min(1, haze[1] * (1.12 - .3 * y)))) for i, (a, far, cleft) in enumerate(cells)])
-    n = len(cells)
+def mesa(width, height, seed, haze):
+    """A distant table of rock, as simple as can be: a foot of rubble, a steep wall with one ledge, a flat top."""
+    rng, m, n = random.Random(seed), Tinted(), 13
+    around_, rows = [(tau * (i + rng.uniform(-.28, .28)) / n, rng.uniform(.80, 1.12)) for i in range(n)], []
+    for y, r, ink in ((0, 1.95, ORANGE_ROCK), (.40, 1.12, RED_ROCK), (.66, 1.0, RED_ROCK), (.70, 1.06, CREAM_ROCK), (.80, 1.02, CREAM_ROCK), (.82, .92, ORANGE_ROCK), (1.0, .84, ORANGE_ROCK)):
+        rows.append([m.point((width / 2 * r * k * cos(a), height * y * (1 + .05 * (k - 1)), width / 2 * .75 * r * k * sin(a)), ink) for a, k in around_])
     for a, b in zip(rows, rows[1:]):
         for i in range(n): m.face((a[i], b[i], b[(i + 1) % n], a[(i + 1) % n]))
     m.face(rows[-1][::-1])
-    return m
+    return facets(m, seed, haze)
 
 
-def boulder(r, seed):
-    m, stone = Tinted(), rock(r, seed, 5, .42, .74)
-    lo, hi = min(p[1] for p in stone.points), max(p[1] for p in stone.points)
-    for p in stone.points: m.point(p, mul(mix(BANDS[0], BANDS[2 + seed % 3], (p[1] - lo) / (hi - lo)), .72 + .45 * (p[1] - lo) / (hi - lo)))
-    for f in stone.faces: m.face(f)
+def block(r, seed):
+    """A piece that broke off the wall: a crooked block with a slanting top."""
+    rng, m, n = random.Random(seed), Tinted(), 5 + seed % 2
+    turn, long, ink = [tau * (i + rng.uniform(-.25, .25)) / n for i in range(n)], rng.uniform(1.0, 1.5), rng.choice((RED_ROCK, ORANGE_ROCK, RED_ROCK, CREAM_ROCK))
+    tilt, high, rows = (rng.uniform(-.3, .3), rng.uniform(-.3, .3)), rng.uniform(.65, 1.15), []
+    for y, k in ((-.3, 1.0), (high * .55, 1.04), (high, .74)):
+        rows.append([m.point((x, r * y + (x * tilt[0] + z * tilt[1]) * max(0, y), z), mix(ink, DEEP_ROCK, .4 * (y < 0))) for a in turn for q in (r * k * rng.uniform(.88, 1.1),) for x, z in ((q * long * cos(a), q * sin(a)),)])
+    for a, b in zip(rows, rows[1:]):
+        for i in range(n): m.face((a[i], b[i], b[(i + 1) % n], a[(i + 1) % n]))
+    m.face(rows[-1][::-1])
     return m
 
 
@@ -1282,18 +1432,24 @@ def agave(size, seed):
     return m
 
 
-def dust():
-    """Clouds of dust behind the rear wheels: many soft discs that face the camera, bright on the side of the sun."""
-    rng, m = random.Random(21), Tinted()
-    puffs = []
-    for i in range(31):
-        t = (i + .5) / 31                            # From the wheels back along the track.
-        z = -1.55 - 5.2 * t ** 1.25
-        for e in (-1, 1):
-            r = (.18 + .68 * t ** .7) * rng.uniform(.75, 1.25)
-            puffs.append(((track(z) + e * (.90 + .15 * t) + rng.gauss(0, .10 + .30 * t), .10 + r * .55 + rng.uniform(0, .75) * t ** .8, z + rng.gauss(0, .15)), r, (.42 - .22 * t) * smoothstep(0, .06, t)))
-    puffs.sort(key=lambda p: -length(sub(p[0], EYE)))
-    for c, r, solid in puffs:
+PUFFS = 10                                           # Clouds of dust on each side, one behind the other.
+DRIFT = 100                                          # Pictures that a cloud takes from the wheel to where it has gone.
+
+
+def cloud(t):
+    """Where a cloud is on its way: (Z, size of its discs, how solid). It starts small at the wheel, grows and thins out."""
+    return -1.55 - 5.2 * t ** 1.25, .18 + .68 * t ** .7, 1.12 * (.42 - .22 * t) * smoothstep(0, .06, t) * smoothstep(1, .72, t)
+
+
+def puff(k, e):
+    """One cloud beside the track, seen from its own foot: soft discs that face the camera, bright on the side of the sun."""
+    rng, m, t0 = random.Random(21 + 2 * k + (e > 0)), Tinted(), (k + .5) / PUFFS
+    z0, size, _ = cloud(t0)
+    foot, discs = (track(z0) + e * .95, 0, z0), []
+    for i in range(3):
+        r, t = size * rng.uniform(.75, 1.25), t0 + (i - 1) / 3 / PUFFS
+        discs.append(((foot[0] + rng.gauss(0, .10 + .26 * t0), .10 + r * .55 + rng.uniform(0, .75) * t0 ** .8, cloud(t)[0] + rng.gauss(0, .12)), r))
+    for c, r in sorted(discs, key=lambda d: -length(sub(d[0], EYE))):
         f = unit(sub(c, EYE))
         right = unit(cross(f, (0, 1, 0)))
         up, spin = cross(right, f), rng.uniform(0, tau)
@@ -1303,13 +1459,58 @@ def dust():
             x, y = q * wob * cos(a), q * wob * sin(a)
             glow = clamp(.5 + .55 * (x * lit[0] + y * (lit[1] + .35)))
             p = add(c, add(mul(right, x * r), mul(up, y * r)))
-            return m.point((p[0], max(p[1], ground(p[0], p[2]) + .01), p[2]), (*mix(tone(186, 112, 78), tone(255, 214, 158), glow), solid * (1 - q * q) ** 1.5))
-        middle, rings = dot_(0, 0), [[dot_(q, tau * i / 11) for i in range(11)] for q in (.38, .72, 1)]
-        for i in range(11):
-            j = (i + 1) % 11
+            return m.point(sub((p[0], max(p[1], ground(p[0], p[2]) + .01), p[2]), foot), (*mix(tone(186, 112, 78), tone(255, 214, 158), glow), (1 - q * q) ** 1.5))
+        middle, rings = dot_(0, 0), [[dot_(q, tau * i / 8) for i in range(8)] for q in (.38, .72, 1)]
+        for i in range(8):
+            j = (i + 1) % 8
             m.face((middle, rings[0][i], rings[0][j]))
             for a, b in zip(rings, rings[1:]): m.face((a[i], b[i], b[j], a[j]))
     return m
+
+
+def drift(clip, k, f):
+    """A cloud in one picture of a clip: (share of its way, how solid). The engine idles without dust, and in the air less is thrown up."""
+    way = (k + .5) / PUFFS + f / DRIFT
+    t, solid = way % 1 if way != 1 else 1, 0
+    if clip != "Idle":
+        born = (f - t * DRIFT) % CLIPS[clip][1]
+        solid = cloud(t)[2] * (lerp(.45, 1, smoothstep(.10, .40, t)) if clip == "Dune Bounce" and 22 < born < 47 else 1)
+    return t, solid
+
+
+# Stones that the rear wheels throw up: (side, speed back, up and outward, size).
+FLYING = ((1, 2.6, 2.7, .25, .034), (-1, 3.1, 2.2, -.3, .026), (1, 3.4, 1.9, .55, .022), (-1, 2.2, 3.0, .1, .030), (1, 2.9, 2.4, -.15, .020), (-1, 3.6, 2.6, -.5, .024))
+THROWS = {"Drive": (6, 21, 36, 52, 67, 80), "Dune Bounce": (12, 15, 18, 51, 53, 56), "Landing": (4, 5, 7, 6, 8, 9)}
+
+
+def flight(i, f, start):
+    """Where a stone is. Before and after its flight it lies hidden below the sand."""
+    e, back, up, out, r = FLYING[i]
+    t = clamp((f - start) / FPS, 0, 2 * up / 9.8 + .07)
+    z = -BASE - .30 - back * t
+    return track(z) + e * (.86 + out * t), -.10 + up * t - 4.9 * t * t, z
+
+
+def stage_motion(s):
+    """Dust that stays behind and stones that fly, in every clip. Only the scenery moves here."""
+    def key(clip, name, channel, keys):
+        for f, v in keys: s.tool("keyframe_insert", clip=clip, object=name, channel=channel, frame=f, value=[round(c, 4) for c in v])
+    for clip, (_, n, _) in CLIPS.items():
+        for k in range(PUFFS):
+            wrap = round(DRIFT * (1 - (k + .5) / PUFFS))
+            marks = sorted({*range(0, n, 12), n, *(w for w in (wrap, wrap + 1, wrap + 5) if 0 <= w <= n)}) if clip != "Idle" else [0, n]
+            for f in marks: s.tool("animation_edit", operation="insert", clip=clip, object=f"Stage Dust {k + 1}", channel="opacity", frame=f, newValue=round(drift(clip, k, f)[1], 4), interpolation="linear")
+            for e, side in ((1, "L"), (-1, "R")):
+                way = [(f, cloud(drift(clip, k, f)[0])) for f in marks] if clip != "Idle" else [(f, cloud((k + .5) / PUFFS)) for f in marks]
+                z0, size, _ = cloud((k + .5) / PUFFS)
+                key(clip, f"Stage Cloud {side}{k + 1}", "translation", [(f, (track(z) + e * .95, 0, z)) for f, (z, _, _) in way])
+                key(clip, f"Stage Cloud {side}{k + 1}", "scale", [(f, (r / size,) * 3) for f, (_, r, _) in way])
+        for i in range(len(FLYING)):
+            start = THROWS.get(clip, (0,) * 9)[i]
+            land = start + ceil(FPS * (2 * FLYING[i][2] / 9.8 + .07)) if clip in THROWS else 0
+            marks = sorted({0, n, *(f for f in range(start, land + 1, 2) if f < n), *([land] if land < n else [])}) if clip in THROWS else [0, n]
+            home = flight(i, start, start)
+            key(clip, f"Stage Flying Stone {i + 1}", "translation", [(f, flight(i, f, start) if start <= f <= land and clip in THROWS else home if f < start or clip not in THROWS or f == n and land < n else flight(i, f, start)) for f in marks])
 
 
 def evening(d):
@@ -1391,54 +1592,71 @@ def seen(turn, far, y=0.0):
     return (EYE[0] + far * sin(a), y, EYE[2] + far * cos(a))
 
 
-def canyon(s):
+WALL_RIGHT = [(p[0], p[2]) for p in (seen(a, d) for a, d in ((9, 19.5), (17, 16), (27, 14), (42, 12.4), (62, 11), (92, 10.2)))]
+WALL_LEFT = [(p[0], p[2]) for p in (seen(a, d) for a, d in ((-94, 11), (-64, 12.6), (-44, 14), (-28, 15.5), (-14.5, 18.0)))]
+
+
+def canyon(s, clip="Dune Bounce", at=0):
     """Everything around the buggy."""
     folder = s._temp / "stage"
     folder.mkdir(exist_ok=True)
-    n, rows, spots = 512, strokes(512), blotches(256)
+    n, spots = 256, blotches(256)
     data = bytearray()
     for y in range(n):
         for x in range(n):
-            v = 226 + 15 * rows[y][x] + 9 * spots[y & 255][x & 255]
-            data += bytes((int(min(255, v + 2)), int(v), int(v - 3)))
-    s.tool("image_add", name="Stage Strokes", path=str(picture(folder / "strokes.png", n, data)))
-    for name in ("Stage Sand", "Stage Rock"): s.material(name, (1, 1, 1), .92)
+            v = int(232 + 13 * spots[y][x])
+            data += bytes((min(255, v + 2), v, v - 3))
+    s.tool("image_add", name="Stage Mottling", path=str(picture(folder / "mottling.png", n, data)))
+    for name in ("Stage Sand", "Stage Rock"): s.material(name, (1, 1, 1), .95)
     s.material("Stage Plant", (1, 1, 1), .7)
-    s.material("Stage Far Rock", (1, 1, 1), 1, emissive=[.16, .075, .05])
-    s.tool("build_steps", label="Stage strokes", steps=[{"op": "material.texture", "materialID": m, "channel": "baseColor", "imageID": "Stage Strokes"} for m in ("Stage Sand", "Stage Rock", "Stage Far Rock")])
-    key = str(uuid.uuid5(uuid.NAMESPACE_URL, s.name + "Stage Dust"))
-    s.tool("automation_run", request=json.dumps({"version": 1, "label": "Dust", "commands": [{"op": "material.add", "materialID": key, "name": "Stage Dust", "settings": {"baseColor": [1, 1, 1, 1], "roughness": 1, "emissive": [.30, .17, .09], "alphaMode": "blend", "doubleSided": True}}]}))
+    s.material("Stage Far Rock", (1, 1, 1), 1, emissive=[.13, .075, .07])
+    s.tool("build_steps", label="Stage mottling", steps=[{"op": "material.texture", "materialID": "Stage Sand", "channel": "baseColor", "imageID": "Stage Mottling"}])
+    s.tool("automation_run", request=json.dumps({"version": 1, "label": "Dust", "commands": [{"op": "material.add", "materialID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}Stage Dust {k + 1}")), "name": f"Stage Dust {k + 1}", "settings": {
+        "baseColor": [1, 1, 1, round(drift(clip, k, at)[1], 4)], "roughness": 1, "emissive": [.30, .17, .09], "alphaMode": "blend", "doubleSided": True}} for k in range(PUFFS)]}))
     show(s, "Stage Ground", floor_mesh(), "Stage Sand", 2.3)
-    def line(*spots_): return [(p[0], p[2]) for p in (seen(a, d) for a, d in spots_)]
-    show(s, "Stage Cliff Right", cliff(line((9, 19.5), (17, 16), (27, 14), (42, 12.4), (62, 11), (92, 10.2)), 8.0, 3, 9, 1.1, 2.0), "Stage Rock", 3.2, 40)
-    show(s, "Stage Cliff Left", cliff(line((-92, 11), (-64, 12.2), (-44, 13.5), (-28, 15.5), (-14.5, 18.0)), 3.0, 6, 6, .85, 1.5), "Stage Rock", 2.6, 40)
-    haze = (tone(244, 178, 128), .52)
+    show(s, "Stage Track", track_mesh(), "Stage Sand", 2.3)
+    show(s, "Stage Ripples", ripples([(*seen(-15, 6.6)[::2], 25, 3.6, 3.0, 1), (*seen(13, 9.6)[::2], 40, 3.4, 2.8, 2), (*seen(-40, 7.0)[::2], 25, 3.8, 3.0, 3)]), "Stage Sand", 2.3)
+    show(s, "Stage Cliff Right", cliff(WALL_RIGHT, 8.4, 3), "Stage Rock")
+    # The left wall is broken down where the sun comes through, so that its light reaches the buggy.
+    def low(t): return 1 - .72 * smoothstep(.10, .26, t) * smoothstep(.70, .54, t)
+    show(s, "Stage Cliff Left", cliff(WALL_LEFT, 3.9, 6, 1.0, 2.6, low), "Stage Rock")
+    haze = tone(238, 170, 130)
     for i, (turn, far, w, h, k) in enumerate(((-9.5, 20.3, 2.9, 2.7, .50), (-1.5, 21.5, 1.6, 2.0, .60), (5.0, 20.8, 2.7, 2.3, .55), (-16, 21.5, 2.4, 1.8, .62))):
-        m, at = Tinted(), seen(turn, far, -.25)
-        m.join(butte(w, h, i + 2, (haze[0], k)), at, (0, 30 * i, 0))
-        show(s, f"Stage Butte {i + 1}", m, "Stage Far Rock", 2.0, 40)
+        show(s, f"Stage Mesa {i + 1}", Tinted().join(mesa(w, h, i + 2, (haze, k)), seen(turn, far, -.25)), "Stage Far Rock")
     rng, stones = random.Random(4), Tinted()
-    for i, (turn, far, r) in enumerate(((-27, 9.4, .62), (-31, 8.9, .34), (-23, 10.6, .28), (24, 11.5, .85), (29, 10.8, .45), (19, 13.5, .5), (-13, 15, .55), (33, 7.6, .20), (-34, 5.6, .15))):
+    fallen = [(-27, 11.6, .55), (-25, 11.1, .30), (-29.5, 10.9, .22), (-23.5, 12.3, .42), (20, 12.6, .75), (22.5, 11.7, .42), (18.4, 12.9, .30), (24.5, 11.6, .26), (-13, 14.5, .5), (-11.6, 14.1, .25),
+              (31, 10.4, .62), (34, 9.8, .33), (36.5, 10.3, .45), (47, 9.2, .55), (50, 8.9, .28), (-44, 11.8, .8), (-47.5, 11.4, .5), (-41, 11.5, .38), (-50.5, 11.9, .62), (-38, 11.8, .3), (-60, 10.0, .45), (-33, 6.4, .16)]
+    for i, (turn, far, r) in enumerate(fallen):
         p = seen(turn, far)
-        stones.join(boulder(r, i + 1), (p[0], ground(p[0], p[2]) - r * .12, p[2]), (0, 70 * i, 0))
-    for i in range(115):
-        x, z = rng.uniform(-9, 6), rng.uniform(-10, 5.5)
+        stones.join(block(r, i + 1), (p[0], ground(p[0], p[2]) - r * .06, p[2]), (rng.uniform(-14, 14), 70 * i, rng.uniform(-14, 14)))
+    for i in range(110):                             # Small stones: most of them near the fallen blocks, a few on the open sand.
+        if i % 3: turn, far, _ = rng.choice(fallen); p = seen(turn + rng.gauss(0, 2.6), far - abs(rng.gauss(0, 1.1))); x, z = p[0], p[2]
+        else: x, z = rng.uniform(-9, 6), rng.uniform(-10, 5.5)
         if abs(abs(x - track(z)) - .86) < .50 or hypot(x - EYE[0], z - EYE[2]) < 1.2: continue
-        r = .020 + .07 * rng.random() ** 3
+        r = .020 + .08 * rng.random() ** 3
         stones.join(pebble(r, i), (x, ground(x, z) - r * .15, z), (0, rng.uniform(0, 360), 0))
-    show(s, "Stage Rocks", stones, "Stage Rock", .9, 45)
+    show(s, "Stage Rocks", facets(stones, 5), "Stage Rock")
     plants = Tinted()
-    for i, (turn, far, k) in enumerate(((-25, 8.3, .42), (-29.5, 10.2, .34), (21, 10.2, .50), (26.5, 9.6, .30), (-10, 13.5, .36), (15, 15, .5))):
+    for i, (turn, far, k) in enumerate(((-25, 8.3, .42), (-29.5, 10.0, .34), (21, 10.2, .50), (26.5, 9.6, .30), (15, 13.5, .5))):
         p = seen(turn, far)
         plants.join(agave(k, i), (p[0], ground(p[0], p[2]) - .02, p[2]))
     show(s, "Stage Agaves", plants, "Stage Plant", 1, 50)
-    show(s, "Stage Dust Cloud", dust(), "Stage Dust")
+    for k in reversed(range(PUFFS)):
+        z, r, _ = cloud(drift(clip, k, at)[0])
+        grown = r / cloud((k + .5) / PUFFS)[1]
+        for e, side in ((1, "L"), (-1, "R")):
+            show(s, f"Stage Cloud {side}{k + 1}", puff(k, e), f"Stage Dust {k + 1}")
+            s.tool("object_transform", object=f"Stage Cloud {side}{k + 1}", translation=[round(v, 4) for v in (track(z) + e * .95, 0, z)], scale=[round(grown, 4)] * 3)
+    for i in range(len(FLYING)):
+        start = THROWS.get(clip, (99,) * 9)[i]
+        show(s, f"Stage Flying Stone {i + 1}", facets(pebble(FLYING[i][4], 200 + i), i), "Stage Rock")
+        s.tool("object_transform", object=f"Stage Flying Stone {i + 1}", translation=[round(v, 4) for v in flight(i, at, start)])
 
 
 def pebble(r, seed):
     rng, m = random.Random(seed), Tinted()
-    top, foot = m.point((0, r * 1.1, 0), BANDS[4]), [m.point((r * rng.uniform(.8, 1.3) * cos(a), 0, r * rng.uniform(.8, 1.3) * sin(a)), mul(BANDS[1], .7)) for a in (tau * i / 5 for i in range(5))]
-    belt = [m.point((p[0] * .85, r * rng.uniform(.5, .8), p[2] * .85), BANDS[2]) for p in (m.points[i] for i in foot)]
+    top, foot = m.point((0, r * 1.1, 0), CREAM_ROCK), [m.point((r * rng.uniform(.8, 1.3) * cos(a), 0, r * rng.uniform(.8, 1.3) * sin(a)), mul(RED_ROCK, .8)) for a in (tau * i / 5 for i in range(5))]
+    belt = [m.point((p[0] * .85, r * rng.uniform(.5, .8), p[2] * .85), ORANGE_ROCK) for p in (m.points[i] for i in foot)]
     for i in range(5):
         j = (i + 1) % 5
         m.face((foot[j], foot[i], belt[i], belt[j])), m.face((belt[j], belt[i], top))
@@ -1447,8 +1665,9 @@ def pebble(r, seed):
 
 def light(s):
     s.tool("environment_set", hdriRotationDegrees=0, ambientIntensity=1, exposureStops=0, hdriVisibleInBackground=True, hdriBackgroundBlur=0)
-    s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(SUN, 30)), target=[0, 0, 0], color=[1, .68, .36], intensity=20, castsShadows=True)
-    s.tool("object_add_light", name="Sky Fill", kind="directional", position=[14, 6, 13], target=[0, 0, 0], color=[1, .64, .42], intensity=4.2, castsShadows=False)
+    s.tool("object_add_light", name="Low Sun", kind="directional", position=list(mul(SUN, 30)), target=[0, 0, 0], color=[1, .60, .25], intensity=30, castsShadows=True)
+    s.tool("object_add_light", name="Sky Fill", kind="directional", position=[14, 6, 13], target=[0, 0, 0], color=[.74, .77, 1], intensity=3.4, castsShadows=False)
+    s.tool("object_add_light", name="Warm Rim", kind="point", position=[-2.6, 1.9, -2.6], color=[1, .58, .24], intensity=26, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="goldenHour", filmGrain=.0, bloomIntensity=.11, bloomThreshold=1.6, vignetteIntensity=.2, ssaoIntensity=.7, ssaoRadius=.35)
     s.tool("object_add_camera", name="Canyon View", position=list(EYE), target=list(AIM_AT), focalLengthMM=42, setActive=True)
     s.camera, s.fstop, s.focus = "Canyon View", 0.0, length(EYE)

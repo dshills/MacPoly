@@ -14,5 +14,6 @@ def build(s):
     game_ready(s)
     animate(s)
     canyon(s)
+    stage_motion(s)
     light(s)
     s.frame, s.spp, s.usdz_animation = 0, 300, True
