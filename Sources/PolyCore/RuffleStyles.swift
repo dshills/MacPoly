@@ -50,8 +50,8 @@ public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
             return skirt
         case .coatTails:
             // Two long panels that taper from the hips to a tip behind each leg.
-            var coat = Ruffle(.waist, layers: 1, length: 1.55, fullness: 1.25, depth: 0.3, evenness: 0.8, flare: 0, rise: 0.7, opening: 0.3, points: 0.6, spread: 1, gathers: 0, edge: .folded, isStitched: false, color: [0.05, 0.035, 0.09])
-            (coat.over, coat.tails) = (1, 0.75)
+            var coat = Ruffle(.waist, layers: 1, length: 1.55, fullness: 1.25, depth: 0.3, evenness: 0.8, flare: 0, rise: 0.7, opening: 0.3, points: 1, spread: 1, gathers: 0, edge: .folded, isStitched: false, color: [0.05, 0.035, 0.09], trim: [0.62, 0.38, 0.10])
+            (coat.over, coat.tails, coat.border) = (1, 0.75, 0.3)
             return coat
         case .collar: return Ruffle(.neck, length: 0.5, isStitched: false, color: cream)
         case .sleeves:

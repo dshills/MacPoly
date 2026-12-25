@@ -4156,6 +4156,8 @@ type CharacterRuffleTool struct {
 	Bloomers *bool `json:"bloomers,omitempty"`
 	// How far down the thighs the bloomers under a skirt reach, where 1 is usual. Longer ones cover more when a skirt flies up. 0.8 to 1.9.
 	BloomersLength *float64 `json:"bloomersLength,omitempty"`
+	// How wide a border in the second color runs along the hem, and along the open edges of a coat or an overskirt. 0 leaves it out. 0.0 to 1.0.
+	Border *float64 `json:"border,omitempty"`
 	// The cloth, such as #f0e6d2.
 	Color *string `json:"color,omitempty"`
 	// Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.

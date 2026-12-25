@@ -4927,6 +4927,8 @@ pub struct CharacterRuffleTool<'a> {
     pub bloomers: Option<bool>,
     /// How far down the thighs the bloomers under a skirt reach, where 1 is usual. Longer ones cover more when a skirt flies up. 0.8 to 1.9.
     pub bloomers_length: Option<f64>,
+    /// How wide a border in the second color runs along the hem, and along the open edges of a coat or an overskirt. 0 leaves it out. 0.0 to 1.0.
+    pub border: Option<f64>,
     /// The cloth, such as #f0e6d2.
     pub color: Option<&'a str>,
     /// Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.
@@ -5008,6 +5010,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.field("character", &self.character);
         out.optional("bloomers", &self.bloomers);
         out.optional("bloomersLength", &self.bloomers_length);
+        out.optional("border", &self.border);
         out.optional("color", &self.color);
         out.optional("creases", &self.creases);
         out.optional("depth", &self.depth);
