@@ -117,8 +117,8 @@ final class PoseShapingTests: XCTestCase {
 
     func testSizesNeverPassThroughNothing() throws {
         var stage = try Stage()
-        let bone = stage.bones[0], clip = stage.clip
-        stage.doc.clips[clip.id]?.tracks.append(AnimationTrack(target: .jointScale(stage.rig.id, bone), keyframes: [
+        let bone = stage.bones[0], clip = stage.clip, rig = stage.rig.id
+        stage.doc.clips[clip.id]?.tracks.append(AnimationTrack(target: .jointScale(rig, bone), keyframes: [
             Keyframe(tick: 0, value: .vec3([4, 1, 1])), Keyframe(tick: clip.tick(atFrame: 12), value: .vec3([1, 1, 2])), Keyframe(tick: clip.tick(atFrame: 24), value: .vec3([4, 1, 1]))]))
         let size = try XCTUnwrap(stage.pose(12, in: try stage.shaped(1, frame: 12)).jointScales[bone])
         XCTAssertLessThan(simd_distance(size, [0.25, 1, 4]), 1e-9, "A quarter again, and twice again: \(size)")
