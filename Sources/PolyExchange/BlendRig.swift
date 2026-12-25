@@ -156,6 +156,7 @@ extension ObjectConstraintKind {
         case .followCurve(let id,_,_,_): id
         case .attachToBone(let attachment): attachment.bone.characterID
         case .limitLocation, .limitRotation, .followPath: nil
+        case .rule(let rule): rule.target
         }
     }
 }

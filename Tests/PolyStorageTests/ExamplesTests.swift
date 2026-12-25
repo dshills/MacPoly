@@ -28,7 +28,7 @@ final class ExampleTests: XCTestCase {
                         XCTAssertEqual(copy.snapshot.semanticHash(), original.snapshot.semanticHash(), source.lastPathComponent)
                         XCTAssertNotEqual(copy.snapshot.documentID, original.snapshot.documentID)
                         try FileManager.default.removeItem(at: destination)
-                    } catch { XCTFail("\(source.lastPathComponent) failed copy. \(error)") }
+                    } catch { XCTFail("\(source.lastPathComponent) failed copy. \(error) \(FileFault.recent)") }
                 }
             }
         }

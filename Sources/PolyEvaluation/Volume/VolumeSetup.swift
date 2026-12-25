@@ -113,6 +113,12 @@ struct VolumeSetup {
             placed += scene.shapers(of: object).filter { snapshot.objects[$0] != nil }
         }
         try feedShapeMotion(seen, to: &feed)
+        // What a node graph reads in its own space may stand anywhere.
+        let counting = Set(sources).union(seen.flatMap { object in
+            let others = snapshot.placedShapers(of: object)
+            return others.isEmpty ? [] : others + [object]
+        })
+        placed.removeAll { snapshot.objects[$0] != nil && !counting.contains($0) }
 
         let ids = placing([id] + placed)
         var sampler = sampler(placing: [id] + placed)
@@ -156,7 +162,7 @@ struct VolumeSetup {
         if let graph = data.geometryGraph { try feed.value(graph) }
         for modifier in data.modifiers where modifier.enabled { try feed.value(modifier.kind) }
         // These dictionaries have no order of their own.
-        for key in data.shapeKeys {
+        for key in data.shownShapeKeys() {
             feed.text("key \(feed.number(key.id.rawValue)) \(key.weight)")
             for vertex in key.vertexDeltas.keys.sorted() { feed.text("\(vertex) \(key.vertexDeltas[vertex]!)") }
         }
@@ -174,13 +180,13 @@ struct VolumeSetup {
         let bent = shapes.filter { snapshot.objects[$0].map { !PhysicsShapeReader.isPlain($0, in: snapshot) } ?? false }
         let rigs = Set(bent.compactMap { snapshot.objects[$0]?.kind.meshData?.skinBinding?.skeletonID })
         if !bent.isEmpty, let source = scene.source {
-            let clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? [])
+            let clips = [source.id] + (source.action?.layers.flatMap { $0.strips.map(\.clipID) } ?? []) + snapshot.ownClips(behind: shapes, while: source)
             var seen = Set<ClipID>()
             for clip in clips.compactMap({ seen.insert($0).inserted ? snapshot.clips[$0] : nil }) {
                 let tracks = clip.tracks.filter { track in
                     switch track.target {
                     case .shapeKeyWeight(let object, _): bent.contains(object)
-                    case .jointTranslation(let rig, _), .jointRotation(let rig, _): rigs.contains(rig)
+                    case .jointTranslation(let rig, _), .jointRotation(let rig, _), .jointScale(let rig, _): rigs.contains(rig)
                     default: false
                     }
                 }

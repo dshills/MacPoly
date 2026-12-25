@@ -19,7 +19,7 @@ public enum MotionKeys {
 
     public struct Item: Hashable, Sendable, Identifiable {
         public let source: Source
-        /// A plain sentence, such as “‘Crate’ is moved by Child Of”.
+        /// A plain sentence, such as “‘Crate’ is moved by Carried By”.
         public let title: String
         public var id: Source { source }
         /// Blinking goes on by itself in every animation, so it becomes keys only when somebody asks for it.
@@ -89,10 +89,10 @@ public enum MotionKeys {
         for id in objects {
             guard let object = scene.objects[id] else { continue }
             let rules = object.constraints.filter { isAtWork($0, on: id, in: scene) }
-            if !rules.isEmpty { found.append(Item(source: .rules(id), title: "‘\(object.name)’ is moved by \(list(rules.map(\.name)))")) }
+            if !rules.isEmpty { found.append(Item(source: .rules(id), title: "‘\(object.name)’ is moved by \(list(rules.map(\.shownName)))")) }
         }
         for rig in rigs {
-            let rules = rig.ikConstraints.filter { $0.weight > 0 }.map(\.name) + (rig.rigAuthoring?.relations ?? []).filter { $0.enabled && $0.influence > 0 }.map(\.name)
+            let rules = rig.ikConstraints.filter { $0.weight > 0 }.map(\.name) + (rig.rigAuthoring?.relations ?? []).filter { $0.enabled && $0.influence > 0 }.map(\.shownName)
                 + (rig.rigAuthoring?.constraints.contains { $0.influence > 0 } == true ? ["fixed bone rules"] : [])
             if !rules.isEmpty { found.append(Item(source: .bones(rig.id), title: "The bones of ‘\(rig.name)’ are moved by \(list(rules))")) }
         }
@@ -119,8 +119,9 @@ public enum MotionKeys {
         scene.objects.keys.filter { scene.objects[$0]?.physics.map { $0.isEnabled && $0.kind == .rigid } == true }.sorted()
     }
 
-    static func isAtWork(_ rule: ObjectConstraint, on id: ObjectID, in scene: DocumentSnapshot) -> Bool {
-        guard rule.enabled else { return false }
+    /// Whether a rule moves its object. One that still waits for something to follow does not.
+    public static func isAtWork(_ rule: ObjectConstraint, on id: ObjectID, in scene: DocumentSnapshot) -> Bool {
+        guard rule.enabled, rule.kind.rule?.waits != true || rule.targetBone != nil else { return false }
         if rule.influence > 0 { return true }
         let path = AnimatedPath(id.rawValue, .constraintInfluence, element: rule.id)
         return scene.propertyAnimation.map { $0.curves.contains { $0.target == path } || $0.drivers.contains { $0.target == path } } == true

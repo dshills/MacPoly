@@ -275,7 +275,7 @@ extension DetailedBody {
     }
 }
 
-private extension MeshHandle {
+extension MeshHandle {
     func smoothlyShaded() throws -> MeshHandle { try setFaceAttributes(faceIDs: faces.map(\.id), smooth: true).get().mesh }
 }
 

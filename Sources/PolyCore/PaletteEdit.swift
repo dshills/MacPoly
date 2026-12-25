@@ -125,7 +125,7 @@ public struct PaletteEdit: Decodable, Sendable {
         if collect {
             let made = try scene.collectedPalette()
             now = made.after
-            if !made.left.isEmpty { notes.append("The palette is full. These materials stay on their own: \(made.left.joined(separator: ", ")).") }
+            if !made.left.isEmpty { notes.append("The palette is full. These stay on their own: \(made.left.joined(separator: ", ")).") }
         }
         var palette = now.palette ?? ProjectPalette()
         func find(look name: String) throws -> UUID {

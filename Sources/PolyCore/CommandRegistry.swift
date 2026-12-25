@@ -485,6 +485,7 @@ public final class CommandRegistry: @unchecked Sendable {
 
         for (id, title, tooltip) in [
             ("asset.addPose", "Add Pose to Library", "Keep the pose of the armature you are posing, so you can use it on other characters."),
+            ("asset.addGroup", "Add Node Group to Library", "Keep a group of geometry nodes of the selected object, so you can add it to other objects."),
             ("asset.addNodes", "Add Geometry Nodes to Library", "Keep the geometry nodes of the selected object, so you can use them on other objects.")
         ] {
             reg.register(CommandDescriptor(id: id, title: title, category: "Library", tooltip: tooltip, scope: .global, menuPath: "Edit > \(title)")) { ctx in
@@ -767,7 +768,7 @@ public final class CommandRegistry: @unchecked Sendable {
         }
 
         for (id, title, tooltip) in [
-            ("rig.pose", "Pose Bones", "Click and turn bones in the canvas. Run again to stop."),
+            ("rig.pose", "Pose Bones", "Click and turn bones in the canvas, or give them rules: Aim At (Damped Track), Match Rotation (Copy Rotation), Limit Rotation, Stretch To, Follow a Curve (Spline IK). Run again to stop."),
             ("rig.paintWeights", "Paint Weights", "Paint how strongly the selected mesh follows each bone. Run again to stop."),
             ("rig.human", "Add Human Rig", "Place a ready skeleton inside the selected body."),
             ("rig.copyPose", "Copy Pose", "Copy the pose of the selected bones, or of all bones."),
@@ -787,6 +788,7 @@ public final class CommandRegistry: @unchecked Sendable {
             ("shapes.new", "New Shape Key", "Add a shape to the selected mesh and start moving its points."),
             ("shapes.edit", "Edit Shape Key", "Move points or sculpt into the chosen shape key. Run again when done."),
             ("shapes.mirror", "Mirror Shape Key", "Make the chosen shape key again for the other side."),
+            ("shapes.limit", "Limit Shape Key to an Area", "Let the chosen shape key work only on the selected points, or paint where it works."),
             ("shapes.sliders", "Add Face Sliders", "Put sliders for the shape keys beside the face."),
             ("shapes.blink", "Blink by Itself", "Let the face blink about every four seconds, or stop it.")
         ] {
@@ -807,6 +809,14 @@ public final class CommandRegistry: @unchecked Sendable {
                 if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
                 guard !ctx.selection.selectedObjectIDs.isEmpty else { return .disabled(reason: "Select an object first.") }
                 return .enabled
+            }
+        }
+
+        for choice in ObjectRuleChoice.allCases {
+            reg.register(CommandDescriptor(id: choice.commandID, title: choice.title, category: "Animation",
+                                           tooltip: "\(choice.help) Also known as: \(choice.otherNames).", scope: .viewport)) { ctx in
+                if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+                return ctx.selection.activeObjectID == nil ? .disabled(reason: "Select an object first.") : .enabled
             }
         }
 
@@ -963,6 +973,7 @@ public final class CommandRegistry: @unchecked Sendable {
         reg.registerCurveCommands(requireEditable: requireEditable)
         reg.registerSceneFiles()
         reg.registerPhysics()
+        reg.registerEffects()
         reg.registerVolumes()
         reg.registerCameras()
         reg.registerColors()

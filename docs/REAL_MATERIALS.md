@@ -28,7 +28,11 @@ So that a large wall does not show the same knot again and again, stone, plaster
 
 ## For developers
 
-The surfaces are drawn by `Sources/PolyGeometry/src/pg_synth*.cpp`, and named in `Sources/PolyCore/RealMaterials.swift`. No pictures are kept in git. `Scripts/make_materials.sh` runs while the app is built. It draws the library once for each version of the maker, and keeps it in `~/Library/Caches/MacPoly/Materials`. To draw it by hand:
+The surfaces are drawn by `Sources/PolyGeometry/src/pg_synth*.cpp`, and named in `Sources/PolyCore/RealMaterials.swift`. No pictures are kept in git. `Scripts/make_materials.sh` runs while the app is built. It draws the library once for each version of the maker, and keeps it in `~/Library/Caches/MacPoly/Materials`.
+
+The library in the app carries pictures 256 pixels wide, about 8 MB for everything. `RealMaterialLibrary.finish` draws the full ones when a material is dragged, used or linked, and keeps the last twelve in memory. A project always holds the full pictures of the materials it uses. Opening a library project itself shows the small ones. `pg_jpeg_write` writes the pictures, because the system's JPEG writer halves the color channels, and that blurs relief.
+
+To draw the library by hand:
 
 ```bash
 macpoly make-materials --output ~/Desktop/Materials --family Wood

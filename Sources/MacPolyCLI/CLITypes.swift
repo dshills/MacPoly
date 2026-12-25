@@ -825,9 +825,9 @@ internal enum CLIErrorMapper {
                 CLIDiagnostic(
                     code: "doc.unsupported_required_features",
                     severity: .error,
-                    message: "Package requires unsupported features: \(features.joined(separator: ", ")).",
+                    message: error.localizedDescription,
                     member: "manifest.json",
-                    suggestedAction: "Upgrade MacPoly to a release supporting these required features."
+                    suggestedAction: "Open it with a newer MacPoly. This version does not know: \(features.joined(separator: ", "))."
                 )
             )
         case .readOnlyDocument(let reason):

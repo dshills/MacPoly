@@ -66,9 +66,10 @@ final class MotionKeysTests: XCTestCase {
     }
 
     /// Once with every key and once with as few as possible, each compared on every frame, and each undone.
+    /// `thins` off is for motion that may need any number of keys, such as a foot on bumpy ground.
     /// `everyKeyCounts` is for motion that bends on every frame: then nothing is thinned out, the result says so, and leaving out any one key really shows.
     @discardableResult
-    private func proves(_ doc: DocumentSnapshot, _ objects: [ObjectID], clip: ClipID, frames: ClosedRange<Int> = 0...47, everyKeyCounts: Bool = false, line: UInt = #line) throws -> (after: DocumentSnapshot, result: MotionKeys.Result) {
+    private func proves(_ doc: DocumentSnapshot, _ objects: [ObjectID], clip: ClipID, frames: ClosedRange<Int> = 0...47, everyKeyCounts: Bool = false, thins: Bool = true, line: UInt = #line) throws -> (after: DocumentSnapshot, result: MotionKeys.Result) {
         let sources = Set(MotionKeys.sources(of: objects, in: doc).map(\.source))
         XCTAssertFalse(sources.isEmpty, line: line)
         let every = try MotionKeys.make(sources, in: doc, options: .init(clipID: clip, tolerance: nil))
@@ -87,6 +88,8 @@ final class MotionKeysTests: XCTestCase {
                     XCTAssertGreaterThan(try distance(doc, clip, without, clip, frames: frame...frame, line: line), 0.001, "Key \(k) of track \(t) is not needed.", line: line)
                 }
             }
+        } else if !thins {
+            XCTAssertLessThanOrEqual(few.keys, every.keys, line: line)
         } else {
             XCTAssertLessThan(few.keys, every.keys, line: line)
             XCTAssertFalse(few.notes.contains { $0.hasPrefix("Nothing could be thinned out") }, line: line)
@@ -239,6 +242,105 @@ final class MotionKeysTests: XCTestCase {
             return try MotionKeys.make([.rules(crate)], in: doc)
         }
         do { _ = try await work.value; XCTFail("It should stop.") } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+    }
+
+    // MARK: Rules between objects
+
+    private static func rule(_ rule: ObjectRule, _ influence: Double = 1, bone: BoneLink? = nil) -> ObjectConstraint { ObjectConstraint(influence: influence, kind: .rule(rule), targetBone: bone) }
+
+    /// Hills up to 1.6 m high, made of flat faces, so that the foot bends its way at every edge.
+    private static func hills() throws -> MeshHandle {
+        let flat = MeshHandle.plane(width: 20, depth: 20, segX: 80, segZ: 80)
+        return try XCTUnwrap(flat.deformed(to: flat.vertices.map { SIMD3($0.position.x, 0.8 + 0.5 * sin($0.position.x * 0.9) + 0.3 * cos($0.position.z * 1.3), $0.position.z) }))
+    }
+
+    func testAFootOnUnevenGround() throws {
+        for (way, leans) in [(SurfaceRule.Way.ride, true), (.rest, false), (.neverThrough, true)] {
+            var s = Stage()
+            let ground = s.add("Hills"), mesh = try XCTUnwrap(s.doc.objects[ground]?.kind.meshData?.meshID)
+            s.doc.meshes[mesh] = try Self.hills()
+            let foot = s.add("Foot", Transform(scale: [0.3, 0.1, 0.6]), rules: [Self.rule(.surface(.init(way: way, gap: 0.05, leans: leans), on: ground))])
+            s.key(.objectTranslation(foot), [(0, .vec3([-6, 0, -2])), (24, .vec3([0, 1.4, 0])), (47, .vec3([6, 0, 3]))])
+            let height = try XCTUnwrap(SceneEvaluator().evaluate(snapshot: s.doc, clipID: s.clip.id, frame: 10).worldMatrices[foot]).columns.3.y
+            XCTAssertGreaterThan(height, 0.05, "It stands on the hills and not on its own keys.")
+            try proves(s.doc, [foot], clip: s.clip.id, thins: false)
+        }
+    }
+
+    /// The ankle reaches for a goal that stays on a slope. Only the goal gets keys, and the leg looks the same.
+    func testTheGoalOfALegOnASlope() throws {
+        var h = HeroScene(), s = Stage()
+        let block = SceneObject(name: "Step", collectionID: h.doc.rootCollectionID, transform: Transform(translation: [1.2, 0.35, 0], rotation: Quatd(axis: [0, 0, 1], angleDegrees: 12), scale: [3, 0.4, 3]),
+                                kind: try XCTUnwrap(h.doc.objects[h.sword]?.kind))
+        let goal = SceneObject(name: "Foot Goal", collectionID: h.doc.rootCollectionID, kind: .empty, constraints: [Self.rule(.surface(.init(gap: 0.1), on: block.id))])
+        for object in [block, goal] { h.doc.objects[object.id] = object; h.doc.objectOrder.append(object.id); h.doc.collections[h.doc.rootCollectionID]?.objectIDs.append(object.id) }
+        h.doc.skeletons[h.rig.id]?.ikConstraints = [IKConstraint(name: "Leg", endEffectorJointID: h.hand, chainLength: 2, targetObjectID: goal.id)]
+        h.doc.clips[s.clip.id] = s.clip
+        h.doc.renderSettings.activeClipID = s.clip.id
+        s.doc = h.doc
+        s.key(.objectTranslation(goal.id), [(0, .vec3([0.6, 0, 0])), (47, .vec3([1.2, 0, 0.5]))], mode: .cubicHermite)
+        try proves(s.doc, [goal.id], clip: s.clip.id)
+        try proves(s.doc, [goal.id, h.hero], clip: s.clip.id, thins: false)
+    }
+
+    /// Only the wheel has keys. The piston slides in a cylinder that leans, on a rod of fixed length.
+    func testAPistonOnItsWheel() throws {
+        var s = Stage()
+        let engine = s.add("Engine", Transform(translation: [3, 1, 0], rotation: Quatd(axis: [0, 0, 1], angleDegrees: 25))), wheel = s.add("Wheel", parent: engine)
+        let pin = s.add("Pin", Transform(translation: [0.5, 0, 0], scale: [0.1, 0.1, 0.1]), parent: wheel)
+        let piston = s.add("Piston", Transform(translation: [0, 2, 0]), parent: engine, rules: [Self.rule(.distance(.init(length: 2, slide: .y), to: pin))])
+        s.key(.objectRotation(wheel), (0...4).map { ($0 * 47 / 4, .quat(Quatd(axis: [0, 0, 1], angleDegrees: Double($0) * 90))) })
+        let (after, _) = try proves(s.doc, [piston], clip: s.clip.id, thins: false)
+        XCTAssertEqual(after.clips[s.clip.id]?.tracks.filter { $0.target.objectID == piston }.map(\.target), [.objectTranslation(piston)], "It only slides, so it needs only positions.")
+    }
+
+    func testRopesMixesLimitsAndLinkedMoves() throws {
+        let (base, truck, _) = Stage.truck()
+        let link = LinkedMovement(source: .init(.move, .z, from: 0, to: 6), result: .init(.turn, .x, from: 0, to: 80), goesOn: true)
+        for (name, rules) in [
+            ("Rope", [Self.rule(.distance(.init(way: .rope, length: 2), to: truck))]), ("Bumper", [Self.rule(.distance(.init(way: .bumper, length: 3), to: truck), 0.6)]),
+            ("Match", [Self.rule(.match(truck))]), ("Half match", [Self.rule(.match(truck), 0.5)]), ("Move", [Self.rule(.move(link, with: truck))]),
+            ("Match in a box", [Self.rule(.match(truck)), Self.rule(.limitScale(smallest: nil, largest: SIMD3(repeating: 1.4))), .init(kind: .limitLocation(min: nil, max: [4, 1, 4]))])
+        ] {
+            var s = base
+            let thing = s.add(name, Transform(translation: [1, 0, 2]), rules: rules)
+            try proves(s.doc, [thing], clip: s.clip.id, thins: false)
+        }
+        var s = base
+        let other = s.add("Other")
+        s.key(.objectTranslation(other), [(0, .vec3([0, 4, 0])), (47, .vec3([2, 1, 3]))])
+        let ball = s.add("Ball", Transform(translation: [0, 2, 0]), rules: [Self.rule(.mix([MixMember(truck, share: 1), MixMember(other, share: 2)]))])
+        try proves(s.doc, [ball], clip: s.clip.id, thins: false)
+    }
+
+    /// Every constraint that can follow a bone, on a character whose arm waves.
+    func testBonesAsTargets() throws {
+        let hero = HeroScene(), hand = try hero.link(hero.hand), arm = try hero.link(hero.arm)
+        let link = LinkedMovement(source: .init(.turn, .z, from: 0, to: 60), result: .init(.move, .y, from: 0, to: 1), goesOn: true)
+        for (name, rule) in [
+            ("Distance", Self.rule(.distance(.init(length: 1), to: nil), bone: hand)), ("Match", Self.rule(.match(nil), bone: hand)), ("Move", Self.rule(.move(link, with: nil), bone: arm)),
+            ("Mix", Self.rule(.mix([MixMember(hand), MixMember(arm)]))), ("Aim", ObjectConstraint(kind: .trackTo(targetObjectID: nil, trackAxis: .negZ, upAxis: .y), targetBone: hand)),
+            ("Position", ObjectConstraint(kind: .copyLocation(targetObjectID: nil, useX: true, useY: true, useZ: true, offset: [0, 0.5, 0]), targetBone: hand)),
+            ("Rotation", ObjectConstraint(kind: .copyRotation(targetObjectID: nil, useX: true, useY: true, useZ: true), targetBone: hand)),
+            ("Orbit", ObjectConstraint(kind: .orbitAround(targetObjectID: nil, radius: 1, speedDegreesPerSecond: 40, axis: .y, phaseDegrees: 0), targetBone: hand))
+        ] {
+            var s = Stage()
+            s.doc = hero.doc
+            s.doc.clips[s.clip.id] = s.clip
+            s.doc.renderSettings.activeClipID = s.clip.id
+            s.key(.jointRotation(hero.rig.id, hero.arm), [(0, .quat(.identity)), (20, .quat(Quatd(axis: [0, 0, 1], angleDegrees: 70))), (47, .quat(Quatd(axis: [1, 0, 1], angleDegrees: -30)))])
+            let lamp = s.add(name, Transform(translation: [2, 1, 3]), rules: [rule])
+            let first = SceneEvaluator().evaluate(snapshot: s.doc, clipID: s.clip.id, frame: 0).worldMatrices[lamp], later = SceneEvaluator().evaluate(snapshot: s.doc, clipID: s.clip.id, frame: 20).worldMatrices[lamp]
+            XCTAssertNotEqual(first, later, "\(name) follows the bone.")
+            try proves(s.doc, [lamp], clip: s.clip.id, thins: false)
+        }
+    }
+
+    func testTheWordsAreTheOnesOnScreenAndWaitingRulesAreLeftOut() {
+        var (s, _, crate) = Stage.truck()
+        XCTAssertEqual(MotionKeys.sources(of: [crate], in: s.doc).map(\.title), ["‘Crate’ is moved by Carried By"])
+        s.doc.objects[crate]?.constraints = [Self.rule(.distance(.init(length: 1), to: nil))]
+        XCTAssertEqual(MotionKeys.sources(of: [crate], in: s.doc), [], "Nothing is chosen to keep a distance from.")
     }
 
     // MARK: Bones and physics

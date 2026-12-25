@@ -54,12 +54,18 @@ public struct SceneChanges: Sendable {
             if a.parentID != b.parentID || a.collectionID != b.collectionID { arranged.append(b.name) }
             let mesh = b.kind.meshData?.meshID
             if let mesh, changes.meshes[mesh] != nil || a.kind.meshData?.meshID != mesh { reshaped.append(b.name) }
-            else if a.kind != b.kind || a.constraints != b.constraints || a.physics != b.physics || a.volume != b.volume || a.hair != b.hair || a.surfaceWear != b.surfaceWear
+            else if a.kind != b.kind || a.constraints != b.constraints || a.physics != b.physics || a.volume != b.volume
+                        || a.particles != b.particles || a.forceField != b.forceField || a.hair != b.hair || a.garment != b.garment || a.surfaceWear != b.surfaceWear
                         || old.grooms[id] != new.grooms[id] || a.locked != b.locked { changed.append(b.name) }
         }
         let bakes = Set(old.volumeBakes.keys).union(new.volumeBakes.keys).filter { new.objects[$0] != nil && old.volumeBakes[$0] != new.volumeBakes[$0] }
         say("Baked", bakes.filter { new.volumeBakes[$0] != nil }.compactMap { new.objects[$0]?.name }, "objects")
         say("Cleared the bake of", bakes.filter { new.volumeBakes[$0] == nil }.compactMap { new.objects[$0]?.name }, "objects")
+        let broken = new.shatterGroups.filter { group in !old.shatterGroups.contains { $0.id == group.id } }
+        say("Shattered", broken.compactMap { $0.original.flatMap { new.objects[$0]?.name } }, "objects")
+        // The strength of the bonds is held apart from the pieces.
+        let firmer = new.shatterGroups.filter { group in old.shatterGroups.contains { $0.id == group.id && $0.strength != group.strength } }
+        say("Changed how firmly the pieces hold of", firmer.compactMap { $0.original.flatMap { new.objects[$0]?.name } }, "objects")
         for (verb, names) in placed.sorted(by: { $0.key < $1.key }) { say(verb, names, "objects") }
         say("Reshaped", reshaped, "objects")
         say("Changed", changed, "objects")

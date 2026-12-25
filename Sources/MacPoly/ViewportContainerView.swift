@@ -222,6 +222,12 @@ struct ViewportContainerView: View {
                    help: "Click to turn off. [ and ] change the reach.") { editorState.toggleProportionalEditing() }
                 .accessibilityIdentifier("macpoly.viewport.proportionalBadge")
         }
+        if case .solving(let done) = editorState.effects.state(in: editorState.snapshot) {
+            notice("Solving particles, \(ParticleRunState.percent(done))", "sparkles", help: "Click to stop. Particles, on the right, goes on with it.") {
+                editorState.effects.stopParticles()
+            }
+            .accessibilityIdentifier("macpoly.viewport.particlesBadge")
+        }
         if editorState.rig.trails.isOn {
             notice("Motion Trails", "point.topleft.down.to.point.bottomright.curvepath", help: "Click to turn off") { editorState.rig.run("animate.motionTrails", editor: editorState) }
                 .accessibilityIdentifier("macpoly.viewport.trailsBadge")
@@ -256,8 +262,9 @@ struct ViewportContainerView: View {
         let isLong = text.count > 45
         let label = HStack(spacing: 6) {
             Image(systemName: symbol).foregroundStyle(colors.accent)
-            // A sentence takes two or three lines. It must never be cut, also not in a small window.
-            if isLong { Text(text).lineLimit(nil).multilineTextAlignment(.leading).frame(width: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+            // A sentence takes two or three lines. It must never be cut, also not in a small window,
+            // and it gets narrower before it pushes the view controls out of the canvas.
+            if isLong { Text(text).lineLimit(nil).multilineTextAlignment(.leading).frame(idealWidth: 300, maxWidth: 300, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
             else { Text(text).monospacedDigit() }
             if dismiss != nil { Image(systemName: action).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary) }
         }

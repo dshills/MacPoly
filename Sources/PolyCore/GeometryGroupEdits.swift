@@ -217,7 +217,7 @@ public extension GeometryNodeGraph {
         for input in inputs where input.targets.contains(where: { byID[$0.nodeID]?.kind == .group }) {
             guard let i = inputs.firstIndex(where: { $0.id == input.id }) else { continue }
             inputs[i].value = clamped(input.value, for: input)
-            if let value = inputValues[input.id], !narrowed(input).accepts(value) { inputValues[input.id] = nil }
+            if let value = inputValues[input.id], !narrowed(input).accepts(value) { choose(nil, for: input.id) }
         }
     }
 
@@ -242,9 +242,10 @@ public extension GeometryNodeGraph {
 public extension DocumentSnapshot {
     private func graph(_ id: ObjectID) -> GeometryNodeGraph? { objects[id]?.kind.meshData?.geometryGraph }
 
-    /// Every group that an object uses, by name.
+    /// Every group that an object or the library has, by name. The library comes first when there are several versions.
     var geometryGroups: [GeometryNodeGroup] {
         var found: [NodeGroupID: GeometryNodeGroup] = [:]
+        for group in nodeGroups { found[group.id] = group }
         for id in objectOrder { for group in graph(id)?.groups ?? [] where found[group.id] == nil { found[group.id] = group } }
         return found.values.sorted { ($0.name.lowercased(), $0.id.uuidString) < ($1.name.lowercased(), $1.id.uuidString) }
     }
@@ -294,8 +295,8 @@ public extension DocumentSnapshot {
         }
     }
 
-    private func separatingGroups(of graphs: [GeometryNodeGraph], from others: [ObjectID], except: (NodeGroupID) -> Bool = { _ in false }) -> [GeometryNodeGraph] {
-        var known: [NodeGroupID: GeometryNodeGroup] = [:]
+    internal func separatingGroups(of graphs: [GeometryNodeGraph], from others: [ObjectID], except: (NodeGroupID) -> Bool = { _ in false }) -> [GeometryNodeGraph] {
+        var known = Dictionary(uniqueKeysWithValues: nodeGroups.map { ($0.id, $0) })
         for other in others { for group in graph(other)?.groups ?? [] where known[group.id] == nil { known[group.id] = group } }
         guard !known.isEmpty else { return graphs }
         let incoming = graphs.flatMap(\.groups)
@@ -348,8 +349,9 @@ public extension DocumentSnapshot {
 
     /// Change a group wherever it is used, as one undo step. `edit` gets its inside as a graph.
     func editingGeometryGroup(_ id: NodeGroupID, label: String, removingKeys: Bool = false, edit: (inout GeometryNodeGraph) throws -> Void) throws -> DocumentCommand {
-        guard let object = objects(usingGeometryGroup: id).first, let graph = graph(object), let group = graph.group(id) else {
-            throw groupFailure("This group is no longer in the project.")
+        guard let group = geometryGroups.first(where: { $0.id == id }) else { throw groupFailure("This group is no longer in the project.") }
+        guard let object = objects(sharing: group).first, let graph = graph(object) else {
+            return try editingLibraryGroup(group, label: label, edit: edit)
         }
         var body = group.body(with: graph.groups)
         try edit(&body)

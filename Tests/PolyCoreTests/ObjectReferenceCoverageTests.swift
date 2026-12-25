@@ -14,7 +14,8 @@ final class ObjectReferenceCoverageTests: XCTestCase {
             "TrackTarget.cameraFocalLength", "TrackTarget.shapeKeyWeight", "AssetTarget.id"],
         "the constraint goes too (removeLinks)": [
             "ObjectConstraintKind.trackTo", "ObjectConstraintKind.copyLocation", "ObjectConstraintKind.copyRotation", "ObjectConstraintKind.copyScale",
-            "ObjectConstraintKind.orbitAround"],
+            "ObjectConstraintKind.orbitAround", "ObjectRule.distance", "ObjectRule.surface", "ObjectRule.match", "ObjectRule.move"],
+        "this part of the mix goes, and the rule with the last one (removeLinks)": ["MixMember.objectID"],
         "the modifier goes too (removeLinks)": [
             "ModifierKind.boolean", "ShrinkwrapSettings.target", "AttributeTransferSettings.target", "CurveDeformSettings.target", "CurveArraySettings.target",
             "SpanSettings.from", "SpanSettings.to", "FollowSettings.target", "PictureProjectionSettings.source", "NearArea.object"],
@@ -22,7 +23,9 @@ final class ObjectReferenceCoverageTests: XCTestCase {
         "only the link goes (removeLinks and DocumentReducer)": [
             "WaveSettings.center", "SceneObject.parentID", "CameraFocus.objectID", "RenderSettings.activeCameraID", "ActionMarker.camera",
             "CollisionGeometry.convexHull", "CollisionGeometry.mesh", "DetailLevel.Source.authored", "PhysicsFabric.pinTarget", "PhysicsJoint.first",
-            "PhysicsJoint.second", "RigCarrier.objectID"],
+            "PhysicsJoint.second", "RigCarrier.objectID", "ParticleEmitter.Look.objects"],
+        "the bond goes, and pieces without their original stay as they are (DocumentSnapshot.pruneEffects)": [
+            "ShatterGroup.original", "ShatterGroup.Bond.a", "ShatterGroup.Bond.b"],
         "refuses the deletion": ["ObjectConstraintKind.childOf", "ObjectConstraintKind.followCurve", "ActionSlot.source", "ActionSlot.target",
                                  "BoneTarget.object", "BoneRelation.Kind.splineIK"],
         "stays on purpose, and the panel names what is gone": ["GasEmitter.objectID", "GasObstacle.objectID", "ShaderNodeMaps.Surface.objectID"],

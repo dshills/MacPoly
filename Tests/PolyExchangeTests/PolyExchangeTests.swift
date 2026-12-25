@@ -670,10 +670,10 @@ final class PolyExchangeTests: XCTestCase {
             let usd = USDExporter.preflightUSDExport(snapshot: doc, options: .init(currentPoseFrame: frame))
             for report in [glb, usd] {
                 XCTAssertFalse(report.isBlocked, "\(report.errors)")
-                let note = try XCTUnwrap(report.informationalNotes.first { $0.contains("Track To") })
+                let note = try XCTUnwrap(report.informationalNotes.first { $0.contains("Aim At") })
                 XCTAssertTrue(note.contains("Tower"))
                 XCTAssertTrue(note.contains(frame == nil ? "bakes rotation" : "freezes rotation at frame 8"))
-                XCTAssertFalse(report.informationalNotes.contains { $0.contains("Copy Scale") })
+                XCTAssertFalse(report.informationalNotes.contains { $0.contains("Match Scale") })
             }
             XCTAssertFalse(glb.losses.contains { $0.message.contains("studio studio") })
         }
@@ -1341,7 +1341,7 @@ final class PolyExchangeTests: XCTestCase {
         ]
 
         let glb = try assembleGLB(jsonObj: jsonObj, bin: bin)
-        let imported = try GLBImporter.importGLB(data: glb)
+        let imported = try GLBImporter.importGLB(data: glb, options: .init(projectFPS: 24))
         XCTAssertFalse(imported.isPartialPreview)
 
         // Check normalized UNSIGNED_SHORT UVs decoded accurately
