@@ -30,6 +30,10 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var flare: Double
     /// How much shorter it is in front than behind.
     public var rise: Double
+    /// How much of the way around stays open in front, for an overskirt.
+    public var opening: Double
+    /// How far the cloth runs out into points at its open ends and behind.
+    public var points: Double
     public var edge: Edge
     /// A line of stitches above the edge.
     public var isStitched: Bool
@@ -37,7 +41,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var color: SIMD3<Double>, trim: SIMD3<Double>
     public var seed: UInt64
 
-    public init(_ place: Place, layers: Int? = nil, length: Double = 1, fullness: Double = 2.2, depth: Double = 0.5, evenness: Double = 0.6, flare: Double = 0.5, rise: Double = 0,
+    public init(_ place: Place, layers: Int? = nil, length: Double = 1, fullness: Double = 2.2, depth: Double = 0.5, evenness: Double = 0.6, flare: Double = 0.4, rise: Double? = nil, opening: Double = 0, points: Double = 0,
                 edge: Edge = .lace, isStitched: Bool = true, color: SIMD3<Double> = [0.80, 0.74, 0.64], trim: SIMD3<Double> = [0.90, 0.86, 0.78], seed: UInt64 = 1) {
         self.place = place
         self.layers = layers ?? (place == .waist ? 4 : place == .neck ? 1 : 2)
@@ -46,7 +50,9 @@ public struct Ruffle: Sendable, Hashable, Codable {
         self.depth = depth
         self.evenness = evenness
         self.flare = flare
-        self.rise = rise
+        self.rise = rise ?? (place == .neck ? 0.2 : 0)
+        self.opening = opening
+        self.points = points
         self.edge = edge
         self.isStitched = isStitched
         self.color = color
@@ -61,6 +67,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         guard (1.1...4).contains(fullness) else { return "The fullness goes from 1.1 to 4: how much longer the cloth is than its edge." }
         guard (0...1).contains(depth), (0...1).contains(evenness), (0...1).contains(flare) else { return "Depth, evenness and flare go from 0 to 1." }
         guard (0...0.8).contains(rise) else { return "The rise in front goes from 0 to 0.8." }
+        guard (0...0.7).contains(opening), (0...1).contains(points) else { return "The opening goes from 0 to 0.7 of the way around, and the points from 0 to 1." }
         guard color.isFinite, trim.isFinite, min(color.min(), trim.min()) >= 0, max(color.max(), trim.max()) <= 1 else { return "Color values go from 0 to 1." }
         return nil
     }
@@ -129,80 +136,109 @@ struct RuffleRing {
 extension Ruffle {
     typealias V = SIMD3<Double>
 
+    /// Cloth with marks for its picture: how far along and how far down each corner lies, in widths of the lace.
+    struct Cloth { var garment = FittedGarment(), marks = [[SIMD2<Float>]]() }
+
     /// The strips of one ring. `height` is how tall the figure is, and `pull` tells which bones move a place.
-    func strips(on ring: RuffleRing, drop: Double, height: Double, sides: Int, salt: UInt64 = 0, pull: (_ place: V, _ angle: Double, _ down: Double) -> VertexSkinInfluence) -> FittedGarment {
-        var made = FittedGarment(), state = (seed &+ salt &* 7919) &* 0x9E37_79B9_7F4A_7C15 | 1
+    func strips(on ring: RuffleRing, drop: Double, height: Double, isFine: Bool, salt: UInt64 = 0, pull: (_ place: V, _ angle: Double, _ down: Double) -> VertexSkinInfluence) -> Cloth {
+        var made = FittedGarment(), marks = [[SIMD2<Float>]](), state = (seed &+ salt &* 7919) &* 0x9E37_79B9_7F4A_7C15 | 1
         func next() -> Double {
             state ^= state << 13; state ^= state >> 7; state ^= state << 17
             return Double(state >> 11) / Double(1 << 53) * 2 - 1
         }
-        let over = 1.45, step = drop / (Double(layers - 1) + over), loose = 1 - evenness
-        /// How far down a place is, when the front is shorter.
+        func ease(_ t: Double) -> Double { let t = max(0, min(1, t)); return t * t * (3 - 2 * t) }
+        let loose = 1 - evenness, isOpen = opening > 0.001, sides = isFine ? 8 : 4, reach = (1 - opening) * 2 * .pi, from = opening * .pi
+        /// How far down a place is, when the front is shorter or the cloth ends in points.
         func scale(_ angle: Double) -> Double {
-            guard rise > 0 else { return 1 }
-            let away = abs(atan2(sin(angle), cos(angle))) / (0.62 * .pi), t = max(0, min(1, 1 - away))
-            return 1 - rise * t * t * (3 - 2 * t)
+            let away = abs(atan2(sin(angle), cos(angle))) / .pi
+            var share = 1 - rise * ease(1 - away / 0.72)
+            if points > 0 {
+                // One point at each open end, and one on each side behind.
+                let along = isOpen ? max(0, (away - opening) / max(1 - opening, 1e-6)) : away, wave = abs((along * 1.5).truncatingRemainder(dividingBy: 1) - 0.5) * 2
+                share *= 1 - points * 0.42 * (1 - pow(wave, 1.4))
+            }
+            return share
         }
+        // The first layer is the longest and hangs smoothly. The others look out under it.
+        let first = layers == 1 ? drop : drop * (0.30 + 0.40 / Double(layers)), step = layers == 1 ? drop : (drop - first) / Double(layers - 1)
         for layer in 0..<layers {
-            let start = Double(layer) * step, long = step * over
+            let end = first + Double(layer) * step, start = layer == 0 ? 0 : max(0, end - step * 1.55), long = end - start, ruffled = min(long, max(step * 1.25, drop * 0.22))
             // The folds get as deep as asked for, and as many as it takes to use up the cloth.
-            let half = long * (0.09 + 0.24 * depth), steep = Self.steepness(for: fullness)
+            let half = min(ruffled, drop * (place == .waist ? 0.24 : 1)) * (0.11 + 0.28 * depth), steep = Self.steepness(for: fullness)
             // The faces look away from the axis, whichever way the cloth goes.
             let isTurned = simd_dot(simd_cross(ring.front, ring.side), ring.way) > 0
             var around = 0.0
             for k in 0..<72 {
-                let a = Double(k) / 72 * 2 * .pi, b = Double(k + 1) / 72 * 2 * .pi, d = start + long
-                around += simd_distance(ring.direction(a) * ring.radius(a, d * scale(a)), ring.direction(b) * ring.radius(b, d * scale(b)))
+                let a = from + Double(k) / 72 * reach, b = from + Double(k + 1) / 72 * reach
+                around += simd_distance(ring.direction(a) * ring.radius(a, end * scale(a)), ring.direction(b) * ring.radius(b, end * scale(b)))
             }
-            let folds = max(7, min(90, Int((around * steep / (2 * .pi * half)).rounded()))), columns = folds * sides
-            let sizes = (0..<folds).map { _ in 1 + next() * 0.55 * loose }, drift = (0..<folds).map { _ in next() * 0.30 * loose }, turn = next() * .pi
-            let hang = (0..<folds).map { _ in next() * loose }, lean = (0..<folds).map { _ in next() * 0.5 * loose }
+            let folds = max(isOpen ? 3 : 7, min(90, Int((around * steep / (2 * .pi * half)).rounded()))), columns = folds * sides + (isOpen ? 1 : 0)
+            func each(_ size: Double, _ middle: Double = 0) -> [Double] { (0..<folds).map { _ in middle + next() * size } }
+            // Folds differ in width, in depth, in how far up they reach, in which way they lean and in how low they hang.
+            let widths = each(0.62 * loose, 1), all = widths.reduce(0, +), sizes = widths.map { $0 * (1 + next() * 0.25 * loose) }
+            let ups = each(0.24 * loose, 0.22), leans = each(0.40 * loose), lows = each(loose)
+            var starts = [0.0]
+            for width in widths { starts.append(starts.last! + width / all) }
+            let turn = isOpen ? 0 : next() * .pi
             func between(_ list: [Double], _ x: Double) -> Double {
-                let i = Int(x) % folds, t = x - x.rounded(.down), s = t * t * (3 - 2 * t)
-                return list[i] * (1 - s) + list[(i + 1) % folds] * s
+                // Folds meet in the hollows, so the values change there.
+                let i = Int(x) % folds, t = x - x.rounded(.down), near = t < 0.5 ? (i + folds - 1) % folds : (i + 1) % folds, far = abs(t - 0.5)
+                return list[i] * (1 - ease(far * 2) * 0.5) + list[near] * ease(far * 2) * 0.5
             }
-            /// A place on the strip: which column, how far down as a share, and how far it lies in front of the cloth.
             func spot(_ k: Int, _ t: Double, lift: Double = 0, more: Double = 0) -> (V, Double, Double) {
-                let x = Double(k) / Double(sides), wave = Double(k % sides) / Double(sides) * 2 * .pi
-                let grown = pow(min(t, 1), 0.8), size = half * between(sizes, x) * grown
-                let base = (x + between(drift, x)) / Double(folds) * 2 * .pi + turn
-                let far = scale(base), down = (start + long * t * (1 + between(hang, x) * 0.12)) * far + more
+                let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), wave = (x - Double(i)) * 2 * .pi, t0 = min(t, 1)
+                let base = from + (starts[i] + (starts[i + 1] - starts[i]) * (x - Double(i))) * reach + turn, at = isOpen ? min(x, Double(folds) - 1e-9) : x
+                // They run out toward the seam.
+                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = pow(ease((t0 - up) / (1 - up)), 0.85) * 0.94 + 0.06 * t0, size = half * between(sizes, at) * grown
+                let far = scale(base), down = (start + long * t + between(lows, at) * ruffled * 0.09 * t0 - size * 0.30 * cos(wave)) * far + more
                 // Upper strips lie on lower ones, and the inside of a fold rests on what is below it.
-                let out = ring.radius(base, down) + height * 0.004 + size * (1 + cos(wave)) + half * 0.45 * grown + lift + long * 0.17 * sin(min(t, 1) * .pi * 0.78)
-                // A fold is rounder than a wave: it bulges to both sides at its crest.
-                let aside = size * (Self.bulge * sin(2 * wave) + between(lean, x) * cos(wave))
-                let angle = base + aside / max(out, 1e-9)
-                return (ring.center + ring.way * down + ring.direction(angle) * out, base, down)
+                let out = ring.radius(base, max(0, down)) + height * 0.003 + size * (1 - cos(wave)) + half * 0.35 * ease(t0 * 1.5) + lift
+                // The crest is wider than its foot, so that the hem swings in curves and shows the inside.
+                let aside = size * grown * (-Self.bulge * sin(2 * wave) + between(leans, at) * (1 - cos(wave)))
+                return (ring.center + ring.way * down + ring.direction(base + aside / max(out, 1e-9)) * out, base, down)
             }
-            struct Row { var t: Double, lift = 0.0, more = 0.0, slot: UInt32 = 0, isDashed = false, isScalloped = false }
-            let isFine = sides > 4
-            var rows = isFine ? [Row(t: 0), Row(t: 0.2), Row(t: 0.5), Row(t: 0.78)] : [Row(t: 0), Row(t: 0.45)]
-            let thick = height * 0.0022, hem = 0.90, lace = min(height * 0.014, long * 0.16)
-            if isStitched, isFine { rows += [Row(t: hem - 0.035), Row(t: hem, slot: 1, isDashed: true)] }
+            struct Row { var t: Double, lift = 0.0, more = 0.0, slot: UInt32 = 0, isDashed = false }
+            let smooth = 1 - ruffled / long, thick = height * 0.0016, lace = min(height * 0.017, ruffled * 0.22), hem = 1 - min(0.10, height * 0.008 / long)
+            var rows = [Row(t: 0)]
+            if smooth > 0.2 { rows.append(Row(t: smooth * 0.55)) }
+            rows += (isFine ? [0.18, 0.40, 0.62, 0.82] : [0.35, 0.70]).map { Row(t: smooth + (1 - smooth) * $0) }
+            if isStitched, isFine { rows += [Row(t: hem - 0.012), Row(t: hem, slot: 1, isDashed: true)] }
             rows.append(Row(t: 1))
-            if edge != .plain, isFine { rows.append(Row(t: 1.0, lift: -thick, more: -height * 0.002)) }
-            if edge == .lace { rows.append(Row(t: 1.0, lift: -thick * 0.5, more: lace, slot: 1, isScalloped: true)) } else if edge == .folded, isFine { rows.append(Row(t: hem, lift: -thick * 1.5)) }
-            var before = [Int]()
+            if edge != .plain, isFine { rows.append(Row(t: 1.0, lift: -thick, more: -height * 0.0015)) }
+            if edge == .lace { rows.append(Row(t: 1.0, lift: -thick * 0.5, more: lace, slot: 2)) } else if edge == .folded, isFine { rows.append(Row(t: hem, lift: -thick * 1.5)) }
+            var before = [Int](), along = [Double]()
             for (r, row) in rows.enumerated() {
                 let first = made.points.count
                 for k in 0..<columns {
-                    let more = row.isScalloped ? row.more * (k % 2 == 0 ? 1 : 0.62) : row.more, (p, angle, down) = spot(k, row.t, lift: row.lift, more: more)
+                    let (p, angle, down) = spot(k, row.t, lift: row.lift, more: row.more)
                     made.points.append(p)
                     made.pulls.append(pull(p, angle, down))
                 }
                 let now = Array(first..<(first + columns))
                 if r > 0 {
-                    for k in 0..<columns {
-                        let n = (k + 1) % columns
-                        let face = isTurned ? [before[k], before[n], now[n], now[k]] : [before[k], now[k], now[n], before[n]], slot = row.isDashed && k % 2 == 1 ? 0 : row.slot, parts = Self.whole(face, made.points)
-                        made.faces += parts
-                        made.slots += parts.map { _ in slot }
+                    let spans = isOpen ? columns - 1 : columns
+                    if row.slot == 2 || along.isEmpty {
+                        // Whole pieces of the picture go around, so that no seam shows.
+                        along = [0]
+                        for k in 0..<spans { along.append(along[k] + simd_distance(made.points[now[k]], made.points[now[(k + 1) % columns]])) }
+                        let wide = max(lace, height * 0.004) * LacePicture.shape, whole = max(1, (along[spans] / wide).rounded())
+                        along = along.map { $0 / along[spans] * whole }
+                    }
+                    for k in 0..<spans {
+                        let n = (k + 1) % columns, top = row.slot == 2 ? 0 : rows[r - 1].t, low = row.slot == 2 ? 1 : row.t
+                        let corners = [(before[k], k, top), (now[k], k, low), (now[n], k + 1, low), (before[n], k + 1, top)], turned = isTurned ? [0, 3, 2, 1] : [0, 1, 2, 3]
+                        let face = turned.map { corners[$0].0 }, slot = row.isDashed && k % 2 == 1 ? 0 : row.slot
+                        for part in Self.whole(face, made.points) {
+                            made.faces.append(part)
+                            made.slots.append(slot)
+                            marks.append(part.map { point in let c = corners[turned[face.firstIndex(of: point)!]]; return [Float(along[c.1]), Float(c.2)] })
+                        }
                     }
                 }
                 before = now
             }
         }
-        return made
+        return Cloth(garment: made, marks: marks)
     }
 
     /// A face that is bent too far to be one becomes two triangles.
@@ -216,7 +252,7 @@ extension Ruffle {
         return simd_distance(p[0], p[2]) <= simd_distance(p[1], p[3]) ? [[face[0], face[1], face[2]], [face[0], face[2], face[3]]] : [[face[0], face[1], face[3]], [face[1], face[2], face[3]]]
     }
 
-    private static let bulge = 0.30
+    private static let bulge = 0.46
 
     /// How steep a wave has to be for its line to be this much longer than it reaches.
     private static func steepness(for fullness: Double) -> Double {
@@ -233,11 +269,10 @@ extension Ruffle {
     }
 
     /// Measures the body, and what it wears, and hangs the cloth on it.
-    func fitted(to body: FittingBody, bones: (hips: Int, legs: [Int]), over worn: [(points: [V], faces: [[Int]])] = [], isFine: Bool) throws -> FittedGarment {
+    func fitted(to body: FittingBody, bones: (hips: Int, legs: [Int]), over worn: [(points: [V], faces: [[Int]])] = [], isFine: Bool) throws -> Cloth {
         if let problem { throw PolyCoreError.invalidOperation(problem) }
         let u = body.height, up = body.up, floor = body.points.map { simd_dot($0, up) }.min() ?? 0
         func refused() -> PolyCoreError { .invalidOperation("The body has no clear \(place == .waist ? "waist" : place == .neck ? "neck" : "wrists") to gather cloth around.") }
-        let sides = isFine ? 6 : 4
         switch place {
         case .waist:
             let high = body.crotch + body.trunk * 0.36, foot = (body.legs[0][0] + body.legs[1][0]) / 2, center = foot + up * (high - simd_dot(foot, up))
@@ -252,12 +287,12 @@ extension Ruffle {
                 if let last = levels.last { ring = zip(ring, last).map { max($0, $1) } }
                 ring = RuffleRing.soft(ring, 3)
                 // It leaves the hips in a round line and then falls.
-                let wide = drop * (0.10 + 0.75 * flare) * (1 - pow(1 - share, 1.35)), first = levels.first ?? ring
+                let wide = drop * (0.06 + 0.72 * flare) * (1 - pow(1 - share, 1.8)), first = levels.first ?? ring
                 levels.append(zip(ring, first).map { max($0 + u * 0.004, $1 + wide) })
             }
             let ring = RuffleRing(center: center, way: -up, front: body.forward, side: body.across, levels: levels, step: step)
             let thigh = simd_distance(body.legs[0][0], body.legs[0][1]), isLeft = simd_dot(body.legs[0][0] - body.legs[1][0], body.across) > 0
-            return strips(on: ring, drop: drop, height: u, sides: sides) { p, _, down in
+            return strips(on: ring, drop: drop, height: u, isFine: isFine) { p, _, down in
                 // It hangs from the hips. Farther down, the leg on that side takes it along.
                 let t = max(0, min(1, (down - u * 0.05) / thigh)), legs = 0.62 * t * t * (3 - 2 * t), x = simd_dot(p - center, body.across) / (u * 0.10), side = max(0, min(1, 0.5 + 0.5 * x))
                 let first = legs * (isLeft ? side : 1 - side)
@@ -267,32 +302,39 @@ extension Ruffle {
             let way = simd_normalize(up + body.forward * 0.12), spot = body.collar(square: way), center = spot.place
             let side = body.across, front = simd_normalize(body.forward - way * simd_dot(body.forward, way)), drop = u * 0.034 * length
             let parts = [(points: body.points, faces: body.faces.filter { $0.allSatisfy { body.arm[$0] < 0.5 } })] + worn
-            guard let cut = RuffleRing.outline(parts, at: center, way: way, front: front, side: side, within: spot.size * 1.9) else { throw refused() }
-            let start = RuffleRing.soft(cut, 4), levels = (0...4).map { k in start.map { $0 + u * 0.002 + drop * Double(k) / 4 * (0.05 + 0.8 * flare) } }
-            return gathered(RuffleRing(center: center, way: way, front: front, side: side, levels: levels, step: drop / 3.6), drop, body, sides, 0)
+            func cut(_ k: Int) -> [Double]? { RuffleRing.outline(parts, at: center + way * (drop * Double(k) / 3.6), way: way, front: front, side: side, within: spot.size * 1.9) }
+            guard let seam = cut(0) else { throw refused() }
+            let start = RuffleRing.soft(seam, 4)
+            // It stays clear of the chin and the back of the head.
+            let levels = (0...4).map { k -> [Double] in
+                let near = k == 0 ? start : cut(k).map { RuffleRing.soft($0, 4) } ?? start
+                return zip(start, near).map { max($0 + u * 0.002 + drop * Double(k) / 4 * (0.05 + 0.8 * flare), $1 + u * 0.004) }
+            }
+            return gathered(RuffleRing(center: center, way: way, front: front, side: side, levels: levels, step: drop / 3.6), drop, body, isFine, 0)
         case .wrists:
-            var made = FittedGarment()
+            var made = Cloth()
             for (n, arm) in body.arms.enumerated() {
                 let way = simd_normalize(arm[2] - arm[1]), center = arm[2] - way * (u * 0.012), drop = u * 0.050 * length
                 let front = simd_normalize(simd_cross(way, abs(simd_dot(way, up)) < 0.9 ? up : body.forward)), side = simd_cross(way, front), near = u * 0.075
                 let mine = body.faces.filter { $0.allSatisfy { body.arm[$0] > 0.5 && simd_distance(body.points[$0], arm[2]) < u * 0.2 } }
                 guard let cut = RuffleRing.outline([(points: body.points, faces: mine)] + worn, at: center, way: way, front: front, side: side, within: near) else { throw refused() }
                 let start = RuffleRing.soft(cut, 4), levels = (0...4).map { k in start.map { $0 + u * 0.002 + drop * Double(k) / 4 * (0.15 + 0.9 * flare) } }
-                let part = gathered(RuffleRing(center: center, way: way, front: front, side: side, levels: levels, step: drop / 3.6), drop, body, sides, UInt64(n + 1)), base = made.points.count
-                made.points += part.points
-                made.pulls += part.pulls
-                made.faces += part.faces.map { $0.map { $0 + base } }
-                made.slots += part.slots
+                let part = gathered(RuffleRing(center: center, way: way, front: front, side: side, levels: levels, step: drop / 3.6), drop, body, isFine, UInt64(n + 1)), base = made.garment.points.count
+                made.garment.points += part.garment.points
+                made.garment.pulls += part.garment.pulls
+                made.garment.faces += part.garment.faces.map { $0.map { $0 + base } }
+                made.garment.slots += part.garment.slots
+                made.marks += part.marks
             }
             return made
         }
     }
 
     /// Small ruffles go along with the skin at their seam as one piece.
-    private func gathered(_ ring: RuffleRing, _ drop: Double, _ body: FittingBody, _ sides: Int, _ salt: UInt64) -> FittedGarment {
+    private func gathered(_ ring: RuffleRing, _ drop: Double, _ body: FittingBody, _ isFine: Bool, _ salt: UInt64) -> Cloth {
         let spots = (0..<12).map { k -> V in let a = Double(k) / 12 * 2 * .pi; return ring.center + ring.direction(a) * ring.radius(a, 0) }, near = body.faces(around: spots)
         let pulls = spots.map { body.pull(near: $0, among: near) ?? body.pulls[0] }
-        return strips(on: ring, drop: drop, height: body.height, sides: sides, salt: salt) { _, angle, _ in
+        return strips(on: ring, drop: drop, height: body.height, isFine: isFine, salt: salt) { _, angle, _ in
             let x = (angle / (2 * .pi) - (angle / (2 * .pi)).rounded(.down)) * 12, i = Int(x) % 12
             return Garment.mix(pulls[i], pulls[(i + 1) % 12], x - x.rounded(.down))
         }
@@ -306,6 +348,12 @@ extension Ruffle {
 }
 
 public extension DocumentSnapshot {
+    /// The ruffles that a figure wears, in the order they were put on.
+    func ruffles(on id: ObjectID) -> [ObjectID] {
+        guard let rig = objects[id]?.kind.meshData?.skinBinding?.skeletonID else { return [] }
+        return objectOrder.filter { objects[$0]?.ruffle != nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
+    }
+
     /// Gathers cloth around a figure. With `replacing`, a ruffle that is there is made again.
     func ruffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int) {
         guard let figure = objects[wearer], let data = figure.kind.meshData, let mesh = meshes[data.meshID], let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
@@ -314,24 +362,35 @@ public extension DocumentSnapshot {
         let world = matrix(of: wearer, asSeenBy: rig), body = try FittingBody(mesh, binding: binding, rig: rig, world: world), human = try HumanBones(rig)
         func number(_ id: JointID) -> Int { rig.joints.firstIndex { $0.id == id } ?? 0 }
         let legs = [human.left.thigh, human.right.thigh], hips = rig.joints[number(legs[0])].parentJointID.map(number) ?? 0
-        let worn = garments(on: wearer).filter { objects[$0]?.garment?.kind != .hat }.compactMap { id -> (points: [SIMD3<Double>], faces: [[Int]])? in
+        // Cloth that was put on before lies below.
+        let others = ruffles(on: wearer), under = old.flatMap { others.firstIndex(of: $0) }.map { Array(others[..<$0]) } ?? others
+        let worn = (garments(on: wearer).filter { objects[$0]?.garment?.kind != .hat } + under.filter { objects[$0]?.ruffle?.place == ruffle.place }).compactMap { id -> (points: [SIMD3<Double>], faces: [[Int]])? in
             guard let cloth = (objects[id]?.kind.meshData).flatMap({ meshes[$0.meshID] }) else { return nil }
             let into = world.inverse * matrix(of: id, asSeenBy: rig), corners = cloth.corners, places = Dictionary(uniqueKeysWithValues: cloth.vertices.enumerated().map { ($1.id, $0) })
             return (cloth.vertices.map { into.transformPoint(SIMD3(pgVec3d: $0.position)) }, cloth.faces.map { f in (0..<Int(f.cornerCount)).map { places[corners[Int(f.cornerStart) + $0].vertexID]! } })
         }
-        var made = try ruffle.fitted(to: body, bones: (hips, legs.map(number)), over: worn, isFine: mesh.faceCount > 4000)
-        made.splitBentFaces()
+        let made = try ruffle.fitted(to: body, bones: (hips, legs.map(number)), over: worn, isFine: mesh.faceCount > 4000)
         let before = old.flatMap { objects[$0] }, id = before?.id ?? new, title = "\(figure.name) \(ruffle.place.title)", names = Set(objects.values.map { $0.name.lowercased() })
-        let cloth = try made.mesh(id: before?.kind.meshData?.meshID ?? MeshID(), smooth: mesh.faceCount > 4000)
+        let plain = try MeshHandle.buildFromRaw(id: before?.kind.meshData?.meshID ?? MeshID(), positions: made.garment.points, faceCornerCounts: made.garment.faces.map { UInt32($0.count) },
+                                                faceVertexIndices: made.garment.faces.flatMap { $0.map(UInt32.init) }, cornerUVs: made.marks.flatMap { $0 }, faceMaterialSlots: made.garment.slots).get().mesh
+        let cloth = mesh.faceCount > 4000 ? try plain.smoothlyShaded() : plain
         var commands = [DocumentCommand](), slots = before?.kind.meshData?.materialSlots ?? []
-        for (i, color) in [ruffle.color, ruffle.trim].enumerated() {
+        for (i, color) in [ruffle.color, ruffle.trim, ruffle.trim].enumerated() {
             let tint = SIMD4(color.x, color.y, color.z, 1)
             if slots.indices.contains(i), var known = slots[i].flatMap({ materials[$0] }) {
-                guard known.baseColorTexture == nil, known.baseColorFactor != tint else { continue }
+                guard known.baseColorTexture == nil || i == 2, known.baseColorFactor != tint else { continue }
                 known.baseColorFactor = tint
                 commands.append(.updateMaterial(material: known))
             } else {
-                let new = MaterialResource(name: i == 0 ? title : "\(title) Lace", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.9)
+                var new = MaterialResource(name: [title, "\(title) Stitches", "\(title) Lace"][i], baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.9)
+                new.doubleSided = true
+                if i == 2, let picture = LacePicture.image {
+                    let known = images.values.filter { $0.sha256 == picture.sha256 }.min { $0.id.uuidString < $1.id.uuidString }
+                    let image = known ?? ImageResource(name: picture.name, sha256: picture.sha256, format: picture.format, width: picture.width, height: picture.height, encodedBytes: picture.encodedBytes)
+                    if known == nil { commands.append(.addImage(image: image)) }
+                    new.baseColorTexture = TextureBinding(imageID: image.id)
+                    new.alphaMode = .mask(cutoff: 0.5)
+                }
                 commands.append(.createMaterial(material: new))
                 slots.append(new.id)
             }
@@ -340,8 +399,9 @@ public extension DocumentSnapshot {
             let name = names.contains(title.lowercased()) ? (2...).lazy.map { "\(title) \($0)" }.first { !names.contains($0.lowercased()) } ?? title : title
             commands.append(.addObject(object: SceneObject(id: id, name: name, collectionID: figure.collectionID, parentID: wearer, childOrder: objectOrder.count, kind: .mesh(.init(meshID: cloth.meshID, materialSlots: slots))), mesh: cloth, meshName: name))
         }
-        let pulls = Dictionary(uniqueKeysWithValues: zip(cloth.vertices.map(\.id), made.pulls))
+        let pulls = Dictionary(uniqueKeysWithValues: zip(cloth.vertices.map(\.id), made.garment.pulls))
         commands.append(.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)))
-        return (.batch(commands: commands, label: before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"), id, made.triangleCount)
+        commands.append(.setRuffle(objectID: id, ruffle))
+        return (.batch(commands: commands, label: before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"), id, made.garment.triangleCount)
     }
 }

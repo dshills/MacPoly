@@ -1484,6 +1484,7 @@
 		C31A6010FD8A8A4EEB8995DB /* ScriptDeskTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1C646B31758D9ED863F9ED3 /* ScriptDeskTests.swift */; };
 		C37D28B955A932D7A977CA45 /* HairStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C3F13BFF236049EEAFD7663 /* HairStyle.swift */; };
 		C3990C292BF6E90C51CB74FE /* VolumeCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A7618E788325CD95505C6DB /* VolumeCanvas.swift */; };
+		C3BCDB9D62942B300D72546B /* LacePicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4EA10F972A8BE67BA04FCF6 /* LacePicture.swift */; };
 		C3FBCEE63151028A5D172186 /* SequenceCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9188B8626B990BD96B2E2B07 /* SequenceCommand.swift */; };
 		C40F8006EFCF71845B2A44CB /* pg_folds.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 7B3799B916F71969CFD613EB /* pg_folds.cpp */; };
 		C445585EA6D30A07FADFA5B7 /* ParticleEmitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D4E019C4939F6A1EB9E969 /* ParticleEmitter.swift */; };
@@ -4263,6 +4264,7 @@
 		E4A5EA86B0A72B7670274C43 /* SettingCheckTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingCheckTests.swift; sourceTree = "<group>"; };
 		E4C072BB8474F2AAFF129C35 /* HideAndIsolateControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HideAndIsolateControls.swift; sourceTree = "<group>"; };
 		E4E507E948441DCA9D794CF0 /* PolyEvaluationBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PolyEvaluationBootstrap.swift; sourceTree = "<group>"; };
+		E4EA10F972A8BE67BA04FCF6 /* LacePicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LacePicture.swift; sourceTree = "<group>"; };
 		E4ED911C883DC62AECC28E3D /* MCPVolumes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPVolumes.swift; sourceTree = "<group>"; };
 		E4FDEA0B66B61941E83F19F0 /* CurveModifierExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurveModifierExportTests.swift; sourceTree = "<group>"; };
 		E52A39CE7663263A635F46BE /* NodesFixObjectCurveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodesFixObjectCurveTests.swift; sourceTree = "<group>"; };
@@ -6242,6 +6244,7 @@
 				960F2368BE5D22CD67318AFC /* JazzAgeAtelierGenerators.swift */,
 				CCAF31FE58981E045E046A9B /* KeyframeAdjustment.swift */,
 				B23E060268D0D76A63F50164 /* KnifePath.swift */,
+				E4EA10F972A8BE67BA04FCF6 /* LacePicture.swift */,
 				16CAD61DF88904B67BD22ECE /* LastAction.swift */,
 				41CBEF8A779B3C2FC21001F6 /* LatticeEditing.swift */,
 				88D4D804965ED84E30579721 /* LatticeSource.swift */,
@@ -8042,6 +8045,7 @@
 				EB877E552261E51F6E4FE984 /* JazzAgeAtelierGenerators.swift in Sources */,
 				C28DF8CDA2CC90EC930FE940 /* KeyframeAdjustment.swift in Sources */,
 				7FC1DA0D78BDA8FCD8D9E96F /* KnifePath.swift in Sources */,
+				C3BCDB9D62942B300D72546B /* LacePicture.swift in Sources */,
 				E29E13A1358CCC0BF690CCAC /* LastAction.swift in Sources */,
 				299C26B41B3D5644CB000620 /* LatticeEditing.swift in Sources */,
 				BC0F56BB02B210FD0B7EDB9A /* LatticeSource.swift in Sources */,

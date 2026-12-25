@@ -15,6 +15,8 @@ enum AutomationRuffle {
         ruffle.evenness = try s.number("evenness", ruffle.evenness, in: 0...1)
         ruffle.flare = try s.number("flare", ruffle.flare, in: 0...1)
         ruffle.rise = try s.number("rise", ruffle.rise, in: 0...0.8)
+        ruffle.opening = try s.number("opening", ruffle.opening, in: 0...0.7)
+        ruffle.points = try s.number("points", ruffle.points, in: 0...1)
         ruffle.edge = try s.choice("edge", ruffle.edge)
         ruffle.isStitched = try s.flag("stitches", ruffle.isStitched)
         func color(_ name: String, _ old: SIMD3<Double>) throws -> SIMD3<Double> { let c = try s.color(name, SIMD4(old, 1)); return [c.x, c.y, c.z] }
