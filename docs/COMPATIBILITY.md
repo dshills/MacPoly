@@ -236,6 +236,10 @@ A light with a size, warmth, exposure, reach, group or pattern, and a sky set by
 
 A project with a [linked MacCad assembly](MCP.md#maccad-live-link) has the required feature `cad-link.v1`, and earlier versions of MacPoly refuse to open it. Projects without one are written as before. The project keeps the whole assembly, so it opens without the `.cadlink` file, and it never holds the path of that file. The saved link may take up to 48 MiB. MacPoly refuses a larger assembly when you link it.
 
+### 2.22 Drawn materials and faces need reader 1.17.0
+
+A project with a material that is drawn as [anime look](ANIME_LOOK.md) has the required feature `anime-look.v1`. One with a character whose anime face can still be shaped has `face-shapes.v1`. Earlier versions of MacPoly refuse to open either. Other projects are written as before.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
