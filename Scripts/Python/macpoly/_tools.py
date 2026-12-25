@@ -905,11 +905,13 @@ class Tools:
         """
         return self._run('character_dress', {"character": character, "color": color, "length": length, "looseness": looseness, "outfit": outfit, "pieces": pieces, "replace": replace, "sleeves": sleeves, "takeOff": take_off, "triangles": triangles, "trim": trim})
 
-    def character_face(self, *, character: str, amount: float | None = None, brow_height: float | None = None, brow_thickness: float | None = None, brow_tilt: float | None = None, cheeks: float | None = None, chin: float | None = None, eye_height: float | None = None, eye_level: float | None = None, eye_spacing: float | None = None, eye_tilt: float | None = None, eye_width: float | None = None, face_length: float | None = None, face_width: float | None = None, highlight: float | None = None, iris: float | None = None, jaw: float | None = None, lashes: float | None = None, lips: float | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, mouth_level: float | None = None, mouth_width: float | None = None, nose_level: float | None = None, nose_size: float | None = None, preset: Literal["classic", "fighter", "gentle"] | None = None, reset: bool | None = None, upper_lid: float | None = None) -> Any:
+    def character_face(self, *, character: str, amount: float | None = None, blush: float | None = None, brow_arch: float | None = None, brow_height: float | None = None, brow_thickness: float | None = None, brow_tilt: float | None = None, cheeks: float | None = None, chin: float | None = None, eye_height: float | None = None, eye_level: float | None = None, eye_spacing: float | None = None, eye_tilt: float | None = None, eye_width: float | None = None, face_length: float | None = None, face_width: float | None = None, highlight: float | None = None, iris: float | None = None, jaw: float | None = None, lash_tips: float | None = None, lashes: float | None = None, lip_color: float | None = None, lips: float | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, lower_lashes: float | None = None, mouth_level: float | None = None, mouth_width: float | None = None, nose_level: float | None = None, nose_shade: float | None = None, nose_size: float | None = None, preset: Literal["classic", "fighter", "gentle"] | None = None, reset: bool | None = None, upper_lid: float | None = None) -> Any:
         """Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
 
         character: Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
         amount: How strong the look is, 0 to 1. Default 1.
+        blush: -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+        brow_arch: -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
         brow_height: -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
         brow_thickness: -1 to 1, 0 is the plain style. Thinner or stronger brows.
         brow_tilt: -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
@@ -925,18 +927,22 @@ class Tools:
         highlight: -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
         iris: -1 to 1, 0 is the plain style. A smaller or larger iris.
         jaw: -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+        lash_tips: -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
         lashes: -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+        lip_color: -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
         lips: -1 to 1, 0 is the plain style. A thin line, or full lips.
         look: An expression, set with the face sliders. calm puts every slider back to its middle.
+        lower_lashes: -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
         mouth_level: -1 to 1, 0 is the plain style. The mouth lower or higher.
         mouth_width: -1 to 1, 0 is the plain style. A smaller or wider mouth.
         nose_level: -1 to 1, 0 is the plain style. The nose lower or higher.
+        nose_shade: -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
         nose_size: -1 to 1, 0 is the plain style. A smaller or larger nose.
         preset: A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.
         reset: True starts from the plain style before the settings below are used. Default false: what is not named stays.
         upper_lid: -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
         """
-        return self._run('character_face', {"character": character, "amount": amount, "browHeight": brow_height, "browThickness": brow_thickness, "browTilt": brow_tilt, "cheeks": cheeks, "chin": chin, "eyeHeight": eye_height, "eyeLevel": eye_level, "eyeSpacing": eye_spacing, "eyeTilt": eye_tilt, "eyeWidth": eye_width, "faceLength": face_length, "faceWidth": face_width, "highlight": highlight, "iris": iris, "jaw": jaw, "lashes": lashes, "lips": lips, "look": look, "mouthLevel": mouth_level, "mouthWidth": mouth_width, "noseLevel": nose_level, "noseSize": nose_size, "preset": preset, "reset": reset, "upperLid": upper_lid})
+        return self._run('character_face', {"character": character, "amount": amount, "blush": blush, "browArch": brow_arch, "browHeight": brow_height, "browThickness": brow_thickness, "browTilt": brow_tilt, "cheeks": cheeks, "chin": chin, "eyeHeight": eye_height, "eyeLevel": eye_level, "eyeSpacing": eye_spacing, "eyeTilt": eye_tilt, "eyeWidth": eye_width, "faceLength": face_length, "faceWidth": face_width, "highlight": highlight, "iris": iris, "jaw": jaw, "lashTips": lash_tips, "lashes": lashes, "lipColor": lip_color, "lips": lips, "look": look, "lowerLashes": lower_lashes, "mouthLevel": mouth_level, "mouthWidth": mouth_width, "noseLevel": nose_level, "noseShade": nose_shade, "noseSize": nose_size, "preset": preset, "reset": reset, "upperLid": upper_lid})
 
     def move_transfer(self, *, to: str, clip: str | None = None, dry_run: bool | None = None, end_frame: int | None = None, faces_forward: bool | None = None, fps: int | None = None, from_: str | None = None, loops: bool | None = None, matches: Sequence[Mapping[str, Any]] | None = None, name: str | None = None, path: str | None = None, plant_feet: bool | None = None, replace: bool | None = None, start_frame: int | None = None, tempo: Literal["natural", "recorded"] | None = None, travel: Literal["keep", "onTheSpot", "overGround"] | None = None) -> Any:
         """Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.

@@ -4506,6 +4506,14 @@
             "description" : "How strong the look is, 0 to 1. Default 1.",
             "type" : "number"
           },
+          "blush" : {
+            "description" : "-1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.",
+            "type" : "number"
+          },
+          "browArch" : {
+            "description" : "-1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.",
+            "type" : "number"
+          },
           "browHeight" : {
             "description" : "-1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.",
             "type" : "number"
@@ -4570,8 +4578,16 @@
             "description" : "-1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.",
             "type" : "number"
           },
+          "lashTips" : {
+            "description" : "-1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.",
+            "type" : "number"
+          },
           "lashes" : {
             "description" : "-1 to 1, 0 is the plain style. No lashes, or long and thick ones.",
+            "type" : "number"
+          },
+          "lipColor" : {
+            "description" : "-1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.",
             "type" : "number"
           },
           "lips" : {
@@ -4587,6 +4603,10 @@
             ],
             "type" : "string"
           },
+          "lowerLashes" : {
+            "description" : "-1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.",
+            "type" : "number"
+          },
           "mouthLevel" : {
             "description" : "-1 to 1, 0 is the plain style. The mouth lower or higher.",
             "type" : "number"
@@ -4597,6 +4617,10 @@
           },
           "noseLevel" : {
             "description" : "-1 to 1, 0 is the plain style. The nose lower or higher.",
+            "type" : "number"
+          },
+          "noseShade" : {
+            "description" : "-1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.",
             "type" : "number"
           },
           "noseSize" : {
