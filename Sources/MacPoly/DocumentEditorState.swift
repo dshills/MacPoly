@@ -2212,11 +2212,7 @@ public final class DocumentEditorState {
                 encodedBytes: data,
                 isMissingOrCorrupt: false
             )
-            if commit(.addImage(image: resource)) {
-                var nextEnv = snapshot.environment
-                nextEnv.hdriImageID = resource.id
-                nextEnv.hdriVisibleInBackground = true
-                _ = commit(.updateEnvironment(nextEnv))
+            if commit(snapshot.commandToUse(picture: resource)) {
                 statusBannerMessage = "Loaded HDRI '\(url.lastPathComponent)' (\(header.width)×\(header.height))."
             }
         } catch {
