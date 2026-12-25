@@ -22,7 +22,7 @@ final class HairLayerTests: XCTestCase {
                 let mesh = try XCTUnwrap(scene.meshes[data.meshID])
                 XCTAssertTrue(mesh.validate().isValid, "\(cut)")
                 XCTAssertGreaterThan(made.triangles, 2_000, "\(cut)")
-                XCTAssertLessThan(made.triangles, 40_000, "\(cut)")
+                XCTAssertLessThan(made.triangles, 20_000, "\(cut)")
                 XCTAssertEqual(scene.objects[made.objectID]?.hair?.drawn, cut)
                 // Every face has a material.
                 for slot in Set(mesh.faces.map(\.materialSlot)) { XCTAssertNotNil(data.materialSlots.indices.contains(Int(slot)) ? data.materialSlots[Int(slot)] : nil, "\(cut) slot \(slot)") }
