@@ -172,7 +172,7 @@ def build(s):
     s.tool("object_add_light", name="Lantern Light", kind="point", position=[hx, hy - .25, hz + .20], color=[1, .33, .05], intensity=3.0, range=5.0, castsShadows=False)
     s.tool("object_add_light", name="Lantern Pool", kind="point", position=[hx, hy - .40, hz + .36], color=[1, .33, .05], intensity=1.75, range=3.0, castsShadows=False)
     # The lantern lights her from below. A little warm light from above keeps her nose from turning gray.
-    s.tool("object_add_light", name="Face Glow", kind="point", position=[.12, 1.32, .52], color=[1, .72, .46], intensity=.55, range=1.2, castsShadows=False)
+    s.tool("object_add_light", name="Face Glow", kind="point", position=[.12, 1.32, .52], color=[1, .60, .28], intensity=1.3, range=1.2, castsShadows=False)
     for name in ("Lantern Light", "Lantern Pool"): s.tool("object_reparent", object=name, parent="Lantern", preserveWorld=True)
     # Trees and the far wall keep most of the sky out of final pictures, while the live view lights every nook with it.
     # So half of the sky comes from soft lights without shadows, which reach both views alike.

@@ -362,7 +362,7 @@ def head():
         n = unit(sub(p, C))
         k = 0
         for s in (-1, 1): k += .62 * bump(n, (.60 * s, -.30, .75), .30)
-        k += .26 * bump(n, (0, -.19, 1), .13) + .12 * bump(n, (0, -.95, .5), .3)
+        k += .12 * bump(n, (0, -.19, 1), .13) + .12 * bump(n, (0, -.95, .5), .3)
         c = mix(SKIN, BLUSH, clamp(k))
         return mix(c, mul(c, .72), .5 * (bump(n, (.40, .10, .92), .20) + bump(n, (-.40, .10, .92), .20)))
     m.paint(tone)
