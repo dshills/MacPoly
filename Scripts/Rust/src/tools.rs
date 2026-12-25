@@ -903,6 +903,147 @@ impl Fields for MaterialReliefTool<'_> {
     }
 }
 
+/// The settings of `Tools::material_anime`.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialAnimeTool<'a> {
+    /// Operation One of: set, remove, inspect.
+    pub action: &'a str,
+    /// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
+    pub accent_color: Option<&'a [f64]>,
+    /// Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
+    pub accent_edge: Option<f64>,
+    /// With figures and set: start afresh on parts that are drawn already.
+    pub again: Option<bool>,
+    /// A sun or lamp behind the figure gives the rim its own color, side and strength. Off, the rim takes the color of the main light.
+    pub back_light: Option<bool>,
+    /// Draw a line where this material meets another one on the same object. Both materials have to allow it.
+    pub borders: Option<bool>,
+    /// Warm light from the ground on the shadow side. From 0.0 to 1.0.
+    pub bounce: Option<f64>,
+    /// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
+    pub calm: Option<f64>,
+    /// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.
+    pub contact: Option<f64>,
+    /// How far the soft shade reaches, in meters. From 0.001 to 10.0.
+    pub contact_size: Option<f64>,
+    /// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
+    pub fade: Option<f64>,
+    /// Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
+    pub figures: Option<&'a [&'a str]>,
+    /// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
+    pub fold_shade: Option<f64>,
+    /// How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
+    pub fold_size: Option<f64>,
+    /// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
+    pub folds: Option<f64>,
+    /// How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.
+    pub frame: Option<f64>,
+    /// Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
+    pub glow: Option<f64>,
+    /// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
+    pub gradient: Option<f64>,
+    /// The color of the lines. Linear red, green and blue, 0 to 1.
+    pub ink_color: Option<&'a [f64]>,
+    /// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
+    pub inner_line: Option<f64>,
+    /// 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.
+    pub inner_tint: Option<f64>,
+    /// How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
+    pub lamp_light: Option<f64>,
+    /// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
+    pub line: Option<f64>,
+    /// The materials to change or look at.
+    pub materials: Option<&'a [&'a str]>,
+    /// How far shadows deepen the color they fall on: blue hair gets a deeper blue, red hair a deeper red. The shadow and accent colors tint them on top. 0 uses only those two, and tools start there when they set one of them. From 0.0 to 1.0.
+    pub own_hue: Option<f64>,
+    /// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
+    pub paper: Option<f64>,
+    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
+    pub preset: Option<&'a str>,
+    /// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
+    pub received_shadow: Option<f64>,
+    /// A bright edge on the side away from the main light. From 0.0 to 1.0.
+    pub rim: Option<f64>,
+    /// How far the rim light reaches in. From 0.0 to 1.0.
+    pub rim_width: Option<f64>,
+    /// Large flat faces of a low-poly shape take shadow as one round shape instead of tile by tile. Steep and sharp edges stay hard, and the model itself stays as it is.
+    pub round_faces: Option<bool>,
+    /// Draw an inner line along every edge that is marked as a seam.
+    pub seam_lines: Option<bool>,
+    /// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
+    pub shadow_color: Option<&'a [f64]>,
+    /// Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
+    pub shadow_edge: Option<f64>,
+    /// Draw an inner line along every edge that is marked as sharp.
+    pub sharp_lines: Option<bool>,
+    /// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
+    pub shine: Option<&'a str>,
+    /// How large the spot or how wide the band is. From 0.0 to 1.0.
+    pub shine_size: Option<f64>,
+    /// How bright the stepped shine is. From 0.0 to 1.0.
+    pub shine_strength: Option<f64>,
+    /// 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
+    pub softness: Option<f64>,
+    /// Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.
+    pub speckle: Option<f64>,
+    /// How large one fleck is, in meters. From 0.0001 to 10.0.
+    pub speckle_size: Option<f64>,
+    /// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
+    pub tones: Option<i64>,
+    /// Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.
+    pub wear: Option<f64>,
+    /// How wide the worn edge is, in meters. From 0.0001 to 10.0.
+    pub wear_size: Option<f64>,
+}
+impl Fields for MaterialAnimeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("accentColor", &self.accent_color);
+        out.optional("accentEdge", &self.accent_edge);
+        out.optional("again", &self.again);
+        out.optional("backLight", &self.back_light);
+        out.optional("borders", &self.borders);
+        out.optional("bounce", &self.bounce);
+        out.optional("calm", &self.calm);
+        out.optional("contact", &self.contact);
+        out.optional("contactSize", &self.contact_size);
+        out.optional("fade", &self.fade);
+        out.optional("figures", &self.figures);
+        out.optional("foldShade", &self.fold_shade);
+        out.optional("foldSize", &self.fold_size);
+        out.optional("folds", &self.folds);
+        out.optional("frame", &self.frame);
+        out.optional("glow", &self.glow);
+        out.optional("gradient", &self.gradient);
+        out.optional("inkColor", &self.ink_color);
+        out.optional("innerLine", &self.inner_line);
+        out.optional("innerTint", &self.inner_tint);
+        out.optional("lampLight", &self.lamp_light);
+        out.optional("line", &self.line);
+        out.optional("materials", &self.materials);
+        out.optional("ownHue", &self.own_hue);
+        out.optional("paper", &self.paper);
+        out.optional("preset", &self.preset);
+        out.optional("receivedShadow", &self.received_shadow);
+        out.optional("rim", &self.rim);
+        out.optional("rimWidth", &self.rim_width);
+        out.optional("roundFaces", &self.round_faces);
+        out.optional("seamLines", &self.seam_lines);
+        out.optional("shadowColor", &self.shadow_color);
+        out.optional("shadowEdge", &self.shadow_edge);
+        out.optional("sharpLines", &self.sharp_lines);
+        out.optional("shine", &self.shine);
+        out.optional("shineSize", &self.shine_size);
+        out.optional("shineStrength", &self.shine_strength);
+        out.optional("softness", &self.softness);
+        out.optional("speckle", &self.speckle);
+        out.optional("speckleSize", &self.speckle_size);
+        out.optional("tones", &self.tones);
+        out.optional("wear", &self.wear);
+        out.optional("wearSize", &self.wear_size);
+    }
+}
+
 /// The settings of `Tools::material_nodes_catalog`.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialNodesCatalogTool<'a> {
@@ -2077,6 +2218,8 @@ pub struct CharacterAddTool<'a> {
     pub detail: Option<&'a str>,
     /// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
     pub expressions: Option<bool>,
+    /// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
+    pub face_style: Option<&'a str>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
     /// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
@@ -2106,6 +2249,7 @@ impl Fields for CharacterAddTool<'_> {
         out.optional("colors", &self.colors);
         out.optional("detail", &self.detail);
         out.optional("expressions", &self.expressions);
+        out.optional("faceStyle", &self.face_style);
         out.optional("fps", &self.fps);
         out.optional("head", &self.head);
         out.optional("height", &self.height);
@@ -2281,6 +2425,114 @@ impl Fields for CharacterDressTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_face`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterFaceTool<'a> {
+    /// Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.
+    pub character: &'a str,
+    /// How strong the look is, 0 to 1. Default 1.
+    pub amount: Option<f64>,
+    /// -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+    pub blush: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+    pub brow_arch: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+    pub brow_height: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Thinner or stronger brows.
+    pub brow_thickness: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+    pub brow_tilt: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+    pub cheeks: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+    pub chin: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+    pub eye_height: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+    pub eye_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+    pub eye_spacing: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+    pub eye_tilt: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Narrower or wider eyes.
+    pub eye_width: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+    pub face_length: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+    pub face_width: Option<f64>,
+    /// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.
+    pub highlight: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A smaller or larger iris.
+    pub iris: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+    pub jaw: Option<f64>,
+    /// -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+    pub lash_tips: Option<f64>,
+    /// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+    pub lashes: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+    pub lip_color: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A thin line, or full lips.
+    pub lips: Option<f64>,
+    /// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
+    pub look: Option<&'a str>,
+    /// -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+    pub lower_lashes: Option<f64>,
+    /// -1 to 1, 0 is the plain style. The mouth lower or higher.
+    pub mouth_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A smaller or wider mouth.
+    pub mouth_width: Option<f64>,
+    /// -1 to 1, 0 is the plain style. The nose lower or higher.
+    pub nose_level: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+    pub nose_shade: Option<f64>,
+    /// -1 to 1, 0 is the plain style. A smaller or larger nose.
+    pub nose_size: Option<f64>,
+    /// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle.
+    pub preset: Option<&'a str>,
+    /// True starts from the plain style before the settings below are used. Default false: what is not named stays.
+    pub reset: Option<bool>,
+    /// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+    pub upper_lid: Option<f64>,
+}
+impl Fields for CharacterFaceTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("amount", &self.amount);
+        out.optional("blush", &self.blush);
+        out.optional("browArch", &self.brow_arch);
+        out.optional("browHeight", &self.brow_height);
+        out.optional("browThickness", &self.brow_thickness);
+        out.optional("browTilt", &self.brow_tilt);
+        out.optional("cheeks", &self.cheeks);
+        out.optional("chin", &self.chin);
+        out.optional("eyeHeight", &self.eye_height);
+        out.optional("eyeLevel", &self.eye_level);
+        out.optional("eyeSpacing", &self.eye_spacing);
+        out.optional("eyeTilt", &self.eye_tilt);
+        out.optional("eyeWidth", &self.eye_width);
+        out.optional("faceLength", &self.face_length);
+        out.optional("faceWidth", &self.face_width);
+        out.optional("highlight", &self.highlight);
+        out.optional("iris", &self.iris);
+        out.optional("jaw", &self.jaw);
+        out.optional("lashTips", &self.lash_tips);
+        out.optional("lashes", &self.lashes);
+        out.optional("lipColor", &self.lip_color);
+        out.optional("lips", &self.lips);
+        out.optional("look", &self.look);
+        out.optional("lowerLashes", &self.lower_lashes);
+        out.optional("mouthLevel", &self.mouth_level);
+        out.optional("mouthWidth", &self.mouth_width);
+        out.optional("noseLevel", &self.nose_level);
+        out.optional("noseShade", &self.nose_shade);
+        out.optional("noseSize", &self.nose_size);
+        out.optional("preset", &self.preset);
+        out.optional("reset", &self.reset);
+        out.optional("upperLid", &self.upper_lid);
+    }
+}
+
 /// The settings of `Tools::move_transfer`.
 #[derive(Clone, Copy, Default)]
 pub struct MoveTransferTool<'a> {
@@ -2362,6 +2614,45 @@ impl Fields for RigAnimateTool<'_> {
         out.optional("fps", &self.fps);
         out.optional("loopFrame", &self.loop_frame);
         out.optional("smooth", &self.smooth);
+    }
+}
+
+/// The settings of `Tools::motion_to_keys`.
+#[derive(Clone, Copy, Default)]
+pub struct MotionToKeysTool<'a> {
+    /// list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. One of: list, preview, apply.
+    pub action: &'a str,
+    /// Objects to free. A character includes its bones.
+    pub objects: &'a [&'a str],
+    /// What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. One of: switch_off, remove.
+    pub afterwards: Option<&'a str>,
+    /// Animation name or ID. Default the active one. Without any animation, one is made.
+    pub clip: Option<&'a str>,
+    /// Last frame. Default the end of the animation.
+    pub end_frame: Option<i64>,
+    /// true sets a key on every frame and ignores toleranceMM.
+    pub every_frame: Option<bool>,
+    /// Also write keys into the other animations that would change. Default true.
+    pub other_clips: Option<bool>,
+    /// Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+    pub sources: Option<&'a [&'a str]>,
+    /// First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+    pub start_frame: Option<i64>,
+    /// How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+    pub tolerance_mm: Option<f64>,
+}
+impl Fields for MotionToKeysTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("objects", &self.objects);
+        out.optional("afterwards", &self.afterwards);
+        out.optional("clip", &self.clip);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("everyFrame", &self.every_frame);
+        out.optional("otherClips", &self.other_clips);
+        out.optional("sources", &self.sources);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("toleranceMM", &self.tolerance_mm);
     }
 }
 
@@ -3149,6 +3440,8 @@ pub struct SkyEditTool<'a> {
     pub longitude: Option<f64>,
     /// Turns north clockwise from -Z, in degrees. East is +X at 0.
     pub north: Option<f64>,
+    /// Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees.
+    pub stars: Option<bool>,
     /// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. `Json::Null` clears it.
     pub sun_light: Option<&'a Json>,
     /// Time on clocks there, as HH:MM from 00:00 to 23:59.
@@ -3166,6 +3459,7 @@ impl Fields for SkyEditTool<'_> {
         out.optional("latitude", &self.latitude);
         out.optional("longitude", &self.longitude);
         out.optional("north", &self.north);
+        out.optional("stars", &self.stars);
         out.optional("sunLight", &self.sun_light);
         out.optional("time", &self.time);
         out.optional("utcOffset", &self.utc_offset);
@@ -3542,6 +3836,8 @@ pub struct MeshPaintColorsTool<'a> {
     pub face_i_ds: Option<&'a [usize]>,
     /// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
     pub hardness: Option<f64>,
+    /// 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.
+    pub line_weight: Option<f64>,
     /// For stroke: paint the other side too, across the object's X axis (default false).
     pub mirror: Option<bool>,
     /// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
@@ -3564,6 +3860,7 @@ impl Fields for MeshPaintColorsTool<'_> {
         out.optional("color", &self.color);
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("hardness", &self.hardness);
+        out.optional("lineWeight", &self.line_weight);
         out.optional("mirror", &self.mirror);
         out.optional("mode", &self.mode);
         out.optional("paletteColor", &self.palette_color);
@@ -3751,6 +4048,84 @@ impl Fields for ObjectAttachToBoneTool<'_> {
         out.optional("frame", &self.frame);
         out.optional("object", &self.object);
         out.optional("place", &self.place);
+    }
+}
+
+/// The settings of `Tools::object_rule_set`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectRuleSetTool<'a> {
+    /// Name or ID of the object that the rule moves.
+    pub object: &'a str,
+    /// keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
+    pub bone: Option<&'a str>,
+    /// Animation name or ID for the pose to go by. Default the active one.
+    pub clip: Option<&'a str>,
+    /// Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
+    pub constraint_id: Option<&'a str>,
+    /// Whether the rule is on. Default true.
+    pub enabled: Option<bool>,
+    /// The pose to go by for the distance, for followMix and for the result. Default 0.
+    pub frame: Option<i64>,
+    /// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
+    pub gap: Option<f64>,
+    /// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
+    pub goes_on: Option<bool>,
+    /// stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
+    pub headroom: Option<f64>,
+    /// Strength from 0 to 1. Default 1. It can have keys.
+    pub influence: Option<f64>,
+    /// limitScale: largest scale \[x, y, z\].
+    pub largest: Option<Vector>,
+    /// stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
+    pub leans: Option<bool>,
+    /// keepDistance: meters between the two origins. Default the distance at 'frame'.
+    pub length: Option<f64>,
+    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
+    pub level: Option<f64>,
+    /// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
+    pub members: Option<&'a Json>,
+    /// moveInStepWith: what the object does in answer.
+    pub result: Option<&'a Json>,
+    /// The kind of rule. Required for a new one. One of: keepDistance, stayOnSurface, matchObject, limitScale, followMix, moveInStepWith.
+    pub rule: Option<&'a str>,
+    /// keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). One of: none, x, y, z.
+    pub slide: Option<&'a str>,
+    /// limitScale: smallest scale \[x, y, z\].
+    pub smallest: Option<Vector>,
+    /// moveInStepWith: the movement of the target that drives it.
+    pub source: Option<&'a Json>,
+    /// What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
+    pub target: Option<&'a str>,
+    /// keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride.
+    pub way: Option<&'a str>,
+    /// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
+    pub width: Option<f64>,
+}
+impl Fields for ObjectRuleSetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("bone", &self.bone);
+        out.optional("clip", &self.clip);
+        out.optional("constraintID", &self.constraint_id);
+        out.optional("enabled", &self.enabled);
+        out.optional("frame", &self.frame);
+        out.optional("gap", &self.gap);
+        out.optional("goesOn", &self.goes_on);
+        out.optional("headroom", &self.headroom);
+        out.optional("influence", &self.influence);
+        out.optional("largest", &self.largest);
+        out.optional("leans", &self.leans);
+        out.optional("length", &self.length);
+        out.optional("level", &self.level);
+        out.optional("members", &self.members);
+        out.optional("result", &self.result);
+        out.optional("rule", &self.rule);
+        out.optional("slide", &self.slide);
+        out.optional("smallest", &self.smallest);
+        out.optional("source", &self.source);
+        out.optional("target", &self.target);
+        out.optional("way", &self.way);
+        out.optional("width", &self.width);
     }
 }
 
@@ -4428,190 +4803,6 @@ impl Fields for GroupEditTool<'_> {
         out.optional("uvLayer", &self.uv_layer);
         out.optional("vertexIDs", &self.vertex_i_ds);
         out.optional("weight", &self.weight);
-        out.optional("width", &self.width);
-    }
-}
-
-/// The settings of `Tools::composite_graph`.
-#[derive(Clone, Copy, Default)]
-pub struct CompositeGraphTool<'a> {
-    /// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
-    pub action: &'a str,
-    /// Path tracer maximum bounces for render (1-16, default 6).
-    pub bounces: Option<i64>,
-    /// For source: camera object name or UUID.
-    pub camera: Option<&'a str>,
-    /// For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render. One of: scene, file.
-    pub colors: Option<&'a str>,
-    /// Remove path tracer noise for render (default true).
-    pub denoise: Option<bool>,
-    /// For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.
-    pub distance: Option<f64>,
-    /// For render: coarser surfaces, as the canvas shows while something is dragged. Default false.
-    pub draft: Option<bool>,
-    /// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
-    pub engine: Option<&'a str>,
-    /// For render, pick and look. Default 0.
-    pub frame: Option<i64>,
-    /// Node whose result goes in, for connect. For insert: connect only this node to the new one.
-    pub from_: Option<&'a str>,
-    /// For render. Default follows the width.
-    pub height: Option<i64>,
-    /// Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
-    pub input: Option<&'a str>,
-    pub inputs: Option<&'a Json>,
-    /// For source: view layer name or UUID.
-    pub layer: Option<&'a str>,
-    /// Ready look One of: studio, softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor.
-    pub look: Option<&'a str>,
-    /// Materials of a materialMask.
-    pub materials: Option<&'a [&'a str]>,
-    /// Name of a new node, a new name for set, or the name of a source.
-    pub name: Option<&'a str>,
-    /// Several nodes for remove, duplicate and mute, instead of node.
-    pub names: Option<&'a [&'a str]>,
-    /// Node name or UUID.
-    pub node: Option<&'a str>,
-    /// For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.
-    pub nodes: Option<&'a Json>,
-    /// Objects of an objectMask, or what the look objectInColor keeps.
-    pub objects: Option<&'a [&'a str]>,
-    /// For activate and mute. Default true.
-    pub on: Option<bool>,
-    /// Operation type from the operations action, such as glare or colorBalance.
-    pub operation: Option<&'a str>,
-    /// PNG file to write, for render.
-    pub path: Option<&'a str>,
-    /// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
-    pub picture: Option<&'a str>,
-    /// Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
-    pub region: Option<&'a [f64]>,
-    /// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
-    pub samples: Option<i64>,
-    /// For source: scene name or UUID.
-    pub scene: Option<&'a str>,
-    pub settings: Option<&'a Json>,
-    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
-    pub shutter: Option<f64>,
-    /// For render: see-through background. Default false.
-    pub transparent: Option<bool>,
-    /// For render. Default is the render width of the project.
-    pub width: Option<i64>,
-    /// Place of the card. For pick: place in the picture, 0 at the left to 1.
-    pub x: Option<f64>,
-    /// Place of the card. For pick: place in the picture, 0 at the top to 1.
-    pub y: Option<f64>,
-}
-impl Fields for CompositeGraphTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("action", &self.action);
-        out.optional("bounces", &self.bounces);
-        out.optional("camera", &self.camera);
-        out.optional("colors", &self.colors);
-        out.optional("denoise", &self.denoise);
-        out.optional("distance", &self.distance);
-        out.optional("draft", &self.draft);
-        out.optional("engine", &self.engine);
-        out.optional("frame", &self.frame);
-        out.optional("from", &self.from_);
-        out.optional("height", &self.height);
-        out.optional("input", &self.input);
-        out.optional("inputs", &self.inputs);
-        out.optional("layer", &self.layer);
-        out.optional("look", &self.look);
-        out.optional("materials", &self.materials);
-        out.optional("name", &self.name);
-        out.optional("names", &self.names);
-        out.optional("node", &self.node);
-        out.optional("nodes", &self.nodes);
-        out.optional("objects", &self.objects);
-        out.optional("on", &self.on);
-        out.optional("operation", &self.operation);
-        out.optional("path", &self.path);
-        out.optional("picture", &self.picture);
-        out.optional("region", &self.region);
-        out.optional("samples", &self.samples);
-        out.optional("scene", &self.scene);
-        out.optional("settings", &self.settings);
-        out.optional("shutter", &self.shutter);
-        out.optional("transparent", &self.transparent);
-        out.optional("width", &self.width);
-        out.optional("x", &self.x);
-        out.optional("y", &self.y);
-    }
-}
-
-/// The settings of `Tools::deliver_shots`.
-#[derive(Clone, Copy, Default)]
-pub struct DeliverShotsTool<'a> {
-    /// What to do One of: create, run.
-    pub action: &'a str,
-    /// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
-    pub aperture_f_stop: Option<f64>,
-    /// Path tracer maximum bounces (1-16, default 6).
-    pub bounces: Option<i64>,
-    /// false leaves the compositing graph out. true also applies it to EXR files.
-    pub compositing: Option<bool>,
-    /// Remove path tracer noise (default true).
-    pub denoise: Option<bool>,
-    /// Render engine (default raster). One of: raster, pathtracer.
-    pub engine: Option<&'a str>,
-    /// File names with {shot} and {frame}. Default {shot}-{frame}.
-    pub filename: Option<&'a str>,
-    /// Focus distance in meters. Defaults to the camera's own, then the project's.
-    pub focus_distance: Option<f64>,
-    /// Frames per second, or its numerator. Default 24.
-    pub fps: Option<i64>,
-    /// Such as 1001. Default 1.
-    pub fps_denominator: Option<i64>,
-    /// Default is the render height of the project.
-    pub height: Option<i64>,
-    /// For create: the folder in which the new folder is made.
-    pub output_directory: Option<&'a str>,
-    /// For run: path to the job.json file.
-    pub path: Option<&'a str>,
-    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
-    pub quality: Option<&'a str>,
-    /// For run: continue earlier work. Default false.
-    pub resume: Option<bool>,
-    /// Raster samples: 1 or 4.
-    pub samples: Option<i64>,
-    /// For create.
-    pub shots: Option<&'a Json>,
-    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
-    pub shutter: Option<f64>,
-    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
-    pub spp: Option<i64>,
-    /// Transparent background. Default is the setting of the project.
-    pub transparent: Option<bool>,
-    /// Name of the output folder. Default Review-01.
-    pub version: Option<&'a str>,
-    /// Default is the render width of the project.
-    pub width: Option<i64>,
-}
-impl Fields for DeliverShotsTool<'_> {
-    fn write(&self, out: &mut Writer) {
-        out.field("action", &self.action);
-        out.optional("apertureFStop", &self.aperture_f_stop);
-        out.optional("bounces", &self.bounces);
-        out.optional("compositing", &self.compositing);
-        out.optional("denoise", &self.denoise);
-        out.optional("engine", &self.engine);
-        out.optional("filename", &self.filename);
-        out.optional("focusDistance", &self.focus_distance);
-        out.optional("fps", &self.fps);
-        out.optional("fpsDenominator", &self.fps_denominator);
-        out.optional("height", &self.height);
-        out.optional("outputDirectory", &self.output_directory);
-        out.optional("path", &self.path);
-        out.optional("quality", &self.quality);
-        out.optional("resume", &self.resume);
-        out.optional("samples", &self.samples);
-        out.optional("shots", &self.shots);
-        out.optional("shutter", &self.shutter);
-        out.optional("spp", &self.spp);
-        out.optional("transparent", &self.transparent);
-        out.optional("version", &self.version);
         out.optional("width", &self.width);
     }
 }
@@ -5562,6 +5753,8 @@ pub struct EnvironmentSetTool<'a> {
     pub hdri_visible_in_background: Option<bool>,
     /// Environment lighting preset. One of: studio, daylight, keyFillRim, sunset, courtyard, auroraNight, cosmicNebula, marsDustSky, emeraldForest, alpineDawn, imperialTwilight, tropicalLagoon, cyberRainStorm, andeanCloudSea, goldenSaharaDunes, bioluminescentTwilight, sunlitCoralAtoll, snowyMountainPeak, enchantedBiolumForest, transparent.
     pub preset: Option<&'a str>,
+    /// Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.
+    pub soft_aurora: Option<bool>,
 }
 impl Fields for EnvironmentSetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -5572,6 +5765,7 @@ impl Fields for EnvironmentSetTool<'_> {
         out.optional("hdriRotationDegrees", &self.hdri_rotation_degrees);
         out.optional("hdriVisibleInBackground", &self.hdri_visible_in_background);
         out.optional("preset", &self.preset);
+        out.optional("softAurora", &self.soft_aurora);
     }
 }
 
@@ -5678,11 +5872,13 @@ pub struct RenderFrameTool<'a> {
     pub denoise: Option<bool>,
     /// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
+    /// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
+    pub estimate_only: Option<bool>,
     /// Focus distance in meters. Defaults to the camera's, then the project's.
     pub focus_distance: Option<f64>,
     /// Animation frame to render (default 0).
     pub frame: Option<i64>,
-    /// Render height in pixels (16-4096, default 512).
+    /// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
     pub height: Option<i64>,
     /// Return the picture itself (default true).
     pub include_base64_image: Option<bool>,
@@ -5690,21 +5886,19 @@ pub struct RenderFrameTool<'a> {
     pub output_path: Option<&'a str>,
     /// Path tracer quality for this picture. spp, bounces and denoise still win. One of: draft, good, final.
     pub quality: Option<&'a str>,
-    /// Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
-    pub region: Option<&'a [f64]>,
     /// Raster samples: 1 or 4 (default 1).
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
-    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
-    pub shutter: Option<f64>,
+    /// Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K.
+    pub size: Option<&'a str>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
     /// Transparent background (default false).
     pub transparent: Option<bool>,
     /// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
     pub view_light: Option<&'a str>,
-    /// Render width in pixels (16-4096, default 512).
+    /// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
     pub width: Option<i64>,
 }
 impl Fields for RenderFrameTool<'_> {
@@ -5716,16 +5910,16 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("clip", &self.clip);
         out.optional("denoise", &self.denoise);
         out.optional("engine", &self.engine);
+        out.optional("estimateOnly", &self.estimate_only);
         out.optional("focusDistance", &self.focus_distance);
         out.optional("frame", &self.frame);
         out.optional("height", &self.height);
         out.optional("includeBase64Image", &self.include_base64_image);
         out.optional("outputPath", &self.output_path);
         out.optional("quality", &self.quality);
-        out.optional("region", &self.region);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
-        out.optional("shutter", &self.shutter);
+        out.optional("size", &self.size);
         out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
         out.optional("viewLight", &self.view_light);
@@ -6358,6 +6552,8 @@ pub struct RigAddIkTool<'a> {
     pub target_object: Option<&'a str>,
     /// World-space IK target position \[x,y,z\].
     pub target_position: Option<Vector>,
+    /// With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
+    pub tilts_with_target: Option<bool>,
     /// IK blend weight in \[0, 1\] (default 1.0).
     pub weight: Option<f64>,
 }
@@ -6371,6 +6567,7 @@ impl Fields for RigAddIkTool<'_> {
         out.optional("polePosition", &self.pole_position);
         out.optional("targetObject", &self.target_object);
         out.optional("targetPosition", &self.target_position);
+        out.optional("tiltsWithTarget", &self.tilts_with_target);
         out.optional("weight", &self.weight);
     }
 }
@@ -6599,11 +6796,13 @@ pub struct ConfigurePostProcessTool<'a> {
     pub bloom_enabled: Option<bool>,
     /// Bloom blend strength \[0..2\].
     pub bloom_intensity: Option<f64>,
+    /// How far the glow reaches, as a share of the picture height \[0..0.5\]. 0 is a narrow glow, 0.1 a soft halo around a lantern.
+    pub bloom_spread: Option<f64>,
     /// Linear HDR luminance threshold for bloom \[0.1..10\].
     pub bloom_threshold: Option<f64>,
     /// Radial edge lateral chromatic aberration strength \[0..1\] (default 0.0).
     pub chromatic_aberration: Option<f64>,
-    /// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
+    /// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook.
     pub color_look: Option<&'a str>,
     /// Optional camera exposure compensation in EV stops \[-6..6\].
     pub exposure_stops: Option<f64>,
@@ -6621,6 +6820,8 @@ pub struct ConfigurePostProcessTool<'a> {
     pub ssao_intensity: Option<f64>,
     /// SSAO world-space hemisphere radius in meters \[0.05..4\].
     pub ssao_radius: Option<f64>,
+    /// Darkened corners take only light of the surroundings, so that sun, lamps and glow stay bright (on in new scenes). Off darkens all light alike, as projects saved earlier with the effect on do.
+    pub ssao_surroundings_only: Option<bool>,
     /// View transform / filmic tone mapper (default 'aces'). One of: aces, agx, neutral.
     pub tone_mapper: Option<&'a str>,
     /// Subtle radial studio vignette \[0..1\].
@@ -6631,6 +6832,7 @@ impl Fields for ConfigurePostProcessTool<'_> {
         out.optional("anamorphicGlare", &self.anamorphic_glare);
         out.optional("bloomEnabled", &self.bloom_enabled);
         out.optional("bloomIntensity", &self.bloom_intensity);
+        out.optional("bloomSpread", &self.bloom_spread);
         out.optional("bloomThreshold", &self.bloom_threshold);
         out.optional("chromaticAberration", &self.chromatic_aberration);
         out.optional("colorLook", &self.color_look);
@@ -6642,6 +6844,7 @@ impl Fields for ConfigurePostProcessTool<'_> {
         out.optional("ssaoEnabled", &self.ssao_enabled);
         out.optional("ssaoIntensity", &self.ssao_intensity);
         out.optional("ssaoRadius", &self.ssao_radius);
+        out.optional("ssaoSurroundingsOnly", &self.ssao_surroundings_only);
         out.optional("toneMapper", &self.tone_mapper);
         out.optional("vignetteIntensity", &self.vignette_intensity);
     }
@@ -12820,7 +13023,7 @@ pub struct ConstraintAddTool<'a> {
     pub radius: Option<f64>,
     /// Angular velocity in deg/s for orbitAround (default 45.0).
     pub speed_degrees_per_second: Option<f64>,
-    /// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+    /// Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
     pub target_bone: Option<&'a str>,
     /// Target name or UUID, required for a new Child Of.
     pub target_object: Option<&'a str>,
@@ -13187,6 +13390,190 @@ impl Fields for GeonodesAddV95PresetTool<'_> {
     }
 }
 
+/// The settings of `Tools::composite_graph`.
+#[derive(Clone, Copy, Default)]
+pub struct CompositeGraphTool<'a> {
+    /// What to do One of: operations, inspect, look, build, add, insert, set, pick, connect, disconnect, remove, duplicate, mute, output, source, tidy, activate, render, clear.
+    pub action: &'a str,
+    /// Path tracer maximum bounces for render (1-16, default 6).
+    pub bounces: Option<i64>,
+    /// For source: camera object name or UUID.
+    pub camera: Option<&'a str>,
+    /// For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render. One of: scene, file.
+    pub colors: Option<&'a str>,
+    /// Remove path tracer noise for render (default true).
+    pub denoise: Option<bool>,
+    /// For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture.
+    pub distance: Option<f64>,
+    /// For render: coarser surfaces, as the canvas shows while something is dragged. Default false.
+    pub draft: Option<bool>,
+    /// For render: raster is Quick, pathtracer is Realistic. Default pathtracer. One of: raster, pathtracer.
+    pub engine: Option<&'a str>,
+    /// For render, pick and look. Default 0.
+    pub frame: Option<i64>,
+    /// Node whose result goes in, for connect. For insert: connect only this node to the new one.
+    pub from_: Option<&'a str>,
+    /// For render. Default follows the width.
+    pub height: Option<i64>,
+    /// Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
+    pub input: Option<&'a str>,
+    pub inputs: Option<&'a Json>,
+    /// For source: view layer name or UUID.
+    pub layer: Option<&'a str>,
+    /// Ready look One of: studio, softGlow, cinema, crisp, noir, dreamy, depthHaze, shallowFocus, objectInColor.
+    pub look: Option<&'a str>,
+    /// Materials of a materialMask.
+    pub materials: Option<&'a [&'a str]>,
+    /// Name of a new node, a new name for set, or the name of a source.
+    pub name: Option<&'a str>,
+    /// Several nodes for remove, duplicate and mute, instead of node.
+    pub names: Option<&'a [&'a str]>,
+    /// Node name or UUID.
+    pub node: Option<&'a str>,
+    /// For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.
+    pub nodes: Option<&'a Json>,
+    /// Objects of an objectMask, or what the look objectInColor keeps.
+    pub objects: Option<&'a [&'a str]>,
+    /// For activate and mute. Default true.
+    pub on: Option<bool>,
+    /// Operation type from the operations action, such as glare or colorBalance.
+    pub operation: Option<&'a str>,
+    /// PNG file to write, for render.
+    pub path: Option<&'a str>,
+    /// For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
+    pub picture: Option<&'a str>,
+    /// Render only a part of the picture: left, top, width and height, each from 0 to 1. Exported passes stay whole.
+    pub region: Option<&'a [f64]>,
+    /// For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
+    pub samples: Option<i64>,
+    /// For source: scene name or UUID.
+    pub scene: Option<&'a str>,
+    pub settings: Option<&'a Json>,
+    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    pub shutter: Option<f64>,
+    /// For render: see-through background. Default false.
+    pub transparent: Option<bool>,
+    /// For render. Default is the render width of the project.
+    pub width: Option<i64>,
+    /// Place of the card. For pick: place in the picture, 0 at the left to 1.
+    pub x: Option<f64>,
+    /// Place of the card. For pick: place in the picture, 0 at the top to 1.
+    pub y: Option<f64>,
+}
+impl Fields for CompositeGraphTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("bounces", &self.bounces);
+        out.optional("camera", &self.camera);
+        out.optional("colors", &self.colors);
+        out.optional("denoise", &self.denoise);
+        out.optional("distance", &self.distance);
+        out.optional("draft", &self.draft);
+        out.optional("engine", &self.engine);
+        out.optional("frame", &self.frame);
+        out.optional("from", &self.from_);
+        out.optional("height", &self.height);
+        out.optional("input", &self.input);
+        out.optional("inputs", &self.inputs);
+        out.optional("layer", &self.layer);
+        out.optional("look", &self.look);
+        out.optional("materials", &self.materials);
+        out.optional("name", &self.name);
+        out.optional("names", &self.names);
+        out.optional("node", &self.node);
+        out.optional("nodes", &self.nodes);
+        out.optional("objects", &self.objects);
+        out.optional("on", &self.on);
+        out.optional("operation", &self.operation);
+        out.optional("path", &self.path);
+        out.optional("picture", &self.picture);
+        out.optional("region", &self.region);
+        out.optional("samples", &self.samples);
+        out.optional("scene", &self.scene);
+        out.optional("settings", &self.settings);
+        out.optional("shutter", &self.shutter);
+        out.optional("transparent", &self.transparent);
+        out.optional("width", &self.width);
+        out.optional("x", &self.x);
+        out.optional("y", &self.y);
+    }
+}
+
+/// The settings of `Tools::deliver_shots`.
+#[derive(Clone, Copy, Default)]
+pub struct DeliverShotsTool<'a> {
+    /// What to do One of: create, run.
+    pub action: &'a str,
+    /// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+    pub aperture_f_stop: Option<f64>,
+    /// Path tracer maximum bounces (1-16, default 6).
+    pub bounces: Option<i64>,
+    /// false leaves the compositing graph out. true also applies it to EXR files.
+    pub compositing: Option<bool>,
+    /// Remove path tracer noise (default true).
+    pub denoise: Option<bool>,
+    /// Render engine (default raster). One of: raster, pathtracer.
+    pub engine: Option<&'a str>,
+    /// File names with {shot} and {frame}. Default {shot}-{frame}.
+    pub filename: Option<&'a str>,
+    /// Focus distance in meters. Defaults to the camera's own, then the project's.
+    pub focus_distance: Option<f64>,
+    /// Frames per second, or its numerator. Default 24.
+    pub fps: Option<i64>,
+    /// Such as 1001. Default 1.
+    pub fps_denominator: Option<i64>,
+    /// Default is the render height of the project.
+    pub height: Option<i64>,
+    /// For create: the folder in which the new folder is made.
+    pub output_directory: Option<&'a str>,
+    /// For run: path to the job.json file.
+    pub path: Option<&'a str>,
+    /// Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final.
+    pub quality: Option<&'a str>,
+    /// For run: continue earlier work. Default false.
+    pub resume: Option<bool>,
+    /// Raster samples: 1 or 4.
+    pub samples: Option<i64>,
+    /// For create.
+    pub shots: Option<&'a Json>,
+    /// Motion blur of the path tracer: part of a frame that the shutter is open, 0.1 to 1. 0 is off. Defaults to the project's.
+    pub shutter: Option<f64>,
+    /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
+    pub spp: Option<i64>,
+    /// Transparent background. Default is the setting of the project.
+    pub transparent: Option<bool>,
+    /// Name of the output folder. Default Review-01.
+    pub version: Option<&'a str>,
+    /// Default is the render width of the project.
+    pub width: Option<i64>,
+}
+impl Fields for DeliverShotsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("apertureFStop", &self.aperture_f_stop);
+        out.optional("bounces", &self.bounces);
+        out.optional("compositing", &self.compositing);
+        out.optional("denoise", &self.denoise);
+        out.optional("engine", &self.engine);
+        out.optional("filename", &self.filename);
+        out.optional("focusDistance", &self.focus_distance);
+        out.optional("fps", &self.fps);
+        out.optional("fpsDenominator", &self.fps_denominator);
+        out.optional("height", &self.height);
+        out.optional("outputDirectory", &self.output_directory);
+        out.optional("path", &self.path);
+        out.optional("quality", &self.quality);
+        out.optional("resume", &self.resume);
+        out.optional("samples", &self.samples);
+        out.optional("shots", &self.shots);
+        out.optional("shutter", &self.shutter);
+        out.optional("spp", &self.spp);
+        out.optional("transparent", &self.transparent);
+        out.optional("version", &self.version);
+        out.optional("width", &self.width);
+    }
+}
+
 impl Tools<'_> {
     /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
     pub fn cad_link_load(&self, settings: CadLinkLoadTool) -> Result<ToolReply> {
@@ -13348,6 +13735,11 @@ impl Tools<'_> {
         self.0.tool("material_relief", &settings)
     }
 
+    /// Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
+    pub fn material_anime(&self, settings: MaterialAnimeTool) -> Result<ToolReply> {
+        self.0.tool("material_anime", &settings)
+    }
+
     /// List every material node with its purpose, sockets, settings, ranges and choices.
     pub fn material_nodes_catalog(&self, settings: MaterialNodesCatalogTool) -> Result<ToolReply> {
         self.0.tool("material_nodes_catalog", &settings)
@@ -13493,7 +13885,7 @@ impl Tools<'_> {
         self.0.tool("rig_pose_edit", &settings)
     }
 
-    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
     pub fn rig_bone_relation(&self, settings: RigBoneRelationTool) -> Result<ToolReply> {
         self.0.tool("rig_bone_relation", &settings)
     }
@@ -13548,6 +13940,11 @@ impl Tools<'_> {
         self.0.tool("character_dress", &settings)
     }
 
+    /// Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+    pub fn character_face(&self, settings: CharacterFaceTool) -> Result<ToolReply> {
+        self.0.tool("character_face", &settings)
+    }
+
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
     pub fn move_transfer(&self, settings: MoveTransferTool) -> Result<ToolReply> {
         self.0.tool("move_transfer", &settings)
@@ -13556,6 +13953,11 @@ impl Tools<'_> {
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: \[{"frame":0,"moves":\[{"bone":"Thigh.L","axis":\[1,0,0\],"degrees":-25},{"bone":"Thigh.R","axis":\[1,0,0\],"degrees":25}\]},{"frame":12,"mirrorOf":0}\] with loopFrame 24.
     pub fn rig_animate(&self, settings: RigAnimateTool) -> Result<ToolReply> {
         self.0.tool("rig_animate", &settings)
+    }
+
+    /// Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+    pub fn motion_to_keys(&self, settings: MotionToKeysTool) -> Result<ToolReply> {
+        self.0.tool("motion_to_keys", &settings)
     }
 
     /// List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
@@ -13693,6 +14095,11 @@ impl Tools<'_> {
         self.0.tool("object_attach_to_bone", &settings)
     }
 
+    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+    pub fn object_rule_set(&self, settings: ObjectRuleSetTool) -> Result<ToolReply> {
+        self.0.tool("object_rule_set", &settings)
+    }
+
     /// Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
     pub fn game_asset_set(&self, settings: GameAssetSetTool) -> Result<ToolReply> {
         self.0.tool("game_asset_set", &settings)
@@ -13786,16 +14193,6 @@ impl Tools<'_> {
     /// List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     pub fn group_edit(&self, settings: GroupEditTool) -> Result<ToolReply> {
         self.0.tool("group_edit", &settings)
-    }
-
-    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
-    pub fn composite_graph(&self, settings: CompositeGraphTool) -> Result<ToolReply> {
-        self.0.tool("composite_graph", &settings)
-    }
-
-    /// Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
-    pub fn deliver_shots(&self, settings: DeliverShotsTool) -> Result<ToolReply> {
-        self.0.tool("deliver_shots", &settings)
     }
 
     /// Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
@@ -15118,12 +15515,12 @@ impl Tools<'_> {
         self.0.tool("mesh_proportional_transform", &settings)
     }
 
-    /// Add an object constraint, or edit an existing Child Of by constraintID.
+    /// Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
     pub fn constraint_add(&self, settings: ConstraintAddTool) -> Result<ToolReply> {
         self.0.tool("constraint_add", &settings)
     }
 
-    /// List all active Object Constraints on an object.
+    /// List the constraints and rules of an object, with their settings.
     pub fn constraint_list(&self, settings: ConstraintListTool) -> Result<ToolReply> {
         self.0.tool("constraint_list", &settings)
     }
@@ -15191,5 +15588,15 @@ impl Tools<'_> {
     /// List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.
     pub fn scene_blender_parity_report(&self) -> Result<ToolReply> {
         self.0.tool("scene_blender_parity_report", &NoFields)
+    }
+
+    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+    pub fn composite_graph(&self, settings: CompositeGraphTool) -> Result<ToolReply> {
+        self.0.tool("composite_graph", &settings)
+    }
+
+    /// Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
+    pub fn deliver_shots(&self, settings: DeliverShotsTool) -> Result<ToolReply> {
+        self.0.tool("deliver_shots", &settings)
     }
 }

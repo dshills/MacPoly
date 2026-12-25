@@ -63,6 +63,8 @@ Most effects have an Amount and a Mask input that limit where they work. With se
 Things worth knowing:
 
 - Colors are taken out of their opacity before they are changed. Glow on transparent pixels keeps its light and adds no opacity.
+- Ink lines of drawn materials are in the picture before the graph, so that a blur or a move takes them along. In Quick pictures with glow or soft corner shading switched on in the project, they can look slightly different from a render without a graph.
+- Compositing, render regions and motion blur work up to 4,096 pixels a side. A larger picture is refused when the graph is used in renders or a region is set. Motion blur is left out there, and the render says so.
 - Curves and Color Balance work on a scale close to what the eye sees. Everything else works on light.
 - A distance of 0 means nothing was hit, and counts as infinitely far away. Films average distances within a pixel, so where an object ends before an empty background the real distance is taken from the neighbors.
 - Defocus blurs up to 64 pixels at the size of the graph. Things in front of the focus spread over what lies behind them. A sharp thing does not smear into the blur behind it. What a blurred thing hides cannot be seen through its soft edge.

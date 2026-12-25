@@ -7,6 +7,8 @@ public struct LostObjectLink: Sendable, Hashable {
         case hold
         /// A constraint, modifier or bone goal that can do nothing without the object. It goes with it.
         case constraint, modifier, boneGoal
+        /// One of several things in a mix. The others carry on.
+        case mixMember
         /// These work on without the object, so only the link goes.
         case modifierCenter, bonePole, nodes
         /// Particles that look like the object. They keep the other looks, and become balls when none is left.
@@ -45,7 +47,7 @@ public extension ObjectConstraintKind {
     /// their object, so they refuse the deletion instead. `BoneAttachmentMotion.releasing` takes objects off their bones before that.
     var goesWithItsObject: Bool {
         switch self {
-        case .trackTo, .copyLocation, .copyRotation, .copyScale, .orbitAround: true
+        case .trackTo, .copyLocation, .copyRotation, .copyScale, .orbitAround, .rule: true
         case .childOf, .attachToBone, .followCurve, .limitLocation, .limitRotation, .followPath: false
         }
     }
@@ -116,7 +118,7 @@ public extension DocumentSnapshot {
                 let count = group.keys.count, owner = "‘\(first.ownerName)’"
                 switch kind {
                 case .hold: return count == 1 ? "\(owner) lets go of \(what) and stays where it is." : "\(count) objects let go of \(what) and stay where they are."
-                case .constraint: return count == 1 ? "\(owner) no longer follows \(what)." : "\(count) objects no longer follow \(what)."
+                case .constraint, .mixMember: return count == 1 ? "\(owner) no longer follows \(what)." : "\(count) objects no longer follow \(what)."
                 case .modifier: return count == 1 ? "‘\(first.name)’ on \(owner) goes too, because it used \(what)." : "\(count) modifiers go too, because they used \(what)."
                 case .boneGoal: return count == 1 ? "\(owner) no longer reaches for \(what)." : "\(count) rigs no longer reach for \(what)."
                 case .modifierCenter: return count == 1 ? "‘\(first.name)’ on \(owner) no longer starts at \(what)." : "\(count) modifiers no longer start at \(what)."
@@ -154,14 +156,21 @@ extension DocumentSnapshot {
         for id in objectOrder where !gone.contains(id) {
             guard var object = objects[id] else { continue }
             let before = lost.count
+            object.constraints = object.constraints.compactMap { constraint in
+                let targets = Set(constraint.kind.rule?.members.compactMap(\.dependency) ?? []).intersection(gone)
+                guard !targets.isEmpty else { return constraint }
+                let left = constraint.keepingMembers { !($0.dependency.map(targets.contains) ?? false) }
+                for target in objectOrder where targets.contains(target) { note(left == nil ? .constraint : .mixMember, target, id.rawValue, object.name, constraint.shownName, constraint.id) }
+                return left
+            }
             object.constraints.removeAll { constraint in
                 guard let target = constraint.dependency, gone.contains(target) else { return false }
                 if constraint.kind.attachment != nil {
-                    note(.hold, target, id.rawValue, object.name, constraint.name, constraint.id)
+                    note(.hold, target, id.rawValue, object.name, constraint.shownName, constraint.id)
                     return true
                 }
                 guard constraint.kind.goesWithItsObject else { return false }
-                note(.constraint, target, id.rawValue, object.name, constraint.name, constraint.id)
+                note(.constraint, target, id.rawValue, object.name, constraint.shownName, constraint.id)
                 return true
             }
             if case .objects(let looks)? = object.particles?.look, looks.contains(where: gone.contains) {
@@ -251,8 +260,8 @@ extension DocumentSnapshot {
                     throw PolyCoreError.invalidOperation("A bone of \(name(target)) holds \(name(id)). Detach \(name(id)) first, then delete \(name(target)).")
                 }
                 let how = if case .followCurve = constraint.kind { "moves along" } else { "is carried by" }
-                throw PolyCoreError.invalidOperation("\(name(id)) \(how) \(name(target)) through ‘\(constraint.name)’. "
-                    + "Choose another object there or remove ‘\(constraint.name)’, then delete \(name(target)).")
+                throw PolyCoreError.invalidOperation("\(name(id)) \(how) \(name(target)) through ‘\(constraint.shownName)’. "
+                    + "Choose another object there or remove ‘\(constraint.shownName)’, then delete \(name(target)).")
             }
         }
         for clip in clips.values.sorted(by: { $0.id < $1.id }) {

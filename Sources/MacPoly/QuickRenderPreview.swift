@@ -44,6 +44,8 @@ struct QuickRenderRequest: Sendable {
         cameraName = selected.flatMap { scene.objects[$0]?.name } ?? "Current View"
         var tracing = editor.pathTracerSettings
         tracing.enableAOVExport = false
+        // The picture itself is made in tiles without motion blur, and the preview should show the same.
+        if editor.snapshot.renderSettings.isLarge { tracing.motionBlurShutter = 0 }
         key = Key(revision: scene.revision, generation: scene.generation,
                   transientScene: editor.hasTransientRenderChanges ? editor.currentPacket?.sceneIdentity : nil,
                   frame: editor.currentFrame, settings: settings,
@@ -101,7 +103,8 @@ actor QuickRenderWorker {
             backend = renderer
         }
         try Task.checkCancellation()
-        let scale = draft ? min(1, 800 / Double(max(settings.width, settings.height))) : 1
+        // The preview of a large picture is smaller, because the picture itself can take hours.
+        let scale = min(1, Double(draft ? 800 : key.settings.isLarge ? 2048 : RenderSettings.maxDimension) / Double(max(settings.width, settings.height)))
         func scaled(_ length: Int) -> Int { Int((Double(length) * scale).rounded()) }
         let width = max(RenderSettings.minDimension, scaled(settings.width)), height = max(RenderSettings.minDimension, scaled(settings.height))
         var frame = FrameFilmRequest(snapshot: request.snapshot, clip: key.clip, tick: packet.evaluatedTick, camera: key.camera, width: width, height: height,
@@ -187,7 +190,7 @@ final class QuickRenderSession {
                 result = data
                 let settings = request.key.settings
                 let quality = request.key.engine == .pathTracer ? "Realistic" : "Quick"
-                status = "\(settings.width) × \(settings.height), \(quality)"
+                status = settings.isLarge ? "Smaller preview, \(quality)" : "\(settings.width) × \(settings.height), \(quality)"
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription

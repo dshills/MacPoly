@@ -59,7 +59,8 @@ enum MCPToolGuide {
     /// Tools that look or change, depending on their action. Stopping one's own bake leaves the project as it is.
     private static let lookingActions: [String: Set<String>] = [
         "scene_volume": ["inspect"], "volume_bake": ["status", "cancel"],
-        "object_physics": ["inspect"], "physics_joint": ["list"], "physics_scene": ["inspect"], "physics_simulate": ["status"]
+        "object_physics": ["inspect"], "physics_joint": ["list"], "physics_scene": ["inspect"], "physics_simulate": ["status"],
+        "motion_to_keys": ["list", "preview"]
     ]
 
     /// True when a call leaves the project as it is. It may still write a file. Unknown tools count as changing.
@@ -97,6 +98,7 @@ enum MCPToolGuide {
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
         "rig_set_weights": ["weights", "exact", "skin", "vertex", "bone", "influence", "bind"], "rig_get_weights": ["weights", "skin", "vertex", "bone", "influence"],
         "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe"],
+        "character_face": ["face", "anime", "eyes", "eyelashes", "lashes", "jaw", "chin", "cheeks", "brows", "eyebrows", "nose", "mouth", "lips", "expression", "smirk", "fierce", "iris", "manga"],
         "character_dress": ["clothes", "clothing", "outfit", "dress", "wear", "shirt", "jacket", "coat", "trousers", "pants", "jeans", "boots", "shoes", "hat", "costume", "garment", "undress"],
         "character_gun": ["gun", "rifle", "pistol", "handgun", "shoot", "shooter", "fire", "reload", "magazine", "slide", "bolt", "aim", "weapon", "soldier"],
         "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset"],
@@ -109,6 +111,8 @@ enum MCPToolGuide {
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "project_palette": ["palette", "colors", "theme", "season", "summer", "winter", "night", "look", "looks", "recolor", "swap", "scheme"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
+        "object_rule_set": ["constraint", "foot", "feet", "ground", "floor", "piston", "rod", "rope", "bumper", "hinge", "latch", "lid", "driver", "driven", "stick", "terrain", "shrinkwrap", "limit", "between", "average", "gear", "wheel"],
+        "constraint_add": ["aim", "at", "copy", "location", "child", "orbit", "look", "track", "match", "place", "turn", "size", "follow"],
         "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
         "material_relief": ["normal", "map", "bump", "bumps", "dents", "inverted", "inside", "out", "green", "directx", "opengl", "flip"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
@@ -198,6 +202,8 @@ enum MCPToolGuide {
         case "object_duplicate": return with("Copying", "an object")
         case "object_delete": return with("Removing", "an object")
         case "object_rename", "object_reparent": return "Tidying the scene"
+        case "motion_to_keys": return "Turning motion into keys"
+        case "object_rule_set": return with("Setting a rule for", "an object")
         case "object_attach_to_bone":
             switch settings["action"]?.stringValue {
             case "list": return "Looking at the bones"
@@ -208,6 +214,7 @@ enum MCPToolGuide {
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check", "game_asset_hollow", "game_asset_textures", "game_asset_far_picture": return "Preparing game assets"
         case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_face": return "Shaping \(settings["character"]?.stringValue ?? "a character")’s face"
         case "character_dress": return "Dressing \(settings["character"]?.stringValue ?? "a character")"
         case "character_hair": return "Styling \(settings["character"]?.stringValue ?? "a character")’s hair"
         case "character_gun": return "Giving \(settings["skeleton"]?.stringValue ?? "a character") a \(settings["gun"]?.stringValue ?? "gun")"

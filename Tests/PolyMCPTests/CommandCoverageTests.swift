@@ -29,10 +29,10 @@ final class CommandCoverageTests: XCTestCase {
         case reorderModifier, duplicateModifier, removeModifier, applyModifiersThrough, setMultires, replaceMesh, updateCamera, updateLight
         case updateEnvironment, setSequenceTimeline, updateRenderSettings, setActiveCamera, createClip, setAction, deleteClip, updateClipRange
         case insertKeyframe, deleteKeyframes, moveKeyframes, scaleKeyframes, updateKeyframeTangents, addConstraint, updateConstraint
-        case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing
+        case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing, setMotionKeys
         case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle, setGarment
+        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle, setGarment, setFigure
         case setParticles, setForceField, shatter, setShatterStrength, setShatterMass
         case changeAttachments
         case requireRevision, batch
@@ -88,6 +88,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setGroom: .setGroom
             case .setHairStyle: .setHairStyle
             case .setGarment: .setGarment
+            case .setFigure: .setFigure
             case .reparentCollection: .reparentCollection
             case .renameCollection: .renameCollection
             case .setCollectionFlags: .setCollectionFlags
@@ -136,6 +137,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setScenePhysics: .setScenePhysics
             case .setPhysicsResult: .setPhysicsResult
             case .applyTrackEasing: .applyTrackEasing
+            case .setMotionKeys: .setMotionKeys
             case .setTrackExtrapolation: .setTrackExtrapolation
             case .createSkeleton: .createSkeleton
             case .updateSkeleton: .updateSkeleton
@@ -189,6 +191,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setGroom: .toolOnly("mesh_groom")
             case .setHairStyle: .shared("character.hair")
             case .setGarment: .shared("character.dress")
+            case .setFigure: .shared("character.face")
             case .reparentCollection: .shared("collection.set")
             case .renameCollection: .shared("collection.set")
             case .setCollectionFlags: .shared("collection.set")
@@ -238,6 +241,7 @@ final class CommandCoverageTests: XCTestCase {
             case .setScenePhysics: .toolOnly("physics_scene")
             case .setPhysicsResult: .toolOnly("physics_simulate")
             case .applyTrackEasing: .toolOnly("fcurve_apply_easing")
+            case .setMotionKeys: .toolOnly("motion_to_keys")
             case .setTrackExtrapolation: .toolOnly("fcurve_set_extrapolation")
             case .createSkeleton: .toolOnly("rig_create_skeleton")
             case .updateSkeleton: .shared("rig.lockBone")
@@ -280,7 +284,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Shape keys add three: `shape_key_edit` manages, mirrors, blends and removes them, which closes a gap, and `face_slider_edit` sets the sliders.
     /// Realistic surfaces add one, 45: `configure_post_process` turns them on and off, one setting for the whole scene.
     /// Exact weights take one away, 44: `rig.setWeights` lets scripts bind a mesh.
-    private let mayNeedATool = 44
+    /// Motion to keys adds one, 45: `motion_to_keys` works out the keys and checks them on every frame, which a list of raw keys would not.
+    private let mayNeedATool = 45
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)

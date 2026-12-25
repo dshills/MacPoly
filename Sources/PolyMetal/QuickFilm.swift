@@ -23,8 +23,12 @@ extension OffscreenRenderer {
                     guard withDepth || (needsScreenDepth && index == samplesPerPixel - 1) else { return }
                     depths.append(try copy(texture, bytesPerPixel: 4, commands))
                 }
-                let half = scene.color.pixelFormat == .rgba16Float
-                let color = try copy(scene.color, bytesPerPixel: half ? 8 : 16, commands)
+                // Lines belong to the picture that a graph moves, blurs and mixes, so they are drawn before it.
+                let ink = InkRenderer(), part = InkPart(scene.color)
+                _ = try ink.prepare(part, packet: packet, encoder: sceneEncoder, commandBuffer: commands.buffer, forRender: true)
+                let lined = try ink.draw(over: scene.color, part: part, packet: packet, encoder: sceneEncoder, commandBuffer: commands.buffer, forRender: true)
+                let half = lined.pixelFormat == .rgba16Float
+                let color = try copy(lined, bytesPerPixel: half ? 8 : 16, commands)
                 try commands.finish("Unknown GPU execution error")
                 var pixels = [SIMD4<Float>](repeating: .zero, count: count)
                 pixels.withUnsafeMutableBytes { target in
@@ -67,7 +71,14 @@ extension OffscreenRenderer {
             try fill(color, pixels, commands)
             try fill(depths, depth, commands)
             let transparent = isTransparent || packet.environment.preset == .transparent
-            return try encodeDisplay(commands, scene: LinearScene(color: color, depth: depths, isTransparent: transparent), packet: packet, shadingMode: .sceneLit)
+            let effects = packet.environment.postProcess
+            return try GPUResourceCache.checkingUploads(for: packet.documentID, priority: .background) {
+                // Soft corner shading leaves direct light alone, so it needs the lights again.
+                let lighting = effects.isActive && effects.ssaoEnabled
+                    ? try encodeLighting(commands, packet: packet, width: width, height: height, transparentBackground: isTransparent, shadingMode: .sceneLit, forRender: true) : nil
+                return try encodeDisplay(commands, scene: LinearScene(color: color, depth: depths, isTransparent: transparent, lighting: lighting, hasLines: true),
+                                         packet: packet, shadingMode: .sceneLit, forRender: true)
+            }
         }
     }
 

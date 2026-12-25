@@ -234,4 +234,24 @@ final class HairStyleTests: XCTestCase {
         XCTAssertNotEqual(scene.semanticHash(), try run(.setHairStyle(objectID: hair, nil), scene).semanticHash())
         XCTAssertThrowsError(try run(.setHairStyle(objectID: hair, HairStyle(.bun, volume: 40)), scene))
     }
+
+    /// Weights can end so that two parts of a head meet in one point only. It is a head all the same.
+    func testAHeadWhosePartsTouchInOnePointIsMeasured() throws {
+        let ball = MeshHandle.uvSphere(radius: 0.1, segments: 16, rings: 10), all = ball.corners
+        let faces = ball.faces.map { f in all[Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount)].map(\.vertexID) }
+        // Around one point, two faces across from each other go, by the corner that only they have there.
+        let place = Dictionary(uniqueKeysWithValues: ball.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+        let point = try XCTUnwrap(place.filter { abs($0.value.y) < 0.05 }.max { ($0.value.x, $0.key) < ($1.value.x, $1.key) }?.key), around = faces.filter { $0.contains(point) }
+        XCTAssertEqual(around.map(\.count), [4, 4, 4, 4])
+        let first = around[0], across = try XCTUnwrap(around.first { Set($0).intersection(first) == [point] })
+        let gone = Set([first, across].map { $0[($0.firstIndex(of: point)! + 2) % 4] })
+        // Without the other pieces of the head, the point alone holds the two halves together.
+        let kept = faces.filter { gone.isDisjoint(with: $0) }, order = Array(place.keys).sorted()
+        let used = Set(kept.joined()), own = order.filter(used.contains), into = Dictionary(uniqueKeysWithValues: own.enumerated().map { ($1, UInt32($0)) })
+        if case .success = MeshHandle.buildFromRaw(positions: own.map { place[$0]! }, faceCornerCounts: kept.map { UInt32($0.count) }, faceVertexIndices: kept.joined().map { into[$0]! }) { XCTFail("This shape no longer touches in one point.") }
+        let whole = try HairHead(ball, isHead: { _ in true }, side: [1, 0, 0], up: [0, 1, 0], forward: [0, 0, 1])
+        let pinched = try HairHead(ball, isHead: { !gone.contains($0) }, side: [1, 0, 0], up: [0, 1, 0], forward: [0, 0, 1])
+        XCTAssertEqual(simd_length(pinched.place.columns.1), simd_length(whole.place.columns.1), accuracy: 1e-9)
+        XCTAssertNoThrow(try HairStyle().make(on: pinched, meshID: MeshID()))
+    }
 }

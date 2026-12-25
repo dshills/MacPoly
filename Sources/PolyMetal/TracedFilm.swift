@@ -10,6 +10,16 @@ struct TracedPlanes {
     var depth: [Float]
     var passes = [String: [SIMD4<Float>]]()
     var shaderAOVs = [ShaderAOV]()
+    /// The two halves of the samples that the filter compares, and how much the second one counts.
+    var halves: (first: FilmHalf, second: FilmHalf)?
+    var share: Float = 0
+    /// Some of the shutter's moments on their own. `splitMoments` makes the halves from them.
+    private var moments: FilmHalf?
+
+    init(width: Int, height: Int, beauty: [SIMD4<Float>], albedo: [SIMD4<Float>], normal: [SIMD4<Float>], depth: [Float]) {
+        (self.width, self.height) = (width, height)
+        (self.beauty, self.albedo, self.normal, self.depth) = (beauty, albedo, normal, depth)
+    }
 
     init(width: Int, height: Int) {
         self.width = width
@@ -34,11 +44,47 @@ struct TracedPlanes {
         copy(tile.albedo, &albedo)
         copy(tile.normal, &normal)
         copy(tile.depth, &depth)
+        if let half = tile.firstHalf {
+            if moments == nil {
+                let empty = [SIMD4<Float>](repeating: .zero, count: self.width * height)
+                moments = FilmHalf(color: empty, albedo: empty, normal: empty, depth: .init(repeating: 0, count: empty.count))
+            }
+            share = 1 - half.share
+            copy(half.film.color, &moments!.color)
+            copy(half.film.albedo, &moments!.albedo)
+            copy(half.film.normal, &moments!.normal)
+            copy(half.film.depth, &moments!.depth)
+        }
         shaderAOVs = tile.shaderAOVs
         for (name, values) in tile.passes where names.contains(name) {
             var whole = passes.removeValue(forKey: name) ?? [SIMD4<Float>](repeating: .zero, count: width * height)
             copy(values, &whole)
             passes[name] = whole
+        }
+    }
+
+    private var film: FilmHalf { FilmHalf(color: beauty, albedo: albedo, normal: normal, depth: depth) }
+
+    mutating func splitMoments() {
+        guard let first = moments else { return }
+        var second = film
+        second.subtract(first, share: 1 - share)
+        (halves, moments) = ((first, second), nil)
+    }
+
+    /// Joins two renders of every other sample each. Names, places and motion come from the first one, which holds the first sample.
+    mutating func join(_ other: TracedPlanes, share: Float) {
+        halves = (film, other.film)
+        self.share = share
+        func mix<T: SIMD>(_ a: inout [T], _ b: [T]) where T.Scalar == Float { for i in a.indices { a[i] += (b[i] - a[i]) * share } }
+        mix(&beauty, other.beauty)
+        mix(&albedo, other.albedo)
+        mix(&normal, other.normal)
+        for i in depth.indices { depth[i] += (other.depth[i] - depth[i]) * share }
+        for (name, values) in other.passes where !["ObjectID", "MaterialID", "Position", "Vector"].contains(name) {
+            guard var plane = passes.removeValue(forKey: name) else { continue }
+            mix(&plane, values)
+            passes[name] = plane
         }
     }
 
@@ -54,8 +100,48 @@ struct TracedPlanes {
 }
 
 extension MetalPathTracer {
-    /// The filter of a normal render, run once over the whole picture. Tiles and shutter times need no filter of their own.
-    func denoise(_ planes: inout TracedPlanes) throws {
+    /// The filter of a normal render, run once over everything that was traced. Tiles and shutter times need no filter of their own.
+    /// `small` measures brightness and distance on a small version of the whole picture, for a region and for large pictures.
+    func clean(_ planes: inout TracedPlanes, area: FilmRegion, transparent: Bool, small: () throws -> FilmScale, cancelled: () -> Bool) throws {
+        // One sample shows no noise to compare, so it gets the simple filter, as in a normal render.
+        guard let halves = planes.halves else { return try denoise(&planes) }
+        planes.halves = nil
+        let across = planes.width, isWhole = area.width == across && area.height == planes.height
+        // The same measure and strips as in a normal render, so that the result is the same to the last bit.
+        let plan = LargePicturePlan(width: across, height: planes.height, transparentBackground: transparent), isMeasuredWhole = isWhole && plan.isMeasuredWhole
+        let filter = try FilmDenoiser(device: device, recovery: TraceRecovery(wait: recoveryWait), simulatedFailure: simulatedFailure)
+        var cleaned = [SIMD4<Float>]()
+        cleaned.reserveCapacity(area.width * area.height)
+        let scale = isMeasuredWhole ? FilmScale(halves.first, halves.second) : try small()
+        let strips = try FilmStrips(denoiser: filter, width: area.width, height: area.height, scale: scale) { cleaned += $1 }
+        let rows = isMeasuredWhole ? area.height : plan.rows
+        for row in stride(from: 0, to: area.height, by: rows) {
+            func part(_ film: FilmHalf) -> FilmHalf { film.cropped(x: area.x, y: area.y + row, width: area.width, height: min(rows, area.height - row), across: across) }
+            try strips.append(part(halves.first), part(halves.second), isCancelled: cancelled)
+        }
+        for y in 0..<area.height {
+            let start = (area.y + y) * across + area.x
+            planes.beauty.replaceSubrange(start..<(start + area.width), with: cleaned[(y * area.width)..<((y + 1) * area.width)])
+        }
+    }
+
+    /// The ink lines of drawn materials, over the finished light. Lines of moving objects are the average of all `moments` of the shutter.
+    func drawLines(on planes: inout TracedPlanes, moments: [(packet: RenderPacket, weight: Float)]) throws {
+        guard moments.contains(where: { resourceCache.maps($0.packet)?.hasInk == true }) else { return }
+        let width = planes.width, height = planes.height
+        let source = try upload(planes.beauty, width, height, .rgba32Float, "MacPoly.PT.Film.Light")
+        var sum = [SIMD4<Float>](repeating: .zero, count: width * height), drawn = sum
+        for (packet, weight) in moments {
+            var result: any MTLTexture = source
+            try finish("ink lines") { result = try drawInk(InkRenderer(), over: source, part: InkPart(source), packet: packet, commands: $0) }
+            drawn.withUnsafeMutableBytes { result.getBytes($0.baseAddress!, bytesPerRow: width * 16, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0) }
+            if moments.count == 1 { sum = drawn } else { for i in sum.indices { sum[i] += drawn[i] * weight } }
+        }
+        planes.beauty = sum
+    }
+
+    /// The simple filter for pictures of a single sample.
+    private func denoise(_ planes: inout TracedPlanes) throws {
         let width = planes.width, height = planes.height
         let input = try upload(planes.beauty, width, height, .rgba32Float, "MacPoly.PT.Film.Beauty")
         let albedo = try upload(PixelCopy.halves(planes.albedo), width, height, .rgba16Float, "MacPoly.PT.Film.Albedo")
@@ -79,7 +165,7 @@ extension MetalPathTracer {
 
     /// Exposure, tone mapping, look and grain of a normal render.
     func displayRGBA8(linear: [SIMD4<Float>], width: Int, height: Int, packet: RenderPacket, isTransparent: Bool) throws -> [UInt8] {
-        if let color = packet.filmColor { return color.displayRGBA8(linear, premultiplied: true) }
+        if let color = packet.filmColor { return color.displayRGBA8(linear, premultiplied: true, dither: FineDither(width: width)) }
         let source = try upload(linear, width, height, .rgba32Float, "MacPoly.PT.Film.Linear")
         let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderWrite, .shaderRead], storage: .shared, label: "MacPoly.PT.Film.Display")
         let environment = packet.environment, fx = environment.postProcess
@@ -105,11 +191,11 @@ extension MetalPathTracer {
     }
 
     /// The inputs stay in memory, so work that a GPU reset threw away can run again.
-    private func finish(_ name: String, _ encode: (any MTLCommandBuffer) -> Void) throws {
+    private func finish(_ name: String, _ encode: (any MTLCommandBuffer) throws -> Void) throws {
         for attempt in 0...1 {
             guard let commands = commandQueue.makeCommandBuffer() else { throw PolyMetalError.commandExecutionFailed("Cannot start the \(name).") }
             commands.label = "MacPoly.PT.Film"
-            encode(commands)
+            try encode(commands)
             commands.commit()
             commands.waitUntilCompleted()
             if commands.status == .completed { return }

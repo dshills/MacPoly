@@ -18,10 +18,30 @@ struct RenderWorkspaceView: View {
     @State private var filenamePrefix: String = "Frame"
     @State private var outputFormat: MovieOutputFormat = .mp4H264
     @State private var collisionPolicy: RenderCollisionPolicy = .refuseExisting
+    /// A message of its own, such as an error before a render starts.
     @State private var submissionFeedback: String?
+    /// The render started last. Its line follows the job.
+    @State private var notice: (line: RenderNotice, job: NoticeJob)?
+
+    private enum NoticeJob { case render(RenderJobID), movie(UUID) }
+
+    /// Nothing once the job is cleared from the list.
+    private var noticeText: String? {
+        guard let notice else { return nil }
+        switch notice.job {
+        case .render(let id): return jobManager.jobs.first { $0.id == id }.map { notice.line.text($0.state.noticeStage) }
+        case .movie(let id): return jobManager.movieExports.first { $0.id == id }.map { notice.line.text($0.phase.noticeStage) }
+        }
+    }
+
+    private func announce(_ text: String, file: URL, job: NoticeJob, note: String? = nil) {
+        submissionFeedback = nil
+        notice = (RenderNotice(file: file.lastPathComponent, working: text, note: note), job)
+    }
     @State private var showTracking = false
     @State private var showTimeline = false
     @State private var showingShaderPasses = false
+    @State private var measuring: Task<Void, Never>?
     @State private var showingLightMix = false
 
     private var settings: RenderSettings { editorState.snapshot.renderSettings }
@@ -38,6 +58,13 @@ struct RenderWorkspaceView: View {
         if !editorState.isMetalAvailable { return "This Mac cannot render because Metal is not available." }
         if editorState.requiresRepair { return "Fix the missing or damaged images first." }
         if cameras.isEmpty { return "Add a camera first. It decides what the picture shows." }
+        if settings.isLarge {
+            if isMovie { return "Movies can have up to 4,096 pixels a side. Choose a smaller size." }
+            if editorState.renderEngine != .pathTracer { return "This size needs Realistic quality. Quick pictures can have up to 4,096 pixels a side." }
+            if editorState.pathTracerSettings.enableAOVExport { return "This size cannot save color, normal and depth layers. Turn them off under More Options." }
+            if editorState.snapshot.compositeGraph?.isActive == true { return "Compositing works on pictures of up to 4,096 pixels a side. Choose a smaller size, or turn off Use in Renders under Compositing." }
+            if editorState.renderRegion != nil { return "This size cannot be rendered in part. Clear the render region first." }
+        }
         return nil
     }
 
@@ -201,7 +228,7 @@ struct RenderWorkspaceView: View {
             get: { settings[keyPath: key] },
             set: { pixels in
                 updateSettings {
-                    $0[keyPath: key] = min(max(pixels, RenderSettings.minDimension), RenderSettings.maxDimension)
+                    $0[keyPath: key] = min(max(pixels, RenderSettings.minDimension), RenderSettings.maxLargeDimension)
                 }
             }
         ), format: .number.grouping(.never))
@@ -242,6 +269,7 @@ struct RenderWorkspaceView: View {
 
     private static let sizes: [(name: String, width: Int, height: Int)] = [
         ("HD, 1920 × 1080", 1920, 1080), ("4K, 3840 × 2160", 3840, 2160),
+        ("8K, 7680 × 4320", 7680, 4320), ("16K, 15360 × 8640", 15360, 8640),
         ("Square, 1080 × 1080", 1080, 1080), ("Vertical, 1080 × 1920", 1080, 1920), ("Small, 1280 × 720", 1280, 720)
     ]
 
@@ -441,7 +469,7 @@ struct RenderWorkspaceView: View {
                 Label("The change you are making now is not included yet.", systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if let feedback = submissionFeedback {
+            if let feedback = submissionFeedback ?? noticeText {
                 HStack(alignment: .firstTextBaseline) {
                     Text(feedback)
                         .font(.caption)
@@ -449,7 +477,7 @@ struct RenderWorkspaceView: View {
                         .lineLimit(3)
                         .help(feedback)
                     Spacer(minLength: 0)
-                    Button { submissionFeedback = nil } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { submissionFeedback = nil; notice = nil } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Dismiss render message")
                 }
@@ -460,7 +488,7 @@ struct RenderWorkspaceView: View {
             }
             .controlSize(.large)
             .buttonStyle(.studioPrimary)
-            .disabled(renderBlocker != nil)
+            .disabled(renderBlocker != nil || measuring != nil)
             .accessibilityLabel(submission.label)
             .accessibilityIdentifier(submission.identifier)
         }
@@ -468,7 +496,7 @@ struct RenderWorkspaceView: View {
     }
 
     private var submission: (title: String, label: String, identifier: String, action: () -> Void) {
-        if !isMovie { return ("Render Image…", "Render Current Frame", "macpoly.render.submitFrame", submitSingleFrame) }
+        if !isMovie { return ("Render Image…", "Render Current Frame", "macpoly.render.submitFrame", settings.isLarge ? submitLargePicture : submitSingleFrame) }
         if outputFormat == .pngSequence {
             return ("Render Images…", "Render PNG Sequence", "macpoly.render.submitSequence", submitSequence)
         }
@@ -499,7 +527,9 @@ struct RenderWorkspaceView: View {
             GraphicsResetLine(notice: jobManager.resetNotices[job.id], size: 10.5)
 
             HStack {
-                Text("\(job.completedFrames)/\(job.totalFrames) frames · \(String(format: "%.1fs", job.elapsedSeconds))")
+                Text(job.pictureProgress > 0 && !job.state.isTerminal
+                    ? "\(Int(job.fractionCompleted * 100)) percent · \(String(format: "%.0fs", job.elapsedSeconds))"
+                    : "\(job.completedFrames)/\(job.totalFrames) frames · \(String(format: "%.1fs", job.elapsedSeconds))")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -600,7 +630,7 @@ struct RenderWorkspaceView: View {
 
         Task {
             do {
-                _ = try await jobManager.submitMovieExport(
+                let id = try await jobManager.submitMovieExport(
                     snapshot: snapshot,
                     clipID: clipID,
                     startFrame: start,
@@ -612,7 +642,8 @@ struct RenderWorkspaceView: View {
                     engine: engine,
                     pathTracerSettings: ptSettings
                 )
-                submissionFeedback = "Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName), \(engine == .pathTracer ? "Realistic" : "Quick"))."
+                announce("Rendering frames \(start)…\(end) for \(url.lastPathComponent) (\(chosenFormat.displayName), \(engine == .pathTracer ? "Realistic" : "Quick")).",
+                         file: url, job: .movie(id))
             } catch {
                 submissionFeedback = error.localizedDescription
             }
@@ -654,6 +685,30 @@ struct RenderWorkspaceView: View {
         }
     }
 
+    /// Says how long a large picture takes before it starts.
+    private func submitLargePicture() {
+        let request = RenderJobRequest(
+            snapshot: editorState.committedSnapshot,
+            target: .singleFrame(frame: editorState.currentFrame, outputURL: FileManager.default.temporaryDirectory.appendingPathComponent("Estimate.png")))
+        let tracing = editorState.pathTracerSettings, size = "\(settings.width) × \(settings.height)"
+        submissionFeedback = "Working out how long this picture takes…"
+        measuring = Task {
+            defer { measuring = nil }
+            do {
+                let estimate = try await Task.detached(priority: .userInitiated) { try RenderJobRunner.estimate(request, tracing: tracing) }.value
+                submissionFeedback = nil
+                let alert = NSAlert()
+                alert.messageText = "Render a picture of \(size) pixels?"
+                alert.informativeText = estimate.summary + (RenderNotice.leftOut(request.settings, tracing).map { " " + $0 } ?? "") + " You can keep working meanwhile, but keep MacPoly open: quitting it loses the unfinished picture."
+                alert.addButton(withTitle: "Render…")
+                alert.addButton(withTitle: "Cancel")
+                if alert.runModal() == .alertFirstButtonReturn { submitSingleFrame() }
+            } catch {
+                submissionFeedback = error.localizedDescription
+            }
+        }
+    }
+
     private func submitSingleFrame() {
         let panel = NSSavePanel()
         panel.title = "Render Current Frame as PNG"
@@ -661,9 +716,10 @@ struct RenderWorkspaceView: View {
         panel.nameFieldStringValue = "\(editorState.committedSnapshot.name)-\(String(format: "%04d", editorState.currentFrame)).png"
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
+        let frame = editorState.currentFrame
         var request = RenderJobRequest(
             snapshot: editorState.inViewLight(editorState.committedSnapshot),
-            target: .singleFrame(frame: editorState.currentFrame, outputURL: url),
+            target: .singleFrame(frame: frame, outputURL: url),
             collisionPolicy: collisionPolicy == .resume ? .refuseExisting : collisionPolicy
         )
         request.region = FilmRegion(part: editorState.renderRegion, width: settings.width, height: settings.height)
@@ -678,16 +734,17 @@ struct RenderWorkspaceView: View {
 
         Task {
             do {
-                _ = try await jobManager.submit(
+                let id = try await jobManager.submit(
                     request,
                     engine: engine,
                     pathTracerSettings: ptSettings,
                     aovDirectory: aovDir
                 )
                 if let aovDir {
-                    submissionFeedback = "Rendering frame \(editorState.currentFrame) to \(url.lastPathComponent). Its layers go into the folder “\(aovDir.lastPathComponent)”."
+                    announce("Rendering frame \(frame) to \(url.lastPathComponent). Its layers go into the folder “\(aovDir.lastPathComponent)”.", file: url, job: .render(id))
                 } else {
-                    submissionFeedback = "Rendering frame \(editorState.currentFrame) to \(url.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick"))."
+                    announce("Rendering frame \(frame) to \(url.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick")).", file: url, job: .render(id),
+                             note: engine == .pathTracer ? RenderNotice.leftOut(request.settings, ptSettings) : nil)
                 }
             } catch {
                 submissionFeedback = error.localizedDescription
@@ -703,11 +760,12 @@ struct RenderWorkspaceView: View {
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let dirURL = panel.url else { return }
 
+        let first = min(rangeStart, rangeEnd), last = max(rangeStart, rangeEnd)
         let request = RenderJobRequest(
             snapshot: editorState.inViewLight(editorState.committedSnapshot),
             target: .sequence(
-                startFrame: min(rangeStart, rangeEnd),
-                endFrame: max(rangeStart, rangeEnd),
+                startFrame: first,
+                endFrame: last,
                 outputDirectory: dirURL,
                 filenamePrefix: filenamePrefix.isEmpty ? "Frame" : filenamePrefix
             ),
@@ -719,13 +777,13 @@ struct RenderWorkspaceView: View {
 
         Task {
             do {
-                _ = try await jobManager.submit(
+                let id = try await jobManager.submit(
                     request,
                     engine: engine,
                     pathTracerSettings: ptSettings,
                     aovDirectory: nil
                 )
-                submissionFeedback = "Rendering frames \(rangeStart)…\(rangeEnd) to \(dirURL.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick"))."
+                announce("Rendering frames \(first)…\(last) to \(dirURL.lastPathComponent) (\(engine == .pathTracer ? "Realistic" : "Quick")).", file: dirURL, job: .render(id))
             } catch {
                 submissionFeedback = error.localizedDescription
             }

@@ -113,17 +113,21 @@ extension FrameFilmRequest {
 
 public extension MetalPathTracer {
     /// The tiles of a request, with its shutter and motion between frames. `settings` stands in for the settings of the request.
-    func renderTiles(_ request: FrameFilmRequest, settings: PathTracerSettings, plan: PathTraceTilePlan, evaluator: SceneEvaluator, withMotion: Bool = false,
+    /// `isRaw` leaves out ink lines and keeps some moments of a shutter apart, for a filter and lines over the whole picture later.
+    /// `sampleStride` 2 takes every other sample, for pictures without motion blur.
+    func renderTiles(_ request: FrameFilmRequest, settings: PathTracerSettings, plan: PathTraceTilePlan, evaluator: SceneEvaluator, withMotion: Bool = false, isRaw: Bool = false, sampleStride: Int = 1,
                      cancelled: @Sendable () -> Bool, consume: (PathTraceTile) throws -> Void) throws {
         guard settings.motionBlurShutter > 0 || withMotion else {
-            _ = try renderTiles(packet: request.scene(at: request.tick, evaluator: evaluator), settings: settings, plan: plan, isCancelled: cancelled, consume: consume)
+            _ = try renderTiles(packet: request.scene(at: request.tick, evaluator: evaluator), settings: settings, plan: plan, linesInColor: !isRaw,
+                                sampleStride: sampleStride, isCancelled: cancelled, consume: consume)
             return
         }
         let next = request.tick(offset: 1)
         try TemporalTransport.render(start: request.tick, next: max(request.tick, next), settings: settings, plan: plan, backend: "metal", evaluator: evaluator,
-                                     documentID: request.snapshot.documentID, strata: SceneFilmSource.shutterTimes, motion: (request.tick(offset: -1), next),
+                                     documentID: request.snapshot.documentID, strata: SceneFilmSource.shutterTimes, splits: isRaw, motion: (request.tick(offset: -1), next),
                                      isCancelled: cancelled, consume: consume, trace: { packet, settings, plan, deliver in
-            _ = try renderTiles(packet: packet, settings: settings, plan: plan, isCancelled: cancelled, consume: deliver)
+            _ = try renderTiles(packet: packet, settings: settings, plan: plan, linesInColor: !isRaw, sampleStride: sampleStride,
+                                isCancelled: cancelled, consume: deliver)
         }, evaluate: { request.scene(at: $0, camera: $1, evaluator: evaluator) })
     }
 }
@@ -147,6 +151,8 @@ public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked S
     private var quick: OffscreenRenderer?
     private var tracer: MetalPathTracer?
     private let evaluator: SceneEvaluator
+    /// Smaller strips and tiles than usual, for tests of their borders.
+    var stripRows, tileSize: Int?
 
     public init(evaluator: SceneEvaluator = SceneEvaluator(), quick: OffscreenRenderer? = nil) {
         self.evaluator = evaluator
@@ -214,26 +220,79 @@ public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked S
         var extra = request.needs.subtracting(["Combined", "Depth", "Normal", "Albedo", "Mist"])
         let hasMattes = extra.contains { $0.hasPrefix("Crypto") }
         if hasMattes { extra.formUnion(["ObjectID", "MaterialID"]) }
-        var settings = request.tracing
-        settings.enableAOVExport = !extra.isEmpty
-        settings.enableDenoiser = false // once at the end, over the whole picture
-        let whole = FilmRegion(x: 0, y: 0, width: request.width, height: request.height)
-        // Five filter passes read 62 pixels to each side.
-        let area = request.region?.grown(by: request.tracing.enableDenoiser ? 62 : 0, width: request.width, height: request.height) ?? whole
-        let plan = PathTraceTilePlan(width: request.width, height: request.height, tileSize: settings.enableAOVExport ? 512 : 1024,
-                                     cropX: area.x, cropY: area.y, cropWidth: area.width, cropHeight: area.height,
-                                     transparentBackground: request.isTransparent, memoryLimitBytes: 1 << 30)
-        var planes = TracedPlanes(width: request.width, height: request.height)
-        try tracer.renderTiles(request, settings: settings, plan: plan, evaluator: evaluator, withMotion: extra.contains("Vector"), cancelled: cancelled) {
-            planes.add($0, origin: (area.x, area.y), keeping: extra)
+        let tracing = request.tracing, compares = tracing.enableDenoiser && tracing.samplesPerPixel > 1
+        var planes: TracedPlanes
+        if compares, extra.isEmpty, request.region == nil, tracing.motionBlurShutter <= 0 {
+            // The steps of a normal render, so that the picture is exactly the same.
+            planes = try withoutActuallyEscaping(cancelled) {
+                try tracer.cleanedPlanes(packet: packet, width: request.width, height: request.height, settings: tracing,
+                                         transparentBackground: request.isTransparent, rows: stripRows, isCancelled: $0)
+            }
+        } else {
+            planes = try tiled(request, packet, tracer, extra, compares, cancelled)
         }
-        guard !cancelled() else { throw CancellationError() }
-        if request.tracing.enableDenoiser { try tracer.denoise(&planes) }
         let film = planes.film(mattes: hasMattes ? FilmMatteManifest(packet: packet) : nil)
         for pass in request.needs.sorted() where !film.channels.keys.contains(where: { $0.hasPrefix("ViewLayer.\(pass).") }) {
             throw CompositeError("This render has no pass called ‘\(pass)’. Choose another pass for that source.")
         }
         return film
+    }
+
+    /// Extra passes, regions and motion blur come from tiles. The filter and the ink lines follow once, over everything, so no tile shows its border.
+    private func tiled(_ request: FrameFilmRequest, _ packet: RenderPacket, _ tracer: MetalPathTracer, _ extra: Set<String>, _ compares: Bool,
+                       _ cancelled: @Sendable () -> Bool) throws -> TracedPlanes {
+        var settings = request.tracing
+        settings.enableAOVExport = !extra.isEmpty
+        settings.enableDenoiser = false
+        let whole = FilmRegion(x: 0, y: 0, width: request.width, height: request.height)
+        // What the filter reads to each side: five passes of 62 pixels in all for a single sample.
+        let reach = compares ? FilmDenoiserSettings().reach : request.tracing.enableDenoiser ? 62 : 0
+        let area = request.region?.grown(by: reach, width: request.width, height: request.height) ?? whole
+        func trace(_ settings: PathTracerSettings, from start: Int, by stride: Int, withMotion: Bool) throws -> TracedPlanes {
+            let plan = PathTraceTilePlan(width: request.width, height: request.height, tileSize: tileSize ?? (settings.enableAOVExport ? 512 : 1024),
+                                         cropX: area.x, cropY: area.y, cropWidth: area.width, cropHeight: area.height, sampleStart: start,
+                                         transparentBackground: request.isTransparent, memoryLimitBytes: 1 << 30)
+            var planes = TracedPlanes(width: request.width, height: request.height)
+            try tracer.renderTiles(request, settings: settings, plan: plan, evaluator: evaluator, withMotion: withMotion, isRaw: true, sampleStride: stride, cancelled: cancelled) {
+                planes.add($0, origin: (area.x, area.y), keeping: extra)
+            }
+            guard !cancelled() else { throw CancellationError() }
+            return planes
+        }
+        var planes: TracedPlanes
+        if compares, settings.motionBlurShutter <= 0 {
+            // Even and odd samples, the halves of a normal render.
+            let total = settings.samplesPerPixel
+            settings.samplesPerPixel = total - total / 2
+            planes = try trace(settings, from: 0, by: 2, withMotion: extra.contains("Vector"))
+            settings.samplesPerPixel = total / 2
+            try planes.join(trace(settings, from: 1, by: 2, withMotion: false), share: Float(total / 2) / Float(total))
+        } else {
+            planes = try trace(settings, from: 0, by: 1, withMotion: extra.contains("Vector"))
+            if compares { planes.splitMoments() }
+        }
+        if request.tracing.enableDenoiser {
+            try tracer.clean(&planes, area: area, transparent: request.isTransparent, small: {
+                try withoutActuallyEscaping(cancelled) {
+                    try tracer.smallScale(packet: packet, width: request.width, height: request.height, settings: request.tracing,
+                                          transparentBackground: request.isTransparent, isCancelled: $0)
+                }
+            }, cancelled: cancelled)
+        }
+        try tracer.drawLines(on: &planes, moments: moments(of: request, packet))
+        return planes
+    }
+
+    /// The scene at every moment that the shutter sees, or as it is without motion blur. Lines need them only when something is drawn.
+    private func moments(of request: FrameFilmRequest, _ packet: RenderPacket) -> [(packet: RenderPacket, weight: Float)] {
+        let duration = Double(max(0, request.tick(offset: 1) - request.tick)) * request.tracing.motionBlurShutter
+        guard duration > 0, packet.materials.values.contains(where: { $0.anime != nil }) else { return [(packet, 1)] }
+        let total = request.tracing.samplesPerPixel, steps = min(total, Self.shutterTimes), camera = packet.activeCamera.objectID
+        return (0..<steps).map { i in
+            let samples = (i * total / steps)..<((i + 1) * total / steps)
+            let tick = TemporalTransport.moment(samples, of: total, start: request.tick, duration: duration)
+            return (request.scene(at: tick, camera: camera, evaluator: evaluator), Float(samples.count) / Float(total))
+        }
     }
 
     public func png(_ film: LinearFilm, packet: RenderPacket, transparent: Bool, region: FilmRegion?) throws -> Data {

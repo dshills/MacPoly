@@ -28,7 +28,7 @@ final class FarShadingTests: XCTestCase {
         }
         scene.renderSettings.activeCameraID = camera.id
         scene.environment.ambientIntensity = 0
-        scene.environment.postProcess = PostProcessSettings(ssaoEnabled: shade, ssaoIntensity: strength, ssaoRadius: reach)
+        scene.environment.postProcess = PostProcessSettings(ssaoEnabled: shade, ssaoIntensity: strength, ssaoRadius: reach, ssaoSurroundingsOnly: false)
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: Double(width) / Double(height))
         return try OffscreenRenderer(device: device).renderRGBA8SRGB(packet: packet, width: width, height: height, samplesPerPixel: 1, shadingMode: .sceneLit)
     }

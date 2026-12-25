@@ -70,15 +70,18 @@ struct StudioSection<Trailing: View, Content: View>: View {
     let systemImage: String
     var count: Int?
     let identifier: String
+    /// Whether the title stays whole beside something wide.
+    let keepsTitle: Bool
     let trailing: Trailing
     let content: Content
 
-    init(_ title: String, systemImage: String, count: Int? = nil, open: Bool = false, identifier: String? = nil,
+    init(_ title: String, systemImage: String, count: Int? = nil, open: Bool = false, identifier: String? = nil, keepsTitle: Bool = false,
          @ViewBuilder trailing: () -> Trailing = { EmptyView() }, @ViewBuilder content: () -> Content) {
         self.title = title
         self.systemImage = systemImage
         self.count = count
         self.identifier = identifier ?? "macpoly.section.\(title)"
+        self.keepsTitle = keepsTitle
         self.trailing = trailing()
         self.content = content()
         _isOpen = AppStorage(wrappedValue: open, "macpoly.section.open.\(identifier ?? title)", store: StudioSectionStore.defaults)
@@ -113,7 +116,7 @@ struct StudioSection<Trailing: View, Content: View>: View {
                                         .background(Color.primary.opacity(0.08), in: Capsule())
                                 }
                             }
-                            name
+                            name.fixedSize(horizontal: keepsTitle, vertical: false)
                         }
                         Spacer(minLength: 4)
                         if isOpen, isOnlyActive { OnlyActiveNote() }

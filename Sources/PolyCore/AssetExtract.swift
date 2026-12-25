@@ -32,8 +32,12 @@ public struct AssetExtract: Sendable {
     /// The empty that keeps the helpers of a node graph around its first object.
     let holder: ObjectID?
 
-    public init(_ target: AssetTarget, from original: DocumentSnapshot) throws {
-        var source = original
+    public init(_ target: AssetTarget, from original: DocumentSnapshot) throws { try self.init(target, from: original, leaving: []) }
+
+    /// `known` are armatures that an earlier link brought in without a carrier.
+    init(_ target: AssetTarget, from original: DocumentSnapshot, leaving known: Set<SkeletonID>) throws {
+        // Libraries from before imported figures carried their armature are never opened, so they are repaired on the way.
+        var source = original.carryingFigures(except: known)
         notes = source.releaseFromCharacters(outside: target)
         guard let name = source.assetName(target) else { throw LibraryError("This asset is no longer in its project.") }
         var next = DocumentSnapshot(documentID: source.documentID, generation: source.generation, name: source.name,

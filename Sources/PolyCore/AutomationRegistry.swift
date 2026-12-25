@@ -100,7 +100,8 @@ public enum AutomationRegistry {
         // Armatures and mesh layers
         let skeletonID: SkeletonID?
         let boneID, parentBoneID: JointID?
-        let poseID, ikID: UUID?
+        let poseID, ikID, groupID: UUID?
+        let groupColor: String?
         let shapeKeyID: ShapeKeyID?
         let falloffDegrees: Double?
         let joints, weights: Data?
@@ -111,6 +112,9 @@ public enum AutomationRegistry {
         let expressions: Bool?
         let blinks: Bool?
         let detail: String?
+        let faceStyle, preset: String?
+        let amount: Double?
+        let reset: Bool?
         let moves: [String]?
         let finish: String?
         let length, volume, parting, curl, mess, density: Double?

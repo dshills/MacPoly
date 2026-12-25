@@ -12,6 +12,7 @@ public final class CompositedFrameBackend: FrameRenderBackend, @unchecked Sendab
     public var engineKind: RenderEngineKind { engine.engineKind }
     public var tracing: PathTracerSettings { engine.tracing }
     public var engineName: String { engine.engineName }
+    public var largestSide: Int { engine.largestSide }
 
     public init(wrapping engine: any FrameRenderBackend, films: any FrameFilmSource, resolve: any FilmResolving) {
         self.engine = engine
@@ -33,9 +34,16 @@ public final class CompositedFrameBackend: FrameRenderBackend, @unchecked Sendab
                                transparentBackground: transparentBackground, cancellationToken: cancellationToken)
     }
 
-    public func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int, cancellationToken: RenderCancellationToken) throws -> Data {
+    public func renderFrame(packet: RenderPacket, width: Int, height: Int, samplesPerPixel: Int, transparentBackground: Bool,
+                            cancellationToken: RenderCancellationToken, progress: (Double) -> Void) throws -> Data {
+        try engine.renderFrame(packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
+                               transparentBackground: transparentBackground, cancellationToken: cancellationToken, progress: progress)
+    }
+
+    public func renderFrame(request: FrameFilmRequest, packet: RenderPacket, samplesPerPixel: Int, cancellationToken: RenderCancellationToken,
+                            progress: (Double) -> Void) throws -> Data {
         guard let graph = request.snapshot.compositeGraph, graph.isActive == true else {
-            return try engine.renderFrame(request: request, packet: packet, samplesPerPixel: samplesPerPixel, cancellationToken: cancellationToken)
+            return try engine.renderFrame(request: request, packet: packet, samplesPerPixel: samplesPerPixel, cancellationToken: cancellationToken, progress: progress)
         }
         let png = try cancellationToken.whileRunning {
             let read = request.completed(for: engine, packet: packet, samplesPerPixel: samplesPerPixel)
@@ -43,7 +51,7 @@ public final class CompositedFrameBackend: FrameRenderBackend, @unchecked Sendab
         }
         // The caller also wants the raw passes of the engine, which only its own render makes.
         if engine.tracing.enableAOVExport {
-            _ = try engine.renderFrame(request: request, packet: packet, samplesPerPixel: samplesPerPixel, cancellationToken: cancellationToken)
+            _ = try engine.renderFrame(request: request, packet: packet, samplesPerPixel: samplesPerPixel, cancellationToken: cancellationToken, progress: { _ in })
         }
         return png
     }

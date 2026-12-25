@@ -244,6 +244,17 @@ def duel_clip(package, scene, files):
             d = sqrt(sum(x * x for x in q))
             return [x / d for x in q]
         return [lerp(x, y, k) for x, y in zip(a, b)]
+    # Her free hand rests on the hip in the clash: the forearm turns inward around the elbow, and lets go in the recoil.
+    turned = {j["id"]: (.17457, 0, -.18336, .96742) for f in (package / "skeletons").glob("*.json") for g in [json.loads(f.read_text())] if g["name"] == WHO["Blue"]["name"] + " Rig" for j in g["joints"] if j["name"] == "Forearm.L"}
+    def rest_hand(c, f, v):
+        k = max(1 - smoothstep(0, 16, f), smoothstep(LOOP - 12, LOOP, f))
+        if c.get("targetJointID") not in turned or c["property"] != "jointRotation" or k <= 0: return v
+        x, y, z, w = turned[c["targetJointID"]]
+        x, y, z, w = x * k, y * k, z * k, 1 + (w - 1) * k
+        d = sqrt(x * x + y * y + z * z + w * w)
+        x, y, z, w = x / d, y / d, z / d, w / d
+        a, b, e, g = v
+        return [g * x + a * w + b * z - e * y, g * y - a * z + b * w + e * x, g * z + a * y - b * x + e * w, g * w - a * x - b * y - e * z]
     made = dict(next(iter(clips.values())))
     made.update(id=str(uuid.uuid5(uuid.NAMESPACE_URL, "MoonlitDuel/clip")), name="Moonlit Duel", startFrame=0, endFrame=LOOP - 1, terminalFrame=LOOP, loop=True, channels=[])
     for who, w in WHO.items():
@@ -261,6 +272,7 @@ def duel_clip(package, scene, files):
                     v = sample(c["keys"], hit * (1 - smoothstep(0, 1, t)))
                 elif f >= LOOP - hit: v = sample(c["keys"], f - (LOOP - hit))
                 else: v = sample(rest, (f - RECOIL) / wait * (len(rest) - 1)) if rest else c["keys"][0]["value"]
+                v = rest_hand(c, f, v)
                 keys.append({"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{who}/{c['id']}/{f}")), "interpolation": "linear", "tick": str(f * step), "value": [round(x, 5) for x in v] if isinstance(v, list) else v})
             made["channels"].append({**c, "keys": keys})
     files[f"clips/{made['id']}.json"] = json.dumps(made, sort_keys=True, separators=(",", ":")).encode()
@@ -436,6 +448,11 @@ def pull(s):
     return (1 - abs(sin(pi * s))) ** 1.7 - .2
 
 
+def swell(s):
+    """The section of soft, full cloth: wide round folds with shallow valleys. From -.45 to .55."""
+    return (.5 + .5 * cos(tau * s)) ** 1.25 - .45
+
+
 def curve(keys):
     """A smooth line through (place, value) pairs."""
     def at(x):
@@ -463,7 +480,7 @@ class Head:
         f, w, b = self.front(y), self.wide(y), self.back(y)
         low = smoothstep(1.62, 1.53, y) * smoothstep(1.49, 1.515, y)
         w *= 1 + low * lerp(-.11, .02, m)
-        k = lerp(.88, 1, smoothstep(1.50, 1.47, y))
+        k = lerp(lerp(.88, .98, smoothstep(1.640, 1.600, y)), 1, smoothstep(1.50, 1.47, y))  # rounder below the eyes
         x = w * abs(s) ** k * (1 if s >= 0 else -1)
         z = self.Z0 + (f - self.Z0 if c > 0 else b + self.Z0) * abs(c) ** k * (1 if c >= 0 else -1)
         rise = bell(y - 1.512, .030) * smoothstep(.45, 1.75, abs(a if a <= pi else a - tau)) * .042  # the jaw climbs to the ear
@@ -493,9 +510,9 @@ class Head:
             d -= .0016 * bell(X, .004) * bell(y - 1.585, .007)
             # Chin, cheeks.
             d += lerp(.004, .008, m) * bell(X, lerp(.013, .020, m)) * bell(y - 1.531, .012)
-            d -= .004 * bell(X - .034, .010) * bell(y - 1.590 + .35 * (X - .034), .014)
-            o += lerp(.005, .0065, m) * bell(X - .066, .020) * bell(y - 1.630, .015)
-            o -= lerp(.003, .0075, m) * bell(X - .070, .020) * bell(y - 1.585, .020)
+            d -= .0018 * bell(X - .034, .015) * bell(y - 1.590 + .35 * (X - .034), .018)
+            o += lerp(.0035, .0045, m) * bell(X - .064, .028) * bell(y - 1.626, .021)
+            o -= lerp(.0008, .0028, m) * bell(X - .070, .028) * bell(y - 1.585, .026)
             o -= .004 * bell(X - .092, .020) * bell(y - 1.690, .022)
         n = unit((x / .10, 0, (z - self.Z0) / .115))
         return (x + n[0] * o, h, z + d + n[2] * o)
@@ -537,7 +554,7 @@ def face_picture(s, name, man, tone, seed):
         x, h, z = head.skull(a, y)
         X, front = abs(x), smoothstep(1.55, 1.2, abs(a))
         c = tone
-        red = .55 * bell(X - .058, .024) * bell(y - 1.612, .020) + .50 * bell(X, .016) * bell(y - 1.612, .014) + .7 * bell(abs(a) - 1.62, .22) * bell(y - 1.635, .03) + .25 * bell(X, .02) * bell(y - 1.533, .012)
+        red = .50 * bell(X - .058, .030) * bell(y - 1.612, .026) + .50 * bell(X, .016) * bell(y - 1.612, .014) + .7 * bell(abs(a) - 1.62, .22) * bell(y - 1.635, .03) + .25 * bell(X, .02) * bell(y - 1.533, .012)
         c = mix(c, (tone[0] * 1.02, tone[1] * .66, tone[2] * .60), clamp(red) * .8 * (1 if front or abs(a) > 1.3 else 0))
         c = mix(c, (tone[0] * 1.02, tone[1] * 1.03, tone[2] * .92), .5 * smoothstep(1.69, 1.73, y))
         beard = man * smoothstep(1.603, 1.585, y) * smoothstep(1.505, 1.520, y) * smoothstep(1.62, 1.35, abs(a)) * (1 - bell(X, .030) * bell(y - 1.5685, .011))
@@ -545,7 +562,7 @@ def face_picture(s, name, man, tone, seed):
         c = mul(c, 1 + .07 * fbm(a * 9, y * 90, 0, 3, seed))
         c = mul(c, 1 - .30 * bell(X - .034, .020) * bell(y - 1.6625, .0055) - .16 * bell(X - .036, .020) * bell(y - 1.6415, .004) - .28 * bell(X, .012) * bell(y - 1.5945, .0035) - .20 * bell(X, .020) * bell(y - 1.5515, .0035))
         c = mul(c, 1 - .32 * man * bell(X - .0065, .0018) * bell(y - 1.670, .0075))  # frown
-        c = mul(c, 1 - .22 * man * bell(X - .034 - .5 * (1.592 - y), .0025) * smoothstep(1.572, 1.585, y) * smoothstep(1.611, 1.600, y))
+        c = mul(c, 1 - .09 * man * bell(X - .034 - .5 * (1.592 - y), .0050) * smoothstep(1.568, 1.587, y) * smoothstep(1.613, 1.597, y))
         if front:
             c = mix(c, (.030, .010, .008), .9 * smoothstep(1.3, .6, hypot((X - .0085) / .0052, (y - 1.5985) / .0024)))
             top, low = 1.5785 - .0022 * smoothstep(.006, .0, X) - .0085 * (X / .027) ** 2, 1.5555 + .0105 * (X / .027) ** 2
@@ -581,7 +598,7 @@ from math import asin as asin_
 
 def hairline(a):
     """Height of the first hairs around the head: forehead, corner, sideburn, over the ear, down to the nape."""
-    return curve([(0, 1.748), (.42, 1.752), (.80, 1.738), (1.05, 1.700), (1.22, 1.650), (1.36, 1.645), (1.47, 1.676), (1.75, 1.690), (2.00, 1.655), (2.25, 1.600), (pi, 1.575)])(abs((a + pi) % tau - pi))
+    return curve([(0, 1.748), (.42, 1.752), (.80, 1.738), (1.05, 1.700), (1.22, 1.650), (1.36, 1.645), (1.47, 1.674), (1.62, 1.672), (1.78, 1.640), (1.95, 1.604), (2.25, 1.586), (pi, 1.575)])(abs((a + pi) % tau - pi))
 
 
 def shape_head(s, fig, look):
@@ -726,22 +743,31 @@ def shape_hand(s, fig, name, side, wrist, center, axis, grip=True):
             palm.append([add(p, add(mul(up, tall * cos(tau * j / 12)), mul(nrm, thick * sin(tau * j / 12) * (1.25 if sin(tau * j / 12) > 0 and .2 < t < .8 else 1)))) for j in range(12)])
         # Pad of the thumb.
         g.tube(spline([add(wrist, mul(e3, .012)), at(-.052, -.002, .016), at(-.030, .010, .034)], 5), lambda t: .018 - .006 * t, w, 8, 0)
+        k = -k  # the rings of the palm run the other way around
     else:
-        base = center
-        for i, c in enumerate((.030, .010, -.010, -.028)):
-            r, L = (.0096, .0100, .0096, .0084)[i], (.92, 1.0, .95, .78)[i]
-            curl = .55 + .14 * i
-            q, d, path = at(-.012, 0, c * .9), 0, []
-            path.append(q)
-            for step, bend in ((.020, .15), (.034 * L, curl * .75), (.026 * L, curl * .85), (.020 * L, curl * .6)):
-                d += bend
-                q = add(q, mul(add(mul(e1, cos(d)), mul(e2, sin(d))), step))
-                path.append(add(q, mul(e3, c * .10)))
+        # At rest on the hip: the palm lies on the sash, the fingers follow its curve forward, the thumb hooks in behind.
+        on = lambda deg, drop, out: fig.waist(deg * pi / 180, drop, out)
+        knuckles = []
+        for i, drop in enumerate((.086, .070, .0535, .038)):
+            r, L = (.0096, .0100, .0096, .0084)[i], (.94, 1.0, .95, .80)[i]
+            a = 73 + 2.2 * i
+            path = [mix(on(a, drop, .040), wrist, .25), on(a, drop, .045), on(a - 9 * L, drop - .008 * L, .050), on(a - 15.5 * L, drop - .029 * L, .043), on(a - 18 * L, drop - .049 * L, .027)]
+            knuckles.append(path[1])
             finger(path, r, r * .80)
-        finger([at(-.062, .006, .014), at(-.040, .014, .038), at(-.016, .022, .050), at(.010, .026, .050)], .0125, .0086)
-        for t, tall, thick in ((-.22, .0165, .0150), (0, .0245, .0215), (.35, .034, .0185), (.7, .042, .0160), (1, .0420, .0125), (1.12, .036, .0075)):
-            p, x = lerp_point(wrist, base, t), unit(sub(base, wrist))
-            palm.append([add(p, add(mul(e3, tall * cos(tau * j / 12)), mul(e2, thick * sin(tau * j / 12)))) for j in range(12)])
+        finger([mix(wrist, knuckles[0], .15), mix(wrist, on(76, .092, .030), .6), on(78, .076, .022), on(77, .056, .010)], .0115, .0086)
+        base = tuple(sum(q[n] for q in knuckles) / 4 for n in range(3))
+        up, arm = sub(knuckles[0], knuckles[3]), unit(sub(wrist, fig.joint[f"Forearm.{side}"]))
+        # The palm grows out of the forearm: its first ring takes the very points of the arm's ring at the wrist.
+        a_, b_ = frame(arm)
+        palm.append([add(wrist, add(mul(a_, .0238 * cos(tau * j / 10)), mul(b_, .0238 * sin(tau * j / 10)))) for j in range(10)])
+        for t, tall, thick in ((.12, .0244, .0228), (.40, .0295, .0184), (.7, .0350, .0155), (1, .0345, .0118), (1.10, .030, .0070)):
+            p = mix(add(wrist, mul(arm, .010)), add(mix(wrist, base, t), mul(fig.turn((1, 0, 0)), .006 * sin(pi * min(t, 1)))), smoothstep(.05, .40, t))
+            ahead = unit(mix(arm, unit(sub(base, wrist)), smoothstep(.05, .55, t)))
+            u = unit(sub(up, mul(ahead, dot(up, ahead))))
+            v = cross(ahead, u)
+            at0 = atan2(dot(a_, v), dot(a_, u))
+            palm.append([add(p, add(mul(u, tall * cos(at0 + tau * j / 10)), mul(v, thick * sin(at0 + tau * j / 10)))) for j in range(10)])
+        k = 1  # these rings run the other way around
     ids = g.sheet(palm, lambda i, j: w, 0, True, flip=k < 0)
     g.f.append(tuple(ids[-1] if k > 0 else ids[-1][::-1])); g.s.append(0)
     fig.pin(s, name, g, [fig.w["name"] + " Skin"], f"Hand.{side}")
@@ -815,7 +841,7 @@ def jacket(g, fig, look):
             row.append(fig.onto(p, lift, .034))
         rows.append(row)
     ws = [[fig.near(fig.world(*q)) for q in r] for r in rows]
-    g.sheet([[fig.pose(fig.world(*q), w) for q, w in zip(r, wr)] for r, wr in zip(rows, ws)], lambda i, j: ws[i][j], 0, True, flip=True, uv=lambda i, j: (j * 3 / M, i * 1.5 / N))
+    g.sheet([[fig.pose(fig.world(*q), w) for q, w in zip(r, wr)] for r, wr in zip(rows, ws)], lambda i, j: ws[i][j], 0, True, uv=lambda i, j: (j * 3 / M, i * 1.5 / N))
 
 
 def robe(s, fig, look):
@@ -862,9 +888,9 @@ def robe(s, fig, look):
             for j in range(m):
                 a = tau * j / m
                 c = max(0, cos(a))
-                fold = .026 * bell(t - .50, .16) * pull(t * 11 + .55 * cos(a + ph) + .3 * sin(2 * a)) * (1.15 - .5 * c)
-                fold += .022 * smoothstep(.40, .05, t) * smoothstep(0, .06, t) * pull(a * 7 / tau + 1.1 * t + ph) + .016 * bell(t - .24, .11) * pull(t * 8 + .7 * sin(a + ph))
-                fold += .018 * smoothstep(.55, .75, t) * (1 - c) * pipe(t * 7.5 + .8 * sin(a))
+                fold = .022 * bell(t - .50, .17) * swell(t * 7 + .50 * cos(a + ph) + .2 * sin(2 * a)) * (1.15 - .5 * c)
+                fold += .017 * smoothstep(.40, .05, t) * smoothstep(0, .06, t) * swell(a * 4 / tau + 1.1 * t + ph) + .014 * bell(t - .24, .12) * swell(t * 6 + .6 * sin(a + ph))
+                fold += .016 * smoothstep(.55, .75, t) * (1 - c) * swell(t * 6 + .7 * sin(a))
                 q = add(p, add(mul(u, (r0 + fold) * cos(a) + sag * c ** 1.25), mul(v, (r0 + fold) * sin(a) * (1 - .55 * c * smoothstep(.4, .9, t)))))
                 hang = c * smoothstep(.45, .80, t)  # pipes that fall from the forearm to the lower edge
                 q = add(q, mul(v, .048 * hang * (pipe(t * 6.0 + ph) * (1 if sin(a) >= 0 else -.35) + .25 * sin(9 * t))))
@@ -959,11 +985,11 @@ def hakama(s, fig, look):
             ws = [[share(q) for q in r] for r in rows]
             g.sheet([[fig.pose(fig.world(*q), w) for q, w in zip(r, wr)] for r, wr in zip(rows, ws)], lambda i, j: ws[i][j], slot, around, flip)
         def foot(z, wide, tall, y): return [(x0 + wide * cos(tau * j / 8) * (1 + .10 * k * cos(tau * j / 8) * (z > .08)), y + tall * sin(tau * j / 8), z) for j in range(8)]
-        lay([foot(*q) for q in ((-.074, .004, .004, .050), (-.070, .024, .026, .050), (-.050, .034, .040, .058), (-.01, .038, .052, .068), (.05, .041, .040, .056), (.11, .045, .026, .044), (.16, .042, .021, .039), (.188, .030, .015, .034), (.198, .006, .004, .030))], 3, flip=True)
+        lay([foot(*q) for q in ((-.074, .004, .004, .050), (-.070, .024, .026, .050), (-.050, .034, .040, .058), (-.01, .038, .052, .068), (.05, .041, .040, .056), (.11, .045, .026, .044), (.16, .042, .021, .039), (.188, .030, .015, .034), (.198, .006, .004, .030))], 3)
         lay([[(x0 + r * cos(tau * j / 8), y, -.012 + r * 1.1 * sin(tau * j / 8)) for j in range(8)] for y, r in ((.07, .042), (.13, .039), (.22, .047))], 3, flip=True)
         sole = lambda r, y: [(x0 + r * cos(a) * (.040 + .010 * sin(a)), y, .062 + r * .142 * sin(a)) for a in (tau * j / 12 for j in range(12))]
         lay([sole(1.0, 0), sole(1.0, .017), sole(.05, .018)], 4, flip=True)
-        for z in (.045, .105): lay([[(x0 + cos(a) * .047, .030 + sin(a) * (.062 if z < .1 else .046), z + d + .02 * sin(a)) for d in (-.008, .008)] for a in (pi * j / 6 for j in range(7))], 2, False)
+        for z in (.045, .105): lay([[(x0 + cos(a) * .047, .030 + sin(a) * (.062 if z < .1 else .046), z + d + .02 * sin(a)) for d in (-.008, .008)] for a in (pi * j / 6 for j in range(7))], 2, False, flip=True)
     fig.save(s, look["hakama"], g, look["trousers"], weave=1)
 
 
@@ -1113,7 +1139,7 @@ def sword(length_=.80, wrap=0):
                 e = .0018 + .0012 * (cos(a * 1.0 + (0 if sgn > 0 else pi)) > 0)
                 c = (cos(a) * (.0185 * grip(y) + e), y, sin(a) * (.0130 * grip(y) + e))
                 rows.append([(cos(a) * (.0185 * grip(y) + e * k), y + d, sin(a) * (.0130 * grip(y) + e * k)) for d, k in ((-.0052, .4), (-.0030, 1.2), (.0030, 1.2), (.0052, .4))])
-            m.grid(rows, False, 3, True, flip=sgn > 0)
+            m.grid(rows, False, 3, True, flip=sgn < 0)
     stack([oval(.0212, .0157, y, 16) if k else oval(.018, .0125, y, 16) for y, k in ((-.226, 0), (-.223, 1), (-.206, 1), (-.203, 0))], 2)
     stack([oval(.0208, .0152, y, 16) for y in (.047, .049, .056, .058)], 2)
     return m
@@ -1193,11 +1219,11 @@ def picture(s, name, w, h, pixel, alpha=False):
     s.tool("image_add", path=str(path), name=name)
 
 
-def glowing(s, name, image, power=(1, 1, 1), blend=False):
-    """A painted surface that shines by itself and needs no light."""
+def glowing(s, name, image, power=(1, 1, 1), blend=False, dull=False):
+    """A painted surface that shines by itself and needs no light. `dull` ones do not mirror the moon either."""
     ident = str(uuid.uuid5(uuid.NAMESPACE_URL, "MoonlitDuel/material/" + name))
     s.tool("build_steps", label=name, steps=[
-        {"op": "material.add", "materialID": ident, "name": name, "settings": {"baseColor": [0, 0, 0, 1], "roughness": 1, "emissive": list(power), "doubleSided": True, **({"alphaMode": "blend"} if blend else {})}},
+        {"op": "material.add", "materialID": ident, "name": name, "settings": {"baseColor": [0, 0, 0, 1], "roughness": 1, "emissive": list(power), "doubleSided": True, **({"alphaMode": "blend"} if blend else {}), **({"ior": 1.03} if dull else {})}},
         {"op": "material.texture", "materialID": ident, "channel": "emissive", "imageID": image},
         *([{"op": "material.texture", "materialID": ident, "channel": "baseColor", "imageID": image}] if blend else [])])
 
@@ -1226,7 +1252,7 @@ def heavens(s, eye):
     rng = random.Random(4)
     # Lava plains as (x, y, width, height, depth), right and down positive. An arrangement of our own.
     plains = [(-.50, -.18, .30, .46, 1.0), (-.36, -.50, .27, .20, .95), (-.10, -.56, .16, .10, .55), (.22, -.44, .20, .17, 1.0), (.36, -.12, .21, .17, 1.0), (.56, .12, .17, .19, .85), (.42, .30, .10, .10, .75), (.76, -.26, .10, .13, .95), (-.42, .30, .22, .16, .75), (-.66, .30, .09, .08, .9), (-.12, -.02, .13, .09, .5), (.05, -.78, .34, .05, .45)]
-    rays = [(-.16, .66, .030, 1.15, 1.0, 17), (-.30, -.08, .024, .34, .75, 13), (-.58, -.16, .015, .22, .6, 11), (.47, .52, .016, .30, .45, 11), (.70, -.52, .014, .26, .5, 9), (-.62, -.52, .017, .10, .8, 7)]
+    rays = [(-.16, .66, .030, 1.15, 1.0, 17), (-.30, -.08, .024, .06, .22, 13), (-.58, -.16, .015, .22, .6, 11), (.47, .52, .016, .30, .45, 11), (.70, -.52, .014, .26, .5, 9), (-.62, -.52, .017, .10, .8, 7)]
     pits = []
     while len(pits) < 260:
         x, y = rng.uniform(-1, 1), rng.uniform(-1, 1)
@@ -1267,9 +1293,10 @@ def heavens(s, eye):
         d = unit((rng.uniform(-1, 1), rng.uniform(.10, 1), rng.uniform(-1, 1)))
         if acos(clamp(dot(d, MOON), -1, 1)) < .33: continue
         a, b = frame(d); q = add(eye, mul(d, 280)); k = .08 + .30 * rng.random() ** 5
-        o = len(pts); pts += [add(q, mul(a, k)), add(q, mul(b, k)), sub(q, mul(a, k)), sub(q, mul(b, k))]; uvs += [(0, 0)] * 4; faces.append((o, o + 1, o + 2, o + 3))
+        o = len(pts); pts += [add(q, mul(a, k)), add(q, mul(b, k)), sub(q, mul(a, k)), sub(q, mul(b, k))]; faces.append((o, o + 1, o + 2, o + 3))
+        if not (d[2] < -.5 and abs(d[0]) < -.5 * d[2]): pts.pop(); faces[-1] = (o, o + 1, o + 2)  # three corners do outside the main view
     s.material("Starlight", (0, 0, 0), 1, emissive=[1.3, 1.6, 1.7], doubleSided=True)
-    add_mesh(s, "Stars", pts, faces, uvs, "Starlight", smooth=False)
+    add_mesh(s, "Stars", pts, faces, [(0, 0)] * len(pts), "Starlight", smooth=False)
     bands = []
     # Cloud bands, torn at their edges and lit gold where they cross the moon.
     for n, (seed, thin) in enumerate(((3, 1.0), (8, .8), (15, 1.0))):
@@ -1297,6 +1324,7 @@ def heavens(s, eye):
         return mix(mix(band[j][i], band[j][i + 1], a - i), mix(band[j + 1][i], band[j + 1][i + 1], a - i), b - j)
     def painting(i, j):
         x, y = lerp(x0, x1, (i + .5) / PW), lerp(y1, y0, (j + .5) / PH)
+        if y < -.045: return tuple(k / z for k, z in zip((.030, .165, .185), power))  # behind the hills
         c = sky_color(unit((x, y, -1)))
         q = hypot(x - mx, y - my) / .176
         if q < 1.0:
@@ -1312,31 +1340,127 @@ def heavens(s, eye):
     picture(s, "Moonrise Painting", PW, PH, painting)
     glowing(s, "Moonrise", "Moonrise Painting", power)
     card(s, "Moonrise Sky", "Moonrise", add(eye, (0, (y0 + y1) / 2 * 290, -290)), ((x1 - x0) / 2 * 290, 0, 0), (0, (y1 - y0) / 2 * 290, 0))
-    # Mountain layers with valleys full of mist.
+    side_sky(s, eye, lambda a, b: read(bands[2], a, b))
+    # Mountain layers with valleys full of mist. They go all the way round: what the main camera sees is flat, the rest curves.
     layers = [(-235, 24, 3, .030, (.105, .215, .215), (.42, .36, .20)), (-190, 20, 9, .036, (.060, .145, .152), (.27, .30, .22)), (-145, 15, 14, .045, (.032, .092, .102), (.155, .235, .215)), (-100, 9.5, 21, .06, (.016, .054, .064), (.085, .175, .175)), (-62, 5.0, 33, .09, (.0075, .028, .036), (.045, .115, .122))]
+    teal = [((.045, .150, .160), (.074, .200, .206)), ((.034, .112, .122), (.064, .176, .182)), ((.024, .080, .090), (.055, .150, .156)), layers[3][4:], layers[4][4:]]
     for n, (z, tall, seed, f, dark, mist) in enumerate(layers):
-        W, Hh = 8, 128
-        def tone(i, j, dark=dark, mist=mist):
-            t = 1 - (j + .5) / Hh
-            return mix(mist, dark, smoothstep(.10, .86, t))
-        picture(s, f"Mist {n + 1}", W, Hh, tone)
+        picture(s, f"Mist {n + 1}", 8, 128, lambda i, j, a=dark, b=mist: mix(b, a, smoothstep(.10, .86, 1 - (j + .5) / 128)))
         glowing(s, f"Mountain Haze {n + 1}", f"Mist {n + 1}")
-        pts, uvs, faces, K = [], [], [], 160
-        wide, base = -z * 1.7, -tall * .9 - 2
+        def tone(i, j, dark=dark, mist=mist, side=teal[n]):
+            t, b = 1 - (j + .5) / 128, smoothstep(.0, .8, i / 31)  # moonlit in the middle, plain night at the sides
+            return add(SOFT, mix(mix(mist, side[1], b), mix(dark, side[0], b), smoothstep(.10, .86, t)))
+        picture(s, f"Night Mist {n + 1}", 32, 128, tone)
+        glowing(s, f"Night Haze {n + 1}", f"Night Mist {n + 1}", dull=True)
+        far, base, K = -z, -tall * .9 - 2, 160
         reach = lambda q: (abs(q) * .24 + .76 * abs(q) ** 5) * (1 if q > 0 else -1)
-        for i in range(K + 1):
-            x = wide * reach(2 * i / K - 1)
-            gap = 1 - .52 * exp(-((x / -z - .03) / .16) ** 2)  # a lower saddle in front of the moon
-            y = tall * (.42 + 1.05 * fbm(x * f * .62 + seed, seed * 1.3, 0, 3, seed, .42) + .10 * ridged(x * f * 2.6 + seed, 2.2, 0, 4, seed + 5, .5)) * gap - (.16 * tall if n > 2 else 0)
-            back = z - .25 * abs(x) * 0
-            for k in range(2):
-                v_ = k
-                pts.append((x, lerp(base, y, v_), back)); uvs.append((i / K, 1 - clamp((lerp(base, y, v_) - base) / (tall * 1.25 - base))))
-        for i in range(K):
-            for k in range(1):
-                a = i * 2
-                faces.append((a, a + 2, a + 3, a + 1))
-        add_mesh(s, f"Mountains {n + 1}", pts, faces, uvs, f"Mountain Haze {n + 1}")
+        def crest(x, calm=0):
+            gap = 1 - .52 * exp(-((x / far - .03) / .16) ** 2)  # a lower saddle in front of the moon
+            wild = lerp(fbm(x * f * .62 + seed, seed * 1.3, 0, 3, seed, .42), fbm(x * f * .62 + seed, seed * 1.3, 0, 2, seed, .42), calm)
+            return tall * (lerp(.42, .50, calm) + lerp(1.05, .85, calm) * wild + .10 * (1 - calm) * ridged(x * f * 2.6 + seed, 2.2, 0, 4, seed + 5, .5)) * gap - (.16 * tall if n > 2 else 0)
+        middle = [x for x in (far * 1.7 * reach(2 * i / K - 1) for i in range(K + 1)) if abs(x) <= far * .41]
+        lines = [([(x, crest(x), z, .1) for x in middle], 0)]
+        for way in (1, -1):
+            x0 = abs(middle[-1 if way > 0 else 0])
+            behind = min(1.15 * far, 245)
+            bow = [(x0, z), (x0 + .75 * far, z), (1.55 * far, .75 * z), (1.55 * far, 0), (1.55 * far, .6 * behind), (.9 * far, behind), (0, behind)]
+            path, s_, last, turned = [(way * x0, crest(way * x0), z, 0)], x0, bow[0], atan2(x0, far)
+            for i in range(1, 1201):
+                t = i / 600
+                a, b, e, d = bow[:4] if t <= 1 else bow[3:]
+                t -= t > 1
+                q = tuple((1 - t) ** 3 * a[k] + 3 * t * (1 - t) ** 2 * b[k] + 3 * t * t * (1 - t) * e[k] + t ** 3 * d[k] for k in (0, 1))
+                s_ += hypot(q[0] - last[0], q[1] - last[1]); last = q
+                az = atan2(q[0], -q[1])
+                if az - turned < .017 and i < 1200: continue
+                turned = az
+                size = max(1, hypot(*q) / hypot(x0, far))
+                near_ = smoothstep(x0, x0 + .30 * far, s_)
+                y = crest(way * s_, near_) * size * (1 + near_ * .30 * noise(way * az * 2.3 + seed, n, 0, 6))
+                y = lerp(y, tall * size * .55, smoothstep(2.75, pi, az))  # both ends meet behind the camera
+                path.append((way * q[0], y, q[1], smoothstep(.40, 1.25, az)))
+            lines.append((path if way > 0 else path[::-1], 1))
+        pts, uvs, faces, slots = [], [], [], []
+        def slim(line, slack):
+            """Leaves out the points that a straight edge passes closer than anybody can see."""
+            a, b = line[0], line[-1]
+            worst, at = 0, 0
+            for i in range(1, len(line) - 1):
+                q = line[i]; t = clamp(((q[0] - a[0]) * (b[0] - a[0]) + (q[2] - a[2]) * (b[2] - a[2])) / ((b[0] - a[0]) ** 2 + (b[2] - a[2]) ** 2))
+                off = hypot(*(q[k] - lerp(a[k], b[k], t) for k in range(3)))
+                if off > worst: worst, at = off, i
+            return [a, b] if worst < slack * far else slim(line[:at + 1], slack)[:-1] + slim(line[at:], slack)
+        lines = [(slim(line, .0008 if slot else .00004), slot) for line, slot in lines]
+        def corner(x, h, z_, u):
+            size = max(1, hypot(x, z_) / hypot(far * .41, far))
+            pts.append((x, h, z_)); uvs.append((u, 1 - clamp((h - base) / ((tall * 1.25 - base) * size))))
+            return len(pts) - 1
+        for line, slot in lines:
+            i = 0
+            top, low = corner(*line[0][:4]), corner(line[0][0], base, *line[0][2:])
+            while i < len(line) - 1:  # tall slices with several top points each
+                k, start = i + 1, atan2(line[i][0], -line[i][2])
+                while k < len(line) - 1 and k < i + 14 and abs(atan2(line[k + 1][0], -line[k + 1][2]) - start) < (.2 if slot else 9): k += 1
+                tops = [top] + [corner(*line[q]) for q in range(i + 1, k + 1)]
+                next_ = corner(line[k][0], base, *line[k][2:])
+                faces.append((low, next_, *tops[::-1])); slots.append(slot)
+                i, top, low = k, tops[-1], next_
+        add_mesh(s, f"Mountains {n + 1}", pts, faces, uvs, [f"Mountain Haze {n + 1}", f"Night Haze {n + 1}"], slots)
+    # The valley: one still sea of mist in the very color of the nearest hills' feet.
+    s.material("Valley Mist", (0, 0, 0), 1, emissive=list(add(SOFT, layers[4][5])), doubleSided=True, ior=1.03)
+    m = Mesh()
+    m.grid([[(cos(tau * k / 10) * 99 * q, MIST, sin(tau * k / 10) * 74 * q) for k in range(10)] for q in (.1, 1)], closed_u=True, flip=True)
+    add_mesh(s, "Sea of Mist", m.points, m.faces, [(0, 0)] * len(m.points), "Valley Mist")
+
+
+SOFT = (.0005, .0016, .0018)  # the little sky light that surfaces mirror by themselves, given to the dull ones by hand
+MIST = -5.6  # height of the mist in the valley
+
+
+def side_sky(s, eye, cloud):
+    """The painted sky goes on from both edges of the moon's painting: teal night, a few torn clouds, a faint glow over the hills."""
+    first, low, high = atan2(.56, 1), -.03, .445
+    each = (tau - 2 * first) / 4  # the same picture four times, every second time mirrored, so the ends always fit
+    W, H = 420, 150
+    drift = [(.17, .205, .15, .020), (.40, .125, .13, .013), (.56, .285, .19, .026), (.80, .175, .13, .015), (.31, .335, .13, .018)]
+    def pixel(i, j):
+        a, t = (i + .5) / W, lerp(high, low, (j + .5) / H)
+        az = first + a * each
+        c = sky_color(unit((sin(az), t, -cos(az))))
+        inner = smoothstep(0, .16, a) * smoothstep(1, .84, a)
+        c = add(c, mul((.012, .034, .032), inner * exp(-((t - .06) / .075) ** 2)))
+        c = add(c, mul(SOFT, smoothstep(.22, 0, a)))  # the moon's painting mirrors a little light, this one does not
+        for ca, ct, w, h in drift:
+            x, y = (a - ca) / w, (ct - t) / h
+            if abs(x) < 1 and abs(y) < 1:
+                p = cloud((x + 1) / 2, (y + 1) / 2)
+                c = mix(c, p[:3], .9 * p[3])
+        return c
+    picture(s, "Night Clouds Painting", W, H, pixel)
+    glowing(s, "Night Clouds", "Night Clouds Painting", dull=True)
+    rim, back = .56 * 290, 290 - eye[2]
+    bow = [(rim + eye[0], -back), (rim + 140, -back), (399.5, -190), (399.5, 0), (399.5, 165), (230, 266), (0, 266)]
+    def out(az):
+        """Where the ring stands in this direction, seen from the camera."""
+        best = None
+        for i in range(601):
+            t = i / 300
+            a, b, e, d = bow[:4] if t <= 1 else bow[3:]
+            t -= t > 1
+            q = tuple((1 - t) ** 3 * a[k] + 3 * t * (1 - t) ** 2 * b[k] + 3 * t * t * (1 - t) * e[k] + t ** 3 * d[k] for k in (0, 1))
+            miss = abs(atan2(q[0], eye[2] - q[1]) - az)
+            if best is None or miss < best[0]: best = (miss, hypot(q[0], q[1] - eye[2]))
+        return best[1]
+    pts, uvs, faces, N = [], [], [], 6
+    for tile in range(4):
+        base = len(pts)
+        for i in range(N + 1):
+            az = first + (tile + i / N) * each
+            r = out(az if az <= pi else tau - az)
+            for t, v in ((low, 1), (high, 0)):
+                pts.append((eye[0] + sin(az) * r, eye[1] + t * r, eye[2] - cos(az) * r)); uvs.append((i / N if tile % 2 == 0 else 1 - i / N, v))
+        faces += [(base + 2 * i, base + 2 * i + 2, base + 2 * i + 3, base + 2 * i + 1) for i in range(N)]
+    add_mesh(s, "Side Sky", pts, faces, uvs, "Night Clouds")
 
 
 # ---- The ridge --------------------------------------------------------------------
@@ -1348,9 +1472,165 @@ def ground(x, z):
     return lerp(y, -.004, flat)
 
 
-def ridge():
-    m = heightfield(26, 16, lambda x, z: ground(x, z - 1.0) + .02 * noise(x * 3, z * 3, 0, 9), 21, 13)
-    return m.bend(lambda x, y, z: (x, y, z - 1.0))
+def in_view(x, z, more=0): return abs(x + .1) < (8.7 - z) * .37 + .5 + more and z > -2.4
+
+
+def hidden_from(eye, aim, land):
+    """A test for the main view: can none of these points show in its picture? Either all lie past one edge, or land stands before each."""
+    f = unit(sub(aim, eye)); u = unit(cross(f, (0, 1, 0))); v = cross(u, f)
+    wide, low = .345, .235  # the picture reaches to .316 and .197
+    def test(points):
+        seen = [(dot(d, u), dot(d, v), dot(d, f)) for d in (sub(p, eye) for p in points)]
+        if all(x > wide * z for x, _, z in seen) or all(-x > wide * z for x, _, z in seen) or all(-y > low * z for _, y, z in seen): return True
+        return all(any(mix(eye, p, k / 60)[1] < land(mix(eye, p, k / 60)[0], mix(eye, p, k / 60)[2]) - .04 for k in range(6, 59)) for p in points)
+    return test
+
+
+def moss(m, faces, eye, aim):
+    """Small patches of dark mossy ground, a finger above the earth, wherever the main view cannot see them.
+    Each patch knows the largest tuft that stays out of the main view: 0 for none."""
+    n = 22
+    def land(x, z):
+        a, b = clamp((x + 13) / 26 * 21, 0, 20.999), clamp((z + 9) / 16 * 13, 0, 12.999)
+        i, j = int(a), int(b)
+        p = [m.points[(j + q) * n + i + k][1] for q in (0, 1) for k in (0, 1)]
+        return lerp(lerp(p[0], p[1], a - i), lerp(p[2], p[3], a - i), b - j)
+    hidden, out = hidden_from(eye, aim, land), []
+    for f in faces:
+        a, b, c, d = (m.points[i] for i in f)
+        k = max(1, ceil(max(length(sub(a, b)), length(sub(b, c)), length(sub(c, d)), length(sub(d, a))) / .44))
+        lift = .012 + abs(a[1] - b[1] + c[1] - d[1]) / 2.4
+        spot = lambda i, j: add(mix(mix(a, b, i / k), mix(d, c, i / k), j / k), (0, lift, 0))
+        cells = {}
+        for i in range(k):
+            for j in range(k):
+                q = [spot(i, j), spot(i + 1, j), spot(i + 1, j + 1), spot(i, j + 1)]
+                if not hidden(q + [add(p, (0, .03, 0)) for p in q]): continue
+                size = 0
+                for t in (1, .75, .55, .4):
+                    g = t * 1.1  # a tuft reaches so far to every side, and the higher it gets the more it leans
+                    ring = [add(p, (reach * g * cos(w), h * g, reach * g * sin(w))) for p in q for reach, h in ((.34, 0), (.52, .17), (.62, .34)) for w in (tau * e / 6 for e in range(6))]
+                    if hidden(ring): size = t; break
+                cells[i, j] = size
+        while cells:  # equal neighbors become one patch
+            i, j = min(cells); size, w, h = cells[i, j], 1, 1
+            while all(cells.get((i + w, j + e)) == size for e in range(h)): w += 1
+            while all(cells.get((i + e, j + h)) == size for e in range(w)): h += 1
+            for e in range(w):
+                for g in range(h): del cells[i + e, j + g]
+            out.append(([spot(i, j), spot(i + w, j), spot(i + w, j + h), spot(i, j + h)], size))
+    return out
+
+
+def ridge(s, eye, aim):
+    """The hill they fight on. In front of the camera it stays as it was; all round it runs down into the mist, under scattered grass."""
+    from scenes.parts_starlitcamp import program, slots_between, wire
+    m = heightfield(26, 16, lambda x, z: ground(x, z - 1.0) + .02 * noise(x * 3, z * 3, 0, 9), 21, 13).bend(lambda x, y, z: (x, y, z - 1.0))
+    n, k = 22, 14
+    edge = [i for i in range(n)] + [n * j + n - 1 for j in range(1, k)] + [n * (k - 1) + i for i in range(n - 2, -1, -1)] + [n * j for j in range(k - 2, 0, -1)]
+    rings = [edge]
+    for d in (4.0, 14.0):
+        ring = []
+        for i in edge:
+            x, y, z = m.points[i]
+            a = atan2(z + 1, x * .62)
+            out = unit((cos(a) * .62, 0, sin(a)))
+            p = add((x, 0, z), mul(out, d))
+            ring.append(m.point((p[0], max(-7.2, y - .075 * d ** 1.6 + .45 * noise(p[0] * .25, p[2] * .25, 0, 4) * min(1, d / 5)), p[2])))
+        rings.append(ring)
+    for a, b in zip(rings, rings[1:]):
+        for i in range(len(edge)):
+            j = (i + 1) % len(edge)
+            q = (a[i], b[i], b[j], a[j])
+            if max(m.points[e][1] for e in q) > MIST: m.face(q if m.normal(q)[1] > 0 else q[::-1], 0, True)
+    for e, f in enumerate(m.faces):
+        if not any(in_view(m.points[i][0], m.points[i][2]) for i in f): m.slots[e] = 1
+    thick = {}
+    for f in m.faces:
+        for i in f:
+            x, _, z = m.points[i]
+            thick[i] = lerp(1, .22, smoothstep(7, 19, hypot(x, z * 1.3)))
+    uvs = [(thick.get(i, 0), 1 - clamp((p[1] - MIST) / 3.6)) for i, p in enumerate(m.points)]
+    colors = [(1, 1, 1)] * len(m.points)
+    near = [f for e, f in enumerate(m.faces) for x, _, z in [mul(add(add(m.points[f[0]], m.points[f[1]]), add(m.points[f[2]], m.points[f[3]])), .25)]
+            if m.slots[e] == 0 or (-5 < z < -1 and abs(x) < 7.5) or (z >= -1 and hypot(x - eye[0], z - eye[2]) < 18)]
+    room = 0
+    for q, size in moss(m, near, eye, aim):
+        o = len(m.points)
+        m.points += q; away = hypot((q[0][0] + q[2][0]) / 2 - eye[0], (q[0][2] + q[2][2]) / 2 - eye[2])
+        uvs += [((.55 if size > .7 else .8 if size > .5 else 1) * lerp(1, .36, smoothstep(2.5, 10, away)) if size else 0, size)] * 4; colors += [(1, 1, 1)] * 4
+        f = (o, o + 1, o + 2, o + 3)
+        room += length(m.normal(f)) and length(cross(sub(q[2], q[0]), sub(q[3], q[1]))) / 2
+        m.faces.append(f if m.normal(f)[1] > 0 else f[::-1]); m.slots.append(4)
+    for slot, tuft in ((2, meadow_tuft()), (3, meadow_plumes()), (5, near_tuft())):
+        o = len(m.points)
+        m.points += tuft.points; uvs += [(0, 0)] * len(tuft.points); colors += tuft.colors
+        m.faces += [tuple(o + i for i in f) for f in tuft.faces]; m.slots += [slot] * len(tuft.faces)
+    add_mesh(s, "Ridge", m.points, m.faces, uvs, ["Ridge Earth", "Turf into Mist", "Grass Blades", "Silver Plumes", "Moss", "Grass Blades"], m.slots, colors)
+    link = lambda a, x, b, y: {"do": "connect", "from": a, "fromSocket": x, "to": b, "toSocket": y}
+    steps, fields, last = [{"do": "add", "kind": "separateGeometry", "name": "Hill", "settings": {"domain": "face"}}, link("Group Input", "Geometry", "Hill", "Geometry")], [("Hill", slots_between(0, 1))], ("Hill", "Selected")
+    # Behind the crest, below the main camera's sight, the grass stays low and carries no feathers.
+    nodes = {"uv": ("uv",), "x": ("x", {"vector": "uv"}), "slot": ("materialIndex",), "half": ("constant", {}, .5), "out": ("greaterThan", {"a": "slot", "b": "half"}), "none": ("constant", {}, .0), "one": ("constant", {}, 1.0), "short": ("constant", {}, .4),
+             "thick": ("select", {"condition": "out", "a": "x", "b": "none"}), "at": ("position",), "z": ("z", {"vector": "at"}), "z0": ("constant", {}, -4.6), "z1": ("constant", {}, -1.5), "p": ("greaterThan", {"a": "z", "b": "z0"}), "q": ("lessThan", {"a": "z", "b": "z1"}), "behind": ("and", {"a": "p", "b": "q"}),
+             "tall": ("select", {"condition": "behind", "a": "short", "b": "one"}), "feathers": ("select", {"condition": "behind", "a": "none", "b": "thick"})}
+    for q, (slot, count, small, large) in enumerate(((2, 2700, .75, 1.35), (3, 190, .75, 1.2)), 1):
+        shape, spots, copies, both = f"Tuft {q}", f"Places {q}", f"Grass {q}", f"Meadow {q}"
+        steps += [{"do": "add", "kind": "separateGeometry", "name": shape, "settings": {"domain": "face"}}, link("Hill", "Rest", shape, "Geometry"),
+                  {"do": "add", "kind": "distributePointsOnFaces", "name": spots, "settings": {"count": count, "seed": 5 * q + 2, "minScale": small, "maxScale": large}}, link("Hill", "Selected", spots, "Geometry"),
+                  {"do": "add", "kind": "instanceOnPoints", "name": copies, "settings": {"alignNormal": False}}, link(spots, "Points", copies, "Points"), link(shape, "Selected", copies, "Instance"),
+                  {"do": "add", "kind": "joinGeometry", "name": both}, link(*last, both, "GeometryA"), link(copies, "Geometry", both, "GeometryB")]
+        fields += [(shape, slots_between(slot, slot)), (spots, program(nodes, density="thick" if q == 1 else "feathers", scale="tall"))]
+        last = (both, "Geometry")
+    # The ground close to the camera, seen when it turns on the spot: moss under a thick coat of short grass.
+    steps += [{"do": "add", "kind": "separateGeometry", "name": "Moss", "settings": {"domain": "face"}}, link("Hill", "Rest", "Moss", "Geometry"),
+              {"do": "add", "kind": "separateGeometry", "name": "Near Tuft", "settings": {"domain": "face"}}, link("Hill", "Rest", "Near Tuft", "Geometry"),
+              {"do": "add", "kind": "distributePointsOnFaces", "name": "Near Places", "settings": {"count": round(room * 17), "seed": 21, "minScale": .8, "maxScale": 1.1}}, link("Moss", "Selected", "Near Places", "Geometry"),
+              {"do": "add", "kind": "instanceOnPoints", "name": "Near Grass", "settings": {"alignNormal": False}}, link("Near Places", "Points", "Near Grass", "Points"), link("Near Tuft", "Selected", "Near Grass", "Instance"),
+              {"do": "add", "kind": "joinGeometry", "name": "Mossy Hill"}, link(*last, "Mossy Hill", "GeometryA"), link("Moss", "Selected", "Mossy Hill", "GeometryB"),
+              {"do": "add", "kind": "joinGeometry", "name": "Whole Hill"}, link("Mossy Hill", "Geometry", "Whole Hill", "GeometryA"), link("Near Grass", "Geometry", "Whole Hill", "GeometryB")]
+    fields += [("Moss", slots_between(4, 4)), ("Near Tuft", slots_between(5, 5)),
+               ("Near Places", program({"uv": ("uv",), "thick": ("x", {"vector": "uv"}), "size": ("y", {"vector": "uv"})}, density="thick", scale="size"))]
+    last = ("Whole Hill", "Geometry")
+    wire(s, "Ridge", steps + [link(*last, "Group Output", "Geometry")], fields)
+
+
+def near_tuft():
+    m = Tint()
+    blades(m, random.Random(79), 25, .34, .30, 1.15, 3, .0075, grass_tone)
+    reach, high = max(hypot(p[0], p[2]) for p in m.points), max(p[1] for p in m.points)
+    if reach > .62 or high > .34: raise RuntimeError(f"the near tuft is too large: {reach:.2f} {high:.2f}")
+    return m
+
+
+def meadow_tuft():
+    m = Tint()
+    blades(m, random.Random(77), 26, .62, .36, 1.30, 2, .0105, grass_tone)
+    return m
+
+
+def meadow_plumes():
+    """A light clump of silver grass for the distance: few leaves, broad feathers."""
+    rng, m = random.Random(78), Tint()
+    blades(m, rng, 8, .22, .75, 1.45, 2, .011, grass_tone)
+    for _ in range(5):
+        a, r, h, lean = rng.uniform(0, tau), .22 * sqrt(rng.random()), rng.uniform(.85, 1.15), rng.uniform(.6, .95)
+        q, path, ang, dz = (r * cos(a), -.03, r * sin(a)), [], rng.uniform(0, .15), rng.uniform(-.2, .2)
+        for i in range(6):
+            path.append(q); ang += lean / 5 * (.4 + .3 * i)
+            q = add(q, mul((sin(ang), cos(ang), dz * i / 5), h / 5))
+        m.now = (.22, .24, .17)
+        for p, q in ((path[0], path[2]), (path[2], path[5])): m.face([m.point(v) for v in (add(p, (0, 0, .003)), sub(p, (0, 0, .003)), sub(q, (0, 0, .002)), add(q, (0, 0, .002)))], 0, True)
+        for k in range(8):
+            t = lerp(3.2, 4.95, k / 7)
+            p, d = mix(path[int(t)], path[int(t) + 1], t % 1), unit(sub(path[int(t) + 1], path[int(t)]))
+            u, v = frame(d)
+            out = add(mul(u, cos(k * 2.4)), mul(v, sin(k * 2.4)))
+            tip = add(p, mul(unit(add(add(mul(d, .9), mul(out, .45)), (.6, -.1, 0))), .125 * (1.15 - .09 * k)))
+            wide = mul(unit(cross(d, out)), .011)
+            mid = mix(p, tip, .5)
+            m.now = (.60, .63, .58)
+            m.face([m.point(z) for z in (p, sub(mid, wide), tip, add(mid, wide))], 0, True)
+    return m
 
 
 def blades(m, rng, count, radius, tall, lean, segs=4, width=.007, col=None):
@@ -1627,7 +1907,7 @@ def cloth_pictures(s):
         m1, m2, m3 = .5 + .5 * sin(a + b + .6), .5 + .5 * sin(2 * a - b + 2.2), .5 + .5 * sin(a - 2 * b + 4)
         return 1.0 * pull(3 * v + u + w1 * 1.6) * m1 ** 1.5 + .80 * pull(4 * v - 2 * u + w2 * 1.8) * m2 ** 1.6 + .60 * pull(5 * u + 2 * v + w1 * 2) * m3 ** 2
     tall = [[crease(x / C, y / C) for x in range(C)] for y in range(C)]
-    for _ in range(2): tall = [[(tall[y][x] * 2 + tall[y][x - 1] + tall[y][(x + 1) % C] + tall[y - 1][x] + tall[(y + 1) % C][x]) / 6 for x in range(C)] for y in range(C)]
+    for _ in range(9): tall = [[(tall[y][x] * 2 + tall[y][x - 1] + tall[y][(x + 1) % C] + tall[y - 1][x] + tall[(y + 1) % C][x]) / 6 for x in range(C)] for y in range(C)]
     def relief(x, y):  # green points down the picture
         n = unit((-(tall[y][(x + 1) % C] - tall[y][x - 1]) * 13, -(tall[(y + 1) % C][x] - tall[y - 1][x]) * 13, 1))
         inv = lambda c: c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4

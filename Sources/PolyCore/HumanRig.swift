@@ -191,13 +191,7 @@ public struct HumanRigMarkers: Sendable, Equatable {
             }
             rig.recomputeInverseBindMatrices()
         }
-        let head = rig.joints.filter { $0.name == "Head" }.map(\.id)
-        let left = rig.joints.filter { $0.name.hasSuffix(".L") }.map(\.id), right = rig.joints.filter { $0.name.hasSuffix(".R") }.map(\.id)
-        rig.rigAuthoring?.collections = [
-            BoneCollection(name: "Body", joints: [root, back, upper, throat] + head),
-            BoneCollection(name: "Left", joints: left),
-            BoneCollection(name: "Right", joints: right)
-        ]
+        try rig.addReadyGroups()
         try rig.validateRig()
         return rig
     }

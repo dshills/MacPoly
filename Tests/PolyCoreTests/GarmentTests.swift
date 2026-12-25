@@ -28,6 +28,52 @@ final class GarmentTests: XCTestCase {
         }
     }
 
+    /// Hair inside a hat comes back with the hat gone, while the clothes stay as they are.
+    func testHairComesBackWhenAHatIsDeleted() throws {
+        let (plain, id, _) = try dressed(CharacterBody(.hero, detail: .medium), [])
+        var scene = try run(plain.hairCommand(HairStyle(HairStyle.Cut.allCases[0], finish: .locks), on: id).command, plain)
+        let dress = try scene.dressCommand([Garment(.shirt), Garment(.hat)], on: id)
+        scene = try run(dress.command, scene)
+        let locks = scene.hair(on: id), hat = dress.pieces.first { $0.kind == .hat }!.id
+        XCTAssertTrue(locks.contains { scene.objects[$0]!.kind.meshData!.coveredBy != nil })
+        let less = try run(.deleteObjects(objectIDs: [hat], keepChildren: true), scene)
+        XCTAssertFalse(locks.contains { less.objects[$0]!.kind.meshData!.coveredBy != nil })
+        // The hat had the top of the head to itself, and the shirt keeps what it covers.
+        let covered = less.objects[id]!.kind.meshData!.coveredPoints, shirt = try run(plain.dressCommand([Garment(.shirt)], on: id).command, plain).objects[id]!.kind.meshData!.coveredPoints
+        XCTAssertFalse(shirt.isEmpty)
+        XCTAssertEqual(covered, shirt)
+    }
+
+    /// Whoever deletes a piece, by key, menu, script or agent, gets the skin and hair below it back in the same step, but not what other pieces still cover.
+    func testSkinComesBackWhenAPieceIsDeleted() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            let (scene, id, made) = try dressed(CharacterBody(.hero, detail: detail), [Garment(.trousers), Garment(.shirt), Garment(.boots)])
+            func piece(_ kind: Garment.Kind) -> ObjectID { made.first { $0.kind == kind }!.id }
+            let data = try XCTUnwrap(scene.objects[id]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), rig = try XCTUnwrap(scene.skeletons.values.first), body = try FittingBody(mesh, binding: data.skinBinding!, rig: rig, world: scene.matrix(of: id, asSeenBy: rig))
+            func hidden(_ scene: DocumentSnapshot) -> Set<UInt64> { scene.objects[id]!.kind.meshData!.coveredPoints }
+            /// The points in the middle of the thighs, and of the chest.
+            let thighs = Set(body.points.indices.filter { i in body.leg[i] > 0.9 && (0.35...0.6).contains(body.legs.map { FittingBody.along($0, body.points[i]) }.min()!) }.map { body.ids[$0] })
+            let chest = Set(body.points.indices.filter { i in body.arm[i] < 0.1 && body.leg[i] < 0.1 && (0.3...0.8).contains((simd_dot(body.points[i], body.up) - body.crotch) / body.trunk) }.map { body.ids[$0] })
+            XCTAssertFalse(chest.isEmpty)
+            XCTAssertTrue(chest.isSubset(of: hidden(scene)))
+            let less = try run(.deleteObjects(objectIDs: [piece(.trousers)], keepChildren: true), scene)
+            print("SKIN \(detail): \(hidden(scene).count) hidden, \(hidden(less).count) without trousers, thighs \(thighs.count) of which \(thighs.intersection(hidden(less)).count) stay hidden")
+            XCTAssertTrue(thighs.isDisjoint(with: hidden(less)), "\(detail): the legs come back")
+            XCTAssertTrue(chest.isSubset(of: hidden(less)), "\(detail): what the shirt covers stays hidden")
+            // No large face goes missing at an edge that is new: what the shirt covers only in part was whole skin before, and is again.
+            if detail == .lowPoly {
+                let shirt = CoveredBody(body, slots: mesh.faces.map(\.materialSlot), pieces: [Garment(.shirt), Garment(.boots)]).points, gone = hidden(less), old = hidden(scene)
+                for face in body.faces { let ids = face.map { body.ids[$0] }; if ids.allSatisfy(old.contains), !ids.allSatisfy(shirt.contains) { XCTAssertLessThan(2 * ids.count(where: gone.contains), ids.count, "a hole at an edge") } }
+            }
+            let bare = try run(.deleteObjects(objectIDs: [piece(.shirt), piece(.boots)], keepChildren: true), less)
+            XCTAssertNil(bare.objects[id]?.kind.meshData?.coveredBy, "\(detail): nothing is left out any more")
+            XCTAssertEqual(bare.objects[id]?.kind.meshData?.vertexGroups.contains { $0.name == MeshObjectData.coveredTitle }, false)
+            // Several commands in one step end the same way.
+            let once = try run(.batch(commands: made.map { .deleteObjects(objectIDs: [$0.id], keepChildren: true) }, label: "Delete"), scene)
+            XCTAssertEqual(once.objects[id], bare.objects[id])
+        }
+    }
+
     private func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
 
     /// Single pieces, wide and close, short and long, on a standing figure.

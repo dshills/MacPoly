@@ -95,6 +95,37 @@ final class CameraPictureTests: XCTestCase {
         XCTAssertLessThan(difference(first, frames[0]), 0.01)
     }
 
+    func testAgentsAndTheCommandLineMakeTheSameLargePicture() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LargePicture-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var scene = DocumentSnapshot.makeDefault()
+        scene.renderSettings.realistic = PathTracerSettings(samplesPerPixel: 2, maxBounces: 2)
+        let project = folder.appendingPathComponent("Shot.macpoly"), agent = folder.appendingPathComponent("agent.png"), line = folder.appendingPathComponent("line.png")
+        _ = try PackageWriter().write(snapshot: scene, to: project)
+        let tools = MCPToolRegistry(host: InMemoryMCPDocumentHost(initialSnapshot: scene), renderEngine: MCPRenderEngine())
+        func ask(_ more: [String: JSONValue]) async -> (failed: Bool, text: String) {
+            let answer = await tools.callTool(name: "render_frame", arguments: ["engine": .string("pathtracer")].merging(more) { $1 })
+            guard case .text(let text)? = answer.content.first else { return (true, "") }
+            return (answer.isError == true, text)
+        }
+        let size: [String: JSONValue] = ["width": .int(4112), "height": .int(64)]
+        let picture = await ask(size.merging(["outputPath": .string(agent.path)]) { $1 })
+        XCTAssertFalse(picture.failed, picture.text)
+        XCTAssertEqual(try command(["render", project.path, "--engine", "pathtracer", "--frame", "0", "--width", "4112", "--height", "64", "--output", line.path]), 0)
+        XCTAssertLessThan(difference(try pixels(Data(contentsOf: agent)), try pixels(Data(contentsOf: line))), 0.01)
+
+        let estimate = await ask(["size": .string("8K"), "estimateOnly": .bool(true)])
+        XCTAssertFalse(estimate.failed, estimate.text)
+        XCTAssertTrue(estimate.text.contains("estimatedSeconds"), estimate.text)
+        let refused: [[String: JSONValue]] = [size, ["size": .string("9K")], ["size": .string("HD"), "width": .int(20)], ["estimateOnly": .bool(true)],
+                                              ["size": .string("8K"), "engine": .string("raster")]]
+        for settings in refused {
+            let answer = await ask(settings)
+            XCTAssertTrue(answer.failed, "\(settings)")
+        }
+    }
+
     private func images(_ folder: URL) throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "png" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }

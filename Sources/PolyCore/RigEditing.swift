@@ -4,14 +4,42 @@ import simd
 public enum RigMode: String, Sendable, Codable, CaseIterable { case edit, pose, weight }
 public enum BoneSpace: String, Sendable, Codable, CaseIterable { case local, parent, world }
 
+/// A named group of bones. A bone can be in several.
 public struct BoneCollection: Sendable, Codable, Identifiable, Hashable {
     public let id: UUID
     public var name: String
     public var joints: [JointID]
-    public init(id: UUID = UUID(), name: String, joints: [JointID]) {
+    /// Absent until somebody picks one, so older files keep their bytes.
+    public var color: BoneGroupColor?
+    /// Hidden bones cannot be seen or clicked. They keep moving the body.
+    public var isHidden: Bool
+
+    public init(id: UUID = UUID(), name: String, joints: [JointID], color: BoneGroupColor? = nil, isHidden: Bool = false) {
         self.id = id
         self.name = name
         self.joints = joints
+        self.color = color
+        self.isHidden = isHidden
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, name, joints, color, hidden }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        joints = try c.decode([JointID].self, forKey: .joints)
+        color = try c.decodeIfPresent(BoneGroupColor.self, forKey: .color)
+        isHidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(joints, forKey: .joints)
+        try c.encodeIfPresent(color, forKey: .color)
+        if isHidden { try c.encode(true, forKey: .hidden) }
     }
 }
 

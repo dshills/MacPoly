@@ -59,6 +59,7 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.deletionReview) { review in
             ObjectDeletionSheet(editor: editorState, review: review)
         }
+        .sheet(item: $editorState.motionKeys) { MotionKeysSheet(editor: editorState, request: $0) }
         .sheet(item: $editorState.collectionMove) { target in
             CollectionMoveSheet(editor: editorState, move: target)
         }

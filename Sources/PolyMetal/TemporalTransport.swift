@@ -38,11 +38,12 @@ public enum TemporalTransport {
 
     /// The shutter opens at `start` and stays open for `settings.motionBlurShutter` of the time to `next`.
     /// `evaluate` receives the camera that the shutter opened with. A cut in between must not change it.
+    /// `splits` also hands out about half of the samples on their own, from every other moment, for a filter that compares both halves.
     /// `motion` holds two times whose positions give the Vector pass of a picture without blur.
     @discardableResult
     static func render(
         start: Int64, next end: Int64, settings: PathTracerSettings, plan: PathTraceTilePlan, backend: String, evaluator: SceneEvaluator,
-        documentID: DocumentID?, strata: Int, motion: (before: Int64, after: Int64)? = nil, checkpointDirectory: URL? = nil,
+        documentID: DocumentID?, strata: Int, splits: Bool = false, motion: (before: Int64, after: Int64)? = nil, checkpointDirectory: URL? = nil,
         isCancelled: @Sendable () -> Bool, progress: (PathTraceTileMetrics) -> Void = { _ in }, consume: (PathTraceTile) throws -> Void,
         trace: Trace, evaluate: (_ tick: Int64, _ camera: ObjectID?) throws -> RenderPacket
     ) throws -> PathTraceTileMetrics {
@@ -78,19 +79,18 @@ public enum TemporalTransport {
         return try plan.render(packet: opening, settings: settings, engine: identity,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled, progress: progress, consume: consume) { work in
             let n = work.width * work.height
-            let scratch = n * (settings.enableAOVExport ? 592 + 48*(opening.shaderAOVs.count + LightGroupPasses(packet: opening, enabled: true).passes.count) : 144)
+            let scratch = n * (settings.enableAOVExport ? 592 + 48*(opening.shaderAOVs.count + LightGroupPasses(packet: opening, enabled: true).passes.count) : 144) + (splits ? n * 104 : 0)
             guard scratch < plan.memoryLimitBytes else {
                 throw PolyCoreError.invalidOperation("Temporal accumulation exceeds the tile budget. Reduce the tile size.")
             }
             let lease = try evaluator.resourceBroker.acquire(.init(cpuScratchBytes: scratch), priority: .background,
                                                              documentID: documentID)
             defer { lease.release() }
-            var accumulated = Accumulator(count: n)
+            var accumulated = Accumulator(count: n, splits: splits && steps > 1)
             for i in 0..<steps {
                 guard !isCancelled() else { throw CancellationError() }
                 let first = i * total / steps, last = (i+1) * total / steps
-                let fraction = Double(first + last) / (2 * Double(total))
-                let middle = start + Int64((duration * fraction).rounded(.toNearestOrEven))
+                let middle = moment(first..<last, of: total, start: start, duration: duration)
                 let sample = middle == start ? opening : try packet(at: middle)
                 let subplan = PathTraceTilePlan(width: plan.width, height: plan.height, tileSize: plan.tileSize,
                     overscan: plan.overscan, cropX: work.filmX, cropY: work.filmY, cropWidth: work.width, cropHeight: work.height,
@@ -122,18 +122,28 @@ public enum TemporalTransport {
         }
     }
 
+    /// When the shutter sees these samples.
+    static func moment(_ samples: Range<Int>, of total: Int, start: Int64, duration: Double) -> Int64 {
+        let fraction = Double(samples.lowerBound + samples.upperBound) / (2 * Double(total))
+        return start + Int64((duration * fraction).rounded(.toNearestOrEven))
+    }
+
     private struct Accumulator {
         var beauty, albedo, normal: [SIMD4<Float>]
         var depth: [Float]
         var passes = [String:[SIMD4<Float>]]()
         var vectors: [SIMD4<Float>]?
         var names: Set<String>?
+        /// Every other moment on its own, and how much both parts weigh so far.
+        var half: FilmHalf?
+        var weights = (first: Float(0), second: Float(0))
 
-        init(count: Int) {
+        init(count: Int, splits: Bool) {
             beauty = .init(repeating: .zero, count: count)
             albedo = .init(repeating: .zero, count: count)
             normal = .init(repeating: .zero, count: count)
             depth = .init(repeating: 0, count: count)
+            if splits { half = FilmHalf(color: beauty, albedo: albedo, normal: normal, depth: depth) }
         }
 
         mutating func add(_ tile: PathTraceTile, weight: Float, center: Bool) throws {
@@ -149,6 +159,17 @@ public enum TemporalTransport {
             Self.add(tile.albedo, weight, to: &albedo, &scaled)
             Self.add(tile.normal, weight, to: &normal, &scaled)
             Self.add(tile.depth, weight, to: &depth, &scaled)
+            if half != nil {
+                if weights.first <= weights.second {
+                    weights.first += weight
+                    Self.add(tile.beauty, weight, to: &half!.color, &scaled)
+                    Self.add(tile.albedo, weight, to: &half!.albedo, &scaled)
+                    Self.add(tile.normal, weight, to: &half!.normal, &scaled)
+                    Self.add(tile.depth, weight, to: &half!.depth, &scaled)
+                } else {
+                    weights.second += weight
+                }
+            }
             for (name, values) in tile.passes {
                 if name == "ObjectID" || name == "MaterialID" || name == "Position" || name == "Vector" {
                     if center { passes[name] = values }
@@ -175,21 +196,23 @@ public enum TemporalTransport {
 
         mutating func finish(work: PathTraceTileWork, packet: RenderPacket) -> PathTraceTile {
             if let vectors { passes["Vector"] = vectors }
-            let bytes: [UInt8]
+            let bytes: [UInt8], dither = FineDither(width: work.width, left: work.filmX, top: work.filmY)
             if let processor = packet.filmColor {
-                bytes = processor.displayRGBA8(beauty, premultiplied: true)
+                bytes = processor.displayRGBA8(beauty, premultiplied: true, dither: dither)
             } else {
                 let gain = Float(exp2(packet.environment.exposureStops))
                 var pixels = [UInt8](repeating: 0, count: beauty.count * 4)
                 for (index, rgb) in beauty.enumerated() where rgb.w > 0 {
-                    for c in 0..<3 { pixels[index * 4 + c] = ColorService.linearToSRGB8(rgb[c] * gain / rgb.w) }
+                    for c in 0..<3 { pixels[index * 4 + c] = ColorService.linearToSRGB8(rgb[c] * gain / rgb.w, shift: dither.shift(index)) }
                     pixels[index * 4 + 3] = ColorService.linearToUInt8(rgb.w)
                 }
                 bytes = pixels
             }
-            return PathTraceTile(x: work.x, y: work.y, width: work.width, height: work.height,
+            var tile = PathTraceTile(x: work.x, y: work.y, width: work.width, height: work.height,
                 beauty: beauty, albedo: albedo, normal: normal, depth: depth, rgba8: bytes, passes: passes,
                                  shaderAOVs: packet.shaderAOVs.filter { passes[$0.name] != nil })
+            tile.firstHalf = half.map { ($0.scaled(by: 1 / weights.first), weights.first / (weights.first + weights.second)) }
+            return tile
         }
     }
 }

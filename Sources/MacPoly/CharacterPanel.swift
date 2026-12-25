@@ -4,19 +4,24 @@ import PolyEvaluation
 
 extension DocumentEditorState {
     /// Adds a figure that can already stand, walk, run, jump and attack, beside the ones that are there.
-    func addCharacter(_ build: CharacterBody.Build, detail: CharacterBody.Detail = .lowPoly) {
+    func addCharacter(_ build: CharacterBody.Build, detail: CharacterBody.Detail = .lowPoly) { addCharacter(CharacterBody(build, detail: detail), title: build.title) }
+
+    /// The figure whose face has sliders in the inspector.
+    func addAnimeFigure() { addCharacter(CharacterBody(.hero, detail: .high, face: .init(.anime)), title: "Anime Hero") }
+
+    func addCharacter(_ body: CharacterBody, title: String) {
         let isFirst = snapshot.clips.isEmpty, id = ObjectID()
-        let scene = snapshot, name = uniqueObjectName(build.title), body = CharacterBody(build, detail: detail), place = freePlace(height: body.height)
+        let scene = snapshot, name = uniqueObjectName(title), place = freePlace(height: body.height)
         let make: @Sendable () throws -> DocumentCommand = { try scene.characterCommand(body, name: name, objectID: id, at: place).command }
         func finish(_ command: DocumentCommand) {
             let isAlone = !snapshot.objects.values.contains { $0.kind.meshData?.skinBinding != nil }
-            guard commit(.batch(commands: [command, .selectObjects(ids: [id])], label: "Add \(build.title)")) else { return }
+            guard commit(.batch(commands: [command, .selectObjects(ids: [id])], label: "Add \(title)")) else { return }
             // Plain gray hides skin, hair and clothes. After the first figure the view stays as the person has it.
             if isAlone, shadingMode == .solid { shadingMode = .materialPreview; reevaluateScene() }
             // The first figure in a project comes alive at once. Otherwise the clip on show stays.
             if isFirst, !isPlaying { startPlayback() }
         }
-        guard detail != .lowPoly else {
+        guard body.detail != .lowPoly else {
             do { finish(try make()) } catch { reportTransientError(error.localizedDescription) }
             return
         }

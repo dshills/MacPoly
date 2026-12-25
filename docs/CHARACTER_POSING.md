@@ -50,11 +50,46 @@ Click a bone while posing and choose **Constraints**.
 
 | Constraint | What it does |
 | --- | --- |
-| Damped Track | Points an axis of the bone at an object, bone or point |
+| Aim At | Points an axis of the bone at an object, bone or point |
 | Limit Rotation | Keeps the turn from rest within limits on each axis |
-| Copy Rotation | Turns the bone like another bone |
+| Match Rotation | Turns the bone like another bone |
 | Stretch To | Points at a target and changes length to reach it |
-| Spline IK | Lays a chain of bones along a curve object, with twist and optional stretch |
+| Follow a Curve | Lays a chain of bones along a curve object, with twist and optional stretch |
+
+These constraints had other names before: Damped Track, Copy Rotation and Spline IK. Projects made with them keep working.
+
+## Objects that follow a bone
+
+An object can follow a bone in almost every rule under **Follow and Limit**: aim at it, match it, keep a distance from it, orbit around it, follow a mix of bones or move in step with it.
+
+1. Select the object and choose the rule from **Add**.
+2. Click the bone in the canvas, or use **Choose by Name**.
+
+To change the bone later, press the target button on the card (**Click in Canvas**) and click another one.
+In **Move in Step With**, a bone counts from its rest and around its own axes, so an elbow can swell a muscle or push a piston.
+**Attach to Bone** is still the way to put something into a hand, because it also lets go and picks up on cue.
+
+## Feet on uneven ground
+
+1. Select the object that the foot’s IK goal follows.
+2. Choose **Follow and Limit**, **Add**, **Stay on a Surface** and click the ground.
+3. For a walk that already has keys, choose **Ride over it**, so that the foot still lifts.
+
+**Gap** starts at the height of the ankle above the sole, so the sole touches the ground at once.
+You can switch between **Rest on it** and **Ride over it** at any time: a foot that stands stays where it is. A foot that the walk holds in the air at that moment lifts, because riding brings its steps back.
+The foot tilts with the slope, and heel and toes both stay down. A heel that rolls up in the walk still does.
+**Tilt with the goal** on the card of the leg turns the tilt on or off. Characters you posed earlier stay as they are until you turn it on.
+
+## Bone groups
+
+New characters come with colored groups: body, arms, legs and fingers. Choose **Groups** while posing to see them.
+
+- Click a name to select its bones. Click the dot to change the color.
+- Click the eye to hide a group. Hidden bones keep working, but nobody can select them by accident. The button then says how many groups are hidden, and **Show All** in the list brings them back.
+- Select some bones and choose **New Group** to make your own. The **…** menu renames a group, changes its bones or deletes it. Deleting a group keeps its bones.
+- **Make Groups** adds the ready groups to an imported armature. Groups that are already there stay as they are. **Add Colors** appears while no group has a color.
+
+A bone in two groups takes the color of the first one, and is hidden as soon as one of them is.
 
 ## Motion trails and ghosts
 
@@ -65,6 +100,8 @@ Ghosts show nearby poses. Long ranges are drawn with fewer points. Renders and e
 
 - GLB, FBX and USD store the finished motion as keys. Held feet, goals and bones that follow others arrive as plain motion of the bones. See [Characters in USD](OPEN_MORE_FILES.md#characters-in-usd).
 - `.blend` files name each bone constraint they cannot store.
+- `.blend` files keep bone groups and which of them are hidden, but not their colors. In Blender a bone shows as soon as one of its groups does. GLB, FBX and USD have no bone groups. All bones are written, hidden or not.
+- Projects with colored or hidden bone groups need MacPoly 1.17 or newer.
 - Projects with the new constraints, keyed bone scale or saved poses with IK goals need MacPoly 1.14 or newer. Other projects do not change.
 
 ## Connected tools
