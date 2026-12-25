@@ -25,21 +25,27 @@ final class GroundSurface: Sendable {
 
     /// Nil for objects without a surface.
     static func of(_ id: ObjectID, in snapshot: DocumentSnapshot, world: simd_double4x4, seconds: Double) -> GroundSurface? {
+        guard let (key, shape) = shape(of: id, in: snapshot, world: world, seconds: seconds) else { return nil }
+        if let known = made.object(forKey: key as NSString) { return known }
+        let mesh = shape()
+        guard case .success(let index) = mesh.makeSurfaceIndex() else { return nil }
+        let surface = GroundSurface(index, mesh, key: key)
+        made.setObject(surface, forKey: key as NSString, cost: index.estimatedMemoryBytes)
+        return surface
+    }
+
+    /// The shape that counts for standing, for the ground and for what stands on it. It is only made when somebody asks for it.
+    static func shape(of id: ObjectID, in snapshot: DocumentSnapshot, world: simd_double4x4, seconds: Double) -> (key: String, make: () -> MeshHandle)? {
         guard let data = snapshot.objects[id]?.kind.meshData, let mesh = snapshot.sculpts[data.meshID]?.surface ?? snapshot.meshes[data.meshID] else { return nil }
         var own = data
         own.modifiers = shapingItself(data)
         let scene = own.modifiers.isEmpty ? nil : ModifierStackEvaluator.sceneContext(snapshot: snapshot, host: id, data: own, world: world, matrices: [id: world], seconds: seconds)
         let key = own.modifiers.isEmpty ? mesh.contentHashHex : ModifierStackEvaluator.contentKey(baseMesh: mesh, modifiers: own.modifiers, quality: .full, sceneContext: scene)
-        if let known = made.object(forKey: key as NSString) { return known }
-        var shape = mesh
-        if !own.modifiers.isEmpty {
-            let result = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: own.modifiers, sceneContext: scene)
-            if result.isValid { shape = result.mesh }
-        }
-        guard case .success(let index) = shape.makeSurfaceIndex() else { return nil }
-        let surface = GroundSurface(index, shape, key: key)
-        made.setObject(surface, forKey: key as NSString, cost: index.estimatedMemoryBytes)
-        return surface
+        return (key, { [modifiers = own.modifiers] in
+            guard !modifiers.isEmpty else { return mesh }
+            let result = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: modifiers, sceneContext: scene)
+            return result.isValid ? result.mesh : mesh
+        })
     }
 
     /// The modifiers that need nothing but the ground itself. With bones, shape keys, nodes or another object in play, the ground is its plain shape,

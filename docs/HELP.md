@@ -210,6 +210,39 @@ Select a shape, open **Physics** in the Object tab and choose what it does: **Fa
 - **Saving and exporting:** The motion is stored in the project. Other formats take what they can hold, and the export window lists the rest. See [Physics in files](PHYSICS_FILES.md).
 - **From tools:** Physics can also be set up and run through MCP or with `macpoly physics`. See [Physics from tools and the command line](PHYSICS_AUTOMATION.md).
 
+### Let objects follow each other
+
+A piston, a foot on a hill, a latch that opens with its lid: a rule moves such parts for you, without keys.
+
+1. Select the object that should follow.
+2. In the inspector, open **Follow and Limit** and choose **Add**. You can also find each rule by its name with **Find a Command**.
+3. The canvas asks what to follow. Click an object or a bone, or use **Choose by Name**. Escape cancels.
+
+The rule appears as a card with its settings. To follow something else later, press the target button beside **Target** (**Click in Canvas**), then click it. Quiet lines and rings in the canvas show what a selected object holds on to. The order of the cards counts: each rule starts from what the one above it made.
+
+| Rule | What it does |
+| --- | --- |
+| **Match Another Object** | Takes the place, turn and size of something else |
+| **Follow a Mix** | Follows up to eight things together, such as a ball between two hands. A bigger share pulls harder. |
+| **Move in Step With** | One movement drives another, such as a lid that opens a latch |
+| **Keep a Distance** | Stays as far away as a **Rod**, a **Rope** or a **Bumper** would keep it |
+| **Stay on a Surface** | Stands on the ground, also when it is uneven |
+| **Limit Scale** | Grows and shrinks only so far |
+
+- **A piston:** give it **Keep a Distance** to the pin on the wheel, and set **Slides** to the direction of its cylinder.
+- **A lid and its latch:** close both. Give the latch **Move in Step With** and click the lid. Then open both by hand and choose **Set End**.
+- **On the ground:** **Gap** is the space between the underside of the object and the ground. At 0 they touch. An empty has no shape, so its gap starts at its pivot.
+- **A walk over hills:** choose **Ride over it**. The steps keep their own ups and downs, and the ground is added.
+- **On a slope:** **Lean with the slope** turns the object along with the ground. Inside a house, **Pass by roofs** ignores the ceiling.
+
+A character’s foot follows the height of the ground, but does not tilt with the slope.
+
+Bones can lead almost every rule, so a sword can aim along a finger and a lamp can keep its distance from a head. Only **Carried By**, **Follow a Curve** and the ground need an object. To let a bone carry something, use **Attach to Bone**.
+
+**Influence** fades a rule in and out, and can have keys for the six rules above. If two rules cannot both be right, the object stands in the middle and the card says so. A turn can only be read within one full circle, so choose a start and an end that are less than 360° apart.
+
+Renders show the result. GLB and FBX files carry it as finished motion.
+
 ### Smoke, fire and fog
 
 Select a shape, choose **Add → Smoke** or **Fire**, then press **Bake**. MacPoly works out the motion and plays it. Fog needs no bake.

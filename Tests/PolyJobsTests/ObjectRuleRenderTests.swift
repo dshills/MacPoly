@@ -25,7 +25,7 @@ final class ObjectRuleRenderTests: XCTestCase {
             driven.append(add("Latch", small, Transform(translation: [1.4, 1.4, 0]),
                               rule(.move(.init(source: .init(.move, .x, from: -1.5, to: 1.5), result: .init(.turn, .z, from: 0, to: 80)), with: mover))))
             // The foot walks with keys. The ground decides its height and its slant.
-            let foot = add("Foot", [0.4, 0.1, 0.4], Transform(translation: [-1.5, 0, 0.6]), rule(.surface(.init(gap: 0.05, leans: true), on: slope)))
+            let foot = add("Foot", [0.4, 0.1, 0.4], Transform(translation: [-1.5, 0, 0.6]), rule(.surface(.init(leans: true), on: slope)))
             driven.append(foot)
             var clip = AnimationClip(name: "Run", fps: 24, startFrame: 0, endFrame: 24)
             func moves(_ id: ObjectID, _ from: SIMD3<Double>, _ to: SIMD3<Double>) -> AnimationTrack {

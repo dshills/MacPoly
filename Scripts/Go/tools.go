@@ -2561,7 +2561,7 @@ type ObjectRuleSetTool struct {
 	Enabled *bool `json:"enabled,omitempty"`
 	// The pose to go by for the distance, for followMix and for the result. Default 0.
 	Frame *int `json:"frame,omitempty"`
-	// stayOnSurface: meters that the origin stays above the surface. Default 0.
+	// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot.
 	Gap *float64 `json:"gap,omitempty"`
 	// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
 	GoesOn *bool `json:"goesOn,omitempty"`

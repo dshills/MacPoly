@@ -63,7 +63,7 @@ final class ObjectRuleToolTests: XCTestCase {
         let rigs = await host.readSnapshot().skeletons
         let bone = try XCTUnwrap(rigs.values.first?.joints.last?.name)
         let onto = try await call(registry, ["object": .string("Piston"), "rule": .string("stayOnSurface"), "target": .string("Ground"), "gap": .double(0.5)])
-        XCTAssertEqual(try XCTUnwrap(onto["position"]?.vec3Value).y, -1, accuracy: 1e-6)
+        XCTAssertEqual(try XCTUnwrap(onto["position"]?.vec3Value).y, -0.5, accuracy: 1e-6, "The gap is under it, and its middle is half a meter higher.")
         _ = try await call(registry, "constraint_remove", ["object": .string("Piston"), "constraintID": try XCTUnwrap(onto["constraintID"])])
         let mix = try await call(registry, ["object": .string("Piston"), "rule": .string("followMix"),
                                             "members": .array([.object(["target": .string("Wheel")]), .object(["target": .string("Hero"), "bone": .string(bone), "share": .double(2)])])])

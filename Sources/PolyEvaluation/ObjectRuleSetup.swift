@@ -88,12 +88,11 @@ public enum ObjectRuleSetup {
         case .stayOnSurface:
             var rule = SurfaceRule()
             let world = try BoneAttachmentMotion.Shown(scene, moment).world(owner)
-            // An object stands on its underside, wherever its origin is.
+            // It touches the ground at once, wherever its pivot is, and stands as wide as it is.
             if let mesh = object.kind.meshData.flatMap({ scene.meshes[$0.meshID] }), mesh.vertexCount > 0 {
                 let low = mesh.bounds.min, high = mesh.bounds.max
                 let corners = (0..<8).map { world.transformPoint(SIMD3($0 & 1 == 0 ? low.x : high.x, $0 & 2 == 0 ? low.y : high.y, $0 & 4 == 0 ? low.z : high.z)) }
                 let across = (0..<3).map { axis in (corners.map { $0[axis] }.max() ?? 0) - (corners.map { $0[axis] }.min() ?? 0) }
-                rule.gap = world.transformPoint(.zero).y - (corners.map(\.y).min() ?? 0)
                 rule.width = max(0.01, min(across[0], across[2]))
             }
             guard let leader else { return ObjectConstraint(kind: .rule(.surface(rule, on: nil))) }
@@ -155,6 +154,13 @@ public enum ObjectRuleSetup {
     public static func remarks(on owner: ObjectID, in diagnostics: [DiagnosticItem]) -> [String] {
         let codes = [ObjectRuleEvaluation.conflictCode, ObjectRuleEvaluation.groundCode, ObjectRuleEvaluation.circleCode]
         return diagnostics.filter { codes.contains($0.code) && $0.targetEntity == owner.uuidString }.map(\.message)
+    }
+
+    /// Where the ground is below an object that stands on it, and which way it faces. Nil beside the ground.
+    public static func ground(_ rule: SurfaceRule, on id: ObjectID?, below place: SIMD3<Double>, in scene: DocumentSnapshot, world: simd_double4x4?, seconds: Double) -> (place: SIMD3<Double>, up: SIMD3<Double>)? {
+        guard let id else { return (SIMD3(place.x, rule.level, place.z), SIMD3(0, 1, 0)) }
+        guard let world, let hit = GroundSurface.of(id, in: scene, world: world, seconds: seconds)?.height(at: place, world: world, headroom: rule.headroom) else { return nil }
+        return (SIMD3(place.x, hit.height, place.z), hit.normal.y < 0 ? -hit.normal : hit.normal)
     }
 
     /// Whether the ground is taken without the bones, nodes and modifiers that shape it on screen.

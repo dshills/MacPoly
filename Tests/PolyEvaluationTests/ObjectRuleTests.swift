@@ -80,8 +80,8 @@ final class ObjectRuleTests: XCTestCase {
         let evaluator = SceneEvaluator()
         for frame in stride(from: 0, through: 48, by: 4) {
             let world = try s.world(foot, frame, evaluator), p = world.transformPoint(.zero), lift = 0.3 * (1 - abs(Double(frame) - 24) / 24)
-            XCTAssertEqual(p.y, Self.hill(p.x, p.z) + 0.05 + lift, accuracy: 0.002, "frame \(frame)")
             let h = 1e-4, slope = simd_normalize(SIMD3(-(Self.hill(p.x + h, p.z) - Self.hill(p.x - h, p.z)) / (2 * h), 1, -(Self.hill(p.x, p.z + h) - Self.hill(p.x, p.z - h)) / (2 * h)))
+            XCTAssertEqual(p.y, Self.hill(p.x, p.z) + 0.05 / slope.y + lift, accuracy: 0.002, "The gap is measured across the slope, frame \(frame).")
             XCTAssertGreaterThan(simd_dot(simd_normalize(world.transformDirection([0, 1, 0])), slope), cos(1.5 * .pi / 180), "frame \(frame)")
         }
     }
@@ -191,6 +191,102 @@ final class ObjectRuleTests: XCTestCase {
         s.doc.objects[person]?.transform.translation = [50, 0.4, 0]
         XCTAssertEqual(try s.place(person), [50, 0.4, 0], "Beside the ground it keeps its height.")
         XCTAssertTrue(s.packet().diagnostics.contains { $0.code == ObjectRuleEvaluation.groundCode })
+    }
+
+    // MARK: - The gap
+
+    /// The lowest point of a box above a ground, seen from every corner.
+    private func clearance(_ world: simd_double4x4, _ size: SIMD3<Double>, above ground: (SIMD3<Double>) -> Double) -> Double {
+        (0..<8).map { i in
+            let p = world.transformPoint(size / 2 * SIMD3(i & 1 == 0 ? -1 : 1, i & 2 == 0 ? -1 : 1, i & 4 == 0 ? -1 : 1))
+            return p.y - ground(p)
+        }.min()!
+    }
+
+    /// 0 touches, wherever the pivot is and however the object is turned, stretched or carried.
+    func testAGapOfZeroTouches() throws {
+        var s = Stage()
+        let size = SIMD3(0.4, 0.4, 0.4), box = MeshHandle.cube(size: size)
+        let ground = s.add("Ground", mesh: .cube(size: [6, 0.2, 6]))
+        let crate = s.add("Crate", Transform(translation: [0.6, 1.6, 0]), mesh: box, rules: [Self.rule(.surface(.init(), on: ground))])
+        XCTAssertEqual(try s.place(crate).y, 0.3, accuracy: 1e-9)
+        s.doc.objects[crate]?.constraints = [Self.rule(.surface(.init(gap: 0.25), on: ground))]
+        XCTAssertEqual(try s.place(crate).y, 0.55, accuracy: 1e-9)
+        let cart = s.add("Cart", Transform(translation: [0, 2, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 25), scale: [1, 2, 0.5]))
+        for parent in [nil, cart] {
+            for turn in [Quatd.identity, Quatd(axis: [0, 0, 1], angleDegrees: 45), Quatd(axis: simd_normalize([1, 2, 3]), angleDegrees: 70)] {
+                for target in [ground, nil] {
+                    s.doc.objects[crate]?.parentID = parent
+                    s.doc.objects[crate]?.transform = Transform(translation: [0.3, 1, 0.2], rotation: turn, scale: [1, -1.5, 2])
+                    s.doc.objects[crate]?.constraints = [Self.rule(.surface(.init(level: 0.1), on: target))]
+                    XCTAssertEqual(clearance(try s.world(crate), size) { _ in 0.1 }, 0, accuracy: 1e-9)
+                }
+            }
+        }
+        // Its own feet are the pivot already.
+        let lifted = try XCTUnwrap(box.deformed(to: box.vertices.map { SIMD3($0.position.x, $0.position.y + 0.2, $0.position.z) }))
+        let vase = s.add("Vase", mesh: lifted, rules: [Self.rule(.surface(.init(), on: ground))])
+        XCTAssertEqual(try s.place(vase).y, 0.1, accuracy: 1e-9)
+        s.modify(vase, [ModifierSpec(kind: .array(count: 2, offset: [0, -0.5, 0], rotationDegrees: .zero, scale: .one))])
+        XCTAssertEqual(try s.place(vase).y, 0.6, accuracy: 1e-9, "The copy below it counts as well.")
+    }
+
+    /// On a slope nothing sinks in, whether the object leans or stays upright.
+    func testNothingSinksIntoASlope() throws {
+        var s = Stage()
+        let size = SIMD3(0.4, 0.4, 0.4), tilt = tan(20 * Double.pi / 180), top = { (p: SIMD3<Double>) in p.x * tilt + 0.1 / cos(20 * .pi / 180) }
+        let slope = s.add("Slope", Transform(rotation: Quatd(axis: [0, 0, 1], angleDegrees: 20)), mesh: .cube(size: [8, 0.2, 8]))
+        for leans in [true, false] {
+            let crate = s.add("Crate", Transform(translation: [0.6, 3, 0], rotation: Quatd(axis: [0, 1, 0], angleDegrees: 30)), mesh: .cube(size: size),
+                              rules: [Self.rule(.surface(.init(leans: leans, width: 0.4), on: slope))])
+            let world = try s.world(crate)
+            XCTAssertEqual(clearance(world, size, above: top), 0, accuracy: 1e-9, "leans: \(leans)")
+            XCTAssertEqual(world.transformPoint(.zero).x, 0.6, accuracy: 1e-12)
+            s.doc.objects[crate]?.constraints = [Self.rule(.surface(.init(gap: 0.1, leans: leans, width: 0.4), on: slope))]
+            XCTAssertEqual(clearance(try s.world(crate), size, above: top), leans ? 0.1 / cos(20 * .pi / 180) : 0.1, accuracy: 1e-9)
+            // What leans stands on its whole underside.
+            let low = [SIMD3(-0.2, -0.2, -0.2), [0.2, -0.2, -0.2], [-0.2, -0.2, 0.2], [0.2, -0.2, 0.2]].map { p in let q = world.transformPoint(p); return q.y - top(q) }
+            XCTAssertEqual(low.max()! < 1e-9, leans)
+        }
+    }
+
+    /// A change of the shape moves the object at once, also when frames are reused.
+    func testTheGapFollowsAChangedShape() throws {
+        var s = Stage()
+        let post = s.add("Post", mesh: .cube(size: [1, 1, 1]), rules: [Self.rule(.surface(.init(), on: nil))]), evaluator = SceneEvaluator()
+        XCTAssertEqual(try s.place(post, 0, evaluator).y, 0.5, accuracy: 1e-9)
+        let id = try XCTUnwrap(s.doc.objects[post]?.kind.meshData?.meshID)
+        s.doc.meshes[id] = .cube(size: [1, 3, 1])
+        s.doc.revision += 1
+        XCTAssertEqual(try s.place(post, 0, evaluator).y, 1.5, accuracy: 1e-9)
+    }
+
+    /// Riding counts from the floor, so an object that touches the floor touches the ground.
+    func testRidingKeepsTheSpaceUnderTheObject() throws {
+        var s = Stage()
+        let ground = s.add("Ground", Transform(translation: [0, 0.9, 0]), mesh: .cube(size: [6, 0.2, 6]))
+        let crate = s.add("Crate", Transform(translation: [0, 0.2, 0]), mesh: .cube(size: [0.4, 0.4, 0.4]), rules: [Self.rule(.surface(.init(way: .ride), on: ground))])
+        XCTAssertEqual(try s.place(crate).y, 1.2, accuracy: 1e-9)
+        s.doc.objects[crate]?.transform.translation.y = 0.5
+        XCTAssertEqual(try s.place(crate).y, 1.5, accuracy: 1e-9)
+        s.doc.objects[crate]?.constraints = [Self.rule(.surface(.init(way: .neverThrough), on: ground))]
+        XCTAssertEqual(try s.place(crate).y, 1.2, accuracy: 1e-9)
+        s.doc.objects[crate]?.transform.translation.y = 1.3
+        XCTAssertEqual(try s.place(crate).y, 1.3, accuracy: 1e-9)
+    }
+
+    /// The boxes only save time. Every direction finds the same point as a search through all of them.
+    func testTheUndersideOfAHeavyShapeIsExact() throws {
+        let cloud = (0..<5000).map { i -> SIMD3<Double> in
+            let a = Double(i) * 2.399963, h = 1 - 2 * (Double(i) + 0.5) / 5000, r = (1 - h * h).squareRoot()
+            return SIMD3(cos(a) * r * 2, h + 0.3 * sin(a * 7), sin(a) * r) * (1 + 0.2 * sin(Double(i)))
+        }
+        let shape = try XCTUnwrap(Underside(cloud))
+        for i in 0..<60 {
+            let world = Transform(translation: [5, 6, 7], rotation: Quatd(axis: simd_normalize([1, Double(i % 7) - 3, Double(i % 5) - 2]), angleDegrees: Double(i) * 23), scale: [1, i % 2 == 0 ? 1 : -2, 0.7]).matrix
+            let up = simd_normalize(SIMD3(sin(Double(i)), 1.2, cos(Double(i)))), pivot = world.transformPoint(.zero)
+            XCTAssertEqual(shape.depth(world, up: up), -cloud.map { simd_dot(world.transformPoint($0) - pivot, up) }.min()!, accuracy: 1e-9)
+        }
     }
 
     func testStandingOnTopOfAScaledShelf() throws {
@@ -379,8 +475,11 @@ final class ObjectRuleTests: XCTestCase {
         var s = Stage()
         let ground = s.add("Hills", mesh: try Self.hills(224))
         XCTAssertGreaterThan(ModifierStackEvaluator.derivedTriangleCount(of: s.doc.meshes.values.first!), 100_000)
+        // Each of them has a shape of its own to stand on.
+        let flat = MeshHandle.plane(width: 1, depth: 1, segX: 40, segZ: 40)
+        let walker = try XCTUnwrap(flat.deformed(to: flat.vertices.map { SIMD3($0.position.x, 0.3 * pow($0.position.x, 2) - 0.2 * sin($0.position.z * 4), $0.position.z) }))
         for i in 0..<20 {
-            let id = s.add("Walker \(i)", rules: [Self.rule(.surface(.init(gap: 0.01, leans: true), on: ground))]), z = Double(i) * 0.8 - 8
+            let id = s.add("Walker \(i)", mesh: walker, rules: [Self.rule(.surface(.init(gap: 0.01, leans: true), on: ground))]), z = Double(i) * 0.8 - 8
             s.move(.objectTranslation(id), [(0, .vec3([-8, 0, z])), (48, .vec3([8, 0, z]))])
         }
         let clip = s.doc.clips.values.first!

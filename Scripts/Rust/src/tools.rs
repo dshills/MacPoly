@@ -3088,7 +3088,7 @@ pub struct ObjectRuleSetTool<'a> {
     pub enabled: Option<bool>,
     /// The pose to go by for the distance, for followMix and for the result. Default 0.
     pub frame: Option<i64>,
-    /// stayOnSurface: meters that the origin stays above the surface. Default 0.
+    /// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot.
     pub gap: Option<f64>,
     /// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
     pub goes_on: Option<bool>,

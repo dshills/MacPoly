@@ -108,12 +108,13 @@ enum ObjectRuleSolver {
 
     // MARK: - Surface
 
-    static func place(_ p: SIMD3<Double>, on ground: Double, _ rule: SurfaceRule) -> SIMD3<Double> {
-        let floor = ground + rule.gap
+    /// `pivot` is how high the pivot is when the object touches the ground, and `low` how far the object reaches below its pivot on a level floor.
+    static func place(_ p: SIMD3<Double>, on ground: Double, _ rule: SurfaceRule, pivot: Double = 0, low: Double = 0) -> SIMD3<Double> {
+        let floor = ground + rule.gap + pivot
         switch rule.way {
         case .rest: return SIMD3(p.x, floor, p.z)
         case .neverThrough: return SIMD3(p.x, max(p.y, floor), p.z)
-        case .ride: return SIMD3(p.x, floor + p.y - rule.level, p.z)
+        case .ride: return SIMD3(p.x, floor + p.y - low - rule.level, p.z)
         }
     }
 

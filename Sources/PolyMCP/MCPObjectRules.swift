@@ -33,7 +33,7 @@ extension MCPToolRegistry {
                                 enumValues: DistanceRule.Way.allCases.map(\.rawValue) + SurfaceRule.Way.allCases.map(\.rawValue)),
                 "length": S.number("keepDistance: meters between the two origins. Default the distance at 'frame'."),
                 "slide": S.string("keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default).", enumValues: ["none", "x", "y", "z"]),
-                "gap": S.number("stayOnSurface: meters that the origin stays above the surface. Default 0."),
+                "gap": S.number("stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot."),
                 "level": S.number("stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0."),
                 "leans": S.boolean("stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false."),
                 "width": S.number("stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1."),

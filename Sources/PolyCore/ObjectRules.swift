@@ -33,7 +33,8 @@ public struct SurfaceRule: Sendable, Hashable, Codable {
         case ride
     }
     public var way: Way
-    /// How far the origin stays above the surface.
+    /// The space between the underside of the object and the surface. 0 touches. Things without a shape are measured from their pivot,
+    /// and what leans at a right angle to the slope.
     public var gap: Double
     /// The height of the floor when no object is chosen. For `ride`, also the height that the own ups and downs are counted from.
     public var level: Double

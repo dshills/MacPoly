@@ -141,6 +141,8 @@ struct ObjectRuleControls: View {
         .help("Riding keeps the object’s own ups and downs, so that a walking foot still lifts.")
         HStack(spacing: 6) {
             RuleNumber(title: "Gap", unit: "m", value: value.gap) { gap in change { $0.gap = gap } }
+                .help(owner.kind.meshData == nil ? "The space between the pivot and the ground, because this has no shape of its own."
+                                                 : "The space between the underside and the ground. At 0 they touch.")
             if id == nil || value.way == .ride { RuleNumber(title: "Floor", unit: "m", value: value.level) { level in change { $0.level = level } } }
         }
         if id != nil {
@@ -306,8 +308,12 @@ private struct RuleNumber: View {
         for id in editor.selection.selectedObjectIDs.sorted().prefix(16) {
             guard let object = editor.snapshot.objects[id], !object.constraints.isEmpty, let own = packet.worldMatrices[id]?.transformPoint(.zero) else { continue }
             for constraint in object.constraints where constraint.enabled && constraint.influence > 0 && constraint.kind.attachment == nil {
-                if case .rule(.surface(let rule, _)) = constraint.kind {
-                    lines += ring(around: own - SIMD3(0, rule.gap, 0), radius: max(rule.width / 2, 0.02), SIMD3(1, 0, 0), SIMD3(0, 0, 1))
+                if case .rule(.surface(let rule, let id)) = constraint.kind {
+                    // The ring lies on the ground, also while the object is in the air.
+                    if let ground = ObjectRuleSetup.ground(rule, on: id, below: own, in: editor.snapshot, world: id.flatMap { packet.worldMatrices[$0] }, seconds: TimeClock.ticksToSeconds(packet.evaluatedTick)) {
+                        let across = (SIMD3(1, 0, 0) - ground.up * ground.up.x).normalized() ?? SIMD3(0, 1, 0)
+                        lines += ring(around: ground.place, radius: max(rule.width / 2, 0.02), across, simd_cross(ground.up, across))
+                    }
                     continue
                 }
                 let bones = constraint.links.compactMap { link in packet.skeletons.lazy.flatMap(\.bones).first { $0.jointID == link.jointID }?.headWorld }

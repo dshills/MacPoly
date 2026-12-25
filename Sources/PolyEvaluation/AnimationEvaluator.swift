@@ -1161,7 +1161,7 @@ struct TransformPlan: Sendable {
         let curve: CurveSource?
         let placement: Transform?
         let time: Int64?
-        /// The shapes of the grounds it stands on.
+        /// The shapes of the grounds it stands on, and its own when it stands on something.
         let grounds: [String]
     }
 
@@ -1360,10 +1360,12 @@ enum ConstraintEvaluator {
                         if known[ground] == nil { known[ground] = .some(GroundSurface.of(ground, in: snapshot, world: plan.matrices[ground]!, seconds: seconds)) }
                         grounds[ground] = known[ground] ?? nil
                     }
+                    // Only the shape in its own space. Its height is measured later, with the whole place in the scene.
+                    let underside = obj.hasRules && ObjectRuleEvaluation.stands(obj) ? Underside.of(id, in: snapshot, world: local.matrix, seconds: seconds) : nil
                     if previous != nil {
                         let input = TransformPlan.Input(local: local, parent: obj.parentID,
                             constraints: obj.constraints, curve: snapshot.curveSource(for: id), placement: placement, time: temporal ? pose.evaluatedTick : nil,
-                            grounds: grounds.isEmpty ? [] : grounds.values.map(\.key).sorted())
+                            grounds: grounds.isEmpty && underside == nil ? [] : grounds.values.map(\.key).sorted() + [underside?.key ?? ""])
                         plan.inputs[id] = input
                         if let curve = input.curve {
                             plan.estimatedBytes += curve.points.count * MemoryLayout<CurvePoint>.stride
@@ -1405,7 +1407,7 @@ enum ConstraintEvaluator {
                             let parent = obj.parentID.flatMap { plan.matrices[$0] } ?? placement?.matrix
                             let roles = bones.isEmpty ? BoneFrame.Roles() : BoneFrame.roles(bones, of: obj, parent: parent)
                             var rules = obj.hasRules ? ObjectRuleEvaluation(obj, snapshot: snapshot, worlds: plan.matrices, signs: plan.signs, bones: roles,
-                                                                            parent: parent ?? matrix_identity_double4x4, grounds: grounds) : nil
+                                                                            parent: parent ?? matrix_identity_double4x4, grounds: grounds, underside: underside) : nil
                             matrix = try apply(obj, snapshot: snapshot, currentWorld: matrix, worldMatrices: plan.matrices,
                                 bones: roles, timeSeconds: seconds, scaleSigns: plan.signs, signs: &signs, rules: &rules)
                             if let notes = rules?.notes, !notes.isEmpty { plan.ruleNotes[id] = notes }
@@ -1505,6 +1507,7 @@ enum ConstraintEvaluator {
         }
 
         guard !constraints.isEmpty else { return currentWorld }
+        defer { rules?.unturned = nil }
         let editsBasis = constraints.contains { c in
             switch c.kind {
             case .trackTo, .copyRotation, .copyScale, .limitRotation: return true
@@ -1517,6 +1520,7 @@ enum ConstraintEvaluator {
         let basis = editsBasis ? try decompose(currentWorld, signs: signs) : Transform.identity
         var rot = basis.rotation
         var scl = basis.scale
+        if !editsBasis { rules?.unturned = currentWorld }
         var solved = constraints.startIndex
         for (index, c) in zip(constraints.indices, constraints) where index >= solved {
             let w = c.influence

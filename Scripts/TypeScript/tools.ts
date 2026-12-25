@@ -1818,7 +1818,7 @@ export interface ObjectRuleSetTool {
   readonly enabled?: boolean;
   /** The pose to go by for the distance, for followMix and for the result. Default 0. */
   readonly frame?: number;
-  /** stayOnSurface: meters that the origin stays above the surface. Default 0. */
+  /** stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. */
   readonly gap?: number;
   /** moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there. */
   readonly goesOn?: boolean;

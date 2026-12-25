@@ -1290,7 +1290,7 @@ class Tools:
         constraint_id: Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
         enabled: Whether the rule is on. Default true.
         frame: The pose to go by for the distance, for followMix and for the result. Default 0.
-        gap: stayOnSurface: meters that the origin stays above the surface. Default 0.
+        gap: stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot.
         goes_on: moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
         headroom: stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
         influence: Strength from 0 to 1. Default 1. It can have keys.
