@@ -3506,6 +3506,8 @@ kernel void pathtrace_rows_kernel(
     float minAlpha = 0.0f;
     uint transmissionMask = 0u;
     float3 starWay = rayDir;
+    // Whether the light found next has gone through a matte bounce.
+    bool matte = false;
     // Whether the last step went into, through or out of a clear object.
     bool clearStep = false;
     // Whether chance decided if the camera sees a faded surface or what lies behind it.
@@ -3721,7 +3723,8 @@ kernel void pathtrace_rows_kernel(
                 primaryNormal = float4(0.0f, 0.0f, 0.0f, 0.0f);
                 primaryDepth = 0.0f;
             } else {
-                float envScale = units ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
+                // On matte surfaces the sky is as strong as the scene says, as in the live view. Mirrors and glass show the sky that is seen.
+                float envScale = units || (calibrated && matte) ? ambientIntensity : max(ambientIntensity, hdriVisible ? 1.0f : 0.25f);
                 float3 envCol = sample_hdri_equirect(hdriTex, hdriSampler, rayDir, hdriRot);
                 if (any(starWay != float3(0.0f))) envCol += min(ptNightStars(starWay, params), 1.0f);
                 envCol *= envScale;
@@ -4461,6 +4464,7 @@ kernel void pathtrace_rows_kernel(
                     if (fibrous) throughput *= fibers.y;
                 } else {
                     starWay = float3(0.0f);
+                    matte = true;
                     // Cosine-weighted Lambertian diffuse + grazing sheen + V4.1 Monte Carlo Volumetric SSS Transmission
                     float3 Llocal = sampleCosineHemisphere(u1, u2);
                     float pSSS = sssFactor * 0.46f;
