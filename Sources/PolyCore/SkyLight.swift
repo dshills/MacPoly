@@ -72,12 +72,13 @@ extension EnvironmentSettings {
     public mutating func choose(_ next: EnvironmentPreset) {
         if hdriRotationDegrees == 0 || hdriRotationDegrees == preset.light?.suggestedRotation { hdriRotationDegrees = next.light?.suggestedRotation ?? 0 }
         preset = next
+        sunSky = nil
         hdriVisibleInBackground = next.light != nil
     }
 
-    /// The light that belongs to this sky. A sky nobody can see and a picture of their own have none.
+    /// The light that belongs to this sky. A sky nobody can see, a calculated sky and a picture of their own have none.
     var sun: (data: LightData, rotation: Quatd)? {
-        guard hdriVisibleInBackground, hdriImageID == nil, let light = preset.light else { return nil }
+        guard sunSky == nil, hdriVisibleInBackground, hdriImageID == nil, let light = preset.light else { return nil }
         return (light.data, light.turned(rotation: hdriRotationDegrees))
     }
 }

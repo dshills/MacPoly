@@ -106,6 +106,7 @@ public extension PathTraceTilePlan {
             throw PolyCoreError.invalidOperation("Indirect clamping requires calibrated lighting.")
         }
         let shader = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
+        let groups = LightGroupPasses(packet: packet, enabled: settings.enableAOVExport).passes
         let start = ProcessInfo.processInfo.systemUptime
         var metrics = initialMetrics
         metrics.totalTiles = ((cropWidth + tileSize - 1) / tileSize) * ((cropHeight + tileSize - 1) / tileSize)
@@ -131,6 +132,7 @@ public extension PathTraceTilePlan {
                 hash.update(data: try encoder.encode(shader.outputs))
                 shader.words.withUnsafeBytes { hash.update(bufferPointer: $0) }
             }
+            if !groups.isEmpty { hash.update(data: try encoder.encode(["light-groups.v1"] + groups)) }
             withUnsafeBytes(of: packet.activeCamera.projMatrix) { hash.update(bufferPointer: $0) }
             withUnsafeBytes(of: packet.activeCamera.viewMatrix) { hash.update(bufferPointer: $0) }
             let identity = hash.finalize().hexText
@@ -143,7 +145,7 @@ public extension PathTraceTilePlan {
                 guard !isCancelled() else { throw CancellationError() }
                 let work = PathTraceTileWork(x: x, y: y, width: min(tileSize, cropWidth - x),
                     height: min(tileSize, cropHeight - y), filmX: cropX + x, filmY: cropY + y)
-                let budget = work.width * work.height * (settings.enableAOVExport ? 768 + 48*shader.outputs.count : 192)
+                let budget = work.width * work.height * (settings.enableAOVExport ? 768 + 48*(shader.outputs.count + groups.count) : 192)
                 guard budget <= memoryLimitBytes else {
                     throw PolyCoreError.invalidOperation("Tile exceeds the memory budget. Reduce tile size.")
                 }
@@ -212,7 +214,7 @@ private extension PathTraceTile {
         let n = work.width * work.height
         guard x == work.x, y == work.y, width == work.width, height == work.height,
               beauty.count == n, albedo.count == n, normal.count == n, depth.count == n,
-              rgba8.count == n * 4, passes.count <= 12 + ShaderAOV.limit,
+              rgba8.count == n * 4, passes.count <= 12 + ShaderAOV.limit + LightGroupPasses.limit + 1,
               shaderAOVs.allSatisfy({ passes[$0.name] != nil }), passes.values.allSatisfy({ $0.count == n }) else {
             throw PolyCoreError.invalidOperation("Invalid plane dimensions in tile (\(work.x), \(work.y)).")
         }
@@ -248,7 +250,7 @@ private extension PathTraceTile {
               let header = try? JSONDecoder().decode(Header.self, from: data[4..<(4 + length)]),
               header.identity == url.deletingLastPathComponent().lastPathComponent,
               header.x == work.x, header.y == work.y, header.width == work.width, header.height == work.height,
-              header.planes.count <= 12 + ShaderAOV.limit, Set(header.planes).count == header.planes.count else { return nil }
+              header.planes.count <= 12 + ShaderAOV.limit + LightGroupPasses.limit + 1, Set(header.planes).count == header.planes.count else { return nil }
         let count = work.width * work.height
         var offset = 4 + length
         guard offset + count * (56 + 16 * header.planes.count) + 32 == size else { return nil }

@@ -1608,6 +1608,74 @@ impl Fields for RigLockBoneFields<'_> {
     }
 }
 
+/// The fields of rig.getWeights.
+#[derive(Clone, Copy, Default)]
+pub struct RigGetWeightsFields<'a> {
+    pub id: &'a str,
+}
+
+impl Fields for RigGetWeightsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+    }
+}
+
+/// What rig.getWeights returns.
+#[derive(Clone, Debug)]
+pub struct RigGetWeightsResult {
+    pub skeleton_id: String,
+    pub bones: Vec<String>,
+    pub joints: Vec<u32>,
+    pub weights: Vec<f32>,
+}
+
+impl FromJson for RigGetWeightsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigGetWeightsResult {
+            skeleton_id: needed(json, "skeletonID")?,
+            bones: needed(json, "bones")?,
+            joints: needed(json, "joints")?,
+            weights: needed(json, "weights")?,
+        })
+    }
+}
+
+/// The fields of rig.setWeights.
+#[derive(Clone, Copy, Default)]
+pub struct RigSetWeightsFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    pub bones: &'a [&'a str],
+    pub joints: &'a [u32],
+    pub weights: &'a [f32],
+    pub indices: Option<&'a [u32]>,
+}
+
+impl Fields for RigSetWeightsFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("bones", &self.bones);
+        out.field("joints", &self.joints);
+        out.field("weights", &self.weights);
+        out.optional("indices", &self.indices);
+    }
+}
+
+/// What rig.setWeights returns.
+#[derive(Clone, Debug)]
+pub struct RigSetWeightsResult {
+    pub changed: i64,
+}
+
+impl FromJson for RigSetWeightsResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(RigSetWeightsResult {
+            changed: needed(json, "changed")?,
+        })
+    }
+}
+
 /// The fields of rig.parentBone.
 #[derive(Clone, Copy, Default)]
 pub struct RigParentBoneFields<'a> {
@@ -3326,6 +3394,16 @@ impl Scene {
         self.command("rig.lockBone", &fields).map(|_: Json| ())
     }
 
+    /// Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.
+    pub fn rig_get_weights(&self, fields: RigGetWeightsFields) -> Result<RigGetWeightsResult> {
+        self.command("rig.getWeights", &fields)
+    }
+
+    /// Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
+    pub fn rig_set_weights(&self, fields: RigSetWeightsFields) -> Result<RigSetWeightsResult> {
+        self.command("rig.setWeights", &fields)
+    }
+
     /// Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.
     pub fn rig_parent_bone(&self, fields: RigParentBoneFields) -> Result<()> {
         self.command("rig.parentBone", &fields).map(|_: Json| ())
@@ -3501,12 +3579,12 @@ impl Scene {
         self.command("palette.edit", &fields)
     }
 
-    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own.
+    /// Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.
     pub fn textures_combine(&self, fields: TexturesCombineFields) -> Result<TexturesCombineResult> {
         self.command("textures.combine", &fields)
     }
 
-    /// Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+    /// Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
     pub fn textures_bake(&self, fields: TexturesBakeFields) -> Result<TexturesBakeResult> {
         self.command("textures.bake", &fields)
     }
@@ -5139,6 +5217,7 @@ pub struct MaterialSettings<'a> {
     pub sheen_roughness: Option<f64>,
     pub transmission: Option<f64>,
     pub ior: Option<f64>,
+    pub tint_depth: Option<f64>,
     pub dispersion: Option<f64>,
     pub iridescence: Option<f64>,
     pub iridescence_thickness_nm: Option<f64>,
@@ -5166,6 +5245,7 @@ impl Fields for MaterialSettings<'_> {
         out.optional("sheenRoughness", &self.sheen_roughness);
         out.optional("transmission", &self.transmission);
         out.optional("ior", &self.ior);
+        out.optional("tintDepth", &self.tint_depth);
         out.optional("dispersion", &self.dispersion);
         out.optional("iridescence", &self.iridescence);
         out.optional("iridescenceThicknessNM", &self.iridescence_thickness_nm);

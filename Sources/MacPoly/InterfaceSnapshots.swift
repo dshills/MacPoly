@@ -699,6 +699,30 @@ struct InterfacePicture {
         state.updateSelection { $0.selectedObjectIDs = Array($0.selectedObjectIDs.prefix(2)); $0.activeObjectID = $0.selectedObjectIDs.last }
     }
 
+    /// A light model whose front and back share one place in the UV map, right after a bake.
+    private static func bakeFolded(_ state: DocumentEditorState) async throws {
+        try await moveDetailAside(state)
+        let ids = state.selection.selectedObjectIDs
+        guard ids.count == 2, let data = state.snapshot.objects[ids[1]]?.kind.meshData, let mesh = state.snapshot.meshes[data.meshID] else { return }
+        _ = state.commit(.replaceMesh(meshID: data.meshID, newMesh: try mesh.uvProjectPlanar(faceIDs: nil, axis: .z, scale: 0.4).get().mesh, label: "Set Up Picture"))
+        if let place = state.snapshot.objects[ids[0]]?.transform { _ = state.commit(.setTransform(objectID: ids[1], transform: place)) }
+        _ = state.commit(.renameObject(objectID: ids[1], newName: "Barrel_low"))
+        var settings = DetailBakeSettings()
+        settings.size = 256
+        settings.distance = 10
+        state.textureSets.run(.bake([DetailPair(low: ids[1], high: [ids[0]])], settings), in: state)
+        while state.textureSets.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        try expect(state.textureSets.result?.overlapping == [ids[1]], "The bake does not name the folded model.")
+    }
+
+    /// The light model grew after its textures were drawn.
+    private static func changeAfterBake(_ state: DocumentEditorState) async throws {
+        try await bakeFolded(state)
+        guard let low = state.textureSets.result?.objectIDs.first, let data = state.snapshot.objects[low]?.kind.meshData, let mesh = state.snapshot.meshes[data.meshID] else { return }
+        _ = state.commit(.replaceMesh(meshID: data.meshID, newMesh: try mesh.applyTransform(Transform(scale: [1.1, 1.2, 1.1]).matrix).get().mesh, label: "Set Up Picture"))
+        try expect(OldBake.find([low], in: state.snapshot).count == 1, "The bake is not out of date.")
+    }
+
     /// A red cube that is not metal, baked onto a copy of itself. It has to look the same afterwards, though its Metal slider is at 100%.
     private static func redCube(_ state: DocumentEditorState, baked: Bool) async throws {
         var commands: [DocumentCommand] = [.deleteObjects(objectIDs: state.snapshot.objectOrder.filter { state.snapshot.objects[$0]?.kind.meshData != nil }, keepChildren: true)]
@@ -938,7 +962,7 @@ struct InterfacePicture {
         scriptsWindow("rust", example: "stool.rs", until: run), scriptsWindow("cpp", light: true, example: "stool.cpp", until: run)
     ]
 
-    static let all: [InterfacePicture] = [resetNotices, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, hairPictures, outfitPictures, deletions].flatMap { $0 }
+    static let all: [InterfacePicture] = [resetNotices, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], lights, sunSky, lightHandles, lightMix, references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, reliefHints, hairPictures, outfitPictures, deletions].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
@@ -975,6 +999,8 @@ struct InterfacePicture {
         textureSet("copies", .combine, leaveOutCopies), textureSet("copies-light", .combine, light: true, leaveOutCopies),
         textureSet("misfits", .combine, mixCoats), textureSet("misfits-light", .combine, light: true, mixCoats),
         textureSet("sets", .combine) { try await mixCoats($0, combined: true) }, textureSet("sets-light", .combine, light: true) { try await mixCoats($0, combined: true) },
+        textureSet("folded", .detail, bakeFolded), textureSet("folded-light", .detail, light: true, bakeFolded),
+        textureSet("old", .detail, changeAfterBake), textureSet("old-light", .detail, light: true, changeAfterBake),
         textureSet("apart", .detail, moveDetailAside), textureSet("apart-light", .detail, light: true, moveDetailAside),
         InterfacePicture("texture-set-baked-before", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: false) },
         InterfacePicture("texture-set-baked-after", settle: 9000, stage: .uvMaterials) { try await redCube(editor($0), baked: true) },
@@ -1034,6 +1060,8 @@ struct InterfacePicture {
         InterfacePicture("import-usd-light", appearance: .light, settle: 4000) { $0.macPolyDocument.editorState.beginImportUSD(from: sample("usd/layers.usdz")) },
         InterfacePicture("export-colors", example: "AlpineLandscape", settle: 9000) { $0.exportGLBAction(nil) },
         InterfacePicture("export-colors-on", example: "HighlandCastleKeep", settle: 9000, prepare: joinColors),
+        InterfacePicture("export-fbx-step", settle: 5000, prepare: fbxPictures),
+        InterfacePicture("export-fbx-step-light", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 5000, prepare: fbxPictures),
         InterfacePicture("export-colors-light", example: "AlpineLandscape", size: NSSize(width: 1024, height: 700), appearance: .light, settle: 9000) { $0.exchangeProfilesAction(nil) },
         InterfacePicture("export", settle: 2500) { $0.exportGLBAction(nil) }
     ] + beautiful + effects

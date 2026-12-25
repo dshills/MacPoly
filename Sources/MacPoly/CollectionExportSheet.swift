@@ -147,6 +147,7 @@ struct CollectionExportSheet: View {
                 Toggle("Allow \(code.rawValue) loss for the reviewed rows", isOn: Binding(get: { approvals.contains(code) },
                     set: { enabled in if enabled { approvals.insert(code) } else { approvals.remove(code) } }))
             }
+            if let step = combined.engineStep { EngineStepNote(text: step) }
         }
     }
 

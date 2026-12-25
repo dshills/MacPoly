@@ -326,6 +326,8 @@ public final class DocumentEditorState {
     @ObservationIgnored private var snapScene: SnapScene?
     @ObservationIgnored private var snapNormal: SIMD3<Double>?
     @ObservationIgnored var editPreviewError: String?
+    /// Where the slider of a running Inset ends. Nil if these faces cannot be inset.
+    @ObservationIgnored private(set) var insetWidest: Double?
     public private(set) var activeBrushCursor: BrushCursorOverlayState?
 
     private(set) var sculptStroke: SculptStroke?
@@ -2026,6 +2028,28 @@ public final class DocumentEditorState {
         }
     }
 
+    // MARK: - Dragging a light on the canvas
+
+    func beginLightPreview() -> Bool {
+        guard !hasActivePreview, case .success = history.beginPreview(label: "Shape Light") else { return false }
+        return true
+    }
+
+    func updateLightPreview(_ id: ObjectID, _ light: LightData) {
+        guard history.hasActivePreview, case .success = history.updatePreview(command: .updateLight(objectID: id, light: light)) else { return }
+        reevaluateScene()
+    }
+
+    func endLightPreview() {
+        let result = history.commitPreview(policy: .warn)
+        if case .failed = result {
+            history.cancelPreview()
+            reevaluateScene()
+        } else {
+            _ = handleHistoryCommitResult(result, retryCommand: nil)
+        }
+    }
+
     @discardableResult
     public func commitGizmoPreview() -> Bool {
         guard activeGizmoDrag != nil else { return false }
@@ -2305,7 +2329,7 @@ public final class DocumentEditorState {
             lastAction.preview = operation
             editPreviewError = nil
             statusBannerMessage = output.notes.first ?? (output.remaps.values.contains(where: \.discardedSplitNormals)
-                ? "Authored split normals were discarded on the edited faces." : nil)
+                ? "The custom shading of the edited faces was cleared." : nil)
             reevaluateScene()
         } catch {
             lastAction.preview = nil
@@ -2671,7 +2695,7 @@ public final class DocumentEditorState {
             return
         }
         guard selection.mode == .edit, let activeID = selection.activeObjectID else {
-            reportTransientError("Enter Edit mode (Tab) and select planar faces to inset.")
+            reportTransientError("Enter Edit mode (Tab) and select faces to inset.")
             return
         }
         let faces = Array(selection.selectedFaceIDs).sorted()
@@ -2681,18 +2705,42 @@ public final class DocumentEditorState {
         }
         guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Inset Faces") else { return }
         activeTool = .inset
-        modalSession = .inset(objectID: activeID, faceIDs: faces, thickness: initialThickness, depth: depth)
-        updateInsetPreview(thickness: initialThickness, depth: depth)
+        func start(individual: Bool) {
+            insetWidest = widestInset(individual: individual)
+            // A small face starts with a border that suits it.
+            let thickness = min(initialThickness, insetWidest.map { $0 * 0.3 } ?? initialThickness)
+            modalSession = .inset(objectID: activeID, faceIDs: faces, thickness: thickness, depth: depth, individual: individual)
+            updateInsetPreview(thickness: thickness, depth: depth)
+        }
+        start(individual: false)
         // Faces around a corner have no common border, but each can have its own.
         if editPreviewError != nil, selection.componentCount(in: .face) > 1 {
-            updateInsetPreview(thickness: initialThickness, depth: depth, individual: true)
-            if editPreviewError != nil { updateInsetPreview(thickness: initialThickness, depth: depth, individual: false) }
+            start(individual: true)
+            if editPreviewError != nil { start(individual: false) }
         }
+    }
+
+    /// The largest inset that fits the selected faces of every edited shape.
+    private func widestInset(individual: Bool) -> Double? {
+        let scene = history.committedSnapshot
+        var widest = Double.infinity
+        for id in selection.selectedObjectIDs {
+            let faces = selection.components(for: id).faces
+            guard !faces.isEmpty, let key = scene.objects[id]?.kind.meshData?.meshID, let mesh = scene.meshes[key] else { continue }
+            guard let fits = mesh.widestInset(faceIDs: faces.sorted(), individual: individual) else { return nil }
+            widest = min(widest, fits)
+        }
+        return widest.isFinite ? widest : nil
     }
 
     public func updateInsetPreview(thickness: Double, depth: Double, individual: Bool? = nil) {
         guard case .inset(let oid, let faceIDs, _, _, let before) = modalSession else { return }
         let each = individual ?? before
+        var thickness = thickness
+        if each != before {
+            insetWidest = widestInset(individual: each)
+            if let insetWidest { thickness = min(thickness, insetWidest) }
+        }
         modalSession = .inset(objectID: oid, faceIDs: faceIDs, thickness: thickness, depth: depth, individual: each)
         previewMeshEdit(.inset(thickness: thickness, depth: depth, individual: each))
     }
@@ -2709,7 +2757,7 @@ public final class DocumentEditorState {
         }
         let edges = Array(selection.selectedEdgeIDs).sorted()
         guard selection.componentCount(in: .edge) > 0 else {
-            reportTransientError("Select at least one manifold edge before running Bevel.")
+            reportTransientError("Select at least one edge before running Bevel.")
             return
         }
         guard personMayEdit(), mayChangeFaces(), case .success = history.beginPreview(label: "Bevel Edges") else { return }

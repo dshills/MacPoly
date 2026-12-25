@@ -1,0 +1,208 @@
+import Foundation
+import Metal
+import simd
+import XCTest
+import PolyCore
+import PolyEvaluation
+@testable import PolyMetal
+
+/// Light size, outline, reach, patterns and long lists of lights in final pictures, on the graphics chip and on the processor.
+final class LightShapeRenderTests: XCTestCase {
+    private struct Lamp {
+        var data: LightData
+        var place: SIMD3<Double>
+        var turn = Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2) // Shines straight down
+        var id = ObjectID()
+    }
+
+    private struct Picture {
+        var beauty: [SIMD4<Float>]
+        var position: [SIMD4<Float>]
+        var mean: Double { beauty.reduce(0) { $0 + Double($1.y) } / Double(beauty.count) }
+    }
+
+    private let chalk = MaterialResource(name: "Chalk", baseColorFactor: [0.7, 0.7, 0.7, 1], roughnessFactor: 1)
+    private let floorID = ObjectID(), roofID = ObjectID()
+
+    private func chip() throws -> any MTLDevice {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        return device
+    }
+
+    /// A floor, seen from the right or closer from above, and if asked a roof 1 m above its left half.
+    private func packet(_ lamps: [Lamp], roof: Bool = false, close: Bool = false, images: [PolyCore.ImageResource] = []) throws -> RenderPacket {
+        var scene = DocumentSnapshot.makeDefault()
+        for id in scene.objectOrder where scene.objects[id]?.kind.cameraData == nil { scene.objects[id]?.renderVisible = false }
+        for id in scene.objectOrder where scene.objects[id]?.kind.cameraData != nil {
+            scene.objects[id]?.transform = CameraMath.cameraWorldTransform(eye: close ? [0.6, 0.9, 0] : [3, 0.8, 0], target: .zero)
+        }
+        scene.environment.ambientIntensity = 0
+        for image in images { scene.images[image.id] = image }
+        let mesh = MeshHandle.plane(width: 8, depth: 8)
+        func slab(_ id: ObjectID, _ name: String, _ place: SIMD3<Double>) -> SceneObject {
+            SceneObject(id: id, name: name, collectionID: scene.rootCollectionID, transform: Transform(translation: place),
+                        kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [chalk.id])))
+        }
+        var commands: [DocumentCommand] = [.createMaterial(material: chalk), .addObject(object: slab(floorID, "Floor", .zero), mesh: mesh)]
+        if roof { commands.append(.addObject(object: slab(roofID, "Roof", [-4, 1, 0]), mesh: nil)) }
+        commands += lamps.enumerated().map { i, lamp in
+            .addObject(object: SceneObject(id: lamp.id, name: "Lamp \(i)", collectionID: scene.rootCollectionID,
+                                           transform: Transform(translation: lamp.place, rotation: lamp.turn), kind: .light(lamp.data)), mesh: nil)
+        }
+        scene = try DocumentReducer.apply(command: .batch(commands: commands, label: "Lamps"), to: scene, selection: SelectionState()).get().snapshot
+        return SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+    }
+
+    private func render(_ packet: RenderPacket, onChip: Bool, calibrated: Bool = false, samples: Int = 64, side: Int = 96) throws -> Picture {
+        let settings = PathTracerSettings(samplesPerPixel: samples, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        let plan = PathTraceTilePlan(width: side, height: side, tileSize: side, transparentBackground: true, calibrated: calibrated)
+        var result: Picture?
+        func keep(_ tile: PathTraceTile) throws { result = Picture(beauty: tile.beauty, position: try XCTUnwrap(tile.passes["Position"])) }
+        if onChip { _ = try MetalPathTracer(device: chip()).renderTiles(packet: packet, settings: settings, plan: plan, consume: keep) }
+        else { _ = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan, consume: keep) }
+        return try XCTUnwrap(result)
+    }
+
+    /// The width of a soft shadow follows from the size of its light and the distances, and so does every step of its edge.
+    func testSoftShadowsMatchTheirCalculatedWidth() throws {
+        func disc(_ t: Double) -> Double { let t = min(1, max(-1, t)); return 0.5 + (t * (1 - t * t).squareRoot() + asin(t)) / .pi }
+        func line(_ t: Double) -> Double { min(1, max(0, 0.5 + t / 2)) }
+        // The roof ends 1 m above x = 0. Lamps hang 2 m above that edge.
+        let cases: [(name: String, kind: LightKind, shaping: LightShaping, half: Double, curve: (Double) -> Double)] = [
+            ("sun of 12 degrees", .directional, LightShaping(sunAngleDegrees: 12), tan(6 * .pi / 180), disc),
+            ("bulb of 0.2 m", .point, LightShaping(sourceRadius: 0.2), 0.1, disc),
+            ("spot of 0.2 m", .spot(innerConeDegrees: 50, outerConeDegrees: 60), LightShaping(sourceRadius: 0.2), 0.1, disc),
+            ("round panel of 0.4 m", .area(width: 0.4, height: 0.4), LightShaping(outline: .ellipse), 0.1, disc),
+            ("square panel of 0.4 m", .area(width: 0.4, height: 0.4), .standard, 0.1, line)
+        ]
+        for (onChip, calibrated) in [(true, false), (true, true), (false, false)] {
+            for one in cases {
+                let lamp = Lamp(data: LightData(kind: one.kind, intensity: 8, shaping: one.shaping), place: [0, 3, 0])
+                let open = try render(packet([lamp], close: true), onChip: onChip, calibrated: calibrated)
+                let shaded = try render(packet([lamp], roof: true, close: true), onChip: onChip, calibrated: calibrated)
+                let name = "\(one.name), \(onChip ? "chip" : "processor"), \(calibrated ? "with" : "without") physical units"
+                var sums = [Int: SIMD3<Double>]()
+                for i in shaded.beauty.indices {
+                    let at = shaded.position[i]
+                    guard abs(at.y) < 0.01, abs(at.x) < 0.3, abs(at.z) < 0.4, shaded.beauty[i].w > 0.99, simd_distance(at, open.position[i]) < 0.01 else { continue }
+                    let part = Double(at.x) / one.half
+                    sums[Int((part * 4).rounded(.down)), default: .zero] += SIMD3(Double(shaded.beauty[i].y), Double(open.beauty[i].y), one.curve(part) * Double(open.beauty[i].y))
+                }
+                let steps = sums.filter { $0.value.y > 0 && abs($0.key) <= 6 }
+                XCTAssertGreaterThan(steps.count, 8, name)
+                for (step, sum) in steps {
+                    XCTAssertEqual(sum.x / sum.y, sum.z / sum.y, accuracy: 0.05, "\(name), step \(step)")
+                }
+            }
+        }
+    }
+
+    /// Making a light softer keeps its brightness.
+    func testSizeKeepsTheBrightness() throws {
+        for (kind, shaping) in [(LightKind.directional, LightShaping(sunAngleDegrees: 20)), (.point, LightShaping(sourceRadius: 0.4)),
+                                (.spot(innerConeDegrees: 30, outerConeDegrees: 40), LightShaping(sourceRadius: 0.4))] {
+            let hard = Lamp(data: LightData(kind: kind, intensity: 5), place: [0, 3, 0]), soft = Lamp(data: LightData(kind: kind, intensity: 5, shaping: shaping), place: [0, 3, 0])
+            for onChip in [true, false] {
+                let before = try render(packet([hard]), onChip: onChip).mean, after = try render(packet([soft]), onChip: onChip).mean
+                XCTAssertGreaterThan(before, 0.001)
+                XCTAssertEqual(after / before, 1, accuracy: 0.015, "\(kind) \(onChip)")
+            }
+        }
+    }
+
+    /// A light with a reach falls on the chosen objects only, with and without a size.
+    func testReach() throws {
+        for size in [0, 0.1] {
+            for onChip in [true, false] {
+                func mean(_ reach: LightReach) throws -> Double {
+                    let lamp = Lamp(data: LightData(kind: .point, intensity: 8, shaping: LightShaping(sourceRadius: size, reach: reach)), place: [1.5, 2, 0])
+                    return try render(packet([lamp], roof: true), onChip: onChip, samples: 16, side: 48).mean
+                }
+                let all = try mean(.everything)
+                XCTAssertGreaterThan(all, 0.001)
+                XCTAssertEqual(try mean(.only([])), 0)
+                XCTAssertEqual(try mean(.except([floorID, roofID])), 0)
+                XCTAssertEqual(try mean(.only([floorID, roofID])), all, accuracy: all * 0.001)
+                let parts = try mean(.only([floorID])) + mean(.except([floorID]))
+                XCTAssertEqual(parts, all, accuracy: all * 0.02)
+            }
+        }
+    }
+
+    /// The chip chooses a few of 200 lights for each point and still finds the light of them all. The processor adds up every one.
+    func testTwoHundredLights() throws {
+        var number = 7.0
+        func next() -> Double { number = (number * 16807).truncatingRemainder(dividingBy: 2_147_483_647); return number / 2_147_483_647 }
+        let hidden = 40 // Lights past the first 16 that light nothing.
+        let lamps = (0..<200).map { i in
+            Lamp(data: LightData(kind: i % 3 == 0 ? .spot(innerConeDegrees: 25, outerConeDegrees: 45) : .point, color: [next(), next(), next()], intensity: 0.02 + 0.2 * next() * next(),
+                                 shaping: LightShaping(sourceRadius: 0.02, reach: (20..<20 + hidden).contains(i) ? .only([]) : .everything)),
+                 place: [next() * 4 - 2, 0.3 + next(), next() * 4 - 2])
+        }
+        let scene = try packet(lamps, roof: true, close: true)
+        let processor = try render(scene, onChip: false, samples: 16, side: 64), chip = try render(scene, onChip: true, samples: 256, side: 64)
+        XCTAssertEqual(chip.mean / processor.mean, 1, accuracy: 0.02)
+        // Every part of the picture, 16 by 16 pixels.
+        for part in 0..<16 {
+            var sums = SIMD2<Double>.zero
+            for y in 0..<16 { for x in 0..<16 {
+                let i = (part / 4 * 16 + y) * 64 + part % 4 * 16 + x
+                sums += SIMD2(Double(chip.beauty[i].y), Double(processor.beauty[i].y))
+            } }
+            if sums.y > processor.mean * 256 * 0.1 { XCTAssertEqual(sums.x / sums.y, 1, accuracy: 0.06, "part \(part)") }
+        }
+        let few = try render(packet(Array(lamps.prefix(16)), roof: true, close: true), onChip: true, samples: 64, side: 64)
+        XCTAssertLessThan(few.mean, chip.mean * 0.5)
+    }
+
+    /// Profiles and pictures look the same from both renderers.
+    func testPatternsMatchOnBothRenderers() throws {
+        let wash = try XCTUnwrap(LightProfile.builtIn.last), spot = LightProfile.builtIn[2]
+        // Left half red, right half blue, with a green top.
+        var pixels = [UInt8]()
+        for y in 0..<32 { for x in 0..<64 { pixels += y < 8 ? [0, 255, 0, 255] : x < 32 ? [255, 0, 0, 255] : [0, 0, 255, 255] } }
+        let picture = try PolyCore.ImageResource(name: "Slide", format: .png, width: 64, height: 32,
+                                        encodedBytes: MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: 64, height: 32, isSRGB: true, preserveAlpha: true).get())
+        let level = Quatd(axis: [1, 0, 0], angleRadians: 0)
+        let lamps: [(String, Lamp)] = [
+            ("wall washer", Lamp(data: LightData(kind: .point, intensity: 6, shaping: LightShaping(pattern: .profile(wash))), place: [0, 1.5, 0], turn: level)),
+            ("scalloped spot", Lamp(data: LightData(kind: .spot(innerConeDegrees: 60, outerConeDegrees: 70), intensity: 6, shaping: LightShaping(sourceRadius: 0.05, pattern: .profile(spot))), place: [0, 2, 0])),
+            ("slide", Lamp(data: LightData(kind: .spot(innerConeDegrees: 29, outerConeDegrees: 30), intensity: 6, shaping: LightShaping(pattern: .picture(picture.id))), place: [0, 2, 0])),
+            ("screen", Lamp(data: LightData(kind: .area(width: 2, height: 1), intensity: 6, shaping: LightShaping(pattern: .picture(picture.id))), place: [0, 0.4, 0]))
+        ]
+        for (name, lamp) in lamps {
+            let scene = try packet([lamp], images: [picture])
+            let chip = try render(scene, onChip: true, side: 64), processor = try render(scene, onChip: false, side: 64)
+            for channel in 0..<3 {
+                let a = chip.beauty.reduce(0) { $0 + Double($1[channel]) }, b = processor.beauty.reduce(0) { $0 + Double($1[channel]) }
+                XCTAssertGreaterThan(b, 0, name)
+                XCTAssertEqual(a / b, 1, accuracy: 0.03, "\(name) \(channel)")
+            }
+            guard name == "slide" else { continue }
+            // Shining down from local -Z, the right side of the lamp is +X and its top is -Z.
+            func color(_ x: Float, _ z: Float) -> SIMD4<Float> {
+                let i = chip.position.indices.min { simd_distance_squared(chip.position[$0], [x, 0, z, 0]) < simd_distance_squared(chip.position[$1], [x, 0, z, 0]) }!
+                return chip.beauty[i]
+            }
+            XCTAssertGreaterThan(color(-0.5, 0.3).x, 0.01); XCTAssertEqual(color(-0.5, 0.3).z, 0, accuracy: 0.001)
+            XCTAssertGreaterThan(color(0.5, 0.3).z, 0.01); XCTAssertEqual(color(0.5, 0.3).x, 0, accuracy: 0.001)
+            XCTAssertGreaterThan(color(0, -0.8).y, 0.01); XCTAssertEqual(color(0, -0.8).x, 0, accuracy: 0.001)
+        }
+    }
+
+    /// Scenes from before these settings keep the kernel and the masks that they had.
+    func testPlainLightsNeedNothingNew() throws {
+        let plain = (0..<16).map { _ in Lamp(data: LightData(kind: .point, intensity: 1), place: [0, 2, 0]) }
+        func shapes(_ lamps: [Lamp]) throws -> LightShapes { let p = try packet(lamps); return LightShapes(LightShapes.used(in: p, forRender: true), images: p.images) }
+        let none = try shapes(plain).packed(for: [floorID], transport: TransportOptions())
+        XCTAssertNil(none.words)
+        XCTAssertEqual(none.masks, [:])
+        let linked = try shapes(plain).packed(for: [floorID, roofID], transport: TransportOptions(links: [LightLink(light: plain[3].id, receivers: [roofID])]))
+        XCTAssertNil(linked.words)
+        XCTAssertEqual(linked.masks[roofID], .max)
+        XCTAssertEqual(linked.masks[floorID].map { ~$0 }?.nonzeroBitCount, 1)
+        XCTAssertNotNil(try shapes(plain + [Lamp(data: LightData(kind: .point, intensity: 1), place: [0, 2, 0])]).packed(for: [], transport: TransportOptions()).words)
+        // A size that doesn't fit the kind changes nothing.
+        XCTAssertFalse(try shapes([Lamp(data: LightData(kind: .directional, intensity: 1, shaping: LightShaping(sourceRadius: 2)), place: .zero)]).isNeeded)
+    }
+}
