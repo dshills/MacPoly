@@ -67,6 +67,7 @@ enum ExampleDescriptions {
         "StradivariusLuthierAtelier": ("Violin Maker’s Table", "A violin with its bow, a candle and sheet music on a wooden table, in front of a window with a mountain lake"),
         "SwissAlpineChaletMotorcycle": ("Chalet and Motorcycle", "A classic green motorcycle in front of a wooden Swiss chalet in the snow, under northern lights"),
         "TajMahalAlpenglowPalace": ("Taj Mahal", "The white marble Taj Mahal in pink evening light, with a long pool, cypress trees and a jeweled crown"),
+        "TurtleReef": ("Sea Turtle over a Reef", "A green sea turtle glides over colorful coral, with small fish and sun rays falling through clear blue water"),
         "VenetianCanalBridge": ("Bridge in Venice", "A gondola on a narrow canal in Venice, in front of a white stone bridge and a bell tower"),
         "VenetianCarnivalGondolaPiazza": ("Grand Canal in Venice", "Gondolas on a wide canal between colorful palaces, with striped poles, street lamps and a bell tower at sunset"),
         "VersaillesCrystalBallroom": ("Palace Room with Fireplace", "A blue and gold room with a chandelier, a marble fireplace, bookshelves, a grand piano and a red rug"),
