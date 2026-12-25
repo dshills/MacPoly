@@ -35,3 +35,11 @@ public enum RuffleStyle: String, Sendable, CaseIterable, Identifiable {
         }
     }
 }
+
+public extension MeshHandle {
+    /// One piece of a pair, such as cuffs, on the side where x is positive.
+    func oneOfPair() throws -> MeshHandle {
+        let places = Dictionary(uniqueKeysWithValues: vertices.map { ($0.id, $0.position.x) }), corners = corners
+        return try removing(faces: faces.filter { f in places[corners[Int(f.cornerStart)].vertexID]! < 0 }.map(\.id))
+    }
+}

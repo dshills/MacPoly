@@ -283,8 +283,15 @@ enum RuffleSample {
         try run(scene.characterCommand(CharacterBody(.tall, detail: .medium), name: "Model", objectID: id, turn: -20, moves: .init(moves: [])).command)
         var still = ruffle
         still.swing = 0
-        try run(scene.ruffleCommand(still, on: id).command)
+        // A small picture shows no more than this, and is there sooner.
+        if ruffle.place == .waist { still.triangles = 9_000 }
+        let made = try scene.ruffleCommand(still, on: id)
+        try run(made.command)
         try run(.deleteObjects(objectIDs: [id], keepChildren: true))
+        // Two cuffs would be two dots far apart, so one of them fills the tile.
+        if ruffle.place == .sleeves || ruffle.place == .wrists, let data = scene.objects[made.id]?.kind.meshData, let mesh = scene.meshes[data.meshID] {
+            try run(.replaceMesh(meshID: mesh.meshID, newMesh: mesh.oneOfPair(), label: "One of a Pair"))
+        }
         return scene
     }
 }
