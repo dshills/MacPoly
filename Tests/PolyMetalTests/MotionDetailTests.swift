@@ -14,6 +14,27 @@ final class MotionDetailTests: XCTestCase {
         }
     }
 
+    func testASlowTracedViewShowsEachChangeSmallAndRestsAtFullSize() {
+        func picture(_ generation: UInt64) -> TraceLook.Picture { .init(packet: UUID(), generation: generation, width: 800, height: 600) }
+        var look = TraceLook()
+        XCTAssertFalse(look.isWanted(at: 10), "Nothing has changed yet")
+        let first = picture(1)
+        look.show(first, at: 10)
+        XCTAssertTrue(look.isWanted(at: 10), "How long a new scene takes is not known, so it gets a quick look")
+        look.record(seconds: 0.4)
+        look.show(first, at: 10.08)
+        XCTAssertFalse(look.isWanted(at: 10.11), "Drawing the same picture again must not put off the full one")
+        // A slider that keeps moving never waits for a full picture.
+        for step in 0..<20 {
+            let time = 11 + Double(step) * 0.06
+            look.show(picture(1), at: time)
+            XCTAssertTrue(look.isWanted(at: time + 0.05))
+        }
+        look.record(seconds: 0.02)
+        look.show(picture(1), at: 20)
+        XCTAssertFalse(look.isWanted(at: 20), "A quick scene comes at full size at once")
+    }
+
     func testAViewThatKeepsUpStaysAtFullSize() {
         var motion = MotionDetail()
         XCTAssertEqual(Set(run(&motion, fixed: 3, pixels: 10)), [0])
