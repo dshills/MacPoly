@@ -113,8 +113,8 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
                 if i == 0 { return [parting(0.74, 0.3), over(turn, 74, 0.150), over(turn, 38, 0.14), over(turn, 6, 0.12), [0.43, -0.36, 0.02], [0.37, -0.70, 0.30], [0.35, -1.05, 0.46], [0.31, -1.50, 0.50]] }
                 return [parting(0.74, 0.3), over(turn, 74, 0.150), over(turn, 38, 0.14), over(turn, 6, 0.12), hang(-0.36, 0.47), hang(-0.75, wide, 0.08), hang(-1.10, wide + 0.08, -0.06), hang(low, wide + 0.04, 0.10)]
             })
-            (long.isMirrored, long.locks, long.width, long.thickness, long.spread, long.bunch, long.taper) = (true, 1, 0.175, 0.080, 0, 0, 0.45)
-            (long.bend, long.split, long.strays, long.shine, long.mess, long.seed) = (0.30, 3, 1, 0.9, 0.3, 5)
+            (long.isMirrored, long.locks, long.width, long.thickness, long.spread, long.bunch, long.taper) = (true, 1, 0.170, 0.075, 0, 0, 0.72)
+            (long.bend, long.split, long.strays, long.shine, long.mess, long.seed) = (0.24, 5, 1, 0.9, 0.55, 5)
             // The locks of the neck only close the gaps between the long ones, so they lie close to the skin and never come through.
             nape.guides = [128.0, 146, 163, 180].map { turn in [over(turn, 22, 0.03), over(turn, -2, 0.04), over(turn, -24, 0.03), over(turn, -42, 0.02), over(turn, -56, 0.02)] }
             (nape.bend, nape.split, nape.mess) = (0.1, 1, 0.1)

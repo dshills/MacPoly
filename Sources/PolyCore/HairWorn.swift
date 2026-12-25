@@ -17,24 +17,8 @@ extension HairHead {
     func laying(_ line: [SIMD3<Double>], wide: Double, thick: Double, isBraid: Bool) -> [SIMD3<Double>] {
         let line = hasHat ? line.map { fromHat($0) } : line, last = line.count - 1
         guard !clothes.isEmpty, last > 0, line.contains(where: { $0.y < Self.shoulders }) else { return line }
-        guard isBraid else { return resting(line, wide: wide, thick: thick) }
         // The back of a braid may sink into the cloth a little, which makes it look heavy.
-        let room = thick + 0.015, steps = zip(line, line.dropFirst()).map { simd_distance($0, $1) }
-        var outs = [SIMD3<Double>](), lifts = [Double]()
-        for (i, at) in line.enumerated() {
-            let way = Self.course(line, i), out = HairLayerMesh.sides(at: at, way: way).out, side = simd_cross(way, out) * wide * 0.7
-            outs.append(out)
-            lifts.append(at.y > Self.shoulders ? 0 : [-1.0, 0, 1].map { top(over: at + side * $0, out) }.max()! + room)
-        }
-        guard lifts.contains(where: { $0 > 0 }) else { return line }
-        // It rises to a fold of the clothes little by little, and down again.
-        var lifted = lifts.map { max(0, $0) }
-        for i in 1...last { lifted[i] = max(lifted[i], lifted[i - 1] - steps[i - 1] * 0.45) }
-        for i in (0..<last).reversed() { lifted[i] = max(lifted[i], lifted[i + 1] - steps[i] * 0.45) }
-        for _ in 0..<3 { lifted = lifted.indices.map { i in max(lifts[i], (lifted[max(i - 1, 0)] + 2 * lifted[i] + lifted[min(i + 1, last)]) / 4) } }
-        // The root stays where it grows.
-        var far = 0.0
-        return line.indices.map { i in if i > 0 { far += steps[i - 1] }; let grow = min(1, far / 0.25); return line[i] + outs[i] * (lifted[i] * grow * grow * (3 - 2 * grow)) }
+        return isBraid ? resting(line, wide: wide * 0.6, room: thick + 0.015) : resting(line, wide: wide, room: 0.012 + thick * 0.35)
     }
 
     private static func course(_ line: [SIMD3<Double>], _ i: Int) -> SIMD3<Double> {
@@ -42,41 +26,56 @@ extension HairHead {
         return simd_length(way) > 1e-9 ? simd_normalize(way) : [0, -1, 0]
     }
 
-    /// A lock moves away from the cloth nearest to it, with all of its width. The push spreads along the lock, so that it bends over a collar or a shoulder instead of folding there.
-    private func resting(_ plain: [SIMD3<Double>], wide: Double, thick: Double) -> [SIMD3<Double>] {
-        let last = plain.count - 1, room = 0.012 + thick * 0.35
-        var line = plain, moved = [SIMD3<Double>](repeating: .zero, count: last + 1)
-        for pass in 0..<9 {
-            var pushes = [SIMD3<Double>](repeating: .zero, count: last + 1), most = 0.0
+    /// A lock falls over the clothes in one soft arc, like a strand that is a little stiff: it is drawn straight, pulled back to where it was drawn, and kept off the cloth, again and again.
+    private func resting(_ plain: [SIMD3<Double>], wide: Double, room: Double) -> [SIMD3<Double>] {
+        let last = plain.count - 1
+        // The part on the head stays. Below the ears a lock gives way more and more.
+        let free = plain.indices.map { i in
+            let t = min(1, max(0, (-0.02 - plain[i].y) / 0.30))
+            return i == 0 ? 0 : t * t * (3 - 2 * t)
+        }
+        func pushed(_ line: [SIMD3<Double>], _ room: Double) -> (line: [SIMD3<Double>], most: Double) {
+            var out = line, most = 0.0
             for i in 1...last where line[i].y < Self.shoulders {
                 let way = Self.course(line, i), side = simd_normalize(simd_cross(way, HairLayerMesh.round(line[i])) + [0, 0, 1e-9]) * wide * 0.7
                 var need = 0.0
                 for across in [-1.0, 0, 1] {
-                    guard let ground = ground(line[i] + side * across) else { continue }
+                    guard let ground = gap(line[i] + side * across) else { continue }
                     let more = room - ground.depth
-                    if more > need, more < 0.3 { need = more; pushes[i] = ground.out * more }
+                    if more > need, more < 0.4 { need = more; out[i] = line[i] + ground.out * more }
                 }
                 most = max(most, need)
             }
-            guard most > 0.003 else { break }
-            for i in 1...last { moved[i] += pushes[i] }
-            // The last rounds only make sure that nothing sinks in again.
-            if pass < 7 {
-                for _ in 0..<2 { moved = moved.indices.map { i in i == 0 ? moved[0] : i == last ? (moved[i] + moved[i - 1]) / 2 : moved[i] / 2 + (moved[i - 1] + moved[i + 1]) / 4 } }
+            return (out, most)
+        }
+        var line = plain
+        let first = pushed(line, room)
+        guard first.most > 0.003 else { return line }
+        // Where it ran through the cloth, nothing pulls it back, so that it spans the hollows between collar and shoulder.
+        var pull = zip(first.line, plain).map { simd_distance($0, $1) > 0.003 ? 0.0 : 1 }
+        for _ in 0..<12 { pull = pull.indices.map { i in min(pull[i], (pull[max(0, i - 1)] + pull[i] + pull[min(last, i + 1)]) / 3) } }
+        for _ in 0..<12 {
+            for _ in 0..<40 {
+                let old = line
+                for i in 1..<last { line[i] += ((old[i - 1] + old[i + 1]) / 2 - old[i]) * 0.6 * free[i] }
+                line[last] += (line[last - 1] * 2 - line[max(0, last - 2)] - line[last]) * 0.15 * free[last]
             }
-            line = plain.indices.map { plain[$0] + moved[$0] }
+            for i in 1...last { line[i] += (plain[i] - line[i]) * (0.01 + 0.20 * pull[i] + 0.8 * (1 - free[i])) }
+            line = pushed(line, room + 0.012).line
+        }
+        // At the end only what still sinks in moves, and its neighbors with it, so that no ridge shows where a lock touches a fold.
+        for _ in 0..<5 {
+            let next = pushed(line, room * 0.8)
+            guard next.most > 0.004 else { break }
+            var moves = zip(next.line, line).map { $0 - $1 }
+            for _ in 0..<6 { moves = moves.indices.map { i in i == 0 ? .zero : (moves[i - 1] + moves[i] * 2 + moves[min(last, i + 1)]) / 4 } }
+            line = zip(line, moves).map { $0 + $1 * 1.4 }
         }
         return line
     }
 
     /// Clothes begin here, below the chin.
     private static let shoulders = -0.3
-
-    /// How far the outermost cloth stands out over a point, seen along `out`. Below zero it lies behind the point.
-    private func top(over point: SIMD3<Double>, _ out: SIMD3<Double>) -> Double {
-        let far = 0.5, from = place.transformPoint(point + out * far), way = -simd_normalize(place.transformDirection(out)), back = place.inverse
-        return clothes.compactMap { $0.raycast(origin: from, direction: way) }.map { simd_dot(back.transformPoint($0.point) - point, out) }.max() ?? -far
-    }
 
     /// Where a line of hair runs that comes out of a hat: close to the head at the brim. From there it falls and may stand off more and more.
     private func fromHat(_ point: SIMD3<Double>) -> SIMD3<Double> {
