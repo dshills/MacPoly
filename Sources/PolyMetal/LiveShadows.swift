@@ -261,6 +261,8 @@ final class ClearShadows: @unchecked Sendable {
             light.isBlendingEnabled = true
             light.sourceRGBBlendFactor = .zero
             light.destinationRGBBlendFactor = .sourceColor
+            // Alpha marks water, and the mark stays whatever else lies in the way.
+            light.alphaBlendOperation = .min
             depth.pixelFormat = .r32Float
             depth.isBlendingEnabled = true
             depth.rgbBlendOperation = .min

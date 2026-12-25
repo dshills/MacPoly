@@ -615,10 +615,32 @@ public struct DocumentSnapshot: Sendable, Equatable {
     }
 
     /// The same scene with what every new project starts with. Tests and helpers that only need a container leave it out.
-    public func asNewScene() -> Self {
+    /// An imported scene keeps its lights exactly as they came.
+    public func asNewScene(imported: Bool = false) -> Self {
         var scene = self
         scene.realisticSurfaces = true
+        if scene.environment.postProcess == PostProcessSettings() { scene.environment.postProcess = .newScene }
+        scene.environment.waterLight = 1
+        guard !imported else { return scene }
+        for (id, object) in scene.objects {
+            guard let light = object.kind.lightData else { continue }
+            let soft = scene.asNewLight(light)
+            scene.objects[id]?.kind = .light(soft)
+        }
         return scene
+    }
+
+    /// A light as people add it: large enough for soft shadows. A light that already has a shape stays, and so do lights
+    /// in projects from before realistic surfaces, which earlier versions of MacPoly may still open.
+    public func asNewLight(_ light: LightData) -> LightData {
+        guard realisticSurfaces, light.shaping == .standard else { return light }
+        var light = light
+        switch light.kind {
+        case .directional: light.shaping.sunAngleDegrees = LightShaping.newSunAngle
+        case .point, .spot: light.shaping.sourceRadius = LightShaping.newLampRadius
+        case .area: break
+        }
+        return light
     }
 
     /// Empty scene template with only a root collection.
@@ -1590,6 +1612,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
         if environment.softAurora { feedTag("soft-aurora.v1") }
+        if environment.waterLight != 0 { feedTag("water-light.v1"); feedDouble(environment.waterLight) }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")
