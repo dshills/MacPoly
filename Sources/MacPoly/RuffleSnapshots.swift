@@ -81,6 +81,8 @@ extension InterfacePicture {
                 (state.editorCamera.target, state.editorCamera.distance, state.editorCamera.yaw, state.editorCamera.pitch) = ([0, 0.9, 0], 3.0, 0.4, 0.08)
                 state.reevaluateScene()
                 try await prepare?(controller)
+                // The tiles are drawn one after the other.
+                if name == "ruffle-panel" { for _ in 0..<240 where RuffleStyle.allCases.contains(where: { StudioThumbnails.shared.isPending("ruffle.\($0.rawValue)") }) { try await Task.sleep(for: .milliseconds(250)) } }
             }
             result.scene = dancer(pieces, moves: moves)
             return result

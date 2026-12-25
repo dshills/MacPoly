@@ -929,6 +929,7 @@
 		72839EE544CDAE0916A1CDDA /* FileDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FA1945C0DE2EE8B847F7276 /* FileDrop.swift */; };
 		728B6A113D64E6C4098C47F8 /* MeshLayerControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 812B078B9A28A0558FB5C234 /* MeshLayerControls.swift */; };
 		729583049678B8901407B4E0 /* HandlerSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EACE2A4949BDB36F612E624 /* HandlerSettings.swift */; };
+		72A5EA6B8CDA0462B71FB33B /* GarmentSkin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210FF89DB83A69A46B397084 /* GarmentSkin.swift */; };
 		73391B2E8E70B625EC684F73 /* MissingLinkNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = D16BCDBB1701CF7E0B68C9C8 /* MissingLinkNote.swift */; };
 		7349BC830E84139AD2C08001 /* Isolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71BE6479D1777E733C75BF2 /* Isolation.swift */; };
 		738C89C689E886A4FDAB7566 /* ChildOfMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2F8C81264BD9A3759EB1C82 /* ChildOfMotion.swift */; };
@@ -2930,6 +2931,7 @@
 		20FF7916DD9C6227A0B0A73F /* SurfaceIndexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SurfaceIndexTests.swift; sourceTree = "<group>"; };
 		210574BE988CEE848ACD0ECF /* MotionCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionCheck.swift; sourceTree = "<group>"; };
 		210AF94021A66633EAEC4FC7 /* MCPSharedEdits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSharedEdits.swift; sourceTree = "<group>"; };
+		210FF89DB83A69A46B397084 /* GarmentSkin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GarmentSkin.swift; sourceTree = "<group>"; };
 		214A48D4FCF3FB3EB8AC5641 /* TurntableGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TurntableGenerator.swift; sourceTree = "<group>"; };
 		217E52D93086397F4B0EA309 /* ProjectSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSettingsTests.swift; sourceTree = "<group>"; };
 		219A2E2E5A705EB829E47D9F /* MCPGroom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPGroom.swift; sourceTree = "<group>"; };
@@ -6407,6 +6409,7 @@
 				1AC0D395B965D68CA53A3AE0 /* Garment.swift */,
 				AA7134035249A15B7CF39F21 /* GarmentCommands.swift */,
 				A513466EE6240BC26F13C6A2 /* GarmentFit.swift */,
+				210FF89DB83A69A46B397084 /* GarmentSkin.swift */,
 				27BBD5B340D5562D99DDE8CF /* GaussianSplats.swift */,
 				C8F416CA442C0CC21A319BA0 /* GeometryBuildingStarter.swift */,
 				FE0DFB59D3FD44917D5A9A0A /* GeometryEachPart.swift */,
@@ -8266,6 +8269,7 @@
 				2FE5FF82598A8B9F1B4EA27D /* Garment.swift in Sources */,
 				AD217F393F8EFC1B174EC547 /* GarmentCommands.swift in Sources */,
 				D7F82E8A9F7FE77A3E1D8B5F /* GarmentFit.swift in Sources */,
+				72A5EA6B8CDA0462B71FB33B /* GarmentSkin.swift in Sources */,
 				E6C0374D292B290E1E4EDB23 /* GaussianSplats.swift in Sources */,
 				31667CACF6DE81A7CB21C012 /* GeometryBuildingStarter.swift in Sources */,
 				B56A189E5ABA0DB5589AAC22 /* GeometryEachPart.swift in Sources */,
