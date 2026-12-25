@@ -165,9 +165,9 @@ public final class MacPolyDocument: NSDocument {
                 if let view {
                     self.editorState.editorCamera = view
                     self.editorState.reevaluateScene()
-                } else if let view = LastViews.camera(of: loadResult.snapshot.documentID) {
-                    self.editorState.editorCamera = view
-                    self.editorState.reevaluateScene()
+                } else if !url.isInsideAnApp, let view = LastViews.camera(of: loadResult.snapshot.documentID) {
+                    // The examples in the app always open on their own shot.
+                    self.editorState.resume(view)
                 } else { self.editorState.adoptOpeningView() }
             }
             self.replaceEditorState(

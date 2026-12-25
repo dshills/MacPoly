@@ -880,6 +880,7 @@
 		63DBB37BB29B466CB2E49EA2 /* LightBakeSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA0B7CD67125E2925BFFC32E /* LightBakeSection.swift */; };
 		63F080B0500BB2C72EA8E2D0 /* PaintLayerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ADF7C01945AD51AE8E02AC2 /* PaintLayerUITests.swift */; };
 		63F5BC1D7488B437998C01DE /* SculptToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCA969EA8C491F10EA011C71 /* SculptToolsTests.swift */; };
+		64203B645A41E2AA812CFB0B /* ViewSubject.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41EE216FBBA79872F5D78C8E /* ViewSubject.swift */; };
 		642DED7476C3960332E4500A /* ImageIO.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 3DA1AD2D4A5F4A1CA018B0D1 /* ImageIO.framework */; };
 		6441D8E5F996037BDF26C75C /* RayPortalExchangeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2E7AC6119E3D13410EF0E5B /* RayPortalExchangeTests.swift */; };
 		645D919308C5F5143ABDAC17 /* TrackingFilmTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEE38904B58DD8746FE0B846 /* TrackingFilmTests.swift */; };
@@ -1979,6 +1980,7 @@
 		E44AFC4FD578F683B8D19733 /* HeroJobTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 271341A904C6693378470CCA /* HeroJobTests.swift */; };
 		E4566C8833BC1C16F678D1EF /* AutomationAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D2ADD315F7DFFD51FD11FC0 /* AutomationAnimation.swift */; };
 		E48B255E1F36E42C36D97481 /* pg_number_text.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0D9D3F2544FB4EC403595703 /* pg_number_text.cpp */; };
+		E4B48332C55393FCA1253236 /* ViewSubjectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C42D3E12448E3FA9E3B839F3 /* ViewSubjectTests.swift */; };
 		E4BA8881633B5E4228DA024E /* UVPackingExamplesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E18F3A68092B4ABA26181513 /* UVPackingExamplesTests.swift */; };
 		E4EC4FF71BF789526B090465 /* MCPShapeTool.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE841E55CA79EF078C16792A /* MCPShapeTool.swift */; };
 		E4FC3ACB16500C994C1AA71F /* MCPReferencePictures.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8101EDE3010A16B13BC17F9 /* MCPReferencePictures.swift */; };
@@ -3412,6 +3414,7 @@
 		41BF1A344BF82454331A1111 /* RigFixToolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigFixToolTests.swift; sourceTree = "<group>"; };
 		41C14024201C58816306B3E5 /* JapaneseGardenGenerators.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JapaneseGardenGenerators.swift; sourceTree = "<group>"; };
 		41CBEF8A779B3C2FC21001F6 /* LatticeEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LatticeEditing.swift; sourceTree = "<group>"; };
+		41EE216FBBA79872F5D78C8E /* ViewSubject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewSubject.swift; sourceTree = "<group>"; };
 		41F9A9B9B56119B99CA85DF3 /* PointLightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PointLightTests.swift; sourceTree = "<group>"; };
 		41FD23A2042F1D55109426E2 /* VolumeActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeActions.swift; sourceTree = "<group>"; };
 		42094784DF834C33DFA98907 /* VolumeBoundsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeBoundsTests.swift; sourceTree = "<group>"; };
@@ -4495,6 +4498,7 @@
 		C387F75CE7F38336BAF2759E /* GeometryStoredValueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometryStoredValueTests.swift; sourceTree = "<group>"; };
 		C38B447C8DCDA235ADF9801F /* BoneReducer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoneReducer.swift; sourceTree = "<group>"; };
 		C3DC858624FB697131177B83 /* AcceptanceIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AcceptanceIntegrationTests.swift; sourceTree = "<group>"; };
+		C42D3E12448E3FA9E3B839F3 /* ViewSubjectTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewSubjectTests.swift; sourceTree = "<group>"; };
 		C47057A320B3BA40302E01AA /* ChildOfExchangeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChildOfExchangeTests.swift; sourceTree = "<group>"; };
 		C4A99CCB3BA9C69011156FFB /* AutomationRuffle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationRuffle.swift; sourceTree = "<group>"; };
 		C4B6844842C3CD809CCB075F /* CompositeProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeProcessor.swift; sourceTree = "<group>"; };
@@ -6162,6 +6166,7 @@
 				D5A9AAE8E0C18DB4587E5ED2 /* TriangleBudgetMotionTests.swift */,
 				F65E8CF0B978F4EFC6CEBB6D /* VertexGroupTests.swift */,
 				4F8EF8AB8F2238A491A64344 /* VideoMotionTests.swift */,
+				C42D3E12448E3FA9E3B839F3 /* ViewSubjectTests.swift */,
 				D5B29F189B922DDCE1404B61 /* VolumeBakeTests.swift */,
 				42094784DF834C33DFA98907 /* VolumeBoundsTests.swift */,
 				5B3C3FFA6075FCDD8A03C043 /* VolumeEdgeTests.swift */,
@@ -6662,6 +6667,7 @@
 				CFEB2DED796AE135C103AEA1 /* TrackingImage.swift */,
 				63829F7F47BF048ECEEC3C63 /* TrackingSolver.swift */,
 				84FF246A32297112BE783AA7 /* Underside.swift */,
+				41EE216FBBA79872F5D78C8E /* ViewSubject.swift */,
 				400A205380D6CFC6BC9A372B /* Particles */,
 				94A5D738B16B8DDE9C4B645B /* Physics */,
 				18E6DEF985F50352609E44B8 /* Volume */,
@@ -9561,6 +9567,7 @@
 				B8630375037CEAF5820DE71E /* TriangleBudgetMotionTests.swift in Sources */,
 				319D0CC5C9F8D4AAE56E0352 /* VertexGroupTests.swift in Sources */,
 				5EBCA92B1B43C30EAECE4520 /* VideoMotionTests.swift in Sources */,
+				E4B48332C55393FCA1253236 /* ViewSubjectTests.swift in Sources */,
 				63452077BF5B4623543F797B /* VolumeBakeTests.swift in Sources */,
 				47A2FC88AF8C2BE79C9A7BDB /* VolumeBoundsTests.swift in Sources */,
 				FD5B6BA1DAE5F56113F0A44D /* VolumeCanvas.swift in Sources */,
@@ -10598,6 +10605,7 @@
 				A9B7E148B2EB708F4B87E559 /* TrackingImage.swift in Sources */,
 				84FAD1DB616B3C44A86AB310 /* TrackingSolver.swift in Sources */,
 				1F7D07C78DB305E4934ED782 /* Underside.swift in Sources */,
+				64203B645A41E2AA812CFB0B /* ViewSubject.swift in Sources */,
 				067B95625CF8170CD2F22199 /* VolumeEdge.swift in Sources */,
 				91A70863EF0C6D2F1968B98E /* VolumeRun.swift in Sources */,
 				69E265487D1263316050737E /* VolumeService.swift in Sources */,
