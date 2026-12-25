@@ -71,9 +71,9 @@ def pictures(s):
     jobs += [("Brain Coral Colors", here, lambda p: paint(p, 1024, 320, brain_color, quality=80)), ("Brain Coral Relief", here, lambda p: paint(p, 1024, 320, bumps(brain_height, 1.9, .64), plain=True, quality=80))]
     here = folder(head, light[:light.index("# ---- Sunlight")], source[c:])
     jobs += [(name, here, lambda p, name=name: paint(p, PANES[name][4], PANES[name][5], pane_color(name), quality=90)) for name in PANES]
-    jobs += [("Sunbeam", here, lambda p: paint(p, 256, 384, beam_alpha, 4))]
+    jobs += [("Sunbeam", here, lambda p: paint(p, 256, 384, beam_alpha, 4)), ("Surface Opening", here, lambda p: paint(p, 512, 128, opening, 4))]
     for name, where, make in jobs:
-        path = where / (name.replace(" ", "") + (".png" if name == "Sunbeam" else ".jpg"))
+        path = where / (name.replace(" ", "") + (".png" if name in ("Sunbeam", "Surface Opening") else ".jpg"))
         if not path.exists(): make(path)
         s.tool("image_add", name=name, path=str(path))
 
@@ -100,6 +100,7 @@ def materials(s):
     s.material("Fish Scales", white, .32, metallic=0, clearcoat=.3) if False else s.material("Fish Scales", white, .32, .15, clearcoat=.3)
     for name in PANES:
         s.material(name, (0, 0, 0), 1.0, emissive=[GLOW] * 3); texture(s, name, "emissive", name)
+    texture(s, "Sunlit Surface", "baseColor", "Surface Opening")
     s.material("Sunbeam", (0, 0, 0), 1.0, emissive=[.55, 1.05, 1.0]); texture(s, "Sunbeam", "baseColor", "Sunbeam")
     s.material("Drifting Dust", (.5, .6, .6), .9, emissive=[.35, .55, .55])
     s.material("Air", (.97, 1, 1), .02, transmission=1.0, ior=1.33)
@@ -338,7 +339,7 @@ def build(s):
     water(s); reef(s); schools(s); turtle(s); swim(s)
 
     s.tool("environment_set", preset="tropicalLagoon", backgroundColor=[.10, .55, .62], exposureStops=0, ambientIntensity=.40, hdriRotationDegrees=0, hdriVisibleInBackground=False)
-    s.tool("object_add_light", name="Sun", kind="directional", position=list(mul(SUN, 12)), target=[0, 0, 0], color=[1, .97, .84], intensity=7.0, castsShadows=True)
+    s.tool("object_add_light", name="Sun", kind="directional", position=list(mul(SUN, 12)), target=[0, 0, 0], color=[1, .97, .84], intensity=3.5, castsShadows=True)
     s.tool("object_add_light", name="Camera Strobe", kind="area", position=[-1.3, 1.9, 3.4], target=[.1, 1.2, -.4], color=[1, .92, .82], intensity=6, width=1.4, height=1.0, castsShadows=False)
     s.tool("configure_atmosphere", fogColor=list(FOG), fogDensity=HAZE, fogHeightFalloff=0, fogBaseHeight=0, fogStartDistance=.5, fogMaxOpacity=.88)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", colorLook="neutral", filmGrain=0, anamorphicGlare=0, chromaticAberration=0, vignetteIntensity=.18, bloomIntensity=.22, bloomThreshold=1.1,
