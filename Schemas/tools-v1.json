@@ -1846,6 +1846,49 @@
     },
     {
       "changes" : true,
+      "name" : "material_vary_copies",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Operation",
+            "enum" : [
+              "set",
+              "remove",
+              "inspect"
+            ],
+            "type" : "string"
+          },
+          "materials" : {
+            "description" : "The materials to change or look at.",
+            "items" : {
+              "description" : "Material name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "shift" : {
+            "description" : "Show another part of the pictures or of the pattern on each copy. Needs an opaque material with pictures that repeat.",
+            "type" : "boolean"
+          },
+          "shine" : {
+            "description" : "How far copies differ in roughness, 0 to 1. 0.35 is gentle.",
+            "type" : "number"
+          },
+          "tone" : {
+            "description" : "How far copies differ in brightness, and a little in warmth, 0 to 1. 0.35 is gentle.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "materials",
+          "action"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Make objects and scattered pieces that share a material each look a little different, so that a brick wall or a wooden floor does not look stamped. Every copy keeps its look when it moves or is saved. set starts from the present values, or from a gentle setting, and changes only what you pass. remove makes all copies alike again. inspect reports the values. A wall that is one single mesh counts as one copy."
+    },
+    {
+      "changes" : true,
       "name" : "material_relief",
       "settings" : {
         "properties" : {
@@ -9500,7 +9543,7 @@
       "settings" : {
         "properties" : {
           "angleToleranceDegrees" : {
-            "description" : "Angle tolerance when using faceDirection (default 35).",
+            "description" : "Tolerance for faceDirection (default 35).",
             "type" : "number"
           },
           "corner" : {
@@ -10443,6 +10486,10 @@
             "description" : "For render. Default follows the width.",
             "type" : "integer"
           },
+          "includeImage" : {
+            "description" : "Put the picture in the reply. For look the default is true, for render only without path.",
+            "type" : "boolean"
+          },
           "input" : {
             "description" : "Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.",
             "type" : "string"
@@ -10558,7 +10605,7 @@
             "type" : "array"
           },
           "on" : {
-            "description" : "For activate and mute. Default true.",
+            "description" : "For activate and mute, default true. For look: whether renders use it. Default is yes, unless activate switched the graph off.",
             "type" : "boolean"
           },
           "operation" : {
@@ -10566,7 +10613,7 @@
             "type" : "string"
           },
           "path" : {
-            "description" : "PNG file to write, for render.",
+            "description" : "PNG file to write, for render. Without it the picture comes back in the reply.",
             "type" : "string"
           },
           "picture" : {
@@ -10589,6 +10636,10 @@
             "description" : "For source: scene name or UUID.",
             "type" : "string"
           },
+          "sceneGlow" : {
+            "description" : "Path tracer: the scene's glow. Default from the project, or true.",
+            "type" : "boolean"
+          },
           "settings" : {
             "properties" : {
 
@@ -10596,7 +10647,7 @@
             "type" : "object"
           },
           "shutter" : {
-            "description" : "Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.",
+            "description" : "Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.",
             "type" : "number"
           },
           "transparent" : {
@@ -10621,7 +10672,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out."
+      "summary" : "Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look finishes the shot in a ready look, such as cinema, noir or dreamy, uses it in renders and returns a quick picture; light and objects stay as they are. It replaces the graph. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render returns the picture of any node, or writes it to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out."
     },
     {
       "changes" : false,
@@ -10704,6 +10755,10 @@
           "samples" : {
             "description" : "Raster samples: 1 or 4.",
             "type" : "integer"
+          },
+          "sceneGlow" : {
+            "description" : "Path tracer: the scene's glow, as in the live view. Default from the project, or true.",
+            "type" : "boolean"
           },
           "shots" : {
             "description" : "For create.",
@@ -10794,7 +10849,7 @@
             "type" : "array"
           },
           "shutter" : {
-            "description" : "Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.",
+            "description" : "Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.",
             "type" : "number"
           },
           "spp" : {
@@ -11523,7 +11578,7 @@
             "type" : "integer"
           },
           "match" : {
-            "description" : "Show only objects whose name contains this text, or that have this id or kind (mesh, light, camera, empty).",
+            "description" : "Only objects with this text in their name, or this id or kind (mesh, light, camera, empty).",
             "type" : "string"
           },
           "offset" : {
@@ -11533,7 +11588,7 @@
         },
         "type" : "object"
       },
-      "summary" : "See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full."
+      "summary" : "See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come as an overview. Use match to see chosen objects in full."
     },
     {
       "changes" : false,
@@ -11577,7 +11632,7 @@
             "type" : "boolean"
           },
           "depth" : {
-            "description" : "Plane depth in meters.",
+            "description" : "Plane, in meters.",
             "type" : "number"
           },
           "divisions" : {
@@ -11589,7 +11644,7 @@
             "type" : "boolean"
           },
           "height" : {
-            "description" : "Cylinder or cone height in meters.",
+            "description" : "Cylinder or cone, in meters.",
             "type" : "number"
           },
           "kind" : {
@@ -11607,7 +11662,7 @@
             "type" : "string"
           },
           "majorRadius" : {
-            "description" : "Torus ring radius in meters.",
+            "description" : "Torus ring, in meters.",
             "type" : "number"
           },
           "material" : {
@@ -11615,11 +11670,11 @@
             "type" : "string"
           },
           "minorRadius" : {
-            "description" : "Torus tube radius in meters.",
+            "description" : "Torus tube, in meters.",
             "type" : "number"
           },
           "minorSegments" : {
-            "description" : "Segments around the torus tube.",
+            "description" : "Around the torus tube.",
             "type" : "integer"
           },
           "name" : {
@@ -11627,15 +11682,15 @@
             "type" : "string"
           },
           "radius" : {
-            "description" : "Radius in meters (sphere, cylinder, cone bottom, torus major).",
+            "description" : "Meters: sphere, cylinder, cone bottom, torus major.",
             "type" : "number"
           },
           "radiusBottom" : {
-            "description" : "Cone bottom radius in meters.",
+            "description" : "Cone, in meters.",
             "type" : "number"
           },
           "radiusTop" : {
-            "description" : "Cone top radius in meters.",
+            "description" : "Cone, in meters.",
             "type" : "number"
           },
           "rings" : {
@@ -11643,7 +11698,7 @@
             "type" : "integer"
           },
           "rotationDegrees" : {
-            "description" : "Euler XYZ [rx,ry,rz] in degrees.",
+            "description" : "Euler XYZ [rx,ry,rz].",
             "items" : {
               "type" : "number"
             },
@@ -11668,11 +11723,11 @@
             "description" : "[sx,sy,sz] or one number."
           },
           "segX" : {
-            "description" : "Plane X subdivisions.",
+            "description" : "Plane, along X.",
             "type" : "integer"
           },
           "segZ" : {
-            "description" : "Plane Z subdivisions.",
+            "description" : "Plane, along Z.",
             "type" : "integer"
           },
           "segments" : {
@@ -11696,7 +11751,7 @@
             "description" : "Cube size [x,y,z] or one number, or plane size."
           },
           "translation" : {
-            "description" : "Place [x,y,z] in meters.",
+            "description" : "[x,y,z] in meters.",
             "items" : {
               "type" : "number"
             },
@@ -11705,7 +11760,7 @@
             "type" : "array"
           },
           "width" : {
-            "description" : "Plane width in meters.",
+            "description" : "Plane, in meters.",
             "type" : "number"
           }
         },
@@ -11722,11 +11777,11 @@
       "settings" : {
         "properties" : {
           "farClip" : {
-            "description" : "Far clip distance in meters (default 1000).",
+            "description" : "Meters (default 1000).",
             "type" : "number"
           },
           "focalLengthMM" : {
-            "description" : "35mm-equivalent focal length in mm (default 36).",
+            "description" : "As for 35 mm film (default 36).",
             "type" : "number"
           },
           "name" : {
@@ -11734,7 +11789,7 @@
             "type" : "string"
           },
           "nearClip" : {
-            "description" : "Near clip distance in meters (default 0.05).",
+            "description" : "Meters (default 0.05).",
             "type" : "number"
           },
           "orthographicWidth" : {
@@ -11778,7 +11833,7 @@
             "type" : "boolean"
           },
           "color" : {
-            "description" : "Linear RGB color [r,g,b] (default [1,1,1]).",
+            "description" : "Linear [r,g,b] (default [1,1,1]).",
             "items" : {
               "type" : "number"
             },
@@ -11787,15 +11842,15 @@
             "type" : "array"
           },
           "height" : {
-            "description" : "Area: height in meters (default 1.5).",
+            "description" : "Area: meters (default 1.5).",
             "type" : "number"
           },
           "innerConeDegrees" : {
-            "description" : "Spot: inner cone in degrees (default 20).",
+            "description" : "Spot (default 20).",
             "type" : "number"
           },
           "intensity" : {
-            "description" : "Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.",
+            "description" : "Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene.",
             "type" : "number"
           },
           "kind" : {
@@ -11813,7 +11868,7 @@
             "type" : "string"
           },
           "outerConeDegrees" : {
-            "description" : "Spot: outer cone in degrees (default 35).",
+            "description" : "Spot (default 35).",
             "type" : "number"
           },
           "position" : {
@@ -11839,7 +11894,7 @@
             "type" : "array"
           },
           "width" : {
-            "description" : "Area: width in meters (default 2).",
+            "description" : "Area: meters (default 2).",
             "type" : "number"
           }
         },
@@ -11857,7 +11912,7 @@
             "type" : "string"
           },
           "rotationDegrees" : {
-            "description" : "Euler XYZ rotation [rx,ry,rz] in degrees.",
+            "description" : "Euler XYZ [rx,ry,rz].",
             "items" : {
               "type" : "number"
             },
@@ -11879,7 +11934,7 @@
                 "type" : "array"
               }
             ],
-            "description" : "Scale [sx,sy,sz] or uniform scalar."
+            "description" : "[sx,sy,sz] or one number."
           },
           "translation" : {
             "description" : "Translation [x,y,z] in meters.",
@@ -11893,7 +11948,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Add an empty hierarchy/pivot null object."
+      "summary" : "Add an empty, a null object as pivot or parent."
     },
     {
       "changes" : true,
@@ -11905,11 +11960,11 @@
             "type" : "string"
           },
           "relative" : {
-            "description" : "If true, apply as delta relative to current transform (default false).",
+            "description" : "Add to the current values (default false).",
             "type" : "boolean"
           },
           "rotationDegrees" : {
-            "description" : "Euler XYZ rotation [rx,ry,rz] in degrees.",
+            "description" : "Euler XYZ [rx,ry,rz].",
             "items" : {
               "type" : "number"
             },
@@ -11931,7 +11986,7 @@
                 "type" : "array"
               }
             ],
-            "description" : "Scale [sx,sy,sz] or uniform scalar."
+            "description" : "[sx,sy,sz] or one number."
           },
           "translation" : {
             "description" : "Translation [x,y,z] in meters.",
@@ -11948,7 +12003,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Set or offset an object's translation, rotationDegrees, and/or scale."
+      "summary" : "Set or offset an object's translation, rotationDegrees or scale."
     },
     {
       "changes" : true,
@@ -11956,7 +12011,7 @@
       "settings" : {
         "properties" : {
           "alongside" : {
-            "description" : "More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.",
+            "description" : "More objects to copy along, such as a horse with its rider, so the copies stay together.",
             "items" : {
               "description" : "Object name or UUID.",
               "type" : "string"
@@ -11964,19 +12019,19 @@
             "type" : "array"
           },
           "linked" : {
-            "description" : "Share base mesh data with source object (default false).",
+            "description" : "Share the mesh with the original (default false).",
             "type" : "boolean"
           },
           "newName" : {
-            "description" : "Optional name for the duplicated object.",
+            "description" : "Name of the copy.",
             "type" : "string"
           },
           "object" : {
-            "description" : "Object name or UUID to duplicate.",
+            "description" : "Object name or UUID.",
             "type" : "string"
           },
           "offset" : {
-            "description" : "How far to move the copy [dx,dy,dz] in meters (default: not at all).",
+            "description" : "Move the copy by [dx,dy,dz] meters (default 0).",
             "items" : {
               "type" : "number"
             },
@@ -11990,7 +12045,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword."
+      "summary" : "Duplicate an object. Without offset the copy stands on the original. A character gets bones and moves of its own and brings hair, clothes and what is attached, such as a sword."
     },
     {
       "changes" : true,
@@ -12002,14 +12057,14 @@
             "type" : "string"
           },
           "parent" : {
-            "description" : "New parent object name/UUID, or null to unparent to root.",
+            "description" : "Name or UUID of the new parent, or null for the root.",
             "type" : [
               "string",
               "null"
             ]
           },
           "preserveWorld" : {
-            "description" : "Preserve world-space placement (default true).",
+            "description" : "Keep its place in the world (default true).",
             "type" : "boolean"
           }
         },
@@ -12018,7 +12073,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Reparent an object under another object (or null for scene root) while optionally preserving world transform."
+      "summary" : "Put an object under a new parent, or at the root of the scene."
     },
     {
       "changes" : true,
@@ -12026,7 +12081,7 @@
       "settings" : {
         "properties" : {
           "keepChildren" : {
-            "description" : "Preserve children by reparenting them (default false).",
+            "description" : "Keep the children and move them up (default false).",
             "type" : "boolean"
           },
           "object" : {
@@ -12039,7 +12094,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Delete an object (and optionally preserve its children by reparenting them upward)."
+      "summary" : "Delete an object, with its children or without."
     },
     {
       "changes" : true,
@@ -12158,7 +12213,7 @@
       "settings" : {
         "properties" : {
           "angleToleranceDegrees" : {
-            "description" : "Angle tolerance when using faceDirection (default 35).",
+            "description" : "Tolerance for faceDirection (default 35).",
             "type" : "number"
           },
           "customDirection" : {
@@ -12186,7 +12241,7 @@
             "type" : "array"
           },
           "individual" : {
-            "description" : "Extrude each face separately along its own normal. Omit customDirection. Default false.",
+            "description" : "Each face along its own normal, without customDirection (default false).",
             "type" : "boolean"
           },
           "object" : {
@@ -12212,7 +12267,7 @@
       "settings" : {
         "properties" : {
           "angleToleranceDegrees" : {
-            "description" : "Angle tolerance when using faceDirection (default 35).",
+            "description" : "Tolerance for faceDirection (default 35).",
             "type" : "number"
           },
           "depth" : {
@@ -12495,11 +12550,11 @@
       "settings" : {
         "properties" : {
           "angleDegrees" : {
-            "description" : "Bevel: smallest angle in degrees (default 30).",
+            "description" : "Bevel: smallest angle (default 30).",
             "type" : "number"
           },
           "axis" : {
-            "description" : "Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x).",
+            "description" : "Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x).",
             "enum" : [
               "x",
               "y",
@@ -12508,7 +12563,7 @@
             "type" : "string"
           },
           "bidirectional" : {
-            "description" : "Try both projection directions (default true).",
+            "description" : "Project both ways (default true).",
             "type" : "boolean"
           },
           "bisect" : {
@@ -12546,7 +12601,7 @@
             "type" : "boolean"
           },
           "curveOffset" : {
-            "description" : "curve and curveArray: meters along the curve before the start (default 0).",
+            "description" : "curve, curveArray: meters before the start (default 0).",
             "type" : "number"
           },
           "deformMode" : {
@@ -12559,7 +12614,7 @@
             "type" : "string"
           },
           "distance" : {
-            "description" : "curveArray: meters between copies with distance spacing (default 1).",
+            "description" : "curveArray: meters, with distance spacing (default 1).",
             "type" : "number"
           },
           "enabled" : {
@@ -12703,7 +12758,7 @@
             "type" : "boolean"
           },
           "points" : {
-            "description" : "Bevel: cut the corners where edges meet instead of the edges (default false).",
+            "description" : "Bevel: cut corners instead of edges (default false).",
             "type" : "boolean"
           },
           "preserveBoundaries" : {
@@ -12711,7 +12766,7 @@
             "type" : "boolean"
           },
           "profile" : {
-            "description" : "Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.",
+            "description" : "Bevel: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.",
             "type" : "number"
           },
           "ratio" : {
@@ -12723,11 +12778,11 @@
             "type" : "boolean"
           },
           "rollDegrees" : {
-            "description" : "curve and curveArray: turn around the curve in degrees (default 0).",
+            "description" : "curve, curveArray: turn around the curve (default 0).",
             "type" : "number"
           },
           "rotationDegrees" : {
-            "description" : "Array: turn per copy [rx,ry,rz] in degrees.",
+            "description" : "Array: turn per copy [rx,ry,rz].",
             "items" : {
               "type" : "number"
             },
@@ -12753,7 +12808,7 @@
             "type" : "integer"
           },
           "segments" : {
-            "description" : "Bevel: segment count (default 2).",
+            "description" : "Bevel: default 2.",
             "type" : "integer"
           },
           "solidifyOffset" : {
@@ -12761,7 +12816,7 @@
             "type" : "number"
           },
           "spacing" : {
-            "description" : "curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.",
+            "description" : "curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve.",
             "enum" : [
               "count",
               "distance",
@@ -12790,11 +12845,11 @@
             "type" : "string"
           },
           "targetObject" : {
-            "description" : "Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID.",
+            "description" : "Target mesh of boolean, shrinkwrap or transfer, or the curve to follow. Name or UUID.",
             "type" : "string"
           },
           "thickness" : {
-            "description" : "Solidify: shell thickness in meters (default 0.05).",
+            "description" : "Solidify: meters (default 0.05).",
             "type" : "number"
           },
           "transferChannel" : {
@@ -12812,7 +12867,7 @@
             "type" : "integer"
           },
           "voxelSize" : {
-            "description" : "Remesh: voxel size in meters (default 0.08).",
+            "description" : "Remesh: meters (default 0.08).",
             "type" : "number"
           },
           "weldCenter" : {
@@ -12820,11 +12875,11 @@
             "type" : "boolean"
           },
           "weldTolerance" : {
-            "description" : "Mirror: how close points join, in meters (default 0.001).",
+            "description" : "Mirror: joins points this near, in meters (default 0.001).",
             "type" : "number"
           },
           "width" : {
-            "description" : "Bevel: width in meters (default 0.05).",
+            "description" : "Bevel: meters (default 0.05).",
             "type" : "number"
           }
         },
@@ -12834,7 +12889,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object."
+      "summary" : "Add a non-destructive modifier to a mesh object. See kind."
     },
     {
       "changes" : true,
@@ -12961,18 +13016,18 @@
       "settings" : {
         "properties" : {
           "baseColor" : {
-            "description" : "Linear RGBA [r,g,b,a] or RGB [r,g,b].",
+            "description" : "Linear [r,g,b] or [r,g,b,a].",
             "items" : {
               "type" : "number"
             },
             "type" : "array"
           },
           "clearcoat" : {
-            "description" : "Clearcoat factor in [0, 1].",
+            "description" : "Clearcoat, 0 to 1.",
             "type" : "number"
           },
           "clearcoatRoughness" : {
-            "description" : "Clearcoat roughness in [0, 1].",
+            "description" : "Clearcoat roughness, 0 to 1.",
             "type" : "number"
           },
           "dispersion" : {
@@ -12980,11 +13035,11 @@
             "type" : "number"
           },
           "doubleSided" : {
-            "description" : "Render both sides of faces (default false).",
+            "description" : "Default false.",
             "type" : "boolean"
           },
           "emissive" : {
-            "description" : "Linear RGB emissive radiance [r,g,b].",
+            "description" : "Linear [r,g,b].",
             "items" : {
               "type" : "number"
             },
@@ -13001,11 +13056,11 @@
             "type" : "number"
           },
           "iridescenceThicknessNM" : {
-            "description" : "Thin-film thickness in nanometers [100..1200] (default 420.0).",
+            "description" : "Film thickness in nanometers, 100 to 1200 (default 420).",
             "type" : "number"
           },
           "metallic" : {
-            "description" : "Metallic factor in [0, 1].",
+            "description" : "Metallic, 0 to 1.",
             "type" : "number"
           },
           "name" : {
@@ -13031,7 +13086,7 @@
             "type" : "string"
           },
           "roughness" : {
-            "description" : "Roughness factor in [0, 1].",
+            "description" : "Roughness, 0 to 1.",
             "type" : "number"
           },
           "subsurface" : {
@@ -13039,7 +13094,7 @@
             "type" : "number"
           },
           "subsurfaceColor" : {
-            "description" : "Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).",
+            "description" : "Linear [r,g,b] (default [1, 0.42, 0.22]).",
             "items" : {
               "type" : "number"
             },
@@ -13048,7 +13103,7 @@
             "type" : "array"
           },
           "surfacePattern" : {
-            "description" : "Built-in surface pattern that needs no texture (default 'none').",
+            "description" : "Pattern that needs no texture (default none).",
             "enum" : [
               "none",
               "marble",
@@ -13095,7 +13150,7 @@
             "type" : "string"
           },
           "tintDepth" : {
-            "description" : "How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).",
+            "description" : "How far light travels in clear material to get the base color, in scene units: thin honey pale, deep honey dark. 0 tints only the surface (default).",
             "type" : "number"
           },
           "transmission" : {
@@ -13113,7 +13168,7 @@
       "settings" : {
         "properties" : {
           "material" : {
-            "description" : "Material name or UUID, or null to unassign.",
+            "description" : "Material name or UUID, or null for none.",
             "type" : [
               "string",
               "null"
@@ -13124,7 +13179,7 @@
             "type" : "string"
           },
           "slot" : {
-            "description" : "Material slot index (default 0).",
+            "description" : "Slot index (default 0).",
             "type" : "integer"
           }
         },
@@ -13133,7 +13188,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Assign a material (by name or UUID, or null to clear) to an object's material slot."
+      "summary" : "Give a slot of an object a material."
     },
     {
       "changes" : true,
@@ -13145,7 +13200,7 @@
             "type" : "number"
           },
           "backgroundColor" : {
-            "description" : "Linear RGB background color [r,g,b].",
+            "description" : "Background, linear [r,g,b].",
             "items" : {
               "type" : "number"
             },
@@ -13154,23 +13209,27 @@
             "type" : "array"
           },
           "exposureStops" : {
-            "description" : "Exposure compensation in EV stops.",
+            "description" : "Exposure in EV stops.",
             "type" : "number"
           },
+          "fullSkyLight" : {
+            "description" : "Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies.",
+            "type" : "boolean"
+          },
           "hdriBackgroundBlur" : {
-            "description" : "HDRI skybox blur factor in [0, 1].",
+            "description" : "HDRI blur, 0 to 1.",
             "type" : "number"
           },
           "hdriRotationDegrees" : {
-            "description" : "HDRI dome azimuth rotation in degrees.",
+            "description" : "HDRI turn in degrees.",
             "type" : "number"
           },
           "hdriVisibleInBackground" : {
-            "description" : "Display HDRI dome in the background.",
+            "description" : "Show the HDRI in the background.",
             "type" : "boolean"
           },
           "preset" : {
-            "description" : "Environment lighting preset.",
+            "description" : "Lighting preset.",
             "enum" : [
               "studio",
               "daylight",
@@ -13200,7 +13259,7 @@
             "type" : "boolean"
           },
           "waterLight" : {
-            "description" : "Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.",
+            "description" : "Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33.",
             "type" : "number"
           }
         },
@@ -13743,7 +13802,7 @@
       "settings" : {
         "properties" : {
           "aovDir" : {
-            "description" : "Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff.",
+            "description" : "Folder for path tracer passes: albedo, normal and depth (PNG), beauty-linear.tiff.",
             "type" : "string"
           },
           "apertureFStop" : {
@@ -13819,6 +13878,10 @@
             "description" : "For raster: 1 or 4 (default 1).",
             "type" : "integer"
           },
+          "sceneGlow" : {
+            "description" : "Path tracer: the scene's glow. Default from the project, or true.",
+            "type" : "boolean"
+          },
           "shadingMode" : {
             "description" : "Default sceneLit.",
             "enum" : [
@@ -13831,7 +13894,7 @@
             "type" : "string"
           },
           "shutter" : {
-            "description" : "Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.",
+            "description" : "Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.",
             "type" : "number"
           },
           "size" : {
@@ -13883,11 +13946,11 @@
             "type" : "string"
           },
           "frame" : {
-            "description" : "Animation frame to render (default 0).",
+            "description" : "Default 0.",
             "type" : "integer"
           },
           "height" : {
-            "description" : "Whole height in pixels (default 1024).",
+            "description" : "Pixels (default 1024).",
             "type" : "integer"
           },
           "includeBase64Image" : {
@@ -13895,7 +13958,7 @@
             "type" : "boolean"
           },
           "outputPath" : {
-            "description" : "Optional file path to save the contact sheet PNG.",
+            "description" : "File path for the PNG.",
             "type" : "string"
           },
           "samples" : {
@@ -13903,7 +13966,7 @@
             "type" : "integer"
           },
           "shadingMode" : {
-            "description" : "Shading mode (default sceneLit).",
+            "description" : "Default sceneLit.",
             "enum" : [
               "wireframe",
               "solid",
@@ -13913,7 +13976,7 @@
             "type" : "string"
           },
           "width" : {
-            "description" : "Whole width in pixels (default 1024).",
+            "description" : "Pixels (default 1024).",
             "type" : "integer"
           }
         },
@@ -13997,8 +14060,12 @@
             "description" : "Samples per pixel: 1 or 4 (default 1).",
             "type" : "integer"
           },
+          "sceneGlow" : {
+            "description" : "Path tracer: the scene's glow, as in the live view. Default from the project, or true.",
+            "type" : "boolean"
+          },
           "shadingMode" : {
-            "description" : "Shading mode (default sceneLit).",
+            "description" : "Default sceneLit.",
             "enum" : [
               "wireframe",
               "solid",
@@ -14008,7 +14075,7 @@
             "type" : "string"
           },
           "shutter" : {
-            "description" : "Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.",
+            "description" : "Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.",
             "type" : "number"
           },
           "spp" : {
@@ -14037,26 +14104,26 @@
       "settings" : {
         "properties" : {
           "allowLoss" : {
-            "description" : "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).",
+            "description" : "Approved losses: lighting, optics, materials, animation, hierarchy or all.",
             "items" : {
               "type" : "string"
             },
             "type" : "array"
           },
           "blinking" : {
-            "description" : "Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.",
+            "description" : "Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.",
             "type" : "boolean"
           },
           "motionPivots" : {
-            "description" : "Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.",
+            "description" : "Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges.",
             "type" : "boolean"
           },
           "outputPath" : {
-            "description" : "Destination .glb file path.",
+            "description" : "Path of the .glb file.",
             "type" : "string"
           },
           "overwrite" : {
-            "description" : "Overwrite existing file (default true).",
+            "description" : "Default true.",
             "type" : "boolean"
           },
           "poseFrame" : {
@@ -14069,7 +14136,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export."
+      "summary" : "Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export."
     },
     {
       "changes" : false,
@@ -14077,7 +14144,7 @@
       "settings" : {
         "properties" : {
           "allowLoss" : {
-            "description" : "Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).",
+            "description" : "Approved losses: lighting, optics, materials, animation, hierarchy or all.",
             "items" : {
               "type" : "string"
             },
@@ -14096,7 +14163,7 @@
             "type" : "string"
           },
           "overwrite" : {
-            "description" : "Overwrite existing file (default true).",
+            "description" : "Default true.",
             "type" : "boolean"
           }
         },
@@ -14113,14 +14180,14 @@
       "settings" : {
         "properties" : {
           "allowLoss" : {
-            "description" : "Approved loss codes if any (e.g. optics, animation, or all).",
+            "description" : "Approved losses, such as optics, animation or all.",
             "items" : {
               "type" : "string"
             },
             "type" : "array"
           },
           "includeAnimation" : {
-            "description" : "Include active animation clip timeSamples (default true).",
+            "description" : "With the active clip (default true).",
             "type" : "boolean"
           },
           "outputPath" : {
@@ -14128,7 +14195,7 @@
             "type" : "string"
           },
           "overwrite" : {
-            "description" : "Overwrite existing file (default true).",
+            "description" : "Default true.",
             "type" : "boolean"
           }
         },
@@ -14137,7 +14204,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package."
+      "summary" : "Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit."
     },
     {
       "changes" : true,
@@ -15939,7 +16006,7 @@
       "settings" : {
         "properties" : {
           "bevelRadius" : {
-            "description" : "Radius of the rounded edges in meters (default 0.22).",
+            "description" : "Meters (default 0.22).",
             "type" : "number"
           },
           "depth" : {
@@ -15959,7 +16026,7 @@
             "type" : "string"
           },
           "rotationDegrees" : {
-            "description" : "Euler XYZ [rx,ry,rz] in degrees.",
+            "description" : "Euler XYZ [rx,ry,rz].",
             "items" : {
               "type" : "number"
             },
@@ -15981,7 +16048,7 @@
             "type" : "integer"
           },
           "translation" : {
-            "description" : "Place [x,y,z] in meters.",
+            "description" : "[x,y,z] in meters.",
             "items" : {
               "type" : "number"
             },
@@ -16611,23 +16678,23 @@
       "settings" : {
         "properties" : {
           "azimuthDegrees" : {
-            "description" : "Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32).",
+            "description" : "Angle around +Y (0 = front, +Z; 35 = front right; default 32).",
             "type" : "number"
           },
           "camera" : {
-            "description" : "Camera to change, by name or UUID. Without it a new one is made.",
+            "description" : "Camera name or UUID. Without it, a new one.",
             "type" : "string"
           },
           "distanceScale" : {
-            "description" : "Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.",
+            "description" : "Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says.",
             "type" : "number"
           },
           "elevationDegrees" : {
-            "description" : "Angle above the ground in degrees (-60 to 85, default 24).",
+            "description" : "Angle above the ground (-60 to 85, default 24).",
             "type" : "number"
           },
           "focalLengthMM" : {
-            "description" : "Focal length in mm (default 50).",
+            "description" : "Default 50.",
             "type" : "number"
           },
           "name" : {
@@ -16648,7 +16715,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field."
+      "summary" : "Point a camera at chosen objects, or all visible meshes, so that everything is inside the picture. Returns the focusDistance for depth of field."
     },
     {
       "changes" : false,
@@ -22111,7 +22178,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean')."
+      "summary" : "Replaces the scene's sky, light and haze, and its tone mapping, film colors, glare and grain, with one ready mood ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). To finish the picture and keep the light, use composite_graph."
     },
     {
       "changes" : true,

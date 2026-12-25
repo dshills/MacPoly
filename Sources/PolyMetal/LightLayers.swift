@@ -62,7 +62,7 @@ public final class LightLayerPicture: Sendable {
     public static let largestPixelCount = 4096 * 2160
 
     public let width, height: Int
-    /// Linear light with alpha, cleaned like the picture that Render saves.
+    /// Linear light with alpha, cleaned like the picture that Render saves, before the glow of the scene.
     public let beauty: [SIMD4<Float>]
     let albedo, normal: [SIMD4<Float>]
     let depth: [Float]
@@ -123,7 +123,7 @@ public final class LightLayerPicture: Sendable {
         }
     }
 
-    /// Traces the picture once and splits it. The whole picture is the one that Render saves with the same settings, before ink lines.
+    /// Traces the picture once and splits it. The whole picture is the one that Render saves with the same settings, before the glow of the scene and ink lines.
     /// With the denoiser on, every layer is cleaned too, and the layers still add up to the picture.
     public static func trace(_ packet: RenderPacket, width: Int, height: Int, settings: PathTracerSettings, transparentBackground: Bool = false,
                              with tracer: MetalPathTracer, isCancelled: @Sendable () -> Bool = { false },
@@ -215,7 +215,7 @@ public final class LightLayerPicture: Sendable {
     // MARK: Files
 
     /// The picture with the chosen layers for a compositing app, in full range. Layers without light are black, so every file has the same ones.
-    /// Surface colors, directions and distances come along.
+    /// Surface colors, directions and distances come along. The glow of the scene is left to the compositing, or the layers would not add up.
     public func film(_ layers: [LightLayer] = LightLayer.allCases) -> LinearFilm {
         var film = CompositeIO.film(width: width, height: height, pixels: beauty)
         film.setRGB("ViewLayer.Albedo", albedo)
@@ -227,22 +227,24 @@ public final class LightLayerPicture: Sendable {
 }
 
 extension MetalPathTracer {
-    /// The whole picture as Render saves it, or one layer in the same exposure and color on black.
-    public func finishedPNG(_ picture: LightLayerPicture, layer: LightLayer? = nil, look packet: RenderPacket, transparentBackground: Bool = false) throws -> Data {
+    /// The whole picture as Render saves it, or one layer in the same exposure and color on black. The glow of the scene is only in the whole picture.
+    public func finishedPNG(_ picture: LightLayerPicture, layer: LightLayer? = nil, look packet: RenderPacket, sceneGlow: Bool = true,
+                            transparentBackground: Bool = false) throws -> Data {
         let transparent = layer == nil && (transparentBackground || packet.environment.preset == .transparent)
         let pixels = layer.map { picture.plane($0).map { SIMD4($0.x, $0.y, $0.z, 1) } } ?? picture.beauty
         return try OffscreenRenderer.encodeSRGBPNG(
-            rgba8Bytes: display(pixels, width: picture.width, height: picture.height, look: packet, transparentBackground: transparent, isPart: layer != nil),
+            rgba8Bytes: display(pixels, width: picture.width, height: picture.height, look: packet, sceneGlow: sceneGlow, transparentBackground: transparent, isPart: layer != nil),
             width: picture.width, height: picture.height, transparentBackground: transparent)
     }
 
     /// Writes the picture and the chosen layers that show something into a folder, named by their titles.
-    public func writePictures(_ picture: LightLayerPicture, layers: [LightLayer], to folder: URL, look packet: RenderPacket, transparentBackground: Bool = false) throws -> [URL] {
+    public func writePictures(_ picture: LightLayerPicture, layers: [LightLayer], to folder: URL, look packet: RenderPacket, sceneGlow: Bool = true,
+                              transparentBackground: Bool = false) throws -> [URL] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let shown: [LightLayer?] = [nil] + picture.filled.filter(layers.contains)
         return try shown.map { layer in
             let file = folder.appendingPathComponent((layer?.title ?? "Picture") + ".png")
-            try finishedPNG(picture, layer: layer, look: packet, transparentBackground: transparentBackground).write(to: file, options: .atomic)
+            try finishedPNG(picture, layer: layer, look: packet, sceneGlow: sceneGlow, transparentBackground: transparentBackground).write(to: file, options: .atomic)
             return file
         }
     }

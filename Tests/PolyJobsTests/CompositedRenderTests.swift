@@ -97,6 +97,8 @@ final class CompositedRenderTests: XCTestCase {
         var effects = plain
         effects.environment.postProcess = PostProcessSettings(ssaoEnabled: true, bloomEnabled: true, bloomThreshold: 0.3, fxaaEnabled: true, vignetteIntensity: 0.4,
                                                               toneMapper: .aces, anamorphicGlare: 0.6, chromaticAberration: 0.8, filmGrain: 0.3)
+        var glowing = plain
+        glowing.environment.postProcess = PostProcessSettings(bloomEnabled: true, bloomThreshold: 0.3, bloomIntensity: 1, bloomSpread: 0.1)
         var glassy = plain
         for id in glassy.materials.keys { glassy.materials[id]?.baseColorFactor.w = 0.5; glassy.materials[id]?.alphaMode = .blend }
         var film = plain
@@ -107,13 +109,13 @@ final class CompositedRenderTests: XCTestCase {
         preset.environment.preset = .transparent
         return [("plain", plain, false), ("transparent", plain, true), ("effects", effects, false), ("transparent effects", effects, true), ("see-through", glassy, false),
                 ("see-through transparent", glassy, true), ("film view", film, false), ("transparent film view", film, true), ("film view effects", filmEffects, false),
-                ("transparent backdrop", preset, false)]
+                ("transparent backdrop", preset, false), ("glow", glowing, false)]
     }
 
     func testStraightGraphKeepsTheBytesOfQuickPictures() throws {
         let engine = try CompositeFixture.quick.get()
         let composited = CompositedFrameBackend(wrapping: engine)
-        XCTAssertEqual(try Set(scenes().map { try CompositeFixture.render($0.scene, engine, transparent: $0.transparent) }).count, 10, "Every variant must show")
+        XCTAssertEqual(try Set(scenes().map { try CompositeFixture.render($0.scene, engine, transparent: $0.transparent) }).count, 11, "Every variant must show")
         for (name, scene, transparent) in try scenes() {
             for samples in [1, 4] {
                 let expected = try CompositeFixture.render(scene, engine, width: 97, height: 61, samples: samples, transparent: transparent)

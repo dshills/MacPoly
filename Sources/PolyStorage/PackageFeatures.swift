@@ -65,6 +65,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case realSize = "real-size.v1"
     case tintDepth = "tint-depth.v1"
     case animeLook = "anime-look.v1"
+    case variedCopies = "varied-copies.v1"
     case surfaceAging = "surface-aging.v1"
     case vertexGroups = "vertex-groups.v1"
     case particles = "particles.v1"
@@ -103,6 +104,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case starryNight = "starry-night.v1"
     case softAurora = "soft-aurora.v1"
     case waterLight = "water-light.v1"
+    case fullSkyLight = "full-sky-light.v1"
     case boneGroups = "bone-groups.v1"
 
     public var minimumReader: String {
@@ -110,7 +112,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .fullSkyLight, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -157,6 +159,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .starryNight: return "Show stars and a moon in a calculated night sky."
         case .softAurora: return "Keep the northern lights gentle."
         case .waterLight: return "Keep the light patterns under water."
+        case .fullSkyLight: return "Give final pictures all the light of a sun in the sky."
         case .faceShapes: return "Keep faces adjustable."
         case .ruffles: return "Keep ruffles adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
@@ -165,6 +168,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .tintDepth: return "Color clear materials by how deep the light goes, as in honey."
         case .animeLook: return "Draw materials with clean tones and ink lines."
+        case .variedCopies: return "Give copies that share a material slightly different looks."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .keySets: return "Keep the key sets that were made in the project."
         case .colorLinks: return "Keep which materials are a shade of another one, such as brows of the hair."
@@ -378,6 +382,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.environment.sunSky?.starryNight == true { features.append(.starryNight) }
         if snapshot.environment.showsSoftAurora { features.append(.softAurora) }
         if snapshot.environment.waterLight != 0 { features.append(.waterLight) }
+        if snapshot.environment.fullSkyLight { features.append(.fullSkyLight) }
         try snapshot.validateActions()
         if snapshot.clips.values.contains(where: { $0.action != nil }) { features.append(.layeredActions) }
         if snapshot.usesAnimationEditing { features.append(.animationEditing) }
@@ -463,6 +468,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
         if snapshot.materials.values.contains(where: { $0.tintDepth != 0 }) { features.append(.tintDepth) }
         if snapshot.materials.values.contains(where: { $0.anime != nil }) { features.append(.animeLook) }
+        if snapshot.materials.values.contains(where: { $0.copyVariety != nil }) { features.append(.variedCopies) }
         if snapshot.materials.values.contains(where: { $0.colorLink != nil }) { features.append(.colorLinks) }
         var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
         // Groups of the library can need a newer version even when no object uses them.

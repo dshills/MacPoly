@@ -39,7 +39,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Shapes that combine:** Cut, join, repair, bend, repeat and rebuild shapes. See [Shape with modifiers](#shape-with-modifiers) and [Quad Remesh and Quad Draw](RETOPOLOGY.md).
 - **Characters:** Ready figures with moves, or your own with bones. See [Rig and pose a character](#rig-and-pose-a-character).
 - **Smoke, fire and fog:** They are in the **Add** panel. See [Smoke, fire and fog](VOLUMES.md).
-- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur.
+- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur. It shows the glow of the scene as the view does. Turn off **Scene glow** to leave it out. A glow without extra reach is as wide as in a view 1,080 pixels high.
 - **Many files at once:** **File > Deliver Asset Package** makes a folder with GLB, USDZ and OBJ. It never replaces a folder that is already there.
 - **AI agents:** Connect one in **Settings > Agents**, then watch it build, pause it or take over. See [Agents and MCP](MCP.md).
 
@@ -134,7 +134,7 @@ Under **More Options**, existing files are kept unless you choose to replace the
 
 With **Realistic** chosen, open **Finish the Footage → Light Layers…** in **Render**. MacPoly renders a small picture and shows its light in parts: matte light, reflections, light through glass, glow and sky, and fog and smoke. Together these are the picture. Direct light, bounced light and shadow show the same light in another way.
 
-Click a layer to see it alone, tick the ones you need, and choose **Save Layers…**. An EXR file keeps the full range of light for a compositing app, and a folder of PNG files is easy to look at. Pictures up to 4096 by 2160 pixels can be split. Ink lines are drawn on the whole PNG picture only.
+Click a layer to see it alone, tick the ones you need, and choose **Save Layers…**. An EXR file keeps the full range of light for a compositing app, and a folder of PNG files is easy to look at. Pictures up to 4096 by 2160 pixels can be split. Ink lines and the scene glow are on the whole PNG picture only, so add glow in your compositing app if you use the EXR file.
 
 The compositing canvas reads the same layers. On a card that shows a render, choose one instead of **Picture**, such as **Reflections** or **Fog and Smoke**. See [Compositing](COMPOSITING.md).
 
@@ -166,6 +166,8 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 **Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md). Dust, drips, fingerprints and wetness have one slider each.
 
 **Real Size** keeps a material true to life on every object: a brick stays as long as a brick. See [Real materials](REAL_MATERIALS.md).
+
+**Vary the Copies** gives bricks, planks and stones that share a material a slightly different tone and shine each, so a wall does not look stamped.
 
 ### Build shapes from nodes
 

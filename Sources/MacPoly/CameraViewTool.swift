@@ -37,7 +37,7 @@ final class CameraViewTool {
 
     /// The camera that the canvas looks through.
     func active(in editor: DocumentEditorState) -> ObjectID? {
-        guard editor.workspace != .render, let id = editor.editorCamera.activeSceneCameraID,
+        guard editor.workspace != .render, let id = editor.viewedCameraID,
               editor.snapshot.objects[id]?.kind.cameraData != nil else { return nil }
         return id
     }

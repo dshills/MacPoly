@@ -55,8 +55,8 @@ struct StudioGuideBar: View {
         } else if editor.curve.isAdjusting {
             now.curve = .adjusting
         } else if editor.curve.owns(editor) { now.curve = .editing(editor.curves.situation(editor)) }
-        now.viewingCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.name }
-        now.movesCamera = editor.editorCamera.activeSceneCameraID.flatMap { editor.snapshot.objects[$0]?.kind.cameraData?.lockedToView } ?? false
+        now.viewingCamera = editor.viewedCameraID.flatMap { editor.snapshot.objects[$0]?.name }
+        now.movesCamera = editor.viewedCameraID.flatMap { editor.snapshot.objects[$0]?.kind.cameraData?.lockedToView } ?? false
         now.isPainting = editor.isTexturePaintModeEnabled
         now.isUnwrapping = chrome.surfaceTask == .unwrap
         now.tool = editor.activeGizmoToolDisplayName
@@ -84,6 +84,7 @@ struct StudioGuideBar: View {
     }
 
     var body: some View {
+        let _ = RefreshCount.add("guide")
         HStack(spacing: 14) {
             Text(editor.selectionSummaryText)
                 .font(.system(size: 12, weight: .semibold))
@@ -232,7 +233,7 @@ private struct SceneCount: View {
     }
 
     private var shown: Int? {
-        guard let packet = editor.currentPacket else { return nil }
+        guard let packet = editor.scenePacket else { return nil }
         var total = 0
         for instance in packet.instances where instance.viewportVisible { total += faces(instance, in: packet) }
         for batch in packet.instanceBatches where batch.prototype.viewportVisible { total += faces(batch.prototype, in: packet) * batch.placements.count }

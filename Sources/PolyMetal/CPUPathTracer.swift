@@ -259,6 +259,9 @@ private struct Surface: Sendable {
     var shadeStrength: Float = 0
     var surroundings: Float = 1
     var alpha = AlphaMode.opaque
+    /// How copies differ, see `CopyLooks.settings`, and by how much the pictures move on this one.
+    var copies: UInt32 = 0
+    var slide = SIMD2<Float>.zero
     var code: UInt32 = 0
     init() {}
     init(_ m: MaterialResource, _ id: UInt32) {
@@ -274,6 +277,7 @@ private struct Surface: Sendable {
         shadeStrength = min(1,max(0,Float(m.occlusionStrength)))
         // Under wear the same place holds the picture of the wear.
         if m.realSize?.covered != true, shadeStrength > 0 { shade = m.occlusionTexture }
+        copies = CopyLooks.settings(m)
         code = id
     }
 }
@@ -389,8 +393,8 @@ private struct CPUIntegrator: Sendable {
     }
 
     /// The image and the place on it that a hit shows. Nil without one.
-    private func place(_ binding: TextureBinding, _ hit: CPURayHit) -> (key: ImageID, uv: SIMD2<Float>)? {
-        guard let uv = scene.uv(of:hit,layer:binding.uvLayerID), uv.x.isFinite && uv.y.isFinite else { return nil }
+    private func place(_ binding: TextureBinding, _ hit: CPURayHit, _ slide: SIMD2<Float>) -> (key: ImageID, uv: SIMD2<Float>)? {
+        guard let uv = scene.uv(of:hit,layer:binding.uvLayerID).map({ $0 + slide }), uv.x.isFinite && uv.y.isFinite else { return nil }
         var key = binding.imageID
         if let tiles = binding.udimTiles, uv.x >= 0, uv.x < 10, uv.y >= 0, uv.y < 1000 {
             key = tiles[1001+Int(uv.x)+10*Int(uv.y)] ?? key
@@ -400,19 +404,19 @@ private struct CPUIntegrator: Sendable {
 
     /// Metal and roughness at a hit, from the numbers and the image together. Metal is never see-through.
     private func finish(_ m: inout Surface, _ hit: CPURayHit) {
-        if let binding = m.finish, let (key,uv) = place(binding,hit), let image = finishes[key] {
+        if let binding = m.finish, let (key,uv) = place(binding,hit,m.slide), let image = finishes[key] {
             let value = image.value(at:uv,tile:binding.udimTiles != nil)
             m.rough = max(0.035,m.rough*value.y)
             m.metal *= value.z
         }
         m.glass *= 1-m.metal
-        if let binding = m.shade, let (key,uv) = place(binding,hit), let image = finishes[key] {
+        if let binding = m.shade, let (key,uv) = place(binding,hit,m.slide), let image = finishes[key] {
             m.surroundings = 1 + (image.value(at:uv,tile:binding.udimTiles != nil).x - 1)*m.shadeStrength
         }
     }
 
-    private func texel(_ binding: TextureBinding, _ hit: CPURayHit) -> Pixel {
-        guard let (key,uv) = place(binding,hit), let image = maps[key] else { return .one }
+    private func texel(_ binding: TextureBinding, _ hit: CPURayHit, _ slide: SIMD2<Float>) -> Pixel {
+        guard let (key,uv) = place(binding,hit,slide), let image = maps[key] else { return .one }
         let p = Pixel(image.pixel(atUV:uv))/255
         func linear(_ n: Float) -> Float { n <= 0.04045 ? n/12.92 : pow((n+0.055)/1.055,2.4) }
         return Pixel(linear(p.x),linear(p.y),linear(p.z),p.w)
@@ -672,7 +676,12 @@ private struct CPUIntegrator: Sendable {
             }
             var m = hit.materialID.flatMap { surfaces[$0] } ?? Surface()
             var base = m.tint*hit.tint
-            if let binding = m.texture { base *= texel(binding,hit) }
+            let own = m.copies == 0 ? nil : CopyLook(copy:hit.copy,settings:m.copies)
+            if let own {
+                base *= Pixel(own.color,1)
+                m.slide = SIMD2(own.slide.x,own.slide.y)
+            }
+            if let binding = m.texture { base *= texel(binding,hit,m.slide) }
             let p = o + d*hit.distance
             let skip: Bool
             switch m.alpha {
@@ -688,6 +697,10 @@ private struct CPUIntegrator: Sendable {
             scoreTransmitted(until: p)
             guard bounce < settings.maxBounces || clearStep else { break }
             finish(&m,hit)
+            if let own {
+                base = simd_clamp(base,.zero,.one)
+                m.rough = min(max(m.rough*own.roughness,0.035),1)
+            }
             let color = RGB(base.x,base.y,base.z)
             // The triangle decides which side of the interface we hit.
             // A smoothed normal can point below the facet near silhouettes.

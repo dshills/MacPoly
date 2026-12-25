@@ -77,7 +77,7 @@ extension MCPToolRegistry {
                                                    aspectRatio: Double(width) / Double(height))
             let (picture, files, images) = try renderEngine.withPathTracer { tracer in
                 let picture = try known ?? LightLayerPicture.trace(packet, width: width, height: height, settings: tracing, transparentBackground: transparent, with: tracer)
-                let files = try folder.map { try tracer.writePictures(picture, layers: layers, to: $0, look: packet, transparentBackground: transparent) } ?? []
+                let files = try folder.map { try tracer.writePictures(picture, layers: layers, to: $0, look: packet, sceneGlow: tracing.sceneGlow, transparentBackground: transparent) } ?? []
                 let images = try includesImages ? picture.filled.filter(layers.contains).map { try tracer.finishedPNG(picture, layer: $0, look: packet) } : []
                 return (picture, files, images)
             }

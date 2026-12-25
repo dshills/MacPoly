@@ -255,7 +255,8 @@ internal enum RenderCommand {
 
         let capturedPathTraceOutput = OSAllocatedUnfairLock<PathTraceOutput?>(initialState: nil)
         var chosenTracing = effectiveSettings.pathTracing(samples: options.pathTracerSPP, bounces: options.pathTracerBounces,
-            denoise: options.pathTracerDenoise, fStop: options.pathTracerApertureFStop, focusDistance: options.pathTracerFocusDistance)
+            denoise: options.pathTracerDenoise, fStop: options.pathTracerApertureFStop, focusDistance: options.pathTracerFocusDistance,
+            glow: options.pathTracerGlow)
         if let shutter = options.pathTracerShutter { chosenTracing.motionBlurShutter = shutter }
         let tracing = chosenTracing
         let backend: any FrameRenderBackend

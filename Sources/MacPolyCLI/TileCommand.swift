@@ -21,7 +21,8 @@ struct TileOptions: Equatable, Sendable {
     in calibrated renders. Zero disables clamping and preserves unrestricted HDR.
     Give the same checkpoint directory on restart to reuse verified complete tiles.
     --passes includes transport passes in EXR. --sample-start selects the first
-    absolute random sample. The memory limit applies to tile buffers, not the scene.
+    absolute random sample. The glow of the scene is left out, since a tile does not
+    see the whole picture. Use render --engine pathtracer for it. The memory limit applies to tile buffers, not the scene.
     """
     let package: String
     let output: String

@@ -309,6 +309,14 @@ public struct RenderSequenceManifest: Sendable, Codable, Equatable {
             feedDouble(look.chromaticAberration)
             feedDouble(look.filmGrain)
         }
+        // Realistic frames had no glow before. An interrupted movie must not go on with a different look.
+        if look.bloomEnabled, look.bloomIntensity > 0 {
+            feedString("glow.v1")
+            feedBool(settings.realistic?.sceneGlow ?? true)
+            feedDouble(look.bloomThreshold)
+            feedDouble(look.bloomIntensity)
+            feedDouble(look.bloomSpread)
+        }
         if environment.hdriImageID != nil || environment.hdriVisibleInBackground {
             feedString("sky")
             feedString(environment.hdriImageID?.uuidString ?? "null")

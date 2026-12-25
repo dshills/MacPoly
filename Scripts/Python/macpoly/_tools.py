@@ -446,6 +446,17 @@ class Tools:
         """
         return self._run('material_real_size', {"action": action, "material": material, "along": along, "count": count, "followsLength": follows_length, "meters": meters, "movesWithShape": moves_with_shape, "spread": spread, "turn": turn, "uvMeters": uv_meters})
 
+    def material_vary_copies(self, *, action: Literal["set", "remove", "inspect"], materials: Sequence[str], shift: bool | None = None, shine: float | None = None, tone: float | None = None) -> Any:
+        """Make objects and scattered pieces that share a material each look a little different, so that a brick wall or a wooden floor does not look stamped. Every copy keeps its look when it moves or is saved. set starts from the present values, or from a gentle setting, and changes only what you pass. remove makes all copies alike again. inspect reports the values. A wall that is one single mesh counts as one copy.
+
+        action: Operation
+        materials: The materials to change or look at.
+        shift: Show another part of the pictures or of the pattern on each copy. Needs an opaque material with pictures that repeat.
+        shine: How far copies differ in roughness, 0 to 1. 0.35 is gentle.
+        tone: How far copies differ in brightness, and a little in warmth, 0 to 1. 0.35 is gentle.
+        """
+        return self._run('material_vary_copies', {"action": action, "materials": materials, "shift": shift, "shine": shine, "tone": tone})
+
     def material_relief(self, *, materials: Sequence[str] | None = None, turn: bool | None = None) -> Any:
         """Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
 
@@ -1861,7 +1872,7 @@ class Tools:
 
         object: Mesh object name or UUID.
         width: Bevel width in meters.
-        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
+        angle_tolerance_degrees: Tolerance for faceDirection (default 35).
         corner: How strips meet at a corner (default smooth).
         edge_i_ds: Explicit edge IDs to bevel.
         face_direction: Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges.
@@ -2055,8 +2066,8 @@ class Tools:
         """
         return self._run('group_edit', {"action": action, "object": object, "area": area, "axis": axis, "end": end, "from": from_, "full": full, "group": group, "image": image, "name": name, "near": near, "to": to, "uvLayer": uv_layer, "vertexIDs": vertex_i_ds, "weight": weight, "width": width})
 
-    def composite_graph(self, *, action: Literal["operations", "inspect", "look", "build", "add", "insert", "set", "pick", "connect", "disconnect", "remove", "duplicate", "mute", "output", "source", "tidy", "activate", "render", "clear"], bounces: int | None = None, camera: str | None = None, colors: Literal["scene", "file"] | None = None, denoise: bool | None = None, distance: float | None = None, draft: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, frame: int | None = None, from_: str | None = None, height: int | None = None, input: str | None = None, inputs: Mapping[str, Any] | None = None, layer: str | None = None, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"] | None = None, materials: Sequence[str] | None = None, name: str | None = None, names: Sequence[str] | None = None, node: str | None = None, nodes: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, on: bool | None = None, operation: str | None = None, path: str | None = None, picture: str | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene: str | None = None, settings: Mapping[str, Any] | None = None, shutter: float | None = None, transparent: bool | None = None, width: int | None = None, x: float | None = None, y: float | None = None) -> Any:
-        """Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+    def composite_graph(self, *, action: Literal["operations", "inspect", "look", "build", "add", "insert", "set", "pick", "connect", "disconnect", "remove", "duplicate", "mute", "output", "source", "tidy", "activate", "render", "clear"], bounces: int | None = None, camera: str | None = None, colors: Literal["scene", "file"] | None = None, denoise: bool | None = None, distance: float | None = None, draft: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, frame: int | None = None, from_: str | None = None, height: int | None = None, include_image: bool | None = None, input: str | None = None, inputs: Mapping[str, Any] | None = None, layer: str | None = None, look: Literal["studio", "softGlow", "cinema", "crisp", "noir", "dreamy", "depthHaze", "shallowFocus", "objectInColor"] | None = None, materials: Sequence[str] | None = None, name: str | None = None, names: Sequence[str] | None = None, node: str | None = None, nodes: Sequence[Mapping[str, Any]] | None = None, objects: Sequence[str] | None = None, on: bool | None = None, operation: str | None = None, path: str | None = None, picture: str | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene: str | None = None, scene_glow: bool | None = None, settings: Mapping[str, Any] | None = None, shutter: float | None = None, transparent: bool | None = None, width: int | None = None, x: float | None = None, y: float | None = None) -> Any:
+        """Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look finishes the shot in a ready look, such as cinema, noir or dreamy, uses it in renders and returns a quick picture; light and objects stay as they are. It replaces the graph. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render returns the picture of any node, or writes it to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
 
         action: What to do
         bounces: Path tracer maximum bounces for render (1-16, default 6).
@@ -2069,6 +2080,7 @@ class Tools:
         frame: For render, pick and look. Default 0.
         from_: Node whose result goes in, for connect. For insert: connect only this node to the new one.
         height: For render. Default follows the width.
+        include_image: Put the picture in the reply. For look the default is true, for render only without path.
         input: Input name, for connect and disconnect. connect takes the first one that fits by default, disconnect without it frees all inputs.
         layer: For source: view layer name or UUID.
         look: Ready look
@@ -2078,22 +2090,23 @@ class Tools:
         node: Node name or UUID.
         nodes: For build: all nodes. Inputs may stay open: effects pass their picture on and a missing mask means everywhere.
         objects: Objects of an objectMask, or what the look objectInColor keeps.
-        on: For activate and mute. Default true.
+        on: For activate and mute, default true. For look: whether renders use it. Default is yes, unless activate switched the graph off.
         operation: Operation type from the operations action, such as glare or colorBalance.
-        path: PNG file to write, for render.
+        path: PNG file to write, for render. Without it the picture comes back in the reply.
         picture: For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it.
         region: Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
         samples: For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4.
         scene: For source: scene name or UUID.
-        shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+        scene_glow: Path tracer: the scene's glow. Default from the project, or true.
+        shutter: Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
         transparent: For render: see-through background. Default false.
         width: For render. Default is the render width of the project.
         x: Place of the card. For pick: place in the picture, 0 at the left to 1.
         y: Place of the card. For pick: place in the picture, 0 at the top to 1.
         """
-        return self._run('composite_graph', {"action": action, "bounces": bounces, "camera": camera, "colors": colors, "denoise": denoise, "distance": distance, "draft": draft, "engine": engine, "frame": frame, "from": from_, "height": height, "input": input, "inputs": inputs, "layer": layer, "look": look, "materials": materials, "name": name, "names": names, "node": node, "nodes": nodes, "objects": objects, "on": on, "operation": operation, "path": path, "picture": picture, "region": region, "samples": samples, "scene": scene, "settings": settings, "shutter": shutter, "transparent": transparent, "width": width, "x": x, "y": y})
+        return self._run('composite_graph', {"action": action, "bounces": bounces, "camera": camera, "colors": colors, "denoise": denoise, "distance": distance, "draft": draft, "engine": engine, "frame": frame, "from": from_, "height": height, "includeImage": include_image, "input": input, "inputs": inputs, "layer": layer, "look": look, "materials": materials, "name": name, "names": names, "node": node, "nodes": nodes, "objects": objects, "on": on, "operation": operation, "path": path, "picture": picture, "region": region, "samples": samples, "scene": scene, "sceneGlow": scene_glow, "settings": settings, "shutter": shutter, "transparent": transparent, "width": width, "x": x, "y": y})
 
-    def deliver_shots(self, *, action: Literal["create", "run"], aperture_f_stop: float | None = None, bounces: int | None = None, compositing: bool | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, filename: str | None = None, focus_distance: float | None = None, fps: int | None = None, fps_denominator: int | None = None, height: int | None = None, output_directory: str | None = None, path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, resume: bool | None = None, samples: int | None = None, shots: Sequence[Mapping[str, Any]] | None = None, shutter: float | None = None, spp: int | None = None, transparent: bool | None = None, version: str | None = None, width: int | None = None) -> Any:
+    def deliver_shots(self, *, action: Literal["create", "run"], aperture_f_stop: float | None = None, bounces: int | None = None, compositing: bool | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, filename: str | None = None, focus_distance: float | None = None, fps: int | None = None, fps_denominator: int | None = None, height: int | None = None, output_directory: str | None = None, path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, resume: bool | None = None, samples: int | None = None, scene_glow: bool | None = None, shots: Sequence[Mapping[str, Any]] | None = None, shutter: float | None = None, spp: int | None = None, transparent: bool | None = None, version: str | None = None, width: int | None = None) -> Any:
         """Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
 
         action: What to do
@@ -2112,14 +2125,15 @@ class Tools:
         quality: Path tracer quality. spp, bounces and denoise still win.
         resume: For run: continue earlier work. Default false.
         samples: Raster samples: 1 or 4.
+        scene_glow: Path tracer: the scene's glow, as in the live view. Default from the project, or true.
         shots: For create.
-        shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+        shutter: Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent background. Default is the setting of the project.
         version: Name of the output folder. Default Review-01.
         width: Default is the render width of the project.
         """
-        return self._run('deliver_shots', {"action": action, "apertureFStop": aperture_f_stop, "bounces": bounces, "compositing": compositing, "denoise": denoise, "engine": engine, "filename": filename, "focusDistance": focus_distance, "fps": fps, "fpsDenominator": fps_denominator, "height": height, "outputDirectory": output_directory, "path": path, "quality": quality, "resume": resume, "samples": samples, "shots": shots, "shutter": shutter, "spp": spp, "transparent": transparent, "version": version, "width": width})
+        return self._run('deliver_shots', {"action": action, "apertureFStop": aperture_f_stop, "bounces": bounces, "compositing": compositing, "denoise": denoise, "engine": engine, "filename": filename, "focusDistance": focus_distance, "fps": fps, "fpsDenominator": fps_denominator, "height": height, "outputDirectory": output_directory, "path": path, "quality": quality, "resume": resume, "samples": samples, "sceneGlow": scene_glow, "shots": shots, "shutter": shutter, "spp": spp, "transparent": transparent, "version": version, "width": width})
 
     def mesh_budget(self, *, object: str, triangles: int, only_tell: bool | None = None, protect: Sequence[str] | None = None, protection: float | None = None, symmetric: bool | None = None) -> Any:
         """Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot.
@@ -2253,10 +2267,10 @@ class Tools:
         return self._run('collection_export_all', {"recipe": recipe, "allowLoss": allow_loss, "outputDirectory": output_directory})
 
     def scene_inspect(self, *, limit: int | None = None, match: str | None = None, offset: int | None = None) -> Any:
-        """See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
+        """See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come as an overview. Use match to see chosen objects in full.
 
         limit: Most objects to return (1-200, default 40).
-        match: Show only objects whose name contains this text, or that have this id or kind (mesh, light, camera, empty).
+        match: Only objects with this text in their name, or this id or kind (mesh, light, camera, empty).
         offset: Objects to skip, to read on (default 0).
         """
         return self._run('scene_inspect', {"limit": limit, "match": match, "offset": offset})
@@ -2280,37 +2294,37 @@ class Tools:
 
         kind: Shape.
         cap_ends: Cap cylinder/cone ends (default true).
-        depth: Plane depth in meters.
+        depth: Plane, in meters.
         divisions: Geo sphere: pieces along each side of its 20 triangles, 1 to 256 (default 4).
         fan: Circle: triangles around the center instead of one face (default false).
-        height: Cylinder or cone height in meters.
-        major_radius: Torus ring radius in meters.
+        height: Cylinder or cone, in meters.
+        major_radius: Torus ring, in meters.
         material: Material name or UUID.
-        minor_radius: Torus tube radius in meters.
-        minor_segments: Segments around the torus tube.
+        minor_radius: Torus tube, in meters.
+        minor_segments: Around the torus tube.
         name: Object name.
-        radius: Radius in meters (sphere, cylinder, cone bottom, torus major).
-        radius_bottom: Cone bottom radius in meters.
-        radius_top: Cone top radius in meters.
+        radius: Meters: sphere, cylinder, cone bottom, torus major.
+        radius_bottom: Cone, in meters.
+        radius_top: Cone, in meters.
         rings: Sphere ring count.
-        rotation_degrees: Euler XYZ [rx,ry,rz] in degrees.
+        rotation_degrees: Euler XYZ [rx,ry,rz].
         scale: [sx,sy,sz] or one number.
-        seg_x: Plane X subdivisions.
-        seg_z: Plane Z subdivisions.
+        seg_x: Plane, along X.
+        seg_z: Plane, along Z.
         segments: Segments around.
         size: Cube size [x,y,z] or one number, or plane size.
-        translation: Place [x,y,z] in meters.
-        width: Plane width in meters.
+        translation: [x,y,z] in meters.
+        width: Plane, in meters.
         """
         return self._run('object_add_primitive', {"kind": kind, "capEnds": cap_ends, "depth": depth, "divisions": divisions, "fan": fan, "height": height, "majorRadius": major_radius, "material": material, "minorRadius": minor_radius, "minorSegments": minor_segments, "name": name, "radius": radius, "radiusBottom": radius_bottom, "radiusTop": radius_top, "rings": rings, "rotationDegrees": rotation_degrees, "scale": scale, "segX": seg_x, "segZ": seg_z, "segments": segments, "size": size, "translation": translation, "width": width})
 
     def object_add_camera(self, *, far_clip: float | None = None, focal_length_mm: float | None = None, name: str | None = None, near_clip: float | None = None, orthographic_width: float | None = None, position: Vector | None = None, set_active: bool | None = None, target: Vector | None = None) -> Any:
         """Add a camera at `position` that looks at `target`.
 
-        far_clip: Far clip distance in meters (default 1000).
-        focal_length_mm: 35mm-equivalent focal length in mm (default 36).
+        far_clip: Meters (default 1000).
+        focal_length_mm: As for 35 mm film (default 36).
         name: Camera name.
-        near_clip: Near clip distance in meters (default 0.05).
+        near_clip: Meters (default 0.05).
         orthographic_width: Makes an orthographic camera this many meters wide.
         position: Place [x,y,z].
         set_active: Render through it (default true).
@@ -2322,66 +2336,66 @@ class Tools:
         """Add a directional, point, spot or area light aimed at `target`.
 
         casts_shadows: Cast shadows.
-        color: Linear RGB color [r,g,b] (default [1,1,1]).
-        height: Area: height in meters (default 1.5).
-        inner_cone_degrees: Spot: inner cone in degrees (default 20).
-        intensity: Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene.
+        color: Linear [r,g,b] (default [1,1,1]).
+        height: Area: meters (default 1.5).
+        inner_cone_degrees: Spot (default 20).
+        intensity: Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene.
         kind: Light kind.
         name: Light name.
-        outer_cone_degrees: Spot: outer cone in degrees (default 35).
+        outer_cone_degrees: Spot (default 35).
         position: Place [x,y,z].
         range: Point and spot: how far the light reaches in meters.
         target: Point [x,y,z] to aim at (default [0,0,0]).
-        width: Area: width in meters (default 2).
+        width: Area: meters (default 2).
         """
         return self._run('object_add_light', {"castsShadows": casts_shadows, "color": color, "height": height, "innerConeDegrees": inner_cone_degrees, "intensity": intensity, "kind": kind, "name": name, "outerConeDegrees": outer_cone_degrees, "position": position, "range": range, "target": target, "width": width})
 
     def object_add_empty(self, *, name: str | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, translation: Vector | None = None) -> Any:
-        """Add an empty hierarchy/pivot null object.
+        """Add an empty, a null object as pivot or parent.
 
         name: Optional empty name.
-        rotation_degrees: Euler XYZ rotation [rx,ry,rz] in degrees.
-        scale: Scale [sx,sy,sz] or uniform scalar.
+        rotation_degrees: Euler XYZ [rx,ry,rz].
+        scale: [sx,sy,sz] or one number.
         translation: Translation [x,y,z] in meters.
         """
         return self._run('object_add_empty', {"name": name, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def object_transform(self, *, object: str, relative: bool | None = None, rotation_degrees: Vector | None = None, scale: Any | None = None, translation: Vector | None = None) -> Any:
-        """Set or offset an object's translation, rotationDegrees, and/or scale.
+        """Set or offset an object's translation, rotationDegrees or scale.
 
         object: Object name or UUID.
-        relative: If true, apply as delta relative to current transform (default false).
-        rotation_degrees: Euler XYZ rotation [rx,ry,rz] in degrees.
-        scale: Scale [sx,sy,sz] or uniform scalar.
+        relative: Add to the current values (default false).
+        rotation_degrees: Euler XYZ [rx,ry,rz].
+        scale: [sx,sy,sz] or one number.
         translation: Translation [x,y,z] in meters.
         """
         return self._run('object_transform', {"object": object, "relative": relative, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
     def object_duplicate(self, *, object: str, alongside: Sequence[str] | None = None, linked: bool | None = None, new_name: str | None = None, offset: Vector | None = None) -> Any:
-        """Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
+        """Duplicate an object. Without offset the copy stands on the original. A character gets bones and moves of its own and brings hair, clothes and what is attached, such as a sword.
 
-        object: Object name or UUID to duplicate.
-        alongside: More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.
-        linked: Share base mesh data with source object (default false).
-        new_name: Optional name for the duplicated object.
-        offset: How far to move the copy [dx,dy,dz] in meters (default: not at all).
+        object: Object name or UUID.
+        alongside: More objects to copy along, such as a horse with its rider, so the copies stay together.
+        linked: Share the mesh with the original (default false).
+        new_name: Name of the copy.
+        offset: Move the copy by [dx,dy,dz] meters (default 0).
         """
         return self._run('object_duplicate', {"object": object, "alongside": alongside, "linked": linked, "newName": new_name, "offset": offset})
 
     def object_reparent(self, *, object: str, parent: str | None = None, preserve_world: bool | None = None) -> Any:
-        """Reparent an object under another object (or null for scene root) while optionally preserving world transform.
+        """Put an object under a new parent, or at the root of the scene.
 
         object: Child object name or UUID.
-        parent: New parent object name/UUID, or null to unparent to root.
-        preserve_world: Preserve world-space placement (default true).
+        parent: Name or UUID of the new parent, or null for the root.
+        preserve_world: Keep its place in the world (default true).
         """
         return self._run('object_reparent', {"object": object, "parent": parent, "preserveWorld": preserve_world})
 
     def object_delete(self, *, object: str, keep_children: bool | None = None) -> Any:
-        """Delete an object (and optionally preserve its children by reparenting them upward).
+        """Delete an object, with its children or without.
 
         object: Object name or UUID to delete.
-        keep_children: Preserve children by reparenting them (default false).
+        keep_children: Keep the children and move them up (default false).
         """
         return self._run('object_delete', {"object": object, "keepChildren": keep_children})
 
@@ -2425,11 +2439,11 @@ class Tools:
 
         distance: Extrusion distance in meters.
         object: Mesh object name or UUID.
-        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
+        angle_tolerance_degrees: Tolerance for faceDirection (default 35).
         custom_direction: Direction [dx,dy,dz] instead of the normals.
         face_direction: Faces that look this way: +X, -X, +Y, -Y, +Z, -Z or all.
         face_i_ds: Explicit face IDs to extrude.
-        individual: Extrude each face separately along its own normal. Omit customDirection. Default false.
+        individual: Each face along its own normal, without customDirection (default false).
         part: The part in words, such as "top" or "front and left". See mesh_select_faces.
         """
         return self._run('mesh_extrude', {"distance": distance, "object": object, "angleToleranceDegrees": angle_tolerance_degrees, "customDirection": custom_direction, "faceDirection": face_direction, "faceIDs": face_i_ds, "individual": individual, "part": part})
@@ -2439,7 +2453,7 @@ class Tools:
 
         object: Mesh object name or UUID.
         thickness: Inset border thickness in meters.
-        angle_tolerance_degrees: Angle tolerance when using faceDirection (default 35).
+        angle_tolerance_degrees: Tolerance for faceDirection (default 35).
         depth: Optional depth offset along face normal (default 0).
         face_direction: AI-ergonomic face selector (+X,-X,+Y,-Y,+Z,-Z,all).
         face_i_ds: Explicit face IDs to inset.
@@ -2497,22 +2511,22 @@ class Tools:
         return self._run('mesh_inspect', {"object": object})
 
     def modifier_add(self, *, kind: Literal["mirror", "array", "bevel", "solidify", "subdivide", "simpleDeform", "displace", "shrinkwrap", "transfer", "lattice", "weightedNormal", "weld", "boolean", "remesh", "decimate", "smooth", "wireframe", "screw", "curve", "curveArray"], object: str, angle_degrees: float | None = None, axis: Literal["x", "y", "z"] | None = None, bidirectional: bool | None = None, bisect: bool | None = None, boolean_op: Literal["union", "difference", "intersect"] | None = None, connected_only: bool | None = None, corner: Literal["smooth", "flat", "point"] | None = None, count: int | None = None, create_rim: bool | None = None, curve_offset: float | None = None, deform_mode: Literal["twist", "bend", "taper"] | None = None, distance: float | None = None, enabled: bool | None = None, factor: float | None = None, filter: Literal["all", "angle", "sharp", "weight"] | None = None, gap: float | None = None, iterations: int | None = None, keep_sharp: bool | None = None, lattice_index: int | None = None, lattice_offset: Vector | None = None, levels: int | None = None, max_distance: float | None = None, max_resolution: int | None = None, name: str | None = None, negative_direction: bool | None = None, noise_scale: float | None = None, normal_mode: Literal["faceArea", "cornerAngle", "faceAreaAndAngle"] | None = None, normal_threshold: float | None = None, normal_weight: float | None = None, octaves: int | None = None, offset: Vector | None = None, operation: Literal["union", "difference", "intersection"] | None = None, pin_boundary_corners: bool | None = None, points: bool | None = None, preserve_boundaries: bool | None = None, profile: float | None = None, ratio: float | None = None, replace_original: bool | None = None, roll_degrees: float | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, screw_offset: float | None = None, seed: int | None = None, segments: int | None = None, solidify_offset: float | None = None, spacing: Literal["count", "distance", "fit"] | None = None, steps: int | None = None, strength: float | None = None, stretch: bool | None = None, surface_offset: float | None = None, target: str | None = None, target_object: str | None = None, thickness: float | None = None, transfer_channel: Literal["uv", "normal", "mask", "materialSlot"] | None = None, viewport_levels: int | None = None, voxel_size: float | None = None, weld_center: bool | None = None, weld_tolerance: float | None = None, width: float | None = None) -> Any:
-        """Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
+        """Add a non-destructive modifier to a mesh object. See kind.
 
         kind: Modifier kind.
         object: Mesh object name or UUID.
-        angle_degrees: Bevel: smallest angle in degrees (default 30).
-        axis: Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x).
-        bidirectional: Try both projection directions (default true).
+        angle_degrees: Bevel: smallest angle (default 30).
+        axis: Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x).
+        bidirectional: Project both ways (default true).
         bisect: Mirror: cut off the negative side first (default true).
         boolean_op: Boolean operation.
         connected_only: Weld only connected vertices.
         corner: Bevel: how strips meet at a corner (default smooth).
         count: Array: copies in all (default 3). curveArray: with count spacing (default 8).
         create_rim: Solidify: close the rim (default true).
-        curve_offset: curve and curveArray: meters along the curve before the start (default 0).
+        curve_offset: curve, curveArray: meters before the start (default 0).
         deform_mode: simpleDeform mode.
-        distance: curveArray: meters between copies with distance spacing (default 1).
+        distance: curveArray: meters, with distance spacing (default 1).
         enabled: Turned on (default true).
         factor: simpleDeform taper or smooth strength, 0 to 1.
         filter: Bevel: edge filter.
@@ -2534,32 +2548,32 @@ class Tools:
         offset: Array: step per copy [dx,dy,dz].
         operation: Same as booleanOp.
         pin_boundary_corners: Subdivide: hold corner vertices on open boundaries.
-        points: Bevel: cut the corners where edges meet instead of the edges (default false).
+        points: Bevel: cut corners instead of edges (default false).
         preserve_boundaries: Subdivide: keep open boundaries sharp (default true).
-        profile: Bevel curve from 0 to 1: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
+        profile: Bevel: 0 hollow, 0.25 straight, 0.5 round (default), 1 square.
         ratio: Decimate: share of faces to keep, 0.02 to 1 (default 0.5).
         replace_original: Wireframe: struts replace the faces (default true).
-        roll_degrees: curve and curveArray: turn around the curve in degrees (default 0).
-        rotation_degrees: Array: turn per copy [rx,ry,rz] in degrees.
+        roll_degrees: curve, curveArray: turn around the curve (default 0).
+        rotation_degrees: Array: turn per copy [rx,ry,rz].
         scale: Array: scale per copy [sx,sy,sz].
         screw_offset: Spin (screw): rise in meters (default 0).
         seed: Displace: seed (default 421).
-        segments: Bevel: segment count (default 2).
+        segments: Bevel: default 2.
         solidify_offset: Solidify: offset in [-1, 1] (default 0).
-        spacing: curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end.
+        spacing: curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve.
         steps: Spin (screw): steps, 3 to 128 (default 24).
         strength: Displace: meters. Shrinkwrap and lattice: 0 to 1.
         stretch: curve: scale the mesh to the whole length of the curve (default false).
         surface_offset: Shrinkwrap: distance from the surface.
         target: Same as targetObject.
-        target_object: Boolean, shrinkwrap or transfer target mesh, or the curve object to follow. Name or UUID.
-        thickness: Solidify: shell thickness in meters (default 0.05).
+        target_object: Target mesh of boolean, shrinkwrap or transfer, or the curve to follow. Name or UUID.
+        thickness: Solidify: meters (default 0.05).
         transfer_channel: Surface attribute.
         viewport_levels: Subdivide: levels in the viewport.
-        voxel_size: Remesh: voxel size in meters (default 0.08).
+        voxel_size: Remesh: meters (default 0.08).
         weld_center: Mirror: join the seam (default true).
-        weld_tolerance: Mirror: how close points join, in meters (default 0.001).
-        width: Bevel: width in meters (default 0.05).
+        weld_tolerance: Mirror: joins points this near, in meters (default 0.001).
+        width: Bevel: meters (default 0.05).
         """
         return self._run('modifier_add', {"kind": kind, "object": object, "angleDegrees": angle_degrees, "axis": axis, "bidirectional": bidirectional, "bisect": bisect, "booleanOp": boolean_op, "connectedOnly": connected_only, "corner": corner, "count": count, "createRim": create_rim, "curveOffset": curve_offset, "deformMode": deform_mode, "distance": distance, "enabled": enabled, "factor": factor, "filter": filter, "gap": gap, "iterations": iterations, "keepSharp": keep_sharp, "latticeIndex": lattice_index, "latticeOffset": lattice_offset, "levels": levels, "maxDistance": max_distance, "maxResolution": max_resolution, "name": name, "negativeDirection": negative_direction, "noiseScale": noise_scale, "normalMode": normal_mode, "normalThreshold": normal_threshold, "normalWeight": normal_weight, "octaves": octaves, "offset": offset, "operation": operation, "pinBoundaryCorners": pin_boundary_corners, "points": points, "preserveBoundaries": preserve_boundaries, "profile": profile, "ratio": ratio, "replaceOriginal": replace_original, "rollDegrees": roll_degrees, "rotationDegrees": rotation_degrees, "scale": scale, "screwOffset": screw_offset, "seed": seed, "segments": segments, "solidifyOffset": solidify_offset, "spacing": spacing, "steps": steps, "strength": strength, "stretch": stretch, "surfaceOffset": surface_offset, "target": target, "targetObject": target_object, "thickness": thickness, "transferChannel": transfer_channel, "viewportLevels": viewport_levels, "voxelSize": voxel_size, "weldCenter": weld_center, "weldTolerance": weld_tolerance, "width": width})
 
@@ -2604,51 +2618,52 @@ class Tools:
     def material_create(self, *, base_color: Sequence[float] | None = None, clearcoat: float | None = None, clearcoat_roughness: float | None = None, dispersion: float | None = None, double_sided: bool | None = None, emissive: Vector | None = None, ior: float | None = None, iridescence: float | None = None, iridescence_thickness_nm: float | None = None, metallic: float | None = None, name: str | None = None, pattern_scale: float | None = None, preset: Literal["brushedAluminum", "clearcoatRed", "frostedGlass", "matteCeramic", "warmOak", "darkStone", "gold", "chrome"] | None = None, roughness: float | None = None, subsurface: float | None = None, subsurface_color: Vector | None = None, surface_pattern: Literal["none", "marble", "woodGrain", "checker", "brushedMetal", "terrazzo", "brick", "carbonWeave", "waterRipples", "hammeredMetal", "hexMosaic", "stainedGlass", "damascusSteel", "circuitTrace", "scales", "herringbone", "goldFiligree", "crackedIce", "knittedFabric", "cobblestone", "moroccanZellige", "obsidianLava", "aztecCarving", "bioluminescentCircuit", "artDecoChevron", "holographicPrism", "crackedEarth", "wovenRattan", "emeraldMoss", "celticKnot", "motherOfPearl", "porcelainKintsugi", "bioluminescentRunes", "terracottaRoofTile", "bioluminescentCoral", "venetianPlaster", "starryOpal", "quiltedLeather", "stainedOakPlanks", "cloisonneEnamel", "celestialStarfield"] | None = None, tint_depth: float | None = None, transmission: float | None = None) -> Any:
         """Create a material, from a preset or your own values.
 
-        base_color: Linear RGBA [r,g,b,a] or RGB [r,g,b].
-        clearcoat: Clearcoat factor in [0, 1].
-        clearcoat_roughness: Clearcoat roughness in [0, 1].
+        base_color: Linear [r,g,b] or [r,g,b,a].
+        clearcoat: Clearcoat, 0 to 1.
+        clearcoat_roughness: Clearcoat roughness, 0 to 1.
         dispersion: Rainbow fire, as in a diamond, 0 to 1 (default 0).
-        double_sided: Render both sides of faces (default false).
-        emissive: Linear RGB emissive radiance [r,g,b].
+        double_sided: Default false.
+        emissive: Linear [r,g,b].
         ior: Index of refraction (default 1.5).
         iridescence: Thin-film color shift, as on a soap bubble, 0 to 1 (default 0).
-        iridescence_thickness_nm: Thin-film thickness in nanometers [100..1200] (default 420.0).
-        metallic: Metallic factor in [0, 1].
+        iridescence_thickness_nm: Film thickness in nanometers, 100 to 1200 (default 420).
+        metallic: Metallic, 0 to 1.
         name: Material name.
         pattern_scale: Pattern frequency, 0.05 to 100 (default 2.5).
         preset: Material preset.
-        roughness: Roughness factor in [0, 1].
+        roughness: Roughness, 0 to 1.
         subsurface: Light through skin, wax or leaves, 0 to 1 (default 0).
-        subsurface_color: Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]).
-        surface_pattern: Built-in surface pattern that needs no texture (default 'none').
-        tint_depth: How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0).
+        subsurface_color: Linear [r,g,b] (default [1, 0.42, 0.22]).
+        surface_pattern: Pattern that needs no texture (default none).
+        tint_depth: How far light travels in clear material to get the base color, in scene units: thin honey pale, deep honey dark. 0 tints only the surface (default).
         transmission: Light through glass, 0 to 1.
         """
         return self._run('material_create', {"baseColor": base_color, "clearcoat": clearcoat, "clearcoatRoughness": clearcoat_roughness, "dispersion": dispersion, "doubleSided": double_sided, "emissive": emissive, "ior": ior, "iridescence": iridescence, "iridescenceThicknessNM": iridescence_thickness_nm, "metallic": metallic, "name": name, "patternScale": pattern_scale, "preset": preset, "roughness": roughness, "subsurface": subsurface, "subsurfaceColor": subsurface_color, "surfacePattern": surface_pattern, "tintDepth": tint_depth, "transmission": transmission})
 
     def material_assign(self, *, object: str, material: str | None = None, slot: int | None = None) -> Any:
-        """Assign a material (by name or UUID, or null to clear) to an object's material slot.
+        """Give a slot of an object a material.
 
         object: Mesh object name or UUID.
-        material: Material name or UUID, or null to unassign.
-        slot: Material slot index (default 0).
+        material: Material name or UUID, or null for none.
+        slot: Slot index (default 0).
         """
         return self._run('material_assign', {"object": object, "material": material, "slot": slot})
 
-    def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None, soft_aurora: bool | None = None, water_light: float | None = None) -> Any:
+    def environment_set(self, *, ambient_intensity: float | None = None, background_color: Vector | None = None, exposure_stops: float | None = None, full_sky_light: bool | None = None, hdri_background_blur: float | None = None, hdri_rotation_degrees: float | None = None, hdri_visible_in_background: bool | None = None, preset: Literal["studio", "daylight", "keyFillRim", "sunset", "courtyard", "auroraNight", "cosmicNebula", "marsDustSky", "emeraldForest", "alpineDawn", "imperialTwilight", "tropicalLagoon", "cyberRainStorm", "andeanCloudSea", "goldenSaharaDunes", "bioluminescentTwilight", "sunlitCoralAtoll", "snowyMountainPeak", "enchantedBiolumForest", "transparent"] | None = None, soft_aurora: bool | None = None, water_light: float | None = None) -> Any:
         """Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.
 
         ambient_intensity: Ambient/IBL intensity (>= 0).
-        background_color: Linear RGB background color [r,g,b].
-        exposure_stops: Exposure compensation in EV stops.
-        hdri_background_blur: HDRI skybox blur factor in [0, 1].
-        hdri_rotation_degrees: HDRI dome azimuth rotation in degrees.
-        hdri_visible_in_background: Display HDRI dome in the background.
-        preset: Environment lighting preset.
+        background_color: Background, linear [r,g,b].
+        exposure_stops: Exposure in EV stops.
+        full_sky_light: Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies.
+        hdri_background_blur: HDRI blur, 0 to 1.
+        hdri_rotation_degrees: HDRI turn in degrees.
+        hdri_visible_in_background: Show the HDRI in the background.
+        preset: Lighting preset.
         soft_aurora: Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light.
-        water_light: Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33.
+        water_light: Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33.
         """
-        return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset, "softAurora": soft_aurora, "waterLight": water_light})
+        return self._run('environment_set', {"ambientIntensity": ambient_intensity, "backgroundColor": background_color, "exposureStops": exposure_stops, "fullSkyLight": full_sky_light, "hdriBackgroundBlur": hdri_background_blur, "hdriRotationDegrees": hdri_rotation_degrees, "hdriVisibleInBackground": hdri_visible_in_background, "preset": preset, "softAurora": soft_aurora, "waterLight": water_light})
 
     def clip_action(self, *, operation: Literal["inspect", "migrate", "set", "clear", "bake"], clip: str | None = None, settings: Mapping[str, Any] | None = None) -> Any:
         """Inspect, layer, edit or sample an action. Migrate builds an equivalent strip. Bake creates a separate motion clip and preserves the editable source. For keys, curve modifiers and camera markers use animation_edit and animation_markers.
@@ -2690,10 +2705,10 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, region: Sequence[float] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, shutter: float | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly or realistically, and return it with its details for you to look at.
 
-        aov_dir: Folder for path tracer passes: albedo.png, normal.png, depth.png, beauty-linear.tiff.
+        aov_dir: Folder for path tracer passes: albedo, normal and depth (PNG), beauty-linear.tiff.
         aperture_f_stop: Depth of field (0 = all sharp). Default from the camera, then the project.
         bounces: Path tracer: 1-16, default 6.
         camera: Camera name or UUID.
@@ -2709,31 +2724,32 @@ class Tools:
         quality: Path tracer quality. spp, bounces and denoise still win.
         region: Only a part of the picture: left, top, width, height, each 0 to 1. Exported passes stay whole.
         samples: For raster: 1 or 4 (default 1).
+        scene_glow: Path tracer: the scene's glow. Default from the project, or true.
         shading_mode: Default sceneLit.
-        shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+        shutter: Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
         size: Instead of width and height.
         spp: Path tracer samples per pixel, 1-4096. Default from the project, or 32.
         transparent: Transparent background.
         view_light: A look of the app that lights a scene without lights or sky of its own.
         width: Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath.
         """
-        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "region": region, "samples": samples, "shadingMode": shading_mode, "shutter": shutter, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "region": region, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shutter": shutter, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
         """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
 
         clip: Clip name or UUID.
-        frame: Animation frame to render (default 0).
-        height: Whole height in pixels (default 1024).
+        frame: Default 0.
+        height: Pixels (default 1024).
         include_base64_image: Return the picture itself (default true).
-        output_path: Optional file path to save the contact sheet PNG.
+        output_path: File path for the PNG.
         samples: Samples per pixel: 1 or 4 (default 1).
-        shading_mode: Shading mode (default sceneLit).
-        width: Whole width in pixels (default 1024).
+        shading_mode: Default sceneLit.
+        width: Pixels (default 1024).
         """
         return self._run('render_multiview_contact_sheet', {"clip": clip, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "samples": samples, "shadingMode": shading_mode, "width": width})
 
-    def render_movie(self, *, output_path: str, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, end_frame: int | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, format: Literal["mp4H264", "mp4HEVC", "proRes422", "proRes4444"] | None = None, height: int | None = None, overwrite: bool | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, shutter: float | None = None, spp: int | None = None, start_frame: int | None = None, width: int | None = None) -> Any:
+    def render_movie(self, *, output_path: str, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, end_frame: int | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, format: Literal["mp4H264", "mp4HEVC", "proRes422", "proRes4444"] | None = None, height: int | None = None, overwrite: bool | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, shutter: float | None = None, spp: int | None = None, start_frame: int | None = None, width: int | None = None) -> Any:
         """Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
 
         output_path: Destination movie file path (.mp4 or .mov).
@@ -2750,22 +2766,23 @@ class Tools:
         overwrite: Overwrite existing output file (default true).
         quality: Path tracer quality. spp, bounces and denoise still win.
         samples: Samples per pixel: 1 or 4 (default 1).
-        shading_mode: Shading mode (default sceneLit).
-        shutter: Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project.
+        scene_glow: Path tracer: the scene's glow, as in the live view. Default from the project, or true.
+        shading_mode: Default sceneLit.
+        shutter: Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         start_frame: Start frame (defaults to clip startFrame or 0).
         width: Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
         """
-        return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "shadingMode": shading_mode, "shutter": shutter, "spp": spp, "startFrame": start_frame, "width": width})
+        return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shutter": shutter, "spp": spp, "startFrame": start_frame, "width": width})
 
     def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, blinking: bool | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
-        """Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export.
+        """Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.
 
-        output_path: Destination .glb file path.
-        allow_loss: Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
-        blinking: Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself.
-        motion_pivots: Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
-        overwrite: Overwrite existing file (default true).
+        output_path: Path of the .glb file.
+        allow_loss: Approved losses: lighting, optics, materials, animation, hierarchy or all.
+        blinking: Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.
+        motion_pivots: Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges.
+        overwrite: Default true.
         pose_frame: Export the finished shape at this frame, without animation or skins.
         """
         return self._run('export_glb', {"outputPath": output_path, "allowLoss": allow_loss, "blinking": blinking, "motionPivots": motion_pivots, "overwrite": overwrite, "poseFrame": pose_frame})
@@ -2774,20 +2791,20 @@ class Tools:
         """Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
 
         output_path: Destination .obj file path.
-        allow_loss: Approved loss codes (lighting, optics, materials, animation, hierarchy, or all).
+        allow_loss: Approved losses: lighting, optics, materials, animation, hierarchy or all.
         children: false writes the named object alone. Default true.
         object: Name or UUID of the object to export, with its children. Default the whole scene.
-        overwrite: Overwrite existing file (default true).
+        overwrite: Default true.
         """
         return self._run('export_obj', {"outputPath": output_path, "allowLoss": allow_loss, "children": children, "object": object, "overwrite": overwrite})
 
     def export_usdz(self, *, output_path: str, allow_loss: Sequence[str] | None = None, include_animation: bool | None = None, overwrite: bool | None = None) -> Any:
-        """Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+        """Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
 
         output_path: Destination .usdz file path.
-        allow_loss: Approved loss codes if any (e.g. optics, animation, or all).
-        include_animation: Include active animation clip timeSamples (default true).
-        overwrite: Overwrite existing file (default true).
+        allow_loss: Approved losses, such as optics, animation or all.
+        include_animation: With the active clip (default true).
+        overwrite: Default true.
         """
         return self._run('export_usdz', {"outputPath": output_path, "allowLoss": allow_loss, "includeAnimation": include_animation, "overwrite": overwrite})
 
@@ -3205,15 +3222,15 @@ class Tools:
     def object_add_rounded_box(self, *, bevel_radius: float | None = None, depth: float | None = None, height: float | None = None, material: str | None = None, name: str | None = None, rotation_degrees: Vector | None = None, scale: Vector | None = None, segments: int | None = None, translation: Vector | None = None, width: float | None = None) -> Any:
         """Add a closed box with rounded edges and a UV map.
 
-        bevel_radius: Radius of the rounded edges in meters (default 0.22).
+        bevel_radius: Meters (default 0.22).
         depth: Along Z in meters (default 1.6).
         height: Along Y in meters (default 1.2).
         material: Material name or UUID.
         name: Object name (default 'RoundedBox').
-        rotation_degrees: Euler XYZ [rx,ry,rz] in degrees.
+        rotation_degrees: Euler XYZ [rx,ry,rz].
         scale: [sx,sy,sz].
         segments: Segments across each rounded edge, 1 to 6 (default 3).
-        translation: Place [x,y,z] in meters.
+        translation: [x,y,z] in meters.
         width: Along X in meters (default 2).
         """
         return self._run('object_add_rounded_box', {"bevelRadius": bevel_radius, "depth": depth, "height": height, "material": material, "name": name, "rotationDegrees": rotation_degrees, "scale": scale, "segments": segments, "translation": translation, "width": width})
@@ -3376,13 +3393,13 @@ class Tools:
         return self._run('scene_align_and_distribute', {"objects": objects, "operation": operation, "spacing": spacing})
 
     def camera_frame_subject(self, *, azimuth_degrees: float | None = None, camera: str | None = None, distance_scale: float | None = None, elevation_degrees: float | None = None, focal_length_mm: float | None = None, name: str | None = None, objects: Sequence[str] | None = None, set_active: bool | None = None) -> Any:
-        """Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.
+        """Point a camera at chosen objects, or all visible meshes, so that everything is inside the picture. Returns the focusDistance for depth of field.
 
-        azimuth_degrees: Angle around +Y in degrees (0 = front, +Z; 35 = front right; default 32).
-        camera: Camera to change, by name or UUID. Without it a new one is made.
-        distance_scale: Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
-        elevation_degrees: Angle above the ground in degrees (-60 to 85, default 24).
-        focal_length_mm: Focal length in mm (default 50).
+        azimuth_degrees: Angle around +Y (0 = front, +Z; 35 = front right; default 32).
+        camera: Camera name or UUID. Without it, a new one.
+        distance_scale: Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says.
+        elevation_degrees: Angle above the ground (-60 to 85, default 24).
+        focal_length_mm: Default 50.
         name: Name of a new camera (default 'HeroCamera').
         objects: Object names or UUIDs (default: all visible meshes except a studio backdrop).
         set_active: Render through it (default true).
@@ -4788,7 +4805,7 @@ class Tools:
         return self._run('scene_clone_object_grid', {"object": object, "centered": centered, "columns": columns, "rows": rows, "spacingX": spacing_x, "spacingZ": spacing_z})
 
     def scene_apply_studio_look(self, *, look: Literal["mediterraneanSunset", "cyberNoir", "nordicForest", "marsFrontier", "palaceCandlelight", "studioClean"]) -> Any:
-        """1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean').
+        """Replaces the scene's sky, light and haze, and its tone mapping, film colors, glare and grain, with one ready mood ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). To finish the picture and keep the light, use composite_graph.
 
         look: Curated studio mood preset.
         """

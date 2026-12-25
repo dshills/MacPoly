@@ -8,8 +8,9 @@ import PolyEvaluation
 /// The light of a finished picture in layers that add up to it.
 final class LightLayerTests: XCTestCase {
     /// A chalk ball, a glass ball and a glowing ball on a shiny floor, under one lamp.
-    private func packet() throws -> RenderPacket {
+    private func packet(glow: Bool = false) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeDefault()
+        if glow { scene.environment.postProcess = PostProcessSettings(bloomEnabled: true, bloomThreshold: 0.5, bloomIntensity: 1, bloomSpread: 0.1) }
         for id in scene.objectOrder {
             if scene.objects[id]?.kind.cameraData == nil { scene.objects[id]?.renderVisible = false } else {
                 scene.objects[id]?.transform = CameraMath.cameraWorldTransform(eye: [0, 1.5, 3], target: [0, 0.3, 0])
@@ -94,6 +95,17 @@ final class LightLayerTests: XCTestCase {
             let rendered = try tracer.renderFrame(packet: scene, width: side, height: side, settings: settings).rgba8SRGBBytes
             let far = zip(shown, rendered).filter { abs(Int($0) - Int($1)) > 6 }.count
             XCTAssertLessThan(Double(far) / Double(rendered.count), 0.02, "The picture is the one that Render saves, clean \(clean)")
+
+            // The glow of the scene belongs to the whole picture and never to a layer.
+            let shining = try packet(glow: true)
+            func bytes(_ layer: LightLayer?, _ look: RenderPacket, glow: Bool = true) throws -> [UInt8] {
+                try XCTUnwrap(ColorService.decodeRGBA8(data: tracer.finishedPNG(picture, layer: layer, look: look, sceneGlow: glow), isSRGB: true)).bytes
+            }
+            let glowing = try bytes(nil, shining), expected = try tracer.renderFrame(packet: shining, width: side, height: side, settings: settings).rgba8SRGBBytes
+            XCTAssertGreaterThan(zip(glowing, shown).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) } / shown.count, 2)
+            XCTAssertLessThan(Double(zip(glowing, expected).filter { abs(Int($0) - Int($1)) > 6 }.count) / Double(expected.count), 0.02, "With glow, clean \(clean)")
+            XCTAssertEqual(try bytes(nil, shining, glow: false), try bytes(nil, scene))
+            XCTAssertEqual(try bytes(.reflections, shining), try bytes(.reflections, scene))
 
             let film = picture.film([.reflections, .fog])
             XCTAssertTrue(["Combined.A", "Albedo.R", "Normal.X", "Depth.Z", "Glossy.R", "Volume.B"].allSatisfy { film.channels["ViewLayer." + $0] != nil })

@@ -193,21 +193,25 @@ public final class LightMixPicture: Sendable {
 }
 
 extension MetalPathTracer {
-    /// A mix with the same cleanup, exposure and lens effects as a rendered picture, as sRGB bytes.
+    /// A mix with the same cleanup, glow, exposure and lens effects as a rendered picture, as sRGB bytes.
     public func finished(_ picture: LightMixPicture, mixes: [String: LightMix], look packet: RenderPacket, denoise: Bool,
-                         transparentBackground: Bool = false) throws -> [UInt8] {
+                         sceneGlow: Bool = true, transparentBackground: Bool = false) throws -> [UInt8] {
         // A picture that was traced without the denoiser has no halves to compare and stays as it is.
         let halves = try picture.mixedHalves(mixes)
         let pixels = try denoise && halves.count == 2
             ? FilmDenoiser(device: device).denoise(halves[0], halves[1], width: picture.width, height: picture.height) : picture.mixed(mixes)
-        return try display(pixels, width: picture.width, height: picture.height, look: packet, transparentBackground: transparentBackground)
+        return try display(pixels, width: picture.width, height: picture.height, look: packet, sceneGlow: sceneGlow, transparentBackground: transparentBackground)
     }
 
-    /// Linear light with the exposure, color, ink lines and lens effects of a rendered picture, as sRGB bytes.
-    /// A part of the light has neither lines nor lens effects, which belong to the whole picture.
-    func display(_ pixels: [SIMD4<Float>], width: Int, height: Int, look packet: RenderPacket, transparentBackground: Bool, isPart: Bool = false) throws -> [UInt8] {
+    /// Linear light with the glow of the scene, exposure, color, ink lines and lens effects of a rendered picture, as sRGB bytes.
+    /// A part of the light has no glow of the scene, lines or lens effects, which belong to the whole picture.
+    func display(_ light: [SIMD4<Float>], width: Int, height: Int, look packet: RenderPacket, sceneGlow: Bool = true, transparentBackground: Bool,
+                 isPart: Bool = false) throws -> [UInt8] {
         let transparent = !isPart && (transparentBackground || packet.environment.preset == .transparent)
         let region = MTLRegionMake2D(0, 0, width, height)
+        let glow = sceneGlow && !isPart ? SceneGlow(packet.environment.postProcess, exposureStops: packet.environment.exposureStops) : nil
+        var pixels = light
+        glow?.add(to: &pixels, width: width, height: height)
         var linear = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.Finish")
         pixels.withUnsafeBytes { linear.replace(region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 16) }
         let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared,
@@ -222,21 +226,25 @@ extension MetalPathTracer {
                           transparentBackground: transparent, applyToneMap: true, encodeSRGB: true, toneMapper: effects.toneMapper,
                           anamorphicGlare: isPart ? 0 : effects.anamorphicGlare, chromaticAberration: isPart ? 0 : effects.chromaticAberration,
                           vignetteIntensity: isPart ? 0 : effects.vignetteIntensity, colorLook: effects.colorLook, filmGrain: isPart ? 0 : effects.filmGrain)
+        let shine = glow != nil && transparent && packet.filmColor == nil ? try encodeLight(of: linear, packet: packet, commands: commands) : nil
         commands.commit()
         try finish(commands) { $0 }
         if let color = packet.filmColor {
             var drawn = pixels
             drawn.withUnsafeMutableBytes { linear.getBytes($0.baseAddress!, bytesPerRow: width * 16, from: region, mipmapLevel: 0) }
-            return color.displayRGBA8(drawn, premultiplied: true)
+            var bytes = color.displayRGBA8(drawn, premultiplied: true)
+            if glow != nil, transparent { GlowPicture.uncover(&bytes, light: color.lightRGBA8(drawn)) }
+            return bytes
         }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         bytes.withUnsafeMutableBytes { output.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: region, mipmapLevel: 0) }
+        if let shine { GlowPicture.uncover(&bytes, light: self.bytes(of: shine)) }
         return bytes
     }
 
     public func finishedPNG(_ picture: LightMixPicture, mixes: [String: LightMix], look packet: RenderPacket, denoise: Bool,
-                            transparentBackground: Bool = false) throws -> Data {
-        try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: finished(picture, mixes: mixes, look: packet, denoise: denoise, transparentBackground: transparentBackground),
+                            sceneGlow: Bool = true, transparentBackground: Bool = false) throws -> Data {
+        try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: finished(picture, mixes: mixes, look: packet, denoise: denoise, sceneGlow: sceneGlow, transparentBackground: transparentBackground),
                                             width: picture.width, height: picture.height,
                                             transparentBackground: transparentBackground || packet.environment.preset == .transparent)
     }

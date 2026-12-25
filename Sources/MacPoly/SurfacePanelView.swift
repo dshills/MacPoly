@@ -225,6 +225,8 @@ struct SurfacePanelView: View {
 
         RealSizeSection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
 
+        CopyVarietySection(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
+
         shapeSections
 
         StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count, keepsTitle: true) {

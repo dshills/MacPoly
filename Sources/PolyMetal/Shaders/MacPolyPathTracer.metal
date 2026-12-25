@@ -40,9 +40,39 @@ struct PTInstanceMeta {
     uint pad0;
 };
 
+// ---- Copies that differ ----
+// Copies that share a material each get their own tone, shine and part of the pictures. `copy` is the fixed number of the copy, 0 for none.
+// `settings` holds tone and shine in 8 bits each, then whether pictures move. The same text is in both renderers.
+struct CopyLook { float3 color; float roughness; float3 slide; };
+
+inline CopyLook copyLook(uint copy, uint settings) {
+    CopyLook look = { float3(1.0f), 1.0f, float3(0.0f) };
+    if (copy == 0u || settings == 0u) return look;
+    uint a = copy * 747796405u + 2891336453u;
+    a = ((a >> ((a >> 28u) + 4u)) ^ a) * 277803737u;
+    a ^= a >> 22u;
+    float3 r = float3((uint3(a) >> uint3(0u, 10u, 20u)) & 1023u) / 511.5f - 1.0f;
+    float tone = float(settings & 255u) / 255.0f, shine = float((settings >> 8u) & 255u) / 255.0f;
+    look.color = exp2(0.9f * tone * r.x) * float3(1.0f + 0.10f * tone * r.y, 1.0f, 1.0f - 0.10f * tone * r.y);
+    look.roughness = exp2(1.2f * shine * r.z);
+    if ((settings & 65536u) != 0u) {
+        uint b = (a ^ 0x9E3779B9u) * 2654435769u;
+        b ^= b >> 15u;
+        look.slide = float3((uint3(b) >> uint3(0u, 10u, 20u)) & 1023u) / 1024.0f;
+    }
+    return look;
+}
+
+constant float kCopySlide = 16.0f; // Pictures of a real size, and patterns, move by up to this many pictures. They never look the same twice
+// ---- End of copies that differ ----
+
+// The spare fourth lane of the matrix holds the fixed number of the copy.
+inline CopyLook ptCopyLook(thread const PTInstanceMeta& inst, uint settings) { return copyLook(uint(inst.modelMatrix[0].w), settings); }
+
 // RGB occupies the spare fourth lane of each normal column, alpha the padding word.
-inline float4 ptInstanceColor(thread const PTInstanceMeta& inst) {
-    return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0));
+inline float4 ptInstanceColor(thread const PTInstanceMeta& inst, uint settings) {
+    return float4(inst.normalMatrixCol0.w, inst.normalMatrixCol1.w, inst.normalMatrixCol2.w, as_type<float>(inst.pad0))
+        * float4(ptCopyLook(inst, settings).color, 1.0f);
 }
 
 // Shared SurfaceMapUniforms layout. All images share one repeating sampler here,
@@ -52,7 +82,7 @@ struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
     uint4 pointColor; // x = offset of the corner colors, two entries each
-    uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights
+    uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights; z = how copies differ, or 0; w = free
 };
 
 inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
@@ -3707,6 +3737,70 @@ inline float3 ptSampleDiffuseEnvironment(float3 initial, float3 T, float3 B, flo
     return pick;
 }
 
+/// The sky has parts far brighter than the rest, and `skyAim` tells where they are. See SkyAim.swift.
+constant bool kAimedSky [[function_constant(3)]];
+
+// The first place in a running sum that reaches u.
+inline uint ptSkyFind(device const float* sums, uint count, float u) {
+    uint low = 0u, high = count - 1u;
+    while (low < high) {
+        uint middle = (low + high) / 2u;
+        if (sums[middle] < u) low = middle + 1u; else high = middle;
+    }
+    return low;
+}
+
+// Turns a direction into the frame of the sky picture, and back.
+inline float3 ptIntoSky(float3 d, float turn) {
+    float c = cos(turn), s = sin(turn);
+    return float3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
+}
+inline float3 ptOutOfSky(float3 r, float turn) {
+    float c = cos(turn), s = sin(turn);
+    return float3(r.x * c + r.z * s, r.y, r.z * c - r.x * s);
+}
+
+// Chance per steradian that ptSkyDraw gives a direction in the frame of the sky.
+inline float ptSkyDensity(device const float* sky, float3 r) {
+    uint w = uint(sky[0]), h = uint(sky[1]);
+    float v = acos(clamp(r.y, -1.0f, 1.0f)) * kPTInvPi;
+    uint x = min(uint((atan2(r.z, r.x) * (0.5f * kPTInvPi) + 0.5f) * float(w)), w - 1u), y = min(uint(v * float(h)), h - 1u);
+    device const float* rows = sky + 8;
+    device const float* row = rows + h + y * w;
+    float chance = (rows[y] - (y > 0u ? rows[y - 1u] : 0.0f)) * (row[x] - (x > 0u ? row[x - 1u] : 0.0f));
+    return chance * float(w * h) / (2.0f * kPTPi * kPTPi * max(sin(v * kPTPi), 1e-4f));
+}
+
+inline float3 ptSkyDraw(device const float* sky, float2 u) {
+    uint w = uint(sky[0]), h = uint(sky[1]);
+    device const float* rows = sky + 8;
+    uint y = ptSkyFind(rows, h, u.x);
+    device const float* row = rows + h + y * w;
+    uint x = ptSkyFind(row, w, u.y);
+    float top = y > 0u ? rows[y - 1u] : 0.0f, left = x > 0u ? row[x - 1u] : 0.0f;
+    float v = (float(y) + saturate((u.x - top) / max(rows[y] - top, 1e-12f))) / float(h) * kPTPi;
+    float a = ((float(x) + saturate((u.y - left) / max(row[x] - left, 1e-12f))) / float(w) - 0.5f) * 2.0f * kPTPi;
+    return float3(sin(v) * cos(a), cos(v), sin(v) * sin(a));
+}
+
+// How often a matte surface aims at the bright parts: by the light they give it, next to that of the rest of the sky.
+inline float ptSkyShareMatte(device const float* sky, float3 normal) {
+    float3 middle = float3(sky[4], sky[5], sky[6]);
+    float facing = max(dot(normal, middle), 0.0f) + 0.25f * (1.0f - min(length(middle), 1.0f));
+    float bright = sky[2] * facing;
+    return min(bright / max(bright + kPTPi * sky[3], 1e-9f), 0.85f);
+}
+
+// The same for a shiny surface, which sees the bright parts only near its mirror direction.
+inline float ptSkyShareGloss(device const float* sky, float3 normal, float3 view, float nv, float alpha) {
+    float3 middle = float3(sky[4], sky[5], sky[6]);
+    float together = min(length(middle), 1.0f);
+    float3 way = ptSafeNormalize(middle, float3(0.0f, 1.0f, 0.0f));
+    if (dot(way, normal) <= 0.0f) return 0.0f;
+    float bright = sky[2] * together * ptGlossPDF(dot(normal, ptSafeNormalize(view + way, normal)), nv, alpha);
+    return min(bright / max(bright + sky[3], 1e-9f), 0.7f);
+}
+
 struct PTContributions {
     float3 direct;
     float3 directTransmission;
@@ -3917,7 +4011,7 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                     PTInstanceMeta inst = instances[hit.instance_id];
                     PTSubmeshMeta sm = submeshes[inst.submeshBaseIndex + min(hit.geometry_id, max(inst.submeshCount, 1u) - 1u)];
                     PTMaterial mat = materials[sm.materialIndex];
-                    float4 base = mat.baseColor * ptInstanceColor(inst)
+                    float4 base = mat.baseColor * ptInstanceColor(inst, mat.maps.drawn.z)
                         * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
                     if (mat.baseColorTexIndex >= 0) {
                         base *= sampleSurfaceMap(baseColorArray, texSampler, ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id,
@@ -3957,6 +4051,7 @@ kernel void pathtrace_rows_kernel(
     device float4* passes [[buffer(25)]],
     device const PTShaderWord* shaderCode [[buffer(14)]],
     device const float2* coordinates [[buffer(9)]],
+    device const float* skyAim [[buffer(16), function_constant(kAimedSky)]],
     device const uint2* tiles [[buffer(10)]],
     texture2d_array<float, access::sample> occlusionArray [[texture(12)]],
     constant PTFrameUniforms& params [[buffer(0)]],
@@ -4199,7 +4294,7 @@ kernel void pathtrace_rows_kernel(
                     sm = submeshes[inst.submeshBaseIndex + geomIdx];
                 }
                 mat = materials[sm.materialIndex];
-                mat.baseColor *= ptInstanceColor(inst)
+                mat.baseColor *= ptInstanceColor(inst, mat.maps.drawn.z)
                     * ptPointColor(mat.maps.pointColor, coordinates, sm, hit.primitive_id, hit.triangle_barycentric_coord, indices);
 
                 if ((mat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
@@ -4453,6 +4548,8 @@ kernel void pathtrace_rows_kernel(
         }
 
         const bool sized = mat.maps.closure.w > 0.0f;
+        const CopyLook own = ptCopyLook(inst, mat.maps.drawn.z);
+        const float2 slide = sized ? float2(0.0f) : own.slide.xy;
         RealSurface real;
         RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
         bool covered = false;
@@ -4473,8 +4570,9 @@ kernel void pathtrace_rows_kernel(
             float dense = seen * sqrt(abs(det) / max(length(cross(p1w - p0w, p2w - p0w)), 1e-12f));
             const RealSize size = realSize(mat.maps.closure, tiles);
             real = realSurface(size, mat.maps, baseColorArray, metallicRoughnessArray, normalArray,
-                               localPos * scale, transpose(axes) * sideways, transpose(axes) * away,
-                               normalize(transpose(axes) * N), axes, scale, uvA, float2(dense, 0.0f), float2(0.0f, dense),
+                               localPos * scale + own.slide * (kCopySlide * size.meters), transpose(axes) * sideways, transpose(axes) * away,
+                               normalize(transpose(axes) * N), axes, scale,
+                               uvA + own.slide.xy * (kCopySlide * size.meters / max(size.unwrapped, 1e-6f)), float2(dense, 0.0f), float2(0.0f, dense),
                                ptSafeNormalize(((p1w - p0w) * e2.y - (p2w - p0w) * e1.y) * turn, axes[0]),
                                ptSafeNormalize(((p2w - p0w) * e1.x - (p1w - p0w) * e2.x) * turn, axes[1]),
                                min(rngNextFloat(rng), 0.999999f));
@@ -4514,7 +4612,7 @@ kernel void pathtrace_rows_kernel(
                 ptMakeOrthoBasis(N, triT, triB);
             }
             float3 nSample = sampleSurfaceMap(normalArray, texSampler,
-                ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
+                slide + ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
             float nScale = max(mat.pbrParams.w, 0.0f);
             float3 nTS = float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f);
             nTS = ptSafeNormalize(nTS, float3(0.0f, 0.0f, 1.0f));
@@ -4526,19 +4624,19 @@ kernel void pathtrace_rows_kernel(
 
         float4 texSample = sized ? real.color : (mat.baseColorTexIndex >= 0)
             ? sampleSurfaceMap(baseColorArray, texSampler,
-                ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
+                slide + ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         float3 baseColor = saturate(mat.baseColor.rgb * texSample.rgb);
         // Painted shade holds back light from the surroundings and from other surfaces, never the sun, lamps or the surface's own glow.
         float surroundings = 1.0f;
         if (!covered && (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu)) {
-            float2 aoUV = ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
+            float2 aoUV = slide + ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
             float ao = sampleSurfaceMap(occlusionArray, texSampler, aoUV, mat.maps.occlusion, tiles).r;
             surroundings = mix(1.0f, ao, saturate(mat.pbrParams.z));
         }
         float3 emissiveTex = (mat.emissiveTexIndex >= 0)
             ? sampleSurfaceMap(emissiveArray, texSampler,
-                ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
+                slide + ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
             : float3(1.0f);
         float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
         float metallic = saturate(mat.pbrParams.x);
@@ -4551,10 +4649,11 @@ kernel void pathtrace_rows_kernel(
             roughness = max(roughness, 0.02f);
         } else if (mat.metallicRoughnessTexIndex >= 0) {
             float4 mrSample = sampleSurfaceMap(metallicRoughnessArray, texSampler,
-                ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
+                slide + ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
             roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
             metallic = saturate(metallic * mrSample.b);
         }
+        roughness = clamp(roughness * own.roughness, 0.02f, 1.0f);
         float clearcoat = saturate(mat.coatTransParams.x);
         float clearcoatRoughness = clamp(mat.coatTransParams.y, 0.02f, 1.0f);
         float transmission = saturate(mat.coatTransParams.z) * (1.0f - metallic) * (1.0f - cover.film.b);
@@ -4574,7 +4673,7 @@ kernel void pathtrace_rows_kernel(
                 length(inst.modelMatrix[1].xyz),
                 length(inst.modelMatrix[2].xyz)
             );
-            float3 metricPos = localPos * objScale;
+            float3 metricPos = localPos * objScale + own.slide * (kCopySlide / max(ptPatternScale, 0.01f));
             emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
             N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
         }
@@ -4973,7 +5072,7 @@ kernel void pathtrace_rows_kernel(
                                 break;
                             }
                             PTMaterial sMat = materials[sSm.materialIndex];
-                            sMat.baseColor *= ptInstanceColor(sInst)
+                            sMat.baseColor *= ptInstanceColor(sInst, sMat.maps.drawn.z)
                                 * ptPointColor(sMat.maps.pointColor, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, indices);
                             if ((sMat.materialFlags & (kPTMatFlagAlphaMask | kPTBlend)) != 0u) {
                                 float2 sUV = ptInterpolateHitUV(sMat.maps.base, coordinates, sSm, sHit.primitive_id, sHit.triangle_barycentric_coord, vertices, indices);
@@ -5120,6 +5219,8 @@ kernel void pathtrace_rows_kernel(
         float u1 = scatter.x, u2 = scatter.y;
 
         float3 nextDir;
+        // The part of the weight that comes only from aiming at bright parts of the sky. It says nothing about how much a path matters.
+        float aimed = 1.0f;
         float3 nextOrigin = shadowOrigin;
         clearStep = false;
 
@@ -5249,12 +5350,24 @@ kernel void pathtrace_rows_kernel(
                     starWay = ptStarWay(starWay, roughness, reflect(-V, N));
                     matte = max(matte, smoothstep(0.3f, 0.7f, roughness));
                     float alpha = max(roughness * roughness, 0.0025f);
-                    float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
-                    float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
-                    nextDir = reflect(-V, H);
+                    float aim = kAimedSky ? ptSkyShareGloss(skyAim, ptIntoSky(N, hdriRot), ptIntoSky(V, hdriRot), Ve.z, alpha) : 0.0f;
+                    float3 H;
+                    if (kAimedSky && aim > 0.0f && rngNextFloat(rng) < aim) {
+                        nextDir = ptOutOfSky(ptSkyDraw(skyAim, float2(u1, u2)), hdriRot);
+                        H = ptSafeNormalize(V + nextDir, N);
+                    } else {
+                        float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
+                        H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
+                        nextDir = reflect(-V, H);
+                    }
                     float NdotL = dot(N, nextDir);
                     if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
                         break;
+                    }
+                    if (kAimedSky && aim > 0.0f) {
+                        float own = ptGlossPDF(dot(N, H), Ve.z, alpha);
+                        aimed = own / max(aim * ptSkyDensity(skyAim, ptIntoSky(nextDir, hdriRot)) + (1.0f - aim) * own, 1e-12f);
+                        throughput *= aimed;
                     }
                     float VdotH = max(dot(V, H), 0.0f);
                     float3 Fh = calibrated && iridFactor == 0.0f
@@ -5271,6 +5384,22 @@ kernel void pathtrace_rows_kernel(
                     float pSSS = sssFactor * 0.46f;
                     if (pSSS > 1e-3f && rngNextFloat(rng) < pSSS) {
                         // Scatter transmitted subsurface ray through opposite hemisphere into/out of translucent volume
+                        if (kAimedSky) {
+                            // Thin parts lit from behind face the bright parts with their other side.
+                            float aim = ptSkyShareMatte(skyAim, ptIntoSky(-N, hdriRot));
+                            float3 way;
+                            if (rngNextFloat(rng) < aim) {
+                                way = ptSkyDraw(skyAim, float2(u1, u2));
+                                float3 world = ptOutOfSky(way, hdriRot);
+                                Llocal = float3(dot(world, T), dot(world, B), -dot(world, N));
+                                if (Llocal.z <= 1e-5f) break;
+                            } else {
+                                way = ptIntoSky(T * Llocal.x + B * Llocal.y - N * Llocal.z, hdriRot);
+                            }
+                            float own = Llocal.z * kPTInvPi;
+                            aimed = own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                            throughput *= aimed;
+                        }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y - N * Llocal.z, -Ng);
                         if (dot(Ng, nextDir) >= 0.0f) {
                             nextDir = ptSafeNormalize(nextDir - Ng * (0.05f + dot(Ng, nextDir)), -Ng);
@@ -5279,7 +5408,21 @@ kernel void pathtrace_rows_kernel(
                         float3 sssTint = frontFace ? mix(baseColor, sssColor, 0.72f) : mix(float3(1.0f), sssColor, 0.45f);
                         throughput *= sssTint * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
                     } else {
-                        if (calibrated && ambientIntensity > 0 && bounce < 2u) {
+                        if (kAimedSky) {
+                            float aim = ptSkyShareMatte(skyAim, ptIntoSky(N, hdriRot));
+                            float3 way;
+                            if (rngNextFloat(rng) < aim) {
+                                way = ptSkyDraw(skyAim, float2(u1, u2));
+                                float3 world = ptOutOfSky(way, hdriRot);
+                                Llocal = float3(dot(world, T), dot(world, B), dot(world, N));
+                                if (Llocal.z <= 1e-5f) break;
+                            } else {
+                                way = ptIntoSky(T * Llocal.x + B * Llocal.y + N * Llocal.z, hdriRot);
+                            }
+                            float own = Llocal.z * kPTInvPi;
+                            aimed = own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                            throughput *= aimed;
+                        } else if (calibrated && ambientIntensity > 0 && bounce < 2u) {
                             Llocal = ptSampleDiffuseEnvironment(Llocal, T, B, N, hdriTex, hdriSampler, hdriRot, rng, throughput);
                         }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y + N * Llocal.z, N);
@@ -5314,7 +5457,7 @@ kernel void pathtrace_rows_kernel(
         }
 
         // Guard against numerical instability
-        if (!all(isfinite(throughput)) || max(throughput.r, max(throughput.g, throughput.b)) <= 1e-5f) {
+        if (!all(isfinite(throughput)) || max(throughput.r, max(throughput.g, throughput.b)) <= (kAimedSky ? 1e-5f * min(aimed, 1.0f) : 1e-5f)) {
             break;
         }
 
@@ -5324,6 +5467,7 @@ kernel void pathtrace_rows_kernel(
         uint rouletteStart = calibrated ? (layers.lobe == 2u ? 4u : 2u) : 3u;
         if (bounce >= rouletteStart && (transmissionMask == 0u || indirectLimit == 0.0f)) {
             float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta;
+            if (kAimedSky) peak /= max(min(aimed, 1.0f), 1e-12f);
             float pSurvive = clamp(calibrated ? sqrt(peak) : peak, 0.05f, 0.95f);
             if (rngNextFloat(rng) > pSurvive) {
                 break;

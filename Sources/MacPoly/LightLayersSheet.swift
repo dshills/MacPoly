@@ -36,7 +36,7 @@ actor LightLayersWorker {
         var images = [LightLayer?: Data]()
         for layer in [nil] + made.picture.filled.map(Optional.some) {
             try Task.checkCancellation()
-            images[layer] = try tracer.finishedPNG(made.picture, layer: layer, look: made.packet, transparentBackground: request.key.settings.transparentBackground)
+            images[layer] = try tracer.finishedPNG(made.picture, layer: layer, look: made.packet, sceneGlow: request.key.tracing.sceneGlow, transparentBackground: request.key.settings.transparentBackground)
         }
         return (images, made.picture.shares)
     }
@@ -46,7 +46,7 @@ actor LightLayersWorker {
         let (made, tracer) = try trace(request, scale: 1, progress: progress)
         try Task.checkCancellation()
         if asPictures {
-            _ = try tracer.writePictures(made.picture, layers: layers, to: url, look: made.packet, transparentBackground: request.key.settings.transparentBackground)
+            _ = try tracer.writePictures(made.picture, layers: layers, to: url, look: made.packet, sceneGlow: request.key.tracing.sceneGlow, transparentBackground: request.key.settings.transparentBackground)
         } else { try CompositeIO.write(made.picture.film(layers), to: url, color: made.packet.filmColor) }
     }
 }

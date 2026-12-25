@@ -99,6 +99,18 @@ final class EnvironmentStorageTests: XCTestCase {
         XCTAssertNotEqual(new.scene.semanticHash(), reopened.semanticHash())
     }
 
+    /// Projects from before the repair keep their look, and earlier versions may still open them. New ones get all the light.
+    func testOnlyNewProjectsGetAllTheSunlightOfTheSky() throws {
+        let (old, reopened, json) = try write(DocumentSnapshot.makeDefault())
+        XCTAssertFalse(json.contains("fullSkyLight"))
+        XCTAssertFalse(old.requiredFeatures.contains("full-sky-light.v1"))
+        XCTAssertFalse(reopened.environment.fullSkyLight)
+        let new = try write(DocumentSnapshot.makeDefault().asNewScene())
+        XCTAssertTrue(new.manifest.requiredFeatures.contains("full-sky-light.v1"))
+        XCTAssertTrue(new.scene.environment.fullSkyLight)
+        XCTAssertNotEqual(new.scene.semanticHash(), reopened.semanticHash())
+    }
+
     /// A writer checks its copy by this hash, so haze that gets lost must show in it.
     func testHazeIsPartOfTheHash() {
         let clear = DocumentSnapshot.makeDefault()
@@ -126,7 +138,7 @@ final class EnvironmentStorageTests: XCTestCase {
             "studioPreviewOverride": { $0.studioPreviewOverride = true }, "hdriImageID": { $0.hdriImageID = sky.id },
             "hdriRotationDegrees": { $0.hdriRotationDegrees = 40 }, "hdriBackgroundBlur": { $0.hdriBackgroundBlur = 0.6 },
             "hdriVisibleInBackground": { $0.hdriVisibleInBackground = true }, "postProcess": { $0.postProcess.fxaaEnabled = true },
-            "atmosphere": { $0.atmosphere = .alpineFog }, "waterLight": { $0.waterLight = 0.5 }, "softAurora": { $0.softAurora = true },
+            "atmosphere": { $0.atmosphere = .alpineFog }, "waterLight": { $0.waterLight = 0.5 }, "softAurora": { $0.softAurora = true }, "fullSkyLight": { $0.fullSkyLight = true },
             "sunSky": { $0.sunSky = SunSky(placement: .angles(elevation: 12, azimuth: 250), northDegrees: 30, haze: 0.6) }
         ]
         let look: [String: (inout EnvironmentSettings) -> Void] = [

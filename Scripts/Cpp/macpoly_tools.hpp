@@ -87,6 +87,8 @@ public:
     mp_tool_reply object_wear(mp_tool_object_wear_settings settings) const { auto reply = mp_tool_object_wear(raw, settings); check(raw); return reply; }
     /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
     mp_tool_reply material_real_size(mp_tool_material_real_size_settings settings) const { auto reply = mp_tool_material_real_size(raw, settings); check(raw); return reply; }
+    /// Make objects and scattered pieces that share a material each look a little different, so that a brick wall or a wooden floor does not look stamped. Every copy keeps its look when it moves or is saved. set starts from the present values, or from a gentle setting, and changes only what you pass. remove makes all copies alike again. inspect reports the values. A wall that is one single mesh counts as one copy.
+    mp_tool_reply material_vary_copies(mp_tool_material_vary_copies_settings settings) const { auto reply = mp_tool_material_vary_copies(raw, settings); check(raw); return reply; }
     /// Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
     mp_tool_reply material_relief(mp_tool_material_relief_settings settings = {}) const { auto reply = mp_tool_material_relief(raw, settings); check(raw); return reply; }
     /// Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
@@ -275,7 +277,7 @@ public:
     mp_tool_reply modifier_copy(mp_tool_modifier_copy_settings settings) const { auto reply = mp_tool_modifier_copy(raw, settings); check(raw); return reply; }
     /// List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     mp_tool_reply group_edit(mp_tool_group_edit_settings settings) const { auto reply = mp_tool_group_edit(raw, settings); check(raw); return reply; }
-    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
+    /// Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look finishes the shot in a ready look, such as cinema, noir or dreamy, uses it in renders and returns a quick picture; light and objects stay as they are. It replaces the graph. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render returns the picture of any node, or writes it to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.
     mp_tool_reply composite_graph(mp_tool_composite_graph_settings settings) const { auto reply = mp_tool_composite_graph(raw, settings); check(raw); return reply; }
     /// Collect shots in a list and render them all. create saves the list with a copy of the project in a new folder and returns its job file. run renders a job file; resume continues an interrupted one. Pictures and movies go through the project's compositing graph when it is used in renders.
     mp_tool_reply deliver_shots(mp_tool_deliver_shots_settings settings) const { auto reply = mp_tool_deliver_shots(raw, settings); check(raw); return reply; }
@@ -291,7 +293,7 @@ public:
     mp_tool_reply mesh_points(mp_tool_mesh_points_settings settings) const { auto reply = mp_tool_mesh_points(raw, settings); check(raw); return reply; }
     /// Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.
     mp_tool_reply collection_export_all(mp_tool_collection_export_all_settings settings) const { auto reply = mp_tool_collection_export_all(raw, settings); check(raw); return reply; }
-    /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come back as an overview with short lines. Use match to see chosen objects in full.
+    /// See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. Large scenes come as an overview. Use match to see chosen objects in full.
     mp_tool_reply scene_inspect(mp_tool_scene_inspect_settings settings = {}) const { auto reply = mp_tool_scene_inspect(raw, settings); check(raw); return reply; }
     /// Run full topology, modifier stack, material/image resource, and animation validation on the scene.
     mp_tool_reply scene_validate() const { auto reply = mp_tool_scene_validate(raw); check(raw); return reply; }
@@ -303,15 +305,15 @@ public:
     mp_tool_reply object_add_camera(mp_tool_object_add_camera_settings settings = {}) const { auto reply = mp_tool_object_add_camera(raw, settings); check(raw); return reply; }
     /// Add a directional, point, spot or area light aimed at `target`.
     mp_tool_reply object_add_light(mp_tool_object_add_light_settings settings = {}) const { auto reply = mp_tool_object_add_light(raw, settings); check(raw); return reply; }
-    /// Add an empty hierarchy/pivot null object.
+    /// Add an empty, a null object as pivot or parent.
     mp_tool_reply object_add_empty(mp_tool_object_add_empty_settings settings = {}) const { auto reply = mp_tool_object_add_empty(raw, settings); check(raw); return reply; }
-    /// Set or offset an object's translation, rotationDegrees, and/or scale.
+    /// Set or offset an object's translation, rotationDegrees or scale.
     mp_tool_reply object_transform(mp_tool_object_transform_settings settings) const { auto reply = mp_tool_object_transform(raw, settings); check(raw); return reply; }
-    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
+    /// Duplicate an object. Without offset the copy stands on the original. A character gets bones and moves of its own and brings hair, clothes and what is attached, such as a sword.
     mp_tool_reply object_duplicate(mp_tool_object_duplicate_settings settings) const { auto reply = mp_tool_object_duplicate(raw, settings); check(raw); return reply; }
-    /// Reparent an object under another object (or null for scene root) while optionally preserving world transform.
+    /// Put an object under a new parent, or at the root of the scene.
     mp_tool_reply object_reparent(mp_tool_object_reparent_settings settings) const { auto reply = mp_tool_object_reparent(raw, settings); check(raw); return reply; }
-    /// Delete an object (and optionally preserve its children by reparenting them upward).
+    /// Delete an object, with its children or without.
     mp_tool_reply object_delete(mp_tool_object_delete_settings settings) const { auto reply = mp_tool_object_delete(raw, settings); check(raw); return reply; }
     /// Rename an object.
     mp_tool_reply object_rename(mp_tool_object_rename_settings settings) const { auto reply = mp_tool_object_rename(raw, settings); check(raw); return reply; }
@@ -331,7 +333,7 @@ public:
     mp_tool_reply mesh_sculpt_stroke(mp_tool_mesh_sculpt_stroke_settings settings) const { auto reply = mp_tool_mesh_sculpt_stroke(raw, settings); check(raw); return reply; }
     /// Inspect detailed mesh topology and metrics: vertex/edge/face/triangle counts, bounds, signed volume, surface area, watertightness, and issues.
     mp_tool_reply mesh_inspect(mp_tool_mesh_inspect_settings settings) const { auto reply = mp_tool_mesh_inspect(raw, settings); check(raw); return reply; }
-    /// Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object.
+    /// Add a non-destructive modifier to a mesh object. See kind.
     mp_tool_reply modifier_add(mp_tool_modifier_add_settings settings) const { auto reply = mp_tool_modifier_add(raw, settings); check(raw); return reply; }
     /// Remove a modifier from a mesh object by modifierID or modifierName.
     mp_tool_reply modifier_remove(mp_tool_modifier_remove_settings settings) const { auto reply = mp_tool_modifier_remove(raw, settings); check(raw); return reply; }
@@ -343,7 +345,7 @@ public:
     mp_tool_reply uv_unwrap_and_pack(mp_tool_uv_unwrap_and_pack_settings settings) const { auto reply = mp_tool_uv_unwrap_and_pack(raw, settings); check(raw); return reply; }
     /// Create a material, from a preset or your own values.
     mp_tool_reply material_create(mp_tool_material_create_settings settings = {}) const { auto reply = mp_tool_material_create(raw, settings); check(raw); return reply; }
-    /// Assign a material (by name or UUID, or null to clear) to an object's material slot.
+    /// Give a slot of an object a material.
     mp_tool_reply material_assign(mp_tool_material_assign_settings settings) const { auto reply = mp_tool_material_assign(raw, settings); check(raw); return reply; }
     /// Set the sky and its light: preset, exposure, ambient light and HDRI. A preset with a sky shows it, and a new project's untouched key light becomes its sun.
     mp_tool_reply environment_set(mp_tool_environment_set_settings settings = {}) const { auto reply = mp_tool_environment_set(raw, settings); check(raw); return reply; }
@@ -361,11 +363,11 @@ public:
     mp_tool_reply render_multiview_contact_sheet(mp_tool_render_multiview_contact_sheet_settings settings = {}) const { auto reply = mp_tool_render_multiview_contact_sheet(raw, settings); check(raw); return reply; }
     /// Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
     mp_tool_reply render_movie(mp_tool_render_movie_settings settings) const { auto reply = mp_tool_render_movie(raw, settings); check(raw); return reply; }
-    /// Export the current scene to a glTF 2.0 binary (.glb) file with explicit loss approval. For a game engine, with detail levels, collision or FBX, use game_asset_export.
+    /// Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.
     mp_tool_reply export_glb(mp_tool_export_glb_settings settings) const { auto reply = mp_tool_export_glb(raw, settings); check(raw); return reply; }
     /// Export the scene (or a specific object) to Wavefront .obj with explicit loss approval.
     mp_tool_reply export_obj(mp_tool_export_obj_settings settings) const { auto reply = mp_tool_export_obj(raw, settings); check(raw); return reply; }
-    /// Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package.
+    /// Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit.
     mp_tool_reply export_usdz(mp_tool_export_usdz_settings settings) const { auto reply = mp_tool_export_usdz(raw, settings); check(raw); return reply; }
     /// Join two meshes, cut one out of the other, or keep what they share (union, difference, intersection). objectA becomes the result.
     mp_tool_reply mesh_boolean(mp_tool_mesh_boolean_settings settings) const { auto reply = mp_tool_mesh_boolean(raw, settings); check(raw); return reply; }
@@ -457,7 +459,7 @@ public:
     mp_tool_reply rig_add_articulated_character(mp_tool_rig_add_articulated_character_settings settings = {}) const { auto reply = mp_tool_rig_add_articulated_character(raw, settings); check(raw); return reply; }
     /// Precision multi-object alignment and distribution using evaluated world bounding boxes (groundOnY0, alignCenterX, alignCenterZ, distributeX, distributeZ, stackY) in one atomic undoable transaction.
     mp_tool_reply scene_align_and_distribute(mp_tool_scene_align_and_distribute_settings settings) const { auto reply = mp_tool_scene_align_and_distribute(raw, settings); check(raw); return reply; }
-    /// Point a camera at chosen objects, or at all visible meshes, from any angle, with everything inside the picture. Returns the focusDistance for depth of field.
+    /// Point a camera at chosen objects, or all visible meshes, so that everything is inside the picture. Returns the focusDistance for depth of field.
     mp_tool_reply camera_frame_subject(mp_tool_camera_frame_subject_settings settings = {}) const { auto reply = mp_tool_camera_frame_subject(raw, settings); check(raw); return reply; }
     /// Export evaluated visible scene geometry to a Binary or ASCII .stl file for 3D printing slicers (default unitScale = 1000.0 for millimeters).
     mp_tool_reply export_stl(mp_tool_export_stl_settings settings) const { auto reply = mp_tool_export_stl(raw, settings); check(raw); return reply; }
@@ -655,7 +657,7 @@ public:
     mp_tool_reply object_add_baroque_carriage(mp_tool_object_add_baroque_carriage_settings settings = {}) const { auto reply = mp_tool_object_add_baroque_carriage(raw, settings); check(raw); return reply; }
     /// Atomically generate a rows × columns architectural grid of mesh-sharing instances of an existing object (zero mesh memory duplication), ideal for colonnades, amphitheaters, lamp avenues & tiled facades.
     mp_tool_reply scene_clone_object_grid(mp_tool_scene_clone_object_grid_settings settings) const { auto reply = mp_tool_scene_clone_object_grid(raw, settings); check(raw); return reply; }
-    /// 1-Click Cinema Look Director: atomically configure HDRI sky dome, AgX/ACES tone mapper, cinema film look LUT, optical glare/grain, and matching exponential atmospheric haze from a single curated mood preset ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean').
+    /// Replaces the scene's sky, light and haze, and its tone mapping, film colors, glare and grain, with one ready mood ('mediterraneanSunset', 'cyberNoir', 'nordicForest', 'marsFrontier', 'palaceCandlelight', 'studioClean'). To finish the picture and keep the light, use composite_graph.
     mp_tool_reply scene_apply_studio_look(mp_tool_scene_apply_studio_look_settings settings) const { auto reply = mp_tool_scene_apply_studio_look(raw, settings); check(raw); return reply; }
     /// Add a watertight 3-slot Monumental Sunken Greco-Atlantean Classical Tholos Temple & Glowing Crystal Trident Altar resting on Y = 0 (slot 0 = stepped marble stylobate, 10 perimeter columns & circular entablature; slot 1 = gilded bronze dome ribs, Doric capitals & towering trident; slot 2 = radiant glowing crystal relic & dome oculus).
     mp_tool_reply object_add_atlantis_temple(mp_tool_object_add_atlantis_temple_settings settings = {}) const { auto reply = mp_tool_object_add_atlantis_temple(raw, settings); check(raw); return reply; }

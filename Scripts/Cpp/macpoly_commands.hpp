@@ -200,7 +200,7 @@ public:
     void clip_set(mp_clip_set_fields fields) const { mp_cmd_clip_set(raw, fields); check(raw); }
     /// Lists the steps that finish renders: color, glow, masks and blending. Each node comes with its settings and place.
     mp_composite_get_result composite_get() const { auto result = mp_cmd_composite_get(raw); check(raw); return result; }
-    /// Replaces the compositing with a ready look. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
+    /// Replaces the compositing with a ready look and uses it in renders, unless that was switched off. Object in Color keeps the color of the given objects. Looks with distance start that many meters from the camera, or 5.
     void composite_look(mp_composite_look_fields fields) const { mp_cmd_composite_look(raw, fields); check(raw); }
     /// Adds a step where it has an effect right away: after one node, or before the finished picture. With fromID only that node is connected to it. compositeOperations lists the operations and their settings.
     mp_composite_add_result composite_add(mp_composite_add_fields fields) const { auto result = mp_cmd_composite_add(raw, fields); check(raw); return result; }
