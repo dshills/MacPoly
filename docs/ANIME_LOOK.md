@@ -6,10 +6,13 @@ Any material can be drawn as in a hand-drawn film: a few clean tones in place of
 
 **For scripts and agents:** `material_anime` with `materials`, `action` (`set`, `remove`, `inspect`), a `preset` and any of the settings below. `set` changes only what you pass.
 
+**A whole character in one step:** choose it and press *Draw Whole Character* in the same section, or call `material_anime` with `figures` in place of `materials`. Skin, eyes, hair, clothes, leather and metal each get the preset that fits, also on hair, clothes and gear that move with the bones. Colors stay, clear glass stays clear, and parts that are drawn already keep their settings unless you pass `again`. One undo takes it all back. A drawn head of hair on a realistic face looks like two pictures glued together, so draw the character as a whole.
+
 | Preset | For |
 |---|---|
 | `cloth` | Three tones, shadows inside folds |
 | `skin`, `face` | Two pale, soft tones. A face takes light as one smooth egg, so a nose throws no hard shadow |
+| `eyes` | Clear and bright, with one crisp spot and a soft shade from the lid |
 | `hair` | A band of shine around the head |
 | `leather` | A small, stepped spot in the color of the leather |
 | `metal` | Dark, middle and bright steps |

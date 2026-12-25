@@ -666,15 +666,16 @@ static inline mp_tool_reply mp_tool_material_real_size(mp_scene *scene, mp_tool_
 
 typedef struct {
     const char *action; /* Required. Operation One of: set, remove, inspect. */
-    mp_texts materials; /* Required. The materials to change or look at. */
     mp_doubles accent_color; /* The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
     mp_number accent_edge; /* Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
+    mp_flag again; /* With figures and set: start afresh on parts that are drawn already. */
     mp_flag borders; /* Draw a line where this material meets another one on the same object. Both materials have to allow it. */
     mp_number bounce; /* Warm light from the ground on the shadow side. From 0.0 to 1.0. */
     mp_number calm; /* Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
     mp_number contact; /* Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. From 0.0 to 1.0. */
     mp_number contact_size; /* How far the soft shade reaches, in meters. From 0.001 to 10.0. */
     mp_number fade; /* Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
+    mp_texts figures; /* Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings. */
     mp_number fold_shade; /* Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
     mp_number fold_size; /* How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
     mp_number folds; /* How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
@@ -684,8 +685,9 @@ typedef struct {
     mp_number inner_tint; /* 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0. */
     mp_number lamp_light; /* How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. */
     mp_number line; /* Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
+    mp_texts materials; /* The materials to change or look at. */
     mp_number paper; /* A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
-    const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, hair, leather, metal, scenery, stone, flat. */
+    const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, metal, scenery, stone, flat. */
     mp_number received_shadow; /* How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
     mp_number rim; /* A bright edge on the side away from the main light. From 0.0 to 1.0. */
     mp_number rim_width; /* How far the rim light reaches in. From 0.0 to 1.0. */
@@ -701,19 +703,20 @@ typedef struct {
     mp_number speckle_size; /* How large one fleck is, in meters. From 0.0001 to 10.0. */
     mp_integer tones; /* 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
 } mp_tool_material_anime_settings;
-/* Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. */
+/* Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
 static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_material_anime_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
-    mp_set_texts(&w, "materials", settings.materials);
     mp_set_numbers(&w, "accentColor", settings.accent_color);
     mp_set_number(&w, "accentEdge", settings.accent_edge);
+    mp_set_flag(&w, "again", settings.again);
     mp_set_flag(&w, "borders", settings.borders);
     mp_set_number(&w, "bounce", settings.bounce);
     mp_set_number(&w, "calm", settings.calm);
     mp_set_number(&w, "contact", settings.contact);
     mp_set_number(&w, "contactSize", settings.contact_size);
     mp_set_number(&w, "fade", settings.fade);
+    mp_set_texts(&w, "figures", settings.figures);
     mp_set_number(&w, "foldShade", settings.fold_shade);
     mp_set_number(&w, "foldSize", settings.fold_size);
     mp_set_number(&w, "folds", settings.folds);
@@ -723,6 +726,7 @@ static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_mate
     mp_set_number(&w, "innerTint", settings.inner_tint);
     mp_set_number(&w, "lampLight", settings.lamp_light);
     mp_set_number(&w, "line", settings.line);
+    mp_set_texts(&w, "materials", settings.materials);
     mp_set_number(&w, "paper", settings.paper);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_number(&w, "receivedShadow", settings.received_shadow);

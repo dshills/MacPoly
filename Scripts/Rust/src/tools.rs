@@ -911,12 +911,12 @@ impl Fields for MaterialRealSizeTool<'_> {
 pub struct MaterialAnimeTool<'a> {
     /// Operation One of: set, remove, inspect.
     pub action: &'a str,
-    /// The materials to change or look at.
-    pub materials: &'a [&'a str],
     /// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
     pub accent_color: Option<&'a [f64]>,
     /// Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
     pub accent_edge: Option<f64>,
+    /// With figures and set: start afresh on parts that are drawn already.
+    pub again: Option<bool>,
     /// Draw a line where this material meets another one on the same object. Both materials have to allow it.
     pub borders: Option<bool>,
     /// Warm light from the ground on the shadow side. From 0.0 to 1.0.
@@ -929,6 +929,8 @@ pub struct MaterialAnimeTool<'a> {
     pub contact_size: Option<f64>,
     /// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
     pub fade: Option<f64>,
+    /// Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
+    pub figures: Option<&'a [&'a str]>,
     /// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
     pub fold_shade: Option<f64>,
     /// How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
@@ -947,9 +949,11 @@ pub struct MaterialAnimeTool<'a> {
     pub lamp_light: Option<f64>,
     /// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
     pub line: Option<f64>,
+    /// The materials to change or look at.
+    pub materials: Option<&'a [&'a str]>,
     /// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
     pub paper: Option<f64>,
-    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, hair, leather, metal, scenery, stone, flat.
+    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, metal, scenery, stone, flat.
     pub preset: Option<&'a str>,
     /// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
     pub received_shadow: Option<f64>,
@@ -983,15 +987,16 @@ pub struct MaterialAnimeTool<'a> {
 impl Fields for MaterialAnimeTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
-        out.field("materials", &self.materials);
         out.optional("accentColor", &self.accent_color);
         out.optional("accentEdge", &self.accent_edge);
+        out.optional("again", &self.again);
         out.optional("borders", &self.borders);
         out.optional("bounce", &self.bounce);
         out.optional("calm", &self.calm);
         out.optional("contact", &self.contact);
         out.optional("contactSize", &self.contact_size);
         out.optional("fade", &self.fade);
+        out.optional("figures", &self.figures);
         out.optional("foldShade", &self.fold_shade);
         out.optional("foldSize", &self.fold_size);
         out.optional("folds", &self.folds);
@@ -1001,6 +1006,7 @@ impl Fields for MaterialAnimeTool<'_> {
         out.optional("innerTint", &self.inner_tint);
         out.optional("lampLight", &self.lamp_light);
         out.optional("line", &self.line);
+        out.optional("materials", &self.materials);
         out.optional("paper", &self.paper);
         out.optional("preset", &self.preset);
         out.optional("receivedShadow", &self.received_shadow);
@@ -13163,7 +13169,7 @@ impl Tools<'_> {
         self.0.tool("material_real_size", &settings)
     }
 
-    /// Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are.
+    /// Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
     pub fn material_anime(&self, settings: MaterialAnimeTool) -> Result<ToolReply> {
         self.0.tool("material_anime", &settings)
     }

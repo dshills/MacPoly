@@ -532,12 +532,12 @@ export interface MaterialRealSizeTool {
 export interface MaterialAnimeTool {
   /** Operation */
   readonly action: "set" | "remove" | "inspect";
-  /** The materials to change or look at. */
-  readonly materials: readonly string[];
   /** The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
   readonly accentColor?: readonly number[];
   /** Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
   readonly accentEdge?: number;
+  /** With figures and set: start afresh on parts that are drawn already. */
+  readonly again?: boolean;
   /** Draw a line where this material meets another one on the same object. Both materials have to allow it. */
   readonly borders?: boolean;
   /** Warm light from the ground on the shadow side. From 0.0 to 1.0. */
@@ -550,6 +550,8 @@ export interface MaterialAnimeTool {
   readonly contactSize?: number;
   /** Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
   readonly fade?: number;
+  /** Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings. */
+  readonly figures?: readonly string[];
   /** Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
   readonly foldShade?: number;
   /** How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
@@ -568,10 +570,12 @@ export interface MaterialAnimeTool {
   readonly lampLight?: number;
   /** Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
   readonly line?: number;
+  /** The materials to change or look at. */
+  readonly materials?: readonly string[];
   /** A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
   readonly paper?: number;
   /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. */
-  readonly preset?: "cloth" | "skin" | "face" | "hair" | "leather" | "metal" | "scenery" | "stone" | "flat";
+  readonly preset?: "cloth" | "skin" | "face" | "eyes" | "hair" | "leather" | "metal" | "scenery" | "stone" | "flat";
   /** How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
   readonly receivedShadow?: number;
   /** A bright edge on the side away from the main light. From 0.0 to 1.0. */
@@ -7684,7 +7688,7 @@ export class Tools {
     return this.session.tool("material_real_size", settings);
   }
 
-  /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. */
+  /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
   materialAnime(settings: MaterialAnimeTool): Promise<ToolReply> {
     return this.session.tool("material_anime", settings);
   }

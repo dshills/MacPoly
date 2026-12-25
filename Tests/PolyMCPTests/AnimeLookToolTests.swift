@@ -3,6 +3,31 @@ import PolyCore
 import XCTest
 
 final class AnimeLookToolTests: XCTestCase {
+    func testDrawsAWholeCharacterInOneStep() async throws {
+        let empty = DocumentSnapshot.makeEmpty()
+        let made = try empty.characterCommand(CharacterBody(), name: "Mia")
+        let scene = try DocumentReducer.apply(command: made.command, to: empty, selection: .init()).get().snapshot
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func call(_ more: [String: JSONValue]) async -> MCPToolCallResult { await registry.callTool(name: "material_anime", arguments: ["figures": .array([.string("Mia")])].merging(more) { $1 }) }
+        for more: [String: JSONValue] in [["action": .string("set"), "preset": .string("skin")], ["action": .string("set"), "again": .int(3)], ["action": .string("paint")], ["action": .string("set"), "figures": .array([])]] {
+            let refused = await call(more)
+            XCTAssertTrue(refused.isError, "\(more)")
+        }
+        let looked = await call(["action": .string("inspect")])
+        XCTAssertFalse(looked.isError)
+        var now = await host.readSnapshot()
+        XCTAssertEqual(now.semanticHash(), scene.semanticHash())
+        let done = await call(["action": .string("set")])
+        XCTAssertFalse(done.isError)
+        now = await host.readSnapshot()
+        XCTAssertTrue(now.materials.values.filter { $0.name.hasPrefix("Mia ") }.allSatisfy { $0.anime != nil })
+        XCTAssertEqual(now.materials.values.first { $0.name == "Mia Skin" }?.anime, AnimeLook(.skin))
+        _ = try await host.undo()
+        now = await host.readSnapshot()
+        XCTAssertTrue(now.materials.values.allSatisfy { $0.anime == nil }, "One undo takes it all back.")
+    }
+
     func testSetInspectUndoAndRemove() async throws {
         var scene = DocumentSnapshot.makeEmpty()
         let skin = MaterialResource(name: "Skin"), boots = MaterialResource(name: "Boots")

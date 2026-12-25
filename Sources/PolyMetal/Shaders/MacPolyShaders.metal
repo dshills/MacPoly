@@ -288,9 +288,11 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
     } else if (a.shine == 3u) {
         float3 R = reflect(-V, N);
         float m = R.y * 0.75f + dot(R, L) * 0.45f, w = max(turn * 1.6f, 0.006f + 0.2f * a.softness), open = mix(0.35f, 1.0f, shade);
-        float3 steel = mix(base * a.accent, base * a.shadow, animeStep(-0.35f, w, m));
-        steel = mix(steel, base * 1.12f * sun, animeStep(0.12f, w, m) * open);
-        steel = mix(steel, mix(base, float3(1.0f), 0.65f), animeStep(1.02f - 0.8f * a.shineSize, w, m) * open);
+        // As polished brass is drawn: a warm floor, a dark band at the horizon, a middle tone, the bright color and one hard glint.
+        float3 steel = mix(base * a.shadow * float3(0.95f, 0.75f, 0.62f), base * a.accent, animeStep(-0.62f, w * 2.0f, m));
+        steel = mix(steel, base * a.shadow, animeStep(-0.12f, w, m));
+        steel = mix(steel, base * mix(0.86f, 1.16f, smoothstep(0.22f, 0.75f, m)) * sun, animeStep(0.22f, w, m) * open);
+        steel = mix(steel, mix(base, float3(1.0f, 0.97f, 0.88f), 0.85f), animeStep(1.02f - 0.8f * a.shineSize, w * 0.5f, m) * open);
         c = mix(c, steel, a.shineStrength);
     }
     if (a.rim > 0.0f) {

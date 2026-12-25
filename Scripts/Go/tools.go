@@ -688,12 +688,12 @@ func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, erro
 type MaterialAnimeTool struct {
 	// Operation One of: set, remove, inspect.
 	Action string `json:"action"`
-	// The materials to change or look at.
-	Materials []string `json:"materials"`
 	// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
 	AccentColor []float64 `json:"accentColor,omitempty"`
 	// Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
 	AccentEdge *float64 `json:"accentEdge,omitempty"`
+	// With figures and set: start afresh on parts that are drawn already.
+	Again *bool `json:"again,omitempty"`
 	// Draw a line where this material meets another one on the same object. Both materials have to allow it.
 	Borders *bool `json:"borders,omitempty"`
 	// Warm light from the ground on the shadow side. From 0.0 to 1.0.
@@ -706,6 +706,8 @@ type MaterialAnimeTool struct {
 	ContactSize *float64 `json:"contactSize,omitempty"`
 	// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
 	Fade *float64 `json:"fade,omitempty"`
+	// Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
+	Figures []string `json:"figures,omitempty"`
 	// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
 	FoldShade *float64 `json:"foldShade,omitempty"`
 	// How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
@@ -724,9 +726,11 @@ type MaterialAnimeTool struct {
 	LampLight *float64 `json:"lampLight,omitempty"`
 	// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
 	Line *float64 `json:"line,omitempty"`
+	// The materials to change or look at.
+	Materials []string `json:"materials,omitempty"`
 	// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
 	Paper *float64 `json:"paper,omitempty"`
-	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, hair, leather, metal, scenery, stone, flat.
+	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, metal, scenery, stone, flat.
 	Preset *string `json:"preset,omitempty"`
 	// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
 	ReceivedShadow *float64 `json:"receivedShadow,omitempty"`
@@ -758,7 +762,7 @@ type MaterialAnimeTool struct {
 	Tones *int `json:"tones,omitempty"`
 }
 
-// MaterialAnime: Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are.
+// MaterialAnime: Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
 func (t Tools) MaterialAnime(settings MaterialAnimeTool) (*ToolReply, error) {
 	return t.scene.Tool("material_anime", settings)
 }
