@@ -316,15 +316,17 @@ enum MCPToolGuide {
         ].merging(more) { a, _ in a }))
     }
 
-    static func find(_ settings: [String: JSONValue]) throws -> MCPToolCallResult {
+    /// The first search of an agent shows the map as well: a search can be sure and still be wrong. Whoever asks for a tool by its name knows what they want.
+    static func find(_ settings: [String: JSONValue], showsMap: @autoclosure () -> Bool = false) throws -> MCPToolCallResult {
         let query = settings["query"]?.stringValue ?? ""
         let found = search(query)
         // Somebody who names an example wants to see it.
         let examples = ExampleDescriptions.names(for: query.lowercased().split(separator: " ").filter { !["open", "load", "show", "me", "start"].contains($0) }.joined(separator: " "))
             .map { ExampleDescriptions.entry(for: $0).title }.prefix(3)
         let hint: [String: JSONValue] = examples.isEmpty ? [:] : ["examples": .array(examples.map { .string($0) }), "openExample": .string("These finished scenes come with MacPoly. scene_open opens one by this name, given as path.")]
-        if ["map", "tools", "all", "everything"].contains(query.trimmingCharacters(in: .whitespaces).lowercased()) { return overview("") }
+        if ["map", "tools", "all", "everything"].contains(query.trimmingCharacters(in: .whitespaces).lowercased()) { _ = showsMap(); return overview("") }
         if let loose = looseMatches(query) {
+            _ = showsMap()
             var more = hint
             if !loose.isEmpty { more["onlyForWords"] = .array(loose.map { .object(["tool": .string($0.tool), "words": .array($0.words.map { .string($0) })]) }) }
             return overview((hint.isEmpty ? "No tool clearly does '\(query)'. " : "This sounds like an example. ")
@@ -337,6 +339,10 @@ enum MCPToolGuide {
         ]
         let rest = found.dropFirst(full).prefix(12)
         reply.merge(hint) { a, _ in a }
+        if byName[query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] == nil, showsMap() {
+            reply["map"] = .array(map.map { .string($0) })
+            reply["aboutMap"] = .string("Every tool by area, only with your first search. Search for map to see it again. When a tool in the map fits the wish better than those found, search for its name to get its settings.")
+        }
         if !rest.isEmpty { reply["alsoFound"] = .array(rest.map { .string($0.name) }) }
         return .json(.object(reply))
     }

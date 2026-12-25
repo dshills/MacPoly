@@ -82,7 +82,7 @@ Then ask for something, such as "Build me a small cabin at sunset in MacPoly."
 
 ## 3. Tool Catalog
 
-Agents see a short list of everyday tools first. `tools_find` searches all the others by what the agent wants to do, and `tools_run` runs any of them. Calling any tool by its name also works. A setting that a tool does not have is refused, with the nearest right name.
+Agents see a short list of everyday tools first. `tools_find` searches all the others by what the agent wants to do. Its first answer to an agent also has a map of every tool by area, and so has every answer when nothing clearly fits. Searching for `map` shows it again. `tools_run` runs any of them. Calling any tool by its name also works. A setting that a tool does not have is refused, with the nearest right name.
 
 `build_steps` runs many steps in one call, with the same commands as [scripts](SCRIPTING.md). They become one undo step, and if one is refused, nothing changes. Agents can write names wherever a command wants an ID. A refused step is named with its number, its command and the object it was about. `build_commands` describes the commands. If one name is unknown, it still describes the others and says what may have been meant. `objects_join` joins several objects into one mesh.
 

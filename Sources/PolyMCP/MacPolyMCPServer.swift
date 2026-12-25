@@ -158,6 +158,8 @@ public final class MacPolyMCPServer: Sendable {
 
         switch method {
         case "initialize":
+            // A new agent has not seen the map of the tools.
+            toolRegistry.mapShown.withLock { $0 = false }
             if let live = host as? any AgentAwareHost, let client = params?["clientInfo"] {
                 await live.identify(client["title"]?.stringValue ?? client["name"]?.stringValue ?? "")
             }

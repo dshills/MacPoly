@@ -189,6 +189,25 @@ final class ToolGuideTests: XCTestCase {
         XCTAssertNil(sure.reply["map"])
     }
 
+    /// A search can be sure and wrong, so the first answer to every agent has the map, and later ones stay short.
+    func testTheFirstSearchOfAnAgentShowsTheMap() async throws {
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()))
+        for _ in 1...2 {
+            let named = try await call(server, "tools_find", ["query": .string("mesh_bevel")])
+            XCTAssertNil(named.reply["map"], "Whoever knows the name needs no map.")
+            let first = try await call(server, "tools_find", ["query": .string("spiral staircase")])
+            XCTAssertEqual(first.reply["map"]?.arrayValue?.count, MCPToolGuide.map.count)
+            XCTAssertEqual(first.reply["tools"]?.arrayValue?.first?["name"], .string("object_add_spiral_staircase"))
+            let second = try await call(server, "tools_find", ["query": .string("round the edges")])
+            XCTAssertNil(second.reply["map"])
+            XCTAssertTrue(second.reply["howToCall"]?.stringValue?.contains("Search for map") == true)
+            let again = try await call(server, "tools_find", ["query": .string("map")])
+            XCTAssertEqual(again.reply["map"]?.arrayValue?.count, MCPToolGuide.map.count)
+            // Another agent on the same connection.
+            _ = await server.handleJSONRPCMessage(#"{"jsonrpc":"2.0","id":99,"method":"initialize","params":{}}"#)
+        }
+    }
+
     func testEverySayingNamesATool() {
         for tool in MCPToolGuide.sayings.keys { XCTAssertNotNil(MCPToolGuide.byName[tool], "\(tool) does not exist.") }
     }

@@ -27,6 +27,9 @@ internal struct MCPToolRegistry: Sendable {
     /// Remembers what "result" means between two build_steps calls. Copies of the registry share it.
     let buildSession = OSAllocatedUnfairLock(initialState: (project: DocumentID?.none, live: LiveSession(permissions: Set(ScriptingAPI.permissions))))
 
+    /// Whether this agent has seen the map of all tools. Copies of the registry share it.
+    let mapShown = OSAllocatedUnfairLock(initialState: false)
+
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine, kept: KeptWork = KeptWork()) {
         self.kept = kept
         self.host = host
@@ -4555,7 +4558,7 @@ internal struct MCPToolRegistry: Sendable {
             case "scene_save": return try await handleSceneSave(arguments)
             case "script_run", "script_wait", "script_guide": return try await handleScript(name, arguments)
             case "session_status", "session_say", "session_wait": return try await handleSession(name, arguments)
-            case "tools_find": return try MCPToolGuide.find(arguments)
+            case "tools_find": return try MCPToolGuide.find(arguments, showsMap: !mapShown.withLock { seen in defer { seen = true }; return seen })
             case "mesh_bevel": return try await handleMeshBevel(arguments)
             case "mesh_reshape", "mesh_open", "mesh_simplify": return try await handleMeshTools(name, arguments)
             case "edge_set_values": return try await handleEdgeValues(arguments)
