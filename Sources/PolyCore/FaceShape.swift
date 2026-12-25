@@ -94,8 +94,8 @@ public struct FaceShape: Sendable, Hashable, Codable {
         public var face: FaceShape {
             switch self {
             case .classic: FaceShape(.anime)
-            case .fighter: FaceShape(.anime, [.faceLength: -0.15, .chin: 0.25, .blush: -0.25, .eyeTilt: 0.45, .eyeWidth: 0.40, .eyeHeight: 0.65, .upperLid: 0.35, .lashes: 0.25, .lashTips: 0.2, .lowerLashes: -0.4, .iris: 0.40,
-                                              .browTilt: 0.30, .browArch: -0.35, .browThickness: -0.15, .browHeight: -0.25, .noseSize: -0.2, .noseLevel: 0.25, .noseShade: -0.4, .mouthWidth: 0.50, .mouthLevel: 0.25, .lips: -0.6, .lipColor: -0.5])
+            case .fighter: FaceShape(.anime, [.faceLength: 0.20, .faceWidth: -0.15, .jaw: 0.30, .cheeks: 0.25, .chin: 0.35, .blush: -0.45, .eyeTilt: 0.60, .eyeWidth: 0.45, .eyeHeight: 0.35, .upperLid: 0.45, .lashes: 0.40, .lashTips: 0.2, .lowerLashes: -0.4, .iris: 0.40,
+                                              .browTilt: 0.52, .browArch: -0.25, .browThickness: 0.05, .browHeight: -0.40, .noseSize: -0.2, .noseLevel: 0.25, .noseShade: -0.4, .mouthWidth: 0.50, .mouthLevel: 0.25, .lips: -0.6, .lipColor: -0.5])
             case .gentle: FaceShape(.anime, [.eyeTilt: -0.5, .eyeHeight: 0.55, .upperLid: -0.4, .iris: 0.45, .highlight: 0.5, .browTilt: -0.35, .browThickness: -0.35, .browHeight: 0.35, .jaw: -0.35, .noseSize: -0.4, .mouthWidth: -0.2])
             }
         }
@@ -330,7 +330,7 @@ extension DetailedBody {
             return (SIMD2(-0.004 - half, y), SIMD2(-0.004 + half, y))
         }
         mark(.mouth, 0.0030) { t in
-            let s = 2 * t - 1, y = f.mouth.y + 0.0012 + 0.0035 * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0021 * (0.45 + 0.55 * lens(t)) * (1 + 0.8 * f.lipColor * exp(-pow(s / 0.30, 2))) + 0.0017 * exp(-pow((abs(s) - 0.94) / 0.05, 2))
+            let s = 2 * t - 1, y = f.mouth.y + 0.0012 + 0.0035 * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0025 * (0.30 + 0.70 * lens(t)) * (1 + 0.8 * f.lipColor * exp(-pow(s / 0.30, 2))) + 0.0017 * exp(-pow((abs(s) - 0.94) / 0.05, 2))
             return (SIMD2(s * f.mouth.x * 1.08, y - half), SIMD2(s * f.mouth.x * 1.08, y + half))
         }
         mark(.glints, 0.0034) { t in

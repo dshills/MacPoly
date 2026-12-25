@@ -11,7 +11,7 @@ public enum FaceLook: String, Sendable, CaseIterable, Codable, Identifiable {
     var amounts: [(FaceExpression, Double)] {
         switch self {
         case .calm: []
-        case .smirk: [(.mouthSmileLeft, 0.55), (.eyeSquintLeft, 0.45), (.eyeSquintRight, 0.60), (.browOuterUpLeft, 0.50), (.browDownRight, 0.20)]
+        case .smirk: [(.mouthSmileLeft, 0.80), (.eyeSquintLeft, 0.45), (.eyeSquintRight, 0.55), (.browOuterUpLeft, 0.65), (.browDownRight, 0.30)]
         case .fierce: [(.browDownLeft, 1), (.browDownRight, 1), (.eyeSquintLeft, 0.9), (.eyeSquintRight, 0.9), (.mouthFrownLeft, 0.9), (.mouthFrownRight, 0.9)]
         }
     }
