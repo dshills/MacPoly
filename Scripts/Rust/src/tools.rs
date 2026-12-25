@@ -5014,6 +5014,8 @@ pub struct CharacterRuffleTool<'a> {
     pub bloomers: Option<bool>,
     /// The cloth, such as #f0e6d2.
     pub color: Option<&'a str>,
+    /// Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.
+    pub creases: Option<f64>,
     /// How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
     pub depth: Option<f64>,
     /// plain, a folded hem, or lace with holes. One of: plain, folded, lace.
@@ -5087,6 +5089,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.field("character", &self.character);
         out.optional("bloomers", &self.bloomers);
         out.optional("color", &self.color);
+        out.optional("creases", &self.creases);
         out.optional("depth", &self.depth);
         out.optional("edge", &self.edge);
         out.optional("evenness", &self.evenness);

@@ -2959,6 +2959,8 @@ export interface CharacterRuffleTool {
   readonly bloomers?: boolean;
   /** The cloth, such as #f0e6d2. */
   readonly color?: string;
+  /** Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0. */
+  readonly creases?: number;
   /** How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
   readonly depth?: number;
   /** plain, a folded hem, or lace with holes. */

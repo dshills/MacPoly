@@ -48,6 +48,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var lift: Double, swirl: Double
     /// Fine folds that run down from the seam of a skirt, and large uneven waves in the hems, also when nothing flies.
     public var gathers: Double, waves: Double
+    /// How much of a puffed sleeve is one smooth shape with a few slanted folds, instead of many that run along the arm.
+    public var creases = 0.0
     /// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers it is the newer one.
     public var over = 0.0
     /// How far a skirt swings behind the motion of the hips, from 0 to 1, and how springy it is.
@@ -94,7 +96,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, hasBloomers, color, trim, seed, triangles
+        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, creases, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, hasBloomers, color, trim, seed, triangles
     }
     /// Settings that came later may be missing in a project. They are off there, so that its cloth stays as it was.
     public init(from decoder: Decoder) throws {
@@ -107,6 +109,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
                   print: try c.decodeIfPresent(ClothPrint.self, forKey: .print) ?? .none, edge: try c.decode(Edge.self, forKey: .edge), isStitched: try c.decode(Bool.self, forKey: .isStitched), color: try c.decode(SIMD3<Double>.self, forKey: .color),
                   trim: try c.decode(SIMD3<Double>.self, forKey: .trim), seed: try c.decode(UInt64.self, forKey: .seed), triangles: try c.decodeIfPresent(Int.self, forKey: .triangles))
         over = try c.decodeIfPresent(Double.self, forKey: .over) ?? 0
+        creases = try c.decodeIfPresent(Double.self, forKey: .creases) ?? 0
         (swing, stiffness) = (try c.decodeIfPresent(Double.self, forKey: .swing) ?? 0, try c.decodeIfPresent(Double.self, forKey: .stiffness) ?? 0.35)
         (symbolSize, symbolRows) = (try c.decodeIfPresent(Double.self, forKey: .symbolSize) ?? 1, try c.decodeIfPresent(Double.self, forKey: .symbolRows) ?? 0)
         symbols = try c.decodeIfPresent([Symbol].self, forKey: .symbols) ?? []
@@ -132,6 +135,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("lift", "Lift", \.lift, 0...1, "Lets the hems fly up, as in a turn."),
         ("swirl", "Swirl", \.swirl, -1...1, "How far the hems lag behind in a turn. Positive goes to the left of the wearer."),
         ("gathers", "Gathers", \.gathers, 0...1, "Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there."),
+        ("creases", "Diagonal Folds", \.creases, 0...1, "Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm."),
         ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside."),
         ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does."),
         ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off."),
@@ -279,7 +283,7 @@ extension Ruffle {
                 let a = from + Double(k) / 72 * reach, b = from + Double(k + 1) / 72 * reach
                 around += simd_distance(ring.direction(a) * ring.radius(a, end * scale(a)), ring.direction(b) * ring.radius(b, end * scale(b)))
             }
-            let folds = max(isOpen ? 3 : 7, min(90, Int((around * steep / (2 * .pi * half)).rounded()))), columns = folds * sides + (isOpen ? 1 : 0)
+            let slanted = isPuff ? creases : 0, folds = slanted > 0.3 ? 7 : max(isOpen ? 3 : 7, min(90, Int((around * steep / (2 * .pi * half)).rounded()))), columns = folds * sides + (isOpen ? 1 : 0)
             func each(_ size: Double, _ middle: Double = 0) -> [Double] { (0..<folds).map { _ in middle + next() * size } }
             // Folds differ in width, in depth, in how far up they reach, in which way they lean and in how low they hang.
             let widths = each(0.62 * loose, 1), all = widths.reduce(0, +), sizes = widths.map { $0 * (1 + next() * 0.25 * loose) }
@@ -303,10 +307,39 @@ extension Ruffle {
                     // Those that come from below lie elsewhere than those from above.
                     let place = pow(max(0, min(1, t)), puffs > 1 ? 1.25 : 1) * Double(puffs), f = min(place - place.rounded(.down), 1), isLow = f > 0.5, near = (isLow ? 1 - f : f) * long / Double(puffs), own = reaches[isLow ? (i * 7 + 3) % reaches.count : i]
                     let left = max(0, 1 - near / max(1e-9, long / Double(puffs) * 0.5 * own * (0.6 + 0.5 * ripple)))
-                    return (ripple * 0.55 * ease(near / (drop * 0.03)) * pow(left, 0.7), (along - along.rounded(.down)) * 2 * .pi)
+                    return (ripple * 0.55 * ease(near / (drop * 0.03)) * pow(left, 0.7 + 2.3 * slanted), (along - along.rounded(.down)) * 2 * .pi)
                 }
                 let far = t * long / max(1e-9, min(long, drop * 0.5) * reaches[i] * (0.75 + 0.5 * ripple))
                 return (ripple * ease(t * long / (drop * 0.03)) * pow(max(0, 1 - far), 0.55), (along - along.rounded(.down)) * 2 * .pi)
+            }
+            /// Slanted folds of a smooth puff. Each starts at one of its two seams, and gets shallower on its way around the arm.
+            struct Crease { var puff: Int, isLow: Bool, from: Double, turn: Double, run: Double, wide: Double, deep: Double }
+            var creased = [Crease]()
+            if slanted > 0 {
+                for puff in 0..<puffs { for isLow in [false, true] {
+                    let count = puff == 0 ? 7 : 5, first = next() * .pi, way: Double = isLow ? -1 : 1
+                    for n in 0..<count {
+                        creased.append(Crease(puff: puff, isLow: isLow, from: first + (Double(n) + next() * 0.28) / Double(count) * 2 * .pi, turn: way * (0.95 + next() * 0.35) * (n % 4 == 3 ? -0.7 : 1),
+                                              run: n % 2 == 0 ? 0.78 + next() * 0.14 : 0.42 + next() * 0.12, wide: 0.44 + next() * 0.10, deep: n % 2 == 0 ? 1.1 + next() * 0.2 : 0.7 + next() * 0.2))
+                    }
+                } }
+            }
+            /// How far a slanted fold moves the cloth in or out at a place, where 1 is the deepest, and how dark its hollow is.
+            func crease(_ angle: Double, _ t: Double) -> (out: Double, dark: Double) {
+                guard !creased.isEmpty else { return (0, 0) }
+                let place = pow(max(0, min(1, t)), puffs > 1 ? 1.25 : 1) * Double(puffs), now = min(Int(place), puffs - 1), f = place - Double(now)
+                var out = 0.0, dark = 0.0
+                for one in creased where one.puff == now {
+                    let q = (one.isLow ? 1 - f : f) / one.run
+                    guard q > 0, q < 1 else { continue }
+                    let off = angle - one.from - one.turn * q, d = atan2(sin(off), cos(off)) / (one.wide * (1 - 0.72 * q)) * (one.turn > 0 ? 1 : -1), size = one.deep * ease(q / 0.07) * pow(1 - q, 0.5)
+                    // Wide at the seam and running out to a point: a sharp hollow, with a round lip on the side that hangs over it.
+                    let hollow = exp(-abs(d) * (d > 0 ? 3.4 : 1.6))
+                    out += size * (0.7 * exp(-pow((d - 0.95) / 0.6, 2)) - hollow)
+                    // Its shadow has one crisp edge, at the lip.
+                    dark = max(dark, min(1, size * 1.5) * (d > 0 ? exp(-d * 5) : exp(d * 2.4)))
+                }
+                return (out * slanted, min(1, dark) * slanted)
             }
             let turnedLeft = simd_dot(ring.front, simd_cross(ring.side, ring.way)) > 0 ? -1.0 : 1
             /// Around a symbol that was placed, narrow folds join into a broad one, on which it lies whole.
@@ -348,7 +381,7 @@ extension Ruffle {
             func folded(_ k: Int, _ t: Double) -> (size: Double, wave: Double, grown: Double) {
                 let x = Double(k) / Double(sides), i = min(Int(x), folds - 1), wave = (x - Double(i)) * 2 * .pi, t0 = max(0, min(t, 1)), at = isOpen ? min(x, Double(folds) - 1e-9) : x
                 let soft = layer == 0 && place == .waist ? 0.34 : 0.06
-                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0
+                let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = isPuff ? { let s = Self.puff(t0, puffs); return pow(s, 0.5) * (1 - 0.62 * pow(s, 3)) * (1 - 0.94 * slanted) }() : pow(ease((t0 - up) / (1 - up)), 0.85) * (1 - soft) + soft * t0
                 // Folds of a single layer that flies get flatter toward its end, which is what makes a ribbon of it.
                 let flat = place == .waist && layers == 1 ? 1 - 0.6 * min(1, lift * 1.6) * ease((t0 - 0.45) / 0.55) : 1
                 return (half * between(sizes, at) * grown * flat, wave, grown * flat)
@@ -368,7 +401,7 @@ extension Ruffle {
                 let far = scale(base), down = (start + long * t - raised * t - min(raised, start) * (1 - t) + between(lows, at) * ruffled * 0.09 * t0 - push * 0.40 * cos(wave) * (1 - still.here)) * far + more
                 // Upper strips lie on lower ones, and the inside of a fold rests on what is below it.
                 let fine = gather(min(x, Double(folds) - 1e-9), t0)
-                let flat = ring.radius(base, max(0, down)) + height * 0.003 + push * ((1 - cos(wave)) * (1 - still.here) + 1.7 * still.here) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise + (isSmooth ? 0 : fine.size * height * 0.0055 * (1 - cos(fine.wave)) * (1 - still.here))
+                let flat = ring.radius(base, max(0, down)) + height * 0.003 + push * ((1 - cos(wave)) * (1 - still.here) + 1.7 * still.here) + (isPuff ? 0 : half * (layer < layers - 1 ? 0.6 : 0.3) * ease(t0 * 1.5)) + rise + (isSmooth ? 0 : fine.size * height * 0.0055 * (1 - cos(fine.wave)) * (1 - still.here)) + (slanted > 0 ? max(-0.75 * height * 0.062 * flare * pow(Self.puff(t0, puffs), 0.6), crease(base, t0).out * height * 0.017) : 0)
                 // Open ends curl outward and back.
                 let curl = end * end * t0 * t0 * half * 0.5, back = (x < Double(folds) / 2 ? 1.0 : -1) * curl * 0.4
                 let out = flat + curl
@@ -405,7 +438,7 @@ extension Ruffle {
             var rows = [Row(t: 0)]
             if ripple > 0 { rows += [0.03, 0.1, 0.2, 0.32].map { Row(t: $0 * drop / long) }.filter { $0.t < 0.6 } }
             if smooth > 0.2 { rows.append(Row(t: smooth * 0.55)) }
-            rows += (isPuff ? Self.puffRows(puffs, isFine: isFine, isLight: detail.sides < 8) : isOverskirt && isFine ? (max(lift, waves) > 0.05 ? (1..<16).map { Double($0) / 16 } : [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88]) : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
+            rows += (isPuff ? Self.puffRows(puffs, isFine: isFine, isLight: detail.sides < 8, isSlanted: slanted > 0) : isOverskirt && isFine ? (max(lift, waves) > 0.05 ? (1..<16).map { Double($0) / 16 } : [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88]) : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
             if isStitched, isFine { rows += [Row(t: hem - 0.012), Row(t: hem, slot: 1, isDashed: true)] }
             // The trim begins at a line of its own, below the figures.
             if print.hasFigures { rows.append(Row(t: ClothPrint.zone)) }
@@ -494,6 +527,7 @@ extension Ruffle {
             func hollow(_ k: Int, _ t: Double) -> Float {
                 let wave = Double(k % sides) / Double(sides) * 2 * .pi, deep = isPuff ? 1 - 0.55 * Self.puff(t, puffs) : max(layer == 0 && place == .waist ? 0.72 * ease(t * 3.5) : 0, ease((t - 1 + ruffled / long) / (ruffled / long)))
                 let fine = gather(min(Double(k) / Double(sides), Double(folds) - 1e-9), t), still = calm(k, t).here
+                if slanted > 0 { return Float((1 - 0.92 * crease(laid(k, t).1, t).dark) * (1 - 0.62 * min(1, fine.size * 2.2) * (1 + cos(fine.wave)) / 2)) }
                 return Float(1 - (1 - still) * (1 - (1 - 0.85 * pow((1 + cos(wave)) / 2, 1.6) * deep * min(1, 0.5 + depth)) * (1 - 0.62 * min(1, fine.size * 2.2) * (1 + cos(fine.wave)) / 2)))
             }
             for (r, row) in rows.enumerated() {
@@ -587,8 +621,8 @@ extension Ruffle {
     }
 
     /// Lines around a sleeve, close together at the bands.
-    private static func puffRows(_ count: Int, isFine: Bool, isLight: Bool) -> [Double] {
-        let one = isFine ? (isLight ? [0.08, 0.28, 0.72, 0.92] : count > 2 ? [0.08, 0.3, 0.7, 0.92] : [0.05, 0.13, 0.25, 0.40, 0.55, 0.70, 0.83, 0.93]) : [0.2, 0.5, 0.8]
+    private static func puffRows(_ count: Int, isFine: Bool, isLight: Bool, isSlanted: Bool) -> [Double] {
+        let one = isSlanted && isFine ? (isLight ? [0.08, 0.22, 0.4, 0.6, 0.78, 0.92] : [0.04] + (1...13).map { Double($0) / 14 } + [0.96]) : isFine ? (isLight ? [0.08, 0.28, 0.72, 0.92] : count > 2 ? [0.08, 0.3, 0.7, 0.92] : [0.05, 0.13, 0.25, 0.40, 0.55, 0.70, 0.83, 0.93]) : [0.2, 0.5, 0.8]
         return (0..<count).flatMap { n in ((n > 0 ? [0] : []) + one).map { pow((Double(n) + $0) / Double(count), count > 1 ? 1 / 1.25 : 1) } }
     }
 
