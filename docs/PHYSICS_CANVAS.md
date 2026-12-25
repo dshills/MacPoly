@@ -1,7 +1,7 @@
 # Physics on the canvas
 
 Select an object that has physics and its collision shape appears as a fine outline. This is the shape that takes part in
-collisions, which is often simpler than the object. Green outlines are bodies and cloth. Violet outlines are obstacles.
+collisions, which is often simpler than the object. Green outlines are bodies and cloth. Violet outlines are obstacles, and collision for game engines on objects without physics.
 
 ## Joints
 

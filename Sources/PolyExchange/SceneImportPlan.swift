@@ -30,11 +30,12 @@ public struct SceneImportSettings: Sendable, Equatable, Codable {
     }
 
     /// Reads one file the way the import window does. Linked files come only from `folder`.
-    public func read(_ file: URL, folder: URL? = nil, variants: [String: String] = [:]) throws -> ExchangeImportResult {
+    /// `projectRate` settles the frames a second of glTF files whose keys fit several rates.
+    public func read(_ file: URL, folder: URL? = nil, variants: [String: String] = [:], projectRate: Int? = nil) throws -> ExchangeImportResult {
         guard let format = SceneImportPlan.format(of: file) else { throw ExchangeError.invalidInput("MacPoly cannot open this kind of file.") }
         var result: ExchangeImportResult
         switch format {
-        case .glb: result = try GLBImporter.importGLB(from: file, options: GLBImportOptions(defaultFPS: framesPerSecond, allowPartialPreview: allowsPartialPreview))
+        case .glb: result = try GLBImporter.importGLB(from: file, options: GLBImportOptions(defaultFPS: framesPerSecond, allowPartialPreview: allowsPartialPreview, projectFPS: projectRate))
         case .obj where folder != nil: result = try OBJMaterials.read(from: file, authorizedRoot: folder!, profile: obj)
         case .obj: result = try importOBJ(from: file, axisProfile: obj)
         default: return try ExchangeRegistry.read(format, from: file, authorizedRoot: folder, options: .init(staticOnly: staticOnly, scale: alembicUnit.metersPerUnit, variants: variants))

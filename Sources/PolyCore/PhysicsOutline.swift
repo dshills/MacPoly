@@ -158,6 +158,7 @@ public struct PhysicsOutline: Sendable, Equatable {
                 all += [top + side, side - top, top - side, -top - side]
             }
             lines = all
+        case .fittedHull(let points): lines = (try? ConvexHull(of: points)).map(edges(of:)) ?? []
         case .convexHull, .mesh: lines = []
         }
         let place = shape.transform.matrix

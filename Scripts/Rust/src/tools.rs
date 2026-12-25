@@ -2071,6 +2071,48 @@ impl Fields for CharacterHairTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_dress`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterDressTool<'a> {
+    /// Name or UUID of the character, its armature or a piece of its clothing.
+    pub character: &'a str,
+    /// Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
+    pub color: Option<&'a str>,
+    /// 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+    pub length: Option<f64>,
+    /// 0 close to the body to 1 wide.
+    pub looseness: Option<f64>,
+    /// Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter.
+    pub outfit: Option<&'a str>,
+    /// Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
+    pub pieces: Option<&'a [&'a str]>,
+    /// True takes off everything that is not named here. Default false.
+    pub replace: Option<bool>,
+    /// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+    pub sleeves: Option<f64>,
+    /// Pieces to take off.
+    pub take_off: Option<&'a [&'a str]>,
+    /// A limit for all clothes together. If it is too small, the reply names the smallest that works.
+    pub triangles: Option<i64>,
+    /// The color of collars, cuffs, soles and hat bands.
+    pub trim: Option<&'a str>,
+}
+impl Fields for CharacterDressTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("color", &self.color);
+        out.optional("length", &self.length);
+        out.optional("looseness", &self.looseness);
+        out.optional("outfit", &self.outfit);
+        out.optional("pieces", &self.pieces);
+        out.optional("replace", &self.replace);
+        out.optional("sleeves", &self.sleeves);
+        out.optional("takeOff", &self.take_off);
+        out.optional("triangles", &self.triangles);
+        out.optional("trim", &self.trim);
+    }
+}
+
 /// The settings of `Tools::move_transfer`.
 #[derive(Clone, Copy, Default)]
 pub struct MoveTransferTool<'a> {
@@ -2487,7 +2529,7 @@ pub struct ObjectPhysicsTool<'a> {
     pub shape: Option<&'a str>,
     /// Resistance to skewing, 0 to 1.
     pub shear: Option<f64>,
-    /// Stay still until something touches it.
+    /// Stay still until something touches it or a force is strong enough to move it.
     pub starts_asleep: Option<bool>,
     /// Resistance to stretching, 0 to 1.
     pub stretch: Option<f64>,
@@ -2821,7 +2863,7 @@ pub struct ObjectShatterTool<'a> {
     pub focus: Option<Vector>,
     /// 0 is even, 1 puts most pieces at the focus. Default 0.7.
     pub focus_strength: Option<f64>,
-    /// Pieces stay together until something hits them. Default true.
+    /// Pieces stay together until something hits them or a strong force breaks them apart. Default true.
     pub hold: Option<bool>,
     /// Material name or UUID for the broken faces. By default a new one.
     pub inside_material: Option<&'a str>,
@@ -3073,7 +3115,7 @@ impl Fields for CameraEditTool<'_> {
 /// The settings of `Tools::shape_key_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct ShapeKeyEditTool<'a> {
-    /// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, copy, clear, remove.
+    /// move_points shapes the key. mirror makes the other side, as Smile Right from Smile Left. build_on makes it add only its difference from another key. solo shows it alone. limit lets it work in one area only. One of: move_points, rename, reorder, duplicate, mute, solo, range, mirror, blend, build_on, limit, copy, clear, remove.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
@@ -3081,8 +3123,12 @@ pub struct ShapeKeyEditTool<'a> {
     pub shape_key: &'a str,
     /// Share to blend. Default 1.
     pub amount: Option<f64>,
-    /// For move_points without points: middle of the area, in the object's space.
+    /// For move_points without points, or limit without group: middle of the area, in the object's space.
     pub center: Option<Vector>,
+    /// For limit: name or UUID of the vertex group where the key works. Its weights set the soft edge.
+    pub group: Option<&'a str>,
+    /// For limit: true to work everywhere but in the area. Default false.
+    pub inverted: Option<bool>,
     /// Highest weight for range, up to 10. Default: as it is.
     pub maximum: Option<f64>,
     /// Lowest weight for range, from -10. Default: as it is.
@@ -3091,7 +3137,7 @@ pub struct ShapeKeyEditTool<'a> {
     pub name: Option<&'a str>,
     /// How far the middle of the area moves.
     pub offset: Option<Vector>,
-    /// For mute and solo. Default true.
+    /// For mute, solo and limit. Default true. With limit, false lets the key work everywhere again.
     pub on: Option<bool>,
     /// Other shape key for build_on and blend. Leave out for the base shape.
     pub other: Option<&'a str>,
@@ -3099,7 +3145,7 @@ pub struct ShapeKeyEditTool<'a> {
     pub place: Option<i64>,
     /// For move_points: offsets by vertex ID, as {"12": \[0, 0.1, 0\]}.
     pub points: Option<&'a Json>,
-    /// Size of that area. The move fades out toward its edge.
+    /// Size of that area. It fades out toward its edge. limit makes a vertex group from it.
     pub radius: Option<f64>,
     /// Objects that get the key with copy. They need the same points.
     pub targets: Option<&'a [&'a str]>,
@@ -3111,6 +3157,8 @@ impl Fields for ShapeKeyEditTool<'_> {
         out.field("shapeKey", &self.shape_key);
         out.optional("amount", &self.amount);
         out.optional("center", &self.center);
+        out.optional("group", &self.group);
+        out.optional("inverted", &self.inverted);
         out.optional("maximum", &self.maximum);
         out.optional("minimum", &self.minimum);
         out.optional("name", &self.name);
@@ -3387,7 +3435,7 @@ impl Fields for ObjectAttachToBoneTool<'_> {
 pub struct GameAssetSetTool<'a> {
     /// Mesh objects to set up alike.
     pub objects: &'a [&'a str],
-    /// Collision shapes, up to 64. Replaces the present shapes, and \[\] removes them. Several boxes or hulls suit a shape with hollows.
+    /// Collision shapes, up to 64. Replaces the present shapes, and \[\] removes them. For an arch, a hut or a chair use game_asset_hollow.
     pub collision: Option<&'a Json>,
     /// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
     pub hide_below: Option<f64>,
@@ -3469,6 +3517,24 @@ impl Fields for GameAssetExportTool<'_> {
         out.optional("outputDirectory", &self.output_directory);
         out.optional("outputPath", &self.output_path);
         out.optional("overwrite", &self.overwrite);
+    }
+}
+
+/// The settings of `Tools::game_asset_hollow`.
+#[derive(Clone, Copy, Default)]
+pub struct GameAssetHollowTool<'a> {
+    /// Mesh objects, each fitted on its own.
+    pub objects: &'a [&'a str],
+    /// Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all.
+    pub keep_others: Option<bool>,
+    /// Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough.
+    pub limit: Option<i64>,
+}
+impl Fields for GameAssetHollowTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
+        out.optional("keepOthers", &self.keep_others);
+        out.optional("limit", &self.limit);
     }
 }
 
@@ -3949,7 +4015,7 @@ impl Fields for ModifierCopyTool<'_> {
 /// The settings of `Tools::group_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct GroupEditTool<'a> {
-    /// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. One of: list, assign, fill, rename, remove.
+    /// assign gives vertexIDs a weight and makes the group if needed. fill measures the area by height, near or picture. soften gives it a soft edge. One of: list, assign, fill, soften, rename, remove.
     pub action: &'a str,
     /// Mesh object name or UUID.
     pub object: &'a str,
@@ -3979,6 +4045,8 @@ pub struct GroupEditTool<'a> {
     pub vertex_i_ds: Option<&'a [usize]>,
     /// assign: from 0 to 1 (default 1). 0 takes vertices out.
     pub weight: Option<f64>,
+    /// soften: how far the edge fades out, in the object's space. Leave out for a fitting width. Repeat to widen it.
+    pub width: Option<f64>,
 }
 impl Fields for GroupEditTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -3997,6 +4065,7 @@ impl Fields for GroupEditTool<'_> {
         out.optional("uvLayer", &self.uv_layer);
         out.optional("vertexIDs", &self.vertex_i_ds);
         out.optional("weight", &self.weight);
+        out.optional("width", &self.width);
     }
 }
 
@@ -12816,7 +12885,7 @@ impl Tools<'_> {
         self.0.tool("motion_trails", &settings)
     }
 
-    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair. Add clothes and props as objects of their own, and give them bones with rig_bind_automatic_weights.
+    /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
     pub fn character_add(&self, settings: CharacterAddTool) -> Result<ToolReply> {
         self.0.tool("character_add", &settings)
     }
@@ -12839,6 +12908,11 @@ impl Tools<'_> {
     /// Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
     pub fn character_hair(&self, settings: CharacterHairTool) -> Result<ToolReply> {
         self.0.tool("character_hair", &settings)
+    }
+
+    /// Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
+    pub fn character_dress(&self, settings: CharacterDressTool) -> Result<ToolReply> {
+        self.0.tool("character_dress", &settings)
     }
 
     /// Bring a move from one armature to another, or from a motion file (BVH, FBX, GLB, USD) or a video of one person (MP4, MOV), in one call and one undo step. Works across other proportions, other bone names and another rest pose. Planted feet stay planted, hands and head keep their direction, a two-handed grip holds, and the pace suits the new legs. The reply lists which bone follows which, the speed in meters per second at which the game has to move the character, and what a motion check finds. If a bone was matched wrongly, call again with 'matches' and 'replace'. Set 'dryRun' to see the matches without changing anything.
@@ -12986,6 +13060,11 @@ impl Tools<'_> {
         self.0.tool("game_asset_export", &settings)
     }
 
+    /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+    pub fn game_asset_hollow(&self, settings: GameAssetHollowTool) -> Result<ToolReply> {
+        self.0.tool("game_asset_hollow", &settings)
+    }
+
     /// Give a set of objects one shared material with a color palette, which game engines draw fastest. Changing a swatch then recolors every asset that uses it. Each plain material becomes a swatch with its color, roughness and metal. Run it again with new objects to add swatches: old ones never move. Replaces the UVs of those faces. Swatches made from materials that follow a color of project_palette keep following it. Materials with textures, patterns, glow or transparency stay as they are, and the reply names them. The original materials stay in the project. One undo step.
     pub fn game_asset_palette(&self, settings: GameAssetPaletteTool) -> Result<ToolReply> {
         self.0.tool("game_asset_palette", &settings)
@@ -13046,7 +13125,7 @@ impl Tools<'_> {
         self.0.tool("modifier_copy", &settings)
     }
 
-    /// List, make, fill, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
+    /// List, make, fill, soften, rename or remove the vertex groups of a mesh. A group is a named area with a weight for each vertex.
     pub fn group_edit(&self, settings: GroupEditTool) -> Result<ToolReply> {
         self.0.tool("group_edit", &settings)
     }

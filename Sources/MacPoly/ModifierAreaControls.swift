@@ -229,6 +229,7 @@ struct VertexGroupsSection: View {
                         Button("\(percent)%") { editor.assignSelection(to: group.id, of: object.id, weight: Float(percent) / 100) }
                     }
                 }
+                Button("Soften Edge") { editor.softenGroup(group.id, of: object.id) }.disabled(group.weights.isEmpty)
                 Menu("Fill") {
                     Button("Above a Height") { fill(group, .height(.suggested(for: bounds))) }
                     Menu("Near an Object") {

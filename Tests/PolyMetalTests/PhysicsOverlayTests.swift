@@ -377,6 +377,16 @@ final class PhysicsOverlayTests: XCTestCase {
         XCTAssertNil(overlay(stage, stage.packet(), [a, b]))
     }
 
+    func testCollisionForGameEnginesShowsWithoutPhysics() throws {
+        var stage = Stage()
+        let block = stage.add("Block", .cube(size: .one)), corners: [SIMD3<Double>] = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        stage.snapshot.objects[block]?.gameAsset = GameAssetSpec(collisions: [.init(geometry: .fittedHull(points: corners))])
+        let shown = try XCTUnwrap(overlay(stage, stage.packet(), [block])).shapes
+        XCTAssertEqual(shown.count, 1)
+        XCTAssertEqual(shown[0].lines.points.count, 12, "the six edges of the hull")
+        XCTAssertNil(overlay(stage, stage.packet(), []))
+    }
+
     // MARK: - UI-07
 
     func testRendersPreviewsAndBoundsNeverChange() throws {

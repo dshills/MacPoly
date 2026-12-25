@@ -19,9 +19,12 @@ public struct ShapeKey: Sendable, Hashable, Identifiable {
     public var isSolo: Bool
     /// The key this one was built on. Nil for the base shape.
     public var basis: ShapeKeyID?
+    /// Where the key works. Nil for the whole mesh.
+    public var area: ShapeKeyArea?
 
     public init(id: ShapeKeyID = ShapeKeyID(), name: String, weight: Double = 0, vertexDeltas: [UInt64: SIMD3<Double>] = [:],
-                range: ClosedRange<Double> = 0...1, isMuted: Bool = false, isSolo: Bool = false, basis: ShapeKeyID? = nil) {
+                range: ClosedRange<Double> = 0...1, isMuted: Bool = false, isSolo: Bool = false, basis: ShapeKeyID? = nil,
+                area: ShapeKeyArea? = nil) {
         self.id = id
         self.name = name
         self.range = range
@@ -30,12 +33,13 @@ public struct ShapeKey: Sendable, Hashable, Identifiable {
         self.isMuted = isMuted
         self.isSolo = isSolo
         self.basis = basis
+        self.area = area
     }
 
     public func limited(_ value: Double) -> Double { max(range.lowerBound, min(range.upperBound, value)) }
 
     /// Whether older versions of MacPoly would misread this key.
-    public var usesShapeTools: Bool { range != 0...1 || isMuted || isSolo || basis != nil }
+    public var usesShapeTools: Bool { range != 0...1 || isMuted || isSolo || basis != nil || area != nil }
 
     /// Makes room for a value from another program instead of cutting it off.
     public mutating func widen(toInclude value: Double) {
@@ -46,7 +50,7 @@ public struct ShapeKey: Sendable, Hashable, Identifiable {
 }
 
 extension ShapeKey: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, weight, vertexDeltas, minimum, maximum, muted, solo, basis }
+    private enum CodingKeys: String, CodingKey { case id, name, weight, vertexDeltas, minimum, maximum, muted, solo, basis, area }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -59,7 +63,8 @@ extension ShapeKey: Codable {
                   vertexDeltas: try c.decode([UInt64: SIMD3<Double>].self, forKey: .vertexDeltas), range: low...high,
                   isMuted: try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false,
                   isSolo: try c.decodeIfPresent(Bool.self, forKey: .solo) ?? false,
-                  basis: try c.decodeIfPresent(ShapeKeyID.self, forKey: .basis))
+                  basis: try c.decodeIfPresent(ShapeKeyID.self, forKey: .basis),
+                  area: try c.decodeIfPresent(ShapeKeyArea.self, forKey: .area))
     }
 
     /// Settings at their default are left out, so plain keys keep the bytes they always had.
@@ -74,6 +79,7 @@ extension ShapeKey: Codable {
         if isMuted { try c.encode(true, forKey: .muted) }
         if isSolo { try c.encode(true, forKey: .solo) }
         try c.encodeIfPresent(basis, forKey: .basis)
+        try c.encodeIfPresent(area, forKey: .area)
     }
 }
 
