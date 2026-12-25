@@ -578,10 +578,18 @@ final class AnimeLookTests: XCTestCase {
         let wanted = lines(plain)
         XCTAssertGreaterThan(wanted, 200)
         XCTAssertEqual(lines(clean), wanted, accuracy: wanted / 10, "An ordinary picture")
-        // The flat tones and their crisp edge stay as they are. Only the places where samples share a pixel may differ.
-        let smeared = (0..<size * size).filter { i in (0..<3).contains { abs(Int(plain[i * 4 + $0]) - Int(clean[i * 4 + $0])) > 12 } }.count
-        print("ANIME filter: \(wanted) pixels of line, \(lines(clean)) with the filter, \(smeared) of \(size * size) pixels differ")
-        XCTAssertLessThan(smeared, size * size / 100, "The filter leaves flat tones alone")
+        // The flat tones and their crisp edge stay as they are. The realistic wall behind them is there to be cleaned, so it does not count.
+        let across = (0..<size).filter { x in let i = (size / 2 * size + x) * 4; return Int(plain[i]) > 2 * Int(plain[i + 1]) + 40 }
+        let radius = Double(try XCTUnwrap(across.last) - (try XCTUnwrap(across.first))) / 2, middle = Double(size - 1) / 2
+        XCTAssertGreaterThan(radius, 40)
+        var onFace = 0, onLine = 0, behind = 0
+        for i in 0..<size * size where (0..<3).contains(where: { abs(Int(plain[i * 4 + $0]) - Int(clean[i * 4 + $0])) > 12 }) {
+            let away = simd_length(SIMD2(Double(i % size) - middle, Double(i / size) - middle))
+            if away < radius - 5 { onFace += 1 } else if away < radius + 2 { onLine += 1 } else { behind += 1 }
+        }
+        print("ANIME filter: \(wanted) pixels of line, \(lines(clean)) with the filter, differences: face \(onFace), outline \(onLine), wall \(behind)")
+        XCTAssertEqual(onFace, 0, "The filter leaves flat tones alone")
+        XCTAssertLessThan(onLine, wanted / 10, "The filter leaves the outline alone")
         for filter in [true, false] {
             let one = try large(size, size, clean: filter), strips = try large(23, 41, clean: filter)
             XCTAssertEqual(lines(one.rgba8), wanted, accuracy: wanted / 10)
