@@ -75,6 +75,22 @@ final class FinalGlowTests: XCTestCase {
         }
     }
 
+    /// A full disk is reported before anything is traced, and no rows come out.
+    func testAFullDiskIsReportedAtOnce() throws {
+        var plan = LargePicturePlan(width: 64, height: 64)
+        plan.isMeasuredWhole = false
+        let glow = try XCTUnwrap(SceneGlow(PostProcessSettings(bloomEnabled: true), exposureStops: 0))
+        XCTAssertThrowsError(try GlowRows(glow, plan: plan, isCancelled: { false }, reserve: { _, _ in false }, output: { _, _ in XCTFail("No rows") })) {
+            XCTAssertTrue($0.localizedDescription.contains("free space"), $0.localizedDescription)
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        XCTAssertTrue(FileManager.default.createFile(atPath: file.path, contents: nil))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let handle = try FileHandle(forWritingTo: file)
+        XCTAssertTrue(GlowRows.reserve(handle.fileDescriptor, 1 << 16))
+        XCTAssertFalse(GlowRows.reserve(handle.fileDescriptor, 1 << 58))
+    }
+
     /// A region shows the light that comes in from outside it, as the same part of the whole picture does.
     func testARegionIsTheSamePartOfTheWholePicture() throws {
         // Beside the panel, so all of its glow comes from outside.

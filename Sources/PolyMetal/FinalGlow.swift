@@ -25,7 +25,8 @@ final class GlowRows {
     private var file: FileHandle?
     private var rows = 0
 
-    init(_ glow: SceneGlow, plan: LargePicturePlan, isCancelled: @escaping @Sendable () -> Bool,
+    /// `reserve` takes the room for the file, so that a full disk shows before anything is traced.
+    init(_ glow: SceneGlow, plan: LargePicturePlan, isCancelled: @escaping @Sendable () -> Bool, reserve: (Int32, Int64) -> Bool = GlowRows.reserve,
          output: @escaping ([SIMD4<Float>], [SIMD4<Float>]) throws -> Void) throws {
         self.plan = plan
         self.isCancelled = isCancelled
@@ -37,10 +38,17 @@ final class GlowRows {
         guard number >= 0 else { throw Self.noRoom }
         unlink(path)
         file = FileHandle(fileDescriptor: number, closeOnDealloc: true)
+        guard reserve(number, Int64(plan.width) * Int64(plan.height) * 16) else { throw Self.noRoom }
     }
 
-    private static let noRoom = PolyMetalError.commandExecutionFailed(
-        "There is not enough free space on the startup disk to add the glow to this large picture. Free some space, or turn off Scene glow in Render.")
+    static func reserve(_ file: Int32, _ bytes: Int64) -> Bool {
+        var store = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: bytes, fst_bytesalloc: 0)
+        // Some disks cannot reserve room. There a full disk shows when the rows are written.
+        return fcntl(file, F_PREALLOCATE, &store) != -1 || errno != ENOSPC
+    }
+
+    static let noRoom = PolyMetalError.commandExecutionFailed(
+        "There is not enough free space on the startup disk for the glow of this large picture. Free some space, or turn off Scene glow in Render.")
 
     func append(_ pixels: [SIMD4<Float>]) throws {
         gatherer.append(pixels)
