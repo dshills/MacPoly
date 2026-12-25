@@ -48,6 +48,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var lift: Double, swirl: Double
     /// Fine folds that run down from the seam of a skirt, and large uneven waves in the hems, also when nothing flies.
     public var gathers: Double, waves: Double
+    /// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers it is the newer one.
+    public var over = 0.0
     public var print: ClothPrint
     public var edge: Edge
     /// A line of stitches above the edge.
@@ -83,7 +85,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, print, edge, isStitched, color, trim, seed, triangles
+        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, print, edge, isStitched, color, trim, seed, triangles
     }
     /// Settings that came later may be missing in a project. They are off there, so that its cloth stays as it was.
     public init(from decoder: Decoder) throws {
@@ -95,6 +97,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
                   swirl: try c.decodeIfPresent(Double.self, forKey: .swirl) ?? 0, gathers: try c.decodeIfPresent(Double.self, forKey: .gathers) ?? 0, waves: try c.decodeIfPresent(Double.self, forKey: .waves) ?? 0,
                   print: try c.decodeIfPresent(ClothPrint.self, forKey: .print) ?? .none, edge: try c.decode(Edge.self, forKey: .edge), isStitched: try c.decode(Bool.self, forKey: .isStitched), color: try c.decode(SIMD3<Double>.self, forKey: .color),
                   trim: try c.decode(SIMD3<Double>.self, forKey: .trim), seed: try c.decode(UInt64.self, forKey: .seed), triangles: try c.decodeIfPresent(Int.self, forKey: .triangles))
+        over = try c.decodeIfPresent(Double.self, forKey: .over) ?? 0
     }
 
     /// The settings that are numbers, with their limits, for scripts, agents and the panel alike.
@@ -115,7 +118,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("lift", "Lift", \.lift, 0...1, "Lets the hems fly up, as in a turn."),
         ("swirl", "Swirl", \.swirl, -1...1, "How far the hems lag behind in a turn. Positive goes to the left of the wearer."),
         ("gathers", "Gathers", \.gathers, 0...1, "Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there."),
-        ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside.")
+        ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside."),
+        ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does.")
     ]
 
     /// What has to change before it can be made, in words.
@@ -230,10 +234,11 @@ extension Ruffle {
             return share
         }
         // The first layer is the longest and hangs smoothly. The others look out under it.
+        // Through a slit the inside of the back can be seen. There each layer reaches up far enough to hide the hem above it.
         let first = layers == 1 ? drop : drop * top, step = layers == 1 ? drop : (drop - first) / Double(layers - 1)
         let isSplit = isOpen, (all0, from0) = (reach, from)
         for layer in 0..<layers {
-            let end = first + Double(layer) * step, start = layer == 0 ? 0 : max(0, end - step * (1.55 + 0.6 * waves)), long = end - start, ruffled = isPuff ? long : min(long, layer == 0 && layers > 1 ? max(step * 1.4, long * 0.6) : step * 1.5)
+            let end = first + Double(layer) * step, start = layer == 0 ? 0 : max(0, end - step * (1.55 + 0.6 * waves + (isSplit && layers > 1 ? 0.75 : 0))), long = end - start, ruffled = isPuff ? long : min(long, layer == 0 && layers > 1 ? max(step * 1.4, long * 0.6) : step * 1.5)
             let isOverskirt = place == .waist && layers == 1
             // Layers that end above a slit are closed.
             let isOpen = isSplit && (opening >= 0.3 || end > drop * (slit + 0.02) || layers == 1), reach = isOpen ? all0 : 2 * .pi, from = isOpen ? from0 : facing
@@ -606,8 +611,28 @@ public extension DocumentSnapshot {
         return objectOrder.filter { objects[$0]?.ruffle != nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
     }
 
-    /// Gathers cloth around a figure. With `replacing`, a ruffle that is there is made again.
+    /// Gathers cloth around a figure. With `replacing`, a ruffle that is there is made again. What lies over it is fitted again, so that it stays on top.
     func ruffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int) {
+        let made = try oneRuffleCommand(ruffle, on: wearer, id: new, replacing: old), known = ruffles(on: wearer)
+        let above = known.filter { $0 != old && objects[$0]?.ruffle?.place == ruffle.place && Self.lies($0, over: old, ruffle, in: known, scene: self) }.sorted { objects[$0]!.ruffle!.over < objects[$1]!.ruffle!.over }
+        guard !above.isEmpty else { return made }
+        var scene = try DocumentReducer.apply(command: made.command, to: self, selection: .init()).get().snapshot, commands = [made.command]
+        for id in above {
+            let next = try scene.oneRuffleCommand(objects[id]!.ruffle!, on: wearer, replacing: id)
+            scene = try DocumentReducer.apply(command: next.command, to: scene, selection: .init()).get().snapshot
+            commands.append(next.command)
+        }
+        return (.batch(commands: commands, label: made.command.undoLabel), made.id, made.triangles)
+    }
+
+    /// Whether a ruffle that is there lies over another, which is new when it has no ID.
+    private static func lies(_ id: ObjectID, over other: ObjectID?, _ ruffle: Ruffle, in order: [ObjectID], scene: DocumentSnapshot) -> Bool {
+        let mine = scene.objects[id]?.ruffle?.over ?? 0
+        guard mine == ruffle.over else { return mine > ruffle.over }
+        return other.flatMap { order.firstIndex(of: $0) }.map { order.firstIndex(of: id)! > $0 } ?? false
+    }
+
+    private func oneRuffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int) {
         guard let figure = objects[wearer], let data = figure.kind.meshData, let mesh = meshes[data.meshID], let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("Choose a character with bones for the ruffles.")
         }
@@ -617,7 +642,7 @@ public extension DocumentSnapshot {
         var arms = Set([human.left.upperArm, human.right.upperArm].map(number))
         for (i, bone) in rig.joints.enumerated() where bone.parentJointID.map({ arms.contains(number($0)) }) == true { arms.insert(i) }
         // Cloth that was put on before lies below.
-        let others = ruffles(on: wearer), under = old.flatMap { others.firstIndex(of: $0) }.map { Array(others[..<$0]) } ?? others
+        let others = ruffles(on: wearer), under = others.filter { $0 != old && !Self.lies($0, over: old, ruffle, in: others, scene: self) }
         let worn = (garments(on: wearer).filter { objects[$0]?.garment?.kind != .hat } + under.filter { objects[$0]?.ruffle?.place == ruffle.place }).compactMap { id -> (points: [SIMD3<Double>], faces: [[Int]])? in
             guard let own = objects[id]?.kind.meshData, let cloth = meshes[own.meshID] else { return nil }
             let pulls = own.skinBinding?.vertexWeights ?? [:]
