@@ -3451,7 +3451,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method."
+      "summary" : "Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named."
     },
     {
       "changes" : true,
@@ -3525,7 +3525,7 @@
             "type" : "string"
           },
           "vertexIDs" : {
-            "description" : "Only these vertices. Default all.",
+            "description" : "Only these vertices. IDs start at 1. Default all.",
             "items" : {
               "type" : "integer"
             },
@@ -3962,6 +3962,90 @@
         "type" : "object"
       },
       "summary" : "Report the path of objects and bones through a clip with key positions. Nothing is added to the document."
+    },
+    {
+      "changes" : true,
+      "name" : "rig_get_weights",
+      "settings" : {
+        "properties" : {
+          "after" : {
+            "description" : "Go on behind this vertex ID, for long lists.",
+            "type" : "integer"
+          },
+          "bone" : {
+            "description" : "Only points that this bone moves. Name or UUID.",
+            "type" : "string"
+          },
+          "limit" : {
+            "description" : "1 to 5000 points, default 500.",
+            "type" : "integer"
+          },
+          "object" : {
+            "description" : "Bound mesh name or UUID.",
+            "type" : "string"
+          },
+          "vertexIDs" : {
+            "description" : "Only these. Default all.",
+            "items" : {
+              "type" : "integer"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "object"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools."
+    },
+    {
+      "changes" : true,
+      "name" : "rig_set_weights",
+      "settings" : {
+        "properties" : {
+          "object" : {
+            "description" : "Mesh name or UUID.",
+            "type" : "string"
+          },
+          "skeleton" : {
+            "description" : "Armature name or UUID. Default: the one the mesh follows.",
+            "type" : "string"
+          },
+          "weights" : {
+            "description" : "Groups of points. A later group wins.",
+            "items" : {
+              "properties" : {
+                "bones" : {
+                  "additionalProperties" : {
+                    "type" : "number"
+                  },
+                  "description" : "One to four bone names or UUIDs with their shares, such as {\"Hand.L\": 0.7, \"Forearm.L\": 0.3}. They are brought to a sum of 1.",
+                  "type" : "object"
+                },
+                "vertexIDs" : {
+                  "description" : "Points that get these weights. IDs start at 1. Leave out for all points.",
+                  "items" : {
+                    "type" : "integer"
+                  },
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "bones"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "object",
+          "weights"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points."
     },
     {
       "changes" : true,

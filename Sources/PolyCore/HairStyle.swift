@@ -49,6 +49,14 @@ public struct HairStyle: Sendable, Hashable, Codable {
         self.seed = seed
     }
 
+    /// Whether the hair can be long enough to lie on clothes.
+    var reachesShoulders: Bool {
+        switch cut {
+        case .bob, .long, .ponytail, .braid: true
+        case .short, .swept, .spiky, .curly, .bun: length > 1.4
+        }
+    }
+
     /// What has to change before hair can be made, in words.
     public var problem: String? {
         guard (0.3...3).contains(length) else { return "The length goes from 0.3 to 3, where 1 is usual for the cut." }
@@ -74,6 +82,8 @@ public struct HairHead: Sendable {
     private static let turns = 48, tilts = 25
     private let body: MeshSurfaceIndex
     private let inverse: simd_double4x4
+    /// What the figure wears below its head. Long hair lies on it. In the space of the mesh.
+    var clothes: [MeshSurfaceIndex] = []
 
     /// `isHead` picks the vertices that follow the head alone, `isPainted` the material slots with the color of hair, `isEye` those of the eyes and `isBrow` those of the brows. `rise` is how far a vertex goes up when the brows do. The axes are those of the mesh.
     public init(_ mesh: MeshHandle, isHead: (UInt64) -> Bool, isPainted: (UInt32) -> Bool = { _ in false }, isEye: (UInt32) -> Bool = { _ in false },
@@ -181,11 +191,37 @@ public struct HairHead: Sendable {
         if point.y > -0.5 {
             let skin = radius(way) + gap
             if distance < skin { point = way * skin }
-        } else if let hit = body.nearest(to: place.transformPoint(point)) {
-            let at = inverse.transformPoint(hit.point), out = simd_normalize(inverse.transformVector(hit.normal)), depth = simd_dot(point - at, out)
-            if depth < gap, simd_distance(point, at) < 0.35 { point += out * (gap - depth) }
+        } else if let hit = surface(body, near: point), hit.depth < gap { point += hit.out * (gap - hit.depth) }
+        if point.y < Self.collar {
+            for cloth in clothes { if let hit = surface(cloth, near: point), hit.depth < gap { point += hit.out * (gap - hit.depth) } }
         }
         return point
+    }
+
+    /// Above this no clothes but a hat are worn.
+    private static let collar = -0.35
+
+    /// How far a point lies above a surface, and which way is out there.
+    private func surface(_ index: MeshSurfaceIndex, near point: SIMD3<Double>) -> (depth: Double, out: SIMD3<Double>)? {
+        guard let hit = index.nearest(to: place.transformPoint(point)) else { return nil }
+        let at = inverse.transformPoint(hit.point), out = simd_normalize(inverse.transformVector(hit.normal))
+        return simd_distance(point, at) < 0.35 ? (simd_dot(point - at, out), out) : nil
+    }
+
+    /// The skin or cloth that a point below the chin is closest to, or deepest in.
+    func ground(_ point: SIMD3<Double>) -> (depth: Double, out: SIMD3<Double>)? {
+        guard point.y < Self.collar else { return nil }
+        let all = (point.y < -0.5 ? [body] : []) + clothes
+        return all.compactMap { surface($0, near: point) }.min { $0.depth < $1.depth }
+    }
+
+    /// Which way the skin of the head faces in this direction. A simple head has flat sides, so this is not the direction itself.
+    func normal(_ way: SIMD3<Double>) -> SIMD3<Double> {
+        let side = simd_normalize(simd_cross(abs(way.y) < 0.95 ? [0, 1, 0] : [1, 0, 0], way)), up = simd_cross(way, side)
+        func skin(_ v: SIMD3<Double>) -> SIMD3<Double> { let v = simd_normalize(v); return v * radius(v) }
+        let out = simd_cross(skin(way + side * 0.15) - skin(way - side * 0.15), skin(way + up * 0.15) - skin(way - up * 0.15))
+        guard simd_length(out) > 1e-9 else { return way }
+        return simd_dot(out, way) < 0 ? -simd_normalize(out) : simd_normalize(out)
     }
 }
 

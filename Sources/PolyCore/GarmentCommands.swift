@@ -109,8 +109,16 @@ public extension DocumentSnapshot {
         commands += hiding(under.points, on: wearer, data)
         // Hair inside a hat is left out as well.
         let line = hasHat ? form.skull.map(HatLine.init) : nil
+        var heads: (before: HairHead, after: HairHead)?
+        if locks.contains(where: { objects[$0]?.hair?.reachesShoulders == true }) {
+            let before = try dressedHead(of: wearer)
+            var after = before
+            after.clothes = try zip(pieces, fits).filter { $0.0.kind != .hat }.map { try $0.1.mesh(id: MeshID(), smooth: false).makeSurfaceIndex().get() }
+            heads = (before, after)
+        }
         for (i, id) in locks.enumerated() {
             guard let data = objects[id]?.kind.meshData else { continue }
+            if let heads { commands += try layingHair(id, from: heads.before, to: heads.after) }
             var inside = Set(line.map { line in strands[i].filter { line.height($0.place) > form.height * 0.012 }.map(\.id) } ?? [])
             if let line, let hat = worn.last, let mesh = meshes[data.meshID] { inside.formUnion(line.looseEnds(strands[i], of: mesh, hidden: inside, below: hat)) }
             commands += hiding(inside, on: id, data)

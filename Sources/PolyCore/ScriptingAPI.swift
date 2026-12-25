@@ -224,6 +224,10 @@ public enum ScriptingAPI {
               returns: "name:text! bones:records! poses:records! ik:records! shapes:records!"),
         .init("rig.remove", .edit, "Deletes an armature. Meshes bound to it keep their shape.", "skeletonID:id!"),
         .init("rig.lockBone", .edit, "Protects the weights of a bone from changes, or frees them.", "skeletonID:id! boneID:id! locked:flag!"),
+        .init("rig.getWeights", .read, "Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.", "id:id!",
+              returns: "skeletonID:id! bones:ids! joints:u32! weights:f32x4!"),
+        .init("rig.setWeights", .edit, "Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.",
+              "id:id! skeletonID:id! bones:ids! joints:u32! weights:f32x4! indices:u32", returns: "changed:integer!"),
         .init("rig.parentBone", .edit, "Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone.",
               "skeletonID:id! boneID:id! parentBoneID:id"),
         .init("rig.mirrorBone", .edit, "Copies a bone and those below it to the other side.", "skeletonID:id! boneID:id!", returns: "bones:records!"),
@@ -467,7 +471,7 @@ public enum ScriptingAPI {
         "record": "An object with named values.", "records": "A list of objects with named values.",
         "f64x3": "Base64 of little-endian 64-bit floats, three for each point.",
         "f32x2": "Base64 of little-endian 32-bit floats, two for each corner.",
-        "f32x4": "Base64 of little-endian 32-bit floats, four for each corner.",
+        "f32x4": "Base64 of little-endian 32-bit floats, four for each corner, or for each point in weights.",
         "u32": "Base64 of little-endian 32-bit unsigned integers.",
         "u32x2": "Base64 of little-endian 32-bit unsigned integers, two for each edge."
     ]
