@@ -37,7 +37,7 @@ public struct FaceSliderLayout {
             let moved = sliders.map { Box(center: [$0.center.x - shift, $0.center.y], size: $0.size) }
             placed = arranging ? moved : spread(moved)
             let over = placed.reduce(0.0) { most, box in
-                right.reduce(most) { most, panel in
+                right.reduce(max(most, arranging ? 0 : box.high.x + Self.gap - canvas.x)) { most, panel in
                     let near = Box(center: panel.center, size: panel.size + 2 * Self.gap)
                     return near.meets(box) ? max(most, box.high.x - near.low.x) : most
                 }
@@ -55,13 +55,33 @@ public struct FaceSliderLayout {
             var group = [first], end = boxes[first].high.x
             left.remove(first)
             while let next = left.filter({ boxes[$0].low.x < end + Self.gap }).min() { group.append(next); left.remove(next); end = max(end, boxes[next].high.x) }
-            stack(group.sorted { (boxes[$0].center.y, $0) < (boxes[$1].center.y, $1) }, &result)
+            stack(group, &result)
+        }
+        // A group that needed more columns can reach another one. Then all of them share the columns.
+        let touching = result.indices.contains { i in result.indices.contains { $0 > i && result[i].meets(result[$0]) } }
+        if touching {
+            let middle = boxes.reduce(0) { $0 + $1.center.x } / Double(boxes.count)
+            result = boxes.map { Box(center: [middle, $0.center.y], size: $0.size) }
+            stack(Array(boxes.indices), &result)
         }
         return result
     }
 
-    /// One column when it fits, or more of them toward the left.
-    private func stack(_ order: [Int], _ boxes: inout [Box]) {
+    /// One column when it fits, or more of them toward the left. Where the tools at the left end that, all columns move to the right.
+    private func stack(_ group: [Int], _ boxes: inout [Box]) {
+        let start = boxes, order = group.sorted { (start[$0].center.y, $0) < (start[$1].center.y, $1) }
+        var aside = 0.0
+        for _ in 0..<6 {
+            boxes = start
+            for i in order { boxes[i].center.x += aside }
+            columns(order, &boxes)
+            let over = left - order.map { boxes[$0].low.x }.min()!
+            if over < 0.5 { return }
+            aside += over
+        }
+    }
+
+    private func columns(_ order: [Int], _ boxes: inout [Box]) {
         var rest = order[...], shift = 0.0
         while !rest.isEmpty {
             var column = rest, range = room(column, boxes, shift)
@@ -69,10 +89,7 @@ public struct FaceSliderLayout {
                 column = column.dropLast()
                 range = room(column, boxes, shift)
             }
-            for i in column {
-                let half = boxes[i].size.x / 2
-                boxes[i].center.x = max(self.left + half, boxes[i].center.x - shift)
-            }
+            for i in column { boxes[i].center.x -= shift }
             settle(Array(column), range, &boxes)
             rest = rest.dropFirst(column.count)
             guard !rest.isEmpty else { return }

@@ -29,10 +29,14 @@ final class FaceSliderLayoutTests: XCTestCase {
         let head = [SIMD2(82.0, 70.0), [76, 70], [76, 70]], hero = [SIMD2(57.0, 102.0), [82, 70], [82, 70], [88, 102]]
         for (name, window) in [("small", small), ("large", large)] {
             for sizes in [head, hero] {
-                for x in stride(from: window.canvas.x * 0.3, through: window.canvas.x + 40, by: 23) {
+                for x in stride(from: window.canvas.x * 0.05, through: window.canvas.x + 40, by: 23) {
                     for top in stride(from: -40.0, through: window.canvas.y, by: 37) {
                         for step in [2.0, 25, 90] {
-                            check(sizes.enumerated().map { Box(center: [x, top + step * Double($0)], size: $1) }, window, "\(name) \(sizes.count) at \(x), \(top), \(step)")
+                            // In a column, and arranged by hand to both sides of the face.
+                            for aside in [0.0, 35, 110] {
+                                let sliders = sizes.enumerated().map { Box(center: [x + ($0 % 2 == 0 ? 0 : aside), top + step * Double($0)], size: $1) }
+                                check(sliders, window, "\(name) \(sizes.count) at \(x), \(top), \(step), \(aside)")
+                            }
                         }
                     }
                 }
