@@ -38,12 +38,12 @@ final class HairLayerTests: XCTestCase {
         painted.layers = painted.layers?.map { var layer = $0; layer.shine = 0.9; return layer }
         let made = try start.hairCommand(painted, on: id)
         var scene = try run(made.command, start)
-        XCTAssertEqual(try material("Hero Hair", scene).anime?.shine, AnimeLook.Shine.none)
+        XCTAssertEqual(try material("Hero Drawn Hair", scene).anime?.shine, AnimeLook.Shine.none)
         for color in [SIMD3(0.012, 0.010, 0.010), [0.13, 0.055, 0.03], [0.42, 0.11, 0.025], [0.90, 0.60, 0.22]] as [SIMD3<Double>] {
             var style = try XCTUnwrap(scene.objects[made.objectID]?.hair)
             style.color = color
             scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
-            let hair = try material("Hero Hair", scene).baseColorFactor, shine = try material("Hero Hair Shine", scene).baseColorFactor, shade = try material("Hero Hair Shade", scene).baseColorFactor
+            let hair = try material("Hero Drawn Hair", scene).baseColorFactor, shine = try material("Hero Hair Shine", scene).baseColorFactor, shade = try material("Hero Hair Shade", scene).baseColorFactor
             for i in 0..<3 {
                 XCTAssertGreaterThan(shine[i], hair[i])
                 XCTAssertLessThan(shade[i], hair[i])
@@ -67,7 +67,7 @@ final class HairLayerTests: XCTestCase {
         style.ribbonColor = [0.02, 0.05, 0.40]
         let made = try start.hairCommand(style, on: id)
         var scene = try run(made.command, start)
-        let hair = try material("Hero Hair", scene), tie = try material("Hero Hair Tie", scene)
+        let hair = try material("Hero Drawn Hair", scene), tie = try material("Hero Hair Tie", scene)
         XCTAssertNotNil(hair.anime)
         XCTAssertNotEqual(hair.anime?.shine, AnimeLook.Shine.none)
         XCTAssertNotNil(tie.anime)
@@ -80,7 +80,7 @@ final class HairLayerTests: XCTestCase {
         scene = try run(.updateMaterial(material: own), scene)
         style.color = [0.05, 0.03, 0.02]
         scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
-        XCTAssertNil(try material("Hero Hair", scene).anime)
+        XCTAssertNil(try material("Hero Drawn Hair", scene).anime)
         XCTAssertEqual(scene.images.values.filter { $0.sha256 == picture.sha256 }.count, 1)
     }
 
@@ -160,7 +160,8 @@ final class HairLayerTests: XCTestCase {
         }
         // A new number of a layer needs a row in HairLayerSetting.all.
         let stored = Set(Mirror(reflecting: HairLayer("Test", guides: [])).children.compactMap(\.label)), other: Set = ["id", "name", "kind", "guides", "isMirrored", "hasRibbon", "seed"]
-        XCTAssertEqual(stored.subtracting(other), Set(HairLayerSetting.all.map(\.key)))
+        // The share that is shown of a guide is called length outside.
+        XCTAssertEqual(Set(stored.subtracting(other).map { $0 == "lengthShare" ? "length" : $0 }), Set(HairLayerSetting.all.map(\.key)))
     }
 
     func testOneUndoStepAndBackToAnOrdinaryStyle() throws {
