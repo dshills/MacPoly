@@ -8,7 +8,7 @@ import simd
 public struct LargePictureRows: Sendable {
     /// The first row, and how many follow.
     public let row, count: Int
-    /// Linear light with alpha, before lens effects.
+    /// Linear light with alpha and the ink lines of drawn materials, before lens effects.
     public let linear: [SIMD4<Float>]
     /// Colors for the screen or a PNG file.
     public let rgba8: [UInt8]
@@ -145,7 +145,7 @@ extension MetalPathTracer {
         let tracer = HalfTracer(tracer: self, packet: packet, prepared: prepared, settings: settings,
                                 transparent: plan.transparentBackground || (packet.environment.preset == .transparent && forRender),
                                 nextCamera: nextCameraViewProjMatrix, recovery: recovery)
-        let lens = LensStrips(tracer: self, packet: packet, plan: plan, transparent: tracer.transparent,
+        let lens = LensStrips(tracer: self, packet: packet, plan: plan, transparent: tracer.transparent, hasInk: prepared.maps.hasInk, forRender: forRender,
                               recovery: recovery, isCancelled: isCancelled, output: consume)
         var strips: FilmStrips?
         func clean(_ scale: FilmScale) throws -> FilmStrips {
@@ -331,7 +331,8 @@ private struct HalfTracer {
     }
 }
 
-/// Applies lens effects and screen colors to rows that arrive from top to bottom.
+/// Draws ink lines and applies lens effects and screen colors to rows that arrive from top to bottom.
+/// Lines come after the cleaning, which would take them for noise or smear them, and before the lens, which bends them with the rest.
 private final class LensStrips {
     private let tracer: MetalPathTracer
     private let packet: RenderPacket
@@ -340,12 +341,15 @@ private final class LensStrips {
     private let recovery: TraceRecovery
     private let isCancelled: @Sendable () -> Bool
     private let output: (LargePictureRows) throws -> Void
+    private let ink: InkRenderer?
+    private let forRender: Bool
     /// Rows above and below that an effect can read.
     private let reach: Int
     private var kept = 0, next = 0
+    /// Without lines, since later rows need them again.
     private var pixels: [SIMD4<Float>] = []
 
-    init(tracer: MetalPathTracer, packet: RenderPacket, plan: LargePicturePlan, transparent: Bool, recovery: TraceRecovery,
+    init(tracer: MetalPathTracer, packet: RenderPacket, plan: LargePicturePlan, transparent: Bool, hasInk: Bool, forRender: Bool, recovery: TraceRecovery,
          isCancelled: @escaping @Sendable () -> Bool, output: @escaping (LargePictureRows) throws -> Void) {
         self.tracer = tracer
         self.packet = packet
@@ -354,10 +358,13 @@ private final class LensStrips {
         self.recovery = recovery
         self.isCancelled = isCancelled
         self.output = output
+        self.forRender = forRender
+        ink = hasInk ? InkRenderer() : nil
         let effects = packet.environment.postProcess
         // Color fringing moves a corner by 0.6 percent of the half height or less, and a glare star reaches 12 rows.
         let fringe = effects.chromaticAberration > 0 ? Int((Double(plan.height) * 0.006 * min(1, effects.chromaticAberration)).rounded(.up)) + 1 : 0
-        reach = max(fringe, effects.anamorphicGlare > 0 ? 13 : 0)
+        let scale = InkPart(left: 0, top: 0, width: 1, height: 1, fullWidth: plan.width, fullHeight: plan.height).scale(forRender: forRender)
+        reach = max(fringe, effects.anamorphicGlare > 0 ? 13 : 0) + (hasInk ? InkRenderer.reach(packet: packet, scale: scale) : 0)
     }
 
     func append(_ rows: [SIMD4<Float>]) throws {
@@ -366,12 +373,14 @@ private final class LensStrips {
         let ready = end == plan.height ? end : end - reach
         guard ready > next else { return }
         let part = (next - kept) * plan.width..<(ready - kept) * plan.width
-        let linear = Array(pixels[part])
-        let colors: [UInt8]
+        var linear: [SIMD4<Float>], colors: [UInt8] = []
+        if ink == nil, packet.filmColor != nil {
+            linear = Array(pixels[part])
+        } else {
+            (linear, colors) = try autoreleasepool { try recovery.run(cancelled: isCancelled) { try resolve(count, part) } }
+        }
         if let film = packet.filmColor {
             colors = film.displayRGBA8(linear, premultiplied: true, dither: FineDither(width: plan.width, top: next))
-        } else {
-            colors = try autoreleasepool { try recovery.run(cancelled: isCancelled) { try resolve(count, part) } }
         }
         try output(LargePictureRows(row: next, count: ready - next, linear: linear, rgba8: colors))
         next = ready
@@ -380,8 +389,9 @@ private final class LensStrips {
         kept = start
     }
 
-    private func resolve(_ rows: Int, _ part: Range<Int>) throws -> [UInt8] {
-        let source = try tracer.makeTexture(pixelFormat: .rgba32Float, width: plan.width, height: rows, usage: .shaderRead,
+    /// Linear light with its lines, and colors for the screen unless the film color of the project makes them.
+    private func resolve(_ rows: Int, _ part: Range<Int>) throws -> ([SIMD4<Float>], [UInt8]) {
+        var source = try tracer.makeTexture(pixelFormat: .rgba32Float, width: plan.width, height: rows, usage: .shaderRead,
                                             storage: .shared, label: "MacPoly.PT.Large.Lens")
         let target = try tracer.makeTexture(pixelFormat: .rgba8Unorm, width: plan.width, height: rows, usage: .shaderWrite,
                                             storage: .shared, label: "MacPoly.PT.Large.Screen")
@@ -393,20 +403,25 @@ private final class LensStrips {
             throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for lens effects.")
         }
         commands.label = "MacPoly.PT.Large.Lens"
+        if let ink {
+            source = try tracer.drawInk(ink, over: source, part: InkPart(left: 0, top: kept, width: plan.width, height: rows, fullWidth: plan.width,
+                                                                         fullHeight: plan.height), packet: packet, commands: commands, forRender: forRender)
+        }
         let effects = packet.environment.postProcess
-        tracer.encodeResolveSRGB(commandBuffer: commands, linearBeauty: source, outputSRGB: target,
+        if packet.filmColor == nil { tracer.encodeResolveSRGB(commandBuffer: commands, linearBeauty: source, outputSRGB: target,
             exposureStops: packet.environment.exposureStops, transparentBackground: transparent, applyToneMap: true, encodeSRGB: true,
             toneMapper: effects.toneMapper, anamorphicGlare: effects.anamorphicGlare, chromaticAberration: effects.chromaticAberration,
             vignetteIntensity: effects.vignetteIntensity, colorLook: effects.colorLook, filmGrain: effects.filmGrain,
-            tileInfo: SIMD4(0, UInt32(kept), UInt32(plan.width), UInt32(plan.height)))
+            tileInfo: SIMD4(0, UInt32(kept), UInt32(plan.width), UInt32(plan.height))) }
         commands.commit()
         try tracer.finish(commands) { $0 }
+        let region = MTLRegionMake2D(0, part.lowerBound / plan.width, plan.width, part.count / plan.width)
+        var linear = Array(pixels[part])
+        if ink != nil { linear.withUnsafeMutableBytes { source.getBytes($0.baseAddress!, bytesPerRow: plan.width * 16, from: region, mipmapLevel: 0) } }
+        guard packet.filmColor == nil else { return (linear, []) }
         var result = [UInt8](repeating: 0, count: part.count * 4)
-        result.withUnsafeMutableBytes {
-            target.getBytes($0.baseAddress!, bytesPerRow: plan.width * 4,
-                            from: MTLRegionMake2D(0, part.lowerBound / plan.width, plan.width, part.count / plan.width), mipmapLevel: 0)
-        }
-        return result
+        result.withUnsafeMutableBytes { target.getBytes($0.baseAddress!, bytesPerRow: plan.width * 4, from: region, mipmapLevel: 0) }
+        return (linear, result)
     }
 }
 

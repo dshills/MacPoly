@@ -1,3 +1,4 @@
+import CryptoKit
 import Metal
 import PolyCore
 import PolyEvaluation
@@ -548,6 +549,80 @@ final class AnimeLookTests: XCTestCase {
         let apart = zip(oldBox[0], oldBox[1]).filter { abs(Int($0) - Int($1)) > 20 }.count
         print("ANIME wear: \(apart) of \(size * size * 4) values differ between the views")
         XCTAssertLessThan(apart, size * size * 4 / 50)
+    }
+
+    /// The noise filter cleans the picture, and the lines come on top: in one piece, in strips, in tiles and in the color next to other layers.
+    func testLinesStayWithTheNoiseFilter() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let tracer = try MetalPathTracer(device: device), size = 200
+        let face = drawn("Face", [0.8, 0.6, 0.5], .cloth) { ($0.tones, $0.softness, $0.paper, $0.gradient, $0.rim, $0.line, $0.ink) = (2, 0, 0, 0, 0, 2, [1, 0, 0]) }
+        let wall = MaterialResource(name: "Wall", baseColorFactor: [0.2, 0.3, 0.3, 1], roughnessFactor: 1)
+        let shot = packet(scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity, face),
+                                 (.cube(size: [6, 6, 0.1]), Transform(translation: [0, 0, -2]), wall)], sun: [-3, 4, 5]), from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+        func settings(_ samples: Int, clean: Bool, layers: Bool = false) -> PathTracerSettings {
+            .init(samplesPerPixel: samples, maxBounces: 2, enableDenoiser: clean, enableAOVExport: layers)
+        }
+        func lines(_ bytes: [UInt8]) -> Int { (0..<size * size).filter { Int(bytes[$0 * 4]) > 2 * Int(bytes[$0 * 4 + 1]) + 40 }.count }
+        func lines(_ light: [SIMD4<Float>]) -> Int { light.filter { $0.x > 3 * $0.y + 0.05 }.count }
+        final class Box { var linear = [SIMD4<Float>](), rgba8 = [UInt8]() }
+        func large(_ rows: Int, _ across: Int, clean: Bool) throws -> Box {
+            let box = Box()
+            try tracer.renderLarge(packet: shot, plan: .init(width: size, height: size, rows: rows, tileWidth: across), settings: settings(8, clean: clean)) {
+                box.linear += $0.linear
+                box.rgba8 += $0.rgba8
+            }
+            return box
+        }
+        let plain = try tracer.renderFrame(packet: shot, width: size, height: size, settings: settings(64, clean: false)).rgba8SRGBBytes
+        let clean = try tracer.renderFrame(packet: shot, width: size, height: size, settings: settings(8, clean: true)).rgba8SRGBBytes
+        let wanted = lines(plain)
+        XCTAssertGreaterThan(wanted, 200)
+        XCTAssertEqual(lines(clean), wanted, accuracy: wanted / 10, "An ordinary picture")
+        // The flat tones and their crisp edge stay as they are. Only the places where samples share a pixel may differ.
+        let smeared = (0..<size * size).filter { i in (0..<3).contains { abs(Int(plain[i * 4 + $0]) - Int(clean[i * 4 + $0])) > 12 } }.count
+        print("ANIME filter: \(wanted) pixels of line, \(lines(clean)) with the filter, \(smeared) of \(size * size) pixels differ")
+        XCTAssertLessThan(smeared, size * size / 100, "The filter leaves flat tones alone")
+        for filter in [true, false] {
+            let one = try large(size, size, clean: filter), strips = try large(23, 41, clean: filter)
+            XCTAssertEqual(lines(one.rgba8), wanted, accuracy: wanted / 10)
+            XCTAssertGreaterThan(lines(one.linear), wanted / 2, "The linear picture has the lines")
+            let apart = zip(one.rgba8, strips.rgba8).filter { abs(Int($0) - Int($1)) > 6 }.count
+            print("ANIME strips, filter \(filter): \(apart) values differ")
+            XCTAssertLessThan(apart, size * size * 4 / 1000, "Lines run on from strip to strip")
+        }
+        for (inColor, filter) in [(true, true), (true, false), (false, false)] {
+            var light = [SIMD4<Float>](), shown = 0
+            _ = try tracer.renderTiles(packet: shot, settings: settings(8, clean: filter, layers: true), plan: .init(width: size, height: size, tileSize: 64), linesInColor: inColor) { tile in
+                light += tile.beauty
+                shown += (0..<tile.width * tile.height).filter { Int(tile.rgba8[$0 * 4]) > 2 * Int(tile.rgba8[$0 * 4 + 1]) + 40 }.count
+            }
+            XCTAssertEqual(shown, wanted, accuracy: wanted / 10, "Tiles, filter \(filter)")
+            if inColor { XCTAssertGreaterThan(lines(light), wanted / 2, "The color of tiles, filter \(filter)") } else { XCTAssertEqual(lines(light), 0, "Light to mix has no lines") }
+        }
+    }
+
+    /// A film color of the project's own skips the lens step. The lines are there all the same.
+    func testLinesStayWithAFilmColorOfItsOwn() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let tracer = try MetalPathTracer(device: device), size = 120, steps = 0..<17
+        var made = scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity,
+                           drawn("Ball", [0.5, 0.5, 0.5], .cloth) { ($0.tones, $0.paper, $0.gradient, $0.rim, $0.line, $0.ink) = (1, 0, 0, 0, 2, [1, 0, 0]) })], sun: [-3, 4, 5])
+        // A cube that leaves every color as it is.
+        let values = steps.flatMap { b in steps.flatMap { g in steps.flatMap { r in [Float(r) / 16, Float(g) / 16, Float(b) / 16] } } }
+        let cube = values.withUnsafeBytes { Data($0) }, digest = SHA256.hash(data: cube).map { String(format: "%02x", $0) }.joined()
+        made.filmColor = try JSONDecoder().decode(FilmColorConfiguration.self, from: JSONSerialization.data(withJSONObject: [
+            "version": 1, "workingSpace": "Linear Rec.709", "display": "sRGB", "view": "Test", "look": "", "configDigest": digest,
+            "dependencyDigests": ["plain": digest], "dimension": 17, "roles": ["scene_linear": "Linear Rec.709", "data": "Non-Color"], "exposure": 0,
+            "cubeDigest": digest, "cube": cube.base64EncodedString()] as [String: Any]))
+        let shot = packet(made, from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+        XCTAssertNotNil(shot.filmColor)
+        let counts = try [false, true].map { clean in
+            let bytes = try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: clean)).rgba8SRGBBytes
+            return (0..<size * size).filter { abs(Int(bytes[$0 * 4]) - Int(bytes[$0 * 4 + 2])) > 60 }.count
+        }
+        print("ANIME film color: \(counts) pixels of line without and with the filter")
+        XCTAssertGreaterThan(counts[0], 100)
+        XCTAssertEqual(counts[1], counts[0], accuracy: counts[0] / 10)
     }
 
     /// Outlines and the empty background are the same every time, whichever of two drawn materials comes first inside the program.

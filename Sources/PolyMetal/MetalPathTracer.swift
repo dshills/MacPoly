@@ -503,13 +503,23 @@ public final class MetalPathTracer: @unchecked Sendable {
         let left, top: Int
         /// Nil without the denoiser, and for a single sample.
         let cleaner: (filter: FilmDenoiser, scale: FilmScale)?
+        /// Whether the color next to other passes has ink lines too. Mixing lights starts from the light alone.
+        let linesInColor: Bool
+    }
+
+    /// The picture with the ink lines of drawn materials.
+    func drawInk(_ ink: InkRenderer, over source: any MTLTexture, part: InkPart, packet: RenderPacket, commands: any MTLCommandBuffer,
+                 forRender: Bool = true) throws -> any MTLTexture {
+        let raster = try SceneRenderEncoder(device: device, pipelines: SharedShaders.raster(device: device, bundle: .main), cache: resourceCache)
+        _ = try ink.prepare(part, packet: packet, encoder: raster, commandBuffer: commands, forRender: forRender)
+        return try ink.draw(over: source, part: part, packet: packet, encoder: raster, commandBuffer: commands, forRender: forRender)
     }
 
     /// All tiles of a frame share one prepared acceleration structure. Sampling and
     /// post processing see absolute film coordinates, textures stay tile-local.
     public func renderTiles(
         packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
-        nextCameraViewProjMatrix: simd_float4x4? = nil,
+        nextCameraViewProjMatrix: simd_float4x4? = nil, linesInColor: Bool = true,
         checkpointDirectory: URL? = nil, isCancelled: @Sendable () -> Bool = { false },
         progress: (PathTraceTileMetrics) -> Void = { _ in },
         consume: (PathTraceTile) throws -> Void
@@ -561,7 +571,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? "-ink-v1" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -571,7 +581,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let pixels = width * height
             let passBytes = settings.enableAOVExport ? PTTransportPasses.bytesPerPixel + 16*(shader.outputs.count + groups.passes.count) : 0
             let auditBytes = settings.enableAOVExport && prepared.hasGeometry ? PrimaryVisibilityAudit.bytes(pixels) : 0
-            let gpu = pixels * (80 + passBytes + (hasInk ? InkRenderer.bytesPerPixel(scale: inkScale) : 0)) + auditBytes + 512 * 1024
+            let gpu = pixels * (80 + passBytes + (hasInk ? InkRenderer.bytesPerPixel(scale: inkScale) * (settings.enableAOVExport && settings.enableDenoiser ? 2 : 1) : 0)) + auditBytes + 512 * 1024
             let cpu = pixels * (128 + 2 * passBytes + (cleaner == nil ? 0 : 480)) // The filter keeps both halves and its own steps.
             guard width <= 16_384, height <= 16_384, gpu + cpu <= plan.memoryLimitBytes else {
                 throw PolyCoreError.invalidOperation("Filtered tile exceeds memory budget. Reduce tile or lens effect size.")
@@ -580,7 +590,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             let lease = try resourceCache.resourceBroker.acquire(.init(cpuScratchBytes: cpu, gpuResidencyBytes: gpu),
                 priority: .background, documentID: packet.documentID)
             defer { lease.release() }
-            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top, cleaner: cleaner)
+            let tile = ResidentTile(work: work, plan: plan, prepared: prepared, shader: shader, left: left, top: top, cleaner: cleaner, linesInColor: linesInColor)
             let calibrated = packet.calibratedLighting || plan.calibrated
             let budget = dense ? 64 * 64 : (calibrated ? 192 * 192 : 384 * 384)
             let resets = recovery.total
@@ -932,6 +942,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             }
             cleaned = texture
         }
+        var tileColor: any MTLTexture = accumBeauty
         // The filter only reads the traced textures, so after a reset it can simply run again.
         let finalLinearBeauty: any MTLTexture = try recovery.run(cancelled: isCancelled) {
             guard let postCmdBuf = commandQueue.makeCommandBuffer() else {
@@ -940,6 +951,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             postCmdBuf.label = "MacPoly.PT.DenoiseAndResolve"
 
             var finalLinearBeauty: any MTLTexture
+            tileColor = accumBeauty
             if let cleaned {
                 finalLinearBeauty = cleaned
             } else if settings.enableDenoiser {
@@ -973,11 +985,14 @@ public final class MetalPathTracer: @unchecked Sendable {
                 finalLinearBeauty = accumBeauty
             }
             if prepared.maps.hasInk, tile?.plan.transport.panoramic != true, tile?.plan.transport.eye ?? .mono == .mono {
-                let raster = try SceneRenderEncoder(device: device, pipelines: SharedShaders.raster(device: device, bundle: .main), cache: resourceCache)
                 let part = tile.map { InkPart(left: $0.left, top: $0.top, width: width, height: height, fullWidth: $0.plan.width, fullHeight: $0.plan.height) }
-                    ?? InkPart(finalLinearBeauty), ink = InkRenderer()
-                _ = try ink.prepare(part, packet: packet, encoder: raster, commandBuffer: postCmdBuf, forRender: true)
-                finalLinearBeauty = try ink.draw(over: finalLinearBeauty, part: part, packet: packet, encoder: raster, commandBuffer: postCmdBuf, forRender: true)
+                    ?? InkPart(finalLinearBeauty)
+                let isRaw = finalLinearBeauty === accumBeauty
+                finalLinearBeauty = try drawInk(InkRenderer(), over: finalLinearBeauty, part: part, packet: packet, commands: postCmdBuf)
+                // The color among the extra outputs of a tile is the traced light, with the same lines.
+                if let tile, tile.linesInColor, settings.enableAOVExport {
+                    tileColor = isRaw ? finalLinearBeauty : try drawInk(InkRenderer(), over: accumBeauty, part: part, packet: packet, commands: postCmdBuf)
+                }
             }
 
             encodeResolveSRGB(
@@ -1004,7 +1019,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         guard !isCancelled() else { throw CancellationError() }
         if let tile {
             let elapsed = (ProcessInfo.processInfo.systemUptime - postStart) * 1000
-            return .tile(readTile(tile, beauty: settings.enableAOVExport ? accumBeauty : finalLinearBeauty, albedo: aovAlbedo,
+            return .tile(readTile(tile, beauty: settings.enableAOVExport ? tileColor : finalLinearBeauty, albedo: aovAlbedo,
                                   normal: aovNormal, depth: aovDepth, display: outRGBA8, passes: passes), elapsed)
         }
         // Read back resolved 8-bit sRGB RGBA bytes and encode color-tagged PNG

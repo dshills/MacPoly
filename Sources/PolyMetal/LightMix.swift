@@ -122,7 +122,7 @@ public final class LightMixPicture: Sendable {
             settings.samplesPerPixel = count
             let plan = PathTraceTilePlan(width: width, height: height, sampleStart: done, transparentBackground: transparent)
             var collector = Collector(width: width, height: height)
-            try tracer.renderTiles(packet: packet, settings: settings, plan: plan, isCancelled: isCancelled, progress: {
+            try tracer.renderTiles(packet: packet, settings: settings, plan: plan, linesInColor: false, isCancelled: isCancelled, progress: {
                 progress((Double(done) + Double(count) * Double($0.completedTiles) / Double(max(1, $0.totalTiles))) / Double(samples))
             }, consume: { try collector.add($0) })
             guard let found = collector.names else { throw PolyCoreError.invalidOperation("Nothing was rendered.") }
@@ -208,13 +208,14 @@ extension MetalPathTracer {
         let halves = try picture.mixedHalves(mixes)
         let pixels = try denoise && halves.count == 2
             ? FilmDenoiser(device: device).denoise(halves[0], halves[1], width: width, height: height) : picture.mixed(mixes)
-        let linear = try texture(pixels, .rgba32Float, "MacPoly.LightMix")
+        var linear = try texture(pixels, .rgba32Float, "MacPoly.LightMix")
         let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared,
                                      label: "MacPoly.LightMix.Display")
         guard let commands = commandQueue.makeCommandBuffer() else {
             throw PolyMetalError.commandExecutionFailed("Could not start mixing the lights.")
         }
         commands.label = "MacPoly.LightMix"
+        linear = try drawInk(InkRenderer(), over: linear, part: InkPart(linear), packet: packet, commands: commands)
         let effects = packet.environment.postProcess
         encodeResolveSRGB(commandBuffer: commands, linearBeauty: linear, outputSRGB: output, exposureStops: packet.environment.exposureStops,
                           transparentBackground: transparent, applyToneMap: true, encodeSRGB: true, toneMapper: effects.toneMapper,
@@ -223,7 +224,9 @@ extension MetalPathTracer {
         commands.commit()
         try finish(commands) { $0 }
         if let color = packet.filmColor {
-            return color.displayRGBA8(pixels, premultiplied: true)
+            var drawn = pixels
+            drawn.withUnsafeMutableBytes { linear.getBytes($0.baseAddress!, bytesPerRow: width * 16, from: region, mipmapLevel: 0) }
+            return color.displayRGBA8(drawn, premultiplied: true)
         }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         bytes.withUnsafeMutableBytes { output.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: region, mipmapLevel: 0) }
