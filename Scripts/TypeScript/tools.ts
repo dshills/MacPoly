@@ -1,6 +1,48 @@
 // Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
 import type { Json, Session, ToolReply, Vector } from "./connection.ts";
 
+export interface CadLinkLoadTool {
+  /** Local .cadlink file from MacCad. */
+  readonly path: string;
+}
+
+export interface CadLinkRefreshTool {
+  /** Local .cadlink file from MacCad. */
+  readonly path: string;
+}
+
+export interface CadLinkFinishTool {
+  /** MacCad part UUID from cad_link_status. */
+  readonly id: string;
+  /** sRGB [red, green, blue], each from 0 to 1. */
+  readonly color?: Vector;
+  /** Metallic factor from 0 to 1. */
+  readonly metallic?: number;
+  /** Opacity from 0 to 1. */
+  readonly opacity?: number;
+  /** Roughness from 0 to 1. */
+  readonly roughness?: number;
+}
+
+export interface CadLinkStudioTool {
+  /** Composition. Defaults to hero. */
+  readonly view?: "hero" | "square" | "profile";
+}
+
+export interface CadLinkSculptTool {
+  /** MacCad part UUID from cad_link_status. */
+  readonly id: string;
+  /** Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape. */
+  readonly amountMM?: number;
+  /** Lower left, lower right, upper left, upper right in mm, each within ±limitMM. */
+  readonly controlsMM?: readonly [number, number, number, number];
+}
+
+export interface CadLinkReturnTool {
+  /** New local file ending in .cadreturn. Existing files are protected. */
+  readonly path: string;
+}
+
 export interface GeoNodesCreateForestTool {
   /** Host mesh object name or UUID. */
   readonly object: string;
@@ -909,6 +951,8 @@ export interface LightBakeTool {
   readonly again?: boolean;
   /** How often light passes on from surface to surface, 0 to 16 (default 3). */
   readonly bounces?: number;
+  /** Where the light goes (default image). Points take only samples and bounces. */
+  readonly into?: "image" | "points";
   /** Name of the image and the UV map (default Light). */
   readonly name?: string;
   /** Pixels kept free around each piece (default 4). */
@@ -2055,8 +2099,14 @@ export interface ImportSceneTool {
   readonly paths: readonly string[];
   /** Default import. inspect reads the files and changes nothing. */
   readonly action?: "import" | "inspect";
+  /** With earlier replace, also add objects that only the file has now (default true). */
+  readonly addNew?: boolean;
   /** What one unit of an Alembic file is (default meters). */
   readonly alembicUnit?: "meters" | "centimeters" | "millimeters";
+  /** What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. */
+  readonly earlier?: "add" | "replace";
+  /** With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. */
+  readonly editedHere?: "ask" | "keep" | "replace";
   /** Replace the current document instead of adding to it (default false). */
   readonly replaceScene?: boolean;
   /** Folder that linked images and layers may be read from. */
@@ -2208,6 +2258,19 @@ export interface GameAssetExportTool {
   readonly outputPath?: string;
   /** Replace files that are already there. Default false. */
   readonly overwrite?: boolean;
+  /** Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false. */
+  readonly unlit?: boolean;
+}
+
+export interface GameAssetFarPictureTool {
+  /** Mesh objects, each drawn on its own. */
+  readonly objects: readonly string[];
+  /** Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images. */
+  readonly below?: number;
+  /** Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round. */
+  readonly cards?: number;
+  /** Add a card for a camera that looks down. Default false. */
+  readonly fromAbove?: boolean;
 }
 
 export interface GameAssetHollowTool {
@@ -3166,6 +3229,8 @@ export interface RenderFrameTool {
   readonly spp?: number;
   /** Transparent background (default false). */
   readonly transparent?: boolean;
+  /** Light a scene that has no lights or sky of its own with one of the app's looks. */
+  readonly viewLight?: "gallery" | "galleryNight" | "goldenHour" | "goldenHourNight" | "showroom" | "showroomNight";
   /** Render width in pixels (16-4096, default 512). */
   readonly width?: number;
 }
@@ -7428,6 +7493,41 @@ export class Tools {
     this.session = session;
   }
 
+  /** Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */
+  cadLinkLoad(settings: CadLinkLoadTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_load", settings);
+  }
+
+  /** Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work. */
+  cadLinkRefresh(settings: CadLinkRefreshTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_refresh", settings);
+  }
+
+  /** Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters. */
+  cadLinkStatus(): Promise<ToolReply> {
+    return this.session.tool("cad_link_status");
+  }
+
+  /** Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged. */
+  cadLinkFinish(settings: CadLinkFinishTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_finish", settings);
+  }
+
+  /** Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values. */
+  cadLinkStudio(settings: CadLinkStudioTool = {}): Promise<ToolReply> {
+    return this.session.tool("cad_link_studio", settings);
+  }
+
+  /** Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped. */
+  cadLinkSculpt(settings: CadLinkSculptTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_sculpt", settings);
+  }
+
+  /** Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged. */
+  cadLinkReturn(settings: CadLinkReturnTool): Promise<ToolReply> {
+    return this.session.tool("cad_link_return", settings);
+  }
+
   /** Attach a seeded tree prototype with editable density and coverage fields. */
   geoNodesCreateForest(settings: GeoNodesCreateForestTool): Promise<ToolReply> {
     return this.session.tool("geo_nodes_create_forest", settings);
@@ -7668,7 +7768,7 @@ export class Tools {
     return this.session.tool("detail_bake", settings);
   }
 
-  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+  /** Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
   lightBake(settings: LightBakeTool): Promise<ToolReply> {
     return this.session.tool("light_bake", settings);
   }
@@ -7878,7 +7978,7 @@ export class Tools {
     return this.session.tool("mesh_paint_colors", settings);
   }
 
-  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. */
+  /** Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene. */
   importScene(settings: ImportSceneTool): Promise<ToolReply> {
     return this.session.tool("import_scene", settings);
   }
@@ -7916,6 +8016,11 @@ export class Tools {
   /** Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
   gameAssetExport(settings: GameAssetExportTool): Promise<ToolReply> {
     return this.session.tool("game_asset_export", settings);
+  }
+
+  /** Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step. */
+  gameAssetFarPicture(settings: GameAssetFarPictureTool): Promise<ToolReply> {
+    return this.session.tool("game_asset_far_picture", settings);
   }
 
   /** Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step. */

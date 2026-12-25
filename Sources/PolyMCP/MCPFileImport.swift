@@ -40,7 +40,7 @@ extension MCPToolRegistry {
             throw MCPToolError(code: "INVALID_ARGUMENT", message: "Use a file that ends in " + formats.map { "." + $0.rawValue }.joined(separator: ", ") + ".")
         }
         let imported = try ExchangeRegistry.read(format, from: url, authorizedRoot: args["root"]?.stringValue.map(location),
-                                                 options: .init(staticOnly: args["staticOnly"]?.boolValue ?? false))
+                                                 options: .init(staticOnly: args["staticOnly"]?.boolValue ?? false)).remembering(url)
         let snapshot = imported.snapshot, replace = args["replaceScene"]?.boolValue ?? replaces
         var reply: [String: JSONValue] = [
             "path": .string(url.path), "replacedScene": .bool(replace),

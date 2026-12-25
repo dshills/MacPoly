@@ -79,6 +79,34 @@ struct MotionDetail {
     }
 }
 
+/// A ray traced view that is slow to draw shows each change at half size first. Without that, every step of a slider
+/// would wait for a full picture of the step before it.
+struct TraceLook {
+    struct Picture: Equatable { let packet: UUID, generation: UInt64, width: Int, height: Int }
+
+    static let scale = 0.5
+    /// A full pass that is faster than this comes at once.
+    static let patience = 0.05
+    /// The full picture waits until nothing has changed for this long.
+    static let rest = 0.1
+
+    private var shown: Picture?
+    private var lastChange = -Double.infinity
+    /// Expected time of a pass at full size. The first pass in a scene is not known, so it is taken to be slow.
+    private var fullPass = Double.infinity
+
+    mutating func show(_ picture: Picture, at time: Double) {
+        guard shown != picture else { return }
+        shown = picture
+        lastChange = time
+    }
+
+    mutating func record(seconds: Double) { if seconds.isFinite, seconds > 0 { fullPass = seconds } }
+
+    func isWanted(at time: Double) -> Bool { fullPass > Self.patience && untilRest(at: time) > 0 }
+    func untilRest(at time: Double) -> Double { max(0, lastChange + Self.rest - time) }
+}
+
 /// Frame times on their way from the graphics chip to the next frame. They do not wait for a busy main thread.
 final class MotionTimes: Sendable {
     private let times = OSAllocatedUnfairLock(initialState: [(milliseconds: Double, step: Int)]())

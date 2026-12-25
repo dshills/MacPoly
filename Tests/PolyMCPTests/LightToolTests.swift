@@ -61,6 +61,33 @@ final class LightToolTests: XCTestCase {
         XCTAssertNil(scene.environment.sunSky)
     }
 
+    /// The painted sky waits under the calculated one, but the page must name the sky in its picture.
+    func testTheWebPageNamesTheSkyThatShows() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let page = FileManager.default.temporaryDirectory.appendingPathComponent("sky-\(UUID().uuidString).html")
+        defer { try? FileManager.default.removeItem(at: page) }
+        func named() async throws -> String {
+            let reply = try await call(host, ["outputPath": .string(page.path), "width": .int(320), "height": .int(240), "spp": .int(4)],
+                                       tool: "scene_export_studio_portfolio_html")
+            XCTAssertFalse(reply.isError, reply.text)
+            let parts = try String(contentsOf: page, encoding: .utf8).components(separatedBy: "Sky</div><div class=\"v\">")
+            XCTAssertEqual(parts.count, 2)
+            return String(parts.last?.prefix { $0 != "<" } ?? "")
+        }
+        var environment = await host.readSnapshot().environment
+        environment.preset = .alpineDawn
+        _ = try await host.applyCommand(.updateEnvironment(environment), label: "Sky")
+        let painted = try await named()
+        XCTAssertEqual(painted, "Alpine Dawn")
+        environment.sunSky = SunSky(placement: .angles(elevation: 20, azimuth: 200))
+        _ = try await host.applyCommand(.updateEnvironment(environment), label: "Sky")
+        let calculated = try await named()
+        XCTAssertEqual(calculated, "Sun and Sky")
+        environment.sunSky = nil
+        environment.hdriImageID = ImageID()
+        XCTAssertEqual(environment.ownSkyTitle, "Sky Picture")
+    }
+
     /// Also when the look's own sky is already waiting under the calculated one.
     func testALookPutsTheCalculatedSkyAway() async throws {
         for before in [EnvironmentPreset.sunset, .studio] {

@@ -214,6 +214,12 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         set { garmentApart = Apart(newValue) }
     }
     private var garmentApart: Apart<Garment>
+    /// The file that this object came from, so that a changed file can replace it. Nil on everything made here.
+    public var importSource: ImportSource? {
+        get { importApart.value }
+        set { importApart = Apart(newValue) }
+    }
+    private var importApart: Apart<ImportSource>
 
     public init(
         id: ObjectID = ObjectID(),
@@ -234,7 +240,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         particles: ParticleEmitter? = nil,
         forceField: ForceField? = nil,
         hair: HairStyle? = nil,
-        garment: Garment? = nil
+        garment: Garment? = nil,
+        importSource: ImportSource? = nil
     ) {
         self.id = id
         self.name = name
@@ -255,12 +262,13 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.forceApart = Apart(forceField)
         self.hairApart = Apart(hair)
         self.garmentApart = Apart(garment)
+        self.importApart = Apart(importSource)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
         case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
-        case particles, forceField, hair, garment
+        case particles, forceField, hair, garment, importSource
     }
 
     public init(from decoder: any Decoder) throws {
@@ -284,6 +292,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         forceApart = Apart(try c.decodeIfPresent(ForceField.self, forKey: .forceField))
         hairApart = Apart(try c.decodeIfPresent(HairStyle.self, forKey: .hair))
         garmentApart = Apart(try c.decodeIfPresent(Garment.self, forKey: .garment))
+        importApart = Apart(try c.decodeIfPresent(ImportSource.self, forKey: .importSource))
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -307,6 +316,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(forceField, forKey: .forceField)
         try c.encodeIfPresent(hair, forKey: .hair)
         try c.encodeIfPresent(garment, forKey: .garment)
+        try c.encodeIfPresent(importSource, forKey: .importSource)
     }
 }
 
@@ -323,6 +333,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
     public var libraryLinks: [LibraryLink]
+    public internal(set) var cadBinding: CADBinding?
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
     /// Colors that the whole project shares. At most one for now.
@@ -384,6 +395,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
         libraryLinks: [LibraryLink] = [],
+        cadBinding: CADBinding? = nil,
         textBlocks: [TextBlock] = [],
         referencePictures: [ReferencePicture] = [],
         assets: [AssetMark] = [],
@@ -428,6 +440,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.collections = collections
         self.sceneLayout = sceneLayout
         self.libraryLinks = libraryLinks
+        self.cadBinding = cadBinding
         self.textBlocks = textBlocks
         self.referencePictures = referencePictures
         self.assets = assets
@@ -987,6 +1000,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             paintStacks[id]!.digest(into: &hasher)
         }
 
+        if let cadBinding {
+            feedTag("cad-link.v1")
+            feedString((try? cadBinding.encoded().base64EncodedString()) ?? "invalid")
+        }
         for link in libraryLinks.sorted(by:{ $0.id.uuidString < $1.id.uuidString }) {
             feedTag("asset-libraries.v1")
             feedString((try? link.encoded().base64EncodedString()) ?? "invalid")
@@ -1150,6 +1167,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let garment = o.garment {
                 feedTag("garment")
                 if let data = try? LibraryCoding.data(garment) { feedJSON(data) }
+            }
+
+            if let source = o.importSource {
+                feedTag("importSource")
+                if let data = try? LibraryCoding.data(source) { feedJSON(data) }
             }
 
             switch o.kind {
@@ -1523,6 +1545,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
             feedDouble(realistic.motionBlurShutter)
         }
+        if let light = renderSettings.viewLight { feedTag("view-light.v1"); feedBool(light) }
 
         // Unknown optional JSON members sorted by key
         feedTag("unknownOptionalJSON")

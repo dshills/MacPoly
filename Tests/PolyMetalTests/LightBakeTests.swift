@@ -331,4 +331,38 @@ final class LightBakeTests: XCTestCase {
         scene.doc.objects[box]?.locked = true
         XCTAssertThrowsError(try LightBaker.bake([box], settings: .init(), in: scene.doc))
     }
+
+    /// Points show the same light as an image where they are close enough, keep painted colors, and only show in the game view.
+    func testPointsShowTheSameAsAnImage() throws {
+        var scene = try Scene(sky: 0.5)
+        scene.addSun(2)
+        let paint = SIMD4<Float>(0.8, 0.4, 0.2, 1), paper = MaterialResource(name: "Paper", baseColorFactor: .one, roughnessFactor: 1)
+        var ball = MeshHandle.uvSphere(radius: 1, segments: 48)
+        ball = try ball.addingColorLayer(name: "Paint", colors: [SIMD4<Float>](repeating: paint, count: ball.cornerCount))
+        let id = scene.add("Ball", ball, paper)
+        scene.add("Camera", .camera(CameraData()), at: Transform(translation: [0, 0, 5]))
+        let settings = LightBakeSettings(size: 256, samples: 128, bounces: 0)
+        let made = try LightBaker.bakePoints([id], settings: settings, in: scene.doc)
+        XCTAssertTrue(made.notes.isEmpty, "\(made.notes)")
+        let points = try DocumentReducer.apply(command: made.command, to: scene.doc, selection: SelectionState()).get().snapshot
+        let image = try DocumentReducer.apply(command: LightBaker.bake([id], settings: settings, in: scene.doc).command, to: scene.doc, selection: SelectionState()).get().snapshot
+        let renderer = try OffscreenRenderer()
+        func picture(_ doc: DocumentSnapshot, game: Bool) throws -> [SIMD4<Float>] {
+            try renderer.renderDiagnosticLinear(packet: SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full), width: 96, height: 96, mode: .none, bakedLight: game)
+        }
+        let a = try picture(points, game: true), b = try picture(image, game: true)
+        let apart = zip(a, b).map { abs($0.x - $1.x) + abs($0.y - $1.y) + abs($0.z - $1.z) }.reduce(0, +) / Float(a.count * 3)
+        XCTAssertLessThan(apart, 0.01)
+        XCTAssertGreaterThan(a.map(\.x).max() ?? 0, 0.5, "The upper side is lit.")
+        XCTAssertEqual(try picture(points, game: false), try picture(scene.doc, game: false), "The lamps of the scene do not light it twice.")
+        // It comes from the points and not from the lamps.
+        func dark(_ doc: DocumentSnapshot) -> DocumentSnapshot {
+            var doc = doc
+            for id in doc.objectOrder where doc.objects[id]?.name == "Sun" { doc.objects[id]?.renderVisible = false }
+            doc.environment.ambientIntensity = 0
+            return doc
+        }
+        XCTAssertLessThan(try picture(dark(scene.doc), game: true).map(\.x).max() ?? 1, 0.3)
+        XCTAssertEqual(try picture(dark(points), game: true).map(\.x).max() ?? 0, a.map(\.x).max() ?? 1, accuracy: 0.01)
+    }
 }

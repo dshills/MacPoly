@@ -9,7 +9,16 @@ import simd
 enum PointColors {
     /// The layer that also goes into game files. Nil when every corner is plain white.
     static func stream(_ mesh: EvaluatedRenderMesh) -> [SIMD2<Float>]? {
-        guard let colors = values(mesh) else { return nil }
+        values(mesh).map(packed)
+    }
+
+    /// Baked light on the corners. Only the view that shows what a game shows reads it.
+    static func light(_ mesh: EvaluatedRenderMesh) -> [SIMD2<Float>]? {
+        guard let light = mesh.meshHandle.pointLight, light.count == mesh.displayMesh.vertexCount else { return nil }
+        return packed(light.map { SIMD4($0, 1) })
+    }
+
+    private static func packed(_ colors: [SIMD4<Float>]) -> [SIMD2<Float>] {
         var packed = [SIMD2<Float>]()
         packed.reserveCapacity(colors.count * 2)
         for color in colors {
@@ -42,7 +51,7 @@ final class PointColorPipelines: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let ready = made[stage] { return ready }
-        func pipeline(cutout: Bool, blended: Bool = false) throws -> any MTLRenderPipelineState {
+        func pipeline(cutout: Bool, blended: Bool = false) throws -> PendingPipeline {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, colors = true
             constants.setConstantValue(&cutout, type: .bool, index: 0)
@@ -62,10 +71,11 @@ final class PointColorPipelines: @unchecked Sendable {
                 target.sourceAlphaBlendFactor = .one
                 target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             }
-            return try library.device.makeRenderPipelineState(descriptor: descriptor)
+            return PendingPipeline(library.device, descriptor)
         }
-        let opaque = try pipeline(cutout: false)
-        let ready: SurfacePipelines = (opaque, opaque, try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
+        let started = (try pipeline(cutout: false), try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
+        let opaque = try started.0.value()
+        let ready: SurfacePipelines = (opaque, opaque, try started.1.value(), try started.2.value())
         made[stage] = ready
         return ready
     }

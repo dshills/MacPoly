@@ -87,6 +87,23 @@ public struct LightBakeResult: Sendable {
     }
 }
 
+/// What a light bake into the points of meshes made. Nothing changes until `command` is committed.
+public struct PointLightResult: Sendable {
+    /// One undo step.
+    public let command: DocumentCommand
+    public let objectIDs: [ObjectID]
+    /// Places that hold a light of their own. A hard edge has one for each side.
+    public let points: Int
+    public let notes: [String]
+
+    public init(command: DocumentCommand, objectIDs: [ObjectID], points: Int, notes: [String]) {
+        self.command = command
+        self.objectIDs = objectIDs
+        self.points = points
+        self.notes = notes
+    }
+}
+
 extension MaterialResource {
     public var withoutBakedLight: MaterialResource {
         guard bakedLight != nil else { return self }

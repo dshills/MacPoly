@@ -111,27 +111,11 @@ void PGMeshOpaque::rebuildTopology() {
     validated = false;
     replicaPlan.reset();
     sharedTopo->prototype.reset();
-    vertIndex.clear();
-    edgeIndex.clear();
-    faceIndex.clear();
-    cornerIndex.clear();
-
-    vertIndex.reserve(vertices.size());
-    edgeIndex.reserve(edges.size());
-    faceIndex.reserve(faces.size());
-    cornerIndex.reserve(corners.size());
-
-    for (uint32_t i = 0; i < vertices.size(); ++i) vertIndex[vertices[i].id] = i;
+    vertIndex.index(vertices);
+    edgeIndex.index(edges);
+    faceIndex.index(faces);
+    cornerIndex.index(corners);
     refreshBounds();
-    for (uint32_t i = 0; i < edges.size(); ++i) {
-        edgeIndex[edges[i].id] = i;
-    }
-    for (uint32_t i = 0; i < faces.size(); ++i) {
-        faceIndex[faces[i].id] = i;
-    }
-    for (uint32_t i = 0; i < corners.size(); ++i) {
-        cornerIndex[corners[i].id] = i;
-    }
 
     cornerVert.assign(corners.size(), kInvalidIdx);
     cornerFace.assign(corners.size(), kInvalidIdx);
@@ -774,12 +758,12 @@ PGMeshOpaque* buildMeshFromSpecs(
         m->vertices.push_back(vr);
     }
 
-    std::unordered_map<EdgeKey, uint64_t, EdgeKeyHash> edgeMap;
-    edgeMap.reserve(cornerCount / 2 + 1);
+    EdgeFinder known(cornerCount);
     auto getOrCreateEdge = [&](uint64_t u, uint64_t v) -> uint64_t {
         EdgeKey key(u, v);
-        auto it = edgeMap.find(key);
-        if (it != edgeMap.end()) return it->second;
+        uint32_t* slot = known.find(key.a, key.b, m->edges);
+        if (*slot != UINT32_MAX) return m->edges[*slot].id;
+        *slot = static_cast<uint32_t>(m->edges.size());
 
         PGEdgeRecord er{};
         er.v0 = key.a;
@@ -794,7 +778,6 @@ PGMeshOpaque* buildMeshFromSpecs(
         if (er.id == 0) er.id = m->allocID();
         else bumpID(er.id);
         m->edges.push_back(er);
-        edgeMap.emplace(key, er.id);
         return er.id;
     };
 
@@ -828,6 +811,22 @@ PGMeshOpaque* buildMeshFromSpecs(
 
     m->rebuildTopology();
     return m.release();
+}
+
+std::optional<FaceFault> findFaceFault(const std::vector<PGVec3d>& points, double tol, std::vector<std::array<uint32_t, 3>>& triangles) {
+    const double areaTol = tol * tol;
+    const PGVec3d normal = computeNewellNormal(points);
+    if (lengthSq(normal) < 0.5) return FaceFault{0.0, areaTol, "A face has no area"};
+    const double area = computePolygonArea(points, normal);
+    if (area < areaTol) return FaceFault{area, areaTol, "A face is almost without area"};
+    if (isPolygonSelfCrossing2D(points, normal, tol)) return FaceFault{0.0, tol, "The outline of a face crosses itself"};
+    // Check triangulation produces non-degenerate triangles
+    triangulateFaceLocal(points, normal, triangles);
+    for (const auto& t : triangles) {
+        const double part = 0.5 * length(cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]])));
+        if (part < areaTol) return FaceFault{part, areaTol, "Three neighboring corners of a face lie on one line"};
+    }
+    return std::nullopt;
 }
 
 PGStatus validateAndPublish(
@@ -1195,7 +1194,6 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
 
         double diag = box.valid() ? length(sub(box.max, box.min)) : 0.0;
         double tol = std::max(1e-9, diag * 1e-10);
-        double areaTol = tol * tol;
 
         // 2. Check edges: unique IDs, valid distinct endpoints, length >= tol, no duplicate undirected edges
         // Group undirected edges by their lower vertex index. The common
@@ -1394,26 +1392,8 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
             }
 
             if (faceGeoValid && fPts.size() == f.cornerCount) {
-                PGVec3d fn = computeNewellNormal(fPts);
-                if (lengthSq(fn) < 0.5) {
-                    recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, areaTol, "A face has no area");
-                } else {
-                    double area = computePolygonArea(fPts, fn);
-                    if (area < areaTol) {
-                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "A face is almost without area");
-                    } else if (isPolygonSelfCrossing2D(fPts, fn, tol)) {
-                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, tol, "The outline of a face crosses itself");
-                    } else {
-                        // Check triangulation produces non-degenerate triangles
-                        triangulateFaceLocal(fPts, fn, localTris);
-                        for (const auto& t : localTris) {
-                            double tArea = 0.5 * length(cross(sub(fPts[t[1]], fPts[t[0]]), sub(fPts[t[2]], fPts[t[0]])));
-                            if (tArea < areaTol) {
-                                recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, tArea, areaTol, "Three neighboring corners of a face lie on one line");
-                                break;
-                            }
-                        }
-                    }
+                if (const auto fault = findFaceFault(fPts, tol, localTris)) {
+                    recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, fault->value, fault->limit, fault->message);
                 }
             }
         }
@@ -1887,14 +1867,16 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
         const PGVertexRecord* vertsData = mesh->vertices.data();
         const uint32_t* cVertData = mesh->cornerVert.data();
 
-        std::vector<PGVec3d> faceNormals(faceCount, {0, 1, 0});
-        std::vector<double> faceAreas(faceCount, 0.0);
+        std::vector<PGVec3d, PGOverwriteAllocator<PGVec3d>> faceNormals(faceCount);
+        std::vector<double, PGOverwriteAllocator<double>> faceAreas(faceCount);
 
         auto computeFaceRange = [&](uint32_t fStart, uint32_t fEnd) {
             std::vector<PGVec3d> fPts;
             fPts.reserve(8);
             for (uint32_t fi = fStart; fi < fEnd; ++fi) {
                 const auto& f = mesh->faces[fi];
+                faceNormals[fi] = {0, 1, 0};
+                faceAreas[fi] = 0.0;
                 if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > cornerCount) continue;
                 if (f.cornerCount == 3) {
                     uint32_t v0 = cVertData[f.cornerStart + 0];
@@ -1961,12 +1943,18 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
         bool packedTriangles = uint64_t(faceCount) * 3 == cornerCount;
         bool singleSlot = true;
         bool orderedFaces = true;
+        // Whether the faces own all corners in order, without gaps or overlaps. Imported previews can differ.
+        bool tiled = true;
+        uint64_t nextCorner = 0;
         for (uint32_t fi = 0; fi < faceCount; ++fi) {
             const auto& f = mesh->faces[fi];
             if (fi && mesh->faces[fi - 1].cornerStart > f.cornerStart) orderedFaces = false;
             if (f.cornerCount != 3 || f.cornerStart != fi * 3) packedTriangles = false;
+            if (f.cornerStart != nextCorner) tiled = false;
+            nextCorner += f.cornerCount;
             if (f.materialSlot != mesh->faces[0].materialSlot) singleSlot = false;
         }
+        if (nextCorner != cornerCount) tiled = false;
         // Adjacency is built in corner order. Gather each vertex's incident
         // normals in the same order as the face loop, without shared writes.
         std::vector<PGVec3d, PGOverwriteAllocator<PGVec3d>> smoothVertNormals(vertCount);
@@ -2063,21 +2051,17 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             std::iota(dm->indices.begin(), dm->indices.end(), 0u);
             dm->submeshes.push_back({mesh->faces[0].materialSlot, 0, cornerCount});
         }
-        auto& slot0Bucket = matTriangles[0];
-        if (!directIndices) slot0Bucket.reserve(faceCount);
         std::vector<std::array<uint32_t, 3>> localTris;
-
-        const uint32_t facesToSort = directIndices ? 0 : faceCount;
-        for (uint32_t fi = 0; fi < facesToSort; ++fi) {
+        // Hands over the corners of each triangle of a face, with scratch space of the caller.
+        auto splitFace = [&](uint32_t fi, std::vector<PGVec3d>& fPts, std::vector<std::array<uint32_t, 3>>& localTris, auto&& add) {
             const auto& f = mesh->faces[fi];
-            if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > cornerCount) continue;
-            auto& bucket = (f.materialSlot == 0) ? slot0Bucket : matTriangles[f.materialSlot];
+            if (f.cornerCount < 3 || static_cast<size_t>(f.cornerStart) + f.cornerCount > cornerCount) return;
             if (f.cornerCount == 3) {
                 uint32_t c0 = f.cornerStart;
                 if (cVertData[c0] != kInvalidIdx && cVertData[c0 + 1] != kInvalidIdx && cVertData[c0 + 2] != kInvalidIdx) {
-                    bucket.push_back({c0, c0 + 1, c0 + 2});
+                    add(c0, c0 + 1, c0 + 2);
                 }
-                continue;
+                return;
             }
             if (f.cornerCount == 4) {
                 uint32_t c0 = f.cornerStart;
@@ -2092,17 +2076,17 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                     double d012 = dot(cross(sub(p1, p0), sub(p2, p0)), fn);
                     double d023 = dot(cross(sub(p2, p0), sub(p3, p0)), fn);
                     if (d012 > 0.0 && d023 > 0.0) {
-                        bucket.push_back({c0, c0 + 1, c0 + 2});
-                        bucket.push_back({c0, c0 + 2, c0 + 3});
-                        continue;
+                        add(c0, c0 + 1, c0 + 2);
+                        add(c0, c0 + 2, c0 + 3);
+                        return;
                     }
                     // Alternate diagonal (1, 3) for concave-at-0/2 quad
                     double d123 = dot(cross(sub(p2, p1), sub(p3, p1)), fn);
                     double d130 = dot(cross(sub(p3, p1), sub(p0, p1)), fn);
                     if (d123 > 0.0 && d130 > 0.0) {
-                        bucket.push_back({c0 + 1, c0 + 2, c0 + 3});
-                        bucket.push_back({c0 + 1, c0 + 3, c0});
-                        continue;
+                        add(c0 + 1, c0 + 2, c0 + 3);
+                        add(c0 + 1, c0 + 3, c0);
+                        return;
                     }
                 }
             }
@@ -2113,16 +2097,21 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                 if (vi == kInvalidIdx) { ok = false; break; }
                 fPts[k] = vertsData[vi].position;
             }
-            if (!ok) continue;
+            if (!ok) return;
 
             triangulateFaceLocal(fPts, faceNormals[fi], localTris);
             for (const auto& lt : localTris) {
-                bucket.push_back({
-                    f.cornerStart + lt[0],
-                    f.cornerStart + lt[1],
-                    f.cornerStart + lt[2]
-                });
+                add(f.cornerStart + lt[0], f.cornerStart + lt[1], f.cornerStart + lt[2]);
             }
+        };
+        const bool tiles = tiled && !directIndices;
+        auto& slot0Bucket = matTriangles[0];
+        if (!directIndices && !tiles) slot0Bucket.reserve(faceCount);
+        const uint32_t facesToSort = directIndices || tiles ? 0 : faceCount;
+        for (uint32_t fi = 0; fi < facesToSort; ++fi) {
+            const uint32_t slot = mesh->faces[fi].materialSlot;
+            auto& bucket = slot == 0 ? slot0Bucket : matTriangles[slot];
+            splitFace(fi, fPts, localTris, [&](uint32_t a, uint32_t b, uint32_t c) { bucket.push_back({a, b, c}); });
         }
 
         // 4. Compute Lengyel/MikkTSpace-consistent tangents with parity sign w in {-1, +1}
@@ -2201,7 +2190,69 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             outVerts[ci] = dv;
         };
 
-        if (packedTriangles) {
+        if (tiles) {
+            // Every corner belongs to one face, so a range of faces writes its own vertices. The ranges keep their
+            // triangles apart and join them in face order, which gives the same index buffer as one long loop.
+            constexpr uint32_t parts = 16;
+            std::array<std::map<uint32_t, std::vector<uint32_t>>, parts> found;
+            auto buildFaces = [&](uint32_t from, uint32_t to) {
+                std::vector<PGVec3d> points, along, across;
+                std::vector<std::array<uint32_t, 3>> split;
+                for (uint32_t part = from; part < to; ++part) {
+                    const auto lo = uint32_t(uint64_t(faceCount) * part / parts), hi = uint32_t(uint64_t(faceCount) * (part + 1) / parts);
+                    uint32_t slot = 0;
+                    std::vector<uint32_t>* bucket = nullptr;
+                    for (uint32_t fi = lo; fi < hi; ++fi) {
+                        const auto& f = facesData[fi];
+                        along.assign(f.cornerCount, {0, 0, 0});
+                        across.assign(f.cornerCount, {0, 0, 0});
+                        splitFace(fi, points, split, [&](uint32_t a, uint32_t b, uint32_t c) {
+                            if (!bucket || slot != f.materialSlot) {
+                                slot = f.materialSlot;
+                                bucket = &found[part][slot];
+                                if (bucket->empty()) bucket->reserve(size_t(hi - fi) * 6);
+                            }
+                            bucket->insert(bucket->end(), {a, b, c});
+                            PGVec3d s{}, t{};
+                            if (!triangleDirections(a, b, c, s, t)) return;
+                            for (uint32_t ci : {a, b, c}) {
+                                along[ci - f.cornerStart] = add(along[ci - f.cornerStart], s);
+                                across[ci - f.cornerStart] = add(across[ci - f.cornerStart], t);
+                            }
+                        });
+                        for (uint32_t k = 0; k < f.cornerCount; ++k) emit(f.cornerStart + k, along[k], across[k]);
+                    }
+                }
+            };
+            const uint32_t always = 0, never = UINT32_MAX;
+            const uint32_t threshold = faceCount >= 4096 ? always : never;
+            runGeometryRanges<parts>(parts, threshold, buildFaces);
+
+            std::map<uint32_t, size_t> sizes;
+            for (const auto& part : found) for (const auto& [slot, list] : part) sizes[slot] += list.size();
+            size_t total = 0;
+            std::map<uint32_t, size_t> next;
+            for (const auto& [slot, size] : sizes) {
+                dm->submeshes.push_back({slot, static_cast<uint32_t>(total), static_cast<uint32_t>(size)});
+                next[slot] = total;
+                total += size;
+            }
+            struct Piece { const std::vector<uint32_t>* list; size_t start; };
+            std::array<std::vector<Piece>, parts> pieces;
+            for (uint32_t part = 0; part < parts; ++part) {
+                for (const auto& [slot, list] : found[part]) {
+                    pieces[part].push_back({&list, next[slot]});
+                    next[slot] += list.size();
+                }
+            }
+            dm->indices.resize(total);
+            auto join = [&](uint32_t from, uint32_t to) {
+                for (uint32_t part = from; part < to; ++part) {
+                    for (const auto& piece : pieces[part]) std::copy(piece.list->begin(), piece.list->end(), dm->indices.begin() + piece.start);
+                }
+            };
+            runGeometryRanges<parts>(parts, threshold, join);
+        } else if (packedTriangles) {
             // Each corner belongs to exactly one triangle. Reuse its tangent
             // basis immediately, avoiding two full-size double3 scratch streams.
             auto buildTriangles = [&](uint32_t start, uint32_t end) {
@@ -2242,7 +2293,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             (void)slot;
             totalTriCount += tris.size();
         }
-        dm->indices.reserve(totalTriCount * 3);
+        if (!tiles) dm->indices.reserve(totalTriCount * 3);
         for (const auto& [slot, tris] : matTriangles) {
             if (tris.empty()) continue;
             PGDisplaySubmesh sm{};
@@ -2258,9 +2309,28 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
         }
 
         // 7. Emit wireframe edge index pairs (2 display vertex indices per mesh edge)
-        dm->wireIndices.reserve(mesh->edges.size() * 2);
+        // Nearly always every edge belongs to a face and has a fixed place. Otherwise go through them one by one.
+        const uint32_t edgeCount = static_cast<uint32_t>(mesh->edges.size());
+        std::atomic<bool> direct{mesh->lineEnd == 0};
+        if (direct) {
+            dm->wireIndices.resize(size_t(edgeCount) * 2);
+            auto drawEdges = [&](uint32_t start, uint32_t end) {
+                for (uint32_t ei = start; ei < end; ++ei) {
+                    const auto& ec = mesh->edgeCorners[ei];
+                    const uint32_t c1 = ec.empty() ? kInvalidIdx : mesh->cornerNext[ec[0]];
+                    if (c1 == kInvalidIdx) { direct = false; return; }
+                    dm->wireIndices[size_t(ei) * 2] = ec[0];
+                    dm->wireIndices[size_t(ei) * 2 + 1] = c1;
+                }
+            };
+            runGeometryRanges(edgeCount, 16384, drawEdges);
+        }
+        if (!direct) {
+            dm->wireIndices.clear();
+            dm->wireIndices.reserve(size_t(edgeCount) * 2);
+        }
         std::vector<uint32_t> vertRepDisplayIdx;
-        for (uint32_t ei = 0; ei < mesh->edges.size(); ++ei) {
+        for (uint32_t ei = 0; !direct && ei < edgeCount; ++ei) {
             if (mesh->lineEnd && mesh->edges[ei].id >= mesh->lineEnd) continue;
             const auto& ec = mesh->edgeCorners[ei];
             if (!ec.empty()) {
@@ -2488,46 +2558,59 @@ PGStatus pg_mesh_build_from_raw(
             }
         }
 
-        std::vector<PGVertexRecord> verts(vertexCount);
-        uint64_t nextID = 1;
+        // Written straight into the records, in the order and with the IDs that buildMeshFromSpecs gives.
+        auto built = std::make_unique<PGMeshOpaque>();
+        auto& m = *built;
+        if (uuid) std::memcpy(m.uuid, uuid, 16);
+        m.vertices.resize(vertexCount);
         for (size_t i = 0; i < vertexCount; ++i) {
-            verts[i].id = nextID++;
-            verts[i].position = positions[i];
-            verts[i].mask = 0.0f;
+            m.vertices[i] = PGVertexRecord{};
+            m.vertices[i].id = i + 1;
+            m.vertices[i].position = positions[i];
         }
-
-        std::vector<FaceSpec> faces;
-        faces.reserve(faceCount);
-        size_t offset = 0;
+        m.faces.resize(faceCount);
+        m.corners.resize(sumCorners);
+        m.edges.reserve(sumCorners / 2 + 1);
+        m.nextID = 1 + vertexCount + faceCount;
+        EdgeFinder known(sumCorners);
+        size_t ci = 0;
         for (size_t fi = 0; fi < faceCount; ++fi) {
-            uint32_t cnt = faceCornerCounts[fi];
-            FaceSpec fs;
-            fs.id = nextID++;
-            fs.materialSlot = faceMaterialSlots ? faceMaterialSlots[fi] : 0;
-            fs.flags = 0;
-            for (uint32_t k = 0; k < cnt; ++k) {
-                uint32_t vi = faceVertexIndices[offset + k];
-                fs.vertexIDs.push_back(verts[vi].id);
+            const uint32_t count = faceCornerCounts[fi];
+            const size_t start = ci;
+            auto& face = m.faces[fi] = PGFaceRecord{};
+            face.id = 1 + vertexCount + fi;
+            face.cornerStart = static_cast<uint32_t>(start);
+            face.cornerCount = count;
+            face.materialSlot = faceMaterialSlots ? faceMaterialSlots[fi] : 0;
+            for (uint32_t k = 0; k < count; ++k, ++ci) {
+                const uint64_t v0 = faceVertexIndices[ci] + 1ULL, v1 = faceVertexIndices[start + (k + 1) % count] + 1ULL;
+                const uint64_t a = std::min(v0, v1), b = std::max(v0, v1);
+                uint32_t* slot = known.find(a, b, m.edges);
+                if (*slot == UINT32_MAX) {
+                    *slot = static_cast<uint32_t>(m.edges.size());
+                    PGEdgeRecord edge{};
+                    edge.id = m.allocID();
+                    edge.v0 = a;
+                    edge.v1 = b;
+                    m.edges.push_back(edge);
+                }
+                auto& corner = m.corners[ci] = PGCornerRecord{};
+                corner.edgeID = m.edges[*slot].id;
+                corner.id = m.allocID();
+                corner.vertexID = v0;
+                corner.flags = PG_CORNER_UNMAPPED_UV;
                 if (cornerUVs) {
-                    fs.uvs.push_back(cornerUVs[offset + k]);
-                } else {
-                    fs.uvs.push_back({0.0f, 0.0f});
+                    corner.uv = cornerUVs[ci];
+                    corner.flags = PG_CORNER_NONE;
                 }
-                uint32_t cFlags = cornerUVs ? PG_CORNER_NONE : PG_CORNER_UNMAPPED_UV;
-                if (cornerNormals && isFinite(cornerNormals[offset + k]) &&
-                    length(toVec3d(cornerNormals[offset + k])) > 1e-6) {
-                    fs.splitNormals.push_back(cornerNormals[offset + k]);
-                    cFlags |= PG_CORNER_HAS_SPLIT_NORMAL;
-                } else {
-                    fs.splitNormals.push_back({0.0f, 0.0f, 0.0f});
+                if (cornerNormals && isFinite(cornerNormals[ci]) && length(toVec3d(cornerNormals[ci])) > 1e-6) {
+                    corner.splitNormal = cornerNormals[ci];
+                    corner.flags |= PG_CORNER_HAS_SPLIT_NORMAL;
                 }
-                fs.cornerFlags.push_back(cFlags);
             }
-            offset += cnt;
-            faces.push_back(std::move(fs));
         }
-
-        auto* candidate = buildMeshFromSpecs(uuid, nextID, verts, faces, nullptr, false);
+        m.rebuildTopology();
+        auto* candidate = built.release();
         PGStatus st = pg_mesh_validate(candidate, outDiagnostics);
         if (st == PG_OK) {
             *outMesh = candidate;

@@ -7,6 +7,89 @@ package macpoly
 // Objects are named by their ID or their name.
 type Tools struct{ scene *Scene }
 
+// CadLinkLoadTool holds the settings of Tools.CadLinkLoad.
+type CadLinkLoadTool struct {
+	// Local .cadlink file from MacCad.
+	Path string `json:"path"`
+}
+
+// CadLinkLoad: Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+func (t Tools) CadLinkLoad(settings CadLinkLoadTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_load", settings)
+}
+
+// CadLinkRefreshTool holds the settings of Tools.CadLinkRefresh.
+type CadLinkRefreshTool struct {
+	// Local .cadlink file from MacCad.
+	Path string `json:"path"`
+}
+
+// CadLinkRefresh: Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+func (t Tools) CadLinkRefresh(settings CadLinkRefreshTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_refresh", settings)
+}
+
+// CadLinkStatus: Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+func (t Tools) CadLinkStatus() (*ToolReply, error) {
+	return t.scene.Tool("cad_link_status", nil)
+}
+
+// CadLinkFinishTool holds the settings of Tools.CadLinkFinish.
+type CadLinkFinishTool struct {
+	// MacCad part UUID from cad_link_status.
+	ID string `json:"id"`
+	// sRGB [red, green, blue], each from 0 to 1.
+	Color *Vector `json:"color,omitempty"`
+	// Metallic factor from 0 to 1.
+	Metallic *float64 `json:"metallic,omitempty"`
+	// Opacity from 0 to 1.
+	Opacity *float64 `json:"opacity,omitempty"`
+	// Roughness from 0 to 1.
+	Roughness *float64 `json:"roughness,omitempty"`
+}
+
+// CadLinkFinish: Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+func (t Tools) CadLinkFinish(settings CadLinkFinishTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_finish", settings)
+}
+
+// CadLinkStudioTool holds the settings of Tools.CadLinkStudio.
+type CadLinkStudioTool struct {
+	// Composition. Defaults to hero. One of: hero, square, profile.
+	View *string `json:"view,omitempty"`
+}
+
+// CadLinkStudio: Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+func (t Tools) CadLinkStudio(settings CadLinkStudioTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_studio", settings)
+}
+
+// CadLinkSculptTool holds the settings of Tools.CadLinkSculpt.
+type CadLinkSculptTool struct {
+	// MacCad part UUID from cad_link_status.
+	ID string `json:"id"`
+	// Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
+	AmountMm *float64 `json:"amountMM,omitempty"`
+	// Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
+	ControlsMm *[4]float64 `json:"controlsMM,omitempty"`
+}
+
+// CadLinkSculpt: Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+func (t Tools) CadLinkSculpt(settings CadLinkSculptTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_sculpt", settings)
+}
+
+// CadLinkReturnTool holds the settings of Tools.CadLinkReturn.
+type CadLinkReturnTool struct {
+	// New local file ending in .cadreturn. Existing files are protected.
+	Path string `json:"path"`
+}
+
+// CadLinkReturn: Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+func (t Tools) CadLinkReturn(settings CadLinkReturnTool) (*ToolReply, error) {
+	return t.scene.Tool("cad_link_return", settings)
+}
+
 // GeoNodesCreateForestTool holds the settings of Tools.GeoNodesCreateForest.
 type GeoNodesCreateForestTool struct {
 	// Host mesh object name or UUID.
@@ -1315,6 +1398,8 @@ type LightBakeTool struct {
 	Again *bool `json:"again,omitempty"`
 	// How often light passes on from surface to surface, 0 to 16 (default 3).
 	Bounces *int `json:"bounces,omitempty"`
+	// Where the light goes (default image). Points take only samples and bounces. One of: image, points.
+	Into *string `json:"into,omitempty"`
 	// Name of the image and the UV map (default Light).
 	Name *string `json:"name,omitempty"`
 	// Pixels kept free around each piece (default 4).
@@ -1329,7 +1414,7 @@ type LightBakeTool struct {
 	Smooth *bool `json:"smooth,omitempty"`
 }
 
-// LightBake: Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+// LightBake: Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
 func (t Tools) LightBake(settings LightBakeTool) (*ToolReply, error) {
 	return t.scene.Tool("light_bake", settings)
 }
@@ -2839,8 +2924,14 @@ type ImportSceneTool struct {
 	Paths []string `json:"paths"`
 	// Default import. inspect reads the files and changes nothing. One of: import, inspect.
 	Action *string `json:"action,omitempty"`
+	// With earlier replace, also add objects that only the file has now (default true).
+	AddNew *bool `json:"addNew,omitempty"`
 	// What one unit of an Alembic file is (default meters). One of: meters, centimeters, millimeters.
 	AlembicUnit *string `json:"alembicUnit,omitempty"`
+	// What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none. Characters keep moves made in the scene, fitted to the new body. Shape keys keep their sliders, and clothes and hair from MacPoly are fitted again. One of: add, replace.
+	Earlier *string `json:"earlier,omitempty"`
+	// With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file. One of: ask, keep, replace.
+	EditedHere *string `json:"editedHere,omitempty"`
 	// Replace the current document instead of adding to it (default false).
 	ReplaceScene *bool `json:"replaceScene,omitempty"`
 	// Folder that linked images and layers may be read from.
@@ -2851,7 +2942,7 @@ type ImportSceneTool struct {
 	Versions map[string]any `json:"versions,omitempty"`
 }
 
-// ImportScene: Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.
+// ImportScene: Import one or more scene files of any supported kind (.fbx, .usdz, .usd, .usda, .usdc, .glb, .gltf, .abc, .obj, .stl, .ply) the way the app's import window does: characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.
 func (t Tools) ImportScene(settings ImportSceneTool) (*ToolReply, error) {
 	return t.scene.Tool("import_scene", settings)
 }
@@ -3064,11 +3155,30 @@ type GameAssetExportTool struct {
 	OutputPath *string `json:"outputPath,omitempty"`
 	// Replace files that are already there. Default false.
 	Overwrite *bool `json:"overwrite,omitempty"`
+	// Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false.
+	Unlit *bool `json:"unlit,omitempty"`
 }
 
 // GameAssetExport: Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 func (t Tools) GameAssetExport(settings GameAssetExportTool) (*ToolReply, error) {
 	return t.scene.Tool("game_asset_export", settings)
+}
+
+// GameAssetFarPictureTool holds the settings of Tools.GameAssetFarPicture.
+type GameAssetFarPictureTool struct {
+	// Mesh objects, each drawn on its own.
+	Objects []string `json:"objects"`
+	// Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images.
+	Below *float64 `json:"below,omitempty"`
+	// Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round.
+	Cards *int `json:"cards,omitempty"`
+	// Add a card for a camera that looks down. Default false.
+	FromAbove *bool `json:"fromAbove,omitempty"`
+}
+
+// GameAssetFarPicture: Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step.
+func (t Tools) GameAssetFarPicture(settings GameAssetFarPictureTool) (*ToolReply, error) {
+	return t.scene.Tool("game_asset_far_picture", settings)
 }
 
 // GameAssetHollowTool holds the settings of Tools.GameAssetHollow.
@@ -4597,6 +4707,8 @@ type RenderFrameTool struct {
 	Spp *int `json:"spp,omitempty"`
 	// Transparent background (default false).
 	Transparent *bool `json:"transparent,omitempty"`
+	// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
+	ViewLight *string `json:"viewLight,omitempty"`
 	// Render width in pixels (16-4096, default 512).
 	Width *int `json:"width,omitempty"`
 }
