@@ -33,6 +33,7 @@ struct FBXExporter {
     private var materialIndex = [MaterialID: Int]()
     private var plainMaterial: Int?
     private var imageIndex = [ImageID: Int]()
+    private var turnedIndex = [ImageID: Int]()
     private var sharedGeometry = [String: Int]()
     /// Geometries whose shapes follow the pose, with the key of each shape.
     private var shapeKeys = [(geometry: Int, keys: [ShapeKeyID])]()
@@ -488,14 +489,17 @@ struct FBXExporter {
                 lossy["HDR and UDIM textures", default: []].append(source.name)
                 continue
             }
-            result.textures.append(.init(property: property, image: imageNode(binding.imageID, image),
+            // Unreal reads green as we do, down the picture. Everything else reads it up.
+            let turns = property == "NormalMap" && engine != .unreal
+            if turns { result.reliefPointsUp = true }
+            result.textures.append(.init(property: property, image: try imageNode(binding.imageID, image, turned: turns),
                                          map: binding.uvLayerID.flatMap(mapName) ?? "", repeats: (binding.wrapS != .clampToEdge, binding.wrapT != .clampToEdge)))
         }
         if let light = source.bakedLight {
             guard let image = snapshot.images[light.texture.imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
                 throw ExchangeError.invalidInput("Bake the light of ‘\(source.name)’ again before exporting. Its image is missing.")
             }
-            let file = scene.images[imageNode(light.texture.imageID, image)]
+            let file = scene.images[try imageNode(light.texture.imageID, image)]
             files[file.filename] = image.encodedBytes
             lights[file.filename] = light.strength
         }
@@ -523,10 +527,11 @@ struct FBXExporter {
         packet.meshes.values.lazy.compactMap { $0.meshHandle.uvLayers.first { $0.id == id }?.name }.first
     }
 
-    private mutating func imageNode(_ id: ImageID, _ image: ImageResource) -> Int {
-        if let known = imageIndex[id] { return known }
+    private mutating func imageNode(_ id: ImageID, _ image: ImageResource, turned: Bool = false) throws -> Int {
+        if let known = turned ? turnedIndex[id] : imageIndex[id] { return known }
+        let image = turned ? try image.turningRelief() : image
         let stem = (image.name as NSString).lastPathComponent.replacingOccurrences(of: ".\(image.format.fileExtension)", with: "")
-        imageIndex[id] = scene.images.count
+        if turned { turnedIndex[id] = scene.images.count } else { imageIndex[id] = scene.images.count }
         scene.images.append(.init(filename: imageNames.allocate(stem.isEmpty ? "Texture" : stem, fallback: "Texture") + ".\(image.format.fileExtension)",
                                   data: image.encodedBytes))
         return scene.images.count - 1

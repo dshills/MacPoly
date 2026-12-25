@@ -454,6 +454,11 @@ public enum USDExporter {
         if !snapshot.materials.isEmpty || !tinted.isEmpty {
             lines.append("    def Scope \"Materials\"")
             lines.append("    {")
+            // MacPoly's green points down a relief picture and USD's points up. Some programs ignore a scale that says so, thus the pictures are turned.
+            var relief: [ImageID: ImageResource] = [:]
+            for id in Set(snapshot.materials.values.compactMap(\.normalTexture?.imageID)) {
+                if let image = snapshot.images[id], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty { relief[id] = try image.turningRelief() }
+            }
             for matID in snapshot.materials.keys.sorted() {
                 guard let mat = snapshot.materials[matID],
                       let primName = materialPrimNames[matID] else { continue }
@@ -461,12 +466,13 @@ public enum USDExporter {
                     mat,
                     primName: primName,
                     images: snapshot.images,
+                    relief: relief,
                     texturesOut: &textures,
                     into: &lines
                 )
             }
             for (name, material) in tinted {
-                emitMaterial(material, primName: name, images: snapshot.images,
+                emitMaterial(material, primName: name, images: snapshot.images, relief: relief,
                              texturesOut: &textures, into: &lines)
             }
             lines.append("    }")
@@ -577,6 +583,7 @@ public enum USDExporter {
         _ mat: MaterialResource,
         primName: String,
         images: [ImageID: ImageResource],
+        relief: [ImageID: ImageResource],
         texturesOut: inout [String: Data],
         into lines: inout [String]
     ) {
@@ -605,13 +612,13 @@ public enum USDExporter {
             texturesOut[path] = image.encodedBytes
             packedPath = path
         }
-        func picture(_ binding: TextureBinding?) -> (path: String, binding: TextureBinding)? {
+        func picture(_ binding: TextureBinding?, from images: [ImageID: ImageResource]) -> (path: String, binding: TextureBinding)? {
             guard let binding, let image = images[binding.imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else { return nil }
             let path = "textures/\(image.sha256).\(image.format.fileExtension)"
             texturesOut[path] = image.encodedBytes
             return (path, binding)
         }
-        let normal = picture(mat.normalTexture), glow = picture(mat.emissiveTexture)
+        let normal = picture(mat.normalTexture, from: relief), glow = picture(mat.emissiveTexture, from: images)
         if hasBaseColorTex || packedPath != nil || normal != nil || glow != nil {
             lines.append("            def Shader \"STReader\"")
             lines.append("            {")
@@ -669,9 +676,8 @@ public enum USDExporter {
             lines.append("            }")
         }
         if let normal {
-            // MacPoly's green points down the image and USD's points up.
             let s = fmt(mat.normalScale), twice = fmt(2 * mat.normalScale)
-            emit("NormalTexture", normal, space: "raw", values: ["float4 inputs:scale = (\(twice), -\(twice), 2, 1)", "float4 inputs:bias = (-\(s), \(s), -1, 0)"])
+            emit("NormalTexture", normal, space: "raw", values: ["float4 inputs:scale = (\(twice), \(twice), 2, 1)", "float4 inputs:bias = (-\(s), -\(s), -1, 0)"])
         }
         if let glow {
             let e = mat.emissiveFactor

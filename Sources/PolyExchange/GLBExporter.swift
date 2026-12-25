@@ -2286,8 +2286,16 @@ public enum GLBExporter {
         var extensionsUsed = Set<String>()
         let lightMaps = plan.snapshot.bakedLightMaps
 
-        func ensureTexture(_ binding: TextureBinding?) -> Int? {
-            guard let binding, let img = plan.snapshot.images[binding.imageID] else { return nil }
+        var turnedRelief: [ImageID: ImageResource] = [:]
+
+        func ensureTexture(_ binding: TextureBinding?, isRelief: Bool = false) throws -> Int? {
+            guard let binding, var img = plan.snapshot.images[binding.imageID] else { return nil }
+            if isRelief {
+                // Our green points down the picture and that of glTF points up.
+                let turned = try turnedRelief[img.id] ?? img.turningRelief()
+                turnedRelief[img.id] = turned
+                img = turned
+            }
             let imageIdx: Int
             if let existing = imageIndexBySHA[img.sha256] {
                 imageIdx = existing
@@ -2338,7 +2346,7 @@ public enum GLBExporter {
             return texIdx
         }
 
-        func ensureMaterial(_ matID: MaterialID?, maps: [UInt32]) -> Int? {
+        func ensureMaterial(_ matID: MaterialID?, maps: [UInt32]) throws -> Int? {
             guard let matID, let mat = plan.snapshot.materials[matID] else { return nil }
             let key = MaterialKey(id: matID, maps: maps, tint: .one)
             if let existing = materialIndexByID[key] { return existing }
@@ -2359,10 +2367,10 @@ public enum GLBExporter {
                 "metallicFactor": clamp01(mat.metallicFactor),
                 "roughnessFactor": clamp01(mat.roughnessFactor)
             ]
-            if let bcTex = ensureTexture(mat.baseColorTexture) {
+            if let bcTex = try ensureTexture(mat.baseColorTexture) {
                 pbr["baseColorTexture"] = info(bcTex, mat.baseColorTexture)
             }
-            if let mrTex = ensureTexture(mat.metallicRoughnessTexture) {
+            if let mrTex = try ensureTexture(mat.metallicRoughnessTexture) {
                 pbr["metallicRoughnessTexture"] = info(mrTex, mat.metallicRoughnessTexture)
             }
 
@@ -2371,7 +2379,7 @@ public enum GLBExporter {
                 "pbrMetallicRoughness": pbr
             ]
 
-            if let nTex = ensureTexture(mat.normalTexture) {
+            if let nTex = try ensureTexture(mat.normalTexture, isRelief: true) {
                 var normalInfo: [String: Any] = info(nTex, mat.normalTexture)
                 if mat.normalScale.isFinite && abs(mat.normalScale - 1.0) > 1e-9 {
                     normalInfo["scale"] = mat.normalScale
@@ -2379,7 +2387,7 @@ public enum GLBExporter {
                 matObj["normalTexture"] = normalInfo
             }
 
-            if let occTex = ensureTexture(mat.occlusionTexture) {
+            if let occTex = try ensureTexture(mat.occlusionTexture) {
                 var occInfo: [String: Any] = info(occTex, mat.occlusionTexture)
                 let clampedStrength = clamp01(mat.occlusionStrength)
                 if abs(clampedStrength - 1.0) > 1e-9 {
@@ -2395,7 +2403,7 @@ public enum GLBExporter {
                 clamp01(mat.emissiveFactor.y / strength),
                 clamp01(mat.emissiveFactor.z / strength)
             )
-            if let emTex = ensureTexture(mat.emissiveTexture) {
+            if let emTex = try ensureTexture(mat.emissiveTexture) {
                 matObj["emissiveTexture"] = info(emTex, mat.emissiveTexture)
                 matObj["emissiveFactor"] = [em.x, em.y, em.z]
             } else if em.x > 0 || em.y > 0 || em.z > 0 {
@@ -2447,7 +2455,7 @@ public enum GLBExporter {
                 extensionsUsed.insert("KHR_materials_ior")
             }
             // Core glTF has no place for baked light. This extension is the usual one, and readers that do not know it skip it.
-            if let light = mat.bakedLight, let texture = ensureTexture(light.texture) {
+            if let light = mat.bakedLight, let texture = try ensureTexture(light.texture) {
                 var lightInfo = info(texture, light.texture)
                 lightInfo["intensity"] = light.strength
                 matExtensions[Self.bakedLightExtension] = lightInfo
@@ -2521,7 +2529,7 @@ public enum GLBExporter {
             if let contentKey = nodePlan.meshContentKey,
                let evalMesh = plan.packet.meshes[contentKey] {
                 let maps = mapOrder(evalMesh.meshHandle, lights: lightMaps)
-                let resolvedSlotMaterials: [Int?] = nodePlan.materialSlots.map { ensureMaterial($0, maps: maps) }
+                let resolvedSlotMaterials: [Int?] = try nodePlan.materialSlots.map { try ensureMaterial($0, maps: maps) }
                 let hasSkinOrMorph = (nodePlan.skinBinding != nil) || !nodePlan.shapeKeys.isEmpty
                 let shareKey = MeshShareKey(
                     contentKey: contentKey,
@@ -2654,10 +2662,10 @@ public enum GLBExporter {
         // A glTF mesh owns its primitive materials. Keep one set of vertex/index
         // accessors per prototype and vary only the lightweight mesh declarations.
         var tintMaterials: [MaterialKey: Int] = [:]
-        func tintedMaterial(_ id: MaterialID?, color: SIMD4<Float>, maps: [UInt32]) -> Int? {
+        func tintedMaterial(_ id: MaterialID?, color: SIMD4<Float>, maps: [UInt32]) throws -> Int? {
             let key = MaterialKey(id: id, maps: maps, tint: color)
             if let cached = tintMaterials[key] { return cached }
-            let original = ensureMaterial(id, maps: maps)
+            let original = try ensureMaterial(id, maps: maps)
             if color == .one { return original }
             var mat = original.map { materialsJSON[$0] } ?? [:]
             var pbr = mat["pbrMetallicRoughness"] as? [String: Any] ?? [
@@ -2701,7 +2709,7 @@ public enum GLBExporter {
                     var parts = primitives
                     for i in slots.indices {
                         let material = PlacementExport.material(host, slot: slots[i])
-                        if let index = tintedMaterial(material, color: p.color, maps: maps) {
+                        if let index = try tintedMaterial(material, color: p.color, maps: maps) {
                             parts[i]["material"] = index
                         }
                     }
@@ -3067,8 +3075,9 @@ public enum GLBExporter {
                         fallback: SIMD3<Float>(0, 1, 0)
                     )
                     let t = tangentDisplay?.vertices[Int(srcIdx)].tangent ?? v.tangent
+                    // The second direction of glTF runs up the picture, and ours runs down.
                     let tan = sanitizeTangent(
-                        SIMD4<Float>(t.x, t.y, t.z, t.w),
+                        SIMD4<Float>(t.x, t.y, t.z, t.w < 0 ? 1 : -1),
                         normal: norm
                     )
                     let uv = SIMD2<Float>(
