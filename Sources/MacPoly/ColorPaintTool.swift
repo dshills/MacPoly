@@ -24,6 +24,9 @@ final class ColorPaintTool {
     /// The palette color that is painted with. Another color lets go of it.
     private(set) var paletteSlot: Int?
     @ObservationIgnored private weak var paletteEditor: DocumentEditorState?
+    /// Paints how heavy ink lines are in place of a color.
+    var paintsLines = false
+    var lineWeight = 0.0
     var wholeFaces = false { didSet { choseFaces = true } }
     var isMirrored = false
     var onlySelectedFaces = false
@@ -52,7 +55,7 @@ final class ColorPaintTool {
         /// A stroke shows on the finished shape itself. Only very dense shapes without modifiers show it on a simple surface until it ends.
         let isLive: Bool
     }
-    private struct Key: Equatable { let objects: [ObjectID]; let revision: UInt64; let frame: Int; let faces: Set<UInt64>? }
+    private struct Key: Equatable { let objects: [ObjectID]; let revision: UInt64; let frame: Int; let faces: Set<UInt64>?; let lines: Bool }
     @ObservationIgnored private var skin: Skin?
     @ObservationIgnored private var ready: Key?
     @ObservationIgnored private var building: (key: Key, task: Task<Void, Never>)?
@@ -128,7 +131,7 @@ final class ColorPaintTool {
     }
 
     /// The exact color of the palette, without the way through the color picker.
-    private var ink: SIMD3<Double> { paletteSlot.flatMap { paletteEditor?.snapshot.palette?.paint(slot: $0)?.color } ?? Self.linear(color) }
+    private var ink: SIMD3<Double> { paintsLines ? SIMD3(repeating: lineWeight) : paletteSlot.flatMap { paletteEditor?.snapshot.palette?.paint(slot: $0)?.color } ?? Self.linear(color) }
 
     // MARK: - Preparation
 
@@ -140,7 +143,7 @@ final class ColorPaintTool {
             if editor.statusBannerMessage == said.text { editor.statusBannerMessage = nil }
             saidAbout = nil
         }
-        let key = Key(objects: ids, revision: editor.committedSnapshot.revision, frame: editor.currentFrame, faces: onlySelectedFaces ? selectedFaces(editor) : nil)
+        let key = Key(objects: ids, revision: editor.committedSnapshot.revision, frame: editor.currentFrame, faces: onlySelectedFaces ? selectedFaces(editor) : nil, lines: paintsLines)
         guard ready != key, building?.key != key else { return }
         building?.task.cancel()
         building = nil
@@ -150,14 +153,14 @@ final class ColorPaintTool {
             return
         }
         problem = nil
-        note = ColorPainting.note(ids, in: scene)
+        note = paintsLines ? nil : ColorPainting.note(ids, in: scene)
         isPreparing = true
         let worlds = Dictionary(uniqueKeysWithValues: ids.map { ($0, packet.worldMatrices[$0] ?? scene.worldMatrix(objectID: $0)) })
         let skeletons = packet.skeletons, pose = packet.evaluatedPose ?? EvaluatedPose()
         let task = Task { [weak self, weak editor] in
             do {
                 let made = try await Task.detached(priority: .userInitiated) {
-                    try Self.build(ids, scene: scene, worlds: worlds, skeletons: skeletons, pose: pose, faces: key.faces)
+                    try Self.build(ids, scene: scene, worlds: worlds, skeletons: skeletons, pose: pose, faces: key.faces, lines: key.lines)
                 }.value
                 guard let self, let editor, self.building?.key == key else { return }
                 (self.building, self.skin, self.ready, self.isPreparing, self.used) = (nil, made, key, false, made.used)
@@ -182,7 +185,7 @@ final class ColorPaintTool {
     }
 
     private nonisolated static func build(_ ids: [ObjectID], scene: DocumentSnapshot, worlds: [ObjectID: simd_double4x4], skeletons: [EvaluatedSkeleton],
-                                          pose: EvaluatedPose, faces: Set<UInt64>?) throws -> Skin {
+                                          pose: EvaluatedPose, faces: Set<UInt64>?, lines: Bool) throws -> Skin {
         var parts = [Part](), places = [SIMD3<Double>](), triangles = [SIMD3<Int32>](), extent = 0.0, counts = [SIMD3<Int32>: Int]()
         for shape in try ColorPainting.shapes(ids, in: scene) {
             let id = shape.object, mesh = shape.mesh
@@ -195,7 +198,7 @@ final class ColorPaintTool {
                                                      evaluatedSkeleton: skeletons.first { $0.id == rig?.id }, pose: pose, skeleton: rig)
                     .vertices.map { SIMD3(pgVec3d: $0.position) }
             }
-            let stroke = try ColorStroke(mesh: mesh, world: world, posed: posed, faces: faces)
+            let stroke = try ColorStroke(mesh: mesh, world: world, posed: posed, faces: faces, lineWeight: lines)
             var base = [SIMD3<Float>](repeating: .one, count: stroke.colors.count)
             for face in mesh.faces {
                 let slot = Int(face.materialSlot)
@@ -210,7 +213,7 @@ final class ColorPaintTool {
                 normal = simd_length(normal) > 1e-9 ? simd_normalize(normal) : SIMD3<Double>(stroke.cornerNormals[i])
                 return Float(min(1, 0.84 + 0.22 * simd_dot(normal, sun)))
             }
-            for color in stroke.colors where color != .one {
+            for color in stroke.colors where !lines && color != .one {
                 counts[SIMD3(Int32((color.x * 255).rounded()), Int32((color.y * 255).rounded()), Int32((color.z * 255).rounded())), default: 0] += 1
             }
             let start = Int32(places.count)
@@ -259,7 +262,7 @@ final class ColorPaintTool {
 
     private func brush(pressure: Double) -> ColorBrush {
         var brush = ColorBrush(radius: radius, strength: strength * min(1, max(0.05, pressure)), hardness: 1 - softness, color: ink, mode: mode,
-                               wholeFaces: wholeFaces && mode != .smooth, mirrored: isMirrored, paletteSlot: paletteSlot)
+                               wholeFaces: wholeFaces && mode != .smooth, mirrored: isMirrored, paletteSlot: paintsLines ? nil : paletteSlot)
         brush.findsPoints = true
         return brush
     }
@@ -319,11 +322,14 @@ final class ColorPaintTool {
     /// Everything that the running stroke has changed, as one command.
     private func strokeCommand(_ editor: DocumentEditorState) throws -> DocumentCommand {
         let changed = skin?.parts.filter(\.stroke.hasChanges) ?? [], label = strokeLabel
-        let materials = try ColorPainting.whitening(changed.map(\.shape), in: editor.committedSnapshot)
+        let materials = paintsLines ? [] : try ColorPainting.whitening(changed.map(\.shape), in: editor.committedSnapshot)
         return .batch(commands: try materials + changed.map { .replaceMesh(meshID: $0.meshID, newMesh: try $0.stroke.finished(), label: label) }, label: label)
     }
 
-    private var strokeLabel: String { switch mode { case .paint: "Paint Colors"; case .erase: "Erase Colors"; case .smooth: "Smooth Colors" } }
+    private var strokeLabel: String {
+        if paintsLines { return "Paint Line Weight" }
+        return switch mode { case .paint: "Paint Colors"; case .erase: "Erase Colors"; case .smooth: "Smooth Colors" }
+    }
 
     /// The finished shape with its modifiers, gloss and light takes the paint while the pointer moves.
     private func showStroke(_ editor: DocumentEditorState) {
@@ -359,10 +365,10 @@ final class ColorPaintTool {
             hasPreview = false
             // The last sample stands in the document exactly as it was shown.
             if wasShown ? editor.commitVolumePreview() : editor.commit(command), let old = ready {
-                if isFirst { editor.showFirstColors() }
+                if isFirst, !paintsLines { editor.showFirstColors() }
                 // The strokes already hold these colors, so the next one can start at once.
-                ready = Key(objects: old.objects, revision: editor.committedSnapshot.revision, frame: editor.currentFrame, faces: old.faces)
-                if mode == .paint { used = Array(([color] + used.filter { simd_distance($0, color) > 0.08 }).prefix(12)) }
+                ready = Key(objects: old.objects, revision: editor.committedSnapshot.revision, frame: editor.currentFrame, faces: old.faces, lines: old.lines)
+                if mode == .paint, !paintsLines { used = Array(([color] + used.filter { simd_distance($0, color) > 0.08 }).prefix(12)) }
                 return
             }
         } catch { editor.reportTransientError(error.localizedDescription) }
@@ -394,8 +400,9 @@ final class ColorPaintTool {
         }
         guard best.corner >= 0 else { return }
         let c = part.stroke.colors[best.corner]
-        color = Self.srgb(SIMD3(c.x, c.y, c.z))
         mode = .paint
+        if paintsLines { lineWeight = Double(c.x); return }
+        color = Self.srgb(SIMD3(c.x, c.y, c.z))
         editor.statusBannerMessage = "Took the color from ‘\(editor.snapshot.objects[hit.objectID]?.name ?? "the shape")’."
     }
 
@@ -420,6 +427,7 @@ final class ColorPaintTool {
         do {
             guard !ids.isEmpty else { throw PolyCoreError.invalidOperation("Select a shape first.") }
             if faces?.isEmpty == true { throw PolyCoreError.invalidOperation("Select faces in Edit mode first.") }
+            if paintsLines { _ = editor.commit(try ColorPainting.fillLineWeight(ids, weight: lineWeight, faces: faces, in: editor.committedSnapshot)); return }
             let isFirst = isUnpainted(editor)
             if editor.commit(try ColorPainting.fill(ids, color: ink, faces: faces, paletteSlot: paletteSlot, in: editor.committedSnapshot)), isFirst { editor.showFirstColors() }
         } catch { editor.reportTransientError(error.localizedDescription) }

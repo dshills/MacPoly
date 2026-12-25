@@ -786,6 +786,138 @@ impl Fields for MaterialRealSizeTool<'_> {
     }
 }
 
+/// The settings of `Tools::material_anime`.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialAnimeTool<'a> {
+    /// Operation One of: set, remove, inspect.
+    pub action: &'a str,
+    /// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
+    pub accent_color: Option<&'a [f64]>,
+    /// Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
+    pub accent_edge: Option<f64>,
+    /// With figures and set: start afresh on parts that are drawn already.
+    pub again: Option<bool>,
+    /// Draw a line where this material meets another one on the same object. Both materials have to allow it.
+    pub borders: Option<bool>,
+    /// Warm light from the ground on the shadow side. From 0.0 to 1.0.
+    pub bounce: Option<f64>,
+    /// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
+    pub calm: Option<f64>,
+    /// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.
+    pub contact: Option<f64>,
+    /// How far the soft shade reaches, in meters. From 0.001 to 10.0.
+    pub contact_size: Option<f64>,
+    /// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
+    pub fade: Option<f64>,
+    /// Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
+    pub figures: Option<&'a [&'a str]>,
+    /// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
+    pub fold_shade: Option<f64>,
+    /// How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
+    pub fold_size: Option<f64>,
+    /// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
+    pub folds: Option<f64>,
+    /// How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.
+    pub frame: Option<f64>,
+    /// Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
+    pub glow: Option<f64>,
+    /// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
+    pub gradient: Option<f64>,
+    /// The color of the lines. Linear red, green and blue, 0 to 1.
+    pub ink_color: Option<&'a [f64]>,
+    /// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
+    pub inner_line: Option<f64>,
+    /// 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.
+    pub inner_tint: Option<f64>,
+    /// How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
+    pub lamp_light: Option<f64>,
+    /// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
+    pub line: Option<f64>,
+    /// The materials to change or look at.
+    pub materials: Option<&'a [&'a str]>,
+    /// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
+    pub paper: Option<f64>,
+    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
+    pub preset: Option<&'a str>,
+    /// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
+    pub received_shadow: Option<f64>,
+    /// A bright edge on the side away from the main light. From 0.0 to 1.0.
+    pub rim: Option<f64>,
+    /// How far the rim light reaches in. From 0.0 to 1.0.
+    pub rim_width: Option<f64>,
+    /// Draw an inner line along every edge that is marked as a seam.
+    pub seam_lines: Option<bool>,
+    /// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
+    pub shadow_color: Option<&'a [f64]>,
+    /// Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
+    pub shadow_edge: Option<f64>,
+    /// Draw an inner line along every edge that is marked as sharp.
+    pub sharp_lines: Option<bool>,
+    /// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
+    pub shine: Option<&'a str>,
+    /// How large the spot or how wide the band is. From 0.0 to 1.0.
+    pub shine_size: Option<f64>,
+    /// How bright the stepped shine is. From 0.0 to 1.0.
+    pub shine_strength: Option<f64>,
+    /// 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
+    pub softness: Option<f64>,
+    /// Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.
+    pub speckle: Option<f64>,
+    /// How large one fleck is, in meters. From 0.0001 to 10.0.
+    pub speckle_size: Option<f64>,
+    /// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
+    pub tones: Option<i64>,
+    /// Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.
+    pub wear: Option<f64>,
+    /// How wide the worn edge is, in meters. From 0.0001 to 10.0.
+    pub wear_size: Option<f64>,
+}
+impl Fields for MaterialAnimeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("accentColor", &self.accent_color);
+        out.optional("accentEdge", &self.accent_edge);
+        out.optional("again", &self.again);
+        out.optional("borders", &self.borders);
+        out.optional("bounce", &self.bounce);
+        out.optional("calm", &self.calm);
+        out.optional("contact", &self.contact);
+        out.optional("contactSize", &self.contact_size);
+        out.optional("fade", &self.fade);
+        out.optional("figures", &self.figures);
+        out.optional("foldShade", &self.fold_shade);
+        out.optional("foldSize", &self.fold_size);
+        out.optional("folds", &self.folds);
+        out.optional("frame", &self.frame);
+        out.optional("glow", &self.glow);
+        out.optional("gradient", &self.gradient);
+        out.optional("inkColor", &self.ink_color);
+        out.optional("innerLine", &self.inner_line);
+        out.optional("innerTint", &self.inner_tint);
+        out.optional("lampLight", &self.lamp_light);
+        out.optional("line", &self.line);
+        out.optional("materials", &self.materials);
+        out.optional("paper", &self.paper);
+        out.optional("preset", &self.preset);
+        out.optional("receivedShadow", &self.received_shadow);
+        out.optional("rim", &self.rim);
+        out.optional("rimWidth", &self.rim_width);
+        out.optional("seamLines", &self.seam_lines);
+        out.optional("shadowColor", &self.shadow_color);
+        out.optional("shadowEdge", &self.shadow_edge);
+        out.optional("sharpLines", &self.sharp_lines);
+        out.optional("shine", &self.shine);
+        out.optional("shineSize", &self.shine_size);
+        out.optional("shineStrength", &self.shine_strength);
+        out.optional("softness", &self.softness);
+        out.optional("speckle", &self.speckle);
+        out.optional("speckleSize", &self.speckle_size);
+        out.optional("tones", &self.tones);
+        out.optional("wear", &self.wear);
+        out.optional("wearSize", &self.wear_size);
+    }
+}
+
 /// The settings of `Tools::material_nodes_catalog`.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialNodesCatalogTool<'a> {
@@ -3338,6 +3470,8 @@ pub struct MeshPaintColorsTool<'a> {
     pub face_i_ds: Option<&'a [usize]>,
     /// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
     pub hardness: Option<f64>,
+    /// 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.
+    pub line_weight: Option<f64>,
     /// For stroke: paint the other side too, across the object's X axis (default false).
     pub mirror: Option<bool>,
     /// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
@@ -3360,6 +3494,7 @@ impl Fields for MeshPaintColorsTool<'_> {
         out.optional("color", &self.color);
         out.optional("faceIDs", &self.face_i_ds);
         out.optional("hardness", &self.hardness);
+        out.optional("lineWeight", &self.line_weight);
         out.optional("mirror", &self.mirror);
         out.optional("mode", &self.mode);
         out.optional("paletteColor", &self.palette_color);
@@ -6127,11 +6262,13 @@ pub struct ConfigurePostProcessTool<'a> {
     pub bloom_enabled: Option<bool>,
     /// Bloom blend strength \[0..2\].
     pub bloom_intensity: Option<f64>,
+    /// How far the glow reaches, as a share of the picture height \[0..0.5\]. 0 is a narrow glow, 0.1 a soft halo around a lantern.
+    pub bloom_spread: Option<f64>,
     /// Linear HDR luminance threshold for bloom \[0.1..10\].
     pub bloom_threshold: Option<f64>,
     /// Radial edge lateral chromatic aberration strength \[0..1\] (default 0.0).
     pub chromatic_aberration: Option<f64>,
-    /// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
+    /// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook.
     pub color_look: Option<&'a str>,
     /// Optional camera exposure compensation in EV stops \[-6..6\].
     pub exposure_stops: Option<f64>,
@@ -6159,6 +6296,7 @@ impl Fields for ConfigurePostProcessTool<'_> {
         out.optional("anamorphicGlare", &self.anamorphic_glare);
         out.optional("bloomEnabled", &self.bloom_enabled);
         out.optional("bloomIntensity", &self.bloom_intensity);
+        out.optional("bloomSpread", &self.bloom_spread);
         out.optional("bloomThreshold", &self.bloom_threshold);
         out.optional("chromaticAberration", &self.chromatic_aberration);
         out.optional("colorLook", &self.color_look);
@@ -12834,6 +12972,11 @@ impl Tools<'_> {
     /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
     pub fn material_real_size(&self, settings: MaterialRealSizeTool) -> Result<ToolReply> {
         self.0.tool("material_real_size", &settings)
+    }
+
+    /// Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
+    pub fn material_anime(&self, settings: MaterialAnimeTool) -> Result<ToolReply> {
+        self.0.tool("material_anime", &settings)
     }
 
     /// List every material node with its purpose, sockets, settings, ranges and choices.

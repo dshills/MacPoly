@@ -1396,6 +1396,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("color link \(link.material.uuidString)")
                 feedDouble(link.shade)
             }
+            if let look = mat.anime {
+                feedTag("anime \(look.tones) \(look.shine.rawValue) \(look.borders)" + (look.seamLines ? " seams" : "") + (look.sharpLines ? " sharp" : ""))
+                for setting in AnimeLook.settings { feedDouble(look[keyPath: setting.path]) }
+                for tint in AnimeLook.tints { for axis in 0..<3 { feedDouble(look[keyPath: tint.path][axis]) } }
+            }
             if let size = mat.realSize {
                 feedTag("real size \(size.spread.rawValue) \(size.count) \(size.along) \(size.followsLength) \(size.covered)")
                 feedDouble(size.meters)
@@ -1497,6 +1502,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedTag("postProcess")
             feedBool(pp.ssaoEnabled); feedDouble(pp.ssaoIntensity); feedDouble(pp.ssaoRadius)
             feedBool(pp.bloomEnabled); feedDouble(pp.bloomThreshold); feedDouble(pp.bloomIntensity)
+            if pp.bloomSpread > 0 { feedTag("bloomSpread"); feedDouble(pp.bloomSpread) }
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
 

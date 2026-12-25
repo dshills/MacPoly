@@ -42,6 +42,52 @@ final class RealMaterialStorageTests: XCTestCase {
         }
     }
 
+    func testAnimeLooksSurviveSavingAndOnlyTheyNeedTheNewReader() throws {
+        let root = try temp()
+        for preset in AnimeLook.Preset.allCases {
+            var scene = DocumentSnapshot.makeDefault(), look = AnimeLook(preset)
+            let id = try XCTUnwrap(scene.materials.keys.first)
+            (look.softness, look.borders, look.seamLines, look.sharpLines) = (0.35, preset != .hair, preset == .cloth, preset == .metal)
+            try look.validate()
+            scene.materials[id]?.anime = look
+            let url = root.appending(path: "\(preset).macpoly"), manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+            XCTAssertTrue(manifest.requiredFeatures.contains("anime-look.v1"))
+            let back = try PackageReader().read(at: url).snapshot
+            XCTAssertEqual(back.materials[id]?.anime, look)
+            XCTAssertEqual(back.semanticHash(), scene.semanticHash())
+            for setting in AnimeLook.settings {
+                var other = scene
+                other.materials[id]?.anime?[keyPath: setting.path] += 0.01
+                XCTAssertNotEqual(back.semanticHash(), other.semanticHash(), setting.key)
+            }
+            for mark in AnimeLook.switches {
+                var other = scene
+                other.materials[id]?.anime?[keyPath: mark.path].toggle()
+                XCTAssertNotEqual(back.semanticHash(), other.semanticHash(), mark.key)
+            }
+        }
+        // A material saved before the newer settings existed still opens, with the value that changes nothing.
+        var first = try XCTUnwrap(DocumentSnapshot.makeDefault().materials.values.first)
+        first.anime = AnimeLook(.stone)
+        var saved = try CanonicalJSONParser.parseObject(data: PackageCodec.encodeMaterial(first, images: [:]))
+        var fields = try XCTUnwrap(saved["anime"]?.objectValue)
+        for key in AnimeLook.later.keys { XCTAssertNotNil(fields.removeValue(forKey: key), key) }
+        saved["anime"] = .object(fields)
+        var found: [ImageID: ImageResourceDescriptor] = [:], unknown: [String: Data] = [:]
+        let old = try PackageCodec.decodeMaterial(from: saved, expectedID: first.id, imageDescriptorsByID: [:], imageDescriptorsByDigestKey: [:],
+                                                  discoveredImages: &found, unknownOptionalJSON: &unknown).material.anime
+        for setting in AnimeLook.settings {
+            XCTAssertEqual(old?[keyPath: setting.path], AnimeLook.later[setting.key] ?? first.anime?[keyPath: setting.path], setting.key)
+        }
+        let plain = try PackageWriter().write(snapshot: .makeDefault(), to: root.appending(path: "Plain.macpoly")).manifest
+        XCTAssertFalse(plain.requiredFeatures.contains("anime-look.v1"))
+        var wrong = AnimeLook()
+        wrong.tones = 4
+        XCTAssertThrowsError(try wrong.validate())
+        (wrong.tones, wrong.line) = (2, .nan)
+        XCTAssertThrowsError(try wrong.validate())
+    }
+
     func testEveryMaterialHasItsOwnNamePlaceAndSurface() throws {
         let all = RealMaterial.all
         XCTAssertGreaterThanOrEqual(all.count, 60)

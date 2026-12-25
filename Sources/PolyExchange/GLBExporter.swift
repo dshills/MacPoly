@@ -814,6 +814,12 @@ public enum GLBExporter {
         if checkedMaterialIDs.contains(where: { source.materials[$0]?.bakedLight != nil }) {
             informationalNotes.append("Baked light is the second UV map, and its image is in \(bakedLightExtension). Engines without that extension need the image set by hand.")
         }
+        let drawn = checkedMaterialIDs.filter { source.materials[$0]?.anime != nil }
+        if !drawn.isEmpty {
+            losses.append(ExchangeLossItem(code: .materials,
+                message: "The anime look stays in MacPoly. The file has the plain material, so set up clean tones and ink lines in the game engine.",
+                affectedEntities: drawn.compactMap { source.materials[$0]?.name }.sorted()))
+        }
         if !portals.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,
                 message: "glTF PBR shows the portal tint. Ray redirection requires native path tracing.",

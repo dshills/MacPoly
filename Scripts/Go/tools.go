@@ -601,6 +601,97 @@ func (t Tools) MaterialRealSize(settings MaterialRealSizeTool) (*ToolReply, erro
 	return t.scene.Tool("material_real_size", settings)
 }
 
+// MaterialAnimeTool holds the settings of Tools.MaterialAnime.
+type MaterialAnimeTool struct {
+	// Operation One of: set, remove, inspect.
+	Action string `json:"action"`
+	// The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1.
+	AccentColor []float64 `json:"accentColor,omitempty"`
+	// Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0.
+	AccentEdge *float64 `json:"accentEdge,omitempty"`
+	// With figures and set: start afresh on parts that are drawn already.
+	Again *bool `json:"again,omitempty"`
+	// Draw a line where this material meets another one on the same object. Both materials have to allow it.
+	Borders *bool `json:"borders,omitempty"`
+	// Warm light from the ground on the shadow side. From 0.0 to 1.0.
+	Bounce *float64 `json:"bounce,omitempty"`
+	// Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0.
+	Calm *float64 `json:"calm,omitempty"`
+	// Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0.
+	Contact *float64 `json:"contact,omitempty"`
+	// How far the soft shade reaches, in meters. From 0.001 to 10.0.
+	ContactSize *float64 `json:"contactSize,omitempty"`
+	// Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0.
+	Fade *float64 `json:"fade,omitempty"`
+	// Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings.
+	Figures []string `json:"figures,omitempty"`
+	// Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0.
+	FoldShade *float64 `json:"foldShade,omitempty"`
+	// How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0.
+	FoldSize *float64 `json:"foldSize,omitempty"`
+	// How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0.
+	Folds *float64 `json:"folds,omitempty"`
+	// How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0.
+	Frame *float64 `json:"frame,omitempty"`
+	// Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0.
+	Glow *float64 `json:"glow,omitempty"`
+	// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
+	Gradient *float64 `json:"gradient,omitempty"`
+	// The color of the lines. Linear red, green and blue, 0 to 1.
+	InkColor []float64 `json:"inkColor,omitempty"`
+	// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
+	InnerLine *float64 `json:"innerLine,omitempty"`
+	// 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0.
+	InnerTint *float64 `json:"innerTint,omitempty"`
+	// How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0.
+	LampLight *float64 `json:"lampLight,omitempty"`
+	// Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0.
+	Line *float64 `json:"line,omitempty"`
+	// The materials to change or look at.
+	Materials []string `json:"materials,omitempty"`
+	// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
+	Paper *float64 `json:"paper,omitempty"`
+	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
+	Preset *string `json:"preset,omitempty"`
+	// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
+	ReceivedShadow *float64 `json:"receivedShadow,omitempty"`
+	// A bright edge on the side away from the main light. From 0.0 to 1.0.
+	Rim *float64 `json:"rim,omitempty"`
+	// How far the rim light reaches in. From 0.0 to 1.0.
+	RimWidth *float64 `json:"rimWidth,omitempty"`
+	// Draw an inner line along every edge that is marked as a seam.
+	SeamLines *bool `json:"seamLines,omitempty"`
+	// The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1.
+	ShadowColor []float64 `json:"shadowColor,omitempty"`
+	// Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0.
+	ShadowEdge *float64 `json:"shadowEdge,omitempty"`
+	// Draw an inner line along every edge that is marked as sharp.
+	SharpLines *bool `json:"sharpLines,omitempty"`
+	// Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal.
+	Shine *string `json:"shine,omitempty"`
+	// How large the spot or how wide the band is. From 0.0 to 1.0.
+	ShineSize *float64 `json:"shineSize,omitempty"`
+	// How bright the stepped shine is. From 0.0 to 1.0.
+	ShineStrength *float64 `json:"shineStrength,omitempty"`
+	// 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0.
+	Softness *float64 `json:"softness,omitempty"`
+	// Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0.
+	Speckle *float64 `json:"speckle,omitempty"`
+	// How large one fleck is, in meters. From 0.0001 to 10.0.
+	SpeckleSize *float64 `json:"speckleSize,omitempty"`
+	// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
+	Tones *int `json:"tones,omitempty"`
+	// Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.
+	Wear *float64 `json:"wear,omitempty"`
+	// How wide the worn edge is, in meters. From 0.0001 to 10.0.
+	WearSize *float64 `json:"wearSize,omitempty"`
+}
+
+// MaterialAnime: Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.
+func (t Tools) MaterialAnime(settings MaterialAnimeTool) (*ToolReply, error) {
+	return t.scene.Tool("material_anime", settings)
+}
+
 // MaterialNodesCatalogTool holds the settings of Tools.MaterialNodesCatalog.
 type MaterialNodesCatalogTool struct {
 	// Words that the node's name, purpose or group must contain.
@@ -2710,6 +2801,8 @@ type MeshPaintColorsTool struct {
 	FaceIDs []int `json:"faceIDs,omitempty"`
 	// For stroke: the part of the radius at full strength, 0 to 1 (default 0.5).
 	Hardness *float64 `json:"hardness,omitempty"`
+	// 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color.
+	LineWeight *float64 `json:"lineWeight,omitempty"`
 	// For stroke: paint the other side too, across the object's X axis (default false).
 	Mirror *bool `json:"mirror,omitempty"`
 	// For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth.
@@ -5210,11 +5303,13 @@ type ConfigurePostProcessTool struct {
 	BloomEnabled *bool `json:"bloomEnabled,omitempty"`
 	// Bloom blend strength [0..2].
 	BloomIntensity *float64 `json:"bloomIntensity,omitempty"`
+	// How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern.
+	BloomSpread *float64 `json:"bloomSpread,omitempty"`
 	// Linear HDR luminance threshold for bloom [0.1..10].
 	BloomThreshold *float64 `json:"bloomThreshold,omitempty"`
 	// Radial edge lateral chromatic aberration strength [0..1] (default 0.0).
 	ChromaticAberration *float64 `json:"chromaticAberration,omitempty"`
-	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour.
+	// V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook.
 	ColorLook *string `json:"colorLook,omitempty"`
 	// Optional camera exposure compensation in EV stops [-6..6].
 	ExposureStops *float64 `json:"exposureStops,omitempty"`

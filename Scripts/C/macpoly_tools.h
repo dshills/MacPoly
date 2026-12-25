@@ -583,6 +583,96 @@ static inline mp_tool_reply mp_tool_material_real_size(mp_scene *scene, mp_tool_
 }
 
 typedef struct {
+    const char *action; /* Required. Operation One of: set, remove, inspect. */
+    mp_doubles accent_color; /* The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
+    mp_number accent_edge; /* Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
+    mp_flag again; /* With figures and set: start afresh on parts that are drawn already. */
+    mp_flag borders; /* Draw a line where this material meets another one on the same object. Both materials have to allow it. */
+    mp_number bounce; /* Warm light from the ground on the shadow side. From 0.0 to 1.0. */
+    mp_number calm; /* Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
+    mp_number contact; /* Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0. */
+    mp_number contact_size; /* How far the soft shade reaches, in meters. From 0.001 to 10.0. */
+    mp_number fade; /* Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
+    mp_texts figures; /* Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings. */
+    mp_number fold_shade; /* Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
+    mp_number fold_size; /* How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
+    mp_number folds; /* How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
+    mp_number frame; /* How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0. */
+    mp_number glow; /* Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. */
+    mp_number gradient; /* A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
+    mp_doubles ink_color; /* The color of the lines. Linear red, green and blue, 0 to 1. */
+    mp_number inner_line; /* Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
+    mp_number inner_tint; /* 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0. */
+    mp_number lamp_light; /* How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. */
+    mp_number line; /* Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
+    mp_texts materials; /* The materials to change or look at. */
+    mp_number paper; /* A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
+    const char *preset; /* Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat. */
+    mp_number received_shadow; /* How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
+    mp_number rim; /* A bright edge on the side away from the main light. From 0.0 to 1.0. */
+    mp_number rim_width; /* How far the rim light reaches in. From 0.0 to 1.0. */
+    mp_flag seam_lines; /* Draw an inner line along every edge that is marked as a seam. */
+    mp_doubles shadow_color; /* The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
+    mp_number shadow_edge; /* Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0. */
+    mp_flag sharp_lines; /* Draw an inner line along every edge that is marked as sharp. */
+    const char *shine; /* Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. One of: none, spot, band, metal. */
+    mp_number shine_size; /* How large the spot or how wide the band is. From 0.0 to 1.0. */
+    mp_number shine_strength; /* How bright the stepped shine is. From 0.0 to 1.0. */
+    mp_number softness; /* 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0. */
+    mp_number speckle; /* Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0. */
+    mp_number speckle_size; /* How large one fleck is, in meters. From 0.0001 to 10.0. */
+    mp_integer tones; /* 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
+    mp_number wear; /* Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0. */
+    mp_number wear_size; /* How wide the worn edge is, in meters. From 0.0001 to 10.0. */
+} mp_tool_material_anime_settings;
+/* Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
+static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_material_anime_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_numbers(&w, "accentColor", settings.accent_color);
+    mp_set_number(&w, "accentEdge", settings.accent_edge);
+    mp_set_flag(&w, "again", settings.again);
+    mp_set_flag(&w, "borders", settings.borders);
+    mp_set_number(&w, "bounce", settings.bounce);
+    mp_set_number(&w, "calm", settings.calm);
+    mp_set_number(&w, "contact", settings.contact);
+    mp_set_number(&w, "contactSize", settings.contact_size);
+    mp_set_number(&w, "fade", settings.fade);
+    mp_set_texts(&w, "figures", settings.figures);
+    mp_set_number(&w, "foldShade", settings.fold_shade);
+    mp_set_number(&w, "foldSize", settings.fold_size);
+    mp_set_number(&w, "folds", settings.folds);
+    mp_set_number(&w, "frame", settings.frame);
+    mp_set_number(&w, "glow", settings.glow);
+    mp_set_number(&w, "gradient", settings.gradient);
+    mp_set_numbers(&w, "inkColor", settings.ink_color);
+    mp_set_number(&w, "innerLine", settings.inner_line);
+    mp_set_number(&w, "innerTint", settings.inner_tint);
+    mp_set_number(&w, "lampLight", settings.lamp_light);
+    mp_set_number(&w, "line", settings.line);
+    mp_set_texts(&w, "materials", settings.materials);
+    mp_set_number(&w, "paper", settings.paper);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_number(&w, "receivedShadow", settings.received_shadow);
+    mp_set_number(&w, "rim", settings.rim);
+    mp_set_number(&w, "rimWidth", settings.rim_width);
+    mp_set_flag(&w, "seamLines", settings.seam_lines);
+    mp_set_numbers(&w, "shadowColor", settings.shadow_color);
+    mp_set_number(&w, "shadowEdge", settings.shadow_edge);
+    mp_set_flag(&w, "sharpLines", settings.sharp_lines);
+    mp_set_text(&w, "shine", settings.shine);
+    mp_set_number(&w, "shineSize", settings.shine_size);
+    mp_set_number(&w, "shineStrength", settings.shine_strength);
+    mp_set_number(&w, "softness", settings.softness);
+    mp_set_number(&w, "speckle", settings.speckle);
+    mp_set_number(&w, "speckleSize", settings.speckle_size);
+    mp_set_integer(&w, "tones", settings.tones);
+    mp_set_number(&w, "wear", settings.wear);
+    mp_set_number(&w, "wearSize", settings.wear_size);
+    return mp_tool(scene, "material_anime", mp_end(&w));
+}
+
+typedef struct {
     const char *search; /* Words that the node's name, purpose or group must contain. */
 } mp_tool_material_nodes_catalog_settings;
 /* List every material node with its purpose, sockets, settings, ranges and choices. */
@@ -2402,6 +2492,7 @@ typedef struct {
     mp_vector color; /* sRGB color, each 0 to 1. Needed for fill, and for stroke unless it erases or smooths. */
     mp_integers face_i_ds; /* Color only these faces. Works with one object. */
     mp_number hardness; /* For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
+    mp_number line_weight; /* 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color. */
     mp_flag mirror; /* For stroke: paint the other side too, across the object's X axis (default false). */
     const char *mode; /* For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). One of: paint, erase, smooth. */
     const char *palette_color; /* Name of a color of the project palette, in place of color. The paint then follows the palette and its looks. */
@@ -2418,6 +2509,7 @@ static inline mp_tool_reply mp_tool_mesh_paint_colors(mp_scene *scene, mp_tool_m
     mp_set_vector(&w, "color", settings.color);
     mp_set_integers(&w, "faceIDs", settings.face_i_ds);
     mp_set_number(&w, "hardness", settings.hardness);
+    mp_set_number(&w, "lineWeight", settings.line_weight);
     mp_set_flag(&w, "mirror", settings.mirror);
     mp_set_text(&w, "mode", settings.mode);
     mp_set_text(&w, "paletteColor", settings.palette_color);
@@ -4441,9 +4533,10 @@ typedef struct {
     mp_number anamorphic_glare; /* Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0). */
     mp_flag bloom_enabled; /* Enable linear HDR physically-based bloom. */
     mp_number bloom_intensity; /* Bloom blend strength [0..2]. */
+    mp_number bloom_spread; /* How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern. */
     mp_number bloom_threshold; /* Linear HDR luminance threshold for bloom [0.1..10]. */
     mp_number chromatic_aberration; /* Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
-    const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour. */
+    const char *color_look; /* V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). One of: neutral, kodak2383, bleachBypass, cyberNoir, vintageSepia, fujiVelvia, moonlightTeal, goldenHour, storybook. */
     mp_number exposure_stops; /* Optional camera exposure compensation in EV stops [-6..6]. */
     mp_number film_grain; /* Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
     mp_flag fxaa_enabled; /* Enable FXAA 3.11 post-tonemap edge anti-aliasing. */
@@ -4461,6 +4554,7 @@ static inline mp_tool_reply mp_tool_configure_post_process(mp_scene *scene, mp_t
     mp_set_number(&w, "anamorphicGlare", settings.anamorphic_glare);
     mp_set_flag(&w, "bloomEnabled", settings.bloom_enabled);
     mp_set_number(&w, "bloomIntensity", settings.bloom_intensity);
+    mp_set_number(&w, "bloomSpread", settings.bloom_spread);
     mp_set_number(&w, "bloomThreshold", settings.bloom_threshold);
     mp_set_number(&w, "chromaticAberration", settings.chromatic_aberration);
     mp_set_text(&w, "colorLook", settings.color_look);

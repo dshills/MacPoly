@@ -452,6 +452,91 @@ export interface MaterialRealSizeTool {
   readonly uvMeters?: number;
 }
 
+export interface MaterialAnimeTool {
+  /** Operation */
+  readonly action: "set" | "remove" | "inspect";
+  /** The color is multiplied by this in the deepest places. Linear red, green and blue, 0 to 1. */
+  readonly accentColor?: readonly number[];
+  /** Where the shadow turns into the deeper accent. Used with three tones. From -1.0 to 1.0. */
+  readonly accentEdge?: number;
+  /** With figures and set: start afresh on parts that are drawn already. */
+  readonly again?: boolean;
+  /** Draw a line where this material meets another one on the same object. Both materials have to allow it. */
+  readonly borders?: boolean;
+  /** Warm light from the ground on the shadow side. From 0.0 to 1.0. */
+  readonly bounce?: number;
+  /** Shades the part as one smooth egg, so that a nose or cheek throws no hard shadow. For faces. From 0.0 to 1.0. */
+  readonly calm?: number;
+  /** Soft dark where parts meet or one lies over another, such as under a chin or a tier of cloth. Above 1 it gathers in narrow grooves and goes on to the accent color there, as between strands of hair. From 0.0 to 2.0. */
+  readonly contact?: number;
+  /** How far the soft shade reaches, in meters. From 0.001 to 10.0. */
+  readonly contactSize?: number;
+  /** Lines get thinner beyond this distance from the camera in meters. 0 keeps them the same. From 0.0 to 1000.0. */
+  readonly fade?: number;
+  /** Draw whole characters in place of materials. Everything that is parented to them, moves with their bones or is attached to a bone comes along, and skin, eyes, hair, clothes, leather, wood and metal each get the preset that fits. Clear glass stays clear, and parts that are drawn already keep their settings. */
+  readonly figures?: readonly string[];
+  /** Narrow, pointed shadows where cloth folds inward. From 0.0 to 1.0. */
+  readonly foldShade?: number;
+  /** How wide a fold is, in meters. Wider values find broad folds, small ones find fine pleats. From 0.001 to 10.0. */
+  readonly foldSize?: number;
+  /** How easily folds and creases get a line. 0 draws none. From 0.0 to 1.0. */
+  readonly folds?: number;
+  /** How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0. */
+  readonly frame?: number;
+  /** Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. */
+  readonly glow?: number;
+  /** A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
+  readonly gradient?: number;
+  /** The color of the lines. Linear red, green and blue, 0 to 1. */
+  readonly inkColor?: readonly number[];
+  /** Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
+  readonly innerLine?: number;
+  /** 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0. */
+  readonly innerTint?: number;
+  /** How strongly lamps color the surface. 1 is quiet, 3 a warm glow. From 0.0 to 4.0. */
+  readonly lampLight?: number;
+  /** Thickness of the outer ink line. 0 draws no lines. From 0.0 to 4.0. */
+  readonly line?: number;
+  /** The materials to change or look at. */
+  readonly materials?: readonly string[];
+  /** A quiet, uneven pigment as on paper. From 0.0 to 1.0. */
+  readonly paper?: number;
+  /** Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. leather and wood start with lighter worn edges and darker creases, stone with flecks. flat shows the plain color without lines, for clouds, glow and painted highlights. */
+  readonly preset?: "cloth" | "skin" | "face" | "eyes" | "hair" | "leather" | "wood" | "metal" | "scenery" | "stone" | "flat";
+  /** How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0. */
+  readonly receivedShadow?: number;
+  /** A bright edge on the side away from the main light. From 0.0 to 1.0. */
+  readonly rim?: number;
+  /** How far the rim light reaches in. From 0.0 to 1.0. */
+  readonly rimWidth?: number;
+  /** Draw an inner line along every edge that is marked as a seam. */
+  readonly seamLines?: boolean;
+  /** The color is multiplied by this in the shadow. Linear red, green and blue, 0 to 1. */
+  readonly shadowColor?: readonly number[];
+  /** Where light turns into shadow. Higher values give more shadow. From -1.0 to 1.0. */
+  readonly shadowEdge?: number;
+  /** Draw an inner line along every edge that is marked as sharp. */
+  readonly sharpLines?: boolean;
+  /** Stepped shine: spot for leather and lacquer, band for hair, metal for brass and steel. */
+  readonly shine?: "none" | "spot" | "band" | "metal";
+  /** How large the spot or how wide the band is. From 0.0 to 1.0. */
+  readonly shineSize?: number;
+  /** How bright the stepped shine is. From 0.0 to 1.0. */
+  readonly shineStrength?: number;
+  /** 0 is a crisp edge between tones, 1 a wide blend. From 0.0 to 1.0. */
+  readonly softness?: number;
+  /** Darker and lighter flecks as in stone, bark and rough plaster. From 0.0 to 1.0. */
+  readonly speckle?: number;
+  /** How large one fleck is, in meters. From 0.0001 to 10.0. */
+  readonly speckleSize?: number;
+  /** 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent. */
+  readonly tones?: number;
+  /** Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0. */
+  readonly wear?: number;
+  /** How wide the worn edge is, in meters. From 0.0001 to 10.0. */
+  readonly wearSize?: number;
+}
+
 export interface MaterialNodesCatalogTool {
   /** Words that the node's name, purpose or group must contain. */
   readonly search?: string;
@@ -1975,6 +2060,8 @@ export interface MeshPaintColorsTool {
   readonly faceIDs?: readonly number[];
   /** For stroke: the part of the radius at full strength, 0 to 1 (default 0.5). */
   readonly hardness?: number;
+  /** 0 to 1. Paints how heavy the ink lines of an anime look are, in place of a color: 1 leaves them alone, 0 takes them away. The surface keeps its color. */
+  readonly lineWeight?: number;
   /** For stroke: paint the other side too, across the object's X axis (default false). */
   readonly mirror?: boolean;
   /** For stroke: paint puts down color, erase brings the plain material back, smooth blends neighbors (default paint). */
@@ -3574,12 +3661,14 @@ export interface ConfigurePostProcessTool {
   readonly bloomEnabled?: boolean;
   /** Bloom blend strength [0..2]. */
   readonly bloomIntensity?: number;
+  /** How far the glow reaches, as a share of the picture height [0..0.5]. 0 is a narrow glow, 0.1 a soft halo around a lantern. */
+  readonly bloomSpread?: number;
   /** Linear HDR luminance threshold for bloom [0.1..10]. */
   readonly bloomThreshold?: number;
   /** Radial edge lateral chromatic aberration strength [0..1] (default 0.0). */
   readonly chromaticAberration?: number;
   /** V5.1–V6.0 Cinema Color Grading Look LUT applied in real-time & Path Tracer resolve (default 'neutral'). */
-  readonly colorLook?: "neutral" | "kodak2383" | "bleachBypass" | "cyberNoir" | "vintageSepia" | "fujiVelvia" | "moonlightTeal" | "goldenHour";
+  readonly colorLook?: "neutral" | "kodak2383" | "bleachBypass" | "cyberNoir" | "vintageSepia" | "fujiVelvia" | "moonlightTeal" | "goldenHour" | "storybook";
   /** Optional camera exposure compensation in EV stops [-6..6]. */
   readonly exposureStops?: number;
   /** Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
@@ -7478,6 +7567,11 @@ export class Tools {
   /** Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures. */
   materialRealSize(settings: MaterialRealSizeTool): Promise<ToolReply> {
     return this.session.tool("material_real_size", settings);
+  }
+
+  /** Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step. */
+  materialAnime(settings: MaterialAnimeTool): Promise<ToolReply> {
+    return this.session.tool("material_anime", settings);
   }
 
   /** List every material node with its purpose, sockets, settings, ranges and choices. */

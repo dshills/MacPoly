@@ -14,6 +14,7 @@ final class SurfaceBinding: @unchecked Sendable {
     let samplers: [any MTLSamplerState]
     let doubleSided: Bool
     let isBlend: Bool
+    let material: MaterialID
     let isCutout: Bool
     /// Whether the material uses none of the parts that `kPlain` leaves out of the shader. A new optional part belongs in both places.
     let isPlain: Bool
@@ -22,13 +23,14 @@ final class SurfaceBinding: @unchecked Sendable {
 
     init(material: MaterialResource, layout: SurfaceMapUniforms, cache: GPUResourceCache) {
         self.layout = layout
+        self.material = material.id
         samplers = MapRole.allCases.map { cache.sampler(for: $0.binding(material)) }
         doubleSided = material.doubleSided
         isBlend = material.alphaMode == .blend
         if case .mask = material.alphaMode { isCutout = true } else { isCutout = false }
         uniforms = Self.uniforms(material, layout: layout, roles: MapRole.allCases)
         isPlain = layout.closure.w <= 0 && layout.closure.x <= 0 && material.surfacePattern.shaderCode == 0 && material.clearcoatFactor <= 0
-            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil
+            && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil && layout.pointColor.z == 0
         baseColorUniforms = Self.uniforms(material, layout: layout, roles: [.base])
     }
 
