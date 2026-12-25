@@ -183,15 +183,15 @@ struct HairLayerGrowth {
         }
         for _ in 0..<max(0, layer.strays) {
             var fine = layer
-            (fine.bend, fine.taper, fine.thickness, fine.shine, fine.depth) = (layer.bend + 0.5, 0.95, 0.010, 0, 0)
-            lock(middle, fine, off: next() * layer.spread * 1.4, low: -layer.thickness * 0.8, share: next(0.8...1.08), wide: next(0.012...0.019), away: next() * 0.10, lift: next(0.01...0.07), isUnder: false, isFree: isFree)
+            (fine.bend, fine.taper, fine.thickness, fine.shine, fine.depth) = (layer.bend + 0.15, 0.85, 0.012, 0, 0)
+            lock(middle, fine, off: next() * layer.spread * 1.4, low: -layer.thickness * 0.8, share: next(0.8...1.08), wide: next(0.012...0.019), away: next() * 0.06, lift: next(0.01...0.05), isUnder: false, isFree: isFree)
         }
     }
 
     /// One lock beside a guide. `away` is how far its tip leaves the guide to the side, and `lift` how far out.
     private mutating func lock(_ middle: HairCurve, _ layer: HairLayer, off: Double, low: Double, share: Double, wide: Double, away: Double = 0, lift: Double = 0, isUnder: Bool, isFree: Bool) {
         let phase = next(0...(2 * .pi)), sway = next() * layer.mess * 0.03, hand = next() < 0 ? -1.0 : 1, long = middle.length * share
-        let turns = max(1, long * 1.8) * (1 + layer.curl), steps = max(8, Int(long * 9 + 2 * layer.bend + turns * layer.curl * 8)), fine = steps * 2
+        let turns = max(1, long * 1.8) * (1 + layer.curl), steps = max(8, Int(long * (wide < 0.03 ? 15 : 10) + 2 * layer.bend + turns * layer.curl * 8)), fine = steps * 2
         let line = (0...fine).map { i -> SIMD3<Double> in
             let t = Double(i) / Double(fine), at = middle.at(t * share), way = middle.way(t * share), out = HairLayerMesh.round(at)
             let flat = out - way * simd_dot(out, way), up = simd_length(flat) > 1e-4 ? simd_normalize(flat) : [0, 0, 1], side = simd_cross(way, up)
