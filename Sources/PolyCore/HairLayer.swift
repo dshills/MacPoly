@@ -20,6 +20,14 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
     public var taper = 0.5
     /// 0 is straight, 1 winds in ringlets.
     public var curl = 0.0
+    /// How far a lock swings to one side and back on its way, and how far it turns around itself, in turns.
+    public var bend = 0.3, twist = 0.0
+    /// Into how many points the tip of a lock divides.
+    public var split = 1
+    /// Fine strands that leave each guide and go their own way.
+    public var strays = 0
+    /// How much of the hair takes the darker tone: roots, undersides and locks that lie below others.
+    public var depth = 0.5
     /// How far the locks of a guide lie apart at the root, and how far they come together at the tip.
     public var spread = 0.05, bunch = 0.5
     /// How far the locks differ in length and place.
