@@ -54,11 +54,11 @@ def rocket(s, at, rot):
     def loop(s_, k=1.0):
         a, b, r = top(s_), low(s_), lerp(.62, 2.02, s_)
         return [((r if s_ > .001 else HULL(lerp(b, a, (1 + cos(tau * i / n)) / 2)) - .05), lerp(b, a, (1 + cos(tau * i / n)) / 2), k * (.085 - .035 * s_) * spow(sin(tau * i / n), .8)) for i in range(n)]
-    ids = m.grid([loop(i / spans) for i in range(spans + 1)], True, 0, True, True)
+    ids = m.grid([loop(i / spans) for i in range(spans + 1)], True, 0, True)
     for k in range(len(m.faces)):
         i = k % n
         if i in (0, 1, n - 2, n - 1): m.slots[k] = 1
-    m.face(ids[-1][::-1], 1)
+    m.face(ids[-1], 1)
     for t in (.36, .52, .68):
         for sign in (-1, 1):
             m.join(tube([(lerp(.62, 2.02, q) if q > .2 else .62 + 1.4 * q, lerp(low(q), top(q), t), sign * (.090 - .035 * q) * (4 * t * (1 - t)) ** .42) for q in (.16 + .74 * i / 12 for i in range(13))], .010, 5), slot=2)
