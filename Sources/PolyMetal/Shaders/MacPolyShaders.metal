@@ -3733,7 +3733,8 @@ inline ClearLine clearLine(constant FrameUniforms& frame, float3 from, float3 al
 inline bool clearHides(constant FrameUniforms& frame, ClearLine line, float2 uv, float z) {
     if (z >= 1.0f) return false;
     float3 s = clearToWorld(frame, uv, z);
-    return dot(s - line.enter, line.outward) > 1e-3f * length(line.enter) && length(s) < line.room;
+    // Water often reaches exactly to the top of its bank, which then lies in the same plane.
+    return dot(s - line.enter, line.outward) > -2e-3f * length(line.enter) && length(s) < line.room;
 }
 
 // Where a line first passes behind something solid in the picture, between `before` and `t`. Negative when it doesn't.
@@ -3795,9 +3796,11 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     bool gone = false, hidden = false;
     const float3 outward = front ? flatN : float3(0.0f);
     float room = length(P);
+    float3 bent = -V;
     // A single sheet has no far side, and light goes straight on.
     if (front && zOut < 1.0f && zOut > place.z && abs(exitNormal.sample(point, here).w - owner) < 0.5f) {
         float3 inside = refract(-V, N, 1.0f / ior);
+        bent = inside;
         float thick = distance(clearToWorld(frame, here, zOut), P);
         from = P + inside * thick;
         float3 out = exitNormal.sample(point, here).xyz;
@@ -3838,7 +3841,9 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     // Walk on from there in growing steps until the way passes behind something in the picture.
     const ClearLine onward = clearLine(frame, from, leave, P, outward, room);
     float before = 0.0f;
-    for (uint i = 1u; i <= 18u && reach < 0.0f && !gone; ++i) {
+    // A way that ends behind the bank leads into it, not out into the open.
+    const bool ends = hidden;
+    for (uint i = 1u; i <= 18u && reach < 0.0f && !gone && !ends; ++i) {
         float t = unit * (pow(1.55f, float(i)) - 1.0f);
         reach = clearMeet(frame, behindDepth, point, onward, before, t, unit, gone, hidden);
         before = t;
@@ -3848,25 +3853,49 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
         float t = (scene.ground.x - from.y) / leave.y;
         if (t > 0.0f) reach = t;
     }
-    // Where the bent view ends behind the bank, the picture doesn't hold what it would show. The unbent view shows the same
-    // floor a little farther on. Toward the bank one goes over into the other, so that no edge shows.
+    // Where the bent view ends behind the bank, the picture doesn't hold what it meets. Take it that the floor lies as deep
+    // there as right behind this point.
     const float hereDepth = behindDepth.sample(point, here);
-    float straight = hidden && reach < 0.0f && hereDepth < 1.0f ? 1.0f : 0.0f;
-    if (straight > 0.0f) {
-        reach = distance(clearToWorld(frame, here, hereDepth), P);
+    if (hidden && reach < 0.0f && hereDepth < 1.0f) {
+        const float3 straight = clearToWorld(frame, here, hereDepth) - P;
+        const float sinks = dot(bent, outward), down = dot(straight, outward);
+        const bool sure = sinks < -0.05f && down < 0.0f;
         from = P;
-        leave = -V;
+        leave = sure ? bent : -V;
+        reach = sure ? min(down / sinks, 2.0f * length(straight)) : length(straight);
     }
     float4 clip = reach >= 0.0f ? frame.viewProjMatrix * float4(from + leave * reach, 1.0f) : frame.viewProjMatrix * float4(leave, 0.0f);
     if (clip.w <= 1e-5f) return float4(0.0f);
     float2 at = clearToScreen(frame, clip).xy;
     const float2 wanted = at;
     if (reach >= 0.0f) {
-        // Near the edge of the picture the view bends less and less. All that lies outside would come from the outermost row,
-        // which draws every stone there as one long column.
+        // Near a bank and near the edge of the picture the view bends less and less, half as fast as they come closer. So every
+        // point still looks at a place of its own: nothing shows twice, and nothing is drawn out into a column.
         const float2 bend = at - here;
-        const float2 room = select((select(float2(0.0f), float2(1.0f), bend > 0.0f) - here) / bend, float2(2.0f), abs(bend) < 1e-6f);
-        at = clamp(here + bend * saturate(0.5f * min(room.x, room.y)), 0.5f / size, 1.0f - 0.5f / size);
+        const float2 room = select((select(float2(0.0f), float2(1.0f), bend > 0.0f) - here) / bend, float2(1e6f), abs(bend) < 1e-6f);
+        float open = min(room.x, room.y);
+        const bool looks = front && length(bend * size) > 1.0f;
+        if (looks) {
+            const float pace = 0.125f;
+            uint run = 0u;
+            for (uint i = 1u; i <= 19u && pace * float(i) < open; ++i) {
+                const float2 q = here + bend * (pace * float(i));
+                if (!clearHides(frame, onward, q, behindDepth.sample(point, q))) { run = 0u; continue; }
+                // A blade of grass is no bank.
+                if (++run < 3u) continue;
+                float near = pace * float(i - 3u), far = pace * float(i - 2u);
+                for (uint k = 0u; k < 5u; ++k) {
+                    const float middle = 0.5f * (near + far);
+                    const float2 m = here + bend * middle;
+                    if (clearHides(frame, onward, m, behindDepth.sample(point, m))) far = middle; else near = middle;
+                }
+                open = near;
+                break;
+            }
+        }
+        at = clamp(here + bend * saturate(0.5f * open), 0.5f / size, 1.0f - 0.5f / size);
+        // Beside grass in front of the water, never on it.
+        for (uint k = 0u; k < 8u && looks && clearHides(frame, onward, at, behindDepth.sample(point, at)); ++k) at = mix(at, here, 0.12f);
     } else if (!clearOnScreen(at)) {
         return float4(0.0f);
     }
@@ -3882,24 +3911,7 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     float3 up = float3(frame.viewProjMatrix[0].y, frame.viewProjMatrix[1].y, frame.viewProjMatrix[2].y);
     float pixels = reach >= 0.0f ? spread * length(up) * 0.5f * size.y / clip.w : kGlassBlur * roughness * roughness * length(up) * 0.5f * size.y;
     const float blur = scene.ground.w * log2(max(2.0f * pixels, 1.0f));
-    const float2 way = at - here;
-    if (front && reach >= 0.0f && straight <= 0.0f && hereDepth < 1.0f && length(way * size) > 1.0f) {
-        const float ahead = 1.6f;
-        float2 q = here + way * ahead;
-        if (clearHides(frame, onward, at, behindDepth.sample(point, at))) {
-            straight = 1.0f;
-        } else if (clearOnScreen(q) && clearHides(frame, onward, q, behindDepth.sample(point, q))) {
-            float open = 1.0f, shut = ahead;
-            for (uint k = 0u; k < 5u; ++k) {
-                float middle = 0.5f * (open + shut);
-                q = here + way * middle;
-                if (clearHides(frame, onward, q, behindDepth.sample(point, q))) shut = middle; else open = middle;
-            }
-            straight = 1.0f - smoothstep(1.0f, ahead, open);
-        }
-    }
-    float3 seen = behind.sample(smooth, at, level(blur)).rgb;
-    if (straight > 0.0f) seen = mix(seen, behind.sample(smooth, here, level(blur)).rgb, straight);
+    const float3 seen = behind.sample(smooth, at, level(blur)).rgb;
     return float4(seen, sure);
 }
 
