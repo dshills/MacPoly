@@ -52,7 +52,15 @@ struct StrapMesh {
             func way(_ a: Int, _ b: Int, _ c: Int) -> V { simd_cross(points[corners[b]] - points[corners[a]], points[corners[c]] - points[corners[a]]) }
             func fits(_ a: V, _ b: V) -> Double { let size = simd_length(a) * simd_length(b); return size > 0 ? simd_dot(a, b) / size : -1 }
             let one = fits(way(0, 1, 2), way(0, 2, 3)), other = fits(way(1, 2, 3), way(1, 3, 0))
-            if min(one, other) < 0.2 {
+            // A mesh is checked as seen along the main axis nearest to the way a face looks. From there each half has to look the same way too.
+            func clear(_ a: V, _ b: V) -> Bool {
+                let whole = a + b, sizes = simd_abs(whole), most = sizes.max()
+                return (0..<3).allSatisfy { axis in
+                    let side = whole[axis] < 0 ? -1.0 : 1.0
+                    return sizes[axis] < most * 0.99 || a[axis] * side > simd_length(a) * 0.05 && b[axis] * side > simd_length(b) * 0.05
+                }
+            }
+            if min(one, other) < 0.2 || !clear(way(0, 1, 2), way(0, 2, 3)) && !clear(way(1, 2, 3), way(1, 3, 0)) {
                 for t in one >= other ? [[0, 1, 2], [0, 2, 3]] : [[1, 2, 3], [1, 3, 0]] where simd_length(way(t[0], t[1], t[2])) > 1e-14 {
                     face(t.map { corners[$0] }, stuff, soft: soft, uv: uv.map { marks in t.map { marks[$0] } })
                 }

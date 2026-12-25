@@ -12,7 +12,7 @@ extension StrapMesh {
             var legs = [Int: Double]()
             for share in [0.5, 0.9] {
                 let p = hook.place + down * share
-                guard let away = surface.outward(from: p, along: out, within: long) else { continue }
+                guard let away = surface.outward(from: p, along: out, within: long * 2) else { continue }
                 let behind = surface.pull(near: p + out * away)
                 for k in 0..<4 where behind.weights[k] > 0 && surface.body.legSides.contains(where: { $0.contains(Int(behind.jointIndices[k])) }) {
                     legs[Int(behind.jointIndices[k]), default: 0] += Double(behind.weights[k]) / 2

@@ -206,6 +206,22 @@ final class StrapTests: XCTestCase {
         }
     }
 
+    func testABentFaceIsSplitWhereTheMeshCheckWouldRefuseIt() throws {
+        // A corset over this shirt without trousers once had a face that looked crossed along a main axis.
+        let start = DocumentSnapshot.makeEmpty(name: "Gear"), id = ObjectID()
+        var scene = try apply(start.characterCommand(CharacterBody(.realistic, detail: .medium), name: "Hero", objectID: id, at: .zero, turn: 0, moves: .init(moves: [])).command, start)
+        scene = try apply(scene.dressCommand([Garment(.shirt), Garment(.boots, looseness: 0.2, length: 1.1)], on: id).command, scene)
+        for set in StrapSet.allCases where set != .cuffs { scene = try apply(scene.strapSetCommand(set, on: id).command, scene) }
+        for detail in [0.5, 2] {
+            var corset = Strap.usual(.corset, .init(around: .waist, height: 0.85))
+            corset.detail = detail
+            for height in stride(from: 0.4, through: 1, by: 0.15) {
+                corset.route.height = height
+                XCTAssertNoThrow(try scene.strapCommand(corset, on: id), "height \(height), detail \(detail)")
+            }
+        }
+    }
+
     func testStrapsCountTheirHeightAlongTheCorset() throws {
         let (bare, id) = try figure()
         func level(_ height: Double, corset at: Double) throws -> Double {
