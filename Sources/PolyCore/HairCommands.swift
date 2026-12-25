@@ -70,20 +70,25 @@ public extension DocumentSnapshot {
         let painted = paintedHair(of: wearer)
         func own(_ slot: Int) -> MaterialResource? { slots.indices.contains(slot) ? slots[slot].flatMap { materials[$0] } : nil }
         let isCard = style.finish == .cards, current = own(0)
-        let sharesPainted = !isCard && painted != nil && (current == nil || current?.id == painted?.id || current?.baseColorTexture != nil)
-        // Drawn hair starts with clean tones and ink lines. Its locks carry their own light, so the look adds none.
+        // Cards show strands, and drawn hair shows the lines of a pen.
+        let picture = isCard ? HairPicture.image : style.layers != nil ? HairLinePicture.image : nil
+        if picture == nil, isCard || style.layers != nil { throw PolyCoreError.invalidOperation("The picture of strands could not be drawn.") }
+        func shows(_ material: MaterialResource) -> Bool { material.baseColorTexture.flatMap { images[$0.imageID]?.sha256 } == picture?.sha256 }
+        let sharesPainted = picture == nil && painted != nil && (current == nil || current?.id == painted?.id || current?.baseColorTexture != nil)
+        // Drawn hair starts with clean tones and ink lines.
         let isDrawn = style.layers != nil, turnsDrawn = isDrawn && before?.hair?.layers == nil
         func look(_ preset: AnimeLook.Preset, isPattern: Bool = false) -> AnimeLook? {
             guard isDrawn else { return nil }
             var look = AnimeLook(preset)
-            if preset == .hair { look.shine = .none }
+            // One light is enough: painted on the locks, or from the look.
+            if preset == .hair, made.hasShine || isPattern { look.shine = .none }
             // The band of light and the dark lines in a braid are painted on the locks and have no outline.
             if isPattern { look.borders = false }
             return look
         }
         // A scalp that follows the palette by itself keeps doing so, unless a new color was chosen or the hair has its material.
         let tints = isChosen || sharesPainted || painted.flatMap { palette?.slot(of: $0.id) } == nil
-        let inksPainted = turnsDrawn && sharesPainted && painted?.anime == nil
+        let inksPainted = turnsDrawn && painted != nil && painted?.anime == nil
         if var painted, tints && painted.baseColorFactor != tint || painted.ior == 1.5 || inksPainted {
             if tints { painted.baseColorFactor = tint }
             painted.ior = Self.hairShine
@@ -92,7 +97,7 @@ public extension DocumentSnapshot {
         }
         var hair: MaterialID?
         if sharesPainted { hair = painted?.id }
-        else if var current, current.id != painted?.id, (current.baseColorTexture != nil) == isCard {
+        else if var current, current.id != painted?.id, shows(current) {
             let inks = turnsDrawn && current.anime == nil
             if current.baseColorFactor != tint || inks {
                 current.baseColorFactor = tint
@@ -103,14 +108,12 @@ public extension DocumentSnapshot {
         } else {
             var material = MaterialResource(name: "\(figure.name) \(isCard ? "Hair Cards" : "Hair")", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: isCard ? 0.8 : 0.85, ior: Self.hairShine)
             material.anime = look(.hair)
-            if isCard {
-                guard let picture = HairPicture.image else { throw PolyCoreError.invalidOperation("The picture of strands could not be drawn.") }
+            if let picture {
                 let known = images.values.filter { $0.sha256 == picture.sha256 }.min { $0.id.uuidString < $1.id.uuidString }
                 let image = known ?? ImageResource(name: picture.name, sha256: picture.sha256, format: picture.format, width: picture.width, height: picture.height, encodedBytes: picture.encodedBytes)
                 if known == nil { commands.append(.addImage(image: image)) }
                 material.baseColorTexture = TextureBinding(imageID: image.id)
-                material.alphaMode = .mask(cutoff: 0.4)
-                material.doubleSided = true
+                if isCard { (material.alphaMode, material.doubleSided) = (.mask(cutoff: 0.4), true) }
             }
             commands.append(.createMaterial(material: material))
             hair = material.id
