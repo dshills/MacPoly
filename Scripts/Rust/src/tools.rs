@@ -5229,6 +5229,10 @@ pub struct CharacterRuffleTool<'a> {
     pub character: &'a str,
     /// Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
     pub bloomers: Option<bool>,
+    /// How far down the thighs the bloomers under a skirt reach, where 1 is usual. Longer ones cover more when a skirt flies up. 0.8 to 1.9.
+    pub bloomers_length: Option<f64>,
+    /// How wide a border in the second color runs along the hem, and along the open edges of a coat or an overskirt. 0 leaves it out. 0.0 to 1.0.
+    pub border: Option<f64>,
     /// The cloth, such as #f0e6d2.
     pub color: Option<&'a str>,
     /// Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.
@@ -5281,7 +5285,7 @@ pub struct CharacterRuffleTool<'a> {
     pub stiffness: Option<f64>,
     /// A line of stitches above the edge.
     pub stitches: Option<bool>,
-    /// Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs.
+    /// Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds, coatTails has a split behind. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, coatTails, collar, sleeves, cuffs.
     pub style: Option<&'a str>,
     /// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
     pub swing: Option<f64>,
@@ -5291,8 +5295,10 @@ pub struct CharacterRuffleTool<'a> {
     pub symbol_rows: Option<f64>,
     /// How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
     pub symbol_size: Option<f64>,
-    /// Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
+    /// Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1), size (0.3 to 2) and, if you like, width (0.4 to 1.5, 1 is usual), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
     pub symbols: Option<&'a [&'a str]>,
+    /// Splits a single layer behind into two tails, like those of a coat: how far up the split goes. Points then gives each tail one tip. 0.0 to 0.9.
+    pub tails: Option<f64>,
     /// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
     pub top: Option<f64>,
     /// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
@@ -5307,6 +5313,8 @@ impl Fields for CharacterRuffleTool<'_> {
         out.field("action", &self.action);
         out.field("character", &self.character);
         out.optional("bloomers", &self.bloomers);
+        out.optional("bloomersLength", &self.bloomers_length);
+        out.optional("border", &self.border);
         out.optional("color", &self.color);
         out.optional("creases", &self.creases);
         out.optional("depth", &self.depth);
@@ -5339,6 +5347,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("symbolRows", &self.symbol_rows);
         out.optional("symbolSize", &self.symbol_size);
         out.optional("symbols", &self.symbols);
+        out.optional("tails", &self.tails);
         out.optional("top", &self.top);
         out.optional("triangles", &self.triangles);
         out.optional("trim", &self.trim);

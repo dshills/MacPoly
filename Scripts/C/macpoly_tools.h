@@ -3765,6 +3765,8 @@ typedef struct {
     const char *action; /* Required. add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. One of: add, change, remove, list. */
     const char *character; /* Required. Name or UUID of the character, its armature or something it wears. */
     mp_flag bloomers; /* Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
+    mp_number bloomers_length; /* How far down the thighs the bloomers under a skirt reach, where 1 is usual. Longer ones cover more when a skirt flies up. 0.8 to 1.9. */
+    mp_number border; /* How wide a border in the second color runs along the hem, and along the open edges of a coat or an overskirt. 0 leaves it out. 0.0 to 1.0. */
     const char *color; /* The cloth, such as #f0e6d2. */
     mp_number creases; /* Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0. */
     mp_number depth; /* How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
@@ -3791,12 +3793,13 @@ typedef struct {
     mp_number start; /* How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
     mp_number stiffness; /* For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0. */
     mp_flag stitches; /* A line of stitches above the edge. */
-    const char *style; /* Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, collar, sleeves, cuffs. */
+    const char *style; /* Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds, coatTails has a split behind. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, coatTails, collar, sleeves, cuffs. */
     mp_number swing; /* For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
     mp_number swirl; /* How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
     mp_number symbol_rows; /* 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0. */
     mp_number symbol_size; /* How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4. */
-    mp_texts symbols; /* Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones. */
+    mp_texts symbols; /* Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1), size (0.3 to 2) and, if you like, width (0.4 to 1.5, 1 is usual), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones. */
+    mp_number tails; /* Splits a single layer behind into two tails, like those of a coat: how far up the split goes. Points then gives each tail one tip. 0.0 to 0.9. */
     mp_number top; /* How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
     mp_integer triangles; /* The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
     const char *trim; /* Lace and stitches, such as #fff8e8. */
@@ -3808,6 +3811,8 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_text(&w, "action", settings.action);
     mp_set_text(&w, "character", settings.character);
     mp_set_flag(&w, "bloomers", settings.bloomers);
+    mp_set_number(&w, "bloomersLength", settings.bloomers_length);
+    mp_set_number(&w, "border", settings.border);
     mp_set_text(&w, "color", settings.color);
     mp_set_number(&w, "creases", settings.creases);
     mp_set_number(&w, "depth", settings.depth);
@@ -3840,6 +3845,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "symbolRows", settings.symbol_rows);
     mp_set_number(&w, "symbolSize", settings.symbol_size);
     mp_set_texts(&w, "symbols", settings.symbols);
+    mp_set_number(&w, "tails", settings.tails);
     mp_set_number(&w, "top", settings.top);
     mp_set_integer(&w, "triangles", settings.triangles);
     mp_set_text(&w, "trim", settings.trim);
