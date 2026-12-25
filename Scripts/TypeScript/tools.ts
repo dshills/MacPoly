@@ -2926,7 +2926,7 @@ export interface CharacterHandsTool {
   readonly frame?: number;
   /** Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
   readonly grip?: string;
-  /** The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
+  /** The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
   readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
   /** Which hand. Default both. With grip, a hand that is not near the object only takes the pose. */
   readonly side?: "left" | "right" | "both";
@@ -2936,7 +2936,7 @@ export interface CharacterHandsTool {
   readonly thumb?: number;
   /** A second pose to blend with. */
   readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
-  /** With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
+  /** With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers. */
   readonly wrist?: boolean;
 }
 

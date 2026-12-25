@@ -4958,7 +4958,7 @@ pub struct CharacterHandsTool<'a> {
     pub frame: Option<i64>,
     /// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
     pub grip: Option<&'a str>,
-    /// The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+    /// The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
     pub pose: Option<&'a str>,
     /// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
     pub side: Option<&'a str>,
@@ -4968,7 +4968,7 @@ pub struct CharacterHandsTool<'a> {
     pub thumb: Option<f64>,
     /// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
     pub toward: Option<&'a str>,
-    /// With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+    /// With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers.
     pub wrist: Option<bool>,
 }
 impl Fields for CharacterHandsTool<'_> {
