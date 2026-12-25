@@ -62,7 +62,7 @@ public enum AdditionalExchange {
                          native: [.geometry, .normals, .uvSets, .colors, .skin, .morph, .instances, .hierarchy],
                          partial: [.animation, .timing, .materials, .alpha, .cameras],
                          notes: ["Binary FBX 7.4 scene with cameras, bones, skin weights, blend shapes, sampled clips, detail levels and collision for game engines. A chosen frame freezes the pose.",
-                                 "Materials carry base color, normal and emission. Lights are omitted."], available: true)
+                                 "Materials carry base color, normal and emission. Roughness, metal and occlusion pictures go beside the file, packed for the engine. Lights are omitted."], available: true)
         }
         if format == .fbx {
             return .init(format: format, direction: direction, units: "UnitScaleFactor", axes: "Any, converted to right handed +Y up",
@@ -262,12 +262,16 @@ public enum AdditionalExchange {
                              expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil,
                              joinsColors: Bool = false) throws -> ExchangeConversionReport {
         if format == .fbx {
-            let export = fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors)
+            var export = fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors)
             if export.report.isBlocked { throw ExchangeError.blocked(export.report) }
             let missing = export.report.requiredLossCodes.subtracting(approved)
             if !missing.isEmpty { throw ExchangeError.unapprovedLosses(missing, export.report) }
-            try ExchangeFiles(url).publish(try export.scene.encoded(), resources: export.files, overwrite: overwrite)
-            return export.report
+            let output = try ExchangeFiles(url)
+            try export.addSurfacePictures(folder: output.prefix)
+            try output.publish(try export.scene.encoded(), resources: export.files, overwrite: overwrite)
+            var report = export.report
+            if !export.files.isEmpty { report.filesBeside = export.files.keys.sorted().map { output.prefix + $0 } }
+            return report
         }
         if format == .abc {
             let export = alembic(snapshot, selection, frame, expandObjectSelection)

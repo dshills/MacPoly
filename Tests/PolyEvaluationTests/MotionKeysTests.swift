@@ -284,6 +284,19 @@ final class MotionKeysTests: XCTestCase {
         try proves(s.doc, [goal.id, h.hero], clip: s.clip.id, thins: false)
     }
 
+    /// The foot tilts with the hills that its goal rides over. First only the goal turns into keys, then the leg as well.
+    func testAFootThatTiltsWithTheGround() throws {
+        var walker = FootTiltTests.Walker(ground: try Self.hills(), at: Transform(scale: [1, 0.2, 1]))
+        try walker.plant(way: .ride)
+        XCTAssertNotNil(walker.joints.ikConstraints.first?.flatTurn)
+        let start = try XCTUnwrap(walker.doc.objects[walker.goal]).transform.translation
+        walker.move(.objectTranslation(walker.goal), [(0, .vec3(start + [0, 0, -0.3])), (24, .vec3(start + [0.1, 0.12, 0])), (48, .vec3(start + [0, 0, 0.4]))])
+        let clip = try XCTUnwrap(walker.doc.renderSettings.activeClipID)
+        let (after, _) = try proves(walker.doc, [walker.goal], clip: clip, frames: 0...48, thins: false)
+        XCTAssertNotNil(after.skeletons[walker.rig]?.ikConstraints.first?.flatTurn, "The foot still tilts with its goal.")
+        try proves(walker.doc, [walker.goal, walker.shoe], clip: clip, frames: 0...48, thins: false)
+    }
+
     /// Only the wheel has keys. The piston slides in a cylinder that leans, on a rod of fixed length.
     func testAPistonOnItsWheel() throws {
         var s = Stage()
@@ -339,7 +352,7 @@ final class MotionKeysTests: XCTestCase {
 
     func testTheWordsAreTheOnesOnScreenAndWaitingRulesAreLeftOut() {
         var (s, _, crate) = Stage.truck()
-        XCTAssertEqual(MotionKeys.sources(of: [crate], in: s.doc).map(\.title), ["‘Crate’ is moved by Carried By"])
+        XCTAssertEqual(MotionKeys.sources(of: [crate], in: s.doc).map(\.title), ["Constraint on ‘Crate’: Carried By"])
         s.doc.objects[crate]?.constraints = [Self.rule(.distance(.init(length: 1), to: nil))]
         XCTAssertEqual(MotionKeys.sources(of: [crate], in: s.doc), [], "Nothing is chosen to keep a distance from.")
     }

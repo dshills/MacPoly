@@ -247,9 +247,9 @@ struct ShapeKeyPanel: View {
             HStack(spacing: 8) {
                 Text(key.name).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 4)
-                Menu { actions(key) } label: { Image(systemName: "ellipsis.circle") }
+                Menu { actions(key) } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("More for \(key.name)") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("More for \(key.name)").accessibilityLabel("More for \(key.name)")
+                    .help("More for \(key.name)")
             }
             HStack(spacing: 8) {
                 if tool.shapedKey(editor)?.id == key.id {

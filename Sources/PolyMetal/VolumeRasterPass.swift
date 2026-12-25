@@ -14,6 +14,7 @@ final class VolumePipelines: @unchecked Sendable {
     let shade, open: any MTLComputePipelineState
     let volumes, averaged, rested: any MTLRenderPipelineState
     let pointColors: PointColorPipelines
+    let glass: LiveGlass
 
     init(device: any MTLDevice, source: String = VolumeShaderSource.raster()) throws {
         let options = MTLCompileOptions()
@@ -32,6 +33,7 @@ final class VolumePipelines: @unchecked Sendable {
         meshConstants.setConstantValue(&plain, type: .bool, index: 2)
         let mesh = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: meshConstants)
         pointColors = PointColorPipelines(library: library)
+        glass = LiveGlass(library: library)
         func surface(cutout: Bool, blends: Bool, stage: Bool = false, simple: Bool = false) throws -> any MTLRenderPipelineState {
             let constants = MTLFunctionConstantValues()
             var cutout = cutout, stage = stage, simple = simple

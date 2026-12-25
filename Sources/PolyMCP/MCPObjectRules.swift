@@ -22,7 +22,7 @@ extension MCPToolRegistry {
         ], required: ["target"])
         return [MCPToolSchema(
             name: "object_rule_set",
-            description: "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).",
+            description: "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).",
             inputSchema: S.object(properties: [
                 "object": S.string("Name or ID of the object that the rule moves."),
                 "rule": S.string("The kind of rule. Required for a new one.", enumValues: ["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"]),
@@ -33,10 +33,10 @@ extension MCPToolRegistry {
                                 enumValues: DistanceRule.Way.allCases.map(\.rawValue) + SurfaceRule.Way.allCases.map(\.rawValue)),
                 "length": S.number("keepDistance: meters between the two origins. Default the distance at 'frame'."),
                 "slide": S.string("keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default).", enumValues: ["none", "x", "y", "z"]),
-                "gap": S.number("stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot."),
-                "level": S.number("stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0."),
-                "leans": S.boolean("stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false."),
-                "width": S.number("stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1."),
+                "gap": S.number("stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch."),
+                "level": S.number("stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was."),
+                "leans": S.boolean("stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it."),
+                "width": S.number("stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot."),
                 "headroom": S.number("stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default)."),
                 "smallest": S.vec3("limitScale: smallest scale [x, y, z]."),
                 "largest": S.vec3("limitScale: largest scale [x, y, z]."),
@@ -142,7 +142,7 @@ extension MCPToolRegistry {
         }
         if let enabled = try given.flag("enabled") { constraint.enabled = enabled }
 
-        var notes = [String]()
+        var notes = [String](), legs = [FootTilt.Leg]()
         do {
             let rule: ObjectRule
             switch kind {
@@ -159,9 +159,17 @@ extension MCPToolRegistry {
                 else if old == nil { value.length = try ObjectRuleSetup.distance(object.id, follows, in: scene, at: moment) }
                 rule = .distance(value, to: nil)
             case "stayOnSurface":
-                var value: SurfaceRule
-                if case .surface(let known, _) = old?.kind.rule { value = known } else { value = SurfaceRule() }
-                if let way = try given.choice("way", SurfaceRule.Way.self) { value.way = way }
+                var value: SurfaceRule, ground: ObjectID?
+                if case .object(let id) = follows { ground = id }
+                if case .surface(let known, let former) = old?.kind.rule {
+                    value = known
+                    if let way = try given.choice("way", SurfaceRule.Way.self) { value.way = way }
+                    value = try FootTilt.keepingHeight(value, on: ground, after: known, on: former, object.id, in: scene, at: moment)
+                } else {
+                    value = SurfaceRule(way: try given.choice("way", SurfaceRule.Way.self) ?? .rest)
+                    // The goal of a foot: its sole touches the ground and tilts with it, unless the agent wants something else.
+                    if try given.flag("leans") != false { (value, legs) = try FootTilt.planting(value, object.id, on: ground, in: scene, at: moment) }
+                }
                 if let gap = try given.number("gap") { value.gap = gap }
                 if let level = try given.number("level") { value.level = level }
                 if let leans = try given.flag("leans") { value.leans = leans }
@@ -222,7 +230,10 @@ extension MCPToolRegistry {
         } catch let error as PolyCoreError { throw fail(error.localizedDescription, "Nothing was changed.") }
 
         if old == nil { constraint = ObjectConstraint(influence: constraint.influence, kind: constraint.kind, targetBone: constraint.targetBone).enabled(constraint.enabled) }
-        let after = try await host.applyCommand(old == nil ? .addConstraint(objectID: object.id, constraint: constraint) : .updateConstraint(objectID: object.id, constraint: constraint),
+        let edit = old == nil ? DocumentCommand.addConstraint(objectID: object.id, constraint: constraint) : .updateConstraint(objectID: object.id, constraint: constraint)
+        let feet = legs.map { DocumentCommand.setIKConstraint(skeletonID: $0.rig, constraint: $0.goal) }
+        if !legs.isEmpty { notes.append("The foot of \(legs.map { "“\($0.goal.name)”" }.joined(separator: " and ")) now tilts with it. rig_add_ik can switch that off.") }
+        let after = try await host.applyCommand(feet.isEmpty ? edit : .batch(commands: [edit] + feet, label: "Add \(constraint.kind.displayName)"),
                                                 label: "\(old == nil ? "Add" : "Edit") \(constraint.kind.displayName)").snapshot
         var result = Self.ruleFields(constraint, in: after)
         result["object"] = .string(object.name)

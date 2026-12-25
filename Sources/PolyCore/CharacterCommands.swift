@@ -191,6 +191,7 @@ extension SkeletonResource {
         for i in result.ikConstraints.indices {
             result.ikConstraints[i].targetWorldPosition = spot.matrix.transformPoint(result.ikConstraints[i].targetWorldPosition)
             result.ikConstraints[i].poleTargetPosition = result.ikConstraints[i].poleTargetPosition.map(spot.matrix.transformPoint)
+            result.ikConstraints[i].flatTurn = result.ikConstraints[i].flatTurn.map { (spot.rotation * $0).normalized() ?? $0 }
         }
         result.recomputeInverseBindMatrices()
         return result

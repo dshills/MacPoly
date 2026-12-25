@@ -17,6 +17,8 @@ BUFFERS = {
     ('mesh.replace', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
     ('mesh.positions', 'fields'): {'positions': 'f64x3'},
     ('mesh.paintColors', 'fields'): {'positions': 'f64x3'},
+    ('rig.getWeights', 'result'): {'joints': 'u32', 'weights': 'f32x4'},
+    ('rig.setWeights', 'fields'): {'joints': 'u32', 'weights': 'f32x4', 'indices': 'u32'},
 }
 
 
@@ -270,6 +272,14 @@ class Commands:
         """Protects the weights of a bone from changes, or frees them."""
         return self.command('rig.lockBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "locked": locked})
 
+    def rig_get_weights(self, *, id: str) -> dict:
+        """Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0."""
+        return self.command('rig.getWeights', **{"id": id})
+
+    def rig_set_weights(self, *, id: str, skeleton_id: str, bones: Sequence[str], joints: Sequence[int], weights: Sequence[float], indices: Sequence[int] | None = None) -> dict:
+        """Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point."""
+        return self.command('rig.setWeights', **{"id": id, "skeletonID": skeleton_id, "bones": bones, "joints": joints, "weights": weights, "indices": indices})
+
     def rig_parent_bone(self, *, skeleton_id: str, bone_id: str, parent_bone_id: str | None = None) -> dict:
         """Puts a bone under another bone without moving it. Leave parentBoneID out for a root bone."""
         return self.command('rig.parentBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "parentBoneID": parent_bone_id})
@@ -411,11 +421,11 @@ class Commands:
         return self.command('palette.edit', **{"collect": collect, "swatches": swatches, "looks": looks, "look": look, "links": links, "fills": fills, "remove": remove})
 
     def textures_combine(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own."""
+        """Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object."""
         return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
 
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
+        """Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}."""
         return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
 
     def textures_bake_light(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
@@ -789,6 +799,7 @@ MATERIAL_SETTINGS = {
     'sheen_roughness': 'sheenRoughness',
     'transmission': 'transmission',
     'ior': 'ior',
+    'tint_depth': 'tintDepth',
     'dispersion': 'dispersion',
     'iridescence': 'iridescence',
     'iridescence_thickness_nm': 'iridescenceThicknessNM',

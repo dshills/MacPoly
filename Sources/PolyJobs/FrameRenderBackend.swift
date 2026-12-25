@@ -427,6 +427,7 @@ public final class MockFrameRenderBackend: FrameRenderBackend {
         feedDouble(packet.environment.backgroundColor.z)
         feedDouble(packet.environment.exposureStops)
         feedDouble(packet.environment.ambientIntensity)
+        if let sky = packet.environment.sunSky { feedString(sky.fingerprint) }
 
         // Lights
         feedInt64(Int64(packet.lights.count))
@@ -437,6 +438,7 @@ public final class MockFrameRenderBackend: FrameRenderBackend {
             feedDouble(light.linearColor.x); feedDouble(light.linearColor.y); feedDouble(light.linearColor.z)
             feedDouble(light.intensity)
             feedInt64(light.renderVisible ? 1 : 0)
+            if light.shaping != .standard { feedString(light.shaping.fingerprint) }
         }
 
         // Instances and evaluated mesh hashes

@@ -343,16 +343,22 @@ pub struct BuildingAddTool<'a> {
     pub balconies: Option<f64>,
     /// Depth in meters. By default 8.
     pub depth: Option<f64>,
+    /// Color of the front door, \[r,g,b,a\] from 0 to 1. By default \[0.02, 0.12, 0.1, 1\].
+    pub door_color: Option<&'a [f64]>,
     /// Number of floors. By default 5.
     pub floors: Option<i64>,
     /// Windows in a row on the front and back. By default 5.
     pub front: Option<i64>,
+    /// Color of windows without light, \[r,g,b,a\] from 0 to 1. By default \[0.03, 0.055, 0.09, 1\].
+    pub glass_color: Option<&'a [f64]>,
     /// Color of the ground floor, \[r,g,b,a\] from 0 to 1. By default \[0.33, 0.29, 0.23, 1\].
     pub ground_color: Option<&'a [f64]>,
     /// Height of one floor in meters. By default 3.2.
     pub height: Option<f64>,
     /// Share of the windows that are lit, 0 to 1. By default 0.35.
     pub lights: Option<f64>,
+    /// Color of lit windows, \[r,g,b,a\] from 0 to 1. By default \[1, 0.62, 0.2, 1\].
+    pub lit_color: Option<&'a [f64]>,
     /// Name of the new object. By default Building.
     pub name: Option<&'a str>,
     /// Panes of glass side by side in a window. By default 2.
@@ -361,6 +367,8 @@ pub struct BuildingAddTool<'a> {
     pub panes_down: Option<i64>,
     /// Where the middle of its ground floor stands, \[x,y,z\] in meters. By default the origin.
     pub position: Option<Vector>,
+    /// Color of the roof, \[r,g,b,a\] from 0 to 1. By default \[0.07, 0.07, 0.08, 1\].
+    pub roof_color: Option<&'a [f64]>,
     /// Another number puts balconies and lights elsewhere. By default 4.
     pub seed: Option<i64>,
     /// Windows in a row on each side. By default 3.
@@ -382,15 +390,19 @@ impl Fields for BuildingAddTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.optional("balconies", &self.balconies);
         out.optional("depth", &self.depth);
+        out.optional("doorColor", &self.door_color);
         out.optional("floors", &self.floors);
         out.optional("front", &self.front);
+        out.optional("glassColor", &self.glass_color);
         out.optional("groundColor", &self.ground_color);
         out.optional("height", &self.height);
         out.optional("lights", &self.lights);
+        out.optional("litColor", &self.lit_color);
         out.optional("name", &self.name);
         out.optional("panesAcross", &self.panes_across);
         out.optional("panesDown", &self.panes_down);
         out.optional("position", &self.position);
+        out.optional("roofColor", &self.roof_color);
         out.optional("seed", &self.seed);
         out.optional("side", &self.side);
         out.optional("simple", &self.simple);
@@ -783,6 +795,21 @@ impl Fields for MaterialRealSizeTool<'_> {
         out.optional("spread", &self.spread);
         out.optional("turn", &self.turn);
         out.optional("uvMeters", &self.uv_meters);
+    }
+}
+
+/// The settings of `Tools::material_relief`.
+#[derive(Clone, Copy, Default)]
+pub struct MaterialReliefTool<'a> {
+    /// Leave out to check every material with bumps. Required with turn.
+    pub materials: Option<&'a [&'a str]>,
+    /// Turn the bumps of these materials around, whatever their pictures show.
+    pub turn: Option<bool>,
+}
+impl Fields for MaterialReliefTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("materials", &self.materials);
+        out.optional("turn", &self.turn);
     }
 }
 
@@ -1500,6 +1527,8 @@ impl Fields for TextureSetTool<'_> {
 /// The settings of `Tools::detail_bake`.
 #[derive(Clone, Copy, Default)]
 pub struct DetailBakeTool<'a> {
+    /// Instead of pairs: a low-poly object whose bake should be made again with the same detailed models and settings, such as after its mesh changed. All objects of that bake are renewed. Takes no other settings.
+    pub again: Option<&'a str>,
     /// Give rings, frames and curved pieces extra seams in the new UV map when that leaves much less of the images empty (default true). The mesh stays as it is.
     pub cut: Option<bool>,
     /// How far from the low-poly surface to look for detail, in meters before the object's scale. By default it follows each object's size.
@@ -1512,7 +1541,7 @@ pub struct DetailBakeTool<'a> {
     pub name: Option<&'a str>,
     /// Rays for each occlusion pixel, 4 to 256 (default 32).
     pub occlusion_samples: Option<i64>,
-    /// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one.
+    /// Give all low-poly objects a new shared UV map first. By default true for several objects and false for one. Also takes apart faces that lie on each other in a UV map, which overlappingObjects in the result names.
     pub pack: Option<bool>,
     /// Pixels kept free around each piece, 1 to 64 (default 8).
     pub padding: Option<i64>,
@@ -1525,6 +1554,7 @@ pub struct DetailBakeTool<'a> {
 }
 impl Fields for DetailBakeTool<'_> {
     fn write(&self, out: &mut Writer) {
+        out.optional("again", &self.again);
         out.optional("cut", &self.cut);
         out.optional("distance", &self.distance);
         out.optional("maps", &self.maps);
@@ -1544,6 +1574,8 @@ impl Fields for DetailBakeTool<'_> {
 pub struct LightBakeTool<'a> {
     /// 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
     pub objects: &'a [&'a str],
+    /// Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false).
+    pub again: Option<bool>,
     /// How often light passes on from surface to surface, 0 to 16 (default 3).
     pub bounces: Option<i64>,
     /// Name of the image and the UV map (default Light).
@@ -1562,6 +1594,7 @@ pub struct LightBakeTool<'a> {
 impl Fields for LightBakeTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("objects", &self.objects);
+        out.optional("again", &self.again);
         out.optional("bounces", &self.bounces);
         out.optional("name", &self.name);
         out.optional("padding", &self.padding);
@@ -1681,7 +1714,7 @@ pub struct RigWeightToolTool<'a> {
     pub strength: Option<f64>,
     /// clean: remove weights below this, default 0.01.
     pub threshold: Option<f64>,
-    /// Only these vertices. Default all.
+    /// Only these vertices. IDs start at 1. Default all.
     pub vertex_i_ds: Option<&'a [usize]>,
 }
 impl Fields for RigWeightToolTool<'_> {
@@ -1892,6 +1925,48 @@ impl Fields for MotionTrailsTool<'_> {
         out.optional("objects", &self.objects);
         out.optional("skeleton", &self.skeleton);
         out.optional("startFrame", &self.start_frame);
+    }
+}
+
+/// The settings of `Tools::rig_get_weights`.
+#[derive(Clone, Copy, Default)]
+pub struct RigGetWeightsTool<'a> {
+    /// Bound mesh name or UUID.
+    pub object: &'a str,
+    /// Go on behind this vertex ID, for long lists.
+    pub after: Option<i64>,
+    /// Only points that this bone moves. Name or UUID.
+    pub bone: Option<&'a str>,
+    /// 1 to 5000 points, default 500.
+    pub limit: Option<i64>,
+    /// Only these. Default all.
+    pub vertex_i_ds: Option<&'a [usize]>,
+}
+impl Fields for RigGetWeightsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("after", &self.after);
+        out.optional("bone", &self.bone);
+        out.optional("limit", &self.limit);
+        out.optional("vertexIDs", &self.vertex_i_ds);
+    }
+}
+
+/// The settings of `Tools::rig_set_weights`.
+#[derive(Clone, Copy)]
+pub struct RigSetWeightsTool<'a> {
+    /// Mesh name or UUID.
+    pub object: &'a str,
+    /// Groups of points. A later group wins.
+    pub weights: &'a Json,
+    /// Armature name or UUID. Default: the one the mesh follows.
+    pub skeleton: Option<&'a str>,
+}
+impl Fields for RigSetWeightsTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.field("weights", &self.weights);
+        out.optional("skeleton", &self.skeleton);
     }
 }
 
@@ -2932,6 +3007,153 @@ impl Fields for ObjectShatterTool<'_> {
     }
 }
 
+/// The settings of `Tools::light_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct LightEditTool<'a> {
+    /// set changes the light. inspect only reports it. One of: set, inspect.
+    pub action: &'a str,
+    /// Light name or UUID.
+    pub light: &'a str,
+    /// Whether objects block this light.
+    pub casts_shadows: Option<bool>,
+    /// Linear RGB color. The temperature multiplies it.
+    pub color: Option<Vector>,
+    /// The light falls on everything but these. An empty list means everything.
+    pub except_objects: Option<&'a [&'a str]>,
+    /// Stops, -20 to 20. Each step up doubles the light.
+    pub exposure: Option<f64>,
+    /// Name shared by lights that are mixed together after rendering. null leaves the group. `Json::Null` clears it.
+    pub group: Option<&'a Json>,
+    /// Height of an area light in meters.
+    pub height: Option<f64>,
+    /// Half angle in degrees where a spot light starts to fade.
+    pub inner_cone: Option<f64>,
+    /// Strength before exposure. 0 or more.
+    pub intensity: Option<f64>,
+    /// The light falls on these objects only. An empty list means none.
+    pub only_objects: Option<&'a [&'a str]>,
+    /// Half angle in degrees where a spot light ends, up to 90.
+    pub outer_cone: Option<f64>,
+    /// Outline of an area light. One of: rectangle, ellipse.
+    pub outline: Option<&'a str>,
+    /// Path to a PNG, JPEG, HEIC or TIFF file. A spot light projects it and an area light glows with it.
+    pub picture_path: Option<&'a str>,
+    /// How a real lamp spreads its light: Pin Spot, Downlight, Scalloped, Wide Batwing, Up and Down, Wall Washer. For point, spot and area lights. null shines evenly again. `Json::Null` clears it.
+    pub profile: Option<&'a Json>,
+    /// Path to an .ies file from a lamp maker, instead of profile.
+    pub profile_path: Option<&'a str>,
+    /// Diameter of a point or spot light in meters. Larger gives softer shadows. A bulb is 0.06, a paper lantern 0.4. 0 is hard.
+    pub size: Option<f64>,
+    /// Width of a sun in the sky in degrees, 0 to 90. The real sun is 0.53. Haze is about 5. 0 is hard.
+    pub sun_angle: Option<f64>,
+    /// Color temperature, 1700 to 20000 K. Candle 1900, bulb 2700, daylight 6500, shade 8000. null uses the color alone. `Json::Null` clears it.
+    pub temperature: Option<&'a Json>,
+    /// Width of an area light in meters.
+    pub width: Option<f64>,
+}
+impl Fields for LightEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("light", &self.light);
+        out.optional("castsShadows", &self.casts_shadows);
+        out.optional("color", &self.color);
+        out.optional("exceptObjects", &self.except_objects);
+        out.optional("exposure", &self.exposure);
+        out.optional("group", &self.group);
+        out.optional("height", &self.height);
+        out.optional("innerCone", &self.inner_cone);
+        out.optional("intensity", &self.intensity);
+        out.optional("onlyObjects", &self.only_objects);
+        out.optional("outerCone", &self.outer_cone);
+        out.optional("outline", &self.outline);
+        out.optional("picturePath", &self.picture_path);
+        out.optional("profile", &self.profile);
+        out.optional("profilePath", &self.profile_path);
+        out.optional("size", &self.size);
+        out.optional("sunAngle", &self.sun_angle);
+        out.optional("temperature", &self.temperature);
+        out.optional("width", &self.width);
+    }
+}
+
+/// The settings of `Tools::sky_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct SkyEditTool<'a> {
+    /// set uses this sky. remove goes back to the preset sky. inspect only reports it. One of: set, remove, inspect.
+    pub action: &'a str,
+    /// Direction of the sun in degrees clockwise from north. 90 is east, 270 is west.
+    pub azimuth: Option<f64>,
+    /// Date there, as YYYY-MM-DD.
+    pub date: Option<&'a str>,
+    /// Sun height in degrees above the horizon, -90 to 90. Golden hour is about 5, dusk -4. Use with or without azimuth.
+    pub elevation: Option<f64>,
+    /// 0 is mountain air, 1 a milky summer day. The default is 0.25.
+    pub haze: Option<f64>,
+    /// Place in degrees, positive to the north. Use with longitude, utcOffset, date and time.
+    pub latitude: Option<f64>,
+    /// Place in degrees, positive to the east.
+    pub longitude: Option<f64>,
+    /// Turns north clockwise from -Z, in degrees. East is +X at 0.
+    pub north: Option<f64>,
+    /// Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. `Json::Null` clears it.
+    pub sun_light: Option<&'a Json>,
+    /// Time on clocks there, as HH:MM from 00:00 to 23:59.
+    pub time: Option<&'a str>,
+    /// Hours that clocks there are ahead of UTC, with daylight saving time.
+    pub utc_offset: Option<f64>,
+}
+impl Fields for SkyEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("azimuth", &self.azimuth);
+        out.optional("date", &self.date);
+        out.optional("elevation", &self.elevation);
+        out.optional("haze", &self.haze);
+        out.optional("latitude", &self.latitude);
+        out.optional("longitude", &self.longitude);
+        out.optional("north", &self.north);
+        out.optional("sunLight", &self.sun_light);
+        out.optional("time", &self.time);
+        out.optional("utcOffset", &self.utc_offset);
+    }
+}
+
+/// The settings of `Tools::light_mix`.
+#[derive(Clone, Copy, Default)]
+pub struct LightMixTool<'a> {
+    /// inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, picture, apply.
+    pub action: &'a str,
+    /// Camera name or UUID. The shot camera by default.
+    pub camera: Option<&'a str>,
+    /// Frame. The first by default.
+    pub frame: Option<i64>,
+    /// Height in pixels.
+    pub height: Option<i64>,
+    /// Return the picture in the reply too.
+    pub include_image: Option<bool>,
+    /// Changes, one for each group. Groups that are left out stay as they are.
+    pub mixes: Option<&'a Json>,
+    /// Path of a .png or .exr file for the picture. An .exr also holds each light group.
+    pub output_path: Option<&'a str>,
+    /// Samples for each pixel, 1 to 4096. More gives less grain.
+    pub samples: Option<i64>,
+    /// Width in pixels.
+    pub width: Option<i64>,
+}
+impl Fields for LightMixTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.optional("camera", &self.camera);
+        out.optional("frame", &self.frame);
+        out.optional("height", &self.height);
+        out.optional("includeImage", &self.include_image);
+        out.optional("mixes", &self.mixes);
+        out.optional("outputPath", &self.output_path);
+        out.optional("samples", &self.samples);
+        out.optional("width", &self.width);
+    }
+}
+
 /// The settings of `Tools::scene_volume`.
 #[derive(Clone, Copy, Default)]
 pub struct SceneVolumeTool<'a> {
@@ -3484,7 +3706,7 @@ pub struct ObjectRuleSetTool<'a> {
     pub enabled: Option<bool>,
     /// The pose to go by for the distance, for followMix and for the result. Default 0.
     pub frame: Option<i64>,
-    /// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot.
+    /// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
     pub gap: Option<f64>,
     /// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
     pub goes_on: Option<bool>,
@@ -3494,11 +3716,11 @@ pub struct ObjectRuleSetTool<'a> {
     pub influence: Option<f64>,
     /// limitScale: largest scale \[x, y, z\].
     pub largest: Option<Vector>,
-    /// stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false.
+    /// stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
     pub leans: Option<bool>,
     /// keepDistance: meters between the two origins. Default the distance at 'frame'.
     pub length: Option<f64>,
-    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.
+    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
     pub level: Option<f64>,
     /// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
     pub members: Option<&'a Json>,
@@ -3516,7 +3738,7 @@ pub struct ObjectRuleSetTool<'a> {
     pub target: Option<&'a str>,
     /// keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride.
     pub way: Option<&'a str>,
-    /// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1.
+    /// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
     pub width: Option<f64>,
 }
 impl Fields for ObjectRuleSetTool<'_> {
@@ -3552,12 +3774,14 @@ impl Fields for ObjectRuleSetTool<'_> {
 pub struct GameAssetSetTool<'a> {
     /// Mesh objects to set up alike.
     pub objects: &'a [&'a str],
-    /// Collision shapes, up to 64. Replaces the present shapes, and \[\] removes them. For an arch, a hut or a chair use game_asset_hollow.
+    /// Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and \[\] removes them. For an arch, a hut or a chair use game_asset_hollow.
     pub collision: Option<&'a Json>,
     /// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
     pub hide_below: Option<f64>,
     /// LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and \[\] removes them. A good start is \[{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}\].
     pub levels: Option<&'a Json>,
+    /// How many pixels the longest side of the object covers on screen when it is closest, 16 to 8192. Decides how large its images need to be, see game_asset_textures. 0 goes back to the default of 1080.
+    pub screen_pixels: Option<i64>,
 }
 impl Fields for GameAssetSetTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -3565,6 +3789,19 @@ impl Fields for GameAssetSetTool<'_> {
         out.optional("collision", &self.collision);
         out.optional("hideBelow", &self.hide_below);
         out.optional("levels", &self.levels);
+        out.optional("screenPixels", &self.screen_pixels);
+    }
+}
+
+/// The settings of `Tools::game_asset_textures`.
+#[derive(Clone, Copy, Default)]
+pub struct GameAssetTexturesTool<'a> {
+    /// Mesh objects whose images to bring down, each with everything below it.
+    pub objects: &'a [&'a str],
+}
+impl Fields for GameAssetTexturesTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("objects", &self.objects);
     }
 }
 
@@ -3577,7 +3814,7 @@ pub struct GameAssetCheckTool<'a> {
     pub engine: Option<&'a str>,
     /// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
     pub format: Option<&'a str>,
-    /// Objects to check, each with everything below it. By default all objects with detail levels or collision.
+    /// Objects to check, each with everything below it. By default all objects with detail levels, collision, or textures or light that were baked.
     pub objects: Option<&'a [&'a str]>,
 }
 impl Fields for GameAssetCheckTool<'_> {
@@ -4469,7 +4706,7 @@ impl Fields for ObjectTransformTool<'_> {
 pub struct ObjectDuplicateTool<'a> {
     /// Object name or UUID to duplicate.
     pub object: &'a str,
-    /// List what belongs to it, such as a held sword or a horse, so the copies stay together.
+    /// More objects to copy in the same step, such as a horse beside its rider, so the copies stay together.
     pub alongside: Option<&'a [&'a str]>,
     /// Share base mesh data with source object (default false).
     pub linked: Option<bool>,
@@ -5015,7 +5252,7 @@ impl Fields for UVProjectTool<'_> {
 pub struct UVUnwrapAndPackTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Automatically mark UV seams if none exist (default true).
+    /// Mark seams if none exist, and add cuts where a piece would fold over itself (default true). With false, only the present seams count and pieces may overlap.
     pub auto_mark_seams: Option<bool>,
     /// Island gutter padding in pixels (default 4).
     pub padding_pixels: Option<i64>,
@@ -5068,6 +5305,8 @@ pub struct MaterialCreateTool<'a> {
     pub subsurface_color: Option<Vector>,
     /// Built-in surface pattern that needs no texture (default 'none'). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield.
     pub surface_pattern: Option<&'a str>,
+    /// How far light travels inside clear material until it has the base color, in scene units, so thin honey is pale and deep honey dark. 0 tints the surface once (default 0).
+    pub tint_depth: Option<f64>,
     /// Light through glass, 0 to 1.
     pub transmission: Option<f64>,
 }
@@ -5090,6 +5329,7 @@ impl Fields for MaterialCreateTool<'_> {
         out.optional("subsurface", &self.subsurface);
         out.optional("subsurfaceColor", &self.subsurface_color);
         out.optional("surfacePattern", &self.surface_pattern);
+        out.optional("tintDepth", &self.tint_depth);
         out.optional("transmission", &self.transmission);
     }
 }
@@ -5892,6 +6132,8 @@ pub struct RigAddIkTool<'a> {
     pub target_object: Option<&'a str>,
     /// World-space IK target position \[x,y,z\].
     pub target_position: Option<Vector>,
+    /// With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
+    pub tilts_with_target: Option<bool>,
     /// IK blend weight in \[0, 1\] (default 1.0).
     pub weight: Option<f64>,
 }
@@ -5905,6 +6147,7 @@ impl Fields for RigAddIkTool<'_> {
         out.optional("polePosition", &self.pole_position);
         out.optional("targetObject", &self.target_object);
         out.optional("targetPosition", &self.target_position);
+        out.optional("tiltsWithTarget", &self.tilts_with_target);
         out.optional("weight", &self.weight);
     }
 }
@@ -12842,6 +13085,11 @@ impl Tools<'_> {
         self.0.tool("material_real_size", &settings)
     }
 
+    /// Check whether bumps are inside out, and turn them around. MacPoly reads the green of a normal map as pointing down the picture (DirectX), while most downloads point it up (OpenGL), which makes bumps look like dents. Imported GLB, USD and FBX files are converted already. Use this for pictures you add yourself. Without turn it only reports the direction that each picture shows: down is right, up is inside out, and unclear means flat or too faint to tell. With turn it turns the bumps of the named materials, also where other materials share the picture, as one undoable edit.
+    pub fn material_relief(&self, settings: MaterialReliefTool) -> Result<ToolReply> {
+        self.0.tool("material_relief", &settings)
+    }
+
     /// List every material node with its purpose, sockets, settings, ranges and choices.
     pub fn material_nodes_catalog(&self, settings: MaterialNodesCatalogTool) -> Result<ToolReply> {
         self.0.tool("material_nodes_catalog", &settings)
@@ -12947,12 +13195,12 @@ impl Tools<'_> {
         self.0.tool("uv_layout_image", &settings)
     }
 
-    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. The old materials stay in the project. One undo step.
+    /// Give several textured objects one material with one shared set of images, looking the same as before, so a game draws them with one material. Packs their UV maps into a new shared one and draws color, opacity, roughness, metal, normal, occlusion and glow into it. Objects whose materials cannot be one, such as with another clear coat or transparency, get a set of their own in the same step, listed in sets. One object can be in several sets, such as a lantern whose glass and metal differ: it stays one mesh with one material slot for each set. The old materials stay in the project. One undo step.
     pub fn texture_set(&self, settings: TextureSetTool) -> Result<ToolReply> {
         self.0.tool("texture_set", &settings)
     }
 
-    /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.
+    /// Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step.
     pub fn detail_bake(&self, settings: DetailBakeTool) -> Result<ToolReply> {
         self.0.tool("detail_bake", &settings)
     }
@@ -12967,7 +13215,7 @@ impl Tools<'_> {
         self.0.tool("scene_reference_picture", &settings)
     }
 
-    /// Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Works on open meshes and meshes made of parts, and names vertices it could not solve. rig_bind_automatic_weights still gives the plain distance method.
+    /// Bind a mesh to an armature with weights that follow the shape of the mesh, so that one leg does not pull the other. Small loose parts follow what they sit on. Vertices it could not solve are named.
     pub fn rig_shape_weights(&self, settings: RigShapeWeightsTool) -> Result<ToolReply> {
         self.0.tool("rig_shape_weights", &settings)
     }
@@ -13000,6 +13248,16 @@ impl Tools<'_> {
     /// Report the path of objects and bones through a clip with key positions. Nothing is added to the document.
     pub fn motion_trails(&self, settings: MotionTrailsTool) -> Result<ToolReply> {
         self.0.tool("motion_trails", &settings)
+    }
+
+    /// Read which bones move each point of a mesh, and how much. Vertex IDs start at 1, as in the other mesh tools.
+    pub fn rig_get_weights(&self, settings: RigGetWeightsTool) -> Result<ToolReply> {
+        self.0.tool("rig_get_weights", &settings)
+    }
+
+    /// Set exact bone weights on points of a mesh, in one undo step. Other points keep theirs. To bind a mesh by hand, name the skeleton and cover all points.
+    pub fn rig_set_weights(&self, settings: RigSetWeightsTool) -> Result<ToolReply> {
+        self.0.tool("rig_set_weights", &settings)
     }
 
     /// Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
@@ -13112,6 +13370,21 @@ impl Tools<'_> {
         self.0.tool("object_shatter", &settings)
     }
 
+    /// Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
+    pub fn light_edit(&self, settings: LightEditTool) -> Result<ToolReply> {
+        self.0.tool("light_edit", &settings)
+    }
+
+    /// Light the scene with a real sun and clear sky, set by angle or by place, date and time. Use it for sunsets, noon or a real location. The sun light and the sky move together.
+    pub fn sky_edit(&self, settings: SkyEditTool) -> Result<ToolReply> {
+        self.0.tool("sky_edit", &settings)
+    }
+
+    /// Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+    pub fn light_mix(&self, settings: LightMixTool) -> Result<ToolReply> {
+        self.0.tool("light_mix", &settings)
+    }
+
     /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
     pub fn scene_volume(&self, settings: SceneVolumeTool) -> Result<ToolReply> {
         self.0.tool("scene_volume", &settings)
@@ -13167,7 +13440,7 @@ impl Tools<'_> {
         self.0.tool("object_attach_to_bone", &settings)
     }
 
-    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
     pub fn object_rule_set(&self, settings: ObjectRuleSetTool) -> Result<ToolReply> {
         self.0.tool("object_rule_set", &settings)
     }
@@ -13177,7 +13450,12 @@ impl Tools<'_> {
         self.0.tool("game_asset_set", &settings)
     }
 
-    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.
+    /// Bring down images (textures) that are too big for the size of a game asset on screen. Halves them until they have just enough points for screenPixels of game_asset_set, so the asset looks the same at its closest and takes less graphics memory. Looks at every object that shows an image and keeps it as large as the one that needs most. Leaves painted layers, shader nodes, baked light, linked libraries and images in several tiles alone. game_asset_check lists what is too big first. One undo step.
+    pub fn game_asset_textures(&self, settings: GameAssetTexturesTool) -> Result<ToolReply> {
+        self.0.tool("game_asset_textures", &settings)
+    }
+
+    /// Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, whether collision, baked textures or baked light are older than the mesh (outOfDate, with the call that renews them in warnings), how much graphics memory the images take and which are too big for the size on screen (tooBig), and with an engine or format how many materials joinColors would save. Changes and writes nothing.
     pub fn game_asset_check(&self, settings: GameAssetCheckTool) -> Result<ToolReply> {
         self.0.tool("game_asset_check", &settings)
     }
@@ -13187,7 +13465,7 @@ impl Tools<'_> {
         self.0.tool("game_asset_export", &settings)
     }
 
-    /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+    /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
     pub fn game_asset_hollow(&self, settings: GameAssetHollowTool) -> Result<ToolReply> {
         self.0.tool("game_asset_hollow", &settings)
     }
@@ -13307,7 +13585,7 @@ impl Tools<'_> {
         self.0.tool("object_transform", &settings)
     }
 
-    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own. Without alongside, its copy has empty hands.
+    /// Duplicate an object. Without offset the copy stands exactly on the original. A character gets bones and moves of its own, and brings its hair, its clothes and what is attached to it, such as a sword.
     pub fn object_duplicate(&self, settings: ObjectDuplicateTool) -> Result<ToolReply> {
         self.0.tool("object_duplicate", &settings)
     }
@@ -13387,7 +13665,7 @@ impl Tools<'_> {
         self.0.tool("uv_project", &settings)
     }
 
-    /// Unwrap mesh UVs via LSCM (with optional automatic seam marking for closed meshes) and pack UV islands cleanly.
+    /// Unwrap mesh UVs via LSCM (with optional automatic seam marking) and pack UV islands cleanly. With automatic seams, no face ends up on top of another: whatever would fold gets further cuts.
     pub fn uv_unwrap_and_pack(&self, settings: UVUnwrapAndPackTool) -> Result<ToolReply> {
         self.0.tool("uv_unwrap_and_pack", &settings)
     }
@@ -13647,7 +13925,7 @@ impl Tools<'_> {
         self.0.tool("animation_create_turntable", &settings)
     }
 
-    /// One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, normalizes texel density, and packs with clean pixel padding.
+    /// One-click Smart UV Auto-Seam, LSCM Unwrap, Texel Density Equalizer, and Island Packer: automatically detects dihedral angle seams, unwraps all islands, cuts further wherever a piece would fold over itself so that no faces overlap, normalizes texel density, and packs with clean pixel padding.
     pub fn uv_smart_unwrap(&self, settings: UVSmartUnwrapTool) -> Result<ToolReply> {
         self.0.tool("uv_smart_unwrap", &settings)
     }

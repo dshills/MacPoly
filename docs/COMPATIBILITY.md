@@ -125,6 +125,10 @@ Blender 5.3 frames cameras from MacPoly's FBX and Alembic files the same way, ex
 
 A rig whose elbows or knees aim at an object that moves has the required feature `moving-poles.v1`. Flips and weapon moves use it. Earlier versions of MacPoly refuse to open such a project. Rigs without it are written as before.
 
+A project where an object keeps a distance, stays on a surface, matches another object, follows a mix, moves in step with something or has a limit for its size has the required feature `object-rules.v1`. Orbiting a bone needs it too. Any object that follows or aims at a bone has `bone-attachments.v1`. A character whose feet tilt with the ground has `tilting-feet.v1`. All three need reader 1.17.0, and earlier versions of MacPoly refuse to open such a project. Characters posed earlier have no tilt until someone turns it on, and are written as before. In a `.blend` file, the keys of the foot hold the finished tilt, but it no longer follows its goal.
+
+A project with key sets of its own has the required feature `key-sets.v1`, needs reader 1.17.0, and earlier versions of MacPoly refuse to open it. The ready-made key sets are part of MacPoly and are not saved, so projects without own sets are written as before.
+
 Sculpt levels that follow bones have the required feature `rigged-sculpts.v1`. The file keeps the bone weights of the cage only, and MacPoly works out the rest. GLB and FBX files get the fine surface with its own weights.
 
 A figure that takes its bones along when it is moved, turned or resized has the required feature `carried-rigs.v1`. New characters and new human rigs have it. Earlier versions of MacPoly refuse to open such a project. Armatures made before stay where they are in the world, move as they did, and are written as before.
@@ -132,6 +136,8 @@ A figure that takes its bones along when it is moved, turned or resized has the 
 A figure also remembers the clip that was last shown for it, and plays it by itself while the scene shows a clip without a part for it. Such a project has the required feature `own-clips.v1`. Files for other programs hold each clip with its own keys only.
 
 Hair made from a hairstyle keeps its settings, and the project then has the required feature `hair-styles.v1`. Groomed hair with curl, frizz or a braid has `groom-shape.v1`. Earlier versions of MacPoly refuse to open such a project. Groomed hair without them is written as before.
+
+Haze and fog of the air are saved with the project, which then has the required feature `haze.v1`. Earlier versions of MacPoly refuse to open such a project. They lost the haze on saving without a word, so it has to be set again in projects saved by them. Projects without haze are written as before.
 
 Clothes from the Outfit section keep their settings, and the project then has the required feature `outfits.v1`. Earlier versions of MacPoly refuse to open such a project.
 
@@ -154,7 +160,7 @@ A project with a [material that keeps its real size](REAL_MATERIALS.md) has the 
 
 ### 2.10 Vertex groups and newer modifiers need reader 1.17.0
 
-A project with [baked light](BAKED_LIGHT.md) needs reader 1.17 with `baked-light.v1`. Other projects are written as before.
+A project with [baked light](BAKED_LIGHT.md) needs reader 1.17 with `baked-light.v1`. One with light or textures from detailed models that were baked in this version also has `bake-records.v1`, which lets MacPoly notice that a model changed after its bake. Other projects are written as before.
 
 A project with vertex groups, with a modifier that works on a part of the mesh or is left out of the 3D view, Edit mode or final renders, or with one of the newer [modifiers](MODIFIERS.md) such as Waves, Picture Relief, Build Up and Follow, has the required feature `vertex-groups.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before. Exports carry the finished shape.
 
@@ -207,6 +213,23 @@ New projects have the field `realisticSurfaces` in `scene.json` and the required
 
 An object whose Game Asset collision was fitted with **Keep Openings Free** stores the corners of each convex hull, up to 64 per hull. The project then has the required feature `hollow-collision.v1`, and earlier versions of MacPoly refuse to open it. Projects without fitted hulls are written as before.
 
+A box, sphere or capsule that follows its mesh adds the required feature `following-collision.v1`, also with reader 1.17.0. Shapes with a size set by hand, and those from earlier projects, are written as before and keep their size.
+
+A Game Asset with its own value for **Closest on screen** adds the required feature `screen-size.v1`, also with reader 1.17.0. The default of 1080 pixels is not written.
+
+### 2.19 Color by depth needs reader 1.17.0
+
+A project with a clear material whose [color depends on depth](REAL_MATERIALS.md#color-that-depends-on-depth), such as honey, has the required feature `tint-depth.v1`, and earlier versions of MacPoly refuse to open it. Other projects are written as before.
+
+- Blender files tint the surface instead, and the export report says so.
+
+### 2.20 Light settings need reader 1.17.0
+
+A light with a size, warmth, exposure, reach, group or pattern, and a sky set by the place of the sun, need the feature `light-shaping.v1`. Earlier versions of MacPoly refuse to open a project with it. Projects without these settings are written as before.
+
+- A lamp file (IES) is stored in the light itself as 181 rows of one degree. Its path is not kept.
+- The sky is stored as angles, or as a place, date and time. MacPoly works out the sun from them, so sun and sky always agree.
+
 ---
 
 ## 3. glTF 2.0 (`.glb`) Supported Subset (`IO-01`)
@@ -218,7 +241,7 @@ MacPoly exchanges self-contained binary glTF 2.0 (`.glb`) conforming to the [Khr
 | **Container** | Self-contained `.glb` with embedded buffers and PNG/JPEG images. External `.gltf` with local assets via [Exchange Profiles](PARITY_EXCHANGE.md). | Unauthorized external references. |
 | **Scene & Hierarchy** | Active scene or selected subtrees (with ancestor empties), scene order, unique names, local TRS transforms, decomposable static matrices, compatible mesh sharing, meters, +Y up. | Shear matrices (rejected). |
 | **Geometry** | `TRIANGLES` mode (indexed or non-indexed on import; indexed on export), `POSITION`, `NORMAL`, `TANGENT` (parity-aware `w`), `TEXCOORD_0` (top-left origin), material-partitioned primitives, negative-scale winding preservation, [optional sequential Draco](PARITY_EXCHANGE.md#draco-mesh-compression). Where faces share a point or an edge in a way that cannot be edited, points are doubled on import, and faces without area are left out. | `POINTS`, `LINES`, `TRIANGLE_STRIP`, `TRIANGLE_FAN`, Draco Edgebreaker and other compression profiles outside the [exchange matrix](PARITY_EXCHANGE.md). |
-| **Materials** | Core metallic-roughness PBR (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`), embedded PNG/JPEG maps (`baseColorTexture`, `metallicRoughnessTexture` G=roughness/B=metallic, `normalTexture` + scale, `occlusionTexture` R=occlusion + strength, `emissiveTexture`), `OPAQUE`, `BLEND` and `MASK` (`alphaCutoff`), `doubleSided`, wrap/filter samplers, plus PBR 2.0 properties (`clearcoat`, `transmission`, `ior`, `sheen`) in native `.macpoly` & Metal rendering. | `KHR_texture_transform`. |
+| **Materials** | Core metallic-roughness PBR (`baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`), embedded PNG/JPEG maps (`baseColorTexture`, `metallicRoughnessTexture` G=roughness/B=metallic, `normalTexture` + scale, `occlusionTexture` R=occlusion + strength, `emissiveTexture`), `OPAQUE`, `BLEND` and `MASK` (`alphaCutoff`), `doubleSided` (kept for export; MacPoly itself always shows the backs of open shapes, with it on or off), wrap/filter samplers, plus PBR 2.0 properties (`clearcoat`, `transmission`, `ior`, `sheen`) in native `.macpoly` & Metal rendering. | `KHR_texture_transform`. |
 | **Animation & Rigging** | Named clips, node `translation`, `rotation` (XYZW quaternion), `scale` tracks; `STEP` and `LINEAR`; cubic vector import; bounded linear baking for cubic/mixed export (≤ 0.1 mm, ≤ 0.1°, ≤ 0.0001 scale error, max 12 subdivision levels); terminal loop key preservation; **V1.5 glTF 2.0 `skins` (joints, `JOINTS_0`, `WEIGHTS_0`, `inverseBindMatrices`) and morph targets (`targets`, `weights`) import/export**. | Cubic quaternion (`CUBICSPLINE` rotation) import (rejected cleanly). |
 | **Cameras & Lights** | Perspective and orthographic static cameras. Directional, point and spot lights through `KHR_lights_punctual`, both directions. | Rectangular area lights, studio environments, animated camera focal length, animated light intensity (omitted with explicit `lighting` / `optics` loss codes). |
 | **Game Assets** | [Detail levels](PARITY_GAME_ASSETS.md) through `MSFT_lod` and collision through `OMI_physics_shape`/`OMI_physics_body` or engine names on export. | Reading either back (ignored on import). |
@@ -275,6 +298,6 @@ Binary FBX 7.3 to 7.7, with hierarchy, materials, skeletons, shape keys and clip
 | **Production Rendering & Cinema Viewport** | **Delivered (V1.4 / V1.7 / V1.8)** | Hardware Metal ray-traced path tracer 2.0 (4-map PBR texture arrays, tangent-space normal maps, Monte Carlo Rect Area Lights, camera shutter motion blur, DoF, 5-pass À-Trous denoiser, HDRI IBL, 32-bit HDR TIFF / AOVs) + real-time viewport SSAO, linear HDR Bloom, Vignette, and FXAA 3.11. |
 | **Dynamics & Simulation** | **Delivered (V2.0)** | Rigid bodies that collide by their real shape, six kinds of joints, cloth and soft bodies, solved the same way each time and played on the timeline. See [Physics controls](PHYSICS_CONTROLS.md). |
 | **Movie, USDZ Round-Trip & Asset Delivery** | **Delivered (V1.1 / V1.7 / V2.0)** | Direct `AVAssetWriter` MP4/HEVC/ProRes movie encoding, native `.usda`/`.usdz` import & export, curated Asset Library, and One-Click **Deliver Asset Package** (GLB + USDZ + OBJ + 2×2 Preview + SHA-256 Manifest). |
-| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **403 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
+| **AI & Local Automation** | **Delivered (V1.2–V2.0)** | Native MCP 2025-03-26 JSON-RPC server (`macpoly mcp`) with **414 tools**, inline visual PNG verification, and live `0600` Unix-socket GUI bridge. |
 | **Scripts** | **Delivered** | Scripts in any language, with libraries for Python and Go, from the app or the command line. They use the Python or Go on the Mac. See [Scripts](SCRIPTING.md). |
 | **Explicit Non-Goals** | Permanent | Reading/writing Blender `.blend` files, embedding Blender, parametric CAD/STEP solid modeling, cloud-required sync, and iPad builds. |
