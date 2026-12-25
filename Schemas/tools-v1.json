@@ -4788,7 +4788,7 @@
             "type" : "number"
           },
           "highlight" : {
-            "description" : "-1 to 1, 0 is the plain style. No lights in the eyes, or large ones.",
+            "description" : "-1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.",
             "type" : "number"
           },
           "iris" : {

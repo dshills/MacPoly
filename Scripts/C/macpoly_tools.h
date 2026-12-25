@@ -1653,7 +1653,7 @@ typedef struct {
     mp_number eye_width; /* -1 to 1, 0 is the plain style. Narrower or wider eyes. */
     mp_number face_length; /* -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up. */
     mp_number face_width; /* -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones. */
-    mp_number highlight; /* -1 to 1, 0 is the plain style. No lights in the eyes, or large ones. */
+    mp_number highlight; /* -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris. */
     mp_number iris; /* -1 to 1, 0 is the plain style. A smaller or larger iris. */
     mp_number jaw; /* -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one. */
     mp_number lash_tips; /* -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end. */

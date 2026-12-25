@@ -1893,7 +1893,7 @@ type CharacterFaceTool struct {
 	FaceLength *float64 `json:"faceLength,omitempty"`
 	// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
 	FaceWidth *float64 `json:"faceWidth,omitempty"`
-	// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
+	// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.
 	Highlight *float64 `json:"highlight,omitempty"`
 	// -1 to 1, 0 is the plain style. A smaller or larger iris.
 	Iris *float64 `json:"iris,omitempty"`

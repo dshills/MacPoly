@@ -2283,7 +2283,7 @@ pub struct CharacterFaceTool<'a> {
     pub face_length: Option<f64>,
     /// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
     pub face_width: Option<f64>,
-    /// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
+    /// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.
     pub highlight: Option<f64>,
     /// -1 to 1, 0 is the plain style. A smaller or larger iris.
     pub iris: Option<f64>,

@@ -971,7 +971,7 @@ class Tools:
         eye_width: -1 to 1, 0 is the plain style. Narrower or wider eyes.
         face_length: -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
         face_width: -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
-        highlight: -1 to 1, 0 is the plain style. No lights in the eyes, or large ones.
+        highlight: -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.
         iris: -1 to 1, 0 is the plain style. A smaller or larger iris.
         jaw: -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
         lash_tips: -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
