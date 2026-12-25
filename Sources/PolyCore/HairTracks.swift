@@ -21,7 +21,7 @@ public extension DocumentSnapshot {
         guard let rig = skeletons[id], let wearer = wearer(following: id), let figure = objects[wearer]?.kind.meshData, meshes[figure.meshID] != nil else { return nil }
         for hair in hair(on: wearer) {
             guard let style = objects[hair]?.hair, let swing = style.moving, let layers = style.layers, let binding = objects[hair]?.kind.meshData?.skinBinding else { continue }
-            let body = try HumanBones(rig), world = matrix(of: wearer, asSeenBy: rig), place = world * (try hairHead(of: wearer)).place
+            let body = try HumanBones.found(in: rig), world = matrix(of: wearer, asSeenBy: rig), place = world * (try hairHead(of: wearer)).place
             let known = Dictionary(rig.joints.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), worlds = rig.restWorldMatrices()
             let chains = HairSwing.chains(for: layers, place: place, head: body.head, in: rig).compactMap { chain -> HairSwing.Chain? in
                 var chain = chain

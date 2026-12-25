@@ -201,6 +201,12 @@ public extension DocumentSnapshot {
         guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose an armature.") }
         guard !change.isEmpty else { throw PolyCoreError.invalidOperation("Nothing changes in this pose.") }
         guard change.poles.isEmpty else { throw PolyCoreError.invalidOperation("The aim of an elbow or knee is keyed with whole poses.") }
+        // A pose of the body lets hair and cloth go on swinging. Keys of their own would stop that, so only a pose of nothing else gives them any.
+        var change = change
+        if let keys, change.bones.count > 1 {
+            let swinging = swingingBones(of: skeletonID, clipID: keys.clipID)
+            if !swinging.isEmpty, !swinging.isSuperset(of: change.bones.keys) { change.bones = change.bones.filter { !swinging.contains($0.key) } }
+        }
         let table = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0) })
         let animated = (activeClip ?? keys?.clipID).flatMap { clips[$0] }?.actionTargets(in: self) ?? []
         var next = rig, commands = [DocumentCommand](), inserts = [DocumentCommand]()
@@ -278,7 +284,8 @@ public extension DocumentSnapshot {
         guard let clip = clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
         guard (0...1).contains(amount) else { throw PolyCoreError.invalidOperation("Set the in-between from 0 to 1.") }
         var commands = [DocumentCommand]()
-        for track in clip.tracks where targets.contains(track.target) {
+        // What swings by itself follows the pose. A key by hand would stop it.
+        for track in clip.tracks where targets.contains(track.target) && !track.isSwing {
             guard let before = track.keyframes.filter({ $0.tick < tick }).max(by: { $0.tick < $1.tick }),
                   let after = track.keyframes.filter({ $0.tick > tick }).min(by: { $0.tick < $1.tick }) else { continue }
             let value: KeyframeValue

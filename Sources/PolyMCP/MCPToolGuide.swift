@@ -60,7 +60,7 @@ enum MCPToolGuide {
     private static let lookingActions: [String: Set<String>] = [
         "scene_volume": ["inspect"], "volume_bake": ["status", "cancel"],
         "object_physics": ["inspect"], "physics_joint": ["list"], "physics_scene": ["inspect"], "physics_simulate": ["status"],
-        "motion_to_keys": ["list", "preview"]
+        "motion_to_keys": ["list", "preview"], "key_set": ["list"]
     ]
 
     /// True when a call leaves the project as it is. It may still write a file. Unknown tools count as changing.
@@ -96,6 +96,7 @@ enum MCPToolGuide {
     private static let nicknames: [String: Set<String>] = [
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "rig_reduce_bones": ["bones", "joints", "fewer", "reduce", "remove", "game", "optimize", "budget", "skeleton"],
         "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe", "anime", "locks", "plaits", "pigtails", "ribbon"],
         "character_face": ["face", "anime", "eyes", "eyelashes", "lashes", "jaw", "chin", "cheeks", "brows", "eyebrows", "nose", "mouth", "lips", "expression", "smirk", "fierce", "iris", "manga"],
         "rig_set_weights": ["weights", "exact", "skin", "vertex", "bone", "influence", "bind"], "rig_get_weights": ["weights", "skin", "vertex", "bone", "influence"],
@@ -123,6 +124,7 @@ enum MCPToolGuide {
         "game_asset_hollow": ["collision", "collider", "arch", "door", "doorway", "chair", "hut", "walk", "through", "hollow", "opening", "convex", "decomposition"],
         "game_asset_textures": ["texture", "image", "size", "resolution", "shrink", "downscale", "smaller", "memory", "budget", "optimize", "big"],
         "game_asset_far_picture": ["impostor", "imposter", "billboard", "card", "cards", "distance", "distant", "tree", "foliage", "background"],
+        "mesh_turn_right_side_out": ["inside", "outside", "inverted", "flipped", "normals", "dark", "black", "unlit", "backfaces", "winding"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
         "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
         "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
@@ -206,6 +208,8 @@ enum MCPToolGuide {
         case "object_delete": return with("Removing", "an object")
         case "object_rename", "object_reparent": return "Tidying the scene"
         case "motion_to_keys": return "Turning motion into keys"
+        case "rig_pose_shape": return settings["action"]?.stringValue == "carry" ? "Carrying a pose forward" : "Shaping a pose"
+        case "key_set": return settings["action"]?.stringValue == "key" ? "Adding keys" : "Looking after the key sets"
         case "object_rule_set": return with("Setting a rule for", "an object")
         case "object_attach_to_bone":
             switch settings["action"]?.stringValue {
@@ -216,6 +220,7 @@ enum MCPToolGuide {
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check", "game_asset_hollow", "game_asset_textures", "game_asset_far_picture": return "Preparing game assets"
+        case "mesh_turn_right_side_out": return "Turning parts right side out"
         case "character_add": return "Bringing \(name ?? "a character") to life"
         case "character_strap": return "Buckling straps on \(settings["character"]?.stringValue ?? "a character")"
         case "character_ruffle": return "Gathering cloth for \(settings["character"]?.stringValue ?? "a character")"

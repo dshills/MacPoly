@@ -434,6 +434,8 @@ public final class DocumentEditorState {
     // Health, repair, migration, Metal & recovery banners
     public var isMetalAvailable: Bool = true
     public var metalFailureMessage: String?
+    /// The canvas has no picture yet, because macOS still prepares the shaders of a new version.
+    public var viewIsGettingReady = false
     public var wasMigratedFromVersion: String?
     public var recoveryProtectionWarning: String?
     public private(set) var diagnostics: [DiagnosticItem] = []
@@ -3013,6 +3015,13 @@ public final class DocumentEditorState {
         applyMeshOperation(.gridFill(span:span,offset:offset,simple:method.indexOfSelectedItem == 0),label:"Grid Fill")
     }
 
+    /// Turns parts that are inside out, with the objects' levels of detail, as one undo step.
+    func turnRightSideOut(_ ids: [ObjectID]) {
+        do {
+            if let command = try InsideOutCheck.command(for: ids, in: snapshot) { _ = commit(command) }
+        } catch { reportTransientError(error.localizedDescription) }
+    }
+
     public func applyMeshOperation(_ operation: MeshEditOperation, label: String) {
         if curve.refusesMeshTools(self) { return }
         guard !hasActivePreview else {
@@ -4468,7 +4477,12 @@ public final class DocumentEditorState {
         currentFrame = min(max(currentFrame + delta, minF), maxF)
     }
 
-    public func insertKeyframeForActiveSelection() {
+    /// What Insert Keyframe records, as picked beside Add Key.
+    var pickedKeyChoice = KeyChoice.standard
+
+    public func insertKeyframeForActiveSelection(as wanted: KeyChoice? = nil) {
+        let choice = wanted ?? keyChoice
+        guard choice == .standard else { insertKeys(choice); return }
         if rig.isPosing(self) { rig.addKeys(editor: self); return }
         guard !selection.selectedObjectIDs.isEmpty else {
             reportTransientError("Select an object to insert a keyframe.")
@@ -4496,7 +4510,7 @@ public final class DocumentEditorState {
     @ObservationIgnored private var unkeyedMoves: (frame: Int, places: [ObjectID: Transform]) = (0, [:])
 
     /// Whether the object was moved at this frame and still waits for a key. The question about it goes with the warning, an undo and the playhead.
-    private func isUnkeyedMove(_ id: ObjectID) -> Bool {
+    func isUnkeyedMove(_ id: ObjectID) -> Bool {
         guard pendingTemporaryPoseWarning != nil, unkeyedMoves.frame == currentFrame, let place = unkeyedMoves.places[id] else { return false }
         return history.committedSnapshot.objects[id]?.transform == place
     }
@@ -4708,6 +4722,7 @@ public final class DocumentEditorState {
         case "model.dissolve": applyMeshOperation(.dissolve, label: "Dissolve Edges")
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
+        case let id where Self.keyCommands[id] != nil: insertKeyframeForActiveSelection(as: Self.keyCommands[id])
         case let id where ModifierAreas.commands.contains(id): areas.run(id, editor: self)
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)

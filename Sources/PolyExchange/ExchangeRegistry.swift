@@ -113,6 +113,7 @@ public enum ExchangeRegistry {
               expandObjectSelection: expandObjectSelection, dracoBits: dracoBits, gameAssets: gameAssets, joinsColors: joinsColors, unlit: unlit)
             .notingReferencePictures(in: snapshot)
             .notingHeldObjects(in: snapshot, selection: selection.map { Set($0.selectedObjectIDs) }, expands: expandObjectSelection)
+            .notingInsideOutParts(in: snapshot, selection: selection.map { Set($0.selectedObjectIDs) }, expands: expandObjectSelection)
     }
 
     private static func check(_ format: ExchangeFormat, snapshot: DocumentSnapshot,

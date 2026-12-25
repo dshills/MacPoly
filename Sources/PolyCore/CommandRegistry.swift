@@ -774,6 +774,9 @@ public final class CommandRegistry: @unchecked Sendable {
             ("rig.copyPose", "Copy Pose", "Copy the pose of the selected bones, or of all bones."),
             ("rig.pastePose", "Paste Pose", "Paste the copied pose."),
             ("rig.pasteMirroredPose", "Paste Mirrored Pose", "Paste the copied pose with left and right swapped."),
+            ("rig.relaxPose", "Relax Pose", "Settle the keyed pose a quarter of the way toward the keys around it."),
+            ("rig.pushPose", "Push Pose", "Make the keyed pose a quarter stronger."),
+            ("rig.carryForward", "Carry Pose Forward", "Give the next key the pose of this frame."),
             ("rig.resetPose", "Reset Pose", "Put the selected bones, or all bones, back to rest."),
             ("animate.motionTrails", "Motion Trails", "Show or hide the path of the selection.")
         ] {
@@ -968,6 +971,11 @@ public final class CommandRegistry: @unchecked Sendable {
                 return .disabled(reason: "Select an object to insert a keyframe.")
             }
             return .enabled
+        }
+
+        for (id, title, choice) in [("position", "Key Position", KeyChoice.position), ("rotation", "Key Rotation", .rotation), ("scale", "Key Scale", .scale),
+                                    ("wholePose", "Key Whole Pose", .wholePose), ("face", "Key Face", .face), ("onlyKeyed", "Key Only What Has Keys", .onlyKeyed)] {
+            reg.register(CommandDescriptor(id: "animate.key.\(id)", title: title, category: "Animation", tooltip: choice.explanation, scope: .viewport), availability: requireEditable)
         }
 
         reg.registerCurveCommands(requireEditable: requireEditable)

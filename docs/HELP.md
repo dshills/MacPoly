@@ -197,7 +197,12 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 
 ### Rig and pose a character
 
-Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. See [Character posing](CHARACTER_POSING.md).
+Place a human rig by dragging dots into the joints, turn bones on the canvas and paint skin weights. For a game, take away the bones that nobody will miss. See [Character posing](CHARACTER_POSING.md).
+
+- **Relax or Push:** While posing, open **Relax or Push**. Left settles the pose toward the keys around it, right makes it stronger, and the middle leaves it as it is.
+- **Carry Forward:** Gives later keys the pose of this frame: the next key, all later keys, or keys up to a frame. It says beforehand how many keys change.
+- **Key sets:** Choose what K records: **Whole Pose**, **Only What Has Keys**, or a set of your own that is saved with the project.
+- **Turn into Keys:** Turns motion that comes from rules, physics or blinking into ordinary keys that you can edit. Hair and skirts go on swinging.
 
 ### Give a character hair
 

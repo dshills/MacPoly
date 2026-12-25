@@ -52,6 +52,7 @@ public struct HairLayerSetting: Sendable, Identifiable {
         .init("shine", "Shine", 0...1, \.shine, "How tall the band of light across the locks is. 0 leaves it out."),
         .init("plaits", "Plaits", 1...30, \.plaits, for: [.braid], "How often the strands of a braid cross."),
         .init("lines", "Fine Lines", count: 1...4, \.lines, for: [.braid], "How densely fine drawn lines run along each strand of a braid. They add no triangles."),
+        .init("roundness", "Roundness", 0...1, \.roundness, for: [.braid], "How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by."),
         .init("tuft", "Loose End", 0...2, \.tuft, for: [.braid], "How long the loose end of a braid is. 1 is the height of the head.")
     ]
 }

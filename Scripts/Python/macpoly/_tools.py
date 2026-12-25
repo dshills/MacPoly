@@ -14,6 +14,45 @@ class Tools:
     def __init__(self, run: Any):
         self._run = run
 
+    def rig_pose_shape(self, *, action: Literal["relax", "push", "carry"], frame: int, skeleton: str, amount: float | None = None, bones: Sequence[str] | None = None, clip: str | None = None, last_frame: int | None = None, preview: bool | None = None, to: Literal["next_key", "all_later", "frame"] | None = None) -> Any:
+        """Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step.
+
+        action: relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame.
+        frame: Frame of the pose.
+        skeleton: Armature name or ID.
+        amount: relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5.
+        bones: Bones to work on. Default all.
+        clip: Animation name or ID. Default the active one.
+        last_frame: carry to frame: the last frame whose keys change.
+        preview: Say how many keys would change and change nothing. Default false.
+        to: carry: which later keys change. Default next_key.
+        """
+        return self._run('rig_pose_shape', {"action": action, "frame": frame, "skeleton": skeleton, "amount": amount, "bones": bones, "clip": clip, "lastFrame": last_frame, "preview": preview, "to": to})
+
+    def key_set(self, *, action: Literal["list", "key", "save", "remove"], bones: Sequence[str] | None = None, clip: str | None = None, frame: int | None = None, name: str | None = None, objects: Sequence[str] | None = None, set: str | None = None, skeleton: str | None = None) -> Any:
+        """Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
+
+        action: list shows the sets. key records one at a frame. save keeps an own set. remove deletes one.
+        bones: Bones of the armature. Default all.
+        clip: Animation name or ID. Default the active one.
+        frame: key: the frame.
+        name: save: the name of the own set. A set of that name is replaced.
+        objects: Objects that the set is about.
+        set: selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection.
+        skeleton: Armature name or ID, to work on bones instead of objects.
+        """
+        return self._run('key_set', {"action": action, "bones": bones, "clip": clip, "frame": frame, "name": name, "objects": objects, "set": set, "skeleton": skeleton})
+
+    def rig_reduce_bones(self, *, skeleton: str, limits: Sequence[Mapping[str, Any]] | None = None, preview: bool | None = None, remove: Sequence[str] | None = None) -> Any:
+        """Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+
+        skeleton: Armature name or UUID.
+        limits: MacPoly picks the bones that show the least until each group is small enough.
+        preview: Only say what would happen. Default false.
+        remove: Exactly these bones go.
+        """
+        return self._run('rig_reduce_bones', {"skeleton": skeleton, "limits": limits, "preview": preview, "remove": remove})
+
     def cad_link_load(self, *, path: str) -> Any:
         """Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
 
@@ -1010,7 +1049,7 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
-    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, layers: Sequence[Mapping[str, Any]] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, picture: Mapping[str, Any] | None = None, ribbon_color: str | None = None, seed: int | None = None, stiffness: float | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, swing: float | None = None, volume: float | None = None) -> Any:
+    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, layers: Sequence[Mapping[str, Any]] | None = None, length: float | None = None, mess: float | None = None, over_eyes: float | None = None, part: float | None = None, picture: Mapping[str, Any] | None = None, ribbon_color: str | None = None, seed: int | None = None, stiffness: float | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, swing: float | None = None, volume: float | None = None) -> Any:
         """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
 
         character: Name or UUID of the character, its armature or its hair.
@@ -1021,6 +1060,7 @@ class Tools:
         layers: Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
         length: 0.3 to 3, where 1 is usual for the style.
         mess: 0 tidy to 1 wild.
+        over_eyes: For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
         part: Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
         ribbon_color: For drawn styles: the color of the ribbons, such as #8c0f1e.
         seed: Another number lays the locks a little differently.
@@ -1029,7 +1069,7 @@ class Tools:
         swing: For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
         volume: 0.3 to 2.5, where 1 is usual for the style.
         """
-        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "layers": layers, "length": length, "mess": mess, "part": part, "picture": picture, "ribbonColor": ribbon_color, "seed": seed, "stiffness": stiffness, "style": style, "swing": swing, "volume": volume})
+        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "layers": layers, "length": length, "mess": mess, "overEyes": over_eyes, "part": part, "picture": picture, "ribbonColor": ribbon_color, "seed": seed, "stiffness": stiffness, "style": style, "swing": swing, "volume": volume})
 
     def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
         """Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
