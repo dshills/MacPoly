@@ -123,6 +123,9 @@ struct RuffleRing {
         return far.map(abs)
     }
 
+    /// The farthest of each place and its neighbors.
+    static func wide(_ ring: [Double], _ reach: Int) -> [Double] { ring.indices.map { i in (-reach...reach).map { ring[(i + $0 + bins) % bins] }.max()! } }
+
     static func soft(_ ring: [Double], _ rounds: Int) -> [Double] {
         var ring = ring
         for _ in 0..<rounds {
@@ -192,7 +195,7 @@ extension Ruffle {
                 let up = 1 - ruffled / long + between(ups, at) * ruffled / long, grown = pow(ease((t0 - up) / (1 - up)), 0.85) * 0.94 + 0.06 * t0, size = half * between(sizes, at) * grown
                 let far = scale(base), down = (start + long * t + between(lows, at) * ruffled * 0.09 * t0 - size * 0.30 * cos(wave)) * far + more
                 // Upper strips lie on lower ones, and the inside of a fold rests on what is below it.
-                let out = ring.radius(base, max(0, down)) + height * 0.003 + size * (1 - cos(wave)) + half * 0.35 * ease(t0 * 1.5) + lift
+                let out = ring.radius(base, max(0, down)) + height * 0.003 + size * (1 - cos(wave)) + half * (layer < layers - 1 ? 0.85 : 0.35) * ease(t0 * 1.5) + lift
                 // The crest is wider than its foot, so that the hem swings in curves and shows the inside.
                 let aside = size * grown * (-Self.bulge * sin(2 * wave) + between(leans, at) * (1 - cos(wave)))
                 return (ring.center + ring.way * down + ring.direction(base + aside / max(out, 1e-9)) * out, base, down)
@@ -269,7 +272,7 @@ extension Ruffle {
     }
 
     /// Measures the body, and what it wears, and hangs the cloth on it.
-    func fitted(to body: FittingBody, bones: (hips: Int, legs: [Int]), over worn: [(points: [V], faces: [[Int]])] = [], isFine: Bool) throws -> Cloth {
+    func fitted(to body: FittingBody, bones: (hips: Int, legs: [Int]), over worn: [(points: [V], faces: [[Int]])] = [], isOver: Bool = false, isFine: Bool) throws -> Cloth {
         if let problem { throw PolyCoreError.invalidOperation(problem) }
         let u = body.height, up = body.up, floor = body.points.map { simd_dot($0, up) }.min() ?? 0
         func refused() -> PolyCoreError { .invalidOperation("The body has no clear \(place == .waist ? "waist" : place == .neck ? "neck" : "wrists") to gather cloth around.") }
@@ -284,6 +287,8 @@ extension Ruffle {
                 let down = Double(k) * step, share = Double(k) / Double(count)
                 let cut = RuffleRing.outline(trunk, at: center - up * down, way: -up, front: body.forward, side: body.across, within: u * 0.26)
                 guard var ring = cut ?? levels.last else { throw refused() }
+                // Folds below reach out between the places that were measured.
+                if isOver { ring = RuffleRing.wide(ring, 2).map { $0 + u * 0.007 } }
                 if let last = levels.last { ring = zip(ring, last).map { max($0, $1) } }
                 ring = RuffleRing.soft(ring, 3)
                 // It leaves the hips in a round line and then falls.
@@ -369,7 +374,7 @@ public extension DocumentSnapshot {
             let into = world.inverse * matrix(of: id, asSeenBy: rig), corners = cloth.corners, places = Dictionary(uniqueKeysWithValues: cloth.vertices.enumerated().map { ($1.id, $0) })
             return (cloth.vertices.map { into.transformPoint(SIMD3(pgVec3d: $0.position)) }, cloth.faces.map { f in (0..<Int(f.cornerCount)).map { places[corners[Int(f.cornerStart) + $0].vertexID]! } })
         }
-        let made = try ruffle.fitted(to: body, bones: (hips, legs.map(number)), over: worn, isFine: mesh.faceCount > 4000)
+        let made = try ruffle.fitted(to: body, bones: (hips, legs.map(number)), over: worn, isOver: under.contains { objects[$0]?.ruffle?.place == ruffle.place }, isFine: mesh.faceCount > 4000)
         let before = old.flatMap { objects[$0] }, id = before?.id ?? new, usual = "\(figure.name) \(ruffle.place.title)", names = Set(objects.values.map { $0.name.lowercased() })
         // A second skirt gets a number, and its materials with it.
         let title = before?.name ?? (names.contains(usual.lowercased()) ? (2...).lazy.map { "\(usual) \($0)" }.first { !names.contains($0.lowercased()) } ?? usual : usual)
