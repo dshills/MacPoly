@@ -107,6 +107,19 @@ final class LightGroupRenderTests: XCTestCase {
         let far = zip(shown, rendered).filter { abs(Int($0) - Int($1)) > 6 }.count
         XCTAssertLessThan(Double(far) / Double(shown.count), 0.02, "An untouched mix looks like the rendered picture")
 
+        // The filter must not add or take light, also when the groups change.
+        for mixes in [[:], ["Warm": LightMix(stops: 1), "Cool": LightMix(isOn: false)]] as [[String: LightMix]] {
+            let halves = try picture.mixedHalves(mixes)
+            XCTAssertEqual(halves.count, 2)
+            let raw = mean(try picture.mixed(mixes))
+            let clean = mean(try FilmDenoiser(device: device).denoise(halves[0], halves[1], width: side, height: side))
+            for c in 0..<3 { XCTAssertEqual(clean[c], raw[c], accuracy: max(1e-3, raw[c] * 0.02)) }
+        }
+        var plain = settings
+        plain.enableDenoiser = false
+        let unfiltered = try LightMixPicture.trace(scene, width: 64, height: 64, settings: plain, with: tracer)
+        XCTAssertEqual(try unfiltered.mixedHalves([:]).count, 1)
+
         let off = try picture.mixed(["Warm": LightMix(isOn: false), "Cool": LightMix(isOn: false)])
         let dark = mean(off), cool = mean(picture.beauty) - mean(try picture.mixed(["Cool": LightMix(isOn: false)]))
         let doubled = mean(try picture.mixed(["Warm": LightMix(isOn: false), "Cool": LightMix(stops: 1, tint: [1, 0.5, 0])]))

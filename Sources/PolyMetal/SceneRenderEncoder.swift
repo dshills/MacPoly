@@ -1098,7 +1098,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         chromaticAberration: Double = 0.0,
         colorLook: ColorGradeLook = .neutral,
         filmGrain: Double = 0.0,
-        findsBrightTiles: Bool = true
+        findsBrightTiles: Bool = true,
+        fineDither: Bool = false
     ) {
         let tiles = anamorphicGlare > 0 && findsBrightTiles ? brightTiles(of: linearSource, commandBuffer: commandBuffer) : nil
         let passDesc = MTLRenderPassDescriptor()
@@ -1127,6 +1128,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             sampleWeight: 1.0,
             flags: flags,
             pad0: (grainByte & 0xFF) | (tiles == nil ? 0 : ResolveUniforms.hasBrightTiles)
+                | (fineDither ? ResolveUniforms.fineDither : 0)
         )
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<ResolveUniforms>.stride, index: ShaderBufferIndex.resolveUniforms)
         encoder.setFragmentTexture(linearSource, index: 0)

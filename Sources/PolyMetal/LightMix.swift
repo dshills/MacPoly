@@ -35,27 +35,38 @@ public final class LightMixPicture: Sendable {
     public let width, height: Int
     /// Light groups in alphabetical order, then all other light.
     public let names: [String]
-    let beauty: [SIMD4<Float>]
-    let albedo, normal: [SIMD4<Float>]
-    let depth: [Float]
-    /// The named groups. The other light is what they leave of the picture.
-    private let parts: [[SIMD4<Float>]]
+    /// All samples, or two halves of them, which the noise filter compares.
+    private let halves: [Part]
+    /// How much the second half counts.
+    private let share: Float
 
-    private init(width: Int, height: Int, names: [String], beauty: [SIMD4<Float>], albedo: [SIMD4<Float>], normal: [SIMD4<Float>],
-                 depth: [Float], parts: [[SIMD4<Float>]]) {
-        (self.width, self.height, self.names, self.beauty) = (width, height, names, beauty)
-        (self.albedo, self.normal, self.depth, self.parts) = (albedo, normal, depth, parts)
+    /// What some of the samples show.
+    struct Part: Sendable {
+        var film: FilmHalf
+        /// The named groups. The other light is what they leave of the picture.
+        var groups: [[SIMD4<Float>]]
+    }
+
+    private init(width: Int, height: Int, names: [String], halves: [Part], share: Float) {
+        (self.width, self.height, self.names, self.halves, self.share) = (width, height, names, halves, share)
+    }
+
+    /// The picture as it was traced.
+    var beauty: [SIMD4<Float>] { whole(halves.map(\.film.color)) }
+
+    private func whole(_ planes: [[SIMD4<Float>]]) -> [SIMD4<Float>] {
+        planes.count == 1 ? planes[0] : zip(planes[0], planes[1]).map { $0 + ($1 - $0) * share }
     }
 
     /// Joins the tiles of one picture that was traced with passes.
-    public struct Collector {
+    private struct Collector {
         private let width, height: Int
-        private var names: [String]?
+        private(set) var names: [String]?
         private var beauty, albedo, normal: [SIMD4<Float>]
         private var depth: [Float]
         private var parts = [[SIMD4<Float>]]()
 
-        public init(width: Int, height: Int) {
+        init(width: Int, height: Int) {
             (self.width, self.height) = (width, height)
             beauty = .init(repeating: .zero, count: width * height)
             albedo = beauty
@@ -63,7 +74,7 @@ public final class LightMixPicture: Sendable {
             depth = .init(repeating: 0, count: width * height)
         }
 
-        public mutating func add(_ tile: PathTraceTile) throws {
+        mutating func add(_ tile: PathTraceTile) throws {
             let prefix = LightGroupPasses.prefix, other = prefix + LightGroupPasses.other
             guard tile.passes[other] != nil else {
                 throw PolyCoreError.invalidOperation("This scene has no light groups. Give lights a group first.")
@@ -89,30 +100,47 @@ public final class LightMixPicture: Sendable {
             for (i, name) in found.enumerated() { if let plane = tile.passes[prefix + name] { copy(plane, to: &parts[i]) } }
         }
 
-        public func finish() throws -> LightMixPicture {
-            guard let names else { throw PolyCoreError.invalidOperation("Nothing was rendered.") }
-            return LightMixPicture(width: width, height: height, names: names + [LightGroupPasses.other], beauty: beauty, albedo: albedo,
-                                   normal: normal, depth: depth, parts: parts)
+        func finish() -> Part {
+            Part(film: FilmHalf(color: beauty, albedo: albedo, normal: normal, depth: depth), groups: parts)
         }
     }
 
     /// Traces the picture once. Groups without a change then show exactly this picture.
+    /// With the denoiser on, both halves of the samples are kept, so that every mix can be cleaned like a final picture.
     public static func trace(_ packet: RenderPacket, width: Int, height: Int, settings: PathTracerSettings, transparentBackground: Bool = false,
                              with tracer: MetalPathTracer, isCancelled: @Sendable () -> Bool = { false },
                              progress: (Double) -> Void = { _ in }) throws -> LightMixPicture {
         var settings = settings
+        let clean = settings.enableDenoiser
         settings.enableAOVExport = true
         settings.enableDenoiser = false // The mix is cleaned up as a whole.
+        let samples = clean ? max(2, settings.samplesPerPixel) : settings.samplesPerPixel
+        let counts = clean ? [samples - samples / 2, samples / 2] : [samples]
         let transparent = transparentBackground || packet.environment.preset == .transparent
-        let plan = PathTraceTilePlan(width: width, height: height, transparentBackground: transparent)
-        var collector = Collector(width: width, height: height)
-        try tracer.renderTiles(packet: packet, settings: settings, plan: plan, isCancelled: isCancelled,
-                               progress: { progress(Double($0.completedTiles) / Double(max(1, $0.totalTiles))) }, consume: { try collector.add($0) })
-        return try collector.finish()
+        var names = [String](), halves = [Part](), done = 0
+        for count in counts {
+            settings.samplesPerPixel = count
+            let plan = PathTraceTilePlan(width: width, height: height, sampleStart: done, transparentBackground: transparent)
+            var collector = Collector(width: width, height: height)
+            try tracer.renderTiles(packet: packet, settings: settings, plan: plan, isCancelled: isCancelled, progress: {
+                progress((Double(done) + Double(count) * Double($0.completedTiles) / Double(max(1, $0.totalTiles))) / Double(samples))
+            }, consume: { try collector.add($0) })
+            guard let found = collector.names else { throw PolyCoreError.invalidOperation("Nothing was rendered.") }
+            names = found
+            halves.append(collector.finish())
+            done += count
+        }
+        return LightMixPicture(width: width, height: height, names: names + [LightGroupPasses.other], halves: halves,
+                               share: clean ? Float(samples / 2) / Float(samples) : 0)
     }
 
     /// The linear picture with the lights mixed. Unknown names are refused.
     public func mixed(_ mixes: [String: LightMix]) throws -> [SIMD4<Float>] {
+        try whole(mixedHalves(mixes).map(\.color))
+    }
+
+    /// Both halves with the lights mixed, or all samples when the picture was traced without the denoiser.
+    func mixedHalves(_ mixes: [String: LightMix]) throws -> [FilmHalf] {
         for (name, mix) in mixes {
             guard names.contains(name) else {
                 throw PolyCoreError.invalidOperation("There is no light group named \(name). This picture has: \(names.joined(separator: ", ")).")
@@ -121,18 +149,25 @@ public final class LightMixPicture: Sendable {
         }
         func gain(_ name: String) -> SIMD4<Float> { SIMD4(SIMD3<Float>(mixes[name]?.gain ?? .one), 1) }
         let rest = gain(LightGroupPasses.other)
-        let changes = zip(names, parts).compactMap { name, part -> (SIMD4<Float>, [SIMD4<Float>])? in
-            let change = gain(name) - rest
-            return change == .zero ? nil : (change, part)
+        return halves.map { half in
+            var film = half.film
+            let changes = zip(names, half.groups).compactMap { name, group -> (SIMD4<Float>, [SIMD4<Float>])? in
+                let change = gain(name) - rest
+                return change == .zero ? nil : (change, group)
+            }
+            if rest != .one || !changes.isEmpty { film.color = mixed(film.color, rest: rest, changes: changes) }
+            return film
         }
-        guard rest != .one || !changes.isEmpty else { return beauty }
-        return Array(unsafeUninitializedCapacity: beauty.count) { buffer, count in
+    }
+
+    private func mixed(_ beauty: [SIMD4<Float>], rest: SIMD4<Float>, changes: [(SIMD4<Float>, [SIMD4<Float>])]) -> [SIMD4<Float>] {
+        Array(unsafeUninitializedCapacity: beauty.count) { buffer, count in
             // Every row writes its own pixels.
             nonisolated(unsafe) let output = buffer.baseAddress!
             DispatchQueue.concurrentPerform(iterations: height) { y in
                 for i in (y * width)..<((y + 1) * width) {
                     var color = beauty[i] * rest
-                    for (change, part) in changes { color += part[i] * change }
+                    for (change, group) in changes { color += group[i] * change }
                     color = simd_max(color, .zero)
                     color.w = beauty[i].w
                     (output + i).initialize(to: color)
@@ -146,9 +181,9 @@ public final class LightMixPicture: Sendable {
     public func film(_ mixes: [String: LightMix]) throws -> LinearFilm {
         let result = try mixed(mixes)
         var film = CompositeIO.film(width: width, height: height, pixels: result), rest = result
-        for (name, part) in zip(names, parts) {
+        for (index, name) in names.dropLast().enumerated() {
             let gain = SIMD4(SIMD3<Float>(mixes[name]?.gain ?? .one), 0)
-            let plane = part.map { $0 * gain }
+            let plane = whole(halves.map { $0.groups[index] }).map { $0 * gain }
             for i in rest.indices { rest[i] -= plane[i] }
             film.setRGB("ViewLayer." + LightGroupPasses.prefix + name, plane)
         }
@@ -169,22 +204,17 @@ extension MetalPathTracer {
             values.withUnsafeBytes { made.replace(region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * MemoryLayout<T>.stride) }
             return made
         }
-        var linear = try texture(picture.mixed(mixes), .rgba32Float, "MacPoly.LightMix")
+        // A picture that was traced without the denoiser has no halves to compare and stays as it is.
+        let halves = try picture.mixedHalves(mixes)
+        let pixels = try denoise && halves.count == 2
+            ? FilmDenoiser(device: device).denoise(halves[0], halves[1], width: width, height: height) : picture.mixed(mixes)
+        let linear = try texture(pixels, .rgba32Float, "MacPoly.LightMix")
         let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared,
                                      label: "MacPoly.LightMix.Display")
         guard let commands = commandQueue.makeCommandBuffer() else {
             throw PolyMetalError.commandExecutionFailed("Could not start mixing the lights.")
         }
         commands.label = "MacPoly.LightMix"
-        if denoise {
-            func scratch(_ storage: MTLStorageMode) throws -> any MTLTexture {
-                try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: storage, label: "MacPoly.LightMix.Clean")
-            }
-            linear = encodeAtrousDenoiser(commandBuffer: commands, inputBeauty: linear, pingTexture: try scratch(.shared), pongTexture: try scratch(.private),
-                                          aovAlbedo: try texture(picture.albedo.map { SIMD4<Float16>($0) }, .rgba16Float, "MacPoly.LightMix.Albedo"),
-                                          aovNormal: try texture(picture.normal.map { SIMD4<Float16>($0) }, .rgba16Float, "MacPoly.LightMix.Normal"),
-                                          aovDepth: try texture(picture.depth, .r32Float, "MacPoly.LightMix.Depth"), stepSizes: [1, 2, 4, 8, 16])
-        }
         let effects = packet.environment.postProcess
         encodeResolveSRGB(commandBuffer: commands, linearBeauty: linear, outputSRGB: output, exposureStops: packet.environment.exposureStops,
                           transparentBackground: transparent, applyToneMap: true, encodeSRGB: true, toneMapper: effects.toneMapper,
@@ -193,8 +223,6 @@ extension MetalPathTracer {
         commands.commit()
         try finish(commands) { $0 }
         if let color = packet.filmColor {
-            var pixels = [SIMD4<Float>](repeating: .zero, count: width * height)
-            pixels.withUnsafeMutableBytes { linear.getBytes($0.baseAddress!, bytesPerRow: width * 16, from: region, mipmapLevel: 0) }
             return color.displayRGBA8(pixels, premultiplied: true)
         }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
