@@ -12,7 +12,7 @@ final class LiveShadowTests: XCTestCase {
 
     /// Snow of the given width with a small post in the middle and, if asked, a sheet of some material 1 m above it.
     /// The low sun shines along x.
-    private func packet(width: Double, sheet: MaterialResource? = nil, eye: SIMD3<Double> = [0, 1.6, 3], height: Double = 25, glow: Double = 0) throws -> RenderPacket {
+    private func packet(width: Double, sheet: MaterialResource? = nil, eye: SIMD3<Double> = [0, 1.6, 3], height: Double = 25, glow: Double = 0, painted: Float? = nil) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeDefault()
         let camera = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.kind.cameraData != nil })
         scene = try DocumentReducer.apply(command: .deleteObjects(objectIDs: scene.objectOrder.filter { $0 != camera }, keepChildren: false),
@@ -21,6 +21,7 @@ final class LiveShadowTests: XCTestCase {
         scene.environment.ambientIntensity = 0
         let snow = MaterialResource(name: "Snow", baseColorFactor: [0.8, 0.8, 0.8, 1], roughnessFactor: 1, subsurfaceFactor: glow)
         let ground = MeshHandle.plane(width: width, depth: width), post = MeshHandle.cube(size: SIMD3(repeating: 0.1)), pane = MeshHandle.plane(width: 3, depth: 3)
+        let sheetMesh = try painted.map { try pane.addingColorLayer(name: "Paint", colors: Array(repeating: SIMD4(1, 1, 1, $0), count: 4)) } ?? pane
         func object(_ name: String, _ mesh: MeshHandle, _ material: MaterialResource, _ place: Transform) -> DocumentCommand {
             .addObject(object: SceneObject(name: name, collectionID: scene.rootCollectionID, transform: place,
                                            kind: .mesh(MeshObjectData(meshID: mesh.meshID, materialSlots: [material.id]))), mesh: mesh)
@@ -31,7 +32,7 @@ final class LiveShadowTests: XCTestCase {
             object("Post", post, snow, Transform(translation: [0, 0.2, 0], scale: [1, 4, 1])),
             .addObject(object: SceneObject(name: "Sun", collectionID: scene.rootCollectionID, transform: Transform(translation: [0, 5, 0], rotation: sun),
                                            kind: .light(LightData(kind: .directional, intensity: 3))), mesh: nil)]
-        if let sheet { commands += [.createMaterial(material: sheet), object("Sheet", pane, sheet, Transform(translation: [0, 1, 0]))] }
+        if let sheet { commands += [.createMaterial(material: sheet), object("Sheet", sheetMesh, sheet, Transform(translation: [0, 1, 0]))] }
         scene = try DocumentReducer.apply(command: .batch(commands: commands, label: "Snow"), to: scene, selection: SelectionState()).get().snapshot
         return evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
     }
@@ -90,6 +91,18 @@ final class LiveShadowTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(bare[0].y, 0.05)
+    }
+
+    /// Dust and smoke made of thin sheets often have their transparency painted on, with a solid material below. Each sheet once
+    /// threw the shadow of a wall, seen as dark stripes on the ground.
+    func testPaintedTransparencyLetsLightPass() throws {
+        let open = [SIMD3(-0.4, 0, 0), SIMD3(0.4, 0, 0.3)]
+        let dust = MaterialResource(name: "Dust", baseColorFactor: [1, 1, 1, 1], roughnessFactor: 1, doubleSided: true, alphaMode: .blend)
+        let plain = try light(packet(width: 20, eye: [0, 0.8, 3], height: 70), at: open)
+        for alpha in [Float(0.05), 0.4, 1] {
+            let seen = try light(packet(width: 20, sheet: dust, eye: [0, 0.8, 3], height: 70, painted: alpha), at: open)
+            for (one, other) in zip(seen, plain) { XCTAssertEqual(one.y / other.y, 1 - alpha, accuracy: 0.03, "painted \(alpha)") }
+        }
     }
 
     /// Snow and skin glow a little under the surface. A shadow on their sunny side must take that light too.

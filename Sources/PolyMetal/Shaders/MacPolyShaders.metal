@@ -1254,7 +1254,7 @@ inline float3 linearToSRGB(float3 c) {
 // ============================================================================
 
 struct ShadowVaryings {
-    float4 color [[flat]];
+    float4 color;
     float4 position [[position]];
     float2 uv;
 };
@@ -1273,7 +1273,8 @@ vertex ShadowVaryings shadow_vertex(
     PGDisplayVertexMSL v = vertices[vid];
     float4 worldPos = inst.modelMatrix * float4(float3(v.position), 1.0f);
     ShadowVaryings out;
-    out.color = placementColor(inst);
+    // The transparency painted on points counts here too. Thin dust would throw the shadow of a wall without it.
+    out.color = placementColor(inst) * pointColorAt(maps.pointColor, vid, coordinates);
     out.position = frame.lightViewProjMatrix * worldPos;
     out.uv = mapUV(maps.base, vid, float2(v.uv), coordinates);
     return out;
