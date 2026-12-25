@@ -258,6 +258,24 @@ final class SharedEditTests: XCTestCase {
         XCTAssertNotEqual(next.fit, held)
     }
 
+    /// The Model stage switches the anime look on for everything that is selected.
+    func testAnimeLookReachesEverySelectedObject() throws {
+        let red = MaterialResource(name: "Red"), blue = MaterialResource(name: "Blue")
+        scene.materials = [red.id: red, blue.id: blue]
+        let a = cube("A", materials: [red.id]), b = cube("B", materials: [blue.id])
+        var next = red
+        next.anime = AnimeLook(.cloth)
+        scene = try share(.updateMaterial(material: next), [b, a]).scene
+        XCTAssertEqual(scene.materials[blue.id]?.anime, AnimeLook(.cloth))
+        next.anime?.line = 2
+        scene = try share(.updateMaterial(material: next), [b, a]).scene
+        XCTAssertEqual(scene.materials[blue.id]?.anime?.line, 2)
+        next.anime = nil
+        scene = try share(.updateMaterial(material: next), [b, a]).scene
+        XCTAssertNil(scene.materials[blue.id]?.anime)
+        XCTAssertEqual(scene.materials[blue.id]?.name, "Blue")
+    }
+
     func testMaterialsKeepWhatWasNotChanged() throws {
         var red = MaterialResource(name: "Red", roughnessFactor: 0.2), blue = MaterialResource(name: "Blue", roughnessFactor: 0.9)
         red.baseColorFactor = [1, 0, 0, 1]; blue.baseColorFactor = [0, 0, 1, 1]

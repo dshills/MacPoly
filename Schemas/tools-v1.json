@@ -4323,8 +4323,24 @@
                 "description" : "Color of the eyes, such as #c98a5e.",
                 "type" : "string"
               },
+              "glints" : {
+                "description" : "Color of the glints, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
               "hair" : {
                 "description" : "Color of the hair, such as #c98a5e.",
+                "type" : "string"
+              },
+              "irisRims" : {
+                "description" : "Color of the irisrims, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "lashes" : {
+                "description" : "Color of the lashes, such as #c98a5e. Not for lowPoly.",
+                "type" : "string"
+              },
+              "lines" : {
+                "description" : "Color of the lines, such as #c98a5e. Not for lowPoly.",
                 "type" : "string"
               },
               "lips" : {
@@ -4367,6 +4383,14 @@
           "expressions" : {
             "description" : "Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.",
             "type" : "boolean"
+          },
+          "faceStyle" : {
+            "description" : "natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.",
+            "enum" : [
+              "natural",
+              "anime"
+            ],
+            "type" : "string"
           },
           "fps" : {
             "description" : "Frames per second of the clips. Default 30.",
@@ -4790,6 +4814,161 @@
         "type" : "object"
       },
       "summary" : "Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step."
+    },
+    {
+      "changes" : true,
+      "name" : "character_face",
+      "settings" : {
+        "properties" : {
+          "amount" : {
+            "description" : "How strong the look is, 0 to 1. Default 1.",
+            "type" : "number"
+          },
+          "blush" : {
+            "description" : "-1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.",
+            "type" : "number"
+          },
+          "browArch" : {
+            "description" : "-1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.",
+            "type" : "number"
+          },
+          "browHeight" : {
+            "description" : "-1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.",
+            "type" : "number"
+          },
+          "browThickness" : {
+            "description" : "-1 to 1, 0 is the plain style. Thinner or stronger brows.",
+            "type" : "number"
+          },
+          "browTilt" : {
+            "description" : "-1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.",
+            "type" : "number"
+          },
+          "character" : {
+            "description" : "Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime.",
+            "type" : "string"
+          },
+          "cheeks" : {
+            "description" : "-1 to 1, 0 is the plain style. Flatter or fuller cheeks.",
+            "type" : "number"
+          },
+          "chin" : {
+            "description" : "-1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.",
+            "type" : "number"
+          },
+          "eyeHeight" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.",
+            "type" : "number"
+          },
+          "eyeLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes lower or higher in the face.",
+            "type" : "number"
+          },
+          "eyeSpacing" : {
+            "description" : "-1 to 1, 0 is the plain style. Eyes closer together, or farther apart.",
+            "type" : "number"
+          },
+          "eyeTilt" : {
+            "description" : "-1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.",
+            "type" : "number"
+          },
+          "eyeWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. Narrower or wider eyes.",
+            "type" : "number"
+          },
+          "faceLength" : {
+            "description" : "-1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.",
+            "type" : "number"
+          },
+          "faceWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.",
+            "type" : "number"
+          },
+          "highlight" : {
+            "description" : "-1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.",
+            "type" : "number"
+          },
+          "iris" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or larger iris.",
+            "type" : "number"
+          },
+          "jaw" : {
+            "description" : "-1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.",
+            "type" : "number"
+          },
+          "lashTips" : {
+            "description" : "-1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.",
+            "type" : "number"
+          },
+          "lashes" : {
+            "description" : "-1 to 1, 0 is the plain style. No lashes, or long and thick ones.",
+            "type" : "number"
+          },
+          "lipColor" : {
+            "description" : "-1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.",
+            "type" : "number"
+          },
+          "lips" : {
+            "description" : "-1 to 1, 0 is the plain style. A thin line, or full lips.",
+            "type" : "number"
+          },
+          "look" : {
+            "description" : "An expression, set with the face sliders. calm puts every slider back to its middle.",
+            "enum" : [
+              "calm",
+              "smirk",
+              "fierce"
+            ],
+            "type" : "string"
+          },
+          "lowerLashes" : {
+            "description" : "-1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.",
+            "type" : "number"
+          },
+          "mouthLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. The mouth lower or higher.",
+            "type" : "number"
+          },
+          "mouthWidth" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or wider mouth.",
+            "type" : "number"
+          },
+          "noseLevel" : {
+            "description" : "-1 to 1, 0 is the plain style. The nose lower or higher.",
+            "type" : "number"
+          },
+          "noseShade" : {
+            "description" : "-1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.",
+            "type" : "number"
+          },
+          "noseSize" : {
+            "description" : "-1 to 1, 0 is the plain style. A smaller or larger nose.",
+            "type" : "number"
+          },
+          "preset" : {
+            "description" : "A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.",
+            "enum" : [
+              "classic",
+              "fighter",
+              "gentle"
+            ],
+            "type" : "string"
+          },
+          "reset" : {
+            "description" : "True starts from the plain style before the settings below are used. Default false: what is not named stays.",
+            "type" : "boolean"
+          },
+          "upperLid" : {
+            "description" : "-1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step."
     },
     {
       "changes" : true,
