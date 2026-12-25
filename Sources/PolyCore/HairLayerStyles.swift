@@ -15,11 +15,11 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         let face = head.radius([0, 0, 1])
         func front(_ x: Double, _ y: Double, _ off: Double) -> SIMD3<Double> { let bend = max(0, 1 - pow(x / (face * 1.12), 2)); return [x, y, face * bend.squareRoot() + off] }
         // Hair leaves a clear parting a little to the left of the middle, rises from it and falls in arcs.
-        func parting(_ share: Double, _ side: Double) -> SIMD3<Double> { over(12 - share * 6, 50 + share * 38, 0.035) + [side * 0.012, 0, 0] }
+        func parting(_ share: Double, _ side: Double) -> SIMD3<Double> { over(12 - share * 6, 54 + share * 34, 0.012) + [side * 0.012, 0, 0] }
         /// A lock of the fringe: where it leaves the parting, how high it arches, and where its tip ends.
         func sweep(_ back: Double, _ side: Double, _ rise: Double, _ x: Double, _ y: Double, _ curve: Double) -> [SIMD3<Double>] {
             let root = parting(back, side), tip = front(x, y, 0.055), high = over((root.x * 0.35 + x * 0.65) * 165, 52 - back * 6, 0.10 + rise), low = front(x * 1.10 + side * curve, y + (0.30 - y) * 0.40, 0.105)
-            return [root, (root + high) / 2 + [0, 0.055 + rise * 0.5, 0.02], high, low, tip]
+            return [root, (root + high) / 2 + [0, 0.07 + rise * 0.6, 0.005], high, low, tip]
         }
         var fringe = HairLayer("Fringe", guides: [sweep(0.05, -1, 0.02, -0.06, -0.06, 0.03), sweep(0.18, -1, 0.03, -0.215, -0.09, 0.05), sweep(0.32, -1, 0.04, -0.335, -0.21, 0.05),
                                                   sweep(0.08, 1, 0.02, 0.175, -0.05, 0.05), sweep(0.28, 1, 0.04, 0.325, -0.18, 0.05)])
@@ -53,7 +53,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         (gather.isMirrored, gather.locks, gather.width, gather.thickness, gather.spread, gather.bunch, gather.taper, gather.bend, gather.shine) = (true, 2, 0.070, 0.045, 0.05, 0.8, 0.25, 0.2, 0)
 
         var loose = HairLayer("Loose Strands", guides: [
-            [parting(0.3, 1), over(38, 66, 0.17), over(52, 34, 0.18), front(0.36, -0.02, 0.13), [0.43, -0.20, 0.30], [0.38, -0.38, 0.38]],
+            [parting(0.3, 1), over(44, 66, 0.14), over(58, 34, 0.15), front(0.38, -0.02, 0.09), [0.43, -0.20, 0.30], [0.38, -0.38, 0.38]],
             [parting(0.7, 1), over(84, 58, 0.17), over(92, 16, 0.17), [0.49, -0.25, 0.06], [0.59, -0.44, 0.12], [0.54, -0.66, 0.20]],
             [parting(1, 1), over(112, 48, 0.16), over(112, 4, 0.15), [0.46, -0.34, -0.12], [0.57, -0.56, -0.08], [0.52, -0.78, -0.02]]
         ])
