@@ -1,6 +1,57 @@
 // Written by Scripts/scripting/generate.py from Schemas/tools-v1.json. Do not edit.
 import type { Json, Session, ToolReply, Vector } from "./connection.ts";
 
+export interface RigPoseShapeTool {
+  /** relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame. */
+  readonly action: "relax" | "push" | "carry";
+  /** Frame of the pose. */
+  readonly frame: number;
+  /** Armature name or ID. */
+  readonly skeleton: string;
+  /** relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5. */
+  readonly amount?: number;
+  /** Bones to work on. Default all. */
+  readonly bones?: readonly string[];
+  /** Animation name or ID. Default the active one. */
+  readonly clip?: string;
+  /** carry to frame: the last frame whose keys change. */
+  readonly lastFrame?: number;
+  /** Say how many keys would change and change nothing. Default false. */
+  readonly preview?: boolean;
+  /** carry: which later keys change. Default next_key. */
+  readonly to?: "next_key" | "all_later" | "frame";
+}
+
+export interface KeySetTool {
+  /** list shows the sets. key records one at a frame. save keeps an own set. remove deletes one. */
+  readonly action: "list" | "key" | "save" | "remove";
+  /** Bones of the armature. Default all. */
+  readonly bones?: readonly string[];
+  /** Animation name or ID. Default the active one. */
+  readonly clip?: string;
+  /** key: the frame. */
+  readonly frame?: number;
+  /** save: the name of the own set. A set of that name is replaced. */
+  readonly name?: string;
+  /** Objects that the set is about. */
+  readonly objects?: readonly string[];
+  /** selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection. */
+  readonly set?: string;
+  /** Armature name or ID, to work on bones instead of objects. */
+  readonly skeleton?: string;
+}
+
+export interface RigReduceBonesTool {
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+  /** MacPoly picks the bones that show the least until each group is small enough. */
+  readonly limits?: readonly ({ readonly atMost: number; readonly bones: readonly string[]; })[];
+  /** Only say what would happen. Default false. */
+  readonly preview?: boolean;
+  /** Exactly these bones go. */
+  readonly remove?: readonly string[];
+}
+
 export interface CadLinkLoadTool {
   /** Local .cadlink file from MacCad. */
   readonly path: string;
@@ -1363,11 +1414,13 @@ export interface CharacterHairTool {
   /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
   readonly finish?: "locks" | "cards" | "strands";
   /** Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
-  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid"; readonly length?: number; readonly like?: string; readonly lines?: number; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly traced?: readonly (readonly (readonly number[])[])[]; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
+  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid"; readonly length?: number; readonly like?: string; readonly lines?: number; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly roundness?: number; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly traced?: readonly (readonly (readonly number[])[])[]; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
   /** 0.3 to 3, where 1 is usual for the style. */
   readonly length?: number;
   /** 0 tidy to 1 wild. */
   readonly mess?: number;
+  /** For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3. */
+  readonly overEyes?: number;
   /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
   readonly part?: number;
   readonly picture?: { readonly center: readonly [number, number]; readonly size: number; readonly lean?: number; readonly nod?: number; readonly turn?: number; };
@@ -3693,7 +3746,7 @@ export interface ClipActionTool {
 export interface ClipCreateTool {
   /** Clip name. */
   readonly name: string;
-  /** End frame inclusive (default 47). */
+  /** End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer. */
   readonly endFrame?: number;
   /** Frames per second (1-120, default 24). */
   readonly fps?: number;
@@ -8054,6 +8107,21 @@ export class Tools {
   private readonly session: Session;
   constructor(session: Session) {
     this.session = session;
+  }
+
+  /** Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step. */
+  rigPoseShape(settings: RigPoseShapeTool): Promise<ToolReply> {
+    return this.session.tool("rig_pose_shape", settings);
+  }
+
+  /** Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step. */
+  keySet(settings: KeySetTool): Promise<ToolReply> {
+    return this.session.tool("key_set", settings);
+  }
+
+  /** Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones. */
+  rigReduceBones(settings: RigReduceBonesTool): Promise<ToolReply> {
+    return this.session.tool("rig_reduce_bones", settings);
   }
 
   /** Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */

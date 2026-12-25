@@ -45,10 +45,11 @@ extension InterfacePicture {
         return id
     }
 
-    private static func deletion(_ name: String, light: Bool, scene: @escaping @MainActor () throws -> DocumentSnapshot,
+    private static func deletion(_ name: String, light: Bool, showsCard: Bool = false, scene: @escaping @MainActor () throws -> DocumentSnapshot,
                                  prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
         var picture = InterfacePicture("deletion-\(name)" + (light ? "-light" : ""), size: shotSize, appearance: light ? .light : .dark, settle: 2500) {
             try prepare($0.macPolyDocument.editorState)
+            if showsCard { try await showCard($0) }
         }
         picture.scene = scene
         return picture
@@ -59,7 +60,7 @@ extension InterfacePicture {
             state.requestObjectDeletion([try select("Crate", in: state)])
             guard state.deletionReview != nil else { throw CheckFailure(description: "The sheet did not open") }
         },
-        deletion("missing", light: light, scene: sceneWithoutCrate) { state in
+        deletion("missing", light: light, showsCard: true, scene: sceneWithoutCrate) { state in
             StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.Follow and Limit")
             _ = try select("Lamp", in: state)
         }]

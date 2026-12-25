@@ -789,6 +789,25 @@ mp_rig_set_weights_result mp_cmd_rig_set_weights(mp_scene *scene, mp_rig_set_wei
     return result;
 }
 
+mp_rig_reduce_bones_result mp_cmd_rig_reduce_bones(mp_scene *scene, mp_rig_reduce_bones_fields fields) {
+    mp_rig_reduce_bones_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_texts(&w, "bones", fields.bones, true);
+    if (fields.count.set) mp_put_long(&w, "count", fields.count.value);
+    const mp_json *reply = mp_command(scene, "rig.reduceBones", mp_end(&w));
+    if (!reply) return result;
+    result.before = (long)mp_value(mp_get(reply, "before"));
+    result.after = (long)mp_value(mp_get(reply, "after"));
+    result.points = (long)mp_value(mp_get(reply, "points"));
+    result.removed = mp_get(reply, "removed");
+    result.shift = mp_get(reply, "shift");
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    result.summary = mp_text(mp_get(reply, "summary"));
+    return result;
+}
+
 void mp_cmd_rig_parent_bone(mp_scene *scene, mp_rig_parent_bone_fields fields) {
     if (mp_failed(scene)) return;
     mp_writer w = mp_begin(scene);
@@ -939,6 +958,7 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
     mp_put_json(&w, "picture", fields.picture);
     if (fields.swing.set) mp_put_double(&w, "swing", fields.swing.value);
     if (fields.stiffness.set) mp_put_double(&w, "stiffness", fields.stiffness.value);
+    if (fields.over_eyes.set) mp_put_double(&w, "overEyes", fields.over_eyes.value);
     if (fields.ribbon_color.set) mp_put_numbers(&w, "ribbonColor", (double[]){fields.ribbon_color.red, fields.ribbon_color.green, fields.ribbon_color.blue, fields.ribbon_color.opacity}, 4);
     const mp_json *reply = mp_command(scene, "character.hair", mp_end(&w));
     if (!reply) return result;
@@ -947,6 +967,7 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
     result.layers = mp_get(reply, "layers");
     if (mp_get(reply, "swing")) { result.swing.value = (double)mp_value(mp_get(reply, "swing")); result.swing.set = true; }
     if (mp_get(reply, "stiffness")) { result.stiffness.value = (double)mp_value(mp_get(reply, "stiffness")); result.stiffness.set = true; }
+    if (mp_get(reply, "overEyes")) { result.over_eyes.value = (double)mp_value(mp_get(reply, "overEyes")); result.over_eyes.set = true; }
     return result;
 }
 

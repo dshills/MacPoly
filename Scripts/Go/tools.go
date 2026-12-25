@@ -7,6 +7,83 @@ package macpoly
 // Objects are named by their ID or their name.
 type Tools struct{ scene *Scene }
 
+// RigPoseShapeTool holds the settings of Tools.RigPoseShape.
+type RigPoseShapeTool struct {
+	// relax settles the pose, push makes it stronger, carry gives later keys the pose of this frame. One of: relax, push, carry.
+	Action string `json:"action"`
+	// Frame of the pose.
+	Frame int `json:"frame"`
+	// Armature name or ID.
+	Skeleton string `json:"skeleton"`
+	// relax and push: 0 changes nothing. 1 is the blend of the keys around it, or as far beyond the pose. Default 0.5.
+	Amount *float64 `json:"amount,omitempty"`
+	// Bones to work on. Default all.
+	Bones []string `json:"bones,omitempty"`
+	// Animation name or ID. Default the active one.
+	Clip *string `json:"clip,omitempty"`
+	// carry to frame: the last frame whose keys change.
+	LastFrame *int `json:"lastFrame,omitempty"`
+	// Say how many keys would change and change nothing. Default false.
+	Preview *bool `json:"preview,omitempty"`
+	// carry: which later keys change. Default next_key. One of: next_key, all_later, frame.
+	To *string `json:"to,omitempty"`
+}
+
+// RigPoseShape: Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step.
+func (t Tools) RigPoseShape(settings RigPoseShapeTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_pose_shape", settings)
+}
+
+// KeySetTool holds the settings of Tools.KeySet.
+type KeySetTool struct {
+	// list shows the sets. key records one at a frame. save keeps an own set. remove deletes one. One of: list, key, save, remove.
+	Action string `json:"action"`
+	// Bones of the armature. Default all.
+	Bones []string `json:"bones,omitempty"`
+	// Animation name or ID. Default the active one.
+	Clip *string `json:"clip,omitempty"`
+	// key: the frame.
+	Frame *int `json:"frame,omitempty"`
+	// save: the name of the own set. A set of that name is replaced.
+	Name *string `json:"name,omitempty"`
+	// Objects that the set is about.
+	Objects []string `json:"objects,omitempty"`
+	// selection, position, rotation, scale, whole_pose, face, only_keyed, or the name of an own set. save: what the new set holds. Default selection.
+	Set *string `json:"set,omitempty"`
+	// Armature name or ID, to work on bones instead of objects.
+	Skeleton *string `json:"skeleton,omitempty"`
+}
+
+// KeySet: Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
+func (t Tools) KeySet(settings KeySetTool) (*ToolReply, error) {
+	return t.scene.Tool("key_set", settings)
+}
+
+// RigReduceBonesLimits is one part of RigReduceBonesLimits.
+type RigReduceBonesLimits struct {
+	// How many of them may stay, from 0.
+	AtMost int `json:"atMost"`
+	// A chain or group of bones.
+	Bones []string `json:"bones"`
+}
+
+// RigReduceBonesTool holds the settings of Tools.RigReduceBones.
+type RigReduceBonesTool struct {
+	// Armature name or UUID.
+	Skeleton string `json:"skeleton"`
+	// MacPoly picks the bones that show the least until each group is small enough.
+	Limits []RigReduceBonesLimits `json:"limits,omitempty"`
+	// Only say what would happen. Default false.
+	Preview *bool `json:"preview,omitempty"`
+	// Exactly these bones go.
+	Remove []string `json:"remove,omitempty"`
+}
+
+// RigReduceBones: Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+func (t Tools) RigReduceBones(settings RigReduceBonesTool) (*ToolReply, error) {
+	return t.scene.Tool("rig_reduce_bones", settings)
+}
+
 // CadLinkLoadTool holds the settings of Tools.CadLinkLoad.
 type CadLinkLoadTool struct {
 	// Local .cadlink file from MacCad.
@@ -2011,6 +2088,8 @@ type CharacterHairLayers struct {
 	Rename *string `json:"rename,omitempty"`
 	// Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow.
 	Ribbon *bool `json:"ribbon,omitempty"`
+	// How round the links of a braid are. 0 takes the fewest triangles, for games, and 1 is for pictures from close by. 0 to 1.
+	Roundness *float64 `json:"roundness,omitempty"`
 	// Another number lays the locks a little differently.
 	Seed *int `json:"seed,omitempty"`
 	// How tall the band of light across the locks is. 0 leaves it out. 0 to 1.
@@ -2067,6 +2146,8 @@ type CharacterHairTool struct {
 	Length *float64 `json:"length,omitempty"`
 	// 0 tidy to 1 wild.
 	Mess *float64 `json:"mess,omitempty"`
+	// For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
+	OverEyes *float64 `json:"overEyes,omitempty"`
 	// Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
 	Part    *float64              `json:"part,omitempty"`
 	Picture *CharacterHairPicture `json:"picture,omitempty"`
@@ -5407,7 +5488,7 @@ func (t Tools) ClipAction(settings ClipActionTool) (*ToolReply, error) {
 type ClipCreateTool struct {
 	// Clip name.
 	Name string `json:"name"`
-	// End frame inclusive (default 47).
+	// End frame inclusive. By default 47, or the last frame of smoke and fire that goes on longer.
 	EndFrame *int `json:"endFrame,omitempty"`
 	// Frames per second (1-120, default 24).
 	Fps *int `json:"fps,omitempty"`

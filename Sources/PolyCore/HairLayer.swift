@@ -54,6 +54,13 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
         set { lineBands = newValue == 1 ? nil : newValue }
     }
 
+    private var roundShare: Double?
+    /// How round the links of a braid are. 0 takes the fewest triangles.
+    public var roundness: Double {
+        get { roundShare ?? 0.5 }
+        set { roundShare = newValue == 0.5 ? nil : newValue }
+    }
+
     /// The guides as long as the hair is. The swing reads them too, so that bones reach as far as the hair.
     var laid: [[SIMD3<Double>]] {
         guard let lengthShare else { return guides }

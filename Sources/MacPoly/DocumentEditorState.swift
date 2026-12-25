@@ -296,7 +296,8 @@ public final class DocumentEditorState {
     /// Where the objects of the current move started.
     @ObservationIgnored private var moveStart: DocumentSnapshot?
     /// Recording adds this clip to a scene without one. It stays the same while a drag is previewed.
-    @ObservationIgnored let firstClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+    var firstClip: AnimationClip { committedSnapshot.newClip(id: firstClipID) }
+    @ObservationIgnored private let firstClipID = ClipID()
     private var turntableTask: Task<Void, Never>?
 
     // Modal live preview & sculpt
@@ -437,11 +438,15 @@ public final class DocumentEditorState {
     // Health, repair, migration, Metal & recovery banners
     public var isMetalAvailable: Bool = true
     public var metalFailureMessage: String?
+    /// The canvas has no picture yet, because macOS still prepares the shaders of a new version.
+    public var viewIsGettingReady = false
     public var wasMigratedFromVersion: String?
     public var recoveryProtectionWarning: String?
     public private(set) var diagnostics: [DiagnosticItem] = []
     public var selectedDiagnostic: DiagnosticItem?
     public var statusBannerMessage: String?
+    /// A button beside one message. It goes when another message takes its place.
+    var statusBannerOffer: StatusOffer?
     public var highlightedModifierID: ModifierID?
 
     // Sheets / overlays driven by document state
@@ -608,13 +613,7 @@ public final class DocumentEditorState {
         return snapshot.meshInstanceCount(meshID: mData.meshID)
     }
 
-    public var activeClip: AnimationClip? {
-        if let id = snapshot.renderSettings.activeClipID, let clip = snapshot.clips[id] {
-            return clip
-        }
-        let sorted = snapshot.clips.values.sorted { $0.id < $1.id }
-        return sorted.first
-    }
+    public var activeClip: AnimationClip? { snapshot.shownClip }
 
     public var activeMeshNeedsTriangulationForSculpt: Bool {
         if let id = activeMeshObjectData?.meshID, snapshot.sculpts[id] != nil || dynamicSculptID == id { return false }
@@ -4184,7 +4183,7 @@ public final class DocumentEditorState {
         if let existing = activeClip {
             clip = existing
         } else {
-            let newClip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
+            let newClip = committedSnapshot.newClip()
             guard commit(.createClip(clip: newClip)) else { return }
             clip = newClip
         }
@@ -4469,12 +4468,16 @@ public final class DocumentEditorState {
 
     public func stepFrame(by delta: Int) {
         stopPlayback()
-        let minF = activeClip?.startFrame ?? snapshot.framesWithoutClip.lowerBound
-        let maxF = activeClip?.endFrame ?? 240
-        currentFrame = min(max(currentFrame + delta, minF), maxF)
+        let shown = snapshot.shownFrames
+        currentFrame = min(max(currentFrame + delta, shown.lowerBound), shown.upperBound)
     }
 
-    public func insertKeyframeForActiveSelection() {
+    /// What Insert Keyframe records, as picked beside Add Key.
+    var pickedKeyChoice = KeyChoice.standard
+
+    public func insertKeyframeForActiveSelection(as wanted: KeyChoice? = nil) {
+        let choice = wanted ?? keyChoice
+        guard choice == .standard else { insertKeys(choice); return }
         if rig.isPosing(self) { rig.addKeys(editor: self); return }
         guard !selection.selectedObjectIDs.isEmpty else {
             reportTransientError("Select an object to insert a keyframe.")
@@ -4502,7 +4505,7 @@ public final class DocumentEditorState {
     @ObservationIgnored private var unkeyedMoves: (frame: Int, places: [ObjectID: Transform]) = (0, [:])
 
     /// Whether the object was moved at this frame and still waits for a key. The question about it goes with the warning, an undo and the playhead.
-    private func isUnkeyedMove(_ id: ObjectID) -> Bool {
+    func isUnkeyedMove(_ id: ObjectID) -> Bool {
         guard pendingTemporaryPoseWarning != nil, unkeyedMoves.frame == currentFrame, let place = unkeyedMoves.places[id] else { return false }
         return history.committedSnapshot.objects[id]?.transform == place
     }
@@ -4714,6 +4717,7 @@ public final class DocumentEditorState {
         case "model.dissolve": applyMeshOperation(.dissolve, label: "Dissolve Edges")
         case "animate.playPause": togglePlayback()
         case "animate.insertKey": insertKeyframeForActiveSelection()
+        case let id where Self.keyCommands[id] != nil: insertKeyframeForActiveSelection(as: Self.keyCommands[id])
         case let id where ModifierAreas.commands.contains(id): areas.run(id, editor: self)
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)

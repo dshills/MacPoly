@@ -225,7 +225,7 @@ public final class MacPolyDocument: NSDocument {
                 requiresRepair: self.editorState.requiresRepair,
                 expectedGeneration: expGen,
                 expectedFileIdentity: expId,
-                previewPNGData: self.renderOptionalPreviewPNG(for: committed)
+                previewPNGData: self.renderOptionalPreviewPNG(for: committed, replacing: saveOperation == .saveOperation ? absoluteOriginalContentsURL : nil)
             )
         }
 
@@ -684,8 +684,12 @@ public final class MacPolyDocument: NSDocument {
         }
     }
 
-    private func renderOptionalPreviewPNG(for snapshot: DocumentSnapshot) -> Data? {
+    /// Saving never waits for a picture. While the shaders still compile, the project keeps the one it has until the next save.
+    private func renderOptionalPreviewPNG(for snapshot: DocumentSnapshot, replacing old: URL? = nil) -> Data? {
         guard editorState.isMetalAvailable else { return nil }
+        guard MetalViewportRenderer.canDrawNow() else {
+            return old.flatMap { try? Data(contentsOf: $0.appendingPathComponent("preview.png", isDirectory: false)) }
+        }
         guard let renderer = try? OffscreenRenderer() else { return nil }
         let packet = editorState.evaluator.evaluate(
             snapshot: snapshot,

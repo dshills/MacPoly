@@ -287,6 +287,8 @@ public indirect enum DocumentCommand: Sendable {
     case updateSkeleton(skeleton: SkeletonResource)
     case deleteSkeleton(skeletonID: SkeletonID)
     case bindMeshToSkeleton(objectID: ObjectID, binding: MeshSkinBinding?)
+    /// Prepared by `BoneReducer`: fewer bones, with the weights and keys that go with them.
+    case removeBones(BoneRemoval)
     case setVertexGroups(objectID: ObjectID, groups: [VertexGroup], label: String = "Edit Vertex Groups")
     case poseJoint(skeletonID: SkeletonID, jointID: JointID, transform: Transform)
     case setIKConstraint(skeletonID: SkeletonID, constraint: IKConstraint)
@@ -420,6 +422,7 @@ public indirect enum DocumentCommand: Sendable {
         case .updateSkeleton: return "Update Armature"
         case .deleteSkeleton: return "Delete Armature"
         case .bindMeshToSkeleton: return "Bind Mesh to Armature"
+        case .removeBones: return "Use Fewer Bones"
         case .setVertexGroups(_, _, let label): return label
         case .poseJoint: return "Pose Joint"
         case .setIKConstraint: return "Set IK Constraint"
@@ -2246,6 +2249,11 @@ public enum DocumentReducer {
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
 
+                case .removeBones(let removal):
+                    for id in removal.objectIDs { try ensureUnlocked(id, in: next) }
+                    try removal.apply(to: &next)
+                    affectedObjectIDs = removal.objectIDs
+
                 case .setVertexGroups(let objectID, let groups, _):
                     try ensureUnlocked(objectID, in: next)
                     guard var data = next.objects[objectID]?.kind.meshData else { throw PolyCoreError.objectNotFound(objectID) }
@@ -2383,7 +2391,7 @@ public enum DocumentReducer {
                  .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents, .addConstraint, .updateConstraint,
                  .removeConstraint, .changeAttachments, .setTrackExtrapolation, .applyTrackEasing, .setMotionKeys:
                 try editAnimation()
-            case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .setVertexGroups, .poseJoint,
+            case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .removeBones, .setVertexGroups, .poseJoint,
                  .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey,
                  .setShapeKeys, .setFaceControls, .setBlinking:
                 try editRig()
@@ -2639,6 +2647,7 @@ public enum DocumentReducer {
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
             next.reconcileNodeGroups()
             next.pruneAssets()
+            next.pruneKeySets()
             next.separateGroupsOfNewObjects(since: snapshot)
             if next.usesPhysics {
                 next.prunePhysics()
@@ -3064,6 +3073,7 @@ public enum DocumentReducer {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
         if before.palettes != after.palettes { bytes += 8192 * (before.palettes.count + after.palettes.count) }
+        if before.keySets != after.keySets { bytes += (before.keySets + after.keySets).reduce(0) { $0 + 128 + $1.targets.count * 40 } }
         if before.nodeGroups != after.nodeGroups { bytes += 4096 * (before.nodeGroups.count + after.nodeGroups.count) }
         if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {

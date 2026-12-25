@@ -86,9 +86,10 @@ Optional fields are in brackets. An unknown field or setting is an error.
 | `objects.set` | `ids`, [`visible`, `renderVisible`, `locked`], and [`part`: `place`, `light` or `camera`, with `settings`]. Gives back the `ids` that changed and those `skipped`. |
 | `objects.material` | `ids`, [`slot`], and `materialID` to assign or `settings` to change the materials they have |
 | `objects.modifier` | `ids`, `kind`, [`index` among those of this kind, `enabled`, `settings`] |
-| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`, `layers`, `swing`, `stiffness`] |
 | `rig.getWeights` | `id`. Gives back `skeletonID`, `bones`, `joints` and `weights`: four bone numbers and four shares for each point. |
 | `rig.setWeights` | `id`, `skeletonID`, `bones`, `joints` (u32), `weights` (f32), [`indices`: only these points, counted from 0] |
+| `rig.reduceBones` | `skeletonID`, `bones`, [`count`]. Without `count` these bones go. With it, at most that many of them stay. Gives back `before`, `after`, `points`, `removed` with the bones that took over, `notes`, `summary` and `shift`: how far the surface moves at `most`, in meters, with the clip, frame and object. |
+| `character.hair` | `id`, `skeletonID`, [`style`, `finish` (`locks`, `cards`, `strands`), `length`, `volume`, `parting`, `curl`, `mess`, `density`, `seed`, `color`, `layers`, `swing`, `stiffness`, `overEyes`, `ribbonColor`] |
 | `character.blink` | `id`, [`enabled`]. Lets a face blink by itself, or stops it. |
 | `character.dress` | `skeletonID`, [`outfit` (`everyday`, `explorer`, `rider`, `winter`), `pieces`, `takeOff`, `looseness`, `length`, `sleeves`, `color`, `trim`, `triangles`, `replace`] |
 | `character.ruffle` | `id`, `skeletonID`, [`place` (`waist`, `neck`, `sleeves`, `wrists`), `settings`: `layers`, `length`, `fullness`, `depth`, `evenness`, `flare`, `rise`, `opening`, `slit`, `facing`, `spread`, `points`, `top`, `start`, `lift`, `swirl`, `gathers`, `waves`, `over`, `swing`, `stiffness`, `symbolSize`, `symbolRows`, `symbols`, `print`, `edge`, `stitches`, `bloomers`, `color`, `trim`, `seed`, `triangles`] |

@@ -195,7 +195,8 @@ extension DocumentEditorState {
     /// Puts clothes on a figure in one undo step. Detailed figures take a moment, and the window stays free meanwhile.
     func dress(_ wearer: ObjectID, in pieces: [Garment], triangles: Int? = nil, from scene: DocumentSnapshot, selecting: ObjectID, inBackground: Bool, busy: @escaping @MainActor (Bool) -> Void = { _ in }, then: (@MainActor () -> Void)? = nil) {
         let make: @Sendable () throws -> DocumentCommand = {
-            let start = Date(), command = try scene.dressCommand(pieces, on: wearer, triangles: triangles).command, seconds = Date().timeIntervalSince(start)
+            let start = Date(), dressed = try scene.dressCommand(pieces, on: wearer, triangles: triangles).command
+            let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.map { try HairMotion.adding(to: dressed, of: $0.skeletonID, in: scene) } ?? dressed, seconds = Date().timeIntervalSince(start)
             Task { @MainActor in OutfitPace.seconds[wearer] = seconds }
             return command
         }
