@@ -171,7 +171,7 @@ bool checkEditable(PGMeshRef mesh, PGDiagnosticList* outDiag) {
     }
     if (mesh->readOnlyPreview) {
         DiagBuilder db;
-        db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, 0, "Read-only preview mesh cannot be edited");
+        db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, 0, "This shape can only be looked at. Repair it first, then edit it.");
         db.flush(outDiag);
         return false;
     }
@@ -191,7 +191,7 @@ bool orderBoundaryLoop(
     outVerts.clear();
     outClosed = false;
     if (!edgeIDs || count == 0) {
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, "Empty edge loop");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, "Select the edges of an opening first.");
         return false;
     }
 
@@ -205,12 +205,12 @@ bool orderBoundaryLoop(
         if (!seenEdges.insert(eid).second) continue;
         auto eit = mesh.edgeIndex.find(eid);
         if (eit == mesh.edgeIndex.end()) {
-            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, eid, "Edge ID not found");
+            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, eid, "The selected edge is not there any more. Select it again.");
             return false;
         }
         const auto& ec = mesh.edgeCorners[eit->second];
         if (ec.size() != 1) {
-            db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_EDGE, eid, static_cast<double>(ec.size()), 1.0, "Edge is not a boundary edge");
+            db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_EDGE, eid, static_cast<double>(ec.size()), 1.0, "This edge lies between two faces. Select only edges around an opening.");
             return false;
         }
         uint32_t c0 = ec[0];
@@ -228,11 +228,11 @@ bool orderBoundaryLoop(
     int startCandidates = 0;
     for (const auto& [v, nxt] : outAdj) {
         if (nxt.size() > 1) {
-            db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, v, static_cast<double>(nxt.size()), 1.0, "Bow-tie vertex in boundary loop");
+            db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, v, static_cast<double>(nxt.size()), 1.0, "The selected border touches itself at one vertex. Select one opening at a time.");
             return false;
         }
         if (inDeg[v] > 1) {
-            db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, v, static_cast<double>(inDeg[v]), 1.0, "Bow-tie vertex in boundary loop");
+            db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, v, static_cast<double>(inDeg[v]), 1.0, "The selected border touches itself at one vertex. Select one opening at a time.");
             return false;
         }
         if (inDeg[v] == 0) {
@@ -247,7 +247,7 @@ bool orderBoundaryLoop(
     } else if (startCandidates == 1) {
         outClosed = false;
     } else {
-        db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, edgeIDs[0], "Disconnected edges in loop");
+        db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, edgeIDs[0], "The selected edges are not connected. Select the edges around one opening.");
         return false;
     }
 
@@ -266,14 +266,14 @@ bool orderBoundaryLoop(
             break;
         }
         if (visited.count(nxt)) {
-            db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_VERTEX, nxt, "Loop self-intersects");
+            db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_VERTEX, nxt, "The selected border touches itself. Select one opening at a time.");
             return false;
         }
         cur = nxt;
     }
 
     if (steps != seenEdges.size()) {
-        db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, edgeIDs[0], "Edges do not form a single contiguous loop");
+        db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, edgeIDs[0], "The selected edges do not form one loop. Select the edges around one opening.");
         return false;
     }
     return true;
@@ -301,7 +301,7 @@ PGStatus pg_mesh_transform_vertices(
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!isFinite(transform) || !isFinite(pivot) || (proportional && (!isFinite(proportionalRadius) || proportionalRadius < 0.0))) {
         DiagBuilder db;
-        db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, 0, "Non-finite transform or pivot");
+        db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, 0, "This move needs ordinary numbers for its size, turn and place.");
         db.flush(outDiagnostics);
         return PG_ERR_NONFINITE;
     }
@@ -374,7 +374,7 @@ PGStatus pg_mesh_transform_vertices(
                 PGVec3d tp = mat4TransformPoint(worldMat, p);
                 if (!isFinite(tp)) {
                     DiagBuilder db;
-                    db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, mesh->vertices[vi].id, "Transformed position is non-finite");
+                    db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, mesh->vertices[vi].id, "This moves a vertex too far away. Use a smaller value.");
                     db.flush(outDiagnostics);
                     return PG_ERR_NONFINITE;
                 }
@@ -429,7 +429,7 @@ PGStatus pg_mesh_transform_vertices(
                 ? static_cast<uint32_t>(e.v1 - 1) : mesh->vertIndex.at(e.v1);
             double d = dist(newVerts[v0i].position, newVerts[v1i].position);
             if (d <= lenTol) {
-                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, d, lenTol, "Transform collapsed edge below length tolerance");
+                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, e.id, d, lenTol, "This would squeeze an edge to nothing. Move or scale less.");
                 db.flush(outDiagnostics);
                 return PG_ERR_DEGENERATE_GEOMETRY;
             }
@@ -452,12 +452,12 @@ PGStatus pg_mesh_transform_vertices(
             }
             double area = computePolygonArea(fPts, fn);
             if (lengthSq(fn) < 0.5 || area <= areaTol) {
-                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "Transform created zero-area face");
+                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "This would flatten a face to nothing. Move or scale less.");
                 db.flush(outDiagnostics);
                 return PG_ERR_DEGENERATE_GEOMETRY;
             }
             if (f.cornerCount > 3 && isPolygonSelfCrossing2D(fPts, fn, lenTol)) {
-                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, 0.0, "Transform created self-crossing face outline");
+                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, 0.0, "This would fold a face over itself. Move or scale less.");
                 db.flush(outDiagnostics);
                 return PG_ERR_DEGENERATE_GEOMETRY;
             }
@@ -692,7 +692,7 @@ PGStatus pg_mesh_apply_transform(
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!isFinite(transform)) {
         DiagBuilder db;
-        db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, 0, "Non-finite transform matrix");
+        db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, 0, "This move needs ordinary numbers for its size, turn and place.");
         db.flush(outDiagnostics);
         return PG_ERR_NONFINITE;
     }
@@ -700,7 +700,7 @@ PGStatus pg_mesh_apply_transform(
     double minCol = mat4MinColumnLength(transform);
     if (minCol < 1e-6 || std::abs(det) < 1e-18) {
         DiagBuilder db;
-        db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_VERTEX, 0, minCol, 1e-6, "Singular or near-zero scale transform rejected");
+        db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_VERTEX, 0, minCol, 1e-6, "A size of 0 would flatten the shape. Use a larger one.");
         db.flush(outDiagnostics);
         return PG_ERR_DEGENERATE_GEOMETRY;
     }
@@ -708,7 +708,7 @@ PGStatus pg_mesh_apply_transform(
         double nMat[9];
         if (!mat4NormalMatrix(transform, nMat)) {
             DiagBuilder db;
-            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_VERTEX, 0, det, 1e-18, "Non-invertible 3x3 transform");
+            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_VERTEX, 0, det, 1e-18, "This would flatten the shape. Use a size above 0 on every axis.");
             db.flush(outDiagnostics);
             return PG_ERR_DEGENERATE_GEOMETRY;
         }
@@ -719,7 +719,7 @@ PGStatus pg_mesh_apply_transform(
             v.position = mat4TransformPoint(transform, v.position);
             if (!isFinite(v.position)) {
                 DiagBuilder db;
-                db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, v.id, "Transformed position is non-finite");
+                db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, v.id, "This moves a vertex too far away. Use a smaller value.");
                 db.flush(outDiagnostics);
                 return PG_ERR_NONFINITE;
             }
@@ -803,13 +803,13 @@ PGStatus pg_mesh_extrude_region(
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!isFinite(distance) || std::abs(distance) < 1e-12 || !faceIDs || faceCount == 0) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, distance, 1e-12, "Extrude requires non-zero finite distance and non-empty face selection");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, distance, 1e-12, "Select at least one face, and use a distance other than 0.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
     if (useCustomDirection && (!isFinite(customDirection) || length(customDirection) < 1e-12)) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "Invalid custom extrude direction");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "The direction to extrude in needs a length above 0.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -822,7 +822,7 @@ PGStatus pg_mesh_extrude_region(
         }
         if (selFaces.empty()) {
             DiagBuilder db;
-            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "No valid faces selected for extrude");
+            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "The selected faces are not there any more. Select them again.");
             db.flush(outDiagnostics);
             return PG_ERR_INVALID_ARGUMENT;
         }
@@ -865,7 +865,7 @@ PGStatus pg_mesh_extrude_region(
 
         if (perimeter.empty()) {
             DiagBuilder db;
-            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, faceIDs[0], "Cannot extrude closed face selection without perimeter");
+            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, faceIDs[0], "The whole closed shape is selected, so there is no border to pull out. Select some of its faces, or scale it instead.");
             db.flush(outDiagnostics);
             return PG_ERR_UNSUPPORTED_OPERATION;
         }
@@ -873,7 +873,7 @@ PGStatus pg_mesh_extrude_region(
         PGVec3d dir = useCustomDirection ? normalize(customDirection) : normalize(avgNormal);
         if (lengthSq(dir) < 0.5) {
             DiagBuilder db;
-            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, faceIDs[0], "Zero average normal on selected faces");
+            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, faceIDs[0], "The selected faces point in opposite directions, so there is no way out for all of them. Extrude each face on its own.");
             db.flush(outDiagnostics);
             return PG_ERR_DEGENERATE_GEOMETRY;
         }
@@ -968,7 +968,26 @@ PGStatus pg_mesh_extrude_region(
 // pg_mesh_inset_faces
 // ============================================================================
 
-/// One region for all faces, or a region for every face on its own.
+/// The largest size below `high` that `fits`, with three digits and rounded down, so that the number shown also works. 0 if none does.
+template <typename Fits> static double largestThatFits(double high, Fits fits) {
+    auto shorten = [](double value) {
+        const double unit = std::pow(10.0, std::floor(std::log10(value)) - 2);
+        return std::floor(value / unit * (1 + 1e-12)) * unit;
+    };
+    high *= 1 - 1e-6;
+    if (!(high > 1e-9) || !isFinite(high)) return 0;
+    if (fits(shorten(high))) return shorten(high);
+    double best = 0;
+    for (int i = 0; i < 24; ++i) {
+        const double middle = shorten((best + high) / 2);
+        if (middle <= best || middle <= 1e-9) break;
+        if (fits(middle)) best = middle; else high = middle;
+    }
+    return best;
+}
+
+/// One region for all faces, or a region for every face on its own. With `widest`, it makes no mesh and only finds the
+/// largest thickness that fits all regions. Depth has no say in that.
 static PGStatus insetRegions(
     PGMeshRef mesh,
     const uint64_t* faceIDs,
@@ -978,12 +997,13 @@ static PGStatus insetRegions(
     bool eachFace,
     PGMeshRef* outMesh,
     PGRemapTable* outRemap,
-    PGDiagnosticList* outDiagnostics
+    PGDiagnosticList* outDiagnostics,
+    double* widest = nullptr
 ) {
-    if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
+    if (!checkEditable(mesh, outDiagnostics) || (!outMesh && !widest)) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!isFinite(thickness) || !isFinite(depth) || thickness <= 1e-9 || !faceIDs || faceCount == 0) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, thickness, 1e-9, "Inset requires positive finite thickness and non-empty selection");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, thickness, 1e-9, "Select at least one face, and use a thickness above 0.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -996,7 +1016,7 @@ static PGStatus insetRegions(
             if (it != mesh->faceIndex.end()) selFaces.insert(it->second);
         }
         if (selFaces.empty()) {
-            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "No valid faces selected for inset");
+            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "The selected faces are not there any more. Select them again.");
             db.flush(outDiagnostics);
             return PG_ERR_INVALID_ARGUMENT;
         }
@@ -1093,7 +1113,7 @@ static PGStatus insetRegions(
                     BoundEdge be{fi, ci, v0, v1};
                     bEdges.push_back(be);
                     if (nextByV0.count(v0) || prevByV1.count(v1)) {
-                        db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_VERTEX, v0, "Non-simple boundary loop in inset selection");
+                        db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_VERTEX, v0, "The selected faces touch only at a corner there. Inset each face on its own, or select faces that share edges.");
                         db.flush(outDiagnostics);
                         return PG_ERR_UNSUPPORTED_OPERATION;
                     }
@@ -1104,7 +1124,7 @@ static PGStatus insetRegions(
         }
 
         if (bEdges.empty()) {
-            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, firstFace, "Closed selection without boundary cannot be inset");
+            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, firstFace, "The whole closed shape is selected, so it has no border to inset. Inset each face on its own, or select some of its faces.");
             db.flush(outDiagnostics);
             return PG_ERR_UNSUPPORTED_OPERATION;
         }
@@ -1116,7 +1136,7 @@ static PGStatus insetRegions(
         do {
             auto it = nextByV0.find(curV);
             if (it == nextByV0.end()) {
-                db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_VERTEX, curV, "Open boundary loop in inset");
+                db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_VERTEX, curV, "The border of the selected faces has a gap. Select them again, or inset each face on its own.");
                 db.flush(outDiagnostics);
                 return PG_ERR_TOPOLOGY_INVARIANT;
             }
@@ -1125,7 +1145,7 @@ static PGStatus insetRegions(
         } while (curV != startV && loop.size() <= bEdges.size());
 
         if (curV != startV || loop.size() != bEdges.size()) {
-            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, firstFace, "Inset region has holes or multiple disconnected loops");
+            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, firstFace, "The selected faces lie apart or surround a hole. Inset each face on its own, or select one patch of faces without a hole.");
             db.flush(outDiagnostics);
             return PG_ERR_UNSUPPORTED_OPERATION;
         }
@@ -1134,6 +1154,7 @@ static PGStatus insetRegions(
         size_t n = loop.size();
         std::vector<PGVec3d> origPts(n);
         std::vector<PGVec3d> insetPts(n);
+        std::vector<PGVec3d> inward(n); // how far each corner moves for a thickness of 1
         for (size_t i = 0; i < n; ++i) {
             origPts[i] = mesh->vertices[mesh->vertIndex.at(loop[i].v0)].position;
         }
@@ -1152,44 +1173,61 @@ static PGStatus insetRegions(
             PGVec3d bis = add(n1, n2);
             double bisLen = length(bis);
             if (bisLen < 1e-6) {
-                db.add(PG_ERR_COLLISION, PG_DOMAIN_VERTEX, loop[i].v0, thickness, 0.0, "Inset collapses sharp corner");
+                db.add(PG_ERR_COLLISION, PG_DOMAIN_VERTEX, loop[i].v0, thickness, 0.0, "A corner there folds back on itself, so no inset fits. Leave that face out of the selection.");
                 db.flush(outDiagnostics);
                 return PG_ERR_COLLISION;
             }
             bis = mul(bis, 1.0 / bisLen);
             double cosHalf = dot(bis, n1);
             if (cosHalf < 1e-4) {
-                db.add(PG_ERR_COLLISION, PG_DOMAIN_VERTEX, loop[i].v0, thickness, 0.0, "Inset miter diverges");
+                db.add(PG_ERR_COLLISION, PG_DOMAIN_VERTEX, loop[i].v0, thickness, 0.0, "A corner there is too sharp for an inset. Leave that face out of the selection.");
                 db.flush(outDiagnostics);
                 return PG_ERR_COLLISION;
             }
-            double miterDist = thickness / cosHalf;
-            insetPts[i] = add(add(pCurr, mul(bis, miterDist)), mul(planeNormal, depth));
+            inward[i] = mul(bis, 1.0 / cosHalf);
         }
 
-        // Check for edge reversals / collapses and self-intersections in the offset polygon
-        for (size_t i = 0; i < n; ++i) {
-            size_t j = (i + 1) % n;
-            PGVec3d origDir = sub(origPts[j], origPts[i]);
-            PGVec3d newDir = sub(insetPts[j], insetPts[i]);
-            double origLen = length(origDir);
-            double newLen = length(newDir);
-            if (newLen <= mesh->tolerance || dot(origDir, newDir) <= mesh->tolerance * origLen) {
-                db.add(PG_ERR_COLLISION, PG_DOMAIN_FACE, loop[i].faceIdx, thickness, origLen * 0.5, "Inset thickness causes edge collapse or inversion");
-                db.flush(outDiagnostics);
-                return PG_ERR_COLLISION;
+        auto place = [&](double size, double lift) {
+            for (size_t i = 0; i < n; ++i) insetPts[i] = add(add(origPts[i], mul(inward[i], size)), mul(planeNormal, lift));
+        };
+        // No side may shrink to nothing or turn around, and the border may not cross itself.
+        auto stands = [&] {
+            for (size_t i = 0; i < n; ++i) {
+                size_t j = (i + 1) % n;
+                PGVec3d origDir = sub(origPts[j], origPts[i]);
+                PGVec3d newDir = sub(insetPts[j], insetPts[i]);
+                if (length(newDir) <= mesh->tolerance || dot(origDir, newDir) <= mesh->tolerance * length(origDir)) return false;
             }
+            return dot(computeNewellNormal(insetPts), planeNormal) >= 0.5 &&
+                computePolygonArea(insetPts, planeNormal) > mesh->tolerance * mesh->tolerance &&
+                !isPolygonSelfCrossing2D(insetPts, planeNormal, mesh->tolerance);
+        };
+        if (widest) {
+            // Every side gets shorter at a steady rate, so the first one to vanish is known. Only a shape that bends inward can cross itself before that.
+            double high = INFINITY;
+            for (size_t i = 0; i < n; ++i) {
+                const size_t j = (i + 1) % n;
+                const PGVec3d side = sub(origPts[j], origPts[i]);
+                const double size = length(side), rate = dot(sub(inward[i], inward[j]), side) / std::max(size, 1e-300);
+                if (rate > 1e-12) high = std::min(high, size / rate);
+            }
+            *widest = std::min(*widest, largestThatFits(high, [&](double size) { place(size, 0); return stands(); }));
+            continue;
         }
-        PGVec3d insetN = computeNewellNormal(insetPts);
-        double insetArea = computePolygonArea(insetPts, planeNormal);
-        if (dot(insetN, planeNormal) < 0.5 || insetArea <= mesh->tolerance * mesh->tolerance ||
-            isPolygonSelfCrossing2D(insetPts, planeNormal, mesh->tolerance)) {
-            db.add(PG_ERR_COLLISION, PG_DOMAIN_FACE, firstFace, insetArea, mesh->tolerance * mesh->tolerance, "Inset offset collapses or self-intersects");
+        place(thickness, depth);
+        if (!stands()) {
+            double best = INFINITY;
+            const bool known = insetRegions(mesh, faceIDs, faceCount, 1, 0, eachFace, nullptr, nullptr, nullptr, &best) == PG_OK && best > 0;
+            char message[256] = "This face is too thin for an inset. Leave it out of the selection.";
+            if (known) std::snprintf(message, sizeof(message), "The inset is wider than the %s. The widest that fits is %.4g m.",
+                                     eachFace || faceCount == 1 ? "face" : "selected faces", best);
+            db.add(PG_ERR_COLLISION, PG_DOMAIN_FACE, firstFace, thickness, known ? best : 0, message);
             db.flush(outDiagnostics);
             return PG_ERR_COLLISION;
         }
         regions.push_back({std::move(selVerts), std::move(loop), std::move(origPts), std::move(insetPts), planeNormal});
         }
+        if (widest) return PG_OK;
 
         // Build new vertices & faces
         RemapBuilder remap;
@@ -1287,6 +1325,11 @@ static PGStatus insetRegions(
     }
 }
 
+double pg_mesh_widest_inset(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, bool eachFace) {
+    double widest = INFINITY;
+    return insetRegions(mesh, faceIDs, faceCount, 1, 0, eachFace, nullptr, nullptr, nullptr, &widest) == PG_OK && isFinite(widest) ? widest : 0;
+}
+
 PGStatus pg_mesh_inset_faces(
     PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, double thickness, double depth,
     PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
@@ -1317,14 +1360,14 @@ PGStatus pg_mesh_loop_cut(
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (cutCount < 1 || cutCount > 32 || !isFinite(slide) || slide < -1.0 || slide > 1.0) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, startEdgeID, static_cast<double>(cutCount), 32.0, "Loop cut requires cutCount in 1..32 and slide in [-1, 1]");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, startEdgeID, static_cast<double>(cutCount), 32.0, "Use 1 to 32 cuts, and a slide from -1 to 1.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
     auto startIt = mesh->edgeIndex.find(startEdgeID);
     if (startIt == mesh->edgeIndex.end()) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, startEdgeID, "Start edge not found");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, startEdgeID, "The selected edge is not there any more. Select it again.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -1342,7 +1385,7 @@ PGStatus pg_mesh_loop_cut(
         const auto& startCorners = mesh->edgeCorners[startEi];
         if (startCorners.empty()) {
             DiagBuilder db;
-            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, startEdgeID, "Edge has no incident faces");
+            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, startEdgeID, "This edge has no faces to cut. Select an edge of a face with four sides.");
             db.flush(outDiagnostics);
             return PG_ERR_UNSUPPORTED_OPERATION;
         }
@@ -1395,7 +1438,7 @@ PGStatus pg_mesh_loop_cut(
 
         if (strip.empty()) {
             DiagBuilder db;
-            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, startEdgeID, "Start edge is not adjacent to any quad face");
+            db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, startEdgeID, "A loop cut runs through faces with four sides, and this edge has none beside it. Select another edge.");
             db.flush(outDiagnostics);
             return PG_ERR_UNSUPPORTED_OPERATION;
         }
@@ -1577,7 +1620,7 @@ PGStatus pg_mesh_loop_cut(
                     std::vector<std::array<uint32_t, 3>> tris;
                     if (!triangulateFaceLocal(pts, fn, tris) || tris.size() + 2 != pts.size()) {
                         DiagBuilder db;
-                        db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, "Could not triangulate the end of the loop cut");
+                        db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, "The loop cut ends in a face that is too thin to divide. Select another edge.");
                         db.flush(outDiagnostics);
                         return PG_ERR_DEGENERATE_GEOMETRY;
                     }
@@ -1930,12 +1973,12 @@ PGStatus pg_mesh_refine_faces(
             return status;
         };
         if ((count && !faceIDs) || !std::isfinite(offset) || cuts > 4 || mesh->faces.empty())
-            return reject("Invalid refinement settings or empty mesh.");
+            return reject("There is nothing to divide, or the number of cuts is out of range.");
         const uint32_t steps = cuts + 1;
         std::vector<uint8_t> selected(mesh->faces.size(), count == 0);
         for (size_t i = 0; i < count; ++i) {
             auto it = mesh->faceIndex.find(faceIDs[i]);
-            if (it == mesh->faceIndex.end()) return reject("The selected face is missing.");
+            if (it == mesh->faceIndex.end()) return reject("The selected face is not there any more. Select it again.");
             selected[it->second] = true;
         }
         std::vector<uint8_t> split(mesh->edges.size());
@@ -1956,7 +1999,7 @@ PGStatus pg_mesh_refine_faces(
             }
         }
         if (triangles > (maxTriangles ? maxTriangles : 5000000))
-            return reject("Face refinement exceeds the triangle limit.", PG_ERR_LIMIT_EXCEEDED);
+            return reject("This makes too many triangles. Select fewer faces or use fewer cuts.", PG_ERR_LIMIT_EXCEEDED);
 
         auto edges = collectPreservedEdges(*mesh);
         auto vertices = mesh->vertices;
@@ -2074,7 +2117,7 @@ PGStatus pg_mesh_refine_faces(
             for (uint32_t j = 0; j < n; ++j) {
                 const auto a = original[j], b = original[(j + 1) % n];
                 if (dot(cross(sub(b, a), sub(point, a)), normal) <= 0)
-                    return reject("Face center cannot form a valid fan. Split the concave face first.");
+                    return reject("This face bends inward, so its corners cannot all meet in the middle. Cut it in two first.");
             }
             if (normals && lengthSq(splitNormal) > 1e-12) {
                 center.splitNormal = toVec3f(normalize(splitNormal));
@@ -2118,9 +2161,9 @@ PGStatus pg_mesh_cut_face(
         };
         const bool knife = domain == PG_DOMAIN_EDGE;
         if ((!knife && domain != PG_DOMAIN_VERTEX) || firstID == secondID)
-            return reject("Select two distinct vertices or two distinct edges.");
+            return reject("Select two different vertices or two different edges.");
         if (knife && !(firstFraction > 0 && firstFraction < 1 && secondFraction > 0 && secondFraction < 1))
-            return reject("Knife endpoints must be inside their edges.");
+            return reject("Place both ends of the cut on their edges, away from the corners.");
 
         // Ambiguous or already connected endpoints must fail before allocating IDs.
         uint32_t target = kInvalidIdx;
@@ -2134,15 +2177,15 @@ PGStatus pg_mesh_cut_face(
                 b |= id == secondID;
             }
             if (!a || !b) continue;
-            if (target != kInvalidIdx) return reject("Choose endpoints that belong to exactly one common face.");
+            if (target != kInvalidIdx) return reject("These two places share more than one face. Choose two that share just one.");
             target = fi;
         }
         if (target == kInvalidIdx && knife)
             return cutEdgePath(mesh, firstID, secondID, firstFraction, secondFraction,
                                outMesh, outRemap, outDiagnostics);
-        if (target == kInvalidIdx) return reject("Both endpoints must lie on one face.");
+        if (target == kInvalidIdx) return reject("These two places are not on the same face. Choose two that share one.");
         auto edges = collectPreservedEdges(*mesh);
-        if (!knife && edges.count(EdgeKey(firstID, secondID))) return reject("The vertices already share an edge.");
+        if (!knife && edges.count(EdgeKey(firstID, secondID))) return reject("An edge already joins these two vertices.");
         RemapBuilder remap;
         auto vertices = mesh->vertices;
         uint64_t next = mesh->nextID;
@@ -2206,7 +2249,7 @@ PGStatus pg_mesh_cut_face(
                 return static_cast<size_t>(std::find(spec.vertexIDs.begin(), spec.vertexIDs.end(), id) - spec.vertexIDs.begin());
             };
             size_t start = index(endpoints[0]), end = index(endpoints[1]);
-            if (start >= size || end >= size) return reject("Missing cut endpoint.");
+            if (start >= size || end >= size) return reject("One end of the cut is not on this face. Choose both ends again.");
             std::vector<PGVec3d> original;
             for (uint32_t k = 0; k < face.cornerCount; ++k)
                 original.push_back(mesh->vertices[mesh->cornerVert[face.cornerStart + k]].position);
@@ -2232,7 +2275,7 @@ PGStatus pg_mesh_cut_face(
                     if (i == end) break;
                 }
                 if (positions.size() < 3 || dot(normal, computeNewellNormal(positions)) <= 0)
-                    return reject("The proposed cut leaves the face boundary or inverts a face.");
+                    return reject("This cut would run outside the face. Choose two places with a clear line between them.");
                 faces.push_back(std::move(piece));
                 std::swap(start, end);
             }
@@ -2261,13 +2304,13 @@ PGStatus pg_mesh_slide_edges(
             return PG_ERR_INVALID_ARGUMENT;
         };
         if (!edgeIDs || !count || !(std::abs(factor) < 1.0))
-            return reject("Select an edge chain and a slide factor between -1 and 1.");
+            return reject("Select edges in a row, and use a slide from -1 to 1.");
         std::map<uint64_t, std::vector<uint32_t>> incident;
         std::set<uint32_t> unused;
         for (size_t i = 0; i < count; ++i) {
             auto it = mesh->edgeIndex.find(edgeIDs[i]);
             if (it == mesh->edgeIndex.end() || !unused.insert(it->second).second)
-                return reject("Select valid, distinct edges.");
+                return reject("A selected edge is not there any more. Select the edges again.");
             const auto& e = mesh->edges[it->second];
             incident[e.v0].push_back(it->second);
             incident[e.v1].push_back(it->second);
@@ -2281,7 +2324,7 @@ PGStatus pg_mesh_slide_edges(
             if (it->second.size() == 1) starts.push_back(it->first);
         }
         for (auto& [v, edges] : incident) {
-            if (edges.size() > 2) return reject("An edge slide cannot branch.");
+            if (edges.size() > 2) return reject("The selected edges fork. Select edges in a single row.");
             if (edges.size() == 2) starts.push_back(v);
             std::sort(edges.begin(), edges.end());
         }
@@ -2298,7 +2341,7 @@ PGStatus pg_mesh_slide_edges(
             const auto& options = incident.at(at);
             auto edge = std::find_if(options.begin(), options.end(), [&](uint32_t e) { return unused.count(e); });
             if (edge == options.end()) {
-                if (start == starts.end()) return reject("Could not resolve the selected slide strips.");
+                if (start == starts.end()) return reject("These edges have no clear direction to slide in. Select a row of edges between faces with four sides.");
                 at = *start++;
                 continue;
             }
@@ -2310,11 +2353,11 @@ PGStatus pg_mesh_slide_edges(
                 if ((mesh->corners[ci].vertexID == at) == (factor >= 0)) side = ci;
             }
             if (side == kInvalidIdx || mesh->faces[mesh->cornerFace[side]].cornerCount != 4)
-                return reject("Choose a direction with an adjacent strip of quads.");
+                return reject("There are no faces with four sides in that direction. Slide the other way.");
             const auto next = mesh->cornerNext[side];
             if (!setRail(mesh->corners[side].vertexID, mesh->corners[mesh->cornerPrev[side]].vertexID)
                 || !setRail(mesh->corners[next].vertexID, mesh->corners[mesh->cornerNext[next]].vertexID))
-                return reject("This chain does not have continuous, unambiguous slide rails.");
+                return reject("These edges have no clear direction to slide in. Select a row of edges between faces with four sides.");
             at = at == e.v0 ? e.v1 : e.v0;
         }
         auto vertices = mesh->vertices;
@@ -2333,7 +2376,7 @@ PGStatus pg_mesh_slide_edges(
                 after.push_back(vertices[vi].position);
             }
             if (dot(computeNewellNormal(before), computeNewellNormal(after)) <= 0)
-                return reject("Slide would collapse or invert a face.");
+                return reject("This slides too far and would fold a face over. Slide less.");
         }
         RemapBuilder remap;
         remap.selectedResult.assign(edgeIDs, edgeIDs + count);
@@ -2689,7 +2732,7 @@ PGStatus bevelAttempt(
         for (size_t i = 0; i < edgeCount && !shape.vertices; ++i) {
             auto eit = mesh->edgeIndex.find(edgeIDs[i]);
             if (eit == mesh->edgeIndex.end()) {
-                db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, edgeIDs[i], "Edge ID not found");
+                db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, edgeIDs[i], "The selected edge is not there any more. Select it again.");
                 db.flush(outDiagnostics);
                 return PG_ERR_INVALID_ARGUMENT;
             }
@@ -2712,7 +2755,7 @@ PGStatus bevelAttempt(
         if (shape.vertices) for (size_t i = 0; i < edgeCount; ++i) {
             const auto found = mesh->vertIndex.find(edgeIDs[i]);
             if (found == mesh->vertIndex.end() || mesh->vertexCorners[found->second].empty()) {
-                db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, edgeIDs[i], found == mesh->vertIndex.end() ? "Vertex ID not found" : "This vertex has no faces to bevel");
+                db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, edgeIDs[i], found == mesh->vertIndex.end() ? "The selected vertex is not there any more. Select it again." : "This vertex has no faces to bevel");
                 db.flush(outDiagnostics);
                 return PG_ERR_INVALID_ARGUMENT;
             }
@@ -2976,7 +3019,7 @@ PGStatus bevelAttempt(
         for (const auto& [vi, bList] : vertBevelEdges) {
             auto fan = getVertexFan(vi);
             if (fan.size() != mesh->vertexCorners[vi].size() || fan.empty()) {
-                db.add(PG_ERR_UNSUPPORTED_JUNCTION, PG_DOMAIN_VERTEX, mesh->vertices[vi].id, "Broken vertex fan at bevel junction");
+                db.add(PG_ERR_UNSUPPORTED_JUNCTION, PG_DOMAIN_VERTEX, mesh->vertices[vi].id, "The faces around this vertex do not connect properly. Repair the mesh first.");
                 db.flush(outDiagnostics);
                 return PG_ERR_UNSUPPORTED_JUNCTION;
             }
@@ -3045,7 +3088,7 @@ PGStatus bevelAttempt(
                 if (bevelEdges.count(ei)) bevPos.push_back(i);
             }
             if (bevPos.size() != bList.size()) {
-                db.add(PG_ERR_UNSUPPORTED_JUNCTION, PG_DOMAIN_VERTEX, mesh->vertices[vi].id, "Bevel edge fan mismatch");
+                db.add(PG_ERR_UNSUPPORTED_JUNCTION, PG_DOMAIN_VERTEX, mesh->vertices[vi].id, "The faces around this vertex do not connect properly. Repair the mesh first.");
                 db.flush(outDiagnostics);
                 return PG_ERR_UNSUPPORTED_JUNCTION;
             }
@@ -4386,8 +4429,8 @@ PGStatus pg::bevelMeshEdges(
     DiagBuilder db;
     if (!isFinite(width) || width <= 1e-9 || segments < 1 || segments > (shape.carry ? 32 : 8) || !(shape.profile >= 0 && shape.profile <= 1) || !edgeIDs || edgeCount == 0) {
         db.add(PG_ERR_INVALID_ARGUMENT, shape.vertices ? PG_DOMAIN_VERTEX : PG_DOMAIN_EDGE, 0, width, 1e-9,
-               shape.carry ? "Bevel requires width > 0, segments in 1..32, a profile in 0..1, and a selection"
-                           : "Bevel requires width > 0, segments in 1..8, and non-empty edge selection");
+               shape.carry ? "Select something to bevel, and use a width above 0, 1 to 32 segments and a profile from 0 to 1."
+                           : "Select at least one edge, and use a width above 0 and 1 to 8 segments.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -4520,21 +4563,21 @@ PGStatus pg_mesh_bridge_loops_with_cuts(
     if (outMesh) *outMesh = nullptr;
     if (cuts > 64 || countA > 16384 || countA > 262144 / (cuts + 1)) {
         DiagBuilder db;
-        db.add(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_EDGE, 0, "Bridge supports up to 64 cuts, 16384 edges per loop and 262144 cells");
+        db.add(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_EDGE, 0, "This bridge is too large. Use up to 64 cuts and 16,384 edges on each side.");
         db.flush(outDiagnostics);
         return PG_ERR_LIMIT_EXCEEDED;
     }
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!loopAEdges || !loopBEdges || countA == 0 || countB == 0) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, "Empty bridge loops");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, "Select the edges of two openings to join.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
     if (countA != countB) {
         DiagBuilder db;
         db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, loopAEdges[0], static_cast<double>(countA), static_cast<double>(countB),
-               "Bridge loops must have equal edge counts");
+               "Both openings need the same number of edges. Add or remove edges on one side.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -4549,7 +4592,7 @@ PGStatus pg_mesh_bridge_loops_with_cuts(
             return db.items.empty() ? PG_ERR_INVALID_ARGUMENT : db.items[0].code;
         }
         if (closedA != closedB || vertsA.size() != vertsB.size()) {
-            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, loopAEdges[0], "Bridge loops must both be closed or both open with equal vertex counts");
+            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, loopAEdges[0], "Both sides must be full loops, or both open rows of the same length.");
             db.flush(outDiagnostics);
             return PG_ERR_INVALID_ARGUMENT;
         }
@@ -4558,7 +4601,7 @@ PGStatus pg_mesh_bridge_loops_with_cuts(
         std::unordered_set<uint64_t> setA(vertsA.begin(), vertsA.end());
         for (uint64_t vb : vertsB) {
             if (setA.count(vb)) {
-                db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, vb, "Bridge loops must be disjoint");
+                db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, vb, "The two openings share a vertex. Select two that do not touch.");
                 db.flush(outDiagnostics);
                 return PG_ERR_NON_MANIFOLD;
             }
@@ -4735,7 +4778,7 @@ PGStatus pg_mesh_fill_loop(
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!edgeIDs || edgeCount < 3) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, static_cast<double>(edgeCount), 3.0, "Fill loop requires at least 3 boundary edges");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, static_cast<double>(edgeCount), 3.0, "Select at least three edges around the opening.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -4749,7 +4792,7 @@ PGStatus pg_mesh_fill_loop(
             return db.items.empty() ? PG_ERR_INVALID_ARGUMENT : db.items[0].code;
         }
         if (!closed || loopVerts.size() < 3) {
-            db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, edgeIDs[0], "Fill loop requires a closed boundary loop");
+            db.add(PG_ERR_TOPOLOGY_INVARIANT, PG_DOMAIN_EDGE, edgeIDs[0], "The selected edges do not go all the way around. Select every edge of the opening.");
             db.flush(outDiagnostics);
             return PG_ERR_TOPOLOGY_INVARIANT;
         }
@@ -4761,7 +4804,7 @@ PGStatus pg_mesh_fill_loop(
         }
         PGVec3d fn = computeNewellNormal(pts);
         if (lengthSq(fn) < 0.5) {
-            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, edgeIDs[0], "Loop has zero area");
+            db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_EDGE, edgeIDs[0], "The opening is flat like a line, so no face fits there.");
             db.flush(outDiagnostics);
             return PG_ERR_DEGENERATE_GEOMETRY;
         }
@@ -4974,7 +5017,7 @@ PGStatus pg_mesh_merge_vertices(
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!vertexIDs || vertexCount < 2) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, 0, "Merge requires at least 2 vertices");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, 0, "Select at least two vertices to merge.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -4988,7 +5031,7 @@ PGStatus pg_mesh_merge_vertices(
         }
         if (valid.size() < 2) {
             DiagBuilder db;
-            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, 0, "Fewer than 2 valid distinct vertices to merge");
+            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, 0, "Select at least two different vertices to merge.");
             db.flush(outDiagnostics);
             return PG_ERR_INVALID_ARGUMENT;
         }
@@ -5031,7 +5074,7 @@ static PGStatus weldByDistance(
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!isFinite(distance) || distance < 0.0) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, 0, distance, 0.0, "Weld distance must be finite and >= 0");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, 0, distance, 0.0, "Use a distance of 0 or more.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -5485,7 +5528,7 @@ PGStatus pg_mesh_dissolve_edges(
     if (!checkEditable(mesh, outDiagnostics) || !outMesh) return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     if (!edgeIDs || edgeCount == 0) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, "No edges specified to dissolve");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, 0, "Select at least one edge to dissolve.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -5496,21 +5539,21 @@ PGStatus pg_mesh_dissolve_edges(
         for (size_t i = 0; i < edgeCount; ++i) {
             auto eit = mesh->edgeIndex.find(edgeIDs[i]);
             if (eit == mesh->edgeIndex.end()) {
-                db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, edgeIDs[i], "Edge ID not found");
+                db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_EDGE, edgeIDs[i], "The selected edge is not there any more. Select it again.");
                 db.flush(outDiagnostics);
                 return PG_ERR_INVALID_ARGUMENT;
             }
             uint32_t ei = eit->second;
             const auto& ec = mesh->edgeCorners[ei];
             if (ec.size() != 2 || mesh->cornerTwin[ec[0]] == kInvalidIdx) {
-                db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, edgeIDs[i], "Cannot dissolve boundary or non-manifold edge");
+                db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, edgeIDs[i], "Only an edge between two faces can be dissolved. Leave edges at an opening out of the selection.");
                 db.flush(outDiagnostics);
                 return PG_ERR_UNSUPPORTED_OPERATION;
             }
             uint32_t f0 = mesh->cornerFace[ec[0]];
             uint32_t f1 = mesh->cornerFace[ec[1]];
             if (f0 == f1) {
-                db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, edgeIDs[i], "Edge separates face from itself");
+                db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, edgeIDs[i], "The same face lies on both sides of this edge. Leave it out of the selection.");
                 db.flush(outDiagnostics);
                 return PG_ERR_UNSUPPORTED_OPERATION;
             }
@@ -5518,7 +5561,7 @@ PGStatus pg_mesh_dissolve_edges(
             PGVec3d n0 = pg_mesh_face_normal(mesh, mesh->faces[f0].id);
             PGVec3d n1 = pg_mesh_face_normal(mesh, mesh->faces[f1].id);
             if (dot(n0, n1) < 0.995) {
-                db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, edgeIDs[i], dot(n0, n1), 0.995, "Cannot dissolve edge between non-coplanar faces");
+                db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, edgeIDs[i], dot(n0, n1), 0.995, "The faces beside this edge do not lie in one plane, so they cannot become one face. Leave it out of the selection.");
                 db.flush(outDiagnostics);
                 return PG_ERR_UNSUPPORTED_OPERATION;
             }
@@ -5573,7 +5616,7 @@ PGStatus pg_mesh_dissolve_edges(
                     uint64_t v0 = mesh->corners[ci].vertexID;
                     uint64_t v1 = mesh->corners[ni].vertexID;
                     if (outMap.count(v0)) {
-                        db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_VERTEX, v0, "Dissolving edges creates non-simple boundary");
+                        db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_VERTEX, v0, "The joined face would touch itself. Select fewer edges.");
                         db.flush(outDiagnostics);
                         return PG_ERR_UNSUPPORTED_OPERATION;
                     }
@@ -5583,7 +5626,7 @@ PGStatus pg_mesh_dissolve_edges(
             }
 
             if (boundCount < 3) {
-                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, mesh->faces[fList[0]].id, "Dissolved faces collapse");
+                db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, mesh->faces[fList[0]].id, "The joined face would have no area. Select fewer edges.");
                 db.flush(outDiagnostics);
                 return PG_ERR_DEGENERATE_GEOMETRY;
             }
@@ -5608,7 +5651,7 @@ PGStatus pg_mesh_dissolve_edges(
             } while (cur != startV && traced <= boundCount);
 
             if (cur != startV || traced != boundCount) {
-                db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, mesh->faces[fList[0]].id, "Dissolved region has holes or disconnected boundary");
+                db.add(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, mesh->faces[fList[0]].id, "The joined face would have a hole. Select fewer edges.");
                 db.flush(outDiagnostics);
                 return PG_ERR_UNSUPPORTED_OPERATION;
             }
@@ -5654,7 +5697,7 @@ PGStatus pg_mesh_separate_faces(
     }
     if (!faceIDs || faceCount == 0) {
         DiagBuilder db;
-        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "No faces specified to separate");
+        db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "Select at least one face to separate.");
         db.flush(outDiagnostics);
         return PG_ERR_INVALID_ARGUMENT;
     }
@@ -5667,7 +5710,7 @@ PGStatus pg_mesh_separate_faces(
         }
         if (sel.empty()) {
             DiagBuilder db;
-            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "No valid face IDs to separate");
+            db.add(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "The selected faces are not there any more. Select them again.");
             db.flush(outDiagnostics);
             return PG_ERR_INVALID_ARGUMENT;
         }
@@ -5819,7 +5862,7 @@ PGStatus pg_mesh_join_meshes(
     }
     if (!isFinite(secondaryToPrimary)) {
         DiagBuilder db;
-        db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, 0, "Non-finite join transform");
+        db.add(PG_ERR_NONFINITE, PG_DOMAIN_VERTEX, 0, "One of the objects has a place, turn or size that is not an ordinary number.");
         db.flush(outDiagnostics);
         return PG_ERR_NONFINITE;
     }
@@ -5827,7 +5870,7 @@ PGStatus pg_mesh_join_meshes(
     double minCol = mat4MinColumnLength(secondaryToPrimary);
     if (minCol < 1e-6 || std::abs(det) < 1e-18) {
         DiagBuilder db;
-        db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_VERTEX, 0, minCol, 1e-6, "Singular or near-zero scale in join transform");
+        db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_VERTEX, 0, minCol, 1e-6, "One of the objects has a size of 0. Give it a size above 0 first.");
         db.flush(outDiagnostics);
         return PG_ERR_DEGENERATE_GEOMETRY;
     }
@@ -5902,7 +5945,7 @@ PGStatus pg_mesh_join_meshes(
         }
         if (!joinLayers(*primary, *secondary, *candidate, source)) {
             DiagBuilder db;
-            db.add(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_FACE, 0, "Joined UV or color maps exceed the eight-layer or memory limit");
+            db.add(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_FACE, 0, "Together the objects have too many UV or color layers. Remove some first.");
             db.flush(outDiagnostics);
             return PG_ERR_LIMIT_EXCEEDED;
         }

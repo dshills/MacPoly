@@ -819,9 +819,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let sceneColor = small?.color ?? hdrTex, sceneDepth = small?.depth ?? depthTex
         lastSceneScale = Double(sceneW) / Double(drawableW)
 
+        let isLit = diagnosticMode == .none && (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview)
         // A frame with less detail is never part of the refined picture.
         if isReduced { stageRefiner?.reset() }
-        let refiner = isReduced ? nil : refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache)
+        let refiner = isReduced ? nil : refiner(for: packet, shading: effectiveRasterMode, width: drawableW, height: drawableH, cache: encoder.cache,
+                                                     inOwnLight: isLit && !usePathTracing)
         averagedPicture = refiner?.count
 
         var setup = encoder.buildLightingAndFrame(
@@ -890,7 +892,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             resolvedLinearSource = ptResult.linearTexture
             metrics.drawCalls = 1
             metrics.triangleCount = packet.stats.visibleTriangleCount
-        } else if stageFrame != nil, let settled = refiner?.finished {
+        } else if let settled = refiner?.finished {
             resolvedLinearSource = settled
         } else {
             drawing?.encodeSparseUpdates(packet: packet, cache: encoder.cache, commandBuffer: cmdBuf)
@@ -966,8 +968,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     drawnParts: drawnParts
                 )
             }
-            if stageFrame != nil, let refiner {
-                resolvedLinearSource = refiner.add(resolvedLinearSource, commandBuffer: cmdBuf)
+            if let refiner {
+                resolvedLinearSource = refiner.add(resolvedLinearSource, commandBuffer: cmdBuf, exposureStops: packet.environment.exposureStops)
                 let run = refiner.average.run, simulated = simulatedFrameFailure
                 cmdBuf.addCompletedHandler { [weak self] buffer in
                     guard buffer.status != .completed || simulated?(buffer) == true else { return }
@@ -997,9 +999,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         // 3. Final Exposure + ACES Tone Map + sRGB Resolve -> MTKView Drawable (BGRA8Unorm) (+ optional FXAA)
         let useFXAA = traced == nil &&
-            diagnosticMode == .none &&
-            (effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview) &&
-            (packet.environment.postProcess.fxaaEnabled || (stageFrame != nil && (refiner?.count ?? 0) < 6)) &&
+            isLit &&
+            (packet.environment.postProcess.fxaaEnabled || (refiner?.count ?? 0) < 6) &&
             drawable.texture.usage.contains(.shaderWrite) &&
             ensurePostProcessTargets(width: drawableW, height: drawableH)
         if useFXAA, let preFXAA = postPreFXAATexture {
@@ -1131,7 +1132,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             milliseconds: frameMs
         )
 
-        if stageFrame != nil, let refiner, !refiner.isFinished {
+        if let refiner, !refiner.isFinished {
             Task { @MainActor [weak self] in self?.requestRedraw() }
         }
 
@@ -1186,16 +1187,25 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public func showsStage(for packet: RenderPacket) -> Bool { shownStage(for: packet, shading: shadingMode) != nil }
 
-    /// True when a still view on the stage has nothing left to refine.
+    /// True when a still view has nothing left to refine.
     public var isSettled: Bool { stageRefiner?.isFinished ?? false }
 
     /// Refines what stands still. Playback, painting and navigation bring a new packet or stroke each time and start over.
-    private func refiner(for packet: RenderPacket, shading: ShadingMode, width: Int, height: Int, cache: GPUResourceCache) -> StageRefiner? {
-        guard paintStroke == nil, let stage = shownStage(for: packet, shading: shading) else { stageRefiner?.reset(); return nil }
+    private func refiner(for packet: RenderPacket, shading: ShadingMode, width: Int, height: Int, cache: GPUResourceCache, inOwnLight: Bool) -> StageRefiner? {
+        let stage = shownStage(for: packet, shading: shading)
+        guard paintStroke == nil, stage != nil || inOwnLight && Self.refinesInOwnLight(packet) else { stageRefiner?.reset(); return nil }
         let refiner = stageRefiner.flatMap { $0.cache === cache ? $0 : nil } ?? StageRefiner(cache: cache)
         stageRefiner = refiner
         refiner.begin(.init(packet: packet.packetIdentity, stage: stage, generation: renderGeneration, width: width, height: height))
         return refiner.average.mayAverage(at: CACurrentMediaTime()) ? refiner : nil
+    }
+
+    /// Smoke has an average of its own outside the stage, with pauses that leave the graphics chip free for playback.
+    private static func refinesInOwnLight(_ packet: RenderPacket) -> Bool { packet.volumes.isEmpty && !packet.instances.isEmpty }
+
+    /// Whether a still view of this scene gets better with time, until `isSettled`.
+    public func refines(_ packet: RenderPacket) -> Bool {
+        showsStage(for: packet) || diagnosticMode == .none && (shadingMode == .sceneLit || shadingMode == .materialPreview) && Self.refinesInOwnLight(packet)
     }
 
     var refinedPicture: (any MTLTexture)? { stageRefiner?.sum }

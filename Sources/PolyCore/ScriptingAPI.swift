@@ -213,10 +213,10 @@ public enum ScriptingAPI {
         .init("shatter.set", .edit, "Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.", "id:id! settings:settings!"),
         .init("shatter.restore", .edit, "Deletes the pieces and brings the original back as it was.", "id:id!", returns: "id:id!"),
         .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),
-        .init("object.attachToBone", .edit, "Puts objects on a bone, such as a sword in a hand. They stay where they are, or move onto the bone when place is bone.",
-              "ids:ids! skeletonID:id! boneID:id! place:keep|bone clipID:id frame:integer", returns: "notes:texts!"),
+        .init("object.attachToBone", .edit, "Puts objects on a bone, such as a sword in a hand. They stay where they are, move onto the bone when place is bone, or go into the closed hand when place is hand.",
+              "ids:ids! skeletonID:id! boneID:id! place:keep|bone|hand clipID:id frame:integer", returns: "notes:texts!"),
         .init("object.pickUp", .edit, "Lets a bone take objects from a frame on.",
-              "ids:ids! skeletonID:id! boneID:id! place:keep|bone clipID:id frame:integer", returns: "notes:texts!"),
+              "ids:ids! skeletonID:id! boneID:id! place:keep|bone|hand clipID:id frame:integer", returns: "notes:texts!"),
         .init("object.letGo", .edit, "Lets go of objects from a frame on. They stay where they are at that frame.", "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
         .init("object.detachFromBone", .edit, "Takes objects off their bone for the whole animation, and leaves them where they are at the frame.",
               "ids:ids! clipID:id frame:integer", returns: "notes:texts!"),
@@ -236,8 +236,8 @@ public enum ScriptingAPI {
         .init("rig.removeIK", .edit, "Removes an IK chain.", "skeletonID:id! ikID:id!"),
         .init("rig.driveShape", .edit, "Lets the turn of a bone bring in a shape. Without a rotation, the bone's present pose brings it in fully. Set enabled to false to stop.",
               "skeletonID:id! id:id! shapeKeyID:id! boneID:id rotation:quaternion falloffDegrees:number value:number enabled:flag"),
-        .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. Colors are linear.",
-              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " faceStyle:" + choice(FaceShape.Style.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color brows:color mouth:color expressions:flag blinks:flag "
+        .init("character.add", .edit, "Adds a character with bones, weights, colors and ready moves. Its feet stay flat and do not slide. The detail goes from lowPoly, about 820 triangles, to highest, with separate fingers and about 250,000. The face gets shape keys with the names of ARKit, such as eyeBlinkLeft and jawOpen, unless expressions is false, and blinks by itself unless blinks is false. The faceStyle anime gives a drawn face on a grown-up body, which character.face can shape. From medium detail on, hands is full, with a bone for every finger joint, unless you choose simple. Colors are linear.",
+              "id:id! skeletonID:id! name:text! build:" + choice(CharacterBody.Build.self) + " height:number head:number legs:number width:number detail:" + choice(CharacterBody.Detail.self) + " faceStyle:" + choice(FaceShape.Style.self) + " skin:color hair:color top:color bottom:color shoes:color eyes:color lips:color belt:color eyeWhites:color pupils:color brows:color mouth:color nails:color hands:full|simple handSize:number fingerLength:number fingerThickness:number knuckles:number nailLength:number expressions:flag blinks:flag "
                   + "translation:vector3 turnDegrees:number moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer",
               returns: "id:id! name:text! skeletonID:id! clips:records! expressions:texts! grip:record gunGrip:records"),
         .init("character.hair", .edit, "Gives a character hair that follows its head and goes out to games with it, or changes hair that this command made. Use the ID of that hair to change it. Leave out what should stay. "
@@ -256,6 +256,10 @@ public enum ScriptingAPI {
               "id:id! enabled:flag", returns: "id:id! enabled:flag!"),
         .init("character.ruffle", .edit, "Gathers cloth into folds around a character: a layered skirt at the waist, a frilled collar at the neck, or cuffs at the wrists. It fits every body and its clothes, and moves with the bones.",
               "id:id! skeletonID:id! place:" + choice(Ruffle.Place.self) + " settings:settings", returns: "id:id! triangles:integer!"),
+        .init("character.hands", .edit, "Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. "
+                  + "Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key.",
+              "skeletonID:id! side:left|right|both pose:" + choice(HandPose.Ready.self) + " toward:" + choice(HandPose.Ready.self) + " amount:number curl:number spread:number thumb:number gripID:id clipID:id frame:integer",
+              returns: "touching:records! clips:texts! notes:texts!"),
         .init("character.dress", .edit, "Dresses a character in clothes that fit its body, bend with it and go out to games with it. Name an outfit, or pieces: \(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", ")). "
                   + "What it wears already stays on, unless replace is true. The settings change the pieces that are named, or all it wears. Colors are linear.",
               "skeletonID:id! outfit:" + choice(Outfit.self) + " pieces:texts takeOff:texts looseness:number length:number sleeves:number color:color trim:color triangles:integer replace:flag",

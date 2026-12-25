@@ -1,0 +1,105 @@
+import XCTest
+import simd
+@testable import PolyCore
+@testable import PolyEvaluation
+
+/// Hands with a bone in every finger joint: made, posed and closed around things.
+final class HandTests: XCTestCase {
+    private func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+
+    private func hero(_ look: HandModel.Look? = .ordinary, detail: CharacterBody.Detail = .medium, moves: [HumanMove] = [.idle]) throws -> (scene: DocumentSnapshot, rig: SkeletonID, clips: [ClipID]) {
+        let empty = DocumentSnapshot.makeEmpty(), made = try empty.characterCommand(CharacterBody(.realistic, detail: detail, hand: look), name: "Mira", moves: .init(moves: moves))
+        return (try run(made.command, empty), made.skeletonID, made.moves.map(\.clipID))
+    }
+
+    /// A round bar across the palm of a hand, that the hand carries.
+    private func bar(_ scene: DocumentSnapshot, _ rig: SkeletonID, left: Bool = false, radius: Double = 0.016) throws -> (scene: DocumentSnapshot, bar: ObjectID) {
+        let skeleton = try XCTUnwrap(scene.skeletons[rig]), hand = try XCTUnwrap(try HandPosing.hands(of: skeleton, left ? .left : .right).first), object = ObjectID(), mesh = MeshID()
+        var points = [SIMD3<Double>](), faces = [[Int]]()
+        let around = 16, half = 0.25
+        for end in [-1.0, 1] { for i in 0..<around { let a = Double(i) / Double(around) * 2 * .pi; points.append([radius * cos(a), radius * sin(a), half * end]) } }
+        for i in 0..<around { let j = (i + 1) % around; faces.append([i, j, around + j, around + i]) }
+        faces.append((0..<around).reversed().map { $0 })
+        faces.append((0..<around).map { $0 + around })
+        let handle = try MeshHandle.buildFromRaw(id: mesh, positions: points, faceCornerCounts: faces.map { UInt32($0.count) }, faceVertexIndices: faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: nil).get().mesh
+        // Under the roots of the fingers, against the palm.
+        let middle = hand.outward([1.75, -0.42 - radius / hand.unit, 0]), across = simd_normalize(hand.outward([1.75, 0, 1]) - hand.outward([1.75, 0, 0]))
+        let axis = simd_cross([0, 0, 1], across), turn = simd_length(axis) < 1e-9 ? .identity : Quatd(axis: axis, angleRadians: acos(min(max(across.z, -1), 1)))
+        var after = try run(.addObject(object: SceneObject(id: object, name: "Bar", collectionID: scene.rootCollectionID, transform: Transform(translation: middle, rotation: turn), kind: .mesh(MeshObjectData(meshID: mesh))), mesh: handle), scene)
+        after = try run(try BoneAttachmentMotion.command(for: .init(action: .attach, objectIDs: [object], skeletonID: rig, jointID: hand.hand, movesOntoBone: false, frame: 0), in: after).command, after)
+        return (after, object)
+    }
+
+    private func shown(_ rig: SkeletonResource, _ bone: JointID) -> Transform { rig.poseOverrides[bone] ?? rig.joints.first { $0.id == bone }!.restLocalTransform }
+
+    func testEveryFingerHasThreeBonesBelowTheOldHand() throws {
+        let (scene, id, _) = try hero(), rig = try XCTUnwrap(scene.skeletons[id]), names = Set(rig.joints.map(\.name))
+        for side in ["L", "R"] {
+            for old in ["Hand", "Fingers", "Fingertips"] { XCTAssertTrue(names.contains("\(old).\(side)")) }
+            for finger in ["Index", "Middle", "Ring", "Little"] { for k in 1...3 { XCTAssertTrue(names.contains("\(finger) \(k).\(side)")) } }
+            for thumb in ["Thumb", "Thumb Tip", "Thumb 3"] { XCTAssertTrue(names.contains("\(thumb).\(side)")) }
+        }
+        XCTAssertEqual(try HandPosing.hands(of: rig).map { $0.digits.map(\.count) }, [[3, 3, 3, 3, 3], [3, 3, 3, 3, 3]])
+        // The simple hand has the bones that detailed bodies had before.
+        let simple = try hero(nil), old = try XCTUnwrap(simple.scene.skeletons[simple.rig])
+        XCTAssertTrue(old.joints.contains { $0.name == "Thumb Tip.L" } && !old.joints.contains { $0.name.hasPrefix("Index") })
+        XCTAssertThrowsError(try HandPosing.command(for: .init(skeletonID: simple.rig), in: simple.scene))
+    }
+
+    func testOddHandsOnEveryBodyCanBeMade() throws {
+        let looks = [HandModel.Look(size: 0.6, fingerLength: 0.7, fingerThickness: 0.7, knuckles: 0, nails: 0), .init(size: 1.6, fingerLength: 1.4, fingerThickness: 1.4, knuckles: 2, nails: 3),
+                     .init(size: 1, fingerLength: 1.4, fingerThickness: 0.7, knuckles: 2, nails: 1), .init(size: 1, fingerLength: 0.7, fingerThickness: 1.4, knuckles: 1, nails: 1)]
+        for build in CharacterBody.Build.allCases { for look in looks { XCTAssertNoThrow(try CharacterBody(build, detail: .medium, hand: look).make(name: "Rig"), "\(build) \(look)") } }
+        for detail in [CharacterBody.Detail.high, .highest] { XCTAssertNoThrow(try CharacterBody(.realistic, detail: detail).make(name: "Rig"), "\(detail)") }
+    }
+
+    func testAPoseHoldsInTheStillPoseAndInEveryClipThatMovesTheFingers() throws {
+        let (scene, id, clips) = try hero(moves: [.idle, .walk]), before = try XCTUnwrap(scene.skeletons[id])
+        let made = try HandPosing.command(for: .init(skeletonID: id, side: .left, pose: .fist), in: scene), after = try run(made.command, scene), rig = try XCTUnwrap(after.skeletons[id])
+        let left = try HandPosing.hands(of: rig, .left)[0], right = try HandPosing.hands(of: rig, .right)[0], fist = left.locals(HandPose.Ready.fist.pose, in: rig)
+        for (bone, local) in fist {
+            XCTAssertEqual(abs(simd_dot(shown(rig, bone).rotation.xyzw, local.rotation.xyzw)), 1, accuracy: 1e-9)
+            for clip in clips {
+                let tracks = after.clips[clip]!.tracks.filter { $0.target == .jointRotation(id, bone) }
+                XCTAssertEqual(tracks.flatMap(\.keyframes).count, 1)
+            }
+        }
+        for bone in right.digits.joined() { XCTAssertEqual(shown(rig, bone), shown(before, bone), "the other hand stays") }
+        // One key at one frame leaves the others.
+        let opened = try run(try HandPosing.command(for: .init(skeletonID: id, side: .left, pose: .open, clipID: clips[0], frame: 12), in: after).command, after)
+        XCTAssertEqual(opened.clips[clips[0]]!.tracks.first { $0.target == .jointRotation(id, left.digits[1][0]) }?.keyframes.count, 2)
+        XCTAssertEqual(opened.clips[clips[1]]!.tracks, after.clips[clips[1]]!.tracks)
+    }
+
+    func testFingersCloseUntilTheyTouch() throws {
+        for left in [true, false] { for radius in [0.010, 0.018, 0.028] {
+            let (plain, id, clips) = try hero(), (scene, handle) = try bar(plain, id, left: left, radius: radius)
+            let made = try HandPosing.command(for: .init(skeletonID: id, side: left ? .left : .right, gripID: handle), in: scene), after = try run(made.command, scene)
+            XCTAssertGreaterThanOrEqual(made.touching[left ? .left : .right] ?? 0, 4, "\(left) \(radius)")
+            // No fingertip goes through the bar, measured on the skin in the still pose and in the clip.
+            for clip in [ClipID?.none, clips[0]] {
+                let shown = try BoneAttachmentMotion.Shown(after, clipID: clip, tick: 0), into = try shown.world(handle).inverse, rig = try XCTUnwrap(after.skeletons[id]), rest = rig.restWorldMatrices()
+                let object = try XCTUnwrap(after.objects.values.first { $0.kind.meshData?.skinBinding?.skeletonID == id }), data = try XCTUnwrap(object.kind.meshData), mesh = try XCTUnwrap(after.meshes[data.meshID])
+                let hand = try HandPosing.hands(of: rig, left ? .left : .right)[0], fingers = Set(hand.digits.joined())
+                let bones = try rig.joints.map { try shown.bone(BoneLink(skeletonID: id, jointID: $0.id, characterID: object.id)) * rest[$0.id]!.inverse }
+                var deepest = 0.0
+                for vertex in mesh.vertices {
+                    let pull = data.skinBinding!.vertexWeights[vertex.id]!
+                    guard (0..<4).contains(where: { pull.weights[$0] > 0.5 && fingers.contains(rig.joints[Int(pull.jointIndices[$0])].id) }) else { continue }
+                    var p = SIMD3<Double>.zero
+                    for k in 0..<4 where pull.weights[k] > 0 { p += bones[Int(pull.jointIndices[k])].transformPoint(SIMD3(pgVec3d: vertex.position)) * Double(pull.weights[k]) }
+                    let q = into.transformPoint(p)
+                    if abs(q.z) < 0.25 { deepest = max(deepest, radius - simd_length(SIMD2(q.x, q.y))) }
+                }
+                XCTAssertLessThan(deepest, 0.0045, "a finger goes \(deepest * 1000) mm into the bar, \(left) \(radius) \(clip == nil ? "still" : "clip")")
+            }
+        } }
+    }
+
+    func testAHandThatIsFarAwaySaysSo() throws {
+        let (plain, id, _) = try hero(), (scene, handle) = try bar(plain, id)
+        XCTAssertThrowsError(try HandPosing.command(for: .init(skeletonID: id, side: .left, gripID: handle), in: scene)) { XCTAssertTrue($0.localizedDescription.contains("does not reach")) }
+        XCTAssertFalse(try HandPosing.command(for: .init(skeletonID: id, side: .both, gripID: handle), in: scene).notes.isEmpty)
+        for wrong in [HandRequest(skeletonID: id, amount: 2), .init(skeletonID: id, curl: -3), .init(skeletonID: id, frame: 4)] { XCTAssertThrowsError(try HandPosing.command(for: wrong, in: scene)) }
+    }
+}

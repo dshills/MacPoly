@@ -63,11 +63,14 @@ enum DetailedBody {
     /// The smooth shape of a clothed person. Negative inside.
     struct Shape: Sendable {
         let s: Size, face: FaceForm
+        /// A full hand, which the cage brings along with its own surface.
+        let hand: HandModel?
         var fingerAxis: [(V, V, V, Double)] = [] // base, middle joint, tip, radius
         var thumb: (V, V, V, Double)
-        init(_ s: Size, face: FaceForm = .init(.init())) {
+        init(_ s: Size, face: FaceForm = .init(.init()), hand: HandModel? = nil) {
             self.s = s
             self.face = face
+            self.hand = hand
             let p = s.palm, x = s.wx, y = s.sy
             // Index at the front, little finger at the back.
             let lengths = [1.88, 2.06, 1.94, 1.52], spread = [0.86, 0.29, -0.28, -0.83], base = [1.58, 1.66, 1.58, 1.42]
@@ -111,7 +114,7 @@ enum DetailedBody {
             _ = h
             return d
         }
-        func hand(_ q: V) -> Double {
+        func simpleHand(_ q: V) -> Double {
             let p = s.palm, x = s.wx, y = s.sy
             var d = Limb(a: [x - p * 0.3, y, 0], b: [x + p * 0.55, y, 0], ra: p * 0.60, rb: p * 0.72, side: [0, 1, 0], flat: 0.72).d(q)
             d = smin(d, Egg(c: [x + p * 0.95, y + p * 0.02, 0], r: [p * 0.98, p * 0.40, p * 1.06]).d(q), p * 0.25)
@@ -207,7 +210,7 @@ enum DetailedBody {
                 let hem = ease(s.sx + s.arm * 0.325, s.sx + s.arm * 0.330, p.x) * sleeve
                 a -= hem * h * 0.0014
                 d = smin(d, a, h * 0.018)
-                if p.x > s.wx - s.palm * 2 { d = smin(d, hand(p), r * 0.35) }
+                if hand == nil, p.x > s.wx - s.palm * 2 { d = smin(d, simpleHand(p), r * 0.35) }
             }
             if q.y < s.hip + h * 0.06 {
                 func one(_ q: V) -> Double {

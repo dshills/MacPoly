@@ -18,18 +18,18 @@ PGStatus pg_mesh_extrude_individual(
             return status;
         };
         if (!mesh || !outMesh || !faceIDs || !faceCount || faceCount > mesh->faces.size())
-            return reject(PG_ERR_INVALID_ARGUMENT, "Select at least one distinct face to extrude.");
+            return reject(PG_ERR_INVALID_ARGUMENT, "Select at least one face to extrude.");
         if (mesh->readOnlyPreview)
-            return reject(PG_ERR_UNSUPPORTED_OPERATION, "A preview mesh cannot be edited.");
+            return reject(PG_ERR_UNSUPPORTED_OPERATION, "This shape can only be looked at. Repair it first, then edit it.");
         if (!isFinite(distance) || std::abs(distance) < 1e-12)
-            return reject(PG_ERR_INVALID_ARGUMENT, "Choose a finite nonzero extrusion distance.");
+            return reject(PG_ERR_INVALID_ARGUMENT, "Use a distance other than 0.");
 
         std::vector<bool> selected(mesh->faces.size());
         size_t sides = 0;
         for (size_t i = 0; i < faceCount; ++i) {
             auto found = mesh->faceIndex.find(faceIDs[i]);
             if (found == mesh->faceIndex.end() || selected[found->second])
-                return reject(PG_ERR_INVALID_ARGUMENT, "Missing or repeated face ID.", faceIDs[i]);
+                return reject(PG_ERR_INVALID_ARGUMENT, "The selected face is not there any more. Select it again.", faceIDs[i]);
             selected[found->second] = true;
             sides += mesh->faces[found->second].cornerCount;
         }
@@ -37,7 +37,7 @@ PGStatus pg_mesh_extrude_individual(
         const size_t corners = mesh->corners.size() + 4 * sides;
         if (corners - 2 * (mesh->faces.size() + sides) > 5'000'000 ||
             (mesh->layers && !mesh->layers->withinBudget(corners)))
-            return reject(PG_ERR_LIMIT_EXCEEDED, "Reduce the selection to fit five million triangles and the layer memory limit.");
+            return reject(PG_ERR_LIMIT_EXCEEDED, "This makes too many triangles. Select fewer faces.");
         if (sides > (UINT64_MAX - mesh->nextID) / 8)
             return reject(PG_ERR_OVERFLOW, "Insufficient stable IDs for individual faces.");
 
@@ -79,7 +79,7 @@ PGStatus pg_mesh_extrude_individual(
             const PGFaceRecord& face = mesh->faces[i];
             const auto normal = pg_mesh_face_normal(mesh, face.id);
             if (!isFinite(normal) || lengthSq(normal) < 0.5)
-                return reject(PG_ERR_DEGENERATE_GEOMETRY, "Face has no usable extrusion normal.", face.id);
+                return reject(PG_ERR_DEGENERATE_GEOMETRY, "This face is too thin to have a direction to extrude in. Leave it out of the selection.", face.id);
             const auto delta = mul(normal, distance);
             remap.selectedResult.push_back(face.id);
             rails.clear();
@@ -88,7 +88,7 @@ PGStatus pg_mesh_extrude_individual(
                 auto v = mesh->vertices[mesh->cornerVert[c]];
                 v.position = add(v.position, delta);
                 if (!isFinite(v.position))
-                    return reject(PG_ERR_NONFINITE, "Extrusion overflowed a vertex position.", face.id);
+                    return reject(PG_ERR_NONFINITE, "This moves a face too far away. Use a smaller distance.", face.id);
                 v.id = dst->allocID();
                 dst->vertices.push_back(v);
                 dst->corners[c].vertexID = v.id;

@@ -17,6 +17,8 @@ struct FittingBody {
     /// Shoulder, elbow and wrist, then hip, knee and ankle, left before right.
     let arms: [[V]], legs: [[V]]
     let neck: V, up: V, forward: V, across: V
+    /// The joints and tips of each finger, thumb first, left hand before right. Empty when a hand has no bones for its fingers.
+    let fingers: [[[V]]]
     /// How high the legs part, and how far it is from there to the neck.
     let crotch: Double, trunk: Double
     /// From the soles to the crown.
@@ -41,6 +43,7 @@ struct FittingBody {
         neck = place(bones.neck ?? bones.head)
         arms = [bones.left, bones.right].map { [place($0.upperArm), place($0.forearm), place($0.hand)] }
         legs = [bones.left, bones.right].map { [place($0.thigh), place($0.shin), place($0.foot)] }
+        fingers = [bones.left, bones.right].map { side in side.fullHand.map { hand in hand.model.chains.map { $0.points.map { back.transformPoint(hand.outward($0)) } } } ?? [] }
 
         let vertices = mesh.vertices
         ids = vertices.map(\.id)
@@ -221,6 +224,23 @@ extension Garment {
                 let limb = nearest(body.legs, p)
                 return (reach - FittingBody.along(limb, p)) * simd_distance(limb[1], limb[2])
             }
+        case .gloves:
+            // The edge lies at the knuckles or beyond the webs between the fingers, never across a web. The thumb has one joint less.
+            let cuff = 2 - 0.30 * length, open = sleeves > 0.95 ? Double.infinity : sleeves < 0.08 ? 0.02 : max(0.62, sleeves * 3.1)
+            return { p, arm, _ in
+                guard arm > 0.5 else { return u }
+                let side = simd_distance(p, body.arms[0][2]) < simd_distance(p, body.arms[1][2]) ? 0 : 1, limb = body.arms[side], wrist = (cuff - FittingBody.along(limb, p)) * simd_distance(limb[1], limb[2])
+                guard open.isFinite, !body.fingers[side].isEmpty else { return wrist }
+                var best = (Double.infinity, -Double.infinity)
+                for (f, joints) in body.fingers[side].enumerated() {
+                    let first = f == 0 ? 1 : 0, end = f == 0 ? 1 + max(0.45, open * 0.68) : open
+                    for k in first..<3 {
+                        let a = joints[k], way = joints[k + 1] - a, l = simd_length(way), t = simd_dot(p - a, way) / (l * l), off = simd_distance(p, a + way * min(max(t, 0), 1))
+                        if off < best.0 { best = (off, (Double(k) + (k == first ? min(t, 1) : k == 2 ? max(t, 0) : min(max(t, 0), 1)) - end) * l) }
+                    }
+                }
+                return max(wrist, best.1)
+            }
         case .hat:
             guard let line = body.skull.map(HatLine.init) else { return { _, _, _ in u } }
             return { p, _, _ in -line.height(p) }
@@ -274,6 +294,8 @@ extension Garment {
             }
             if part.count > 2 { faces.append(part) }
         }
+        // Nails are pieces of their own, and a glove has none.
+        if kind == .gloves { faces = Self.largePieces(faces, points.count) }
         guard !faces.isEmpty else { throw PolyCoreError.invalidOperation("The character has no surface where the \(kind.title.lowercased()) would be.") }
 
         Self.closeShortEdges(&faces, points)
@@ -307,12 +329,14 @@ extension Garment {
         }
 
         // Outward, then drawn tight like cloth: hollows and steps fill up, and nothing comes closer to the skin than it should.
-        let least = u * (0.006 + 0.004 * looseness), room = least + u * 0.012 * looseness, skin = points
+        let isGlove = kind == .gloves, least = u * (isGlove ? 0.0009 + 0.0014 * looseness : 0.006 + 0.004 * looseness), room = least + u * (isGlove ? 0.0006 : 0.012) * looseness, skin = points
         // What is worn already lies between the skin and this piece.
         let under = ClothSearch(worn.map { ($0.points, $0.faces) }, cell: u * 0.03)
         var below = worn.isEmpty ? [Double](repeating: 0, count: points.count) : points.indices.map { i in
             // Only a shirt hangs far from the body. Anywhere else, cloth that far out belongs to the other leg or the shoulder.
             let isWaist = isTop && body.shares(pulls[i]).arm < 0.5 && simd_dot(skin[i], body.up) < body.crotch + body.trunk * 0.7
+            // Between fingers, the sleeve of the other side is no layer below.
+            if isGlove, FittingBody.along(body.arms[simd_distance(skin[i], body.arms[0][2]) < simd_distance(skin[i], body.arms[1][2]) ? 0 : 1], skin[i]) > 2.15 { return 0 }
             return under.reach(from: skin[i], along: normals[i], within: u * (isWaist ? 0.08 : 0.03))
         }
         var near = around.map { $0.sorted() }
@@ -328,6 +352,15 @@ extension Garment {
         for i in points.indices { points[i] += normals[i] * (room + below[i]) }
         for (i, way) in lift { points[i] += way * (room + below[i]) }
         if isTop { hang(&points, body) }
+        // The cuff of a wide glove opens toward the elbow.
+        if isGlove {
+            for i in points.indices {
+                let limb = body.arms[simd_distance(skin[i], body.arms[0][2]) < simd_distance(skin[i], body.arms[1][2]) ? 0 : 1], t = FittingBody.along(limb, skin[i])
+                let open = min(max((1.94 - t) / max(0.30 * length - 0.06, 0.02), 0), 1)
+                below[i] += u * 0.011 * looseness * open
+                points[i] += normals[i] * (u * 0.011 * looseness * open)
+            }
+        }
         // A boot stands on the ground that the foot stood on.
         let floor = kind == .boots ? body.points.map { simd_dot($0, body.up) }.min()! : -.infinity
         func stand(_ p: V) -> V { p + body.up * max(0, floor - simd_dot(p, body.up)) }
@@ -346,12 +379,35 @@ extension Garment {
         var result = FittedGarment(points: points, pulls: pulls, faces: faces, slots: [UInt32](repeating: 0, count: faces.count))
         for (loop, way) in zip(loops, ways) { finish(loop, way, skin: skin, normals: normals, height: u, body: body, into: &result) }
         if kind == .boots { result.paint(result.points.map { simd_dot($0, body.up) - floor - u * 0.011 }) }
+        // A band around the wrist.
+        if isGlove, length > 0.45 {
+            result.paint(result.points.map { p in
+                let limb = body.arms[simd_distance(p, body.arms[0][2]) < simd_distance(p, body.arms[1][2]) ? 0 : 1]
+                return (abs(FittingBody.along(limb, p) - 1.965) - 0.028) * simd_distance(limb[1], limb[2])
+            })
+        }
         if kind == .jacket {
             result.paint(result.points.map { p in simd_dot(p - body.neck, body.forward) < 0 ? u : abs(simd_dot(p - body.neck, body.across)) - u * 0.0065 })
         }
         result.dropLoosePoints()
         result.splitBentFaces()
         return result
+    }
+
+    /// Whether an edge goes around the wrist or the arm, and not around a finger.
+    private func isWrist(_ loop: [Int], _ skin: [V], _ body: FittingBody) -> Bool {
+        let middle = loop.reduce(V.zero) { $0 + skin[$1] } / Double(loop.count)
+        return body.arms.contains { FittingBody.along($0, middle) < 2.05 && simd_distance(middle, $0[2]) < simd_distance($0[1], $0[2]) }
+    }
+
+    /// Leaves out the pieces that are far smaller than the largest one.
+    private static func largePieces(_ faces: [[Int]], _ count: Int) -> [[Int]] {
+        var leader = Array(0..<count), size = [Int: Int]()
+        func top(_ i: Int) -> Int { var i = i; while leader[i] != i { leader[i] = leader[leader[i]]; i = leader[i] }; return i }
+        for face in faces { for i in face.dropFirst() { leader[top(i)] = top(face[0]) } }
+        for face in faces { size[top(face[0]), default: 0] += 1 }
+        let most = size.values.max() ?? 0
+        return faces.filter { size[top($0[0])]! * 4 > most }
     }
 
     private static func usualEdge(_ faces: [[Int]], _ points: [V]) -> Double {
@@ -412,7 +468,7 @@ extension Garment {
     /// A band around an edge, thicker than the cloth, that turns inward and ends just above the skin.
     private func finish(_ loop: [Int], _ way: V, skin: [V], normals: [V], height u: Double, body: FittingBody, into cloth: inout FittedGarment) {
         let n = loop.count
-        let thick = u * 0.0035, wide = u * (simd_dot(way, body.up) > 0.5 ? kind == .shirt ? 0.018 : kind == .jacket ? 0.011 : 0.014 : 0.014), inside = u * 0.0015
+        let isGlove = kind == .gloves, thick = u * (isGlove ? 0.0010 : 0.0035), wide = u * (isGlove ? isWrist(loop, skin, body) ? 0.006 : 0.0030 : simd_dot(way, body.up) > 0.5 ? kind == .shirt ? 0.018 : kind == .jacket ? 0.011 : 0.014 : 0.014), inside = u * (isGlove ? 0.0003 : 0.0015)
         // The far end of the band bends with the skin that it lies over, not with the skin at the cut.
         let ends = loop.map { skin[$0] + way * wide }, near = body.faces(around: ends)
         let further = Dictionary(uniqueKeysWithValues: zip(loop, ends).map { ($0, body.pull(near: $1, among: near) ?? cloth.pulls[$0]) })

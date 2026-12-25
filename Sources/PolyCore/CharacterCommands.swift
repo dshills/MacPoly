@@ -169,6 +169,7 @@ public extension CharacterBody.Part {
         switch self {
         case .eyes: 0.35
         case .eyeWhites, .pupils: 0.2
+        case .nails: 0.35
         case .lips: 0.6
         default: 0.85
         }

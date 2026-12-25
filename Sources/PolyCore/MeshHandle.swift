@@ -1142,7 +1142,7 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
             }
         }
         guard pending.isEmpty, !ids.isEmpty else {
-            throw PolyCoreError.invalidOperation("Select boundary edges with exactly one incident face.")
+            throw PolyCoreError.invalidOperation("Select only edges around an opening.")
         }
     }
 
@@ -1204,6 +1204,12 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
             return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Extrude failed"))
         }
         return .success(MeshEditResult(mesh: MeshHandle(takingOwnership: ref), remap: extractRemap(remap), diagnostics: diags))
+    }
+
+    /// The largest thickness that fits all these faces, or nil if they cannot be inset at any.
+    public func widestInset(faceIDs: [UInt64], individual: Bool) -> Double? {
+        let widest = withExtendedLifetime(self) { faceIDs.withUnsafeBufferPointer { pg_mesh_widest_inset(rawRef, $0.baseAddress, faceIDs.count, individual) } }
+        return widest > 0 ? widest : nil
     }
 
     /// With `individual`, every face gets its own border, so faces that touch need not lie in one plane.

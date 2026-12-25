@@ -119,7 +119,7 @@ struct Editor {
                 std::vector<PGVec3d> points;
                 for (const auto& c : ring) points.push_back(dst->vertices[dst->vertIndex.at(c.value.vertexID)].position);
                 if (!(dot(normal, computeNewellNormal(points)) > 1e-10))
-                    throw Reject{PG_DOMAIN_FACE, src.faces[fi].id, "The edit folds or reverses a face"};
+                    throw Reject{PG_DOMAIN_FACE, src.faces[fi].id, "This would fold a face over. Choose other places."};
             }
         }
         auto status = validateAndPublish(dst.release(), output, diagnostics);
@@ -152,12 +152,12 @@ bool continuous(const PGMeshOpaque& src, uint32_t i, uint32_t j) {
 void rotateEdges(Editor& edit, const uint64_t* ids, size_t count, bool ccw) {
     auto& mesh = edit.src;
     if (count > mesh.edges.size())
-        throw Reject{PG_DOMAIN_EDGE, 0, "Too many selected edges", PG_ERR_INVALID_ARGUMENT};
+        throw Reject{PG_DOMAIN_EDGE, 0, "Select fewer edges.", PG_ERR_INVALID_ARGUMENT};
     std::vector<uint32_t> indices;
     for (size_t n = 0; n < count; ++n) {
         auto it = mesh.edgeIndex.find(ids[n]);
         if (it == mesh.edgeIndex.end())
-            throw Reject{PG_DOMAIN_EDGE, ids[n], "Edge no longer exists", PG_ERR_INVALID_ARGUMENT};
+            throw Reject{PG_DOMAIN_EDGE, ids[n], "The selected edge is not there any more. Select it again.", PG_ERR_INVALID_ARGUMENT};
         indices.push_back(it->second);
     }
     std::sort(indices.begin(), indices.end());
@@ -169,20 +169,20 @@ void rotateEdges(Editor& edit, const uint64_t* ids, size_t count, bool ccw) {
         const auto& edge = mesh.edges[ei];
         const auto& uses = mesh.edgeCorners[ei];
         if (uses.size() != 2 || mesh.cornerTwin[uses[0]] != uses[1])
-            throw Reject{PG_DOMAIN_EDGE, edge.id, "Choose an interior edge between two manifold faces"};
+            throw Reject{PG_DOMAIN_EDGE, edge.id, "Only an edge between two faces can be turned. Leave edges at an opening out of the selection."};
         const auto a = uses[0], b = uses[1];
         const auto fa = mesh.cornerFace[a], fb = mesh.cornerFace[b];
         if (edit.edits.contains(fa) || edit.edits.contains(fb))
-            throw Reject{PG_DOMAIN_EDGE, edge.id, "Rotate edges with separate incident faces"};
+            throw Reject{PG_DOMAIN_EDGE, edge.id, "Two selected edges share a face. Turn them one after the other."};
         if (!continuous(mesh, a, mesh.cornerNext[b]) || !continuous(mesh, b, mesh.cornerNext[a]))
-            throw Reject{PG_DOMAIN_EDGE, edge.id, "Rotation would remove a UV, pin, color or normal discontinuity"};
+            throw Reject{PG_DOMAIN_EDGE, edge.id, "A UV seam, pin, paint border or sharp shade runs along this edge, and turning it would lose that."};
 
         std::vector<uint32_t> perimeter;
         std::unordered_set<uint64_t> visited;
         for (uint32_t base : {a, b}) {
             for (uint32_t i = mesh.cornerNext[base]; i != base; i = mesh.cornerNext[i]) {
                 if (!visited.insert(mesh.corners[i].vertexID).second)
-                    throw Reject{PG_DOMAIN_EDGE, edge.id, "Faces share more than one edge or touch at a second location"};
+                    throw Reject{PG_DOMAIN_EDGE, edge.id, "The two faces beside this edge also touch elsewhere, so it cannot turn."};
                 perimeter.push_back(i);
             }
         }
@@ -191,7 +191,7 @@ void rotateEdges(Editor& edit, const uint64_t* ids, size_t count, bool ccw) {
         const size_t j = (i + mesh.faces[fa].cornerCount - 1) % size;
         EdgeKey diagonal(mesh.corners[perimeter[i]].vertexID, mesh.corners[perimeter[j]].vertexID);
         if (!occupied.insert(diagonal).second)
-            throw Reject{PG_DOMAIN_EDGE, edge.id, "Rotated diagonal already exists"};
+            throw Reject{PG_DOMAIN_EDGE, edge.id, "An edge already runs where this one would go."};
         const auto newID = edit.allocate();
         edit.dst->edges[ei] = {newID, diagonal.a, diagonal.b, edge.flags};
         edit.remap.edgeRemaps.push_back({edge.id, newID});
@@ -241,7 +241,7 @@ std::vector<Arc> section(const PGMeshOpaque& mesh, uint64_t start, uint64_t fini
     const auto side = normalize(cross(axis, add(startNormal, endNormal)));
     const double extent = length(delta);
     if (lengthSq(side) < 0.5)
-        throw Reject{domain, startID, "Cannot determine the cutting plane. Choose different endpoints"};
+        throw Reject{domain, startID, "There is no clear way between these two places. Choose others."};
     const double tolerance = extent * 1e-10;
     std::vector<double> distances(offset);
     std::unordered_map<uint64_t, double> progress;
@@ -270,7 +270,7 @@ std::vector<Arc> section(const PGMeshOpaque& mesh, uint64_t start, uint64_t fini
             const auto hit = lerp(mesh.vertices[a].position, mesh.vertices[b].position, t);
             progress.emplace(offset + ei, dot(sub(hit, origin), axis));
         } else if (crossings.contains(offset + ei)) {
-            throw Reject{PG_DOMAIN_EDGE, e.id, "The knife must cross each endpoint edge away from its vertices"};
+            throw Reject{PG_DOMAIN_EDGE, e.id, "Place both ends of the cut on their edges, away from the corners."};
         }
     }
     for (uint32_t fi = 0; fi < mesh.faces.size(); ++fi) {
@@ -308,7 +308,7 @@ std::vector<Arc> section(const PGMeshOpaque& mesh, uint64_t start, uint64_t fini
         }
     }
     if (paths[start] != 1)
-        throw Reject{domain, startID, "No unique forward surface path. Choose different endpoints"};
+        throw Reject{domain, startID, "There is no clear way across the surface between these two places. Choose others."};
     std::vector<Arc> route;
     for (uint64_t at = start; at != finish;) {
         route.push_back(arcs[next.at(at)]);
@@ -338,7 +338,7 @@ Corner interpolate(Editor& edit, uint32_t ci, double t, uint64_t vertex, uint64_
     if (a.flags & b.flags & PG_CORNER_HAS_SPLIT_NORMAL) {
         auto normal = normalize(lerp(toVec3d(a.splitNormal), toVec3d(b.splitNormal), t));
         if (lengthSq(normal) < 0.5)
-            throw Reject{PG_DOMAIN_CORNER, a.id, "Cannot interpolate opposing split normals"};
+            throw Reject{PG_DOMAIN_CORNER, a.id, "The shading on both sides of this cut points in opposite directions. Clear the custom shading there first."};
         c.flags |= PG_CORNER_HAS_SPLIT_NORMAL;
         c.splitNormal = toVec3f(normal);
     }
@@ -355,7 +355,7 @@ void divide(Editor& edit, uint32_t face, const Cut& cut) {
         }
         if (a == size || b == size) continue;
         if ((a + 1) % size == b || (b + 1) % size == a)
-            throw Reject{PG_DOMAIN_EDGE, cut.edge, "Cut would duplicate a boundary edge"};
+            throw Reject{PG_DOMAIN_EDGE, cut.edge, "The cut runs along an edge that is already there. Choose other places."};
         auto slice = [&](size_t i, size_t j) {
             Ring out;
             while (i != j) {
@@ -372,23 +372,23 @@ void divide(Editor& edit, uint32_t face, const Cut& cut) {
         pieces.push_back(std::move(right));
         return;
     }
-    throw Reject{PG_DOMAIN_FACE, edit.src.faces[face].id, "Ordered cuts cross inside one face"};
+    throw Reject{PG_DOMAIN_FACE, edit.src.faces[face].id, "Two parts of the cut cross inside one face. Choose the vertices in another order."};
 }
 
 void connectPath(Editor& edit, const uint64_t* ids, size_t count, const double* fractions = nullptr) {
     auto& src = edit.src;
     const uint64_t offset = src.vertices.size();
     const auto domain = fractions ? PG_DOMAIN_EDGE : PG_DOMAIN_VERTEX;
-    if (count < 2) throw Reject{PG_DOMAIN_VERTEX, 0, "Choose at least two vertices", PG_ERR_INVALID_ARGUMENT};
+    if (count < 2) throw Reject{PG_DOMAIN_VERTEX, 0, "Select at least two vertices.", PG_ERR_INVALID_ARGUMENT};
     if (count > 256 || (src.corners.size() + src.edges.size() + src.vertices.size()) > 64000000 / (count - 1))
-        throw Reject{domain, 0, "Path exceeds the edit budget. Connect fewer vertices at once", PG_ERR_LIMIT_EXCEEDED};
+        throw Reject{domain, 0, "This path is too long. Connect fewer vertices at once.", PG_ERR_LIMIT_EXCEEDED};
     std::vector<uint64_t> endpoints;
     const auto& index = fractions ? src.edgeIndex : src.vertIndex;
     std::unordered_set<uint64_t> unique;
     for (size_t k = 0; k < count; ++k) {
         auto it = index.find(ids[k]);
         if (it == index.end() || !unique.insert(ids[k]).second)
-            throw Reject{domain, ids[k], "Choose distinct endpoints on the current mesh", PG_ERR_INVALID_ARGUMENT};
+            throw Reject{domain, ids[k], "Select each vertex only once.", PG_ERR_INVALID_ARGUMENT};
         endpoints.push_back((fractions ? offset : 0) + it->second);
     }
 
@@ -400,7 +400,7 @@ void connectPath(Editor& edit, const uint64_t* ids, size_t count, const double* 
         const auto ei = token - offset;
         const auto& edge = src.edges[ei];
         if (splits.contains(edge.id) || traversed.contains(edge.id))
-            throw Reject{PG_DOMAIN_EDGE, edge.id, "The path crosses the same edge twice"};
+            throw Reject{PG_DOMAIN_EDGE, edge.id, "The path crosses the same edge twice. Choose the vertices in another order."};
         const auto& a = src.vertices[src.vertIndex.at(edge.v0)];
         const auto& b = src.vertices[src.vertIndex.at(edge.v1)];
         const auto vertex = edit.allocate();
@@ -438,11 +438,11 @@ void connectPath(Editor& edit, const uint64_t* ids, size_t count, const double* 
                 to = splitEdge(step.to, crossings.at(step.to));
             }
             if (!visited.insert(to).second)
-                throw Reject{PG_DOMAIN_VERTEX, to, "The path would visit a vertex twice"};
+                throw Reject{PG_DOMAIN_VERTEX, to, "The path comes back to the same vertex. Choose the vertices in another order."};
             auto edge = step.existing;
             if (edge) {
                 if (splits.contains(edge))
-                    throw Reject{PG_DOMAIN_EDGE, edge, "The path retraces an already split edge"};
+                    throw Reject{PG_DOMAIN_EDGE, edge, "The path runs back along itself. Choose the vertices in another order."};
                 traversed.insert(edge);
             } else {
                 edge = edit.allocate();
@@ -483,9 +483,9 @@ PGStatus perform(PGMeshRef mesh, const uint64_t* ids, size_t count, PGMeshRef* o
     if (remap) *remap = {};
     try {
         if (!mesh || !outMesh || !ids || !count)
-            throw Reject{PG_DOMAIN_VERTEX, 0, "Empty mesh edit selection", PG_ERR_INVALID_ARGUMENT};
+            throw Reject{PG_DOMAIN_VERTEX, 0, "Select something to edit first.", PG_ERR_INVALID_ARGUMENT};
         if (mesh->readOnlyPreview)
-            throw Reject{PG_DOMAIN_FACE, 0, "Cannot edit a read-only mesh"};
+            throw Reject{PG_DOMAIN_FACE, 0, "This shape can only be looked at. Repair it first, then edit it."};
         if (!mesh->validated.load()) {
             const auto status = pg_mesh_validate(mesh, diagnostics);
             if (status != PG_OK) return status;

@@ -104,9 +104,8 @@ struct SurfacePanelView: View {
                         Divider()
                     }
                     Button("Delete Unused Materials and Images") { _ = editorState.commit(.removeUnusedResources) }
-                } label: { Image(systemName: "ellipsis") }
+                } label: { Image(systemName: "ellipsis").accessibilityLabel("Material Actions") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Material Actions")
             }
             if materials.isEmpty {
                 StudioHint("There are no materials yet. Choose New to make one.")
