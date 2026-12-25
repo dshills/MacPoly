@@ -919,8 +919,8 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
     result.id = mp_text(mp_get(reply, "id"));
     result.triangles = (long)mp_value(mp_get(reply, "triangles"));
     result.layers = mp_get(reply, "layers");
-    result.swing = (double)mp_value(mp_get(reply, "swing"));
-    result.stiffness = (double)mp_value(mp_get(reply, "stiffness"));
+    if (mp_get(reply, "swing")) { result.swing.value = (double)mp_value(mp_get(reply, "swing")); result.swing.set = true; }
+    if (mp_get(reply, "stiffness")) { result.stiffness.value = (double)mp_value(mp_get(reply, "stiffness")); result.stiffness.set = true; }
     return result;
 }
 
