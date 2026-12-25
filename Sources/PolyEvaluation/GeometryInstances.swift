@@ -167,11 +167,14 @@ public struct RenderInstanceBatch: Sendable, Equatable {
     public let prototype: RenderInstance
     public let placements: [RenderPlacement]
     public let generation: UInt64
+    /// Placed by a particle emitter, so there can be very many that touch by chance.
+    public let isParticles: Bool
 
-    public init(prototype: RenderInstance, placements: [RenderPlacement], generation: UInt64) {
+    public init(prototype: RenderInstance, placements: [RenderPlacement], generation: UInt64, isParticles: Bool = false) {
         self.prototype = prototype
         self.placements = placements
         self.generation = generation
+        self.isParticles = isParticles
     }
 }
 

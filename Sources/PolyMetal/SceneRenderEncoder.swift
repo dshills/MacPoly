@@ -234,6 +234,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         height: Int,
         shadingMode: ShadingMode,
         diagnosticMode: DiagnosticRenderMode = .none,
+        bakedLight: Bool = false,
         transparentBackground: Bool = false,
         xRay: Bool = false,
         jitterPixels: SIMD2<Float> = .zero,
@@ -456,6 +457,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         var frameFlags: UInt32 = 0
         if xRay { frameFlags |= FrameUniforms.flagXRay }
+        if bakedLight { frameFlags |= FrameUniforms.flagBakedLight }
         if useStudioRig { frameFlags |= FrameUniforms.flagStudioOverride }
         if highContrast { frameFlags |= FrameUniforms.flagHighContrast }
         if packet.calibratedLighting && !useStudioRig { frameFlags |= FrameUniforms.flagCalibrated }
@@ -667,7 +669,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var frame = frameUniforms
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
         let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
-        binder.pipelines = (pipelines.shadowOpaquePipeline, pipelines.shadowPipeline)
+        binder.pipelines = (pipelines.shadowOpaquePipeline, pipelines.shadowOpaquePipeline, pipelines.shadowPipeline)
         var meshes: [String: PassMesh] = [:]
 
         for instance in packet.instances {
@@ -848,7 +850,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let studio = shadingMode == .solid && frame.diagnosticMode == 0 && !xRay && maps.supportsStudioLighting && maps.pointColors.isEmpty
         // Near smoke, surfaces also look up its shadow.
         let surface = stage == nil
-            ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
+            ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, plain: pipelines.pbrPlainPipeline,
+                                              cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
             : smoke?.pipelines.stage ?? pipelines.stagePipelines
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
         if let smoke { self.volumes.bindShade(smoke, encoder: encoder) }
@@ -873,11 +876,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let painted = maps.pointColors.isEmpty ? nil
             : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil)
         if !xRay && !studio {
-            binder.pipelines = (surface.opaque, surface.cutout)
-            binder.painted = painted.map { ($0.opaque, $0.cutout) }
+            binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
+            binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
         } else if let painted {
-            binder.pipelines = (surface.blended, surface.blended)
-            binder.painted = (painted.blended, painted.blended)
+            binder.pipelines = (surface.blended, surface.blended, surface.blended)
+            binder.painted = (painted.blended, painted.blended, painted.blended)
         }
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], blendOnly: Bool) {
@@ -935,8 +938,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if maps.hasBlend {
             // Premultiplied source-over after opaque depth, with ordinary
             // objects sorted back to front. Placement batches stay compact.
-            binder.pipelines = painted == nil ? nil : (surface.blended, surface.blended)
-            binder.painted = painted.map { ($0.blended, $0.blended) }
+            binder.pipelines = painted == nil ? nil : (surface.blended, surface.blended, surface.blended)
+            binder.painted = painted.map { ($0.blended, $0.blended, $0.blended) }
             encoder.setRenderPipelineState(surface.blended)
             encoder.setDepthStencilState(pipelines.depthLessEqualNoWrite)
             Self.bindOrdinary(encoder, fragment: true)

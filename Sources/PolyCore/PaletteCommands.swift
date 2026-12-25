@@ -108,7 +108,7 @@ public extension DocumentSnapshot {
         for id in ids {
             guard let object = objects[id], let data = object.kind.meshData else { continue }
             for case let slot? in data.materialSlots {
-                guard let material = materials[slot], next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
+                guard let material = materials[slot], material.colorLink == nil, next.slot(of: slot) == nil, material.reasonNotPlain == nil else { continue }
                 // White under paint only lets the paint show.
                 let c = material.baseColorFactor
                 let isPainted = meshes[data.meshID]?.renderColorLayerID != nil || data.geometryGraph?.inputs.contains { $0.kind == .color } == true
@@ -116,6 +116,7 @@ public extension DocumentSnapshot {
                 if !next.join(material, owner: object.name), !left.contains(material.name) { left.append(material.name) }
             }
         }
+        linkHair(to: &next)
         var joined = objects
         for id in ids {
             guard let object = objects[id], var data = object.kind.meshData, let graph = data.geometryGraph else { continue }

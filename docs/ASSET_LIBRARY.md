@@ -1,12 +1,12 @@
 # Asset library
 
-Keep models, materials, worlds, poses and geometry nodes from any project and use them again everywhere.
+Keep models, materials, worlds, poses, geometry nodes and groups of nodes from any project and use them again everywhere.
 
 ## Keep something
 
 Right-click an object or collection in the Scene panel and choose **Add to Library**, or choose **Edit > Add to Library** for the selected object. MacPoly draws its picture, also when an AI agent adds the asset. Catalog, tags, author and description are optional. To keep a material or the scene's world, open **Library > Assets** and choose it from the **Libraries** menu.
 
-To keep a pose, open **Saved Poses** while posing, save it, and choose **Add to Library**. To keep geometry nodes, use **Add to Library** below the nodes in the inspector. Both are in the **Edit** menu and in command search too.
+To keep a pose, open **Saved Poses** while posing, save it, and choose **Add to Library**. To keep geometry nodes, use **Add to Library** below the nodes in the inspector. To keep one group of nodes, open it in the node editor and choose **Add to Library** beside its name, or use **Add Group to Library** in the inspector. All of these are in the **Edit** menu and in command search too.
 
 Save the project. Its assets then show up in the Library of all your projects. Nothing is copied to another place: the project itself is the library.
 
@@ -19,6 +19,7 @@ Open **Library > Assets** and drag.
 - A world replaces the sky, light and finish of the scene.
 - A pose moves the character under the pointer. Bones are matched by name, so it works on another character with the same bone names. With Auto Key on, it sets keys. While you pose with bones selected, only those move.
 - Geometry nodes go on the object under the pointer and replace the nodes it had. Objects that the nodes read come along and keep their places around it.
+- A group of nodes joins the nodes of the object under the pointer. Objects that the group reads come along the first time.
 
 A click adds a model in the middle of the ground, and puts a material on the selected object. Every one of these is one undo step. MacPoly's own models and materials can be dragged the same way.
 
@@ -30,7 +31,7 @@ A click adds a model in the middle of the ground, and puts a material on the sel
 | Append | A copy with everything of its own. |
 | Link | A copy that stays connected. **Library > Linked Files > Review updates** brings in later changes of its project. What you changed here stays. |
 
-Hold Command while dragging to link one asset without changing the setting. Worlds, poses and geometry nodes always arrive as a copy.
+Hold Command while dragging to link one asset without changing the setting. Worlds, poses, geometry nodes and groups always arrive as a copy. If the project has another version of a group, the new one gets a name of its own, such as Window 2, and nothing that is there changes.
 
 Linked assets are stored in your project too. It opens and renders without the project they came from.
 
@@ -48,4 +49,4 @@ An object brings its children, meshes, materials, pictures, rig, modifiers, node
 
 ## Files
 
-Marks are stored in the project as `asset-marks.v1`, which needs reader 1.17.0. Projects without assets and without linked single assets are written as before. The list of libraries is in `~/Library/Application Support/MacPoly/AssetLibraries.json`.
+Marks are stored in the project as `asset-marks.v1`, which needs reader 1.17.0. Groups of nodes in the library are stored as `geometry-group-assets.v1`, so versions that do not know them refuse the project instead of losing them. Projects without assets and without linked single assets are written as before. The list of libraries is in `~/Library/Application Support/MacPoly/AssetLibraries.json`.

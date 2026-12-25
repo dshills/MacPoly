@@ -3,6 +3,7 @@ import Observation
 import simd
 import PolyCore
 import PolyMCP
+import PolyMetal
 import PolyStorage
 
 /// One connected agent. It stays with one project, whichever window is in front.
@@ -19,6 +20,8 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     /// The agent asked for something and waits until the person lets it build.
     private(set) var isWaiting = false
     private(set) var isConnected = true
+    /// It closed its connection, so nobody is there to hear an answer. Its last call may still be running.
+    @ObservationIgnored private var hasLeft = false
     private(set) var lastActive = Date.now
     /// Whether the view glides along with the work.
     var follows = true
@@ -123,14 +126,16 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         guard try self.project() === project else { throw Self.projectClosed }
         // Another agent may have begun while this one waited.
         try refuseBesideOthers(in: project)
+        guard isConnected else { throw Self.agentLeft }
         defer { LiveAgents.shared.settleCaption(in: project) }
         scriptProject = project
         // A tool that is open in Build Together has to end first, so the question waits for that.
         if let known = approvals.approval(for: asked), !project.editorState.hasActivePreview {
-            script = AgentScriptRun(AgentScript(text: asked.text, language: asked.language, label: known.label), isApproved: true)
+            script = AgentScriptRun(AgentScript(text: asked.text, language: asked.language, label: known.label), approved: known.permissions)
             approvals.didRun(known.id)
             return answerScript(.once)
         }
+        guard !hasLeft else { throw Self.agentLeft }
         script = AgentScriptRun(asked)
         // The person may be in the agent's own window. This bounces the Dock icon once and takes nothing from them.
         if !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
@@ -139,7 +144,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     /// Only the buttons under the script lead here. No tool does.
     func answerScript(_ answer: ScriptAnswer) {
         guard let run = script, run.stage == .asking else { return }
-        guard answer != .no, let document, document === scriptProject, NSDocumentController.shared.documents.contains(document) else { return run.decline() }
+        guard answer != .no, isConnected, !hasLeft || run.isApproved, let document, document === scriptProject, NSDocumentController.shared.documents.contains(document) else { return run.decline() }
         if answer == .always { approvals.allow(run.script, from: session.name) }
         if session.control == .paused { session.handBack() }
         let editor = document.editorState, name = session.name
@@ -150,7 +155,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         run.ended = { [weak self, weak run] report in
             if let run, report.state == .failed { self?.session.didFailScript(run.script.label) }
         }
-        run.start(on: editor.committedSnapshot, selection: editor.selection, services: .evaluated(), libraries: LiveAgents.scripts.libraries) { [weak self, weak document] outcome in
+        run.start(on: editor.committedSnapshot, selection: editor.selection, services: .traced(), libraries: LiveAgents.scripts.libraries) { [weak self, weak document] outcome in
             guard let self, let document, self.isConnected, NSDocumentController.shared.documents.contains(document) else {
                 throw MCPToolError(code: "PROJECT_CLOSED", message: "The person closed the project while the script ran. Nothing was changed.")
             }
@@ -222,6 +227,10 @@ final class LiveAgent: Identifiable, AgentAwareHost {
         code: "PROJECT_CLOSED", message: "The person closed the project you were working in. Nothing was changed.",
         suggestedAction: "Ask what they want next. scene_new starts a project and scene_open opens a saved one, also one that is open in MacPoly already.")
 
+    private static let agentLeft = MCPToolError(
+        code: "AGENT_LEFT", message: "The program that sent this script closed its connection. The person was not asked, and nothing was run.",
+        suggestedAction: "Keep the connection open until the script is over.")
+
     private func join(_ project: MacPolyDocument, control: AgentControl) {
         let old = document
         if document !== project {
@@ -247,6 +256,13 @@ final class LiveAgent: Identifiable, AgentAwareHost {
     func identify(_ name: String) {
         session.rename(AgentSession.friendlyName(name))
         if !hadProject, LiveAgents.shared.isBack(session.name) { hadProject = true }
+    }
+
+    /// Takes back a question that no one waits for any more. A script that runs goes on until the program has ended.
+    func leave() {
+        hasLeft = true
+        if asksAboutScript { stopScript() }
+        if let document { LiveAgents.shared.settleCaption(in: document) }
     }
 
     func begin(_ call: AgentCall) async throws {
@@ -314,7 +330,7 @@ final class LiveAgent: Identifiable, AgentAwareHost {
             if let document { LiveAgents.shared.settleCaption(in: document) }
         }
         while !(session.control.agentMayBuild && document?.editorState.hasActivePreview != true) {
-            guard ContinuousClock.now < limit, !Task.isCancelled else { return false }
+            guard ContinuousClock.now < limit, !Task.isCancelled, isConnected, !hasLeft else { return false }
             isWaiting = true
             // Whoever had the caption may be done by now, and this agent goes on only with a click there.
             if let document { LiveAgents.shared.settleCaption(in: document) }

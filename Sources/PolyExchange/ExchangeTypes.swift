@@ -47,6 +47,8 @@ public struct GLBMotionPathChange: Sendable, Hashable, Codable {
 
 public struct ExchangeConversionReport: Sendable, Hashable, Codable {
     public var motionPathChanges: [GLBMotionPathChange]?
+    /// What sharing one material between plain colors saves. Only for GLB, glTF and FBX.
+    public var materialJoin: MaterialJoinReport?
     public var losses: [ExchangeLossItem]
     public var informationalNotes: [String]
     public var warnings: [DiagnosticItem]
@@ -134,6 +136,8 @@ public struct GLBExportOptions: Sendable {
     public var dracoBits: Int?
     /// Spelling of detail levels and collision. Nil uses glTF extensions.
     public var gameAssets: GameAssetConvention?
+    /// Put plain colors into one small picture, so that they share one material.
+    public var joinsColors = false
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,
