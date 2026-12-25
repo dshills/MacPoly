@@ -225,7 +225,11 @@ struct SurfacePanelView: View {
 
         shapeSections
 
-        StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) { imageControls(mat) }
+        StudioSection("Images", systemImage: "photo.on.rectangle", count: mat.referencedImageIDs.count) {
+            ReliefSign(material: mat, editor: editorState)
+        } content: {
+            imageControls(mat)
+        }
 
         StudioSection("Coat, Glass and Pattern", systemImage: "sparkles") {
             AdvancedPBRMaterialSectionView(material: mat) { _ = editorState.commit(.updateMaterial(material: $0)) }
