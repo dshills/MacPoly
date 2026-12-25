@@ -231,4 +231,63 @@ final class RuffleMotionTests: XCTestCase {
         }
         if isStiff { XCTAssertGreaterThan(shown, 3, "the test sees a thigh that comes through") }
     }
+
+    /// Where an overskirt covers the skirt below at rest, seen from outside, the skirt stays hidden in every move.
+    func testASkirtStaysBelowItsOverskirtInMotion() throws {
+        let id = ObjectID()
+        var scene = DocumentSnapshot.makeEmpty()
+        func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        try run(scene.characterCommand(CharacterBody(.tall, detail: .medium), name: "Hero", objectID: id, moves: .init(moves: [.walk, .run, .jump, .swordSlash])).command)
+        let rigID = try XCTUnwrap(scene.skeletons.keys.first)
+        var made = [ObjectID]()
+        for ruffle in [Ruffle(.waist, layers: 5, fullness: 3, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6),
+                       Ruffle(.waist, layers: 1, length: 1.7, fullness: 3.4, depth: 0.8, evenness: 0.3, flare: 0, rise: 0.8, opening: 0.26, facing: 10, spread: 0.8, gathers: 1, waves: 0.15, edge: .plain)] {
+            let next = try scene.ruffleCommand(ruffle, on: id)
+            made.append(next.id)
+            try run(HairMotion.adding(to: next.command, of: rigID, in: scene))
+        }
+        let rig = try XCTUnwrap(scene.skeletons[rigID]), body = try HumanBones(rig), rest = rig.restWorldMatrices(), up = simd_normalize(body.up), middle = rest[body.hips]!.transformPoint(.zero)
+        struct Part { var points: [SIMD3<Double>], pulls: [VertexSkinInfluence], triangles: [(Int, Int, Int)] }
+        let parts = try made.map { object -> Part in
+            let data = try XCTUnwrap(scene.objects[object]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), all = try XCTUnwrap(data.skinBinding).vertexWeights, world = scene.matrix(of: object, asSeenBy: rig), corners = mesh.corners
+            let places = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+            return Part(points: mesh.vertices.map { world.transformPoint(SIMD3<Double>(pgVec3d: $0.position)) }, pulls: mesh.vertices.map { all[$0.id]! }, triangles: mesh.faces.flatMap { f -> [(Int, Int, Int)] in
+                let p = (0..<Int(f.cornerCount)).map { places[corners[Int(f.cornerStart) + $0].vertexID]! }
+                return (1..<(p.count - 1)).map { (p[0], p[$0], p[$0 + 1]) }
+            })
+        }
+        /// The points of the skirt that have the overskirt outside of them, and how far.
+        func covered(_ skirt: [SIMD3<Double>], _ over: [SIMD3<Double>], _ center: SIMD3<Double>, _ up: SIMD3<Double>, _ wanted: [Int]) -> Set<Int> {
+            let boxes = parts[1].triangles.map { t in (simd_min(simd_min(over[t.0], over[t.1]), over[t.2]), simd_max(simd_max(over[t.0], over[t.1]), over[t.2])) }
+            return Set(wanted.filter { i in
+                let p = skirt[i], away = p - center, look = simd_normalize(away - up * simd_dot(away, up)), end = p + look * 0.8, low = simd_min(p, end), high = simd_max(p, end)
+                return parts[1].triangles.indices.contains { k in
+                    guard all(boxes[k].0 .<= high), all(boxes[k].1 .>= low) else { return false }
+                    let t = parts[1].triangles[k], a = over[t.0], e1 = over[t.1] - a, e2 = over[t.2] - a, h = simd_cross(look, e2), d = simd_dot(e1, h)
+                    guard abs(d) > 1e-14 else { return false }
+                    let s = p - a, u = simd_dot(s, h) / d, c = simd_cross(s, e1), v = simd_dot(look, c) / d
+                    return u >= 0 && v >= 0 && u + v <= 1 && simd_dot(e2, c) / d > 0
+                }
+            })
+        }
+        // Behind, where the overskirt hangs far down.
+        let behind = parts[0].points.indices.filter { simd_dot(parts[0].points[$0] - middle, body.forward) < -0.05 && $0 % 6 == 0 }
+        let still = covered(parts[0].points, parts[1].points, middle, up, behind).sorted()
+        XCTAssertGreaterThan(still.count, 200)
+        for clip in MotionCheck.clips(of: rig, in: scene) {
+            var worst = (0.0, 0), sum = 0.0, count = 0.0
+            for frame in stride(from: clip.startFrame, through: clip.endFrame, by: 6) {
+                let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: clip.tick(atFrame: frame)).pose
+                let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose), curves: scene.rigCurves, inOwnSpace: true).jointWorldMatrices
+                let skin = rig.joints.map { solved[$0.id]! * rest[$0.id]!.inverse }, hips = skin[rig.joints.firstIndex { $0.id == body.hips }!]
+                let now = parts.map { part in part.points.indices.map { i in (0..<4).reduce(SIMD3<Double>.zero) { $0 + skin[Int(part.pulls[i].jointIndices[$1])].transformPoint(part.points[i]) * Double(part.pulls[i].weights[$1]) } } }
+                let kept = covered(now[0], now[1], hips.transformPoint(middle), simd_normalize(hips.transformDirection(up)), still), share = 1 - Double(kept.count) / Double(still.count)
+                if share > worst.0 { worst = (share, frame) }
+                sum += share
+                count += 1
+            }
+            print("OVER", clip.name, "worst", (worst.0 * 1000).rounded() / 10, "% at", worst.1, "mean", (sum / count * 1000).rounded() / 10, "% of", still.count, "of", behind.count)
+            XCTAssertLessThan(worst.0, 0.03, clip.name)
+        }
+    }
 }

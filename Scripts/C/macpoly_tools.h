@@ -1823,6 +1823,8 @@ typedef struct {
     mp_flag stitches; /* A line of stitches above the edge. */
     mp_number swing; /* For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
     mp_number swirl; /* How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
+    mp_number symbol_rows; /* 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0. */
+    mp_number symbol_size; /* How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4. */
     mp_number top; /* How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
     mp_integer triangles; /* The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
     const char *trim; /* Lace and stitches, such as #fff8e8. */
@@ -1859,6 +1861,8 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_flag(&w, "stitches", settings.stitches);
     mp_set_number(&w, "swing", settings.swing);
     mp_set_number(&w, "swirl", settings.swirl);
+    mp_set_number(&w, "symbolRows", settings.symbol_rows);
+    mp_set_number(&w, "symbolSize", settings.symbol_size);
     mp_set_number(&w, "top", settings.top);
     mp_set_integer(&w, "triangles", settings.triangles);
     mp_set_text(&w, "trim", settings.trim);

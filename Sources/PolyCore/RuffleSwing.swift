@@ -12,8 +12,8 @@ extension Ruffle {
     /// Bones around the wearer.
     static let directions = 8
 
-    /// Lets the visible layers follow new bones instead of the hips, or `others` that are there: their places in the armature by direction. `points` and `pulls` are those of the layers, and `world` leads to the space of the armature.
-    static func hanging(_ points: [SIMD3<Double>], _ pulls: inout [VertexSkinInfluence], on body: FittingBody, world: simd_double4x4, rig: SkeletonResource, hips: Int, names: [String], known: [String: JointID], others: [Int: Int] = [:]) -> [JointNode] {
+    /// Lets the visible layers follow new bones instead of the hips. `points` and `pulls` are those of the layers, and `world` leads to the space of the armature.
+    static func hanging(_ points: [SIMD3<Double>], _ pulls: inout [VertexSkinInfluence], on body: FittingBody, world: simd_double4x4, rig: SkeletonResource, hips: Int, names: [String], known: [String: JointID]) -> [JointNode] {
         let middle = (body.legs[0][0] + body.legs[1][0]) / 2, up = body.up, count = Double(directions)
         func turn(_ p: SIMD3<Double>) -> Double {
             let a = atan2(simd_dot(p - middle, body.across), simd_dot(p - middle, body.forward)) / (2 * .pi)
@@ -22,7 +22,7 @@ extension Ruffle {
         let turns = points.map(turn), heights = points.map { simd_dot($0, up) }
         var bones = [Int: JointNode]()
         let base = rig.restWorldMatrices()[rig.joints[hips].id] ?? matrix_identity_double4x4
-        for k in 0..<directions where others.isEmpty {
+        for k in 0..<directions {
             let mine = points.indices.filter { let away = abs(turns[$0] - Double(k)); return min(away, count - away) <= 0.5 }.sorted { heights[$0] > heights[$1] }
             guard mine.count >= 4 else { continue }
             let part = max(2, mine.count / 12)
@@ -31,7 +31,7 @@ extension Ruffle {
             guard simd_distance(top, end) > body.height * 0.03 else { continue }
             bones[k] = HairSwing.bone(names[k], id: known[names[k]] ?? JointID(), from: top, to: end, under: rig.joints[hips].id, base)
         }
-        let order = bones.keys.sorted(), places = others.merging(order.enumerated().map { ($1, rig.joints.count + $0) }) { a, _ in a }
+        let order = bones.keys.sorted(), places = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, rig.joints.count + $0) })
         guard !places.isEmpty else { return [] }
         for i in points.indices {
             var free = 0.0, parts = [(Int, Double)]()
@@ -48,6 +48,33 @@ extension Ruffle {
             pulls[i] = influence(parts)
         }
         return order.compactMap { bones[$0] }
+    }
+
+    /// The pulls of cloth that lies over other cloth: those of the places right below, so that both move as one. Nil when there is nothing below.
+    static func following(_ points: [SIMD3<Double>], on layer: [(point: SIMD3<Double>, pull: VertexSkinInfluence)], reach: Double) -> [VertexSkinInfluence]? {
+        guard !layer.isEmpty else { return nil }
+        func cell(_ p: SIMD3<Double>) -> SIMD3<Int> { let q = (p / reach).rounded(.down); return [Int(q.x), Int(q.y), Int(q.z)] }
+        let cells = Dictionary(grouping: layer.indices) { cell(layer[$0].point) }
+        return points.map { p in
+            let home = cell(p)
+            var near = [(far: Double, k: Int)]()
+            for ring in 0..<12 {
+                for x in -ring...ring { for y in -ring...ring { for z in -ring...ring where max(abs(x), abs(y), abs(z)) == ring {
+                    for k in cells[home &+ [x, y, z]] ?? [] { near.append((simd_distance_squared(p, layer[k].point), k)) }
+                } } }
+                // One ring more, because the nearest may lie across a corner.
+                if let best = near.map(\.far).min(), best < pow(Double(ring) * reach, 2) { break }
+            }
+            if near.isEmpty { near = [layer.indices.map { (simd_distance_squared(p, layer[$0].point), $0) }.min { $0.0 < $1.0 }!] }
+            let best = near.map(\.far).min()!, soft = reach * reach * 0.04
+            var shares = [Int: Double]()
+            for (far, k) in near where far < best * 1.6 + soft * 2 {
+                let weight = 1 / (far - best + soft), pull = layer[k].pull
+                for j in 0..<4 where pull.weights[j] > 0 { shares[Int(pull.jointIndices[j]), default: 0] += Double(pull.weights[j]) * weight }
+            }
+            let most = shares.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(4), whole = most.reduce(0) { $0 + $1.value }
+            return influence(most.map { ($0.key, $0.value / whole) })
+        }
     }
 
     /// How far a part of a skirt may lean, by where it hangs. In front it stays down.
@@ -110,6 +137,16 @@ public extension DocumentSnapshot {
                 let sorted = all.sorted(), radius = sorted.isEmpty ? long * 0.19 : sorted[Int(Double(sorted.count - 1) * 0.9)]
                 return .init(place: leg.a + (leg.b - leg.a) * mark, radius: min(radius, long * 0.4) + long * 0.03)
             })
+        }
+    }
+
+    /// The visible points of a ruffle in the space of its wearer, without the lining. `world` is the place of the wearer.
+    internal func layer(of id: ObjectID, on rig: SkeletonResource, world: simd_double4x4) -> [(point: SIMD3<Double>, pull: VertexSkinInfluence)] {
+        guard let data = objects[id]?.kind.meshData, let mesh = meshes[data.meshID], let pulls = data.skinBinding?.vertexWeights else { return [] }
+        let into = world.inverse * matrix(of: id, asSeenBy: rig), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix(HairSwing.clothName) })
+        return mesh.vertices.compactMap { vertex in
+            guard let pull = pulls[vertex.id], (0..<4).contains(where: { pull.weights[$0] > 0 && own.contains(Int(pull.jointIndices[$0])) }) else { return nil }
+            return (into.transformPoint(SIMD3(pgVec3d: vertex.position)), pull)
         }
     }
 

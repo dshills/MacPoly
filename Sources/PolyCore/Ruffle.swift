@@ -52,6 +52,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var over = 0.0
     /// How far a skirt swings behind the motion of the hips, from 0 to 1, and how springy it is.
     public var swing = 0.0, stiffness = 0.35
+    /// How large the hearts and clubs of a print are, and how far they alternate between a higher and a lower row.
+    public var symbolSize = 1.0, symbolRows = 0.0
     public var print: ClothPrint
     public var edge: Edge
     /// A line of stitches above the edge.
@@ -88,7 +90,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, swing, stiffness, print, edge, isStitched, color, trim, seed, triangles
+        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, swing, stiffness, symbolSize, symbolRows, print, edge, isStitched, color, trim, seed, triangles
     }
     /// Settings that came later may be missing in a project. They are off there, so that its cloth stays as it was.
     public init(from decoder: Decoder) throws {
@@ -102,6 +104,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
                   trim: try c.decode(SIMD3<Double>.self, forKey: .trim), seed: try c.decode(UInt64.self, forKey: .seed), triangles: try c.decodeIfPresent(Int.self, forKey: .triangles))
         over = try c.decodeIfPresent(Double.self, forKey: .over) ?? 0
         (swing, stiffness) = (try c.decodeIfPresent(Double.self, forKey: .swing) ?? 0, try c.decodeIfPresent(Double.self, forKey: .stiffness) ?? 0.35)
+        (symbolSize, symbolRows) = (try c.decodeIfPresent(Double.self, forKey: .symbolSize) ?? 1, try c.decodeIfPresent(Double.self, forKey: .symbolRows) ?? 0)
     }
 
     /// The settings that are numbers, with their limits, for scripts, agents and the panel alike.
@@ -125,7 +128,9 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside."),
         ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does."),
         ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off."),
-        ("stiffness", "Stiffness", \.stiffness, 0...1, "For skirts that swing: from loose and slow to springy and quick.")
+        ("stiffness", "Stiffness", \.stiffness, 0...1, "For skirts that swing: from loose and slow to springy and quick."),
+        ("symbolSize", "Symbol Size", \.symbolSize, 0.5...1.4, "How large printed hearts, clubs and diamonds are. 1 is the usual size."),
+        ("symbolRows", "Symbol Rows", \.symbolRows, 0...1, "0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together.")
     ]
 
     /// What has to change before it can be made, in words.
@@ -348,13 +353,13 @@ extension Ruffle {
             }
             let printed = print == .none ? pieces(long) : pieces(long * ClothPrint.shape, at: ClothPrint.zone)
             // Figures stand upright on the front of a fold. A group of folds shares one.
-            let cell = ClothPrint.cell(isTop: layer == 0) * long, group = print.hasFigures ? max(1, Int((Double(folds) * cell / max(1e-9, printed[spans] * long * ClothPrint.shape) * (layer == 0 ? 1.7 : 2.4)).rounded(.up))) : 1
+            let cell = ClothPrint.cell(isTop: layer == 0) * long, group = print.hasFigures ? max(1, Int((Double(folds) * cell / max(1e-9, printed[spans] * long * ClothPrint.shape) * (layer == 0 ? 1.7 : 2.4) / (1 + symbolRows * 0.7)).rounded(.up))) : 1
             func figure(_ point: Int, _ k: Int) -> SIMD2<Float> {
                 let fold = min(k - (k > 0 && k % sides == 0 ? 1 : 0), spans - 1) / sides, first = fold / group * group, chosen = min(first + (group / 2 + layer) % group, folds - 1), crest = chosen * sides + sides / 2, blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: layer == 0))]
                 // The lowest layers stay plain.
                 guard fold == chosen, layer == 0 || layer <= layers / 2 else { return blank }
-                let (p, angle, _) = spot(crest, ClothPrint.figures), way = made.points[point] - p, n = first / group % ClothPrint.kinds(isTop: layer == 0), wide = ClothPrint.cell(isTop: layer == 0)
-                let x = max(-wide / 2, min(wide / 2, simd_dot(way, ring.direction(angle + .pi / 2)) / long)), y = max(0.02, min(ClothPrint.zone - 0.02, ClothPrint.figures + simd_dot(way, ring.way) / long))
+                let row = ClothPrint.figures + symbolRows * (first / group % 2 == 0 ? -0.24 : 0.06), (p, angle, _) = spot(crest, row), way = made.points[point] - p, n = first / group % ClothPrint.kinds(isTop: layer == 0), wide = ClothPrint.cell(isTop: layer == 0)
+                let x = max(-wide / 2, min(wide / 2, simd_dot(way, ring.direction(angle + .pi / 2)) / (long * symbolSize))), y = max(0.02, min(ClothPrint.zone - 0.02, ClothPrint.figures + simd_dot(way, ring.way) / (long * symbolSize)))
                 return [Float((wide * (Double(n) + 0.5) + x) / ClothPrint.shape), Float(ClothPrint.down(y, isTop: layer == 0))]
             }
             let scallops = pieces(max(lace, height * 0.004) * LacePicture.shape)
@@ -735,14 +740,14 @@ public extension DocumentSnapshot {
             func moved(_ pull: VertexSkinInfluence, _ way: (Int) -> Int) -> VertexSkinInfluence { var pull = pull; for k in 0..<4 { pull.jointIndices[k] = UInt16(way(Int(pull.jointIndices[k]))) }; return pull }
             made.garment.pulls = made.garment.pulls.map { moved($0) { rig.joints.indices.contains($0) ? before[rig.joints[$0].id] ?? top : top } }
             var fresh = [JointNode]()
-            if ruffle.moving != nil || !below.isEmpty {
+            if !below.isEmpty {
+                made.garment.pulls = Ruffle.following(made.garment.points, on: under.filter { objects[$0]?.ruffle?.place == ruffle.place }.flatMap { layer(of: $0, on: rig, world: world) }, reach: body.height * 0.03) ?? made.garment.pulls
+            } else if ruffle.moving != nil {
                 let taken = Set(bare.joints.map(\.name))
                 let number = mine.first.flatMap { $0.name.split(separator: " ").dropFirst().first.flatMap { Int($0) } } ?? (1...).first { n in !taken.contains { $0.hasPrefix("\(HairSwing.clothName)\(n) ") } }!
                 let names = (1...Ruffle.directions).map { "\(HairSwing.clothName)\(number) \($0)" }, known = Dictionary(mine.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
-                var places = [Int: Int]()
-                for (i, bone) in bare.joints.enumerated() where below.contains(bone.id) { if let k = bone.name.split(separator: " ").last.flatMap({ Int($0) }), (1...Ruffle.directions).contains(k) { places[k - 1] = i } }
                 var layers = Array(made.garment.pulls.prefix(lining))
-                fresh = Ruffle.hanging(Array(made.garment.points.prefix(lining)), &layers, on: body, world: world, rig: bare, hips: top, names: names, known: known, others: places)
+                fresh = Ruffle.hanging(Array(made.garment.points.prefix(lining)), &layers, on: body, world: world, rig: bare, hips: top, names: names, known: known)
                 made.garment.pulls.replaceSubrange(0..<lining, with: layers)
             }
             start = try laying(fresh, insteadOf: alone.subtracting(fresh.map(\.id)), under: rig.joints[hips].id, for: id, on: rig)

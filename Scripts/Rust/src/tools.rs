@@ -2530,6 +2530,10 @@ pub struct CharacterRuffleTool<'a> {
     pub swing: Option<f64>,
     /// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
     pub swirl: Option<f64>,
+    /// 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0.
+    pub symbol_rows: Option<f64>,
+    /// How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
+    pub symbol_size: Option<f64>,
     /// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
     pub top: Option<f64>,
     /// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
@@ -2569,6 +2573,8 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("stitches", &self.stitches);
         out.optional("swing", &self.swing);
         out.optional("swirl", &self.swirl);
+        out.optional("symbolRows", &self.symbol_rows);
+        out.optional("symbolSize", &self.symbol_size);
         out.optional("top", &self.top);
         out.optional("triangles", &self.triangles);
         out.optional("trim", &self.trim);

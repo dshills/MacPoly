@@ -2177,6 +2177,10 @@ type CharacterRuffleTool struct {
 	Swing *float64 `json:"swing,omitempty"`
 	// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
 	Swirl *float64 `json:"swirl,omitempty"`
+	// 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0.
+	SymbolRows *float64 `json:"symbolRows,omitempty"`
+	// How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
+	SymbolSize *float64 `json:"symbolSize,omitempty"`
 	// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
 	Top *float64 `json:"top,omitempty"`
 	// The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.

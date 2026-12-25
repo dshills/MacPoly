@@ -1502,6 +1502,10 @@ export interface CharacterRuffleTool {
   readonly swing?: number;
   /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
   readonly swirl?: number;
+  /** 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0. */
+  readonly symbolRows?: number;
+  /** How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4. */
+  readonly symbolSize?: number;
   /** How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
   readonly top?: number;
   /** The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
