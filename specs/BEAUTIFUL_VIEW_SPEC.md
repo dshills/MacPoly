@@ -25,6 +25,7 @@ Item A of docs/BLENDER_BACKLOG.md. Davin: "I want it to go, wow, look at that...
 - **V-08 Edit mode keeps the material.** Thin edges that contrast with the surface under them; selected parts in orange. On the stage a selected edge is a ribbon 2.5 points wide with a dark border, and selected faces have one around their outline. From 3,000 edges the border goes, and from 30,000 they are hairlines again. The plain view keeps its hairlines.
 - **V-10 New shapes fit in.** A quickly added shape is as large as the middle one of its neighbors, in steps of half and a quarter, and never larger than usual. Typed measurements stay exact.
 - **V-09 Smooth on an M1 mini.** 60 frames per second at 2560 by 1440 for the starter scenes. In heavy scenes, soft shadow and edge smoothing step down while the view turns and return when it stops.
+- **V-11 Smooth edges in every light.** A still view averages its frames also in Scene Light and Material, not only on the stage. While it moves, a quick filter softens the edges. Smoke and the path tracer have their own way.
 
 ## The moments
 
