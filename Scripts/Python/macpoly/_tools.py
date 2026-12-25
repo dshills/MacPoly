@@ -1507,6 +1507,21 @@ class Tools:
         """
         return self._run('light_mix', {"action": action, "camera": camera, "frame": frame, "height": height, "includeImage": include_image, "mixes": mixes, "outputPath": output_path, "samples": samples, "width": width})
 
+    def light_layers(self, *, camera: str | None = None, frame: int | None = None, height: int | None = None, include_images: bool | None = None, layers: Sequence[Literal["matte", "reflections", "throughGlass", "glow", "fog", "direct", "bounced", "shadow"]] | None = None, output_directory: str | None = None, output_path: str | None = None, samples: int | None = None, width: int | None = None) -> Any:
+        """Render a ray traced picture and split its light into layers for compositing: matte light, reflections, light through glass, glow, fog, direct light, bounced light and shadow. The reply says how much light each one holds.
+
+        camera: Camera name or UUID. The shot camera by default.
+        frame: Frame. The first by default.
+        height: Height in pixels.
+        include_images: Return the layers as pictures in the reply too, in the order of the reply. Name a few layers to keep it short.
+        layers: Layers to save or return. All by default. matte, reflections, throughGlass, glow and fog add up to the picture.
+        output_directory: Folder for the picture and each layer as PNG files, to look at. Layers without light are left out.
+        output_path: Path of an .exr file that holds the picture and the layers in full range, for compositing.
+        samples: Samples for each pixel, 1 to 4096. More gives less grain.
+        width: Width in pixels. The layers fit up to 4096 by 2160.
+        """
+        return self._run('light_layers', {"camera": camera, "frame": frame, "height": height, "includeImages": include_images, "layers": layers, "outputDirectory": output_directory, "outputPath": output_path, "samples": samples, "width": width})
+
     def scene_volume(self, *, action: Literal["add", "update", "remove", "inspect"], anisotropy: float | None = None, buoyancy: float | None = None, burn: float | None = None, cells: int | None = None, color: Vector | None = None, cooling: float | None = None, density: float | None = None, detail: Literal["draft", "normal", "fine", "finest"] | None = None, drift: Vector | None = None, edge: float | None = None, emitters: Sequence[Any] | None = None, end_frame: int | None = None, fade: float | None = None, falloff: Literal["uniform", "height"] | None = None, fit: bool | None = None, flame_detail: float | None = None, glow: float | None = None, height: float | None = None, keep: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, kind: Literal["smoke", "fire", "fog"] | None = None, name: str | None = None, noise: float | None = None, noise_size: float | None = None, object: str | None = None, obstacles: Sequence[Any] | None = None, open_sides: Sequence[Literal["left", "right", "bottom", "top", "back", "front"]] | None = None, position: Vector | None = None, seed: int | None = None, size: Vector | None = None, start_frame: int | None = None, swirl: float | None = None, temperature: float | None = None, turbulence: float | None = None, weight: float | None = None) -> Any:
         """Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
 

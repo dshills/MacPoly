@@ -7582,6 +7582,66 @@
       "summary" : "Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick."
     },
     {
+      "changes" : false,
+      "name" : "light_layers",
+      "settings" : {
+        "properties" : {
+          "camera" : {
+            "description" : "Camera name or UUID. The shot camera by default.",
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Frame. The first by default.",
+            "type" : "integer"
+          },
+          "height" : {
+            "description" : "Height in pixels.",
+            "type" : "integer"
+          },
+          "includeImages" : {
+            "description" : "Return the layers as pictures in the reply too, in the order of the reply. Name a few layers to keep it short.",
+            "type" : "boolean"
+          },
+          "layers" : {
+            "description" : "Layers to save or return. All by default. matte, reflections, throughGlass, glow and fog add up to the picture.",
+            "items" : {
+              "description" : "Layer",
+              "enum" : [
+                "matte",
+                "reflections",
+                "throughGlass",
+                "glow",
+                "fog",
+                "direct",
+                "bounced",
+                "shadow"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "outputDirectory" : {
+            "description" : "Folder for the picture and each layer as PNG files, to look at. Layers without light are left out.",
+            "type" : "string"
+          },
+          "outputPath" : {
+            "description" : "Path of an .exr file that holds the picture and the layers in full range, for compositing.",
+            "type" : "string"
+          },
+          "samples" : {
+            "description" : "Samples for each pixel, 1 to 4096. More gives less grain.",
+            "type" : "integer"
+          },
+          "width" : {
+            "description" : "Width in pixels. The layers fit up to 4096 by 2160.",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Render a ray traced picture and split its light into layers for compositing: matte light, reflections, light through glass, glow, fog, direct light, bounced light and shadow. The reply says how much light each one holds."
+    },
+    {
       "changes" : true,
       "name" : "scene_volume",
       "settings" : {

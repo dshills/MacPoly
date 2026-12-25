@@ -3049,6 +3049,33 @@ func (t Tools) LightMix(settings LightMixTool) (*ToolReply, error) {
 	return t.scene.Tool("light_mix", settings)
 }
 
+// LightLayersTool holds the settings of Tools.LightLayers.
+type LightLayersTool struct {
+	// Camera name or UUID. The shot camera by default.
+	Camera *string `json:"camera,omitempty"`
+	// Frame. The first by default.
+	Frame *int `json:"frame,omitempty"`
+	// Height in pixels.
+	Height *int `json:"height,omitempty"`
+	// Return the layers as pictures in the reply too, in the order of the reply. Name a few layers to keep it short.
+	IncludeImages *bool `json:"includeImages,omitempty"`
+	// Layers to save or return. All by default. matte, reflections, throughGlass, glow and fog add up to the picture.
+	Layers []string `json:"layers,omitempty"`
+	// Folder for the picture and each layer as PNG files, to look at. Layers without light are left out.
+	OutputDirectory *string `json:"outputDirectory,omitempty"`
+	// Path of an .exr file that holds the picture and the layers in full range, for compositing.
+	OutputPath *string `json:"outputPath,omitempty"`
+	// Samples for each pixel, 1 to 4096. More gives less grain.
+	Samples *int `json:"samples,omitempty"`
+	// Width in pixels. The layers fit up to 4096 by 2160.
+	Width *int `json:"width,omitempty"`
+}
+
+// LightLayers: Render a ray traced picture and split its light into layers for compositing: matte light, reflections, light through glass, glow, fog, direct light, bounced light and shadow. The reply says how much light each one holds.
+func (t Tools) LightLayers(settings LightLayersTool) (*ToolReply, error) {
+	return t.scene.Tool("light_layers", settings)
+}
+
 // SceneVolumeTool holds the settings of Tools.SceneVolume.
 type SceneVolumeTool struct {
 	// Operation One of: add, update, remove, inspect.

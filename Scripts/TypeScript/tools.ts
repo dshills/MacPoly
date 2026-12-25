@@ -2121,6 +2121,27 @@ export interface LightMixTool {
   readonly width?: number;
 }
 
+export interface LightLayersTool {
+  /** Camera name or UUID. The shot camera by default. */
+  readonly camera?: string;
+  /** Frame. The first by default. */
+  readonly frame?: number;
+  /** Height in pixels. */
+  readonly height?: number;
+  /** Return the layers as pictures in the reply too, in the order of the reply. Name a few layers to keep it short. */
+  readonly includeImages?: boolean;
+  /** Layers to save or return. All by default. matte, reflections, throughGlass, glow and fog add up to the picture. */
+  readonly layers?: readonly ("matte" | "reflections" | "throughGlass" | "glow" | "fog" | "direct" | "bounced" | "shadow")[];
+  /** Folder for the picture and each layer as PNG files, to look at. Layers without light are left out. */
+  readonly outputDirectory?: string;
+  /** Path of an .exr file that holds the picture and the layers in full range, for compositing. */
+  readonly outputPath?: string;
+  /** Samples for each pixel, 1 to 4096. More gives less grain. */
+  readonly samples?: number;
+  /** Width in pixels. The layers fit up to 4096 by 2160. */
+  readonly width?: number;
+}
+
 export interface SceneVolumeTool {
   /** Operation */
   readonly action: "add" | "update" | "remove" | "inspect";
@@ -8587,6 +8608,11 @@ export class Tools {
   /** Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
   lightMix(settings: LightMixTool): Promise<ToolReply> {
     return this.session.tool("light_mix", settings);
+  }
+
+  /** Render a ray traced picture and split its light into layers for compositing: matte light, reflections, light through glass, glow, fog, direct light, bounced light and shadow. The reply says how much light each one holds. */
+  lightLayers(settings: LightLayersTool = {}): Promise<ToolReply> {
+    return this.session.tool("light_layers", settings);
   }
 
   /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
