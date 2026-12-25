@@ -259,6 +259,35 @@ final class RuffleMotionTests: XCTestCase {
                         XCTAssertLessThan(most, 2, "\(build) \(detail) \(name) \(ahead)")
                     }
                     let side = simd_cross(up, front)
+                    if !isStiff {
+                        // Hips and the upper part of both thighs, inside too, are never seen: not from the front, the sides or low in front. What the body hides itself does not count.
+                        let right = rig.joints.firstIndex { $0.id == body.right.thigh }!, pelvis = rig.joints.firstIndex { $0.id == body.hips }!, legs = [(number, hip, knee), (right, rest[body.right.thigh]!.transformPoint(.zero), rest[body.right.shin]!.transformPoint(.zero))]
+                        let belt = cloth.still.map { simd_dot($0, up) }.max()! - simd_distance(hip, knee) * 0.1
+                        let skins = man.faces.flatMap { f in (1..<(f.count - 1)).map { (man.points[f[0]], man.points[f[$0]], man.points[f[$0 + 1]]) } }
+                        func isHidden(_ start: SIMD3<Double>, _ look: SIMD3<Double>, _ q: (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)) -> Bool {
+                            let e1 = q.1 - q.0, e2 = q.2 - q.0, h = simd_cross(look, e2), a = simd_dot(e1, h)
+                            guard abs(a) > 1e-14 else { return false }
+                            let s = start - q.0, u = simd_dot(s, h) / a, c = simd_cross(s, e1), v = simd_dot(look, c) / a
+                            return u >= 0 && v >= 0 && u + v <= 1 && simd_dot(e2, c) / a > 0
+                        }
+                        let zone = man.points.indices.filter { i in
+                            guard simd_dot(man.still[i], up) < belt, simd_length(normals[i]) > 0 else { return false }
+                            return (0..<4).contains { k in
+                                guard man.pulls[i].weights[k] > 0.5 else { return false }
+                                let bone = Int(man.pulls[i].jointIndices[k])
+                                return bone == pelvis || legs.contains { $0.0 == bone && simd_dot(man.still[i] - $0.1, $0.2 - $0.1) / simd_length_squared($0.2 - $0.1) < 0.3 }
+                            }
+                        }
+                        XCTAssertGreaterThan(zone.count, detail == .lowPoly ? 8 : 60)
+                        for (view, look) in [("front", front), ("left", side), ("right", -side), ("low", simd_normalize(front - up * 0.4))] {
+                            let bare = zone.filter { i in
+                                let way = simd_normalize(normals[i]), start = man.points[i] + way * 0.0015
+                                return simd_dot(way, look) > 0.1 && !every.contains { isHidden(start, look, $0) } && !skins.contains { isHidden(start, look, $0) }
+                            }
+                            print("MODEST", build, detail, name, Int(ahead), view, bare.count, "of", zone.count)
+                            XCTAssertEqual(bare.count, 0, "\(build) \(detail) \(name) \(ahead) \(view), hips and upper thighs")
+                        }
+                    }
                     // A leg that is raised so far shows from below. Then the eye is a little higher, as cameras are.
                     let tilt = up * (ahead > 70 ? 0.5 : 0)
                     for (view, look) in [("front", front), ("left", side), ("right", -side), ("half", simd_normalize(front + side))].map({ ($0.0, simd_normalize($0.1 + tilt)) }) {
@@ -295,12 +324,17 @@ final class RuffleMotionTests: XCTestCase {
     }
 
     /// Where an overskirt covers the skirt below at rest, seen from outside, the skirt stays hidden in every move.
-    func testASkirtStaysBelowItsOverskirtInMotion() throws {
+    func testASkirtStaysBelowItsOverskirtInMotion() throws { try over(.tall, [.walk, .run, .jump, .swordSlash]) }
+    /// The same on a dressed figure while a clip plays, as pictures are made.
+    func testASkirtStaysBelowItsOverskirtOnADressedFigure() throws { try over(.hero, HumanMove.basic, dressed: true) }
+
+    private func over(_ build: CharacterBody.Build, _ moves: [HumanMove], dressed: Bool = false) throws {
         let id = ObjectID()
         var scene = DocumentSnapshot.makeEmpty()
         func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
-        try run(scene.characterCommand(CharacterBody(.tall, detail: .medium), name: "Hero", objectID: id, moves: .init(moves: [.walk, .run, .jump, .swordSlash])).command)
+        try run(scene.characterCommand(CharacterBody(build, detail: .medium), name: "Hero", objectID: id, moves: .init(moves: moves)).command)
         let rigID = try XCTUnwrap(scene.skeletons.keys.first)
+        if dressed { try run(scene.dressCommand([Garment(.shirt), Garment(.boots)], on: id).command) }
         var made = [ObjectID]()
         for ruffle in [Ruffle(.waist, layers: 5, fullness: 3, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6),
                        Ruffle(.waist, layers: 1, length: 1.7, fullness: 3.4, depth: 0.8, evenness: 0.3, flare: 0, rise: 0.8, opening: 0.26, facing: 10, spread: 0.8, gathers: 1, waves: 0.15, edge: .plain)] {
@@ -336,7 +370,8 @@ final class RuffleMotionTests: XCTestCase {
         let behind = parts[0].points.indices.filter { simd_dot(parts[0].points[$0] - middle, body.forward) < -0.05 && $0 % 6 == 0 }
         let still = covered(parts[0].points, parts[1].points, middle, up, behind).sorted()
         XCTAssertGreaterThan(still.count, 200)
-        for clip in MotionCheck.clips(of: rig, in: scene) {
+        XCTAssertGreaterThan(Double(still.count), Double(behind.count) * 0.96, "it is wide enough to lie over the whole skirt")
+        for clip in dressed ? [] : MotionCheck.clips(of: rig, in: scene) {
             var worst = (0.0, 0), sum = 0.0, count = 0.0
             for frame in stride(from: clip.startFrame, through: clip.endFrame, by: 6) {
                 let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: clip.tick(atFrame: frame)).pose
@@ -350,6 +385,29 @@ final class RuffleMotionTests: XCTestCase {
             }
             print("OVER", clip.name, "worst", (worst.0 * 1000).rounded() / 10, "% at", worst.1, "mean", (sum / count * 1000).rounded() / 10, "% of", still.count, "of", behind.count)
             XCTAssertLessThan(worst.0, 0.03, clip.name)
+        }
+        // A lunge with the feet on their goals, and the belt of every piece at its place in it.
+        let front = simd_normalize(body.forward), out = simd_cross(up, front) * (simd_dot(rest[body.left.thigh]!.transformPoint(.zero) - rest[body.right.thigh]!.transformPoint(.zero), simd_cross(up, front)) > 0 ? 1 : -1)
+        for size in [0.5, 0.75, 1.0] {
+            var both = PoseChange()
+            for (mark, way) in [(".L", out * 0.04 + up * 0.36 + front * 0.55), (".R", out * -0.04 + up * 0.30 - front * 0.55)] {
+                let goal = try XCTUnwrap(rig.ikConstraints.first { $0.name.contains("Foot") && $0.name.hasSuffix(mark) }), from = try XCTUnwrap(scene.goalPositions(of: rigID)[goal.id])
+                both.goals[goal.id] = from + way * size
+            }
+            let posed = try DocumentReducer.apply(command: HairMotion.settling(scene.poseCommand(both, skeletonID: rigID, label: "Move Feet"), in: scene), to: scene, selection: .init()).get().snapshot, now0 = try XCTUnwrap(posed.skeletons[rigID])
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: posed, clipID: dressed ? posed.clips.values.first { $0.name.contains("Idle") }?.id : nil, tick: 0).pose
+            let solved = SkinningEvaluator.evaluateSkeleton(now0, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: posed, pose: pose), curves: posed.rigCurves, inOwnSpace: true).jointWorldMatrices
+            let skin = rig.joints.map { solved[$0.id]! * rest[$0.id]!.inverse }, hips = skin[rig.joints.firstIndex { $0.id == body.hips }!]
+            let now = parts.map { part in part.points.indices.map { i in (0..<4).reduce(SIMD3<Double>.zero) { $0 + skin[Int(part.pulls[i].jointIndices[$1])].transformPoint(part.points[i]) * Double(part.pulls[i].weights[$1]) } } }
+            let kept = covered(now[0], now[1], hips.transformPoint(middle), simd_normalize(hips.transformDirection(up)), still), share = 1 - Double(kept.count) / Double(still.count)
+            print("OVER lunge", build, size, (share * 1000).rounded() / 10, "% of", still.count)
+            XCTAssertLessThan(share, 0.03, "lunge \(size)")
+            for (k, part) in parts.enumerated() {
+                let top = part.points.map { simd_dot($0, up) }.max()!, high = part.points.indices.filter { simd_dot(part.points[$0], up) > top - 0.02 }
+                let most = high.map { i in simd_distance(now[k][i], hips.transformPoint(part.points[i])) }.max()!
+                print("BELT", build, size, k == 0 ? "skirt" : "overskirt", (most * 1000).rounded(), "mm of", high.count)
+                XCTAssertLessThan(most, 0.01, "the belt stays, lunge \(size)")
+            }
         }
     }
 }

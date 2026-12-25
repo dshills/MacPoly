@@ -500,7 +500,7 @@ extension Ruffle {
             var levels = [[Double]](), near = [[Double]]()
             for k in 0...count {
                 let down = Double(k) * step, share = Double(k) / Double(count)
-                let cut = RuffleRing.outline(trunk, at: center - up * down, way: -up, front: body.forward, side: body.across, within: u * 0.26)
+                let cut = RuffleRing.outline(trunk, at: center - up * down, way: -up, front: body.forward, side: body.across, within: u * (isOver ? 0.6 : 0.26))
                 guard var ring = cut ?? levels.last else { throw refused() }
                 // Folds below reach out between the places that were measured.
                 if isOver { ring = RuffleRing.wide(ring, 1).map { $0 + u * 0.004 } }
