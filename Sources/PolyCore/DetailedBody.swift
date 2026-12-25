@@ -66,7 +66,7 @@ extension CharacterBody {
             .smoothlyShaded()
         if shape.face.isAnime {
             // A soft blush under the eyes, and irises that are dark above and bright below. It is painted on the points, so anybody can paint over it.
-            let f = shape.face, skinSlot = place[.skin]!, irisSlot = place[.eyes]!, middle = SIMD2(f.eye.x + 0.018, (f.eye.y - f.eye.low + f.noseY) / 2 + 0.012)
+            let f = shape.face, skinSlot = place[.skin]!, irisSlot = place[.eyes]!, middle = SIMD2(f.eye.x + 0.020, f.eye.y - f.eye.low - 0.048)
             let tones = figure.points.enumerated().map { i, p -> SIMD4<Float> in
                 if drawn.contains(where: { $0.1 == .iris && $0.0.contains(i) }) {
                     let dark = Float(DetailedBody.ease(-0.45, 0.85, (p.y - shape.s.chin - f.eye.y * u) / (f.iris * f.irisTall * u)))
@@ -74,7 +74,7 @@ extension CharacterBody {
                 }
                 guard i < skin, p.z > u * 0.1 else { return .one }
                 let d = SIMD2(abs(p.x) / u, (p.y - shape.s.chin) / u) - middle, amount = exp(-(d.x * d.x / 0.0036 + d.y * d.y / 0.0011))
-                return amount < 0.02 ? .one : SIMD4(1, Float(1 - 0.26 * amount), Float(1 - 0.24 * amount), 1)
+                return amount < 0.02 ? .one : SIMD4(1, Float(1 - 0.48 * amount), Float(1 - 0.46 * amount), 1)
             }
             let tone = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), tones))
             var corners = [SIMD4<Float>](repeating: .one, count: mesh.corners.count)
