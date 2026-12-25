@@ -50,6 +50,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var gathers: Double, waves: Double
     /// How much of a puffed sleeve is one smooth shape with a few slanted folds, instead of many that run along the arm.
     public var creases = 0.0
+    /// How far down the thighs the bloomers reach, where 1 is usual.
+    public var bloomersLength = 1.0
     /// How deep the lace hangs below the hem, where 1 is usual.
     public var laceDepth = 1.0
     /// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers it is the newer one.
@@ -98,7 +100,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, creases, laceDepth, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, hasBloomers, color, trim, seed, triangles
+        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, creases, laceDepth, bloomersLength, over, swing, stiffness, symbolSize, symbolRows, symbols, print, edge, isStitched, hasBloomers, color, trim, seed, triangles
     }
     /// Settings that came later may be missing in a project. They are off there, so that its cloth stays as it was.
     public init(from decoder: Decoder) throws {
@@ -112,6 +114,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
                   trim: try c.decode(SIMD3<Double>.self, forKey: .trim), seed: try c.decode(UInt64.self, forKey: .seed), triangles: try c.decodeIfPresent(Int.self, forKey: .triangles))
         over = try c.decodeIfPresent(Double.self, forKey: .over) ?? 0
         (creases, laceDepth) = (try c.decodeIfPresent(Double.self, forKey: .creases) ?? 0, try c.decodeIfPresent(Double.self, forKey: .laceDepth) ?? 1)
+        bloomersLength = try c.decodeIfPresent(Double.self, forKey: .bloomersLength) ?? 1
         (swing, stiffness) = (try c.decodeIfPresent(Double.self, forKey: .swing) ?? 0, try c.decodeIfPresent(Double.self, forKey: .stiffness) ?? 0.35)
         (symbolSize, symbolRows) = (try c.decodeIfPresent(Double.self, forKey: .symbolSize) ?? 1, try c.decodeIfPresent(Double.self, forKey: .symbolRows) ?? 0)
         symbols = try c.decodeIfPresent([Symbol].self, forKey: .symbols) ?? []
@@ -140,6 +143,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("creases", "Diagonal Folds", \.creases, 0...1, "Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm."),
         ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside."),
         ("laceDepth", "Lace Depth", \.laceDepth, 0.2...1.5, "How deep the lace hangs below the hem, where 1 is usual. Its pattern gets finer or coarser with it. For no lace, choose another edge."),
+        ("bloomersLength", "Bloomers Length", \.bloomersLength, 0.8...1.9, "How far down the thighs the bloomers under a skirt reach, where 1 is usual. Longer ones cover more when a skirt flies up."),
         ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does."),
         ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off."),
         ("stiffness", "Stiffness", \.stiffness, 0...1, "For skirts that swing: from loose and slow to springy and quick."),
@@ -479,7 +483,7 @@ extension Ruffle {
                 let turn = abs(symbol.angle), over = laid(k, 0.75, isSmooth: true).0 - laid(k, 0.45, isSmooth: true).0, lean = max(0.1, simd_dot(over, ring.way) / max(1e-9, simd_length(over)))
                 let across = 1 + (min(1.35, 1 / max(0.1, cos(turn / 180 * .pi))) - 1) * (1 - ease((turn - 55) / 30)), wanted = max(1, min(1.35, 1 / lean)), down = max(1, min(wanted, (lowest - visible) / 2 / radius))
                 // Without room to get longer it gets narrower instead, and keeps its shape that way.
-                return (across * max(0.74, down / wanted), down)
+                return (across * max(0.74, down / wanted) * symbol.width, down)
             }
             /// The column that is nearest to the angle of a symbol.
             func column(of symbol: Symbol) -> Int {
@@ -580,13 +584,13 @@ extension Ruffle {
     static let bloomers = 0.42
 
     /// The bloomers, cut from the skin from `begin` below a point down to the thighs, and how far outside of them each point of the body is.
-    static func shorts(on body: FittingBody, from skin: Double, begin: Double, below center: V, isLeft: Bool, isFine: Bool) -> (fit: FittedGarment, outside: [Double], moved: Bool) {
+    static func shorts(on body: FittingBody, from skin: Double, begin: Double, below center: V, isLeft: Bool, isFine: Bool, length: Double = 1) -> (fit: FittedGarment, outside: [Double], moved: Bool) {
         let u = body.height, up = body.up
         // A low-poly body has few rings of points. A hem a little lower takes in the one in the middle of the thighs.
         let outside = body.points.indices.map { i -> Double in
             let p = body.points[i], limb = simd_dot(p - center, body.across) > 0 ? (isLeft ? body.legs[0] : body.legs[1]) : (isLeft ? body.legs[1] : body.legs[0])
             guard body.arm[i] < 0.3, simd_dot(p - center, body.across) < u * 0.26 else { return u }
-            return max(begin - simd_dot(center - p, up), (FittingBody.along(limb, p) - (isFine ? bloomers : 0.6)) * simd_distance(limb[0], limb[1]))
+            return max(begin - simd_dot(center - p, up), (FittingBody.along(limb, p) - min(0.85, (isFine ? bloomers : 0.6) * length)) * simd_distance(limb[0], limb[1]))
         }
         var last = FittedGarment()
         // Should a cut ever leave a face that no mesh can have, it moves by a millimeter or two.
@@ -603,6 +607,27 @@ extension Ruffle {
             if fit.faces.isEmpty || (try? fit.mesh(id: MeshID(), smooth: false)) != nil { return (fit, outside, shift != 0) }
         }
         return (last, outside, true)
+    }
+
+    /// Turns the hems at the legs inward, into the leg, so that no one can look up between hem and skin.
+    static func closeHems(of fit: inout FittedGarment, on body: FittingBody, below top: V) {
+        struct Edge: Hashable { let a: Int, b: Int }
+        var open = Set<Edge>()
+        for face in fit.faces { for i in face.indices { open.insert(Edge(a: face[i], b: face[(i + 1) % face.count])) } }
+        let hem = open.filter { edge in !open.contains(Edge(a: edge.b, b: edge.a)) && [edge.a, edge.b].allSatisfy { simd_dot(fit.points[$0] - top, body.up) < 0 } }.sorted { ($0.a, $0.b) < ($1.a, $1.b) }
+        var inner = [Int: Int]()
+        for k in Set(hem.flatMap { [$0.a, $0.b] }).sorted() {
+            let p = fit.points[k], axes = body.legs.map { leg -> V in let way = simd_normalize(leg[1] - leg[0]); return leg[0] + way * simd_dot(p - leg[0], way) - p }, to = axes.min { simd_length($0) < simd_length($1) }!
+            inner[k] = fit.points.count
+            fit.points.append(p + simd_normalize(to) * min(body.height * 0.008, simd_length(to) * 0.4))
+            fit.pulls.append(fit.pulls[k])
+        }
+        for edge in hem {
+            for face in whole([edge.b, edge.a, inner[edge.a]!, inner[edge.b]!], fit.points) {
+                fit.faces.append(face)
+                fit.slots.append(0)
+            }
+        }
     }
 
     /// The points of the bloomers, which come last: one piece that is joined to no other.
@@ -710,7 +735,8 @@ extension Ruffle {
             guard !(opening > 0.001) || layers > 1 && !isOver else { return made }
             guard hasBloomers else { return made }
             // Short bloomers are cut from the body and go exactly with its skin. They alone keep hips and upper thighs out of sight in every pose, from every side.
-            let (under, inside, _) = Self.shorts(on: body, from: u * 0.0015, begin: max(u * 0.004, joint - u * 0.13), below: center, isLeft: isLeft, isFine: detail.isFine)
+            var (under, inside, _) = Self.shorts(on: body, from: u * 0.0015, begin: max(u * 0.004, joint - u * 0.13), below: center, isLeft: isLeft, isFine: detail.isFine, length: bloomersLength)
+            Self.closeHems(of: &under, on: body, below: center - up * (max(u * 0.004, joint - u * 0.13) + u * 0.02))
             let first = made.garment.points.count, blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: true))]
             guard !under.faces.isEmpty else { return made }
             made.lining = first

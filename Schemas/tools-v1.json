@@ -10298,6 +10298,10 @@
             "description" : "Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.",
             "type" : "boolean"
           },
+          "bloomersLength" : {
+            "description" : "How far down the thighs the bloomers under a skirt reach, where 1 is usual. Longer ones cover more when a skirt flies up. 0.8 to 1.9.",
+            "type" : "number"
+          },
           "character" : {
             "description" : "Name or UUID of the character, its armature or something it wears.",
             "type" : "string"
@@ -10455,7 +10459,7 @@
             "type" : "number"
           },
           "symbols" : {
-            "description" : "Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.",
+            "description" : "Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1), size (0.3 to 2) and, if you like, width (0.4 to 1.5, 1 is usual), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.",
             "items" : {
               "description" : "Such as heart 1 -20 0.5 0.8.",
               "type" : "string"

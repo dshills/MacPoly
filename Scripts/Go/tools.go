@@ -4154,6 +4154,8 @@ type CharacterRuffleTool struct {
 	Character string `json:"character"`
 	// Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
 	Bloomers *bool `json:"bloomers,omitempty"`
+	// How far down the thighs the bloomers under a skirt reach, where 1 is usual. Longer ones cover more when a skirt flies up. 0.8 to 1.9.
+	BloomersLength *float64 `json:"bloomersLength,omitempty"`
 	// The cloth, such as #f0e6d2.
 	Color *string `json:"color,omitempty"`
 	// Turns a puffed sleeve into one smooth puff with a few slanted folds that start at the shoulder and the elbow. 0 lets all folds run along the arm. 0.0 to 1.0.
@@ -4216,7 +4218,7 @@ type CharacterRuffleTool struct {
 	SymbolRows *float64 `json:"symbolRows,omitempty"`
 	// How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
 	SymbolSize *float64 `json:"symbolSize,omitempty"`
-	// Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
+	// Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1), size (0.3 to 2) and, if you like, width (0.4 to 1.5, 1 is usual), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
 	Symbols []string `json:"symbols,omitempty"`
 	// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
 	Top *float64 `json:"top,omitempty"`
