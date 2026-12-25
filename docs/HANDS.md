@@ -25,6 +25,10 @@ Each finger bends until it touches the surface, and the thumb closes over it. Fi
 
 If a hand is too far from the object, MacPoly says so and changes nothing.
 
+## The wrist
+
+A full hand comes with a bone called Forearm Twist in each arm. It takes half of the hand's roll into the forearm, so the wrist stays full when the hand turns. It follows by itself and needs no keys.
+
 ## Shape the hands
 
 Agents and scripts set these when they add a character. 1 is an ordinary hand.
@@ -37,7 +41,7 @@ Agents and scripts set these when they add a character. 1 is an ordinary hand.
 | Knuckles | 0 | 2 |
 | Nail length | 0, without nails | 3 |
 
-Choose simple hands to save 26 bones, for example for a crowd in a game.
+Choose simple hands to save 28 bones, for example for a crowd in a game.
 
 ## Existing characters
 
