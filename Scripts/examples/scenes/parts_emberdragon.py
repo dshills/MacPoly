@@ -836,7 +836,7 @@ def to_world(origin, x, up=(0, 1, 0)):
 # ---- Wings -----------------------------------------------------------------
 # shoulder, elbow, wrist, the four finger tips, and where the skin meets the flank
 WINGS = {1: ((.72, 3.72, .66), (-.80, 5.00, 1.75), (.30, 7.25, 2.85), [(-2.3, 9.9, 4.1), (-5.2, 8.9, 4.2), (-6.4, 6.6, 3.6), (-5.4, 4.2, 2.7)], (-2.0, 2.62, .62)),
-         -1: ((.86, 3.72, -.66), (-.05, 5.20, -1.85), (1.75, 7.55, -3.1), [(4.6, 10.2, -5.2), (1.5, 11.0, -5.9), (-1.9, 9.9, -5.5), (-3.4, 7.0, -4.2)], (-2.0, 2.62, -.62))}
+         -1: ((.86, 3.72, -.66), (-.05, 5.20, -1.85), (1.75, 7.55, -3.1), [(2.3, 12.9, -5.2), (-.7, 12.2, -5.9), (-2.6, 10.0, -5.5), (-3.4, 7.0, -4.2)], (-2.0, 2.62, -.62))}
 
 
 def finger(side, k, t):
@@ -962,10 +962,15 @@ def vein_picture(size=512, seed=4):
         u, w = x / size, y / size
         blotch = .80 + .32 * fbm(u * 6, w * 6, 0, 4, 3) + .10 * noise(u * 50, w * 50, 0, 5)
         crease = .92 + .10 * sin(w * 60 + 6 * noise(u * 4, w * 3, 0, 9)) * noise(u * 9, w * 6, 0, 2)
-        skin = mul(mix((.13, .020, .016), (.38, .080, .028), smoothstep(.05, .75, w) * (.6 + .4 * sin(pi * u))), blotch * crease)
+        skin = mul(mix((.17, .026, .019), (.45, .098, .034), smoothstep(.05, .75, w) * (.6 + .4 * sin(pi * u))), blotch * crease)
         return mix(skin, (.040, .006, .007), v * .88)
     def rough(x, y): return clamp(.50 + .16 * fbm(x * 9 / size, y * 9 / size, 0, 4, 8) - .20 * ink[y][x])
-    return color, rough
+    def glow(x, y):
+        # Firelight through the skin: strong near the arm, dark along the bones and at the torn tips.
+        u, w = x / size, y / size
+        k = smoothstep(1.0, .12, w) ** 1.25 * (.45 + .55 * sin(pi * u) ** .7) * (.85 + .3 * fbm(u * 5, w * 5, 0, 3, 12)) * (1 - .72 * ink[y][x])
+        return mul((1, .19, .035), clamp(k))
+    return color, rough, glow
 
 
 # ---- The broken tower ------------------------------------------------------------

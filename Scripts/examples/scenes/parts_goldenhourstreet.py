@@ -4,9 +4,12 @@ A Tinted mesh carries a linear colour for each point, so many houses can share a
 from kit import *
 from core import BINARY, b64
 import json
+from math import radians
 import shutil
+import struct
 import subprocess
 import uuid
+import zlib
 
 
 # ---- Colour on points ----------------------------------------------------
@@ -555,7 +558,7 @@ def puddles(width, z0, z1, slope, seed=4, step=.2):
     def level(x, z):
         n = .8 * fbm(x * .75 + seed, z * .5, 0, 3, seed) + .30 * fbm(x * 2.6, z * 2.2, 5, 3, seed)
         middle = smoothstep(2.4, .2, abs(x - .25 + .55 * sin(z * .42)))
-        return camber(x) - .020 + .030 * smoothstep(-.10, .30, n + .17 * middle - .08)
+        return camber(x) - .020 + .030 * smoothstep(-.10, .30, n + .15 * middle - .17)
     ids = {}
     def at(i, j):
         if (i, j) not in ids:
@@ -969,3 +972,65 @@ def bell_tower(h=22.0, w=4.2):
     y += h * .135
     m.join(sphere(.17, 12, 8), (0, y + .1, 0), slot=3, ink=(.35, .25, .1)).join(bar((0, y, 0), (0, y + 1.5, 0), .06), slot=3, ink=(.07, .05, .04)).join(bar((-.4, y + 1.05, 0), (.4, y + 1.05, 0), .06), slot=3, ink=(.07, .05, .04))
     return m
+
+
+# ---- The evening sky at the end of the street
+SKY = (-40.0, 7.2, -3.0, 27.0)     # From and to: degrees to the right of the street, then degrees above the horizon.
+SKY_GLOW = 5.0
+
+
+def evening_sky(a, h):
+    """The light of the sky in a direction: gold behind the tower, peach above, soft blue on top, with lit clouds."""
+    ramp = ((-3, (3.6, 1.25, .16)), (2.5, (4.6, 1.75, .28)), (6, (3.5, 1.45, .48)), (9.5, (1.6, 1.08, .92)), (13, (.04, .78, 1.75)), (27, (.02, .5, 1.5)))
+    c = ramp[-1][1]
+    for (h0, c0), (h1, c1) in zip(ramp, ramp[1:]):
+        if h <= h1:
+            t = clamp((h - h0) / (h1 - h0), 0, 1)
+            c = lerp3(c0, c1, t * t * (3 - 2 * t))
+            break
+    glow = exp(-((a + 1) ** 2 / 70 + (h - 4) ** 2 / 40))
+    c = add(c, mul((1.5, .75, .16), glow))
+    # Long banks of cloud, thicker higher up. Their undersides catch the sun.
+    def bank(h_): return fbm(a * .16 + 3.1, h_ * .52 + 7.7, 2.0, 5, 9) + .22 * sin(h_ * .75 + a * .05)
+    d = bank(h)
+    body = smoothstep(-.03, .27, d) * smoothstep(2.5, 7, h) * .9
+    lit = clamp(.5 + 2.2 * (d - bank(h - .9)), 0, 1)
+    return lerp3(c, lerp3((1.35, .74, .72), (4.9, 2.35, .95), lit), body)
+
+
+def lerp3(a, b, t): return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def sky_picture(s, name, width=448, height=288):
+    """Paint the sky as a picture for a material that glows SKY_GLOW times as bright."""
+    a0, a1, h0, h1 = SKY
+    folder = s._temp / "pictures"
+    folder.mkdir(exist_ok=True)
+    rows = []
+    for j in range(height):
+        row = bytearray(b"\0")
+        for i in range(width):
+            c = evening_sky(a0 + (a1 - a0) * (i + .5) / width, h1 + (h0 - h1) * (j + .5) / height)
+            row += bytes(round(255 * srgb(clamp(v / SKY_GLOW, 0, 1))) for v in c)
+        rows.append(bytes(row))
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    png = folder / f"{name}.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+    subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", "82", str(png), "--out", str(folder / f"{name}.jpg")], check=True, capture_output=True)
+    s.tool("image_add", name=name, path=str(folder / f"{name}.jpg"))
+
+
+def srgb(v): return 12.92 * v if v <= .0031308 else 1.055 * v ** (1 / 2.4) - .055
+
+
+def sky_panel(radius, eye):
+    """The part of a far dome that SKY covers, seen from `eye`, and the rule that places the picture on it."""
+    a0, a1, h0, h1 = SKY
+    m, where = Mesh(), {}
+    def at(i, j):
+        a, h = radians(a0 + (a1 - a0) * i / 24), radians(h0 + (h1 - h0) * j / 10)
+        p = add(eye, (radius * sin(a) * cos(h), radius * sin(h), -radius * cos(a) * cos(h)))
+        where[tuple(round(v, 2) for v in p)] = (i / 24, 1 - j / 10)
+        return p
+    m.grid([[at(i, j) for i in range(25)] for j in range(11)])
+    return m, lambda p, n: where[tuple(round(v, 2) for v in p)]

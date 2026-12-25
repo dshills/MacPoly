@@ -150,11 +150,11 @@ def build(s):
     heavens(s, EYE)
 
     s.material("Ridge Earth", (.010, .020, .017), .95)
-    s.material("Grass Blades", (1, 1, 1), .6, doubleSided=True, emissive=[.001, .004, .004])
+    s.material("Grass Blades", (1, 1, 1), .6, doubleSided=True, emissive=[.003, .010, .010])
     s.material("Silver Plumes", (1, 1, 1), .75, doubleSided=True, emissive=[.06, .060, .046])
     s.material("Red Maple Leaf", (1, 1, 1), .5, doubleSided=True, emissive=[.12, .010, .003])
     s.material("Pine Bark", (1, 1, 1), .95)
-    s.material("Pine Needles", (1, 1, 1), .6, doubleSided=True, emissive=[.002, .006, .004])
+    s.material("Pine Needles", (1, 1, 1), .6, doubleSided=True, emissive=[.004, .013, .009])
     put(s, "Ridge", ridge(), "Ridge Earth")
     rng = random.Random(21)
     tall, low = [], []
@@ -205,10 +205,10 @@ def build(s):
 
     s.tool("environment_set", ambientIntensity=1.0, exposureStops=0)
     s.tool("object_add_light", name="Moonlight", kind="directional", position=[-3.0, 9.0, -14], target=[0, 0, 0], color=[1, .80, .52], intensity=9, castsShadows=True)
-    s.tool("add_area_light", name="Cool Night Fill", position=[-1.0, 4.6, 5.0], target=[0, 1.0, 0], width=4, height=3, intensity=3, color=[.60, .84, 1.0], castsShadows=False)
+    s.tool("add_area_light", name="Cool Night Fill", position=[-1.0, 4.6, 5.0], target=[0, 1.0, 0], width=4, height=3, intensity=3.6, color=[.60, .84, 1.0], castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", colorLook="neutral", filmGrain=0, vignetteIntensity=.25, bloomIntensity=.35, bloomThreshold=1.2, ssaoIntensity=.8, ssaoRadius=.25)
     s.tool("object_add_camera", name="Duel Camera", position=list(EYE), target=list(AIM), focalLengthMM=57, setActive=True)
-    s.material("Hot Sparks", (1, .6, .2), .5, emissive=[7, 3.4, 1.0])
+    s.material("Hot Sparks", (1, .6, .2), .5, emissive=[4.5, 2.2, .65])
     put(s, "Sparks", sparks(), "Hot Sparks", CROSS, uv=lambda p: (p[0], p[1]), smooth=False)
     s.tool("object_add_light", name="Spark Glow", kind="point", position=[CROSS[0], CROSS[1], CROSS[2] + .10], color=[1, .55, .20], intensity=2.2, range=3.0, castsShadows=False)
     for f, k, glow in ((0, 1, 2.2), (4, 1.7, 1.2), (8, 2.0, .15), (9, .001, 0), (LOOP - 1, .001, 0), (LOOP, 1, 2.2)):

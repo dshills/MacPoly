@@ -4,6 +4,8 @@ from scenes.parts_starlitcamp import *
 
 FX, FZ = FIRE
 MIRROR = "Lake Reflections"
+# False: the lake is a sheet to look through, over a mirror image of the world. True: water that reflects by itself.
+REAL_WATER = True
 
 
 def texture(s, material, channel, image, **settings):
@@ -19,6 +21,7 @@ def see_through(s, name, color, emissive=(0, 0, 0), rough=1.0):
 
 def reflect(s, name, at=(0, 0, 0), rot=(0, 0, 0), scale=1.0):
     """The mirror image of an object below the water."""
+    if REAL_WATER: return
     if isinstance(scale, (int, float)): scale = (scale,) * 3
     s.instance(name, f"{name} Reflection", (at[0], -at[1], at[2]), (-rot[0], rot[1], -rot[2]), (scale[0], -scale[1], scale[2]))
     s.tool("object_reparent", object=f"{name} Reflection", parent=MIRROR)
@@ -70,13 +73,14 @@ def materials(s):
     s.material("Snowy Ridge", (0, 0, 0), 1, emissive=[FAR_TOP] * 3, doubleSided=True)
     texture(s, "Snowy Ridge", "emissive", "Ridge", wrap="clampToEdge")
     see_through(s, "Lake Mist", (0, 0, 0), (.026, .070, .092))
-    see_through(s, "Lake Water", (.0030, .0125, .0185), rough=.55)
+    if REAL_WATER: s.material("Lake Water", (.50, .58, .64), .03, 1)
+    else: see_through(s, "Lake Water", (.0030, .0125, .0185), rough=.55)
     s.material("Forest Floor", white, .92)
     texture(s, "Forest Floor", "baseColor", "Camp Ground", wrap="clampToEdge")
     texture(s, "Forest Floor", "normal", "Ground Bumps", wrap="clampToEdge")
     for i, c in enumerate(((.115, .110, .105), (.070, .074, .080), (.150, .130, .105), (.040, .045, .052))): s.material(f"Pebble {i + 1}", c, .48)
     s.material("Shore Rock", (.105, .108, .112), .8, surfacePattern="venetianPlaster", patternScale=2.4)
-    s.material("Fir Bark", (.036, .023, .016), .95)
+    s.material("Fir Bark", (.062, .042, .031), .95)
     s.material("Fir Needles", (.020, .052, .033), .8, doubleSided=True)
     s.material("Fir Tips", (.035, .077, .043), .8, doubleSided=True)
     s.material("Night Grass", (.045, .075, .028), .8, doubleSided=True)
@@ -239,19 +243,19 @@ def camp(s):
 
 def fire(s):
     base = ground(FX, FZ)
-    s.mesh("Fire Source", cylinder(.24, .12, 14), "Charred Wood", (FX, base + .09, FZ))
-    s.tool("scene_volume", action="add", kind="fire", name="Campfire", position=[FX, base + .80, FZ], size=[.84, 1.5, .84], cells=38, startFrame=0, endFrame=35,
-           emitters=[{"object": "Fire Source", "smoke": .25, "heat": 11, "fuel": 34, "speed": 1.1}], obstacles=[],
-           buoyancy=8.5, swirl=1.4, turbulence=2.6, cooling=1.0, fade=1.9, burn=2.1, density=2, glow=42, temperature=1850, flameDetail=.8, color=[.30, .28, .27], seed=3)
+    s.mesh("Fire Source", cylinder(.30, .12, 14), "Charred Wood", (FX, base + .09, FZ))
+    s.tool("scene_volume", action="add", kind="fire", name="Campfire", position=[FX, base + .77, FZ], size=[.98, 1.44, .98], cells=36, startFrame=0, endFrame=35,
+           emitters=[{"object": "Fire Source", "smoke": .25, "heat": 11, "fuel": 34, "speed": .8}], obstacles=[],
+           buoyancy=7.2, swirl=2.0, turbulence=3.6, cooling=1.0, fade=1.9, burn=2.1, density=2, glow=42, temperature=1850, flameDetail=.65, color=[.30, .28, .27], seed=3)
     s.tool("volume_bake", action="run", object="Campfire")
 
 
 def lights(s):
     add_ = lambda **k: s.tool("object_add_light", **k)
     y = ground(FX, FZ)
-    # The fire's lamp stands a little toward the lake, or the guitar would throw its shadow over the blanket and the boots.
-    for name, sign in (("", 1), (" Reflection", -1)):
-        add_(name="Fire Light" + name, kind="point", position=[FX + .08, sign * (y + .62), FZ + .45], color=[1, .40, .11], intensity=11, range=16, castsShadows=True)
+    # The fire's lamp stands in front of the tripod, where no pole or guitar throws a hard shadow on the canoe, the blanket or the tent.
+    for name, sign in (("", 1),) if REAL_WATER else (("", 1), (" Reflection", -1)):
+        add_(name="Fire Light" + name, kind="point", position=[FX - .06, sign * (y + .90), FZ + .90], color=[1, .40, .11], intensity=11, range=16, castsShadows=True)
         add_(name="Tent Light" + name, kind="point", position=[3.0, sign * (y + 1.0), -7.7], color=[1, .52, .20], intensity=2.2, range=5, castsShadows=True)
         add_(name="Night Sky Light" + name, kind="point", position=[-70, sign * 55, 22], color=[.34, .60, 1], intensity=1350, castsShadows=True)
         # Firelight that comes back from the pebbles, for the guitar, the blanket and the log.
@@ -260,9 +264,15 @@ def lights(s):
             for k in ("Fire Light", "Tent Light", "Night Sky Light", "Log Glow"): s.tool("object_reparent", object=k + name, parent=MIRROR)
 
 
+def rims(s):
+    """Cool moonlight along the edges of the tall firs, high enough to miss the tent, and firelight on the nearest trunk."""
+    s.tool("object_add_light", name="Moonlight on Firs", kind="spot", position=[-5, 9, -15], target=[8, 7.5, -10.6], color=[.36, .60, 1], intensity=700, range=45, innerConeDegrees=18, outerConeDegrees=27, castsShadows=True)
+    s.tool("object_add_light", name="Firelight on Trunk", kind="point", position=[6.55, ground(6.55, -9.75) + 1.5, -9.75], color=[1, .42, .13], intensity=4.5, range=4, castsShadows=False)
+
+
 def build(s):
     s.tool("scene_new", template="empty", name="Starlit Camp")
-    s.tool("object_add_empty", name=MIRROR)
+    if not REAL_WATER: s.tool("object_add_empty", name=MIRROR)
     ridge_picture = pictures(s)
     materials(s)
     far(s, ridge_picture)
@@ -271,6 +281,7 @@ def build(s):
     camp(s)
     fire(s)
     lights(s)
+    rims(s)
     s.tool("environment_set", preset="snowyMountainPeak", backgroundColor=[.004, .010, .024], exposureStops=0, ambientIntensity=.045, hdriVisibleInBackground=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", bloomEnabled=True, bloomIntensity=.30, bloomThreshold=1.1, vignetteIntensity=.18, ssaoIntensity=1.0, ssaoRadius=.35, filmGrain=0)
     s.tool("object_add_camera", name="Lakeside Camera", position=[0, 1.32, 0], target=[.0, 2.67, -10], focalLengthMM=21, setActive=True)
@@ -279,6 +290,6 @@ def build(s):
     rng = random.Random(9)
     for f in range(0, 36, 3):
         v = 11 * (1 + .16 * sin(f * tau / 36 * 4) + rng.uniform(-.09, .09)) if 0 < f < 33 else 11
-        for name in ("Fire Light", "Fire Light Reflection"): s.tool("keyframe_insert", object=name, channel="lightIntensity", frame=f, value=v)
+        for name in ("Fire Light",) if REAL_WATER else ("Fire Light", "Fire Light Reflection"): s.tool("keyframe_insert", object=name, channel="lightIntensity", frame=f, value=v)
     s.frame, s.usdz_animation = 30, False
     s.spp, s.bounces = 256, 6

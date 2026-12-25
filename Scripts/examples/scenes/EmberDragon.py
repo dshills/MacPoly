@@ -65,9 +65,10 @@ def _hash_(x, y): return ((x * 374761393 + y * 668265263) >> 7 & 255) / 128 - 1
 
 
 def make_veins():
-    color, rough = vein_picture()
+    color, rough, glow = vein_picture()
     return ([bytes(_TONE[int(clamp(c) * 4095)] for x in range(512) for c in color(x, y)) for y in range(512)],
-            [bytes(v for x in range(256) for v in (255, int(255 * rough(x * 2, y * 2)), 0)) for y in range(256)])
+            [bytes(v for x in range(256) for v in (255, int(255 * rough(x * 2, y * 2)), 0)) for y in range(256)],
+            [bytes(_TONE[int(clamp(c) * 4095)] for x in range(256) for c in glow(x * 2, y * 2)) for y in range(256)])
 
 
 def make_banner(): return [bytes(_TONE[int(clamp(c) * 4095)] for x in range(224) for c in banner_color((x + .5) / 224, (y + .5) / 448)) for y in range(448)]
@@ -142,28 +143,28 @@ def materials(s):
     m("Tongue", (1, 1, 1), .22, clearcoat=.6, clearcoatRoughness=.12, subsurface=.3, subsurfaceColor=[1, .2, .1])
     m("Dragon Eye", (1, 1, 1), .10, emissive=[1.5, .52, .06], clearcoat=1, clearcoatRoughness=.02)
     m("Slit Pupil", (.002, .002, .002), .1, clearcoat=1, clearcoatRoughness=.02)
-    m("Wing Skin", (1, 1, 1), 1, doubleSided=True, emissive=[.16, .12, .09])
+    m("Wing Skin", (1, 1, 1), 1, doubleSided=True, emissive=[.34, .34, .34])
     m("Tower Stone", (1, 1, 1), .86)
     m("Mortar", (.050, .046, .042), .95)
-    m("Banner Cloth", (1, 1, 1), .82, doubleSided=True, emissive=[.05, .035, .03])
+    m("Banner Cloth", (1, 1, 1), .82, doubleSided=True, emissive=[.34, .24, .20])
     m("Old Wood", (.075, .046, .028), .75)
     m("Black Iron", (.022, .021, .022), .45, .85)
-    m("Valley Fields", (1, 1, 1), .95, emissive=[.004, .007, .009])
+    m("Valley Fields", (1, 1, 1), .95, emissive=[.014, .023, .028])
     m("River", (.05, .055, .06), .12, .0, emissive=[.17, .085, .045])
-    m("Near Mountains", (1, 1, 1), .95, emissive=[.008, .017, .022])
-    m("Middle Mountains", (1, 1, 1), .95, emissive=[.030, .036, .042])
-    m("Far Mountains", (1, 1, 1), .95, emissive=[.105, .068, .060])
-    m("Town Walls", (1, 1, 1), .9, emissive=[.020, .013, .010])
-    m("Town Roofs", (1, 1, 1), .8)
+    m("Near Mountains", (1, 1, 1), .95, emissive=[.017, .032, .041])
+    m("Middle Mountains", (1, 1, 1), .95, emissive=[.046, .055, .065])
+    m("Far Mountains", (1, 1, 1), .95, emissive=[.135, .092, .083])
+    m("Town Walls", (1, 1, 1), .9, emissive=[.050, .036, .030])
+    m("Town Roofs", (1, 1, 1), .8, emissive=[.020, .015, .016])
     m("Lit Windows", (.1, .05, .02), .5, emissive=[4.2, 1.9, .55])
     m("Burning Roofs", (.05, .02, .01), .8, emissive=[1.5, .32, .04])
-    m("Town Fires", (.0, .0, .0), .8, emissive=[5.0, 2.6, 1.0])
+    m("Town Fires", (.0, .0, .0), .8, emissive=[3.4, .92, .12])
     m("Evening Sky", (0, 0, 0), 1, emissive=[SKY_TOP] * 3, doubleSided=True)
     def texture(material, channel, picture, wrap="repeat"): return {"op": "material.texture", "materialID": material, "channel": channel, "imageID": picture, "settings": {"wrap": wrap}}
     s.tool("build_steps", label="Pictures", steps=[
         texture("Evening Sky", "emissive", "Evening Sky", "clampToEdge"), texture("Wing Skin", "baseColor", "Wing Veins", "clampToEdge"),
         texture("Wing Skin", "metallicRoughness", "Wing Gloss", "clampToEdge"), texture("Banner Cloth", "baseColor", "Banner", "clampToEdge"),
-        texture("Wing Skin", "emissive", "Wing Veins", "clampToEdge"), texture("Banner Cloth", "emissive", "Banner", "clampToEdge"),
+        texture("Wing Skin", "emissive", "Wing Glow", "clampToEdge"), texture("Banner Cloth", "emissive", "Banner", "clampToEdge"),
         texture("Dragon Hide", "baseColor", "Scale Color"), texture("Dragon Hide", "normal", "Scale Bumps"), texture("Horn", "normal", "Horn Rings")])
 
 
@@ -247,12 +248,11 @@ def world(s):
     for k, p in enumerate(fires[3:], 4):
         size = rng.choice((.35, .5, .7, 1.0, 1.5))
         s.instance(f"Town Fire {k % 3 + 1}", f"Town Fire {k}", p, (rng.uniform(-9, 9), rng.uniform(-35, 35), 0), (size * rng.uniform(.9, 1.5), size, size))
-    # Fires light the roofs around them from low down, and the haze over the town.
+    # Fires light the roofs around them from low down.
     for k in range(0, min(len(fires), 9), 3):
         x, y, z = fires[k]
         s.tool("object_add_light", name=f"Roof Glow {k // 3 + 1}", kind="point", position=[x + 2, y + 1.5, z + 3], color=[1, .36, .09], intensity=(1500, 900, 600)[k // 3], range=70, castsShadows=False)
-    s.tool("scene_volume", action="add", kind="fog", name="Town Smoke", position=[cx, land(cx, cz) + 17, cz], size=[96, 40, 80], falloff="height", height=13, density=.010,
-           color=[.62, .50, .42], noise=.8, noiseSize=15, edge=.5)
+    return fires
 
 
 MOUTH = move(add(mix((.46, -.11, 0), jaw((.46, -.11, 0)), .5), (.05, .01, 0)))
@@ -266,7 +266,7 @@ def flames_png(path, rows):
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", FLAME_W, len(rows), 8, 6, 0, 0, 0)) + part(b"IDAT", zlib.compress(raw, 9)) + part(b"IEND", b""))
 
 
-def fire(s, temp, picture):
+def fire(s, temp, picture, town_fires):
     """The breath: sheets of painted flame around the jet, sparks, and a little smoke at its end."""
     path = temp / "flames.png"
     flames_png(path, picture)
@@ -286,6 +286,22 @@ def fire(s, temp, picture):
         shift = .04 * (k - 3)                      # see-through objects are drawn from the farthest to the nearest
         m.points = [(x, y, z - shift) for x, y, z in m.points]
         put(s, name, m, "Dragon Flame", add(MOUTH, mul(out, shift)), turn)
+    # Low glow and thin smoke over the largest fires of the town.
+    haze = Skin()
+    side = unit((-ahead[2], 0, ahead[0]))
+    for k, base in enumerate(town_fires[:7]):
+        size = (1.5, 1.0, .8, .9, .7, .6, .8)[k]
+        for strip, long, wide, lean, fade, near in ((5, 17, 17, .1, .36, 0), (4, 27, 7, .75, .38, 1)):
+            rows = []
+            for i in range(9):
+                q = i / 8
+                c = add(add(base, mul(side, long * size * lean * q ** 1.5)), add(mul(ahead, -2 - near), (0, long * size * q - 2.5, 0)))
+                rows.append([haze.point(add(c, mul(side, v * wide * size * (.5 + .5 * q))), (1, 1, 1, fade), (.004 + .992 * q, (strip + .5 + v * .485) / STRIPS)) for v in (-1, 0, 1)])
+            for a, b in zip(rows, rows[1:]):
+                for j in range(2): haze.face((a[j], a[j + 1], b[j + 1], b[j]), 0, True)
+    middle = town_fires[0]
+    haze.points = [sub(p, middle) for p in haze.points]
+    put(s, "Town Smoke", haze, "Dragon Flame", middle)
     s.material("Flying Sparks", (0, 0, 0), 1, emissive=[9, 3.0, .45], doubleSided=True)
     put(s, "Sparks", sparks(), "Flying Sparks", MOUTH, turn)
 
@@ -295,7 +311,7 @@ def lights(s):
     a = SUN * pi / 180
     add_(name="Last Sun", kind="directional", position=[60 * cos(a), 14, 60 * sin(a)], target=[0, 0, 0], color=[1, .46, .17], intensity=3.6, castsShadows=True)
     # Lamps under and before the jet. The first is close to the jaws, the others reach the chest, the wing and the stones.
-    for name, along, lift, power, far, shadow in (("Fire Light", 1.7, (0, -.75, .9), 340, 20, True), ("Flame Glow", 4.2, (0, -.6, 1.6), 1100, 30, False), ("Far Flame", 7.5, (0, -.4, 1.8), 900, 34, False)):
+    for name, along, lift, power, far, shadow in (("Fire Light", 1.7, (0, -1.3, .9), 340, 20, True), ("Flame Glow", 4.0, (0, -2.6, 1.4), 1100, 30, False), ("Far Flame", 7.5, (0, -3.0, 1.6), 900, 34, False)):
         add_(name=name, kind="point", position=list(add(MOUTH, add(mul(WAY, along), lift))), color=[1, .36, .085], intensity=power, range=far, castsShadows=shadow)
     s.tool("add_area_light", name="Sky Fill", position=[-2, 13, 17], target=[0, 3, 0], width=14, height=9, color=[.30, .62, .78], intensity=1.1, range=60, castsShadows=False)
 
@@ -315,17 +331,17 @@ def build(s):
     temp = Path(tempfile.mkdtemp(prefix="macpoly-ember-"))
     made, sky, flames = slow()
     height, color, bumps = made[4]
-    pictures = start(s, temp, {"Evening Sky": (SKY_W, SKY_H, sky), "Wing Veins": (512, 512, made[6][0]), "Wing Gloss": (256, 256, made[6][1]), "Banner": (224, 448, made[7]), "Horn Rings": (128, 128, horn_bumps()),
+    pictures = start(s, temp, {"Evening Sky": (SKY_W, SKY_H, sky), "Wing Veins": (512, 512, made[6][0]), "Wing Gloss": (256, 256, made[6][1]), "Wing Glow": (256, 256, made[6][2]), "Banner": (224, 448, made[7]), "Horn Rings": (128, 128, horn_bumps()),
                                "Scale Height": (384, 384, height), "Scale Color": (384, 384, color), "Scale Bumps": (384, 384, bumps)})
     materials(s)
     dragon(s, made, pictures)
     ruin(s)
-    world(s)
-    fire(s, temp, flames)
+    town_fires = world(s)
+    fire(s, temp, flames, town_fires)
     lights(s)
     s.tool("environment_set", preset="studio", backgroundColor=[.02, .05, .07], exposureStops=0, ambientIntensity=.16, hdriVisibleInBackground=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="aces", exposureStops=-.7, bloomEnabled=True, bloomIntensity=.30, bloomThreshold=1.2, vignetteIntensity=.18, ssaoEnabled=True, ssaoRadius=.35, ssaoIntensity=.9, filmGrain=0)
     s.tool("object_add_camera", name="Hero Camera", position=list(CAMERA), target=list(AIM), focalLengthMM=LENS, setActive=True, farClip=6000, nearClip=.1)
     s.camera = "Hero Camera"
     flicker(s)
-    s.spp, s.denoise = 260, False
+    s.spp, s.denoise = 200, False

@@ -44,7 +44,7 @@ def build(s):
 
     # Pictures: light focused by the glass, the skin of a petal, and the glow behind.
     size = 768
-    ox, oz, span = -1.4, -1.0, 6.0
+    ox, oz, span = -1.4, -1.9, 6.0
     light_map = soften(light_pattern(SUN, TURN, size, (ox, oz), span, 330000), size)
     top = 9.0
     rows = []
@@ -52,7 +52,10 @@ def build(s):
         row = bytearray()
         for i in range(size):
             fade = min(1, i / 40, j / 40, (size - 1 - i) / 40, (size - 1 - j) / 40)
-            for c in light_map: row.append(srgb(c[j * size + i] / top * fade))
+            # Light that bounces about inside the bottle and leaks out round its foot
+            x, z = ox + (i + .5) / size * span, oz + (j + .5) / size * span
+            leak = .55 * exp(-((x - .15) / 1.15) ** 2 - ((z + .35) / .85) ** 2)
+            for c, tint in zip(light_map, (1, .62, .24)): row.append(srgb((c[j * size + i] + leak * tint) / top * fade))
         rows.append(row)
     s.tool("image_add", name="Light Through Glass", path=png(temp / "Light Through Glass.png", size, size, rows))
     rows = []
@@ -125,8 +128,8 @@ def build(s):
     s.material("Polished Gold", (.95, .70, .43), .07, 1.0)
     s.material("Ornament Gold", (.98, .72, .42), .22, 1.0, emissive=[.30, .17, .065])
     s.material("Dip Tube", (.86, .84, .78), .15, transmission=.3, ior=1.45, clearcoat=.6, clearcoatRoughness=.05)
-    s.material("Wet Stone", (.050, .050, .049), .50, clearcoat=.6, clearcoatRoughness=.14, emissive=[1, 1, 1])
-    s.material("Dark Rock", (.010, .014, .013), .82)
+    s.material("Wet Stone", (.135, .150, .152), .52, clearcoat=.7, clearcoatRoughness=.30, emissive=[1, 1, 1])
+    s.material("Dark Rock", (.075, .092, .088), .72)
     s.material("Pond Bed", (.030, .060, .048), .9)
     s.material("Water", (.13, .30, .235, .68), .03, transmission=1.0, ior=1.33)
     s.material("Rose Petal", (1, 1, 1), .55)
@@ -201,7 +204,7 @@ def build(s):
     s.mesh("Wet Stone", ground, "Wet Stone")
     s.modifier("Wet Stone", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Wet Stone", "displace", strength=.016, noiseScale=5.5, octaves=5, seed=8)
-    k = .17
+    k = .30
     look(s, "Wet Stone", emissive=[k * top * 1.0, k * top * .80, k * top * .52])
     picture(s, "Light Through Glass", "Wet Stone", "emissive")
     bed = Mesh()
@@ -212,7 +215,7 @@ def build(s):
     sea.grid([[(.3 + 19 * a, 0, -1.5 + 14 * b) for a in spread(76, 1.6)] for b in spread(62, 1.6)], flip=True)
     sea.points = [(x, WATER + ripple(x, z) * (.35 + .65 * smoothstep(1.0, 2.6, hypot(x, z))), z) for x, _, z in sea.points]
     s.mesh("Rippling Water", sea, "Water")
-    s.modifier("Rippling Water", "subdivide", levels=2, viewportLevels=2)
+    s.modifier("Rippling Water", "subdivide", levels=1, viewportLevels=1)
     look(s, "Rippling Water", alphaMode="blend")
 
     # Rose, stem and petals
@@ -244,14 +247,14 @@ def build(s):
         s.mesh(f"Loose Petal {i + 1}", loose_petal(20 + i, 1 - .12 * i), "Rose Petal",
                ((-1.95, .03, 1.05), (-.30, .03, 2.15), (-3.3, .02, .1), (2.6, .02, 2.2), (3.5, .02, 1.3))[i],
                ((4, 40, 6), (-3, 205, -5), (2, 120, 0), (5, 300, 4), (0, 75, 3))[i], (.86, .95, .8, .78, .7)[i])
-        s.modifier(f"Loose Petal {i + 1}", "subdivide", levels=2, viewportLevels=2)
+        s.modifier(f"Loose Petal {i + 1}", "subdivide", levels=1, viewportLevels=1)
         s.modifier(f"Loose Petal {i + 1}", "solidify", thickness=.012, solidifyOffset=0, createRim=True)
 
     # Dark rocks that stand in the water behind
     for i, (x, z, r, squash, turned_by) in enumerate(((-5.6, -5.4, 1.5, .42, 20), (6.4, -6.2, 1.9, .40, 130), (-1.6, -8.2, 1.3, .30, 70), (3.4, -4.6, .6, .5, 200), (-3.7, -3.4, .55, .45, 310))):
         if i < 2:
             s.mesh(f"Rock {i + 1}", rock(1, 4 + i * 5, 16, .55, .8), "Dark Rock", (x, WATER - .1, z), (0, turned_by, 0), (r, r * squash, r * .8))
-            s.modifier(f"Rock {i + 1}", "subdivide", levels=2, viewportLevels=2)
+            s.modifier(f"Rock {i + 1}", "subdivide", levels=1, viewportLevels=1)
             s.modifier(f"Rock {i + 1}", "displace", strength=.09, noiseScale=3.2, octaves=6, seed=5 + i)
         else: s.instance(f"Rock {i % 2 + 1}", f"Rock {i + 1}", (x, WATER - .1, z), (0, turned_by, 0), (r, r * squash, r * .8))
 
@@ -278,7 +281,7 @@ def build(s):
     s.tool("image_add", name="Ribbon in Water", path=png(temp / "Ribbon in Water.png", n, n, rows))
     look(s, "Rippling Water", emissive=[.13, .13, .13])
     picture(s, "Ribbon in Water", "Water", "emissive")
-    s.modifier("Silk Ribbon", "subdivide", levels=2, viewportLevels=2)
+    s.modifier("Silk Ribbon", "subdivide", levels=1, viewportLevels=1)
     s.modifier("Silk Ribbon", "solidify", thickness=.024, solidifyOffset=0, createRim=True)
     look(s, "Silk Ribbon", sheenColor=[.42, .20, .17], sheenRoughness=.35)
     look(s, "Rose", sheenColor=[.20, .09, .08], sheenRoughness=.5)
@@ -301,11 +304,12 @@ def build(s):
 
     s.tool("environment_set", preset="studio", backgroundColor=[.004, .008, .007], exposureStops=0.0, ambientIntensity=.30,
            hdriVisibleInBackground=False, hdriRotationDegrees=0)
-    s.tool("configure_post_process", bloomEnabled=True, bloomIntensity=.22, bloomThreshold=1.1, ssaoEnabled=True, ssaoIntensity=.7, ssaoRadius=.35,
+    s.tool("configure_post_process", bloomEnabled=True, bloomIntensity=.22, bloomThreshold=1.1, ssaoEnabled=True, ssaoIntensity=1.1, ssaoRadius=.35,
            fxaaEnabled=True, vignetteIntensity=.25, toneMapper="aces")
     s.tool("configure_atmosphere", fogColor=[.050, .108, .080], fogDensity=.26, fogStartDistance=28, fogHeightFalloff=1.0, fogMaxOpacity=.80)
     s.tool("object_add_light", kind="directional", name="Sun", position=list(mul(SUN, -20)), target=[0, 0, 0], color=[1, .86, .66], intensity=5.5, castsShadows=True)
-    light(s, "Rose Fill", (4, 7, 11), (.5, .5, 0), (9, 6), (1, .66, .60), 8, False)
+    light(s, "Rose Fill", (4, 7, 11), (.5, .5, 0), (9, 6), (1, .66, .60), 4, False)
+    light(s, "Soft Key", (-7.5, 8.5, 9), (.4, .3, .3), (7, 5), (1, .95, .89), 19)
 
     eye, target = (1.2, 8.6, 27.0), (.45, 2.28, 0)
     s.tool("object_add_camera", name="Hero Camera", position=list(eye), target=list(target), focalLengthMM=85, setActive=True)

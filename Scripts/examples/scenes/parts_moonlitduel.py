@@ -1005,8 +1005,8 @@ def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), uv=
 
 def grass_tone(t, shade):
     """Deep blue-green at the root, a different green for each blade, and a pale moonlit tip."""
-    green = mix((.014, .058, .066), (.052, .098, .058), shade ** 1.5)
-    c = mix((.004, .015, .018), mul(green, .65 + .7 * (shade * 7 % 1)), smoothstep(0, .7, t))
+    green = mix((.028, .108, .118), (.090, .170, .105), shade ** 1.5)
+    c = mix((.008, .028, .032), mul(green, .65 + .7 * (shade * 7 % 1)), smoothstep(0, .7, t))
     return mix(c, (.34, .38, .27), .75 * smoothstep(.72, 1, t) * (shade * 13 % 1))
 
 
@@ -1137,8 +1137,8 @@ def pine_pad(seed):
             b = tau * k / 8 + rng.uniform(-.3, .3)
             e = unit(add(mul(d, rng.uniform(.3, 1.1)), add(mul(u, cos(b)), mul(v, sin(b)))))
             side = unit(cross(e, (rng.uniform(-1, 1), .3, rng.uniform(-1, 1))))
-            m.now = (.010, .036, .026); a_, b_ = m.point(add(p, mul(side, .0055))), m.point(sub(p, mul(side, .0055)))
-            m.now = (.060, .150, .095); c_ = m.point(add(p, mul(e, rng.uniform(.10, .16))))
+            m.now = (.018, .056, .040); a_, b_ = m.point(add(p, mul(side, .0055))), m.point(sub(p, mul(side, .0055)))
+            m.now = (.095, .225, .140); c_ = m.point(add(p, mul(e, rng.uniform(.10, .16))))
             m.face((a_, b_, c_), 1, False)
     return m
 

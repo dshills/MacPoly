@@ -246,6 +246,7 @@ def tile(m, p, hair, normal, size, white, black, slot, rng):
     p = sub(p, mul(normal, .0015))
     a, b, c = add(p, mul(across, -TILE / 2)), add(p, mul(across, TILE / 2)), add(p, mul(up, h))
     if dot(cross(sub(b, a), sub(c, a)), hair) < 0: a, b = b, a
+    white, black = (min(7, int(v * 7 + rng.random())) / 7 for v in (white, black))
     m.add([a, b, c], [(0, 1, 2)], [[(white, black)] * 3], slot, False)
 
 
@@ -350,7 +351,8 @@ def fur_graph(s, name, layers, orange, dark, white, black):
         source = b
         fields += [(a, pick_slot(tiles)), (b, pick_slot(tufts)), (scatter, program({
             "area": ("faceArea",), "unit": ("constant", {}, UNIT_AREA), "size": ("divide", {"a": "area", "b": "unit"}), "even": ("divide", {"a": "unit", "b": "area"}),
-            "uv": ("uv",), "w": ("x", {"vector": "uv"}), "b": ("y", {"vector": "uv"}), "seed": ("constant", {}, 5 + k), "luck": ("random", {"seed": "seed"}),
+            "uv": ("uv",), "w": ("x", {"vector": "uv"}), "b": ("y", {"vector": "uv"}), "seed": ("constant", {}, 5 + k), "any": ("random", {"seed": "seed"}), "six": ("constant", {}, 6.0), "five": ("constant", {}, 5.0),
+            "wide": ("multiply", {"a": "any", "b": "six"}), "step": ("floor", {"value": "wide"}), "luck": ("divide", {"a": "step", "b": "five"}),       # few tints, so that it can be exported
             "orange": ("constant", {}, (*orange, 1)), "dark": ("constant", {}, (*dark, 1)), "white": ("constant", {}, (*white, 1)), "black": ("constant", {}, (*black, 1)),
             "coat": ("mixColor", {"a": "orange", "b": "dark", "factor": "luck"}), "pale": ("mixColor", {"a": "coat", "b": "white", "factor": "w"}),
             "all": ("mixColor", {"a": "pale", "b": "black", "factor": "b"})}, color="all", density="even", scale="size"))]
