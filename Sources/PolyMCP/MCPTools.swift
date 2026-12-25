@@ -14911,8 +14911,8 @@ internal struct MCPToolRegistry: Sendable {
         let shaderBadges = shadersUsed.isEmpty
             ? ""
             : shadersUsed.map { "<span class=\"pill\">\($0)</span>" }.joined(separator: " ")
-        let sky = snapshot.environment.preset == .transparent ? "No Sky" : snapshot.environment.preset.rawValue
-            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
+        let sky = snapshot.environment.ownSkyTitle ?? (snapshot.environment.preset == .transparent ? "No Sky" : snapshot.environment.preset.rawValue
+            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized)
         let arButton = usdzFilename.map { fname in
             "<a class=\"btn\" rel=\"ar\" href=\"\(fname)\">View in Apple Quick Look AR (.usdz)</a>"
         } ?? ""
