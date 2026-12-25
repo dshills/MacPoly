@@ -2405,7 +2405,7 @@ class Tools:
         """
         return self._run('add_area_light', {"castsShadows": casts_shadows, "color": color, "height": height, "intensity": intensity, "name": name, "position": position, "range": range, "target": target, "width": width})
 
-    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
+    def configure_post_process(self, *, anamorphic_glare: float | None = None, bloom_enabled: bool | None = None, bloom_intensity: float | None = None, bloom_threshold: float | None = None, chromatic_aberration: float | None = None, color_look: Literal["neutral", "kodak2383", "bleachBypass", "cyberNoir", "vintageSepia", "fujiVelvia", "moonlightTeal", "goldenHour"] | None = None, exposure_stops: float | None = None, film_grain: float | None = None, fxaa_enabled: bool | None = None, preset: str | None = None, realistic_surfaces: bool | None = None, ssao_enabled: bool | None = None, ssao_intensity: float | None = None, ssao_radius: float | None = None, tone_mapper: Literal["aces", "agx", "neutral"] | None = None, vignette_intensity: float | None = None) -> Any:
         """Configure MacPoly's real-time Metal post-processing stack (SSAO, HDR Bloom, FXAA 3.11, Vignette) and scene exposure EV.
 
         anamorphic_glare: Panavision horizontal anamorphic streak glare strength [0..1] (default 0.0).
@@ -2418,13 +2418,14 @@ class Tools:
         film_grain: Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0).
         fxaa_enabled: Enable FXAA 3.11 post-tonemap edge anti-aliasing.
         preset: Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX).
+        realistic_surfaces: Physically right reflections in final pictures. New scenes have it on.
         ssao_enabled: Enable real-time depth-based Screen-Space Ambient Occlusion.
         ssao_intensity: SSAO strength [0..2].
         ssao_radius: SSAO world-space hemisphere radius in meters [0.05..4].
         tone_mapper: View transform / filmic tone mapper (default 'aces').
         vignette_intensity: Subtle radial studio vignette [0..1].
         """
-        return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})
+        return self._run('configure_post_process', {"anamorphicGlare": anamorphic_glare, "bloomEnabled": bloom_enabled, "bloomIntensity": bloom_intensity, "bloomThreshold": bloom_threshold, "chromaticAberration": chromatic_aberration, "colorLook": color_look, "exposureStops": exposure_stops, "filmGrain": film_grain, "fxaaEnabled": fxaa_enabled, "preset": preset, "realisticSurfaces": realistic_surfaces, "ssaoEnabled": ssao_enabled, "ssaoIntensity": ssao_intensity, "ssaoRadius": ssao_radius, "toneMapper": tone_mapper, "vignetteIntensity": vignette_intensity})
 
     def mesh_auto_repair(self, *, object: str, fill_holes: bool | None = None, max_hole_edges: int | None = None, recalculate_normals: bool | None = None, weld_tolerance: float | None = None) -> Any:
         """One-click deterministic C++20 mesh auto-repair: welds coincident vertices, removes degenerate/duplicate faces, caps open boundary holes, and orients consistent outward normals.

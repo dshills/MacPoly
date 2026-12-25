@@ -4152,6 +4152,7 @@ typedef struct {
     mp_number film_grain; /* Subtle 35mm photographic emulsion luminance grain [0..1] (default 0.0). */
     mp_flag fxaa_enabled; /* Enable FXAA 3.11 post-tonemap edge anti-aliasing. */
     const char *preset; /* Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX). */
+    mp_flag realistic_surfaces; /* Physically right reflections in final pictures. New scenes have it on. */
     mp_flag ssao_enabled; /* Enable real-time depth-based Screen-Space Ambient Occlusion. */
     mp_number ssao_intensity; /* SSAO strength [0..2]. */
     mp_number ssao_radius; /* SSAO world-space hemisphere radius in meters [0.05..4]. */
@@ -4171,6 +4172,7 @@ static inline mp_tool_reply mp_tool_configure_post_process(mp_scene *scene, mp_t
     mp_set_number(&w, "filmGrain", settings.film_grain);
     mp_set_flag(&w, "fxaaEnabled", settings.fxaa_enabled);
     mp_set_text(&w, "preset", settings.preset);
+    mp_set_flag(&w, "realisticSurfaces", settings.realistic_surfaces);
     mp_set_flag(&w, "ssaoEnabled", settings.ssao_enabled);
     mp_set_number(&w, "ssaoIntensity", settings.ssao_intensity);
     mp_set_number(&w, "ssaoRadius", settings.ssao_radius);

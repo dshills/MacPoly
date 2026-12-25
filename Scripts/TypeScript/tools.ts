@@ -3327,6 +3327,8 @@ export interface ConfigurePostProcessTool {
   readonly fxaaEnabled?: boolean;
   /** Optional quick preset: 'cinema' (enables SSAO + HDR Bloom + FXAA + subtle vignette) or 'off' (disables all post-FX). */
   readonly preset?: string;
+  /** Physically right reflections in final pictures. New scenes have it on. */
+  readonly realisticSurfaces?: boolean;
   /** Enable real-time depth-based Screen-Space Ambient Occlusion. */
   readonly ssaoEnabled?: boolean;
   /** SSAO strength [0..2]. */
