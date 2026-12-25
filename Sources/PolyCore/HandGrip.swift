@@ -69,4 +69,13 @@ public struct HandGrip: Sendable {
         }
         return pose
     }
+
+    /// How many fingers lie on the surface.
+    public func touching(_ pose: HandPose) -> Int {
+        let placed = pose.placed(hand), s = hand.look.size
+        return (0..<5).filter { f in
+            let at = placed[f].points, r = hand.chains[f].radii
+            return (1..<3).contains { k in (1...6).contains { i in let t = Double(i) / 6; return distance(simd_mix(at[k], at[k + 1], V(repeating: t))) - simd_mix(r[k], r[k + 1], t) < 0.07 * s } }
+        }.count
+    }
 }

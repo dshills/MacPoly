@@ -22,6 +22,16 @@ public struct HandModel: Sendable, Equatable {
             self.size = size; self.fingerLength = fingerLength; self.fingerThickness = fingerThickness; self.knuckles = knuckles; self.nails = nails
         }
         public static let ordinary = Look()
+
+        /// What has to change before a hand can be made, in words.
+        public var problem: String? {
+            guard (0.6...1.6).contains(size) else { return "The size of the hand goes from 0.6 to 1.6." }
+            guard (0.7...1.4).contains(fingerLength) else { return "The length of the fingers goes from 0.7 to 1.4." }
+            guard (0.7...1.4).contains(fingerThickness) else { return "The thickness of the fingers goes from 0.7 to 1.4." }
+            guard (0...2).contains(knuckles) else { return "The knuckles go from 0 to 2." }
+            guard (0...3).contains(nails) else { return "The nails go from 0, without nails, to 3." }
+            return nil
+        }
     }
 
     public enum Finger: Int, Sendable, CaseIterable, Codable {
@@ -64,6 +74,9 @@ public struct HandModel: Sendable, Equatable {
                   finger(1.76, -0.040, -0.605, -10.0, [0.80, 0.46, 0.46], [0.205, 0.160, 0.142, 0.106])]
     }
 
+    /// A hand with measures of its own.
+    init(chains: [Chain], look: Look = .ordinary) { self.chains = chains; self.look = look }
+
     public subscript(_ finger: Finger) -> Chain { chains[finger.rawValue] }
 }
 
@@ -86,7 +99,7 @@ public struct HandPose: Sendable, Equatable, Codable {
             case .open: HandPose(fingers: [[-8, 3, 2, 8], [-6, 3, 2, 1], [-5, 5, 2, -7], [-4, 7, 3, -15]], thumb: [2, -20, -4, -6])
             case .fist: HandPose(fingers: [[80, 102, 58, 0], [84, 102, 62, 0], [87, 101, 62, 2], [90, 98, 60, 6]], thumb: [70, -18, 26, 26])
             case .point: HandPose(fingers: [[2, 5, 3, 0], [76, 100, 58, 0], [82, 100, 60, 2], [86, 98, 58, 5]], thumb: [64, -8, 18, 24])
-            case .hip: HandPose(fingers: [[20, 12, 6, 4], [28, 16, 8, 0], [34, 20, 10, -3], [38, 24, 12, -6]], thumb: [4, -10, 4, 6])
+            case .hip: HandPose(fingers: [[20, 12, 6, 4], [28, 16, 8, 0], [32, 18, 10, 0], [36, 22, 12, -2]], thumb: [6, -24, -6, 0])
             case .hold: HandPose(fingers: [[58, 70, 40, 0], [62, 72, 42, 0], [66, 72, 42, 1], [70, 70, 40, 3]], thumb: [84, -14, 14, 34])
             }
         }

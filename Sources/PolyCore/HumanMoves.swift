@@ -312,10 +312,14 @@ struct Mover {
                         turned[side.forearm] = Quatd(axis: along, angleDegrees: roll / 2) * arm.lower
                         turned[side.hand] = Quatd(axis: simd_cross(flat, along), angleDegrees: bend) * Quatd(axis: along, angleDegrees: roll) * arm.lower
                     }
-                    for (finger, share) in side.fingers {
+                    if let full = side.fullHand {
+                        // Around a handle the fingers leave room for it. An empty hand closes to a fist, and otherwise hangs at ease.
+                        let holds = m.blades[isLeft && m.handle > 0.01 ? 1 : i] != .zero || m.barrel != .zero || m.handle > 0.01
+                        for (finger, turn) in full.turns(HandPose.Ready.relaxed.pose.blended((holds ? HandPose.Ready.hold : .fist).pose, min(max(m.grips[i], 0), 1))) { fingers[finger] = turn }
+                    } else { for (finger, share) in side.fingers {
                         guard m.grips[i] > 1e-3 else { break }
                         fingers[finger] = Quatd(axis: simd_cross(hold.fingers, hold.palm), angleDegrees: 88 * share * m.grips[i])
-                    }
+                    } }
                 }
             }
             // A finger bends in the hand that carries it.

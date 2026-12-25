@@ -8,6 +8,8 @@ public struct HumanBones: Sendable {
         public var toes, shoulder: JointID?
         /// Finger bones, and how much of a full bend each takes when the hand closes.
         public var fingers: [(JointID, Double)] = []
+        /// Where every finger has bones of its own.
+        public var fullHand: HandBones?
     }
 
     public let skeleton: SkeletonResource
@@ -46,6 +48,7 @@ public struct HumanBones: Sendable {
             for _ in 0..<6 { for bone in rig.joints { if let parent = bone.parentJointID, under.contains(parent) { under.insert(bone.id) } } }
             under.remove(both[i].hand)
             both[i].fingers = rig.joints.filter { under.contains($0.id) }.map { ($0.id, $0.name.lowercased().contains("thumb") ? 0.45 : 1) }
+            both[i].fullHand = HandBones(rig, hand: both[i].hand, isLeft: i == 0)
         }
         left = both[0]
         right = both[1]

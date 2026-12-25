@@ -19,8 +19,12 @@ extension CharacterBody {
         var plain = self
         plain.detail = .lowPoly
         var rig = try plain.make(name: name).skeleton
-        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width)), levels = detail.levels
-        for side in ["L", "R"] { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
+        let full = hasFullHands ? hand.map { HandModel($0) } : nil
+        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width), hand: full), levels = detail.levels
+        for side in ["L", "R"] {
+            if let full { try rig.addHand(side: side, full, wrist: [shape.s.wx, shape.s.sy, 0], unit: shape.s.palm) }
+            else { try rig.addThumb(side: side, shape.thumb.0, shape.thumb.1, shape.thumb.2) }
+        }
         rig.recomputeInverseBindMatrices()
 
         var figure = try DetailedBody.Figure(DetailedBody.cage(shape), bones: Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.name, $0) }))
@@ -31,6 +35,7 @@ extension CharacterBody {
         }
         try figure.settle(on: shape)
         figure.closeLips(shape)
+        if let full { figure.formHands(full, shape.s) }
         guard let skull = rig.joints.firstIndex(where: { $0.name == "Head" }) else { throw PolyCoreError.invalidOperation("The skeleton has no head.") }
         let skin = figure.points.count
         var brows = [Range<Int>]()
@@ -40,15 +45,26 @@ extension CharacterBody {
             figure.add(DetailedBody.brow(shape, sign, levels), bone: skull)
             brows.append(first..<figure.points.count)
         }
+        var nails = 0..<0
+        if let full, full.look.nails > 0 {
+            let first = figure.points.count
+            for side in ["L", "R"] { for finger in HandModel.Finger.allCases {
+                let last = finger == .thumb ? "Thumb 3" : "\(finger.bone) 3"
+                guard let bone = rig.joints.firstIndex(where: { $0.name == last + "." + side }) else { continue }
+                let nail = full.nail(finger, levels), sign = side == "L" ? 1.0 : -1
+                figure.add(.init(points: nail.points.map { [sign * (shape.s.wx + shape.s.palm * $0.x), shape.s.sy + shape.s.palm * $0.y, shape.s.palm * $0.z] }, faces: nail.faces, parts: nail.faces.map { _ in .nails }), bone: bone)
+            } }
+            nails = first..<figure.points.count
+        }
         let u = shape.s.hh, form = FaceExpressions(u: u, chin: shape.s.chin, front: { x, y in
             DetailedBody.hit(shape.head, [x * u, shape.s.chin + y * u, 0], [0, 0, 1], u * 0.6).z / u
         }, isLowPoly: false)
         let lowest = shape.s.chin - u * 0.12
         func region(_ i: Int) -> FaceExpressions.Region? {
-            i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : brows.contains { $0.contains(i) } ? .brow : .eye
+            i < skin ? (figure.points[i].y > lowest && figure.points[i].z > -u * 0.05 ? .skin : nil) : nails.contains(i) ? nil : brows.contains { $0.contains(i) } ? .brow : .eye
         }
 
-        let slots = Part.allCases, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
+        let slots = Part.allCases.filter { $0 != .nails || !nails.isEmpty }, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
         let mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
                                                faceVertexIndices: figure.faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: figure.parts.map { place[$0]! }).get().mesh
             .smoothlyShaded()
@@ -215,6 +231,21 @@ extension DetailedBody {
             for i in points.indices where abs(points[i].x) < u * 0.1 && points[i].z > u * 0.2 && abs(points[i].y - line) < u * 0.016 {
                 let off = points[i].y - line
                 points[i].y = line + off * mixd(1, 0.08 + 0.92 * ease(0.003, 0.016, abs(off) / u), ease(0.1, 0.085, abs(points[i].x) / u))
+            }
+        }
+
+        /// The knuckles, sinews and pads of a full hand.
+        mutating func formHands(_ hand: HandModel, _ s: Size) {
+            var normals = [V](repeating: .zero, count: points.count)
+            for face in faces where abs(points[face[0]].x) > s.wx {
+                let n = simd_cross(points[face[2]] - points[face[0]], points[face[3]] - points[face[1]])
+                for i in face { normals[i] += n }
+            }
+            for i in points.indices where abs(points[i].x) > s.wx && points[i].y > s.sy - s.palm * 3 && normals[i] != .zero {
+                let sign = points[i].x < 0 ? -1.0 : 1, mirror = V(sign, 1, 1), own = (points[i] * mirror - V(s.wx, s.sy, 0)) / s.palm
+                // Nothing moves at the wrist itself.
+                let share = ease(0.05, 0.35, own.x / hand.look.size)
+                points[i] += (hand.formed(own, normal: simd_normalize(normals[i]) * mirror) - own) * share * s.palm * mirror
             }
         }
 

@@ -20,7 +20,7 @@ extension HandModel {
         }
         let arch = { (c: Double) in 0.055 - 0.12 * (c + 0.15) * (c + 0.15) }
         let ring0 = flat({ _ in 0.04 }, wide: wide, thick: wide * 0.76) { _ in [(-1, 0.45), (0, 0.55)] }
-        let heel = flat({ _ in 0.42 }, wide: 0.70, thick: 0.44, shift: 0.02) { _ in [(-1, 0.05), (0, 0.95)] }
+        let heel = flat({ _ in 0.42 }, wide: 0.68, thick: 0.42, shift: 0.02) { _ in [(-1, 0.05), (0, 0.95)] }
         let mid = flat({ _ in 1.22 }, wide: 0.86, thick: 0.40, drop: { arch($0) * 0.6 }) { _ in [(0, 1)] }
         wall(arm, ring0); wall(ring0, heel); wall(heel, mid, skip: [4, 5])
         // A column between two fingers belongs to both of them.
@@ -111,12 +111,12 @@ extension HandModel {
     func nail(_ finger: Finger, _ fine: Int) -> (points: [V], faces: [[Int]], bone: Int) {
         let c = self[finger], m = c.frame(2), l = c.length(2), r = c.radii[2] * (finger == .thumb ? 0.92 : 0.95), cols = 2 + 2 * fine, rows = 2 + 2 * fine
         var points = [V](), faces = [[Int]]()
-        let from = l * 0.40, to = l + c.radii[3] * (0.42 + 0.55 * look.nails), wide = 1.02
+        let from = l * 0.40, to = l + c.radii[3] * (0.55 + 0.30 * look.nails), wide = 1.02
         for layer in 0..<2 {
             for i in 0...rows {
                 let t = Double(i) / Double(rows), x = from + (to - from) * t
                 // Round at the root and like an almond at the free edge.
-                let narrow = (1 - pow(max(0, (t - 0.5) / 0.5), 2.2) * 0.86).squareRoot() * (1 - 0.35 * pow(1 - t, 6))
+                let narrow = (1 - pow(max(0, (t - 0.45) / 0.55), 2.6) * 0.90).squareRoot() * (1 - 0.35 * pow(1 - t, 6))
                 let around = simd_mix(r, c.radii[3] * 0.98, min(1, x / l)) * 0.94, sink = max(0, x - l) * 0.28 + 0.03 * r * pow(max(0, x / l - 0.6), 2)
                 for j in 0...cols {
                     let a = (Double(j) / Double(cols) * 2 - 1) * wide * narrow, rim = i == 0 || i == rows || j == 0 || j == cols
